@@ -25,6 +25,7 @@ use vanish_timeline::{
 
 use super::detail::{self, ChatDetail, ChatMissing};
 use super::overview::{self, ChatHit, ChatMark};
+use super::restart;
 use super::rows::{self, ChatRow, ChatTurn, shared, wire};
 use super::source::{self, Seen};
 use super::standing::{self, ChatNeeds, ChatRest, ChatRestKind, ChatStop, ChatWaiting};
@@ -105,6 +106,8 @@ pub struct ChatState {
     pub needs: Option<ChatNeeds>,
     pub stop: Option<ChatStop>,
     pub waiting: Option<ChatWaiting>,
+    /// What only the user can finish.
+    pub yours: Option<ChatWaiting>,
     pub rest: Option<ChatRest>,
 }
 
@@ -176,6 +179,8 @@ struct Open {
     latest: Option<(String, String)>,
     /// The newest run, when it failed while its workspace was prepared.
     retry_run: Option<String>,
+    /// The chat can start again without its worktree.
+    can_go_local: bool,
     seen: Seen,
     /// Bytes of each streaming text the timeline has.
     lengths: HashMap<String, usize>,
@@ -225,6 +230,7 @@ impl Open {
             loaded: false,
             latest: None,
             retry_run: None,
+            can_go_local: false,
             seen: Seen::default(),
             lengths: HashMap::new(),
             setup: None,
@@ -299,20 +305,40 @@ impl Open {
             let server = client.server(&chat.server)?;
             Some(server.chats.threads.get(thread)?.title.clone())
         };
+        let server_of = |environment: &str| {
+            let (client, chat) = known.as_ref()?;
+            let servers = client.servers();
+            let found = servers.iter().find(|server| {
+                let config = server.config.as_ref();
+                config
+                    .is_some_and(|config| config.environment.environment_id.as_str() == environment)
+            });
+            match found {
+                Some(server) if server.key == chat.server => None,
+                Some(server) => Some(shared(&*server.key.0)),
+                None => Some(shared(environment)),
+            }
+        };
         let detail_of = |entry: &vanish_timeline::WorkEntry| {
             let item = &entry.source.item;
             match self.fetched.get(&*entry.id) {
                 Some(Fetched::Whole(item)) => detail::of(&self.timeline, entry, item),
-                Some(Fetched::Failed(error)) => ChatDetail::Missing(ChatMissing {
-                    message: shared(format!("Couldn't load output: {error}")),
-                    failed: true,
-                }),
-                Some(Fetched::Gone) => ChatDetail::Missing(ChatMissing {
-                    message: "Output is no longer available.".into(),
-                    failed: false,
-                }),
-                Some(Fetched::Loading) => ChatDetail::Loading,
-                None if self.chat.is_some() && detail::left_out(item) => ChatDetail::Loading,
+                Some(Fetched::Failed(error)) => {
+                    let message = shared(format!("Couldn't load output: {error}"));
+                    let failed = true;
+                    let missing = ChatMissing { message, failed };
+                    detail::without_rest(&self.timeline, entry, Some(missing))
+                }
+                Some(Fetched::Gone) => {
+                    let message = "Output is no longer available.".into();
+                    let failed = false;
+                    let missing = ChatMissing { message, failed };
+                    detail::without_rest(&self.timeline, entry, Some(missing))
+                }
+                Some(Fetched::Loading) => detail::without_rest(&self.timeline, entry, None),
+                None if self.chat.is_some() && detail::left_out(item) => {
+                    detail::without_rest(&self.timeline, entry, None)
+                }
                 None => detail::of(&self.timeline, entry, item),
             }
         };
@@ -327,7 +353,9 @@ impl Open {
             now: now(),
             requests: &self.client.subagent_requests,
             retry_run: self.retry_run.as_deref(),
+            can_go_local: self.can_go_local,
             title_of: &title_of,
+            server_of: &server_of,
             detail_of: &detail_of,
         };
         Some(context.row(row))
@@ -345,18 +373,22 @@ impl Open {
         Some(shared(&row.key))
     }
 
+    /// Has some kinds of rows read again.
+    fn redraw(&self, change: &mut ListChange, which: impl Fn(&RowKind) -> bool) {
+        let rows = self.timeline.rows().iter();
+        let rows = rows.filter(|row| which(&row.kind));
+        change.changed.extend(rows.map(|row| shared(&row.key)));
+    }
+
     /// The rows that name models, for when the accounts of the server changed.
     fn renamed(&self, change: &mut ListChange) {
-        let names_models = |kind: &RowKind| match kind {
+        self.redraw(change, |kind| match kind {
             RowKind::Event(event) => matches!(event.source.item, Item::Handoff(_)),
             RowKind::Message(message) => {
                 matches!(&message.source.item, Item::UserMessage(item) if item.model_switch.is_some())
             }
             _ => false,
-        };
-        let rows = self.timeline.rows().iter();
-        let named = rows.filter(|row| names_models(&row.kind));
-        change.changed.extend(named.map(|row| shared(&row.key)));
+        });
     }
 
     /// Takes over what a server sent.
@@ -496,9 +528,39 @@ impl Open {
             .values()
             .filter(|run| wire(&run.status) != "queued");
         let latest = runs.max_by_key(|run| run.ordinal);
-        self.retry_run = latest
-            .filter(|run| run.workspace_preparation.is_some() && wire(&run.status) == "failed")
+        // A run that failed says by its error whether its workspace is why; one that was stopped
+        // before the agent started can only have been stopped there.
+        let can_go_local = self.chat.is_some() && restart::possible(data);
+        if can_go_local != self.can_go_local {
+            self.can_go_local = can_go_local;
+            self.redraw(change, |kind| matches!(kind, RowKind::WorktreeSetup(_)));
+        }
+        let retry_run = latest
+            .filter(|run| {
+                run.workspace_preparation.is_some()
+                    && match wire(&run.status).as_str() {
+                        "failed" => data.turn_items.values().any(|item| {
+                            matches!(&**item, Item::Error(error)
+                                if error.run_id.as_ref() == Some(&run.id)
+                                    && error.failure.code.as_deref()
+                                        == Some("workspace_preparation_failed"))
+                        }),
+                        "interrupted" => run.started_at.is_none(),
+                        _ => false,
+                    }
+            })
             .map(|run| run.id.as_str().to_owned());
+        if retry_run != self.retry_run {
+            self.retry_run = retry_run;
+            self.redraw(change, |kind| match kind {
+                RowKind::Event(event) => matches!(event.source.item, Item::RunInterruptResult(_)),
+                RowKind::Work(work) => {
+                    let mut items = work.entries.iter().map(|entry| &entry.source.item);
+                    items.any(|item| matches!(item, Item::Error(_)))
+                }
+                _ => false,
+            });
+        }
         let latest = latest.map(|run| (run.id.as_str().to_owned(), wire(&run.status)));
         if latest == self.latest {
             return;
@@ -531,12 +593,14 @@ impl Open {
     fn sample_state(&self) -> ChatState {
         let working = self.timeline.working();
         let (last_prompt, last_answer) = overview::latest(&self.timeline);
+        let (yours, waiting) = standing::waiting(&self.timeline, None);
         ChatState {
             loaded: true,
             live: true,
             working: working.is_working,
             running_run: working.running_run_id.as_ref().map(shared),
-            waiting: standing::waiting(&self.timeline, None),
+            waiting,
+            yours,
             last_prompt,
             last_answer,
             ..ChatState::default()
@@ -555,12 +619,14 @@ impl Open {
             sessions.find(|session| session.provider_instance_id == *instance)
         });
         let (last_prompt, last_answer) = overview::latest(&self.timeline);
+        let (yours, waiting) = standing::waiting(&self.timeline, server);
         ChatState {
             last_prompt,
             last_answer,
             needs: server.and_then(|server| standing::needs(server, thread)),
             stop: data.and_then(|data| standing::stop(data, server)),
-            waiting: standing::waiting(&self.timeline, server),
+            waiting,
+            yours,
             rest: server.and_then(|server| standing::rest(server, thread, now())),
             loaded: data.is_some(),
             live: snapshot.status == SyncStatus::Live,
@@ -888,7 +954,7 @@ impl ChatFeed {
         while let Some(step) = steps.next().await {
             match step {
                 FeedEvent::Value(SaveStep::Saved) => return Ok(()),
-                FeedEvent::Value(SaveStep::Received { .. }) => {}
+                FeedEvent::Value(SaveStep::Received { .. }) | FeedEvent::Restarted => {}
                 FeedEvent::Failed(error) => return Err(error.to_string()),
             }
         }
@@ -948,7 +1014,7 @@ impl ChatFeed {
     /// The whole text of a message or a plan.
     pub fn text(&self, item: String) -> Option<SharedString> {
         let open = self.shared.open.borrow();
-        match &open.timeline.item(&item)?.item {
+        match &open.timeline.entry(&item)?.item {
             Item::UserMessage(prompt) => Some(shared(&prompt.text)),
             item => source::text(item).map(shared),
         }
@@ -989,17 +1055,38 @@ impl ChatFeed {
         }
     }
 
-    /// Ends the preparation of the chat's new worktree.
-    pub async fn cancel_setup(this: Instance<Self>) -> Result<(), String> {
+    /// Ends the preparation of the chat's new worktree. Whether it was still going on.
+    pub async fn cancel_setup(this: Instance<Self>) -> Result<bool, String> {
         let chat = this.with(ChatFeed::command)?.0;
         let input = serde_json::json!({ "threadId": &*chat.thread });
         let input: WorktreeSetupCancelInput =
             serde_json::from_value(input).map_err(|error| error.to_string())?;
-        live::command(|client| {
+        let done = live::command(|client| {
             client.call::<methods::WorktreeSetupCancel>(chat.server.clone(), &input)
         })
         .await?;
-        Ok(())
+        Ok(done.cancelled)
+    }
+
+    /// Starts a new chat again in the project's own folder instead of its worktree. Gives the id
+    /// of the chat that takes its place, or nothing when the worktree was ready meanwhile.
+    pub async fn work_locally(this: Instance<Self>) -> Result<Option<String>, String> {
+        let (chat, setup) = this.with(|feed| {
+            let chat = feed.command()?.0;
+            Ok::<_, String>((chat, feed.shared.open.borrow().setup.clone()))
+        })?;
+        let client = live::client().ok_or_else(|| "Not connected to a server.".to_owned())?;
+        let snapshot = client.chat(&chat);
+        let data = snapshot
+            .and_then(|snapshot| snapshot.data.clone())
+            .ok_or_else(|| "The chat is still loading.".to_owned())?;
+        let running = setup.is_some_and(|setup| wire(&setup.phase) == "running");
+        if running && !ChatFeed::cancel_setup(this).await? {
+            return Ok(None);
+        }
+        // The message must arrive although the chat it came from is no longer on screen.
+        let work = live::keep_running(async move { restart::in_project_folder(chat, &data).await });
+        work.await.map(Some)
     }
 
     /// Stops the work in progress.
@@ -1164,7 +1251,7 @@ impl Commands {
 /// Follows the preparation of a chat's new worktree. A chat without one hears nothing.
 fn watch_setup(chat: &ChatKey, shared: &Rc<Shared>) -> Option<Listening> {
     let client = live::client()?;
-    let input = serde_json::json!({ "threadId": &*chat.thread });
+    let input = serde_json::json!({ "threadId": &*chat.thread, "includeProjectCheck": true });
     let input: WorktreeSetupSubscribeInput = serde_json::from_value(input).ok()?;
     let feed: Feed<Option<WorktreeSetupSnapshot>> =
         client.watch::<methods::SubscribeWorktreeSetup>(chat.server.clone(), &input);

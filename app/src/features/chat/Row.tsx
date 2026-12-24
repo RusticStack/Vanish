@@ -2,10 +2,11 @@
 import { computed, View, type JSX } from "nsh";
 import type { ChatRow, ChatRowBody } from "vanish-native";
 import { Answer, Meta, Plan, Sent } from "./answer";
+import { openOutside } from "./assets";
 import { Images, Leftover } from "./media";
 import { Prompt } from "./prompt";
 import { Setup } from "./setup";
-import { dataOf, type ChatView } from "./view";
+import { act, dataOf, type ChatView } from "./view";
 import { Agents, Failure, Group, Live, Marker, Thinking, TurnFold, Work, Working } from "./work";
 
 export function Row(props: { view: ChatView; row: ChatRow }) {
@@ -85,7 +86,14 @@ export function Row(props: { view: ChatView; row: ChatRow }) {
       }
       case "page": {
         const page = data(now);
-        return <Leftover icon="globe" label={page().title} />;
+        return (
+          <Leftover
+            icon="globe"
+            label={page().title}
+            action="Open in browser"
+            onPress={() => void act(props.view, "Unable to open the page", openOutside(props.view, { kind: "attachment", at: page().attachment, name: page().title }))}
+          />
+        );
       }
       case "app": {
         const app = data(now);

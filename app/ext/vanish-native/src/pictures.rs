@@ -113,9 +113,9 @@ async fn ask(place: &Place) -> Option<Known> {
 /// left out from now on.
 pub fn failed(places: &[Place]) {
     KNOWN.with_borrow_mut(|known| {
-        let shown = places
-            .iter()
-            .find(|place| matches!(known.get(place), Some(Known::Address { url: Some(_), .. })));
+        let shown = places.iter().find(|place| {
+            matches!(known.get(place), Some(Known::Address { url: Some(_), .. }))
+        });
         let Some(place) = shown else { return };
         if let Some(Known::Address { url, until }) = known.get_mut(place) {
             if *until > SystemTime::now() {

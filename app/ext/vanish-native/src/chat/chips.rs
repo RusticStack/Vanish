@@ -4,10 +4,12 @@
 //! `START kind SEPARATOR label SEPARATOR target SEPARATOR source END`, characters no message holds.
 //! Every ASCII character in it that Markdown could read as its own stands `HIDDEN` higher.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-use super::links::{ChatFileLink, file_link};
+use super::links::{ChatFileLink, file_link, has_drive};
+use super::rows::shared;
 
 const START: char = '\u{E000}';
 const SEPARATOR: char = '\u{E001}';
@@ -34,13 +36,13 @@ struct Found<'a> {
     kind: &'a str,
     /// What it was called; none for a path that names itself.
     label: Option<&'a str>,
-    target: &'a str,
+    target: Cow<'a, str>,
     file: Option<ChatFileLink>,
 }
 
 /// The text with its chips marked; none when it has no chip.
 pub fn marked(text: &str) -> Option<String> {
-    let may = text.contains("](") || text.contains('`');
+    let may = text.contains(['`', '/', '\\']) || text.contains("](");
     if !may || text.contains(START) {
         return None;
     }
@@ -70,7 +72,7 @@ pub fn marked(text: &str) -> Option<String> {
             None => chip.label.unwrap_or_default().to_owned(),
         };
         out.push(START);
-        for (at, part) in [chip.kind, &label, chip.target, &text[chip.from..chip.to]]
+        for (at, part) in [chip.kind, &label, &chip.target, &text[chip.from..chip.to]]
             .into_iter()
             .enumerate()
         {
@@ -122,14 +124,16 @@ fn called(file: &ChatFileLink, ambiguous: bool) -> String {
     label
 }
 
-fn find(text: &str) -> Vec<Found<'_>> {
-    let mut found = Vec::new();
-    // The fence that is open: its character and how many of them.
-    let mut fence: Option<(u8, usize)> = None;
-    let mut start = 0;
-    for line in text.split_inclusive('\n') {
-        let from = start;
-        start += line.len();
+/// Reads a text line by line and knows which lines are code between fences.
+#[derive(Default)]
+pub(super) struct Fences {
+    /// The character of the open fence and how many of them.
+    open: Option<(u8, usize)>,
+}
+
+impl Fences {
+    /// Whether the next line is prose: neither a fence nor code between two.
+    pub(super) fn prose(&mut self, line: &str) -> bool {
         let bare = line.trim_start_matches([' ', '>']);
         let mark = bare
             .bytes()
@@ -138,17 +142,32 @@ fn find(text: &str) -> Vec<Found<'_>> {
         let run = mark.map_or(0, |mark| {
             bare.bytes().take_while(|byte| *byte == mark).count()
         });
-        match (fence, mark) {
-            (Some((open, count)), Some(mark))
-                if mark == open && run >= count && bare[run..].trim().is_empty() =>
-            {
-                fence = None;
+        match (self.open, mark) {
+            (Some((open, count)), Some(mark)) => {
+                if mark == open && run >= count && bare[run..].trim().is_empty() {
+                    self.open = None;
+                }
+                false
             }
-            (Some(_), _) => {}
+            (Some(_), None) => false,
             (None, Some(mark)) if run >= 3 && !(mark == b'`' && bare[run..].contains('`')) => {
-                fence = Some((mark, run));
+                self.open = Some((mark, run));
+                false
             }
-            (None, _) => in_line(text, from, from + line.trim_end().len(), &mut found),
+            (None, _) => true,
+        }
+    }
+}
+
+fn find(text: &str) -> Vec<Found<'_>> {
+    let mut found = Vec::new();
+    let mut fences = Fences::default();
+    let mut start = 0;
+    for line in text.split_inclusive('\n') {
+        let from = start;
+        start += line.len();
+        if fences.prose(line) {
+            in_line(text, from, from + line.trim_end().len(), &mut found);
         }
     }
     found
@@ -180,7 +199,7 @@ fn in_line<'a>(text: &'a str, from: usize, to: usize, found: &mut Vec<Found<'a>>
                         to: end,
                         kind: "file",
                         label: None,
-                        target: code,
+                        target: Cow::Borrowed(code),
                         file: Some(file),
                     });
                 }
@@ -200,7 +219,7 @@ fn in_line<'a>(text: &'a str, from: usize, to: usize, found: &mut Vec<Found<'a>>
                         to: end,
                         kind,
                         label: Some(label),
-                        target,
+                        target: Cow::Borrowed(target),
                         file: None,
                     });
                 } else if !image
@@ -212,15 +231,126 @@ fn in_line<'a>(text: &'a str, from: usize, to: usize, found: &mut Vec<Found<'a>>
                         to: end,
                         kind: "file",
                         label: None,
-                        target,
+                        target: Cow::Borrowed(target),
                         file: Some(file),
                     });
                 }
                 at = end;
             }
+            b':' if text[at..to].starts_with(CITATION) => {
+                let inner = at + CITATION.len();
+                let Some(length) = text[inner..to].find('}') else {
+                    at = inner;
+                    continue;
+                };
+                let end = inner + length + 1;
+                if let Some(file) = cited(&text[inner..end - 1]) {
+                    found.push(Found {
+                        from: at,
+                        to: end,
+                        kind: "file",
+                        label: None,
+                        target: Cow::Owned(file.address()),
+                        file: Some(file),
+                    });
+                }
+                at = end;
+            }
+            b'/' | b'A'..=b'Z' | b'a'..=b'z' if !continues(&text[from..at]) => {
+                let word = path_in_prose(&text[at..to]);
+                if let Some((length, file)) = word {
+                    found.push(Found {
+                        from: at,
+                        to: at + length,
+                        kind: "file",
+                        label: None,
+                        target: Cow::Borrowed(&text[at..at + length]),
+                        file: Some(file),
+                    });
+                }
+                at += word_length(&text[at..to]).max(1);
+            }
             _ => at += 1,
         }
     }
+}
+
+/// How Codex names a file: `:codex-file-citation{path="a.rs" line_range_start=3}`.
+const CITATION: &str = ":codex-file-citation{";
+
+fn cited(fields: &str) -> Option<ChatFileLink> {
+    let field = |name: &str| {
+        let (_, after) = fields.split_once(&format!("{name}="))?;
+        Some(match after.strip_prefix('"') {
+            Some(quoted) => quoted.split_once('"')?.0,
+            None => after.split_whitespace().next()?,
+        })
+    };
+    let line = |name| field(name)?.parse().ok().filter(|line| *line > 0);
+    let path = field("path").filter(|path| !path.is_empty())?;
+    Some(ChatFileLink {
+        path: shared(path),
+        line: line("line_range_start"),
+        end_line: line("line_range_end"),
+        column: None,
+    })
+}
+
+/// Whether what stands before makes the next letter part of a word, an address or a longer path.
+fn continues(before: &str) -> bool {
+    let last = before.chars().next_back();
+    last.is_some_and(|c| {
+        !c.is_whitespace() && !matches!(c, '(' | '"' | '\'' | '“' | '‘' | '*' | '_' | '>')
+    })
+}
+
+fn word_length(text: &str) -> usize {
+    text.find(|c: char| !c.is_alphanumeric())
+        .filter(|end| *end > 0)
+        .unwrap_or(if text.starts_with('/') { 1 } else { text.len() })
+}
+
+/// Folders at the root of a Linux machine. Any other path that starts with a slash may be a route.
+const ROOTS: [&str; 14] = [
+    "home",
+    "Users",
+    "tmp",
+    "var",
+    "etc",
+    "opt",
+    "mnt",
+    "usr",
+    "root",
+    "srv",
+    "media",
+    "private",
+    "Volumes",
+    "workspace",
+];
+
+/// The absolute path a stretch of prose begins with, and how long it is.
+fn path_in_prose(text: &str) -> Option<(usize, ChatFileLink)> {
+    if !text.starts_with('/') && !has_drive(text) {
+        return None;
+    }
+    let word = text.split(char::is_whitespace).next().unwrap_or_default();
+    let word = word
+        .split(['"', '<', '>', '|', '`', '*', '”', '’'])
+        .next()
+        .unwrap_or_default();
+    let word = word.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '}', '\'', '_']);
+    if word.contains("...") || word.contains("://") {
+        return None;
+    }
+    let file = file_link(word)?;
+    let parts: Vec<&str> = file
+        .path
+        .split(['/', '\\'])
+        .filter(|part| !part.is_empty())
+        .collect();
+    let rooted = file.line.is_some() || ROOTS.contains(parts.first()?);
+    let known = has_drive(word) && parts.len() > 1 || !has_drive(word) && parts.len() > 1 && rooted;
+    known.then_some((word.len(), file))
 }
 
 /// The label, the target and the end of the link that starts at `at`, when it is a plain one.
@@ -275,14 +405,28 @@ fn link(text: &str, at: usize, to: usize) -> Option<(&str, &str, usize)> {
 
 /// Whether a link's text only repeats the file it leads to. Words of its own stay a link.
 fn names(label: &str, file: &ChatFileLink) -> bool {
-    let label = label.trim().trim_matches('`').replace('\\', "/");
-    let label = file_link(&label).map_or(label, |link| link.path.to_string());
+    let label = label.trim().trim_matches('`');
     let path = file.path.replace('\\', "/");
-    let label = label.trim_start_matches("./");
-    !label.is_empty()
-        && path
-            .strip_suffix(label)
-            .is_some_and(|before| before.is_empty() || before.ends_with('/'))
+    let ends = |label: String| {
+        let label = file_link(&label).map_or(label, |link| link.path.to_string());
+        let label = label.trim_start_matches("./");
+        !label.is_empty()
+            && path
+                .strip_suffix(label)
+                .is_some_and(|before| before.is_empty() || before.ends_with('/'))
+    };
+    ends(label.replace('\\', "/")) || label.contains('\\') && ends(unescaped(label))
+}
+
+/// `my\_file` as Markdown shows it.
+fn unescaped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let escaped = chars.next_if(|next| c == '\\' && next.is_ascii_punctuation());
+        out.push(escaped.unwrap_or(c));
+    }
+    out
 }
 
 /// The file inline code names: it needs a folder or a line, and an ending or a known name.
@@ -387,6 +531,22 @@ mod tests {
                 &["file|b.rs|src/b.rs"],
             ),
             ("`[a.rs](src/a.rs)`", &[]),
+            (
+                r"[my\_\[a\].rs](src/my_[a].rs)",
+                &["file|my_[a].rs|src/my_[a].rs"],
+            ),
+            (
+                r"Read /home/a/x.ts:4. Then C:\a\_b.md, (/tmp/o.csv) and /api/users or a/tmp/x.",
+                &[
+                    "file|x.ts · L4|/home/a/x.ts:4",
+                    r"file|_b.md|C:\a\_b.md",
+                    "file|o.csv|/tmp/o.csv",
+                ],
+            ),
+            (
+                "In :codex-file-citation{path=\"src/a.rs\" line_range_start=3 line_range_end=9} it",
+                &["file|a.rs · L3–9|src/a.rs:3-9"],
+            ),
             (
                 "[a.rs](one/a.rs) [a.rs](two/a.rs)",
                 &["file|a.rs · one|one/a.rs", "file|a.rs · two|two/a.rs"],

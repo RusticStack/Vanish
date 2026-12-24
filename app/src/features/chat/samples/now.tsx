@@ -34,6 +34,7 @@ const cases: Record<string, Partial<ChatState>> = {
   background: {
     waiting: {
       title: "Waiting on 1 subagent and 1 command",
+      yours: false,
       detail: "Check the limits, bun run dev",
       commands: false,
       startedAt: null,
@@ -45,12 +46,13 @@ const cases: Record<string, Partial<ChatState>> = {
           title: "bun run dev",
           awaited: false,
           startedAt: minutes(5),
-          command: { item: "b", command: "bun run dev", output: { runs: [], plain: "Listening on 3000", cut: false }, exitCode: null, running: true },
+          command: { item: "b", command: "bun run dev", output: { runs: [], plain: "Listening on 3000", cut: false }, exitCode: null, running: true, loading: false },
         },
       ],
     },
   },
-  one: { waiting: { title: "Running a command", detail: null, commands: true, startedAt: minutes(1), tasks: [{ id: "a", kind: "command", title: "Command", awaited: false, startedAt: minutes(1) }] } },
+  one: { waiting: { title: "Running a command", yours: false, detail: null, commands: true, startedAt: minutes(1), tasks: [{ id: "a", kind: "command", title: "Command", awaited: false, startedAt: minutes(1) }] } },
+  yours: { yours: { title: "Waiting on you", yours: true, detail: "Sign in to the shop", commands: false, startedAt: null, tasks: [{ id: "a", kind: "task", title: "Sign in to the shop", awaited: true, activity: "The page is open in your browser", startedAt: minutes(4) }] } },
   snoozed: { rest: { kind: "snoozed", at: Date.now() + 3 * 3_600_000 } },
   settled: { rest: { kind: "settled", at: minutes(125) } },
   woke: { rest: { kind: "woke", at: null } },

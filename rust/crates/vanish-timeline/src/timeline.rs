@@ -13,7 +13,9 @@ use vanish_contracts::{
 use crate::entry::{self, Attempt, Derived, Entry, Kind};
 use crate::input::{ChatContext, ClientState, Settings, View};
 use crate::item::head;
-use crate::row::{PlanStatus, Role, Row, RowKind, Source, Text, WorkEntry, WorktreeSetupRow};
+use crate::row::{
+    PlanStatus, Role, Row, RowKind, Source, Text, WorkEntry, WorkingRow, WorktreeSetupRow,
+};
 use crate::rows::{self, Built, Chat};
 use crate::state::{self, BackgroundTask, RunState, TaskList, TurnDiff, Working};
 use crate::text::wire;
@@ -202,13 +204,36 @@ impl Timeline {
         Some(&self.slots[*self.slot_of.get(item_id)?].source)
     }
 
+    /// The item a background task runs as.
+    #[must_use]
+    pub fn task_item(&self, task: &BackgroundTask) -> Option<&Source> {
+        let mut sources = self.slots.iter().rev().map(|slot| &slot.source);
+        sources.find(|source| state::runs_as(task, &source.item))
+    }
+
+    /// The newest subagent item of a child chat, or of one of the named tasks.
+    #[must_use]
+    pub fn subagent(&self, child: &str, tasks: &[&str]) -> Option<&Source> {
+        let mut sources = self.slots.iter().rev().map(|slot| &slot.source);
+        sources.find(|source| match &source.item {
+            TurnItem::Subagent(agent) if tasks.is_empty() => agent
+                .child_thread_id
+                .as_ref()
+                .is_some_and(|id| id.as_str() == child),
+            TurnItem::Subagent(agent) => tasks.contains(&agent.subagent_id.as_str()),
+            _ => false,
+        })
+    }
+
     /// The item find or a row calls `id`: a message by its own id, anything else by the item's.
     #[must_use]
     pub fn entry(&self, id: &str) -> Option<&Source> {
-        self.item(id).or_else(|| {
-            let slot = self.slots.iter().rev().find(|slot| *slot.id == *id)?;
-            Some(&slot.source)
-        })
+        Some(&self.slots[self.place(id)?].source)
+    }
+
+    fn place(&self, id: &str) -> Option<usize> {
+        let by_item = self.slot_of.get(id).copied();
+        by_item.or_else(|| self.slots.iter().rposition(|slot| *slot.id == *id))
     }
 
     /// Runs, sessions and the rest of what the rows are derived from.
@@ -629,11 +654,10 @@ impl Timeline {
         self.state.working.clone()
     }
 
-    /// The fold that must be open for the item to be on screen, if any.
+    /// The fold that must be open for the item to be on screen, if any. `id` as for [`Self::entry`].
     #[must_use]
-    pub fn fold_containing(&self, item_id: &str) -> Option<FoldRef> {
-        let at = *self.slot_of.get(item_id)?;
-        let source = &self.slots[at].source;
+    pub fn fold_containing(&self, id: &str) -> Option<FoldRef> {
+        let source = &self.slots[self.place(id)?].source;
         let id = self
             .entries
             .iter()
@@ -1051,7 +1075,22 @@ impl Timeline {
             .iter()
             .position(|row| matches!(row.kind, RowKind::Working(_)));
         let carries = working_at.is_some() || end_working.is_some();
+        let change_working = |row: &mut Arc<Row>, change: &dyn Fn(&mut WorkingRow)| {
+            if let RowKind::Working(working) = &mut Arc::make_mut(row).kind {
+                change(working);
+            }
+        };
         if handed_off && wire(&setup.phase) == "running" && carries {
+            let snapshot = Some(Arc::clone(setup));
+            let row = match working_at {
+                Some(at) => rows.get_mut(at),
+                None => end_working.as_mut(),
+            };
+            if let Some(row) = row {
+                change_working(row, &|working| {
+                    working.background_setup.clone_from(&snapshot);
+                });
+            }
             return false;
         }
         let plain = |key: &str, kind| {
@@ -1095,6 +1134,7 @@ impl Timeline {
             let at = users.get(turn + 1).map_or(rows.len(), |user| user.0);
             rows.insert(at, card);
         } else if let Some(at) = working_at.filter(|_| owns_slot) {
+            change_working(&mut rows[at], &|working| working.preparing = true);
             rows.insert(at + 1, card);
         } else {
             let at = users.first().map_or(rows.len(), |user| user.0 + 1);
@@ -1102,10 +1142,12 @@ impl Timeline {
             if owns_slot {
                 let working = plain(
                     rows::WORKING_KEY,
-                    RowKind::Working(crate::row::WorkingRow {
+                    RowKind::Working(WorkingRow {
                         started_at: millis(&setup.started_at),
                         agents: None,
                         compacting: false,
+                        preparing: true,
+                        background_setup: None,
                     }),
                 );
                 rows.insert(at, working);

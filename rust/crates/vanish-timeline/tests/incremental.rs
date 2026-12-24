@@ -569,3 +569,33 @@ fn long_chats_match_from_scratch() {
     }
     println!("{steps} updates checked");
 }
+
+/// The server's find names a message by its message id, everything else by its item's.
+#[test]
+fn a_message_is_found_by_its_own_id_also_inside_a_fold() {
+    let mut folded = 0;
+    for (name, projection) in recordings() {
+        let projection: Projection = serde_json::from_value(projection).unwrap();
+        let mut timeline = Timeline::new(Settings::default()).unwrap();
+        timeline.load_projection(&projection);
+        for item in &projection.visible_turn_items {
+            let message = match &item.item {
+                vanish_contracts::OrchestrationV2TurnItem::UserMessage(v) => v.message_id.as_str(),
+                vanish_contracts::OrchestrationV2TurnItem::AssistantMessage(v) => {
+                    v.message_id.as_str()
+                }
+                _ => continue,
+            };
+            let id = item.source_item_id.as_str();
+            if message == id {
+                continue;
+            }
+            let found = timeline.entry(message).unwrap();
+            assert_eq!(found.source_item_id.as_str(), id, "{name}");
+            let fold = timeline.fold_containing(message);
+            assert_eq!(fold, timeline.fold_containing(id), "{name}: {message}");
+            folded += usize::from(fold.is_some());
+        }
+    }
+    assert!(folded > 0, "no recording folds a message");
+}

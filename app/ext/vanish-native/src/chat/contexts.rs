@@ -40,6 +40,8 @@ pub struct ChatPromptContext {
     pub language: Option<SharedString>,
     /// A path, a chat, a message or an attachment, by its kind.
     pub target: Option<SharedString>,
+    /// The server of a chat, when it is another one.
+    pub server: Option<SharedString>,
     /// The text has no link to it, so it has to be shown beside it.
     pub loose: bool,
 }
@@ -47,16 +49,17 @@ pub struct ChatPromptContext {
 pub fn contexts(
     context: Option<&OrchestrationMessageContext>,
     text: &str,
+    server_of: &dyn Fn(&str) -> Option<SharedString>,
 ) -> Vec<ChatPromptContext> {
     let records = context.map_or(&[][..], |context| &context.records);
     let shown = records.iter().map(|record| ChatPromptContext {
         loose: !text.contains(&format!("/{})", record.context_id())),
-        ..card(record)
+        ..card(record, server_of)
     });
     shown.collect()
 }
 
-fn card(record: &Record) -> ChatPromptContext {
+fn card(record: &Record, server_of: &dyn Fn(&str) -> Option<SharedString>) -> ChatPromptContext {
     let new = |kind, label: &str, title: &str| ChatPromptContext {
         id: shared(record.context_id()),
         kind,
@@ -67,6 +70,7 @@ fn card(record: &Record) -> ChatPromptContext {
         code: None,
         language: None,
         target: None,
+        server: None,
         loose: false,
     };
     let some = |text: &str| (!text.trim().is_empty()).then(|| shared(text));
@@ -149,6 +153,7 @@ fn card(record: &Record) -> ChatPromptContext {
         Record::Skill(skill) => new(ChatPromptContextKind::Skill, &skill.label, &skill.name),
         Record::Thread(thread) => ChatPromptContext {
             target: some(thread.thread_id.as_str()),
+            server: server_of(thread.environment_id.as_str()),
             ..new(ChatPromptContextKind::Thread, &thread.label, &thread.title)
         },
         Record::Environment(environment) => new(

@@ -5,6 +5,7 @@ mod shape;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use nsh_core::prelude::*;
@@ -17,12 +18,12 @@ use vanish_client::{Changes, ChatKey, Client, Phase, ServerKey, ServerSnapshot};
 use crate::live::{self, ListChange, LiveList, LiveValue, Rows};
 use crate::pictures::{self, Place};
 use crate::threads::Provider;
+pub use shape::{SidebarMark, driver, millis};
 use shape::{
     SidebarAction, SidebarChat, SidebarDetails, SidebarDrop, SidebarGroupVerb, SidebarHit,
-    SidebarMenu, SidebarName, SidebarOptions, SidebarProject, SidebarRow, SidebarSnooze,
-    SidebarSummary, SidebarVerb, providers, whole,
+    SidebarMenu, SidebarName, SidebarOptions, SidebarProject, SidebarRow, SidebarSnooze, SidebarSummary,
+    SidebarVerb, providers, whole,
 };
-pub use shape::{SidebarMark, driver, millis};
 
 /// How many threads a search lists.
 const HITS: usize = 50;
@@ -139,8 +140,13 @@ fn read_projects(client: &Client) -> Vec<SidebarProject> {
 
 /// The projects someone can choose.
 fn entries(servers: &[ServerSnapshot]) -> Vec<side::ProjectEntry> {
-    let (grouping, order, manual) = CHOICES
-        .with_borrow(|choices| (choices.list(0).grouping, choices.order(), choices.manual()));
+    let (grouping, order, manual) = CHOICES.with_borrow(|choices| {
+        (
+            choices.list(0).grouping,
+            choices.order(),
+            choices.manual(),
+        )
+    });
     let mut entries = side::projects(servers, &grouping, order, &manual);
     entries.retain(|entry| !entry.archived && !entry.scratch);
     entries
@@ -152,7 +158,7 @@ fn picture_places(project: &str) -> Option<Vec<Place>> {
     Some(shape::places(entry))
 }
 
-fn connected() -> Result<Rc<Client>, String> {
+fn connected() -> Result<Arc<Client>, String> {
     live::client().ok_or_else(|| "Not connected to a server.".to_owned())
 }
 

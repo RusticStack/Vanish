@@ -729,6 +729,8 @@ fn working_row(
             started_at: started_at.or(chat.started_at),
             agents: agents.cloned(),
             compacting,
+            preparing: false,
+            background_setup: None,
         }),
     )
 }

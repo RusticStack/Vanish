@@ -8,6 +8,8 @@ use vanish_contracts::{
     OrchestrationV2TurnItem as Item, WorktreeSetupSnapshot,
 };
 
+use crate::tool::own;
+
 /// Shared text: cloning a row never copies it.
 pub type Text = Arc<str>;
 
@@ -217,6 +219,21 @@ pub struct WorkEntry {
     pub source: Source,
 }
 
+impl WorkEntry {
+    /// The other chat a finished tool call read, wrote to, started or stopped, and the environment
+    /// it is in when the call names one.
+    #[must_use]
+    pub fn chat(&self) -> Option<(String, Option<String>)> {
+        let Item::DynamicTool(tool) = &self.source.item else {
+            return None;
+        };
+        let output = tool.output.as_ref().unwrap_or(&serde_json::Value::Null);
+        let done = self.status == Some(ToolStatus::Completed);
+        let chat = own::chat_of(tool.tool_name.as_deref()?, &tool.input, output)?;
+        (done && chat.0 != tool.thread_id.as_str()).then_some(chat)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct QuestionCard {
     pub answers: Vec<QuestionAnswer>,
@@ -315,6 +332,10 @@ pub struct WorkingRow {
     pub started_at: Option<i64>,
     pub agents: Option<WorkingAgents>,
     pub compacting: bool,
+    /// The chat's worktree is made; no agent works yet.
+    pub preparing: bool,
+    /// A setup script that still runs while the agent works.
+    pub background_setup: Option<Arc<WorktreeSetupSnapshot>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

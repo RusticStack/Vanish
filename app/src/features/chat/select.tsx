@@ -49,7 +49,7 @@ export function selection(view: ChatView, area: () => ViewRef | null) {
     let thread = "";
     if (!(await act(view, "Could not start a side chat.", view.feed.fork(null, true).then((made) => (thread = made))))) return;
     quote({ server: view.chat.server, thread }, said);
-    openChat(view, thread, "Side chat", true);
+    openChat(view, { thread, title: "Side chat" }, true);
   };
   const command: Command = { id: "chat.citeSelection", title: "Cite selection in composer", icon: "quote", enabled: () => text() !== null, run: cite };
   return { selected, text, cite, aside, command };

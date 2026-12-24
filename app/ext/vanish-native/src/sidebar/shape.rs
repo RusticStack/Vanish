@@ -460,16 +460,12 @@ fn thread(row: &side::ThreadRow, label: SharedString, providers: Vec<Provider>) 
         time: row.time.map(millis),
         wakes_at: row.wakes_at.map(millis),
         pinned: row.pinned,
-        pull_request: row
-            .pull_requests
-            .shown
-            .as_ref()
-            .map(|shown| SidebarPullRequest {
-                number: number(shown.number),
-                url: shown.url.clone(),
-                state: Some(standing(row.pull_requests.state)),
-                checks: None,
-            }),
+        pull_request: row.pull_requests.shown.as_ref().map(|shown| SidebarPullRequest {
+            number: number(shown.number),
+            url: shown.url.clone(),
+            state: Some(standing(row.pull_requests.state)),
+            checks: None,
+        }),
         pull_requests: row.pull_requests.count,
         subagents: row.subagents,
         open: row.open,
@@ -823,10 +819,7 @@ impl SidebarOptions {
     }
 
     pub fn manual(&self) -> Vec<side::ProjectKey> {
-        self.manual_order
-            .iter()
-            .map(|key| key.as_str().into())
-            .collect()
+        self.manual_order.iter().map(|key| key.as_str().into()).collect()
     }
 }
 

@@ -1,6 +1,7 @@
 // The rows of a chat in a list that opens at its end, follows it, and stays where the reader is.
 import { cleanup, computed, effect, List, reduceMotion, signal, View, type ListRef } from "nsh";
 import { chatKey, setting } from "../../shell/api";
+import { provideChatScroll } from "../../shell/chat-scroll";
 import { keyContext } from "../../shell/keys/context";
 import { cx } from "../../ui";
 import { Foot, Head } from "./edges";
@@ -178,6 +179,14 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position) 
   });
 
   props.onReady({ away, first, toEnd, page, toStart });
+  // The message field has the page keys while the user writes.
+  if (view.chat) {
+    provideChatScroll(view.chat, (to) => {
+      if (to === "start") toStart();
+      else if (to === "end") toEnd();
+      else page(to === "pageUp" ? -1 : 1);
+    });
+  }
   // A message sent from here is followed wherever the reader was.
   const newest = computed(() => view.state().lastPrompt ?? null);
   let known = once(newest);

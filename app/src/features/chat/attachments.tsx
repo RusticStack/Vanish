@@ -1,15 +1,15 @@
 // The pictures and files of a message.
 import { Image, signal, Text, View } from "nsh";
 import type { ChatFile, ChatPrompt } from "vanish-native";
-import { Button, cx, Icon, tooltip, type IconName } from "../../ui";
-import { loading, save, type Asset } from "./assets";
-import { show } from "./images";
+import { Button, cx, fileIcon, Icon, tooltip } from "../../ui";
+import { loading, openOutside, save, type Asset } from "./assets";
+import { Playable, show } from "./images";
 import { act, once, type ChatView } from "./view";
 
 const assetOf = (file: ChatFile): Asset => ({ kind: "attachment", at: file.id, name: file.name, media: file.kind === "video" || file.kind === "audio" ? file.kind : undefined });
 
 function Tile(props: { view: ChatView; file: ChatFile; files: readonly ChatFile[]; class: string; alone?: boolean }) {
-  const picture = loading(props.view, assetOf(once(() => props.file)));
+  const picture = loading(props.view, () => assetOf(props.file));
   return (
     <View
       role="button"
@@ -66,7 +66,11 @@ function Pictures(props: { view: ChatView; files: readonly ChatFile[] }) {
   );
 }
 
-const icons: Record<ChatFile["kind"], IconName> = { image: "image", video: "film", audio: "music", file: "file-text" };
+/** "PDF · 1.2 MB" */
+const about = (file: ChatFile) => {
+  const ending = /\.([a-z\d]{1,8})$/i.exec(file.name)?.[1];
+  return `${ending ? ending.toUpperCase() : "File"} · ${file.size}`;
+};
 
 function Card(props: { view: ChatView; file: ChatFile }) {
   const busy = signal(false);
@@ -76,18 +80,25 @@ function Card(props: { view: ChatView; file: ChatFile }) {
     await act(props.view, `Could not download ${props.file.name}`, save(props.view, assetOf(props.file)));
     busy.set(false);
   };
+  const open = () => {
+    if (props.file.kind === "audio") show(props.view, assetOf(props.file));
+    else void act(props.view, `Could not open ${props.file.name}`, openOutside(props.view, assetOf(props.file)));
+  };
   return (
     <View class="w-64 flex-row items-center gap-3 rounded-2xl bg-message-surface py-2 pl-2 pr-1" tooltip={tooltip(props.file.name)}>
-      {assetOf(once(() => props.file)).media ? (
-        <Button variant="secondary" size="icon" icon="play" accessibilityLabel={`Play ${props.file.name}`} hint="Play" onPress={() => show(props.view, assetOf(props.file))} />
-      ) : (
+      <View
+        role="button"
+        class="group min-w-0 flex-1 flex-row items-center gap-3 rounded-lg focus-visible:ring-2 focus-visible:ring-ring"
+        accessibilityLabel={`${props.file.kind === "audio" ? "Play" : "Preview"} ${props.file.name}`}
+        onPress={open}
+      >
         <View class="size-9 items-center justify-center rounded-lg bg-background/60">
-          <Icon name={icons[props.file.kind]} />
+          <Icon name={props.file.kind === "audio" ? "play" : fileIcon(props.file.name)} />
         </View>
-      )}
-      <View class="min-w-0 flex-1">
-        <Text class="truncate text-sm font-medium text-foreground">{props.file.name}</Text>
-        <Text class="truncate text-xs text-muted-foreground">{props.file.size}</Text>
+        <View class="min-w-0 flex-1">
+          <Text class="truncate text-sm font-medium text-foreground group-hover:underline">{props.file.name}</Text>
+          <Text class="truncate text-xs text-muted-foreground">{about(props.file)}</Text>
+        </View>
       </View>
       <Button variant="ghost-muted" size="icon-xs" icon="download" loading={busy()} accessibilityLabel={`Download ${props.file.name}`} hint="Download" onPress={() => void download()} />
     </View>
@@ -99,20 +110,28 @@ const MANY = 4;
 const FIRST = 3;
 
 export function Files(props: { view: ChatView; prompt: ChatPrompt }) {
-  const all = props.view.kept(`files:${props.prompt.id}`, false);
+  const all = () => props.view.kept(`files:${props.prompt.id}`, false);
   const pictures = () => props.prompt.files.filter((file) => file.kind === "image");
-  const others = () => props.prompt.files.filter((file) => file.kind !== "image");
-  const shown = () => (all() || others().length <= MANY ? others() : others().slice(0, FIRST));
+  const videos = () => props.prompt.files.filter((file) => file.kind === "video");
+  const others = () => props.prompt.files.filter((file) => file.kind === "audio" || file.kind === "file");
+  const shown = () => (all()() || others().length <= MANY ? others() : others().slice(0, FIRST));
   return (
     <View class="items-end gap-1.5">
       <If when={pictures().length > 0}>
         <Pictures view={props.view} files={pictures()} />
       </If>
+      <If when={videos().length > 0}>
+        <View class="w-80 flex-row flex-wrap justify-end gap-2">
+          <Each of={videos()} key={(file) => file.id}>
+            {(file) => <Playable name={file().name} class="aspect-[4/3] w-39 rounded-2xl" onPress={() => show(props.view, assetOf(file()))} />}
+          </Each>
+        </View>
+      </If>
       <Each of={shown()} key={(file) => file.id}>
         {(file) => <Card view={props.view} file={file()} />}
       </Each>
       <If when={others().length > MANY}>
-        <Button variant="ghost-muted" size="xs" label={all() ? "Show less" : `Show ${others().length - FIRST} more`} expanded={all()} onPress={() => all.set(!all())} />
+        <Button variant="ghost-muted" size="xs" label={all()() ? "Show less" : `Show ${others().length - FIRST} more`} expanded={all()()} onPress={() => (props.view.hold(), all().set(!all()()))} />
       </If>
     </View>
   );

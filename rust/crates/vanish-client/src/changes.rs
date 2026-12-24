@@ -225,7 +225,8 @@ impl Changes {
         self.chats.entry(key.clone()).or_default()
     }
 
-    pub(crate) fn merge(&mut self, later: Self) {
+    /// Adds what changed after these changes, for an app that could not hand them on at once.
+    pub fn merge(&mut self, later: Self) {
         self.server_list |= later.server_list;
         for (key, changes) in later.servers {
             self.servers.entry(key).or_default().merge(changes);

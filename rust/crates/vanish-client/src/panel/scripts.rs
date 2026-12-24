@@ -187,10 +187,7 @@ mod tests {
         assert_eq!(slug("  Dev server (watch) "), "dev-server-watch");
         assert_eq!(slug("Ünï!"), "n");
         assert_eq!(slug("!!!"), "script");
-        assert_eq!(
-            slug("run the very long integration suite"),
-            "run-the-very-long-integr"
-        );
+        assert_eq!(slug("run the very long integration suite"), "run-the-very-long-integr");
     }
 
     #[test]

@@ -303,16 +303,10 @@ mod tests {
 
     #[test]
     fn a_typed_path_is_read_as_its_server_writes_it() {
-        assert_eq!(
-            folder(" C:/work/../code/app\\ ", true).as_deref(),
-            Ok("C:\\code\\app")
-        );
+        assert_eq!(folder(" C:/work/../code/app\\ ", true).as_deref(), Ok("C:\\code\\app"));
         assert_eq!(folder("//srv//./api/", false).as_deref(), Ok("/srv/api"));
         assert_eq!(folder("~/../shared", false).as_deref(), Ok("~/../shared"));
-        assert_eq!(
-            folder("\\\\nas\\code\\app", true).as_deref(),
-            Ok("\\\\nas\\code\\app")
-        );
+        assert_eq!(folder("\\\\nas\\code\\app", true).as_deref(), Ok("\\\\nas\\code\\app"));
         assert!(folder("C:\\work", false).is_err());
         assert!(folder("work/app", true).is_err());
     }
@@ -346,18 +340,12 @@ mod tests {
     fn a_pull_request_is_a_number_a_page_or_a_checkout_command() {
         let page = Some("https://github.com/acme/harbor/pull/42".to_owned());
         assert_eq!(pull_request(" #42 "), Some("42".to_owned()));
-        assert_eq!(
-            pull_request("gh pr checkout 42 --force"),
-            Some("42".to_owned())
-        );
+        assert_eq!(pull_request("gh pr checkout 42 --force"), Some("42".to_owned()));
         assert_eq!(
             pull_request("https://github.com/acme/harbor/pull/42/files#r1"),
             page
         );
-        assert_eq!(
-            pull_request("https://github.com/acme/harbor/issues/42"),
-            None
-        );
+        assert_eq!(pull_request("https://github.com/acme/harbor/issues/42"), None);
         assert_eq!(pull_request("0"), None);
         assert_eq!(pull_request("my-branch"), None);
     }

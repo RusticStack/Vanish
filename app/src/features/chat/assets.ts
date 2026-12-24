@@ -1,9 +1,9 @@
 // Where the pictures and files of a chat are loaded from.
-import { signal } from "nsh";
+import { computed, effect, openUrl, signal } from "nsh";
 import { FileDialog } from "nsh/desktop";
 import type { ChatAddress, ChatAssetKind } from "vanish-native";
 import { chatKey } from "../../shell/api";
-import type { ChatView } from "./view";
+import { once, type ChatView } from "./view";
 
 /** A picture or file: one with an address of its own, or one its server keeps. */
 export interface Asset {
@@ -22,12 +22,21 @@ const mediaOf = (address: string) => played[/\.(\w+)(?:[?#].*)?$/.exec(address)?
 
 const web = /^(https?:|data:image\/)/i;
 
+/** A percent sign in a file's name need not begin a code. */
+const decoded = (path: string) => {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+};
+
 /** What an address in a message names. */
 export function assetAt(address: string, name: string): Asset {
   const media = mediaOf(address);
   if (web.test(address)) return { kind: "web", at: address, name, media };
   const path = address.replace(/^(sandbox:|file:\/\/)/i, "").replace(/^\/([a-z]:)/i, "$1");
-  return { kind: "file", at: address === path ? path : decodeURIComponent(path), name, media };
+  return { kind: "file", at: address === path ? path : decoded(path), name, media };
 }
 
 // Asked again this long before an address ends.
@@ -36,9 +45,11 @@ const EARLY = 60_000;
 /** Addresses of the servers' copies, while the app runs. */
 const known = new Map<string, Promise<ChatAddress>>();
 
+const nameOf = (view: ChatView, asset: Asset) => [view.chat ? chatKey(view.chat) : "", asset.kind, asset.at, asset.index ?? 0].join("|");
+
 export async function addressOf(view: ChatView, asset: Asset, again = false): Promise<string> {
   if (asset.kind === "web") return asset.at;
-  const key = [view.chat ? chatKey(view.chat) : "", asset.kind, asset.at, asset.index ?? 0].join("|");
+  const key = nameOf(view, asset);
   const held = again ? undefined : await known.get(key);
   if (held && held.expiresAt - EARLY > Date.now()) return held.url;
   const asked = view.feed.asset(asset.kind, asset.at, asset.index ?? null);
@@ -47,17 +58,34 @@ export async function addressOf(view: ChatView, asset: Asset, again = false): Pr
   return (await asked).url;
 }
 
-/** A picture as it loads: its address once that is known, and whether it cannot be shown. */
-export function loading(view: ChatView, asset: Asset) {
-  const src = signal<string | null>(asset.kind === "web" ? asset.at : null);
+/** A picture as it loads: its address once that is known, and whether it cannot be shown. A cell is given other pictures. */
+export function loading(view: ChatView, asset: () => Asset) {
+  const at = (wanted: Asset) => (wanted.kind === "web" ? wanted.at : null);
+  const src = signal<string | null>(at(once(asset)));
   const failed = signal(false);
-  let retried = asset.kind === "web";
-  const ask = (again: boolean) =>
-    addressOf(view, asset, again).then(
-      (address) => src.set(address),
-      () => failed.set(true),
+  let retried = false;
+  let asked = 0;
+  const ask = (wanted: Asset, again: boolean) => {
+    const mine = ++asked;
+    addressOf(view, wanted, again).then(
+      (address) => {
+        if (mine === asked) src.set(address);
+      },
+      () => {
+        if (mine === asked) failed.set(true);
+      },
     );
-  if (asset.kind !== "web") void ask(false);
+  };
+  const name = computed(() => nameOf(view, asset()));
+  effect(() => {
+    name();
+    const wanted = once(asset);
+    asked += 1;
+    retried = wanted.kind === "web";
+    failed.set(false);
+    src.set(at(wanted));
+    if (!retried) ask(wanted, false);
+  });
   return {
     src,
     failed,
@@ -66,10 +94,16 @@ export function loading(view: ChatView, asset: Asset) {
       if (retried) failed.set(true);
       else {
         retried = true;
-        void ask(true);
+        ask(once(asset), true);
       }
     },
   };
+}
+
+/** Opens the server's copy in the web browser. */
+export async function openOutside(view: ChatView, asset: Asset) {
+  const url = await addressOf(view, asset);
+  if (!(await openUrl(url)).opened) throw new Error("The browser could not be started.");
 }
 
 /** Asks where to, and saves the server's copy there. */

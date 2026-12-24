@@ -106,7 +106,7 @@ function Relayed(props: { view: ChatView; prompt: ChatPrompt }) {
       >
         <Icon name={props.prompt.author === "automation" ? "calendar-clock" : "messages-square"} />
         <If when={props.prompt.sender} else={<Text class="shrink-0 text-sm text-muted-foreground">{title()}</Text>}>
-          {(sender) => <TextButton class="max-w-[50%]" label={title()} hint={`Open thread ${title()}`} onPress={() => openChat(props.view, sender().thread, sender().title, false)} />}
+          {(sender) => <TextButton class="max-w-[50%]" label={title()} hint={`Open thread ${title()}`} onPress={() => openChat(props.view, sender(), false)} />}
         </If>
         <Text class="min-w-0 flex-1 truncate text-sm text-foreground">{props.prompt.summary}</Text>
         <Icon name="chevron-down" size="sm" class={cx("transition-transform duration-200 motion-reduce:transition-none", open()() && "rotate-180")} />

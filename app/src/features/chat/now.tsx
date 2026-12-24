@@ -6,7 +6,7 @@ import { client, timeAgo } from "../../shell/api";
 import { Button, cx, focusRing, Icon, toast, type IconName } from "../../ui";
 import { Command } from "./details";
 import { openChat, openWeb } from "./links";
-import { clock, elapsed, TextButton } from "./parts";
+import { Counting, TextButton } from "./parts";
 import { act, once, type ChatView } from "./view";
 
 const text = "text-xs text-muted-foreground";
@@ -22,11 +22,6 @@ function Line(props: { icon: IconName; tint?: string; title: string; detail?: st
     </View>
   );
 }
-
-const Counting = (props: { since: number }) => {
-  const now = clock();
-  return <Text class={cx("shrink-0 tabular-nums", text)}>{elapsed(now() - props.since)}</Text>;
-};
 
 /** An action that can be pressed once until it is done. */
 function Action(props: { label: string; busy: string; hint?: string; run: () => Promise<unknown> }) {
@@ -72,14 +67,14 @@ function Needs(props: { view: ChatView; needs: ChatNeeds }) {
       <Text class={cx("shrink-0", text)}>{props.needs.title}</Text>
       <View class="min-w-0 flex-1 flex-row items-center gap-1.5 overflow-hidden">
         <Each of={props.needs.chats} key={(chat) => chat.thread}>
-          {(chat) => <TextButton class="text-xs" label={chat().title} hint={`Open ${chat().title}`} onPress={() => openChat(props.view, chat().thread, chat().title, true)} />}
+          {(chat) => <TextButton class="text-xs" label={chat().title} hint={`Open ${chat().title}`} onPress={(event) => openChat(props.view, chat(), true, event.modifiers.control)} />}
         </Each>
       </View>
       <TextButton
         class="text-xs font-medium"
         tone="foreground"
         label={first().question ? "Open question" : "Open approval"}
-        onPress={() => openChat(props.view, first().thread, first().title, true)}
+        onPress={(event) => openChat(props.view, first(), true, event.modifiers.control)}
       />
     </View>
   );
@@ -89,8 +84,10 @@ const icons: Record<ChatTask["kind"], IconName> = { subagent: "bot", command: "t
 
 function Task(props: { view: ChatView; task: ChatTask }) {
   const leads = () => props.task.thread != null || props.task.link != null;
+  // The command stands below, so it is not also the title.
+  const title = () => (props.task.command?.command.trim() === props.task.title.trim() ? "Command" : props.task.title);
   const open = (other: boolean) => {
-    if (props.task.thread != null) openChat(props.view, props.task.thread, props.task.title, true, other);
+    if (props.task.thread != null) openChat(props.view, { thread: props.task.thread, title: props.task.title }, true, other);
     else if (props.task.link != null) void openWeb(props.task.link);
   };
   return (
@@ -102,9 +99,10 @@ function Task(props: { view: ChatView; task: ChatTask }) {
         onPress={leads() ? (event) => open(event.modifiers.control) : undefined}
       >
         <Icon name={icons[props.task.kind]} size="sm" />
-        <Text class={cx("min-w-0 flex-1 truncate", text, props.task.kind === "command" && "font-mono")}>{props.task.title}</Text>
+        <Text class={cx("shrink-0", props.task.activity ? "max-w-[50%] truncate" : "min-w-0 flex-1 truncate", text)}>{title()}</Text>
+        <If when={props.task.activity}>{(activity) => <Text class={cx("min-w-0 flex-1 truncate opacity-70", text)}>{activity()}</Text>}</If>
         <Text class={cx("shrink-0 text-xs", props.task.needs ? "text-info-foreground" : "text-muted-foreground")}>
-          {props.task.needs === "question" ? "Open question" : props.task.needs ? "Open approval" : props.task.awaited ? "Waiting" : props.task.startedAt == null ? "Running" : ""}
+          {props.task.needs === "question" ? "Open question" : props.task.needs ? "Open approval" : props.task.awaited ? "Waiting" : "Running"}
         </Text>
         <If when={props.task.startedAt != null}>
           <Counting since={props.task.startedAt ?? 0} />
@@ -121,14 +119,31 @@ function Task(props: { view: ChatView; task: ChatTask }) {
   );
 }
 
+const sections = [
+  { title: "Subagents", has: (task: ChatTask) => task.kind === "subagent" },
+  { title: "Tasks", has: (task: ChatTask) => task.kind !== "subagent" && task.kind !== "pullRequest" },
+  { title: "Watching pull requests", has: (task: ChatTask) => task.kind === "pullRequest" },
+];
+
 /** Commands, monitors and subagents that go on after the turn ended. */
-function Background(props: { view: ChatView; waiting: ChatWaiting }) {
-  const open = props.view.kept("background", false);
+function Background(props: { view: ChatView; waiting: ChatWaiting; /** One Stop ends all of it, so it stands on one line only. */ stop: boolean }) {
+  const open = props.view.kept(props.waiting.yours ? "yours" : "background", false);
   // One task without output or a chat of its own says no more than the line.
   const more = computed(() => props.waiting.tasks.length > 1 || props.waiting.tasks.some((task) => task.command != null || task.thread != null || task.link != null));
+  const parts = computed(() =>
+    sections.flatMap(({ title, has }) => {
+      const tasks = props.waiting.tasks.filter(has);
+      return tasks.length === 0 ? [] : [{ title: title === "Tasks" && tasks.every((task) => task.kind === "command") ? "Commands" : title, tasks }];
+    }),
+  );
   return (
     <View class="w-full">
-      <Line icon={props.waiting.commands ? "terminal" : "circle-dashed"} title={props.waiting.title} detail={props.waiting.detail}>
+      <Line
+        icon={props.waiting.yours ? "user-alert-filled" : props.waiting.commands ? "terminal" : "circle-dashed"}
+        tint={props.waiting.yours ? "tint-info-foreground" : undefined}
+        title={props.waiting.title}
+        detail={props.waiting.detail}
+      >
         <If when={props.waiting.startedAt != null}>
           <Counting since={props.waiting.startedAt ?? 0} />
         </If>
@@ -144,12 +159,23 @@ function Background(props: { view: ChatView; waiting: ChatWaiting }) {
             }}
           />
         </If>
-        <Action label="Stop" busy="Stopping..." hint="Stop background work" run={() => act(props.view, "Failed to stop background work.", props.view.feed.stop())} />
+        <If when={props.stop}>
+          <Action label="Stop" busy="Stopping..." hint="Stop background work" run={() => act(props.view, "Failed to stop background work.", props.view.feed.stop())} />
+        </If>
       </Line>
       <If when={open() && more()}>
         <Scroll class="ml-2.5 max-h-96 border-l border-border" contentClass="pl-2.5" accessibilityLabel="Background work">
-          <Each of={props.waiting.tasks} key={(task) => task.id}>
-            {(task) => <Task view={props.view} task={task()} />}
+          <Each of={parts()} key={(part) => part.title}>
+            {(part) => (
+              <View class="pt-0.5" role="group" accessibilityLabel={part().title}>
+                <If when={parts().length > 1}>
+                  <Text class="px-1.5 pt-0.5 text-xs font-medium text-muted-foreground/75">{part().title}</Text>
+                </If>
+                <Each of={part().tasks} key={(task) => task.id}>
+                  {(task) => <Task view={props.view} task={task()} />}
+                </Each>
+              </View>
+            )}
           </Each>
         </Scroll>
       </If>
@@ -231,7 +257,8 @@ export function Now(props: { view: ChatView }) {
       <Syncing view={props.view} />
       <If when={state().needs}>{(needs) => <Needs view={props.view} needs={needs()} />}</If>
       <If when={state().stop}>{(stop) => <Stopping view={props.view} stop={stop()} />}</If>
-      <If when={state().stop ? null : state().waiting}>{(waiting) => <Background view={props.view} waiting={waiting()} />}</If>
+      <If when={state().stop ? null : state().yours}>{(yours) => <Background view={props.view} waiting={yours()} stop={!state().waiting} />}</If>
+      <If when={state().stop ? null : state().waiting}>{(waiting) => <Background view={props.view} waiting={waiting()} stop />}</If>
       <If when={state().rest}>{(rest) => <Resting view={props.view} rest={rest()} />}</If>
     </>
   );

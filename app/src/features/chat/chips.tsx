@@ -1,16 +1,12 @@
 // Files and attached contexts, named in the line of the text.
 import { Scroll, Text, View } from "nsh";
-import { TextView, type MarkdownExtension, type TextViewCustomNode } from "nsh/base";
+import { TextView, type TextViewCustomNode } from "nsh/base";
 import { ChatLinks, type ChatPromptContext } from "vanish-native";
 import { fileMenu, openFile } from "../../shell/files";
 import { ContextMenu, cx, fileIcon, Icon, Popover, tooltip, type IconName } from "../../ui";
+import { partsOf } from "./chip-text";
 import { openChat, placeOf } from "./links";
 import type { ChatView } from "./view";
-
-/** What `ChatLinks.marked` writes into a text for each chip. */
-export const extensions: MarkdownExtension[] = [{ name: "chip", pattern: "\uE000([^\uE001]*)\uE001([^\uE001]*)\uE001([^\uE001]*)\uE001([^\uE002]*)\uE002" }];
-
-const read = (part: string | undefined) => (part ?? "").replace(/[\uE100-\uE17F]/g, (hidden) => String.fromCharCode(hidden.charCodeAt(0) - 0xe100));
 
 type Kind = ChatPromptContext["kind"];
 const kinds: Record<Kind, { icon: IconName; tone: string; tint: string; says: string }> = {
@@ -92,7 +88,7 @@ export function ContextChip(props: { view: ChatView; context: ChatPromptContext 
   if (context.kind === "mention" && target) return <FileChip view={view} label={context.label} path={target} panel />;
   if (context.kind === "thread" && target) {
     return (
-      <View role="link" accessibilityLabel={`${look.says}, ${context.title}`} class={cx(line, press)} tooltip={tooltip(context.title)} onPress={() => openChat(view, target, context.title, false)}>
+      <View role="link" accessibilityLabel={`${look.says}, ${context.title}`} class={cx(line, press)} tooltip={tooltip(context.title)} onPress={() => openChat(view, { thread: target, title: context.title, server: context.server }, false)}>
         <Label {...look} label={context.label} pressed />
       </View>
     );
@@ -123,7 +119,7 @@ export function ContextChip(props: { view: ChatView; context: ChatPromptContext 
 
 /** A chip of the text. A context whose record is gone still says what it was called. */
 export function Chip(props: { view: ChatView; node: TextViewCustomNode; contexts?: readonly ChatPromptContext[] }) {
-  const [kind, label, target, source] = ["1", "2", "3", "4"].map((part) => read(props.node.attributes?.[part])) as [string, string, string, string];
+  const [kind, label, target, source] = partsOf(props.node);
   const context = kind === "file" ? null : props.contexts?.find((context) => context.id === target.slice(target.lastIndexOf("/") + 1));
   return (
     <View class="max-w-full align-middle" copyText={source}>

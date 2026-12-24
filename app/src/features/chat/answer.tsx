@@ -60,7 +60,7 @@ export function Meta(props: { view: ChatView; meta: ChatAnswerMeta; always?: boo
 export function Answer(props: { view: ChatView; answer: ChatAnswer }) {
   return (
     <View class="group w-full gap-1.5 px-1 py-0.5" role="group" accessibilityLabel="Vanish">
-      <If when={props.answer.empty} else={<Markdown view={props.view} text={props.answer.text} voice="agent" streaming={props.answer.streaming} item={props.answer.id} />}>
+      <If when={props.answer.empty} else={<Markdown view={props.view} text={props.answer.text} voice="agent" streaming={props.answer.streaming} item={props.answer.id} sizes={props.answer.sizes} />}>
         <Text class="text-sm text-muted-foreground">(empty response)</Text>
       </If>
       <If when={props.answer.meta}>{(meta) => <Meta view={props.view} meta={meta()} />}</If>

@@ -5,7 +5,7 @@ use vanish_client::ChatKey;
 use vanish_client::contracts::{OrchestrationV2SearchThreadInput, methods};
 use vanish_timeline::{Role, RowKind, Timeline};
 
-use super::rows::shared;
+use super::rows::{entry_id, shared};
 use crate::live;
 
 /// One message of the user, for the strip at the edge of the chat.
@@ -74,7 +74,7 @@ pub fn latest(timeline: &Timeline) -> (Option<SharedString>, Option<SharedString
         let RowKind::Message(message) = &row.kind else {
             continue;
         };
-        let id = || Some(shared(message.source.source_item_id.as_str()));
+        let id = || Some(shared(entry_id(&message.source)));
         if message.role == Role::User {
             found.0 = id();
             break;
@@ -90,7 +90,7 @@ pub fn latest(timeline: &Timeline) -> (Option<SharedString>, Option<SharedString
 pub fn message_from(timeline: &Timeline, row: &str) -> Option<String> {
     let mut rows = timeline.rows().iter().skip_while(|one| *one.key != *row);
     rows.find_map(|row| match &row.kind {
-        RowKind::Message(message) => Some(message.source.source_item_id.as_str().to_owned()),
+        RowKind::Message(message) => Some(entry_id(&message.source).to_owned()),
         _ => None,
     })
 }
@@ -138,7 +138,7 @@ pub fn search_rows(
     for row in timeline.rows() {
         if let RowKind::Message(message) = &row.kind {
             let count = message.text().to_lowercase().matches(&query).count() as u64;
-            let id = message.source.source_item_id.as_str();
+            let id = entry_id(&message.source);
             hits.extend((0..count).map(|occurrence| (id.to_owned(), occurrence)));
         }
     }

@@ -42,7 +42,7 @@ function Parent(props: { view: ChatView; thread: string }) {
       role="button"
       class={cx("group mb-2 min-h-8 w-full select-none flex-row items-center gap-1.5 rounded-md px-0.5 py-1", focusRing)}
       accessibilityLabel={`Subagent of ${title()}. Open parent thread`}
-      onPress={() => openChat(props.view, props.thread, title(), false)}
+      onPress={() => openChat(props.view, { thread: props.thread, title: title() }, false)}
     >
       <LineIcon name="bot" />
       <Text class="shrink-0 text-sm text-muted-foreground group-hover:text-foreground">Subagent of</Text>

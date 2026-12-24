@@ -8,10 +8,10 @@ use vanish_client::contracts::{
     OrchestrationV2TurnItemStatus,
 };
 use vanish_client::{ServerSnapshot, ThreadShell};
-use vanish_timeline::{BackgroundKind, BackgroundTask, Timeline};
+use vanish_timeline::{BackgroundKind, BackgroundTask, Timeline, command_text};
 
 use super::detail::{ChatCommand, ChatOutputText};
-use super::rows::{number, shared, wire};
+use super::rows::{agent_title, number, one_line, shared, wire};
 
 /// A chat the user can open from here.
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -60,6 +60,8 @@ pub struct ChatTask {
     pub title: SharedString,
     /// The turn cannot end before it.
     pub awaited: bool,
+    /// What the subagent does now.
+    pub activity: Option<SharedString>,
     /// Epoch milliseconds.
     pub started_at: Option<f64>,
     /// The subagent's chat.
@@ -76,6 +78,8 @@ pub struct ChatTask {
 pub struct ChatWaiting {
     pub title: SharedString,
     pub detail: Option<SharedString>,
+    /// Only the user can finish it.
+    pub yours: bool,
     /// Only commands and monitors.
     pub commands: bool,
     /// Epoch milliseconds, when it is one task.
@@ -135,32 +139,56 @@ fn asks(thread: &ThreadShell) -> Option<bool> {
     ))
 }
 
+/// How a task is called, if it has a name.
+fn named(task: &BackgroundTask) -> Option<String> {
+    let name = task.description.as_deref()?;
+    let name = match task.kind {
+        BackgroundKind::Subagent => agent_title(name),
+        BackgroundKind::Command | BackgroundKind::Monitor => command_text(name),
+        BackgroundKind::BackgroundTask => name.trim().to_owned(),
+    };
+    (!name.is_empty()).then_some(name)
+}
+
 fn task(timeline: &Timeline, server: Option<&ServerSnapshot>, task: &BackgroundTask) -> ChatTask {
-    let id = task.native_item_id.as_deref().unwrap_or(&task.task_id);
-    let source = timeline.item(id);
-    let started = source.and_then(|source| serde_json::to_value(&source.item).ok());
+    let item = timeline.task_item(task).map(|source| &source.item);
+    let started = item.and_then(|item| serde_json::to_value(item).ok());
     let started = started
         .as_ref()
         .and_then(|item| item.get("startedAt")?.as_str());
-    let command = source.and_then(|source| match &source.item {
-        Item::CommandExecution(command) => Some(ChatCommand {
-            item: shared(command.id.as_str()),
-            command: shared(&command.input),
-            output: ChatOutputText::default(),
-            exit_code: None,
-            running: true,
-        }),
+    let ran = match item {
+        Some(Item::CommandExecution(command)) => Some(command),
         _ => None,
+    };
+    let command = task
+        .command
+        .as_deref()
+        .or(ran.map(|command| command.input.as_str()));
+    let command = command.map(|command| ChatCommand {
+        item: ran.map_or_else(SharedString::default, |command| shared(command.id.as_str())),
+        thread: task.source_thread_id.as_ref().map(shared),
+        command: shared(command_text(command)),
+        output: ChatOutputText::default(),
+        exit_code: None,
+        running: true,
+        loading: false,
+        missing: None,
     });
-    let child = task.child_thread_id.as_deref();
+    let agent = match item {
+        Some(Item::Subagent(agent)) => Some(agent),
+        _ => None,
+    };
+    let of_item = agent.and_then(|agent| agent.child_thread_id.as_ref());
+    let child = task
+        .child_thread_id
+        .as_deref()
+        .or(of_item.map(|id| id.as_str()))
+        .filter(|_| task.kind == BackgroundKind::Subagent);
     let shell = child.and_then(|child| server?.chats.threads.get(child));
     let needs = shell
         .and_then(|shell| asks(shell))
         .map(|question| if question { "question" } else { "approval" });
-    let name = task
-        .description
-        .clone()
-        .or_else(|| shell.map(|shell| shell.title.clone()));
+    let name = named(task).or_else(|| shell.map(|shell| agent_title(&shell.title)));
     ChatTask {
         id: shared(&task.task_id),
         kind: match task.kind {
@@ -179,6 +207,11 @@ fn task(timeline: &Timeline, server: Option<&ServerSnapshot>, task: &BackgroundT
             shared,
         ),
         awaited: task.awaited,
+        activity: agent
+            .and_then(|agent| agent.progress.as_deref())
+            .map(one_line)
+            .filter(|line| !line.is_empty())
+            .map(shared),
         started_at: super::rows::millis(started),
         thread: child.map(shared),
         needs: needs.map(Into::into),
@@ -187,39 +220,77 @@ fn task(timeline: &Timeline, server: Option<&ServerSnapshot>, task: &BackgroundT
     }
 }
 
-pub fn waiting(timeline: &Timeline, server: Option<&ServerSnapshot>) -> Option<ChatWaiting> {
+/// Work in the background: what only the user can finish, and the rest.
+pub fn waiting(
+    timeline: &Timeline,
+    server: Option<&ServerSnapshot>,
+) -> (Option<ChatWaiting>, Option<ChatWaiting>) {
     let work = timeline.background_work();
-    let held = work.iter().any(|task| task.awaited);
+    let (yours, others): (Vec<_>, Vec<_>) = work.into_iter().partition(|task| task.needs_user);
+    (
+        waiting_on(timeline, server, &yours, true),
+        waiting_on(timeline, server, &others, false),
+    )
+}
+
+fn waiting_on(
+    timeline: &Timeline,
+    server: Option<&ServerSnapshot>,
+    work: &[BackgroundTask],
+    yours: bool,
+) -> Option<ChatWaiting> {
+    // An awaited pull request or command, and every subagent, keep the chat from being done.
+    let held = work.iter().any(|task| {
+        task.awaited
+            || matches!(
+                task.kind,
+                BackgroundKind::Subagent | BackgroundKind::BackgroundTask
+            )
+    });
     let commands = work
         .iter()
-        .all(|task| matches!(task.kind, BackgroundKind::Command | BackgroundKind::Monitor));
+        .all(|task| !matches!(task.kind, BackgroundKind::Subagent));
     let mut tasks: Vec<ChatTask> = work.iter().map(|one| task(timeline, server, one)).collect();
-    let (title, detail) = match work.as_slice() {
+    let names = || {
+        let names: Vec<&str> = tasks.iter().map(|task| task.title.as_str()).collect();
+        shared(names.join(", "))
+    };
+    let (title, detail) = match work {
         [] => return None,
+        _ if yours => ("Waiting on you".to_owned(), Some(names())),
         [one] => {
             let doing = if held { "Waiting" } else { "Running" };
-            let title = match &one.description {
+            let title = match named(one) {
                 Some(name) => format!("{doing} · {name}"),
                 None if held => format!("Waiting on a {}", word(one.kind)),
                 None => format!("Running a {}", word(one.kind)),
             };
-            (title, None)
+            (title, tasks[0].activity.clone())
         }
         many => {
             let doing = if held { "Waiting on" } else { "Running" };
-            let names: Vec<&str> = many
-                .iter()
-                .filter_map(|task| task.description.as_deref())
-                .collect();
-            let detail = (!names.is_empty()).then(|| shared(names.join(", ")));
-            (format!("{doing} {}", counted(many)), detail)
+            let active = tasks.iter().find_map(|task| {
+                let activity = task.activity.as_ref()?;
+                Some(shared(format!("{}: {activity}", task.title)))
+            });
+            (
+                format!("{doing} {}", counted(many)),
+                Some(active.unwrap_or_else(names)),
+            )
         }
     };
-    // Those that wait for the user come first, then the other subagents.
-    tasks.sort_by_key(|task| (task.kind != ChatTaskKind::Subagent, task.needs.is_none()));
+    // Those that wait for the user come first, then the other subagents, pull requests last.
+    tasks.sort_by_key(|task| {
+        (
+            task.kind != ChatTaskKind::Subagent,
+            task.needs.is_none(),
+            task.kind == ChatTaskKind::PullRequest,
+        )
+    });
     Some(ChatWaiting {
         title: shared(title),
         detail,
+        yours,
         commands,
         started_at: match tasks.as_slice() {
             [task] => task.started_at,

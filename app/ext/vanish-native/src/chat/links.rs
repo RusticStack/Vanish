@@ -2,8 +2,8 @@
 
 use nsh_core::prelude::*;
 
-use super::chips;
 use super::rows::shared;
+use super::{chips, notes};
 
 /// A file a link or a code span names.
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -26,14 +26,18 @@ impl ChatLinks {
         file_link(&url)
     }
 
-    /// The text with its links to files and contexts marked for chips, or null when it has none.
+    /// The text as the text view reads it: its files and contexts marked for chips, its alerts with
+    /// titles. Null when there is nothing to change.
     pub fn marked(text: String) -> Option<String> {
-        chips::marked(&text)
+        let rewritten = notes::rewritten(&text);
+        chips::marked(rewritten.as_deref().unwrap_or(&text)).or(rewritten)
     }
 }
 
 pub(super) fn file_link(url: &str) -> Option<ChatFileLink> {
     let url = url.trim();
+    // A file in the agent's folder, as ChatGPT names it.
+    let url = url.strip_prefix("sandbox:").unwrap_or(url);
     let local = url.strip_prefix("file://").map(|path| {
         // `file:///C:/a` is `C:/a`, `file:///a` is `/a`.
         let drive = path.strip_prefix('/').filter(|rest| has_drive(rest));
@@ -56,7 +60,18 @@ pub(super) fn file_link(url: &str) -> Option<ChatFileLink> {
     })
 }
 
-fn has_drive(text: &str) -> bool {
+impl ChatFileLink {
+    /// The address that names this place again.
+    pub(super) fn address(&self) -> String {
+        match (self.line, self.end_line) {
+            (Some(line), Some(end)) => format!("{}:{line}-{end}", self.path),
+            (Some(line), None) => format!("{}:{line}", self.path),
+            (None, _) => self.path.to_string(),
+        }
+    }
+}
+
+pub(super) fn has_drive(text: &str) -> bool {
     let bytes = text.as_bytes();
     bytes.len() > 2
         && bytes[0].is_ascii_alphabetic()
@@ -174,6 +189,7 @@ mod tests {
             ("file:///home/a.ts#L3", "/home/a.ts", (Some(3), None, None)),
             ("notes/c#/a.cs", "notes/c#/a.cs", (None, None, None)),
             ("main.rs:7", "main.rs", (Some(7), None, None)),
+            ("sandbox:/tmp/out.csv", "/tmp/out.csv", (None, None, None)),
         ];
         for (url, path, place) in cases {
             let link = file_link(url).unwrap_or_default();

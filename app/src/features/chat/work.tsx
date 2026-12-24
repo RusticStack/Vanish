@@ -1,11 +1,12 @@
 // What the agent did: one line for each step, groups of steps, and the line of what runs now.
-import { Text, View } from "nsh";
-import type { ChatAgent, ChatAgents, ChatFailure, ChatFold, ChatGroup, ChatLine, ChatLive, ChatMarker, ChatThinking, ChatWork, ChatWorking } from "vanish-native";
-import { Button, cx, Icon, ProviderIcon, Spinner, tooltip } from "../../ui";
+import { List, signal, Text, View, windowSize, type PressEvent } from "nsh";
+import type { ChatAgent, ChatAgents, ChatFailure, ChatFold, ChatGroup, ChatLine, ChatLive, ChatMarker, ChatSetup, ChatThinking, ChatWork, ChatWorking } from "vanish-native";
+import { Button, cx, focusRing, Icon, Popover, ProviderIcon, Spinner } from "../../ui";
 import { Detail } from "./details";
 import { openChat, openWeb } from "./links";
-import { clock, elapsed, LineIcon, looks, prose, TextButton, Time } from "./parts";
-import { act, type ChatView } from "./view";
+import { Counting, Follow, LineIcon, looks, prose, TextButton, Time, took, ToolIcon } from "./parts";
+import { Setup } from "./setup";
+import { act, once, type ChatView } from "./view";
 
 const row = "min-h-6 w-full flex-row items-start gap-1.5 rounded-md px-0.5 py-0.5";
 const focus = "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70";
@@ -23,9 +24,10 @@ const HoverTime = (props: { line: { time?: ChatLine["time"] } }) => (
   <If when={props.line.time}>{(time) => <Time time={time()} class="hidden h-6 justify-center pr-1 group-hover:flex group-focus-visible:flex" />}</If>
 );
 
-export function Line(props: { view: ChatView; line: ChatLine; inset?: boolean }) {
+function Step(props: { view: ChatView; line: ChatLine; inset?: boolean; onDetail?: (height: number) => void }) {
   const look = () => looks[props.line.look];
-  const wraps = () => props.line.look === "error" || props.line.look === "warning" || props.line.chats.length > 0;
+  // Nothing opens the rest of a line without a detail, and every chat's name is a link.
+  const wraps = () => props.line.look === "error" || props.line.look === "warning" || props.line.chats.length > 0 || !props.line.expandable;
   return (
     <View class={cx("w-full", props.inset && "pl-4")}>
       <View
@@ -36,9 +38,10 @@ export function Line(props: { view: ChatView; line: ChatLine; inset?: boolean })
         accessibilityState={props.line.expandable ? { expanded: props.line.open } : undefined}
         onPress={props.line.expandable ? () => props.view.toggle("line", props.line.id) : undefined}
       >
-        <LineIcon name={props.line.icon} tint={look().icon} />
+        <ToolIcon logo={props.line.logo} name={props.line.icon} tint={look().icon} />
         <Text class={cx("min-w-0 shrink", prose, look().text, wraps() ? "py-px" : "truncate")}>{props.line.label}</Text>
         <If when={props.line.answer}>{(answer) => <Text class={cx("min-w-0 shrink truncate", prose, props.line.open ? "text-muted-foreground" : "text-foreground")}>{answer()}</Text>}</If>
+        <If when={props.line.beforeChats}>{(before) => <Text class={cx("shrink-0 text-muted-foreground", prose)}>{before()}</Text>}</If>
         <Each of={props.line.chats} key={(chat) => chat.thread}>
           {(chat) => (
             <TextButton
@@ -46,7 +49,7 @@ export function Line(props: { view: ChatView; line: ChatLine; inset?: boolean })
               tone="foreground"
               label={chat().title ?? "Open thread"}
               hint={chat().title ? `Open thread ${chat().title}` : "Open thread"}
-              onPress={() => openChat(props.view, chat().thread, chat().title, true)}
+              onPress={(event) => openChat(props.view, chat(), true, event.modifiers.control)}
             />
           )}
         </Each>
@@ -55,32 +58,95 @@ export function Line(props: { view: ChatView; line: ChatLine; inset?: boolean })
         <HoverTime line={props.line} />
         <If when={props.line.expandable}><Chevron open={props.line.open} /></If>
       </View>
-      <If when={props.line.open ? props.line.detail : null}>{(detail) => <Detail view={props.view} line={props.line.id} detail={detail()} />}</If>
+      <If when={props.line.open ? props.line.detail : null}>
+        {(detail) => (
+          <View onLayout={(event) => props.onDetail?.(event.bounds.size.height)}>
+            <Detail view={props.view} line={props.line.id} detail={detail()} />
+          </View>
+        )}
+      </If>
     </View>
   );
 }
 
-export function Work(props: { view: ChatView; work: ChatWork }) {
+function Line(props: { view: ChatView; line: ChatLine; inset?: boolean; onDetail?: (height: number) => void }) {
   return (
-    <View class="w-full" role="group" accessibilityLabel={props.work.grouped ? "Tool calls" : "Activity"}>
-      <Each of={props.work.lines} key={(line) => line.id}>
-        {(line) => <Line view={props.view} line={line()} inset={props.work.grouped} />}
-      </Each>
-    </View>
+    <If when={props.line.agent} else={<Step view={props.view} line={props.line} inset={props.inset} onDetail={props.onDetail} />}>
+      {(agent) => <AgentLine view={props.view} agent={agent()} />}
+    </If>
+  );
+}
+
+const LINE = 28;
+const MOST = 288;
+const most = () => Math.min(MOST, windowSize().height / 2);
+
+/** Many steps in a box that scrolls. It grows by what is open in it, and follows new steps while its end is shown. */
+function Steps(props: { view: ChatView; lines: readonly ChatLine[]; first: string }) {
+  const heights = signal<Readonly<Record<string, number>>>({});
+  const opened = () => props.lines.reduce((sum, line) => sum + (line.open ? (heights()[line.id] ?? 0) : 0), 0);
+  const place = props.view.kept(`steps:${props.first}`, 0);
+  return (
+    <List
+      each={props.lines}
+      keyExtractor={(line) => line.id}
+      style={{ height: most() + opened() }}
+      estimatedItemSize={LINE}
+      fadingEdgeLength={{ start: 20, end: 20 }}
+      contentOffset={{ y: once(place) }}
+      maintainVisibleContentPosition={{ autoscrollToBottomThreshold: LINE }}
+      accessibilityLabel="Tool calls"
+      onScroll={(event) => place.set(event.offset.y)}
+    >
+      {(line) => <Line view={props.view} line={line()} inset onDetail={(height) => heights.set({ ...once(heights), [once(line).id]: height })} />}
+    </List>
+  );
+}
+
+export function Work(props: { view: ChatView; work: ChatWork }) {
+  // A box for one line more than fits would hide less than it costs.
+  const long = () => props.work.grouped && !props.work.thoughts && props.work.lines.length * LINE > most() + 2 * LINE;
+  return (
+    <If
+      when={props.work.thoughts}
+      else={
+        <If
+          when={long()}
+          else={
+            <View class="w-full" role="group" accessibilityLabel={props.work.grouped ? "Tool calls" : "Activity"}>
+              <Each of={props.work.lines} key={(line) => line.id}>
+                {(line) => <Line view={props.view} line={line()} inset={props.work.grouped} />}
+              </Each>
+            </View>
+          }
+        >
+          <Each of={[props.work.lines[0]!.id]} key={(id) => id}>
+            {(first) => <Steps view={props.view} lines={props.work.lines} first={once(first)} />}
+          </Each>
+        </If>
+      }
+    >
+      <Follow live={props.view.state().working} class="max-h-96" contentClass="gap-2" label="Thoughts">
+        <Each of={props.work.lines} key={(line) => line.id}>
+          {(line) => <If when={line().detail}>{(detail) => <Detail view={props.view} line={line().id} detail={detail()} />}</If>}
+        </Each>
+      </Follow>
+    </If>
   );
 }
 
 export function Group(props: { view: ChatView; group: ChatGroup }) {
   return (
     <View
-      class={cx("select-none", row, focus)}
+      class={cx("group select-none", row, focus)}
       role="button"
       accessibilityLabel={props.group.failed ? `${props.group.label}, tool call failed` : props.group.label}
       accessibilityState={{ expanded: props.group.open }}
       onPress={() => props.view.toggle("group", props.group.group)}
     >
-      <LineIcon name={props.group.icon} tint={props.group.failed ? looks.failedCall.icon : undefined} />
+      <ToolIcon logo={props.group.logo} name={props.group.icon} tint={props.group.failed ? looks.failedCall.icon : undefined} />
       <Text class={cx("min-w-0 flex-1 truncate text-muted-foreground", prose)}>{props.group.label}</Text>
+      <HoverTime line={props.group} />
     </View>
   );
 }
@@ -101,7 +167,7 @@ export function Live(props: { view: ChatView; live: ChatLive }) {
         </View>
       </If>
       <View class={row}>
-        <LineIcon name={props.live.icon} tint={props.live.failed ? looks.failedCall.icon : props.live.active ? "tint-foreground" : undefined} />
+        <ToolIcon logo={props.live.logo} name={props.live.icon} tint={props.live.failed ? looks.failedCall.icon : props.live.active ? "tint-foreground" : undefined} />
         <Text class={cx("min-w-0 flex-1 truncate", prose, props.live.active && !props.live.failed ? "text-foreground" : "text-muted-foreground")}>{props.live.label}</Text>
       </View>
     </View>
@@ -122,30 +188,67 @@ export function Thinking(props: { view: ChatView; thinking: ChatThinking }) {
   );
 }
 
-function Running(props: { since: number; before: string }) {
-  const now = clock();
-  return <Text class="text-sm text-muted-foreground tabular-nums">{`${props.before} ${elapsed(now() - props.since)}`}</Text>;
+const count = (agents: number) => `${agents} active agent${agents === 1 ? "" : "s"}`;
+
+/** A setup script that goes on beside the agent. */
+function SetupChip(props: { view: ChatView; setup: ChatSetup }) {
+  const script = () => props.setup.stages.find((stage) => stage.status === "running")?.label ?? "Setup script";
+  return (
+    <Popover
+      align="end"
+      width="lg"
+      padding="compact"
+      trigger={
+        <View
+          role="button"
+          class={cx("h-5 shrink-0 flex-row items-center gap-1 rounded-sm px-1.5 hover:bg-accent", focusRing)}
+          accessibilityLabel={`Background setup is still running: ${script()}. Show setup progress.`}
+        >
+          <Spinner size="sm" tone="muted" label="Background setup" />
+          <Text class="text-2xs text-muted-foreground">Background setup</Text>
+        </View>
+      }
+    >
+      <Setup view={props.view} setup={props.setup} />
+    </Popover>
+  );
 }
 
 /** The line under the last step while the agent works. */
 export function Working(props: { view: ChatView; working: ChatWorking }) {
+  const said = () => (props.working.preparing ? "Setting up worktree…" : props.working.startedAt != null ? null : props.working.compacting ? "Compacting…" : "Working...");
+  const words = () => (
+    <>
+      <If when={props.working.compacting}><Icon name="minimize-2" size="xs" /></If>
+      <If when={said()} else={<Counting class="text-sm" since={props.working.startedAt ?? 0} before={props.working.compacting ? "Compacting for " : "Working for "} />}>
+        {(said) => <Text class="text-sm text-muted-foreground">{said()}</Text>}
+      </If>
+    </>
+  );
   return (
     <View class="mb-2 mt-1 min-h-6 w-full select-none flex-row items-center gap-1.5 border-b border-border px-1 pb-1">
-      <If when={props.working.compacting}><Icon name="minimize-2" size="xs" /></If>
-      <If when={props.working.startedAt != null} else={<Text class="text-sm text-muted-foreground">{props.working.compacting ? "Compacting…" : "Working..."}</Text>}>
-        <Running since={props.working.startedAt ?? 0} before={props.working.compacting ? "Compacting for" : "Working for"} />
-      </If>
-      <If when={props.working.agents}>
-        {(agents) => (
+      <If when={props.working.group} else={words()}>
+        {(group) => (
           <View
             role="button"
-            class="flex-row items-center gap-1 rounded-md px-1 focus-visible:ring-2 focus-visible:ring-ring"
+            class="group flex-row items-center gap-1 rounded-md focus-visible:ring-2 focus-visible:ring-ring"
             accessibilityState={{ expanded: props.working.open }}
-            onPress={() => props.working.group && props.view.toggle("group", props.working.group)}
+            onPress={() => props.view.toggle("group", group())}
           >
-            <Text class="text-sm text-muted-foreground hover:text-foreground">{`· ${agents()} active agent${agents() === 1 ? "" : "s"}`}</Text>
+            {words()}
+            <If when={props.working.open ? 0 : props.working.agents}>
+              {(agents) => <Text class="text-sm text-muted-foreground group-hover:text-foreground">{`· ${count(agents())}`}</Text>}
+            </If>
             <Icon name={props.working.open ? "chevron-down" : "chevron-right"} size="sm" />
           </View>
+        )}
+      </If>
+      <If when={props.working.setup}>
+        {(setup) => (
+          <>
+            <View class="flex-1" />
+            <SetupChip view={props.view} setup={setup()} />
+          </>
         )}
       </If>
     </View>
@@ -154,7 +257,7 @@ export function Working(props: { view: ChatView; working: ChatWorking }) {
 
 /** "Worked for 2m 5s": opens what the turn did. */
 export function TurnFold(props: { view: ChatView; fold: ChatFold; attempt?: boolean }) {
-  const agents = () => (!props.fold.open && props.fold.agents > 0 ? ` · ${props.fold.agents} active agent${props.fold.agents === 1 ? "" : "s"}` : "");
+  const agents = () => (!props.fold.open && props.fold.agents > 0 ? ` · ${count(props.fold.agents)}` : "");
   return (
     <View class="mt-1 w-full select-none flex-row border-b border-border pb-1">
       <View
@@ -198,21 +301,29 @@ export function Failure(props: { view: ChatView; failure: ChatFailure }) {
 
 /** Forks, handoffs, compaction, created chats, stopped turns: one line without a detail to open. */
 export function Marker(props: { view: ChatView; marker: ChatMarker }) {
-  const open = () => props.marker.chat && openChat(props.view, props.marker.chat.thread, props.marker.chat.title, false);
+  const open = (event?: PressEvent) => {
+    if (props.marker.chat) openChat(props.view, props.marker.chat, false, event?.modifiers.control);
+  };
+  const words = () => (props.marker.failed ? "text-destructive-foreground" : "text-muted-foreground");
   return (
     <If
       when={props.marker.card && props.marker.chat}
       else={
-        <View
-          class={cx("group select-none", row, "py-1", props.marker.chat && focus)}
-          role={props.marker.chat ? "button" : undefined}
-          accessibilityLabel={props.marker.action ?? undefined}
-          tooltip={props.marker.action ? tooltip(props.marker.action) : undefined}
-          onPress={props.marker.chat ? open : undefined}
-        >
+        <View class={cx("select-none", row, "py-1")}>
           <LineIcon name={props.marker.icon} tint={props.marker.failed ? "tint-destructive" : undefined} />
-          <Text class={cx("shrink-0", prose, props.marker.failed ? "text-destructive-foreground" : "text-muted-foreground", props.marker.chat && "group-hover:text-foreground")}>{props.marker.label}</Text>
-          <If when={props.marker.detail}>{(detail) => <Text class={cx("min-w-0 shrink opacity-70", prose, props.marker.failed ? "text-destructive-foreground" : "text-muted-foreground")}>{detail()}</Text>}</If>
+          <Text class={cx("shrink-0", prose, words())}>{props.marker.label}</Text>
+          <If when={props.marker.detail}>{(detail) => <Text class={cx("min-w-0 shrink opacity-70", prose, words())}>{detail()}</Text>}</If>
+          <If when={props.marker.chat}>
+            {(chat) => (
+              <TextButton
+                class="text-sm"
+                tone="foreground"
+                label={(props.marker.named ? chat().title : null) ?? props.marker.action ?? "Open thread"}
+                hint={props.marker.named ? (props.marker.action ?? undefined) : (chat().title ?? undefined)}
+                onPress={open}
+              />
+            )}
+          </If>
           <If when={props.marker.retryRun}>{(retryRun) => <RetryButton view={props.view} run={retryRun()} />}</If>
         </View>
       }
@@ -239,18 +350,14 @@ const states: Record<ChatAgent["state"], string> = {
 };
 export const agentRuns = (agent: ChatAgent) => agent.state === "queued" || agent.state === "running" || agent.state === "waiting";
 
-const Counting = (props: { since: number }) => {
-  const now = clock();
-  return <Text class="text-xs text-muted-foreground tabular-nums">{elapsed(now() - props.since)}</Text>;
-};
-
-const Took = (props: { ms: number | null }) => <Text class="text-xs text-muted-foreground tabular-nums">{props.ms === null ? "" : elapsed(props.ms)}</Text>;
-
 export function AgentTime(props: { agent: ChatAgent }) {
   const since = () => props.agent.startedAt ?? 0;
   return (
     <If when={props.agent.startedAt != null}>
-      <If when={agentRuns(props.agent)} else={<Took ms={props.agent.endedAt == null ? null : props.agent.endedAt - since()} />}>
+      <If
+        when={agentRuns(props.agent)}
+        else={<Text class="text-xs text-muted-foreground tabular-nums">{props.agent.endedAt == null ? "" : took(props.agent.endedAt - since())}</Text>}
+      >
         <Counting since={since()} />
       </If>
     </If>
@@ -268,7 +375,7 @@ function AgentLine(props: { view: ChatView; agent: ChatAgent }) {
       role={props.agent.thread ? "button" : undefined}
       accessibilityLabel={`Open ${props.agent.title}`}
       accessibilityHint={props.agent.needs ?? states[props.agent.state]}
-      onPress={props.agent.thread ? (event) => openChat(props.view, props.agent.thread!, props.agent.title, true, event.modifiers.control) : undefined}
+      onPress={props.agent.thread ? (event) => openChat(props.view, { thread: props.agent.thread!, title: props.agent.title }, true, event.modifiers.control) : undefined}
     >
       <LineIcon name="bot">
         <If when={provider()} else={<Icon name="bot" />}>
@@ -280,7 +387,9 @@ function AgentLine(props: { view: ChatView; agent: ChatAgent }) {
         {(needs) => <Text class="min-w-0 flex-1 truncate pt-1 text-xs text-warning-foreground">{needs()}</Text>}
       </If>
       <View class="h-6 shrink-0 flex-row items-center gap-2 pr-1">
-        <AgentTime agent={props.agent} />
+        <If when={props.agent.event} else={<AgentTime agent={props.agent} />}>
+          {(event) => <Text class="text-xs text-muted-foreground tabular-nums">{event()}</Text>}
+        </If>
         <If
           when={agentRuns(props.agent)}
           else={

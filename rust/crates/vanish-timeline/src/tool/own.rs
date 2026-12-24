@@ -320,6 +320,45 @@ fn loose(value: &Value, depth: usize) -> Loose {
     }
 }
 
+/// The chat a finished call read, wrote to, started or stopped, and the environment it is in when
+/// the call names one.
+pub(crate) fn chat_of(
+    name: &str,
+    input: &Value,
+    output: &Value,
+) -> Option<(String, Option<String>)> {
+    let id = tool_id(name)?;
+    let reads = id == "t3_thread_read";
+    let acts = matches!(
+        id,
+        "t3_thread_send"
+            | "t3_thread_send_attachments"
+            | "t3_thread_start"
+            | "t3_thread_launch"
+            | "t3_thread_interrupt"
+    );
+    if !reads && !acts {
+        return None;
+    }
+    let input = read_input(input);
+    let result = super::output::envelope(output, reads);
+    if result.failed && acts {
+        return None;
+    }
+    let data = result.data.as_ref();
+    let read = data.and_then(|data| object_of(data.get("thread")));
+    let thread = if reads {
+        text_of(input.as_ref(), "threadId").or_else(|| text_of(read, "threadId"))
+    } else {
+        text_of(data, "threadId")
+    };
+    let environment = text_of(input.as_ref(), "environmentId");
+    Some((
+        thread?.trim().to_owned(),
+        environment.map(|id| id.trim().to_owned()),
+    ))
+}
+
 /// MCP errors can come back as data from a call the provider reports complete.
 pub(crate) fn result_failed(output: &Value) -> bool {
     loose(output, 0).failed

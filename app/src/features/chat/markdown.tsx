@@ -1,17 +1,18 @@
 // The text of messages, plans and thoughts.
-import { Clipboard, computed, effect, signal, Text, View } from "nsh";
-import { TextView, type TextViewClasses, type TextViewCodeBlock, type TextViewRange, type TextViewRef, type TextViewTable } from "nsh/base";
+import { Clipboard, computed, effect, View, type ClipboardWrite, type JSX } from "nsh";
+import { TextView, type TextViewClasses, type TextViewInline, type TextViewRange, type TextViewRef, type TextViewTable } from "nsh/base";
+import { ChatLinks, type ChatPromptContext, type ChatSize } from "vanish-native";
+import { setting } from "../../shell/api";
+import { fullPath, openFile } from "../../shell/files";
 import { Button, cx, Menu, toast } from "../../ui";
-import { attempt, setting } from "../../shell/api";
-import { runInTerminal } from "../../shell/terminals";
-import { ChatLinks, type ChatPromptContext } from "vanish-native";
-import { assetAt } from "./assets";
-import { Chip, extensions } from "./chips";
+import { assetAt, type Asset } from "./assets";
+import { extensions } from "./chip-text";
+import { Chip } from "./chips";
+import { Code } from "./code";
 import { Media } from "./images";
-import { openLink } from "./links";
-import { CopyButton } from "./parts";
-import { asCsv, asMarkdown, asText } from "./table";
-import type { ChatView } from "./view";
+import { openLink, placeOf } from "./links";
+import { asCsv, asHtml, asMarkdown, asText } from "./table";
+import { once, type ChatView } from "./view";
 
 /** Who wrote it: people's text is shown closer to how it was typed. */
 export type Voice = "agent" | "user" | "thought";
@@ -36,72 +37,35 @@ const parts: TextViewClasses = {
   tableCell: "border-0 border-b border-border px-3 py-1.5 text-sm",
   tableHeaderCell: "text-sm font-semibold text-foreground",
   alert: "rounded-none border-l-2 bg-transparent py-0 pl-3",
+  alertNote: "border-info/70",
+  alertTip: "border-success/70",
+  alertImportant: "border-violet-500/70",
+  alertWarning: "border-warning/70",
+  alertCaution: "border-destructive/70",
   searchMatch: "bg-warning/30",
   currentSearchMatch: "bg-warning/70",
 };
 
-const shell = /^(sh|bash|zsh|fish|shell|powershell|pwsh)$/i;
-
-/** Code of a message: its language, and what can be done with it. */
-function Code(props: { view: ChatView; block: TextViewCodeBlock; runs: boolean }) {
-  const wrapped = signal<boolean | null>(null);
-  const wrap = () => wrapped() ?? setting("wordWrap");
-  return (
-    <View class="w-full overflow-hidden rounded-lg bg-input/32">
-      <View class="min-h-8 select-none flex-row items-center gap-0.5 pl-3 pr-1.5 pt-1" role="toolbar" accessibilityLabel="Code block actions">
-        <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{props.block.language ?? "text"}</Text>
-        <Button
-          variant="ghost-muted"
-          size="icon-xs"
-          icon="wrap-text"
-          selected={wrap()}
-          accessibilityLabel={wrap() ? "Disable line wrap" : "Wrap lines"}
-          hint={wrap() ? "Disable line wrap" : "Wrap lines"}
-          onPress={() => wrapped.set(!wrap())}
-        />
-        <If when={props.runs && runnable(props.block)}>
-          <Button
-            variant="ghost-muted"
-            size="icon-xs"
-            icon="square-terminal"
-            accessibilityLabel="Run in terminal"
-            hint="Run in terminal"
-            onPress={() => void attempt("Unable to run the command", runInTerminal(props.view.chat, props.block.code.trim()))}
-          />
-        </If>
-        <CopyButton text={() => props.block.code} label="Copy code" />
-      </View>
-      <TextView
-        document={{ blocks: [{ type: "codeBlock", language: props.block.language, code: props.block.code, wrap: wrap() }] }}
-        codeBlockLanguageLabel={false}
-        codeBlockActions={[]}
-        classes={{ codeBlock: "rounded-none border-0 bg-transparent", codeBlockCode: "px-3.5 pb-3 pt-1.5 font-mono text-[13px] leading-[18px]" }}
-      />
-    </View>
-  );
-}
-
 function TableActions(props: { table: TextViewTable }) {
-  const copy = async (text: string) => {
-    if ((await Clipboard.writeText(text)) === "failed") toast({ type: "error", title: "Failed to copy" });
+  const copy = async (written: Promise<ClipboardWrite>) => {
+    if ((await written) === "failed") toast({ type: "error", title: "Failed to copy" });
   };
+  const text = (as: (table: TextViewTable) => string) => () => void copy(Clipboard.writeText(as(props.table)));
   return (
     <View class="absolute right-0 top-0 z-10 select-none rounded-md bg-background opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
       <Menu
         align="end"
         trigger={<Button variant="ghost-muted" size="icon-xs" icon="copy" accessibilityLabel="Copy table" hint="Copy table" />}
         items={[
-          { label: "Copy as Markdown", onSelect: () => void copy(asMarkdown(props.table)) },
-          { label: "Copy as CSV", onSelect: () => void copy(asCsv(props.table)) },
-          { label: "Copy for chat apps", onSelect: () => void copy(asText(props.table)) },
+          { label: "Copy as Markdown", onSelect: text(asMarkdown) },
+          { label: "Copy as CSV", onSelect: text(asCsv) },
+          { label: "Copy as HTML", onSelect: () => void copy(Clipboard.write({ text: asText(props.table), html: asHtml(props.table) })) },
+          { label: "Copy for chat apps", onSelect: text(asText) },
         ]}
       />
     </View>
   );
 }
-
-/** A shell command of one line can be run. */
-const runnable = (block: TextViewCodeBlock) => shell.test(block.language ?? "") && !/[\n\r]|\\$/.test(block.code) && block.code.trim() !== "";
 
 /** Where a text has what find looks for, in its plain text. Any space is like any other. */
 function matches(markdown: string, query: string, options: Parameters<typeof TextView.parse>[1]): TextViewRange[] {
@@ -109,6 +73,44 @@ function matches(markdown: string, query: string, options: Parameters<typeof Tex
   const found = TextView.plainText(TextView.parse(markdown, options, extensions)).matchAll(new RegExp(words.join("\\s+"), "giu"));
   return Array.from(found, (match) => ({ start: match.index, end: match.index + match[0].length }));
 }
+
+/** GitHub's name of a heading. */
+const slug = (words: string) => words.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
+
+/** Where in the plain text of a message its own link leads: to a heading or a footnote. */
+function placeOfAnchor(markdown: string, anchor: string, options: Parameters<typeof TextView.parse>[1]): TextViewRange | null {
+  const document = TextView.parse(markdown, options, extensions);
+  const all = TextView.plainText(document);
+  const wordsOf = (content: TextViewInline[]) => TextView.plainText({ blocks: [{ type: "paragraph", content }] }).trim();
+  const note = document.footnotes?.find((one) => `footnote-${one.label}` === anchor);
+  const heading = document.blocks.flatMap((block) => (block.type === "heading" ? [{ anchor: block.anchor, words: wordsOf(block.content) }] : [])).find((one) => (one.anchor ?? slug(one.words)) === anchor);
+  const words = note ? TextView.plainText({ blocks: note.children }).trim() : heading?.words;
+  if (!words) return null;
+  const at = note ? all.lastIndexOf(words) : `\n${all}\n`.indexOf(`\n${words}\n`);
+  return at < 0 ? null : { start: at, end: at + words.length };
+}
+
+/** Every picture of a text, in order. */
+function picturesOf(markdown: string, options: Parameters<typeof TextView.parse>[1]): Asset[] {
+  const found: Asset[] = [];
+  const look = (node: unknown) => {
+    if (Array.isArray(node)) node.forEach(look);
+    else if (typeof node === "object" && node !== null) {
+      const image = node as { type?: string; src?: string; alt?: string };
+      if (image.type === "image" && image.src) found.push(assetAt(image.src, image.alt ?? ""));
+      else Object.values(node).forEach(look);
+    }
+  };
+  look(TextView.parse(markdown, options, extensions).blocks);
+  return found.filter((asset) => !asset.media);
+}
+
+const menu = [
+  { id: "openLink", label: "Open link" },
+  { id: "panel", label: "Open in side panel", linkSchemes: ["path", "file"] },
+  { id: "copyLink", label: "Copy link" },
+  { id: "copyPath", label: "Copy full path", linkSchemes: ["path", "file"] },
+];
 
 export function Markdown(props: {
   view: ChatView;
@@ -122,12 +124,14 @@ export function Markdown(props: {
   runs?: boolean;
   /** What the text may name. */
   contexts?: readonly ChatPromptContext[];
-}) {
+  /** The pictures whose size is known before they are loaded. */
+  sizes?: readonly ChatSize[];
+}): JSX.Element {
   let shown: TextViewRef | null = null;
   const options = computed(() =>
     props.voice === "user"
       ? { html: false, math: false, preserveLineBreaks: true }
-      : { math: setting("mathRenderingEnabled"), streaming: props.streaming ?? false },
+      : { math: setting("mathRenderingEnabled"), streaming: props.streaming ?? false, preserveLineBreaks: props.text.includes("★ Insight") },
   );
   const text = computed(() => ChatLinks.marked(props.text) ?? props.text);
   const hits = computed(() => (props.item && props.view.found() ? matches(text(), props.view.found()!.query, options()) : []));
@@ -136,6 +140,18 @@ export function Markdown(props: {
     const at = current();
     if (at !== null) shown?.revealRange(hits()[at]!);
   });
+  const pressed = (url: string, other: boolean) => {
+    const anchor = url.startsWith("#") ? once(() => placeOfAnchor(text(), decodeURIComponent(url.slice(1)), options())) : null;
+    if (!anchor) return openLink(props.view, url, other);
+    props.view.hold();
+    void shown?.revealRange(anchor);
+  };
+  const chosen = async (id: string, url: string | null | undefined) => {
+    const file = url ? ChatLinks.fileLink(url) : null;
+    if (!file) return;
+    if (id === "panel") void openFile(props.view.chat, file.path, { ...placeOf(file), in: "panel" });
+    if (id === "copyPath") await Clipboard.writeText(await fullPath(props.view.chat, file.path));
+  };
   return (
     <TextView
       ref={(node: TextViewRef) => (shown = node)}
@@ -148,11 +164,30 @@ export function Markdown(props: {
       class={cx("w-full gap-2.5 text-sm leading-relaxed", props.voice === "thought" ? "text-muted-foreground" : "text-foreground", props.class)}
       classes={{ ...parts, table: "group" }}
       codeBlockLanguageLabel={false}
-      renderCodeBlock={(block) => <Code view={props.view} block={block} runs={props.runs ?? props.voice === "agent"} />}
+      renderCodeBlock={(block) => (
+        <Code
+          view={props.view}
+          block={block}
+          text={props.text}
+          item={props.item}
+          answer={props.voice === "agent" && props.runs !== false}
+          streaming={props.streaming ?? false}
+          rendered={(markdown) => <Markdown view={props.view} text={markdown} voice="agent" runs={false} />}
+        />
+      )}
       renderTableActions={(table) => <TableActions table={table} />}
-      renderImage={(image) => <Media view={props.view} asset={assetAt(image.src, image.alt ?? "")} />}
-      contextMenu={[{ id: "openLink", label: "Open link" }, { id: "copyLink", label: "Copy link" }]}
-      onLinkPress={(event) => openLink(props.view, event.url)}
+      renderImage={(image, context) => (
+        <Media
+          view={props.view}
+          asset={assetAt(image.src, image.alt ?? "")}
+          beside={picturesOf(text(), options())}
+          size={props.sizes?.find((size) => size.at === image.src)}
+          link={context.link?.url}
+        />
+      )}
+      contextMenu={menu}
+      onLinkPress={(event) => pressed(event.url, event.modifiers.control)}
+      onContextMenuSelect={(event) => void chosen(event.id, event.url)}
     />
   );
 }

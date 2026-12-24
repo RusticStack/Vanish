@@ -4,7 +4,9 @@
 use std::fmt::Write;
 use std::sync::Arc;
 
-use vanish_contracts::{EditorId, LaunchEditorInput, LaunchEditorInputPosition, RemoteOpenTarget};
+use vanish_contracts::{
+    EditorId, LaunchEditorInput, LaunchEditorInputPosition, RemoteOpenTarget,
+};
 
 use crate::{ServerKey, ServerSnapshot};
 
@@ -129,7 +131,9 @@ pub fn open(
     let route = route(server).ok_or_else(|| format!("No SSH route to {}.", server.label))?;
     remote_url(editor, &route.host, route.username.as_deref(), path, place)
         .map(Open::Visit)
-        .ok_or_else(|| format!("{} cannot open files of another computer.", label(editor)))
+        .ok_or_else(|| {
+            format!("{} cannot open files of another computer.", label(editor))
+        })
 }
 
 /// The address with which an editor here opens a path of another computer over SSH.
@@ -222,9 +226,7 @@ mod tests {
         let url = |editor, user, folder| remote_url(editor, "studio", user, folder, None);
         assert_eq!(
             url(EditorId::Vscode, Some("dev"), "/home/dev/my app").as_deref(),
-            Some(
-                "vscode://vscode-remote/ssh-remote+dev%40studio/home/dev/my%20app?windowId=_blank"
-            )
+            Some("vscode://vscode-remote/ssh-remote+dev%40studio/home/dev/my%20app?windowId=_blank")
         );
         assert_eq!(
             url(EditorId::Cursor, None, "D:\\work").as_deref(),
@@ -236,9 +238,7 @@ mod tests {
         );
         assert_eq!(
             url(EditorId::Rider, None, "/srv/api").as_deref(),
-            Some(
-                "jetbrains://gateway/ssh/environment?h=studio&launchIde=true&ideHint=RD&projectHint=%2Fsrv%2Fapi"
-            )
+            Some("jetbrains://gateway/ssh/environment?h=studio&launchIde=true&ideHint=RD&projectHint=%2Fsrv%2Fapi")
         );
         assert_eq!(url(EditorId::Kiro, None, "/srv"), None);
         assert_eq!(

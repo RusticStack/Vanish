@@ -1,7 +1,7 @@
 // The chat: one conversation with an agent.
 import { cleanup, computed, effect, keymap, signal, Text, View, type ViewRef } from "nsh";
 import { ChatFeed, Live, type ChatClock } from "vanish-native";
-import { chatKey, focusWithin, keyContext, registerCommands, registerRegion, setting, type ChatProps, type ChatRef, type Command } from "../../shell/api";
+import { chatKey, focusWithin, registerCommands, registerRegion, setting, type ChatProps, type ChatRef, type Command } from "../../shell/api";
 import { Button, cx, EmptyState, Icon } from "../../ui";
 import { announceTo } from "./announcer";
 import { Find } from "./find";
@@ -64,15 +64,9 @@ function Open(props: { chat: ChatRef; embedded: boolean }) {
   const selected = selection(view, () => area);
   if (!view.embedded) registerRegion("chat", () => area?.focus());
   const inside = focusWithin();
-  const scrollKeys = { pageup: () => position()?.page(-1), pagedown: () => position()?.page(1) };
-  const endKeys = { home: () => position()?.toStart(), end: () => position()?.toEnd() };
-  const bind = (keys: Record<string, () => void>) => cleanup(keymap.bind(keys, { when: "always", overFocused: true, repeat: true }));
-  // The page keys turn the chat while the user writes; Home and End only in an empty message.
+  const scrollKeys = { pageup: () => position()?.page(-1), pagedown: () => position()?.page(1), home: () => position()?.toStart(), end: () => position()?.toEnd() };
   effect(() => {
-    const writing = !view.embedded && keyContext("composerFocus");
-    if (!inside.focused() && !writing) return;
-    bind(scrollKeys);
-    if (!writing || keyContext("composerEmpty")) bind(endKeys);
+    if (inside.focused()) cleanup(keymap.bind(scrollKeys, { when: "always", overFocused: true, repeat: true }));
   });
 
   const turn = (step: -1 | 1) => {

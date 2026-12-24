@@ -262,8 +262,7 @@ mod tests {
     fn timed(used: f64, hours_left: i64) -> Limit {
         let mut window = window("five_hour", "session", "5h", used);
         window["windowDurationMins"] = json!(300);
-        window["resetsAt"] =
-            json!(DateTimeUtc::from_epoch_millis(NOW + hours_left * HOUR).unwrap());
+        window["resetsAt"] = json!(DateTimeUtc::from_epoch_millis(NOW + hours_left * HOUR).unwrap());
         read("codex", windows(&[window])).limits.remove(0)
     }
 
@@ -322,9 +321,6 @@ mod tests {
         );
         let mut failed = windows(&[]);
         failed["unavailable"] = json!({ "reason": "probeFailed", "message": "Sign in again." });
-        assert_eq!(
-            read("codex", failed).notice.as_deref(),
-            Some("Sign in again.")
-        );
+        assert_eq!(read("codex", failed).notice.as_deref(), Some("Sign in again."));
     }
 }

@@ -978,28 +978,56 @@ fn entry_icon(
     }
 }
 
-/// Whether opening the line shows something.
-fn has_body(item: &TurnItem, label: &str, viewed: Option<&str>, paths: Paths<'_>) -> bool {
-    let label = label.trim();
-    let differs = |text: &str| {
-        let text = text.trim();
-        !text.is_empty() && text != label
-    };
-    if matches!(item, TurnItem::DynamicTool(_)) {
-        return true;
+/// Whether opening the line shows more than the line itself.
+fn has_body(item: &TurnItem, label: &str, viewed: Option<&str>) -> bool {
+    let says = |text: &str| !text.trim().is_empty();
+    let more = |text: &str| says(text) && text.trim() != label.trim();
+    viewed.is_some()
+        || match item {
+            TurnItem::Reasoning(v) => says(&v.text) || v.text_omitted.is_some(),
+            TurnItem::CommandExecution(v) => {
+                says(&v.input)
+                    || v.output_omitted == Some(true)
+                    || v.output.as_deref().is_some_and(says)
+                    || v.exit_code.is_some_and(|code| code != 0)
+            }
+            TurnItem::FileChange(_) => true,
+            TurnItem::FileSearch(v) => {
+                v.results.as_ref().is_some_and(|found| !found.is_empty())
+                    || v.pattern.as_deref().is_some_and(says)
+            }
+            TurnItem::WebSearch(v) => {
+                v.results.as_ref().is_some_and(|found| !found.is_empty())
+                    || v.patterns.as_ref().is_some_and(|asked| !asked.is_empty())
+            }
+            TurnItem::DynamicTool(v) => {
+                v.output_omitted == Some(true)
+                    || v.output.as_ref().is_some_and(|output| !empty(output))
+                    || !empty(&v.input)
+            }
+            TurnItem::ApprovalRequest(v) => v.prompt.as_deref().is_some_and(more),
+            TurnItem::UserInputRequest(v) => !v.questions.is_empty(),
+            TurnItem::Notification(v) => {
+                v.detail_truncated == Some(true)
+                    || v.detail.as_deref().map_or_else(|| more(&v.summary), more)
+            }
+            TurnItem::SystemNotice(v) => more(&v.message),
+            TurnItem::Error(v) => more(&provider_error(v).1),
+            TurnItem::TodoList(v) => !v.steps.is_empty(),
+            TurnItem::Compaction(v) => v.summary.as_deref().is_some_and(more),
+            _ => false,
+        }
+}
+
+/// Input or output of a tool that says nothing.
+fn empty(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::String(text) => text.trim().is_empty(),
+        Value::Array(items) => items.is_empty(),
+        Value::Object(fields) => fields.is_empty(),
+        Value::Bool(_) | Value::Number(_) => false,
     }
-    if command_of(item).is_some_and(differs) {
-        return true;
-    }
-    let detail = detail(item);
-    let detail = detail.as_deref().map(str::trim);
-    if let Some(detail) = detail
-        && Some(detail) != viewed.map(str::trim)
-        && differs(detail)
-    {
-        return true;
-    }
-    !body_files(item, detail, viewed, paths).is_empty()
 }
 
 /// The changed files an opened line lists.
@@ -1117,7 +1145,7 @@ impl Work {
                 label = preview;
             }
         }
-        let expandable = question.is_some() || has_body(item, &label, viewed.as_deref(), paths);
+        let expandable = question.is_some() || has_body(item, &label, viewed.as_deref());
         let link = pull_request_link(item, presentation.as_ref()).map(Text::from);
         let entry = WorkEntry {
             link,
