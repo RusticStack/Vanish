@@ -17,6 +17,7 @@ const base: ChatState = {
   hasEarlier: false,
   loadingEarlier: false,
   working: false,
+  names: 0,
   queued: 0,
 };
 

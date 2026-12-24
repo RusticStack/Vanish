@@ -27,8 +27,11 @@ use vanish_timeline::{
 use super::about::{self, ChatOrigin};
 use super::begin::{self, ChatHandoff, ChatStarting};
 use super::detail::{self, ChatMissing};
+use super::links;
 use super::media;
+use super::named::{ChatNamed, Names};
 use super::overview::{self, ChatHit, ChatMark};
+use super::quotes::{self, ChatQuote};
 use super::restart;
 use super::rewind::{self, ChatTakenBack, Rewind};
 use super::rows::{self, ChatRow, ChatTurn, shared, wire};
@@ -113,6 +116,8 @@ pub struct ChatState {
     pub last_prompt: Option<SharedString>,
     /// The newest message of the agent after which it went on.
     pub last_said: Option<SharedString>,
+    /// Counts how the names a text may use have changed.
+    pub names: f64,
     /// How many messages wait for the turn to end.
     pub queued: f64,
     pub needs: Option<ChatNeeds>,
@@ -198,6 +203,7 @@ struct Open {
     lengths: HashMap<String, usize>,
     setup: Option<Arc<WorktreeSetupSnapshot>>,
     client: vanish_timeline::ClientState,
+    names: Names,
     state: ChatState,
 }
 
@@ -247,6 +253,7 @@ impl Open {
             lengths: HashMap::new(),
             setup: None,
             client: vanish_timeline::ClientState::default(),
+            names: Names::default(),
             state: ChatState::default(),
         })
     }
@@ -627,6 +634,7 @@ impl Open {
             yours,
             rest: server.and_then(|server| standing::rest(server, thread, now())),
             queued: data.map_or(0.0, standing::queued),
+            names: self.names.version,
             loaded: data.is_some(),
             live: snapshot.status == SyncStatus::Live,
             deleted: snapshot.status == SyncStatus::Deleted,
@@ -690,6 +698,8 @@ impl Shared {
         let (change, state) = {
             let mut open = self.open.borrow_mut();
             let change = take(&mut open, &snapshot);
+            let server = client.server(&snapshot.key.server);
+            open.names.follow(server.as_deref(), &snapshot);
             let state = open.state(client, &snapshot);
             let differs = state != open.state;
             if differs {
@@ -1053,6 +1063,51 @@ impl ChatFeed {
             client.retry(chat.server.clone());
             client.open_chat(chat);
         }
+    }
+
+    /// A text as the text view reads it: its files and contexts, and the skills and models it
+    /// names, are marked for chips, its alerts have titles. Null when there is nothing to change.
+    pub fn marked(&self, text: String) -> Option<String> {
+        links::marked(&text, self.shared.open.borrow().names.all())
+    }
+
+    /// What the address of a quote names.
+    pub fn quote(&self, address: String) -> Option<ChatQuote> {
+        let chat = self.shared.open.borrow().chat.clone();
+        let server_of = |environment: &str| {
+            let own = &chat.as_ref()?.server;
+            about::server_of(&live::client()?, own, environment)
+        };
+        quotes::from_address(&address, &server_of)
+    }
+
+    /// The number of the newest turn that changed a file.
+    pub fn turn_of(&self, path: String) -> Option<f64> {
+        let chat = self.shared.open.borrow().chat.clone()?;
+        let snapshot = live::client()?.chat(&chat)?;
+        let path = path.replace('\\', "/");
+        let is_it = |changed: &str| {
+            let before = path.strip_suffix(changed);
+            before.is_some_and(|before| before.is_empty() || before.ends_with('/'))
+        };
+        let checkpoints = snapshot.data.as_deref()?.checkpoints.values();
+        let changing = checkpoints.filter(|one| one.files.iter().any(|file| is_it(&file.path)));
+        #[expect(clippy::cast_precision_loss, reason = "a small number")]
+        let turn = |ordinal: u64| ordinal as f64;
+        changing
+            .filter_map(|one| one.app_run_ordinal)
+            .max()
+            .map(turn)
+    }
+
+    /// An installed skill.
+    pub fn skill(&self, name: String) -> Option<ChatNamed> {
+        self.shared.open.borrow().names.skill(&name)
+    }
+
+    /// A model by its account and its id, `codex/gpt-6`.
+    pub fn model(&self, mention: String) -> Option<ChatNamed> {
+        self.shared.open.borrow().names.model(&mention)
     }
 
     /// The whole text of a message or a plan.

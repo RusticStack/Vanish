@@ -60,12 +60,13 @@ export function openChat(view: ChatView, link: ChatPlace, side: boolean, other =
 }
 
 /** What a line that leads to a subagent's chat does: Ctrl and the middle button take the other place. */
-export const opens = (view: ChatView, link: () => ChatPlace | null) => {
+export const opens = (view: ChatView, link: () => ChatPlace | null, side = true) => {
   if (!link()) return {};
+  const other = () => (side ? openChat(view, link()!, true, true) : open(view, link()!, true));
   return {
-    onPress: (event: PressEvent) => openChat(view, link()!, true, event.modifiers.control),
+    onPress: (event: PressEvent) => (event.modifiers.control ? other() : openChat(view, link()!, side)),
     onAuxClick: (event: AuxClickEvent) => {
-      if (event.button === "middle") openChat(view, link()!, true, true);
+      if (event.button === "middle") other();
     },
   };
 };

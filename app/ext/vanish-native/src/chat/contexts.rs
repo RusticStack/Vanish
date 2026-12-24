@@ -5,6 +5,7 @@ use vanish_client::contracts::{
     ComposerContextRecord as Record, ElementContextSource, OrchestrationMessageContext,
 };
 
+use super::quotes::{self, ChatQuote};
 use super::rows::shared;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
@@ -42,6 +43,8 @@ pub struct ChatPromptContext {
     pub target: Option<SharedString>,
     /// The server of a chat, when it is another one.
     pub server: Option<SharedString>,
+    /// The answer a message replies to.
+    pub quote: Option<ChatQuote>,
     /// The text has no link to it, so it has to be shown beside it.
     pub loose: bool,
 }
@@ -71,6 +74,7 @@ fn card(record: &Record, server_of: &dyn Fn(&str) -> Option<SharedString>) -> Ch
         language: None,
         target: None,
         server: None,
+        quote: None,
         loose: false,
     };
     let some = |text: &str| (!text.trim().is_empty()).then(|| shared(text));
@@ -162,9 +166,7 @@ fn card(record: &Record, server_of: &dyn Fn(&str) -> Option<SharedString>) -> Ch
             &environment.label,
         ),
         Record::Response(response) => ChatPromptContext {
-            text: response.citation.comment.as_deref().and_then(some),
-            code: some(&response.citation.text),
-            target: some(response.citation.message_id.as_str()),
+            quote: Some(quotes::from_record(&response.citation, server_of)),
             ..new(
                 ChatPromptContextKind::Response,
                 &response.label,

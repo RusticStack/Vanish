@@ -10,8 +10,6 @@ const DELAY = 100;
 /** The chat may go on changing for a moment. */
 const AGAIN = 300;
 const LONGEST = 200;
-/** What stays free above a match. */
-const ABOVE = 96;
 
 type Status = "idle" | "searching" | "failed";
 interface Place {
@@ -27,26 +25,6 @@ export function Find(props: { view: ChatView; /** The first row in view. */ firs
   const focused = signal(false);
   let input: InputRef | null = null;
   let asked = 0;
-
-  // A match can be in turns that are not loaded: they are, up to it.
-  const wanted = signal<string | null>(null);
-  let loaded: string | null = null;
-  effect(() => {
-    const item = wanted();
-    const now = view.state();
-    if (!item || now.loadingEarlier) return;
-    const row = once(() => view.feed.reveal(item));
-    if (!row && now.hasEarlier && loaded !== item) {
-      loaded = item;
-      return view.feed.loadBackTo(item);
-    }
-    wanted.set(null);
-    if (!row) return;
-    // Long ones are cut, and the match may be below the cut.
-    view.kept(`message:${item}`, false).set(true);
-    view.kept(`plan:${item}`, false).set(true);
-    view.goTo(row, { above: ABOVE, animated: false });
-  });
 
   /** The match `step` after a place, or the first from what is in view. `stay` only counts again. */
   const search = async (from: Place | null, step: number, stay = false) => {
@@ -65,7 +43,7 @@ export function Find(props: { view: ChatView; /** The first row in view. */ firs
       status.set("idle");
       count.set({ total: hit.total, at: hit.index });
       view.found.set({ query: text, item: hit.item ?? "", occurrence: hit.occurrence });
-      if (hit.item && !stay) wanted.set(hit.item);
+      if (hit.item && !stay) view.wanted.set({ item: hit.item });
     } catch {
       if (mine === asked) status.set("failed");
     }

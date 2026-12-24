@@ -164,6 +164,7 @@ export interface ChatFold {
 export interface ChatStarting { label: string; provider?: Provider | null }
 /** An account and its model, as one side of a handoff. */
 export interface ChatModel { provider?: Provider | null; name: string; hint: string }
+export interface ChatNamed { label: string; detail: string | null; path: string | null; provider: "claude" | "codex" | "antigravity" | null }
 export interface ChatHandoff { from: ChatModel[]; to: ChatModel }
 
 export interface ChatMarker {
@@ -378,6 +379,7 @@ export interface ChatState {
   origin?: ChatOrigin | null;
   lastPrompt?: string | null;
   lastSaid?: string | null;
+  names: number;
   queued: number;
   needs?: ChatNeeds | null;
   stop?: ChatStop | null;
@@ -403,7 +405,6 @@ export interface ChatFileLink {
 }
 export interface ChatLinksModule {
   fileLink(url: string): ChatFileLink | null;
-  marked(text: string): string | null;
 }
 export type ChatPromptContextKind = "attachment" | "terminal" | "element" | "annotation" | "review" | "mention" | "skill" | "thread" | "environment" | "response" | "other";
 export interface ChatPromptContext {
@@ -418,7 +419,9 @@ export interface ChatPromptContext {
   target?: string | null;
   server?: string | null;
   loose: boolean;
+  quote?: ChatQuote | null;
 }
+export interface ChatQuote { server: string | null; thread: string; message: string; text: string; before: string; after: string; comment: string | null }
 export interface ChatMark {
   key: string;
   text: string;
@@ -545,7 +548,7 @@ export class ChatFeed {
   private changes = new Set<Listen<ListChange>>();
   private states = new Set<Listen<ChatState>>();
   private setupRow: ChatSetup | null = null;
-  private now: ChatState = { loaded: true, live: true, deleted: false, error: null, hasEarlier: false, loadingEarlier: false, earlierError: null, working: false, runningRun: null, turn: null, problem: null, origin: null, lastPrompt: null, lastSaid: null, queued: 0, waiting: null };
+  private now: ChatState = { loaded: true, live: true, deleted: false, error: null, hasEarlier: false, loadingEarlier: false, earlierError: null, working: false, runningRun: null, turn: null, problem: null, origin: null, lastPrompt: null, lastSaid: null, names: 0, queued: 0, waiting: null };
 
   constructor(_server: string, _thread: string) {}
   static sample(json: string): ChatFeed {
@@ -692,6 +695,22 @@ export class ChatFeed {
   async saveText(_item: string, to: string, _inFolder: boolean): Promise<string> { return to; }
   rewindsFiles(_turn: number) { return true; }
   handoffTo(_instance: string, _model: string): ChatHandoff | null { return null; }
+  marked(text: string): string | null {
+    const hidden = (part: string) => part.replace(/[ -/:-@[-`{-~]/g, (c) => String.fromCharCode(0xe100 + c.charCodeAt(0)));
+    const chip = (...parts: string[]) => `\uE000${parts.map(hidden).join("\uE001")}\uE002`;
+    const marked = text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (all, label: string, target: string) => {
+      const context = /^t3-context:\/\/v1\/([^/]+)\//.exec(target);
+      if (context) return chip(context[1]!, label, target, all);
+      const [path, line] = target.split(":");
+      if (/^https?:/.test(target) || !path!.endsWith(label)) return all;
+      return chip("file", path!.split("/").at(-1)! + (line ? ` · L${line}` : ""), target, all);
+    });
+    return marked === text ? null : marked;
+  }
+  quote(_address: string): ChatQuote | null { return null; }
+  turnOf(_path: string): number | null { return null; }
+  skill(_name: string): ChatNamed | null { return null; }
+  model(_mention: string): ChatNamed | null { return null; }
   async rewind(message: string, turn: number, _files: boolean): Promise<ChatTakenBack> {
     const text = this.text(message) ?? "";
     const gone = new Set(this.runs.filter((run) => run.ordinal > turn).map((run) => run.id));
@@ -742,18 +761,6 @@ export const ChatLinks: ChatLinksModule = {
   fileLink(url) {
     const found = /^([^:]+?)(?::(\d+))?$/.exec(url);
     return found ? { path: found[1]!, line: found[2] ? Number(found[2]) : null, endLine: null, column: null } : null;
-  },
-  marked(text) {
-    const hidden = (part: string) => part.replace(/[ -/:-@[-`{-~]/g, (c) => String.fromCharCode(0xe100 + c.charCodeAt(0)));
-    const chip = (...parts: string[]) => `\uE000${parts.map(hidden).join("\uE001")}\uE002`;
-    const marked = text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (all, label: string, target: string) => {
-      const context = /^t3-context:\/\/v1\/([^/]+)\//.exec(target);
-      if (context) return chip(context[1]!, label, target, all);
-      const [path, line] = target.split(":");
-      if (/^https?:/.test(target) || !path!.endsWith(label)) return all;
-      return chip("file", path!.split("/").at(-1)! + (line ? ` · L${line}` : ""), target, all);
-    });
-    return marked === text ? null : marked;
   },
 };
 

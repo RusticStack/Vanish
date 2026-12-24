@@ -37,6 +37,8 @@ export interface ChatView {
   finding: Signal<boolean>;
   /** What find looks for, and the match it is on. */
   found: Signal<{ query: string; item: string; occurrence: number } | null>;
+  /** A message to go to, by item id, and the text to mark in it for a moment. */
+  wanted: Signal<{ item: string; quote?: string } | null>;
   /** Counts how often find was asked for while it is open. */
   refind: Signal<number>;
   gallery: Signal<Gallery | null>;
@@ -75,6 +77,7 @@ export function openView(chat: ChatRef | null, feed: ChatFeed, embedded: boolean
     wide: signal(true),
     finding: signal(false),
     found: signal<{ query: string; item: string; occurrence: number } | null>(null),
+    wanted: signal<{ item: string; quote?: string } | null>(null),
     refind: signal(0),
     gallery: signal<Gallery | null>(null),
     rewinding: signal<{ message: string; turn: number } | null>(null),

@@ -1,4 +1,4 @@
-// What `ChatLinks.marked` writes into a text for each chip.
+// What `ChatFeed.marked` writes into a text for each chip.
 import type { MarkdownExtension, TextViewCustomNode } from "nsh/base";
 
 export const extensions: MarkdownExtension[] = [{ name: "chip", pattern: "\uE000([^\uE001]*)\uE001([^\uE001]*)\uE001([^\uE001]*)\uE001([^\uE002]*)\uE002" }];

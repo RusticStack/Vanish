@@ -7,6 +7,7 @@ import { Button, cx, EmptyState, Icon } from "../../ui";
 import { announceTo } from "./announcer";
 import { Find } from "./find";
 import { GalleryDialog } from "./gallery";
+import { jumps } from "./jump";
 import { ErrorBanner, Minimap, ToEnd } from "./overlays";
 import { RewindDialog } from "./rewind";
 import { selection, SelectionBar } from "./select";
@@ -68,6 +69,7 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
   effect(() => feed.configure(clocks[setting("timestampFormat")]!, setting("toolCallVisibility")));
 
   announceTo(view);
+  jumps(view);
 
   const position = signal<Position | null>(null);
   const turns = turnsOf(view, position);

@@ -52,7 +52,7 @@ pub use models::{
     can_switch_to, default_runtime_mode, default_selection, favorites, providers,
     wire as wire_selection,
 };
-pub(crate) use models::{REASONING_IDS, continues, last_begun, provider_label};
+pub(crate) use models::{REASONING_IDS, continues, last_begun, provider_label, workspace};
 pub use notices::{Action, Detail, Notice, Tone, blocked, notices};
 pub use queue::{QueuedMessage, SendNow, queue, send_now};
 pub use records::{

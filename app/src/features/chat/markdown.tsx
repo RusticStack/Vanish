@@ -133,7 +133,7 @@ export function Markdown(props: {
       ? { html: false, math: false, preserveLineBreaks: true }
       : { math: setting("mathRenderingEnabled"), streaming: props.streaming ?? false, preserveLineBreaks: props.text.includes("★ Insight") },
   );
-  const text = computed(() => ChatLinks.marked(props.text) ?? props.text);
+  const text = computed(() => (props.view.state().names, props.view.feed.marked(props.text) ?? props.text));
   const hits = computed(() => (props.item && props.view.found() ? matches(text(), props.view.found()!.query, options()) : []));
   const current = computed(() => (props.view.found()?.item === props.item && hits().length > 0 ? Math.min(props.view.found()!.occurrence, hits().length - 1) : null));
   effect(() => {

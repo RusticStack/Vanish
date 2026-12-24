@@ -11,3 +11,6 @@ export interface FindWish {
 
 /** Set until the chat takes it. */
 export const askedToFind = signal<FindWish | null>(null);
+
+/** A message quotes an answer of another chat: that chat opens at it. Set until the chat takes it. */
+export const askedToShow = signal<{ chat: ChatRef; message: string; quote: string } | null>(null);
