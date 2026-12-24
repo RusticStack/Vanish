@@ -23,7 +23,7 @@ Instead of a value you can write `${NAME}`. Vanish then reads the variable `NAME
 
 The pencil beside a server changes it, the bin removes it.
 
-Servers you set up in Claude Code, Codex or Antigravity itself keep working in Vanish. They are listed under **Found in your agents**. Adding one copies it to Vanish, so that the other agents get it too.
+Servers you set up in Claude Code, Codex or Antigravity itself keep working in Vanish. Those of Codex and Antigravity are listed under **Found in your agents**. Adding one copies it to Vanish, so that the other agents get it too.
 
 Some servers want you to sign in. Press **Sign in** beside the server, or on the card in the chat that needs it, and finish in your browser. Each agent's program signs in for itself. To sign in once for all of them, turn on **MCP gateway** in **Settings → Labs**. Agents use it from their next start.
 

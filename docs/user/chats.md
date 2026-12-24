@@ -14,6 +14,8 @@ Press `Ctrl+N`. A new chat takes the project of the one you were in. Before the 
 
 `Ctrl+Enter` starts the chat in the background, so that you can write the next one.
 
+To give the first message to several models, hold `Shift` while you click them in the model list. Each one gets a chat and a new worktree of its own.
+
 ## Permissions
 
 | Mode | What the agent may do |
@@ -30,7 +32,7 @@ Set the mode for new chats in **Settings → Threads → Permissions**. It start
 - `@` names a file, a folder, another chat, a project or a model.
 - `$` names a skill of the agent. `:` puts the text of a skill into the message instead, so that you can change it.
 - `/` lists commands: those of the agent, such as `/compact`, and those of Vanish.
-- Paste, drop or attach files up to 50 MB each. A long text you paste becomes an attachment.
+- Paste, drop or attach files up to 50 MB each. A long text you paste becomes an attachment. Click an attached picture to see it large and to draw on it.
 - `Ctrl+S` puts a message you have not sent aside. You can take it back in any chat.
 - **Copy prompt link** in the command palette makes a link that opens Vanish with your text in a new chat. Nothing is sent until the person who opens it presses send. **Copy prompt link with repo and model** also names the project and the model.
 
