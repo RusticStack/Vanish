@@ -100,11 +100,6 @@ impl Active {
             call.send_replace(true);
         }
     }
-
-    #[cfg(test)]
-    pub(crate) fn count(&self) -> usize {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).len()
-    }
 }
 
 /// Held by whoever waits for the answer. Dropped with the connection, it cancels the call.

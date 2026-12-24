@@ -14,7 +14,8 @@ use vanish_contracts as wire;
 use vanish_contracts::{
     EnvironmentId, ExecutionEnvironmentDescriptor, HostPressure, HostResourcesSnapshot,
     OrchestrationV2AppThread, OrchestrationV2ProviderCapabilities, ProjectId, ProviderDriverKind,
-    ProviderInstanceId, ServerProvider, ThreadId, TurnItemId,
+    ProviderInstanceId, ServerProvider, TaskFolder, ThreadId, TurnItemId,
+    WorktreeLayoutCommandKind as Kind,
 };
 use vanish_core::dispatch::launch::{
     BranchNameRequest, LaunchHost, SetupScript, SetupScriptRequest,
@@ -36,8 +37,7 @@ use vanish_settings::settings::Settings;
 use vanish_workflows::host as flows;
 use vanish_workspace::lease::Leases;
 use vanish_workspace::taskfolders::{
-    Claimed, Failure, Kind, NewWorktree, Project, TaskFolder, TaskFolders, TaskHost, Thread,
-    Worktrees,
+    Claimed, Failure, NewWorktree, Project, TaskFolders, TaskHost, Thread, Worktrees,
 };
 use vanish_workspace::types::Cancel;
 
@@ -700,7 +700,9 @@ impl Host for Double {
         &'a self,
         _pull: &'a PullRef,
     ) -> BoxFuture<'a, Result<PullRequest, vanish_github::Error>> {
-        ready(Err(vanish_github::Error::GhMissing))
+        ready(Err(vanish_github::Error::CliMissing {
+            host: "github.com".to_owned(),
+        }))
     }
 
     fn refresh_pull_requests(&self, _pulls: Vec<PullRef>) {}
