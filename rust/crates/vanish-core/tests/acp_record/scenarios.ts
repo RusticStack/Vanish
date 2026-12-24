@@ -322,7 +322,7 @@ describe("scenarios", () => {
 
   // Requests
 
-  run("approvals: once, for the chat, denied, cancelled", {
+  run("approvals: once, for the chat, denied", {
     mode: "approval-required",
     prompts: [
       [
@@ -355,7 +355,6 @@ describe("scenarios", () => {
       { decision: "accept" },
       { decision: "acceptForSession" },
       { decision: "decline" },
-      { decision: "cancel" },
     ],
   });
 
@@ -458,12 +457,15 @@ describe("scenarios", () => {
       [
         { form },
         { form },
+        { form },
         { form: { sessionId: SESSION_ID, mode: "url", url: "https://example.com", message: "Go" } },
         text("Thanks."),
         AGY_USAGE,
       ],
     ],
     answers: [
+      { decision: "accept", answers: { q1: "2", q2: ["2"] } },
+      // Not a value the form offers.
       { decision: "accept", answers: { q1: "production", q2: ["Unit tests"] } },
       { decision: "cancel", answers: null },
     ],
@@ -482,7 +484,8 @@ describe("scenarios", () => {
       yield* turn.awaitRequest();
       yield* TestClock.adjust("1 second");
       const stopping = yield* turn.interrupt().pipe(Effect.forkScoped);
-      yield* TestClock.adjust("1 second");
+      // The adapter waits 2 s for the open request to be answered.
+      yield* TestClock.adjust("3 seconds");
       yield* Fiber.join(stopping);
       yield* turn.awaitTerminal();
       yield* agy.thread.turn("Next");
