@@ -9,7 +9,7 @@ export interface ComparisonState { phase: ComparisonPhase; message?: string | nu
 export type FileStatus = "modified" | "added" | "deleted" | "renamed";
 export interface DiffHeader { path: string; previous?: string | null; status: FileStatus; added: number; deleted: number; open: boolean; cut: boolean; whole: boolean; expandable: boolean; failure?: string | null }
 export type GapSide = "both" | "up" | "down";
-export interface DiffRow { file: number; note?: string | null; lines?: number | null; opens?: GapSide | null; steps: boolean }
+export interface DiffRow { file: number; note?: string | null; image: boolean; lines?: number | null; opens?: GapSide | null; steps: boolean }
 export interface PathItem { id: string; label: string; children?: PathItem[]; expandable?: boolean }
 export type Side = "old" | "new";
 export interface Quote { path: string; first: number; last: number; side: Side; line: number; label: string; chip: string; diff: string }
@@ -18,7 +18,7 @@ export interface Found { hits: number; more: boolean; failure?: string | null }
 export type GapOpen = "all" | "up" | "down";
 export interface Commit { sha: string; subject: string; at: number; url?: string | null }
 export interface CommitList { commits: Commit[]; more: boolean }
-export interface TurnRow { number: number; at: number }
+export interface TurnRow { number: number; at: number; files: number; lines: number }
 export interface RefRow { name: string; remote?: string | null; remoteOnly: boolean }
 export interface PartRow { kind: string; added: number; deleted: number }
 export interface ComparisonClass {
@@ -27,7 +27,7 @@ export interface ComparisonClass {
   setOpen(index: number, open: boolean): void; setAllOpen(open: boolean): void; setHideTests(hide: boolean): void; watch(on: boolean): void; setNear(index: number): void; reveal(path: string): number | null; retry(index: number): void; refresh(): void;
   openGap(row: number, open: GapOpen): Promise<void>; showWhole(index: number, whole: boolean): Promise<void>;
   quote(side: Side, start: number, end: number): Quote | null; relocate(path: string, diff: string, first: number, last: number): Quote | null;
-  find(text: string, matchCase: boolean, word: boolean, regex: boolean): Promise<Found>; hit(index: number): DiffHit | null; hitsIn(path: string, side: Side, first: number, last: number): DiffHit[]; passed(path: string, side: Side, line: number): number | null; image(index: number): string | null; parts(): PartRow[]; dispose(): void;
+  find(text: string, matchCase: boolean, word: boolean, regex: boolean): Promise<Found>; hit(index: number): DiffHit | null; hitsIn(path: string, side: Side, first: number, last: number): DiffHit[]; passed(path: string, side: Side, line: number): number | null; parts(): PartRow[]; dispose(): void;
 }
 interface Line { c: " " | "+" | "-"; o: number; n: number; t: string }
 interface F { path: string; previous: string | null; status: FileStatus; added: number; deleted: number; lines: Line[]; changes: Line[]; all: Line[] | null; open: boolean; read: boolean; asked: boolean; failure: string | null; section: string }
@@ -72,15 +72,15 @@ export class Comparison implements ComparisonClass {
       out.push("diff --git a/" + (f.previous ?? f.path) + " b/" + f.path); if (f.status === "added") out.push("new file mode 100644"); if (f.status === "deleted") out.push("deleted file mode 100644"); if (f.previous) out.push("similarity index 90%", "rename from " + f.previous, "rename to " + f.path);
       out.push("--- " + (f.status === "added" ? "/dev/null" : "a/" + (f.previous ?? f.path)), "+++ " + (f.status === "deleted" ? "/dev/null" : "b/" + f.path));
       if (!f.open) return;
-      if (f.failure || f.lines.length === 0) { rows.push({ file: i, note: f.failure ?? (f.status === "renamed" ? "Renamed without changes" : /\.png$/.test(f.path) ? "Binary file" : "No lines to show"), steps: false }); hunks.push({ f: i, before: -1 }); out.push("@@ -0,0 +0,0 @@"); return; }
+      if (f.failure || f.lines.length === 0) { rows.push({ file: i, note: f.failure ?? (f.status === "renamed" ? "Renamed without changes" : /\.png$/.test(f.path) ? "Binary file" : "No lines to show"), image: /\.png$/.test(f.path) && f.status !== "deleted" && (this.#input.kind === "branch" || this.#input.kind === "workingTree"), steps: false }); hunks.push({ f: i, before: -1 }); out.push("@@ -0,0 +0,0 @@"); return; }
       let start = 0; const total = f.status === "added" || f.status === "deleted" ? null : (invented.files[f.path]?.text?.split("\n").length ?? 1) - 1;
       for (let k = 1; k <= f.lines.length; k++) {
         const prev = f.lines[k - 1]!, next = f.lines[k]; const po = prev.o + (prev.c !== "+" ? 1 : 0), pn = prev.n + (prev.c !== "-" ? 1 : 0);
         if (next && next.o === po && next.n === pn) continue;
         const part = f.lines.slice(start, k), a = part[0]!; const above = start === 0 ? a.n - 1 : a.n - (f.lines[start - 1]!.n + 1) + (f.lines[start - 1]!.c === "-" ? 1 : 0);
-        const lines = Math.max(0, above); rows.push({ file: i, lines, opens: can && lines ? (start === 0 ? "up" : "both") : null, steps: lines > 100 }); hunks.push({ f: i, before: start });
+        const lines = Math.max(0, above); rows.push({ file: i, lines, opens: can && lines ? (start === 0 ? "up" : "both") : null, image: false, steps: lines > 100 }); hunks.push({ f: i, before: start });
         const oc = part.filter((l) => l.c !== "+").length, nc = part.filter((l) => l.c !== "-").length; out.push("@@ -" + (oc ? a.o : a.o - 1) + "," + oc + " +" + (nc ? a.n : a.n - 1) + "," + nc + " @@"); for (const l of part) out.push(l.c + l.t); start = k;
-        if (!next && can && total !== null && pn <= total) { rows.push({ file: i, lines: total - pn + 1, opens: "down", steps: total - pn + 1 > 100 }); hunks.push({ f: i, before: f.lines.length }); out.push("@@ -" + (po - 1) + ",0 +" + (pn - 1) + ",0 @@"); }
+        if (!next && can && total !== null && pn <= total) { rows.push({ file: i, lines: total - pn + 1, opens: "down", image: false, steps: total - pn + 1 > 100 }); hunks.push({ f: i, before: f.lines.length }); out.push("@@ -" + (po - 1) + ",0 +" + (pn - 1) + ",0 @@"); }
       }
     });
     this.#rows = rows; this.#hunks = hunks; this.#text = out.length ? out.join("\n") + "\n" : ""; this.#post({ drawing: this.#state.drawing + 1, ...change });
@@ -111,7 +111,6 @@ export class Comparison implements ComparisonClass {
   hit(index: number) { return this.#hits[index] ?? null; }
   hitsIn(path: string, side: Side, first: number, last: number) { return this.#hits.filter((h) => h.path === path && (h.side === side || h.side === "new") && h.line > first && h.line <= last + 1); }
   passed(path: string, side: Side, line: number) { const at = this.indexOf(path); if (at === null) return null; const first = this.#shown[at]!.lines.find((l) => this.#on(l, side)); return first && (side === "old" ? first.o : first.n) - 1 < line ? at : null; }
-  image(index: number) { const f = this.#shown[index]; const data = f && f.status !== "deleted" && f.lines.length === 0 ? invented.files[f.path]?.base64 : null; return data ? "data:image/png;base64," + data : null; }
   parts() { return ["Code", "Tests", "Mocks", "Generated", "Docs"].map((kind) => { const of = this.#files.filter((f) => kindOf(f.path) === kind); return { kind, added: of.reduce((s, f) => s + f.added, 0), deleted: of.reduce((s, f) => s + f.deleted, 0) }; }).filter((p) => p.added + p.deleted > 0); }
   dispose() { this.#over = true; this.#kick(); this.#listeners.clear(); }
 }
@@ -129,7 +128,7 @@ export class ChatFolder {
     if (this.project === "orchard") return { ...none, path: "C:/work/orchard", repository: true, branch: "main" };
     if (this.project === "lantern") return { ...none, path: "C:/work/paper-lantern", repository: true, branch: "main" };
     if (this.thread !== "queue") return { ...none, path: "C:/work/harbor-api", repository: true, branch: "main" };
-    return { ...none, path: invented.cwd, repository: true, branch: invented.branch, changes: invented.scopes.workingTree.length, turns: [...invented.turns].reverse().map((t) => ({ number: t.number, at: Date.parse(t.at) })) };
+    return { ...none, path: invented.cwd, repository: true, branch: invented.branch, changes: invented.scopes.workingTree.length, turns: [...invented.turns].reverse().map((t) => ({ number: t.number, at: Date.parse(t.at), files: t.diff.split("diff --git ").length - 1, lines: t.diff.split("\n").filter((line) => /^[+-]/.test(line)).length })) };
   }
   onChange(listener: () => void) { this.#listeners.add(listener); return () => void this.#listeners.delete(listener); }
   dispose() { this.#listeners.clear(); }

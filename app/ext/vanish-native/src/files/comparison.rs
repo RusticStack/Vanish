@@ -17,6 +17,7 @@ use vanish_client::contracts::{
 };
 use vanish_client::files::diff::{Diff, Group, Hit, Listed, Opened, Query};
 use vanish_client::files::patch::{self, Excerpt, FileDiff, Gap, Open, Row, Side, Span, Status};
+use vanish_client::files::viewer::{self, Viewer};
 use vanish_client::files::wire;
 
 use super::explorer::{PathItem, paths};
@@ -161,6 +162,8 @@ pub enum GapSide {
 pub struct DiffRow {
     pub file: u32,
     pub note: Option<SharedString>,
+    /// The file is an image that can be looked at.
+    pub image: bool,
     /// How many are hidden, when that is known.
     pub lines: Option<u32>,
     pub opens: Option<GapSide>,
@@ -254,7 +257,7 @@ struct Shared {
     diff: RefCell<Diff>,
     phase: Cell<ComparisonPhase>,
     message: RefCell<Option<String>>,
-    notice: RefCell<Option<&'static str>>,
+    notice: RefCell<Option<String>>,
     refreshing: Cell<bool>,
     source: RefCell<Option<ReviewDiffPreviewSource>>,
     repositories: RefCell<Vec<RepositoryPart>>,
@@ -333,7 +336,7 @@ impl Comparison {
         ComparisonState {
             phase: me.phase.get(),
             message: me.message.borrow().as_ref().map(shared),
-            notice: me.notice.borrow().map(shared),
+            notice: me.notice.borrow().as_ref().map(shared),
             refreshing: me.refreshing.get(),
             files: small(diff.len()),
             added,
@@ -415,6 +418,7 @@ impl Comparison {
             Row::Note { file, text } => DiffRow {
                 file: small(*file),
                 note: Some(shared(text)),
+                image: self.0.is_image(&diff, *file),
                 lines: None,
                 opens: None,
                 steps: false,
@@ -422,6 +426,7 @@ impl Comparison {
             Row::Gap { file, gap } => DiffRow {
                 file: small(*file),
                 note: None,
+                image: false,
                 lines: gap.lines,
                 opens: opens(&diff, *file, *gap),
                 steps: gap.lines.is_none_or(|lines| lines > STEP),
@@ -686,6 +691,14 @@ fn quoted(diff: &Diff, file: usize, excerpt: Excerpt) -> Quote {
 }
 
 impl Shared {
+    /// Whether the folder has the image that a file without lines is.
+    fn is_image(&self, diff: &Diff, file: usize) -> bool {
+        self.moves()
+            && diff.header(file).is_some_and(|header| {
+                header.status != Status::Deleted && viewer::of(&header.path) == Viewer::Image
+            })
+    }
+
     /// Whether it can change by itself. A commit and an ended step cannot.
     fn moves(&self) -> bool {
         matches!(
@@ -873,7 +886,7 @@ impl Shared {
         let notice = second.is_err().then_some(
             "Showing tracked changes. Untracked changes could not be loaded. Refresh to retry.",
         );
-        self.notice.replace(notice);
+        self.notice.replace(notice.map(str::to_owned));
         let files = match second {
             Err(_) => tracked,
             Ok(second) => match second.completion_mode {
@@ -1003,7 +1016,10 @@ impl Shared {
             name: shared(&part.name),
         };
         self.repositories.replace(others.iter().map(part).collect());
+        // One that this turn did not change is not asked for: all are shown then.
         let chosen = self.input.repository.as_deref();
+        let chosen =
+            chosen.filter(|chosen| others.iter().any(|other| other.repository_path == *chosen));
         let mut texts = Vec::new();
         if chosen.is_none() {
             texts.push((String::new(), answer.diff));
@@ -1017,7 +1033,7 @@ impl Shared {
                 Some(_) => {}
             }
         }
-        self.show_text(load, texts).await
+        self.show_text(load, texts, 0).await
     }
 
     async fn read_step(self: &Rc<Self>, load: u64) -> Result<(), String> {
@@ -1035,14 +1051,18 @@ impl Shared {
         };
         let failed = matches!(change.status, ItemStatus::Failed);
         let patch = change_patch(&change, failed).unwrap_or_default();
-        self.show_text(load, vec![(String::new(), patch)]).await
+        let named = change.changes.as_ref().map_or(0, Vec::len);
+        self.show_text(load, vec![(String::new(), patch)], named)
+            .await
     }
 
     /// Shows changes that came in one piece, each text with the folder its files lie in.
+    /// `named` files were said to be changed.
     async fn show_text(
         self: &Rc<Self>,
         load: u64,
         texts: Vec<(String, String)>,
+        named: usize,
     ) -> Result<(), String> {
         let cut = texts.iter().any(|(_, text)| text.trim_end().ends_with(CUT));
         let read = blocking(move || {
@@ -1064,14 +1084,21 @@ impl Shared {
         if self.loads.get() != load {
             return Ok(());
         }
-        self.notice
-            .replace(cut.then_some("This diff is too long to show in full."));
+        let mut notice = cut.then(|| "This diff is too long to show in full.".to_owned());
         match read {
             Ok(files) => {
+                let left_out = named.saturating_sub(files.len());
+                if left_out > 0 {
+                    notice = Some(format!(
+                        "This tool call changed {named} files. The recorded patch omits {left_out} of them."
+                    ));
+                }
+                self.notice.replace(notice);
                 self.diff.borrow_mut().whole(files);
                 self.ready();
             }
             Err(text) => {
+                self.notice.replace(notice);
                 self.raw.replace(text);
                 self.message
                     .replace(Some("This diff could not be read.".to_owned()));
