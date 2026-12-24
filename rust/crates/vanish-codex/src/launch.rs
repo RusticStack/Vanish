@@ -71,13 +71,40 @@ impl Launch {
             .or_else(|| std::env::var_os(name))
     }
 
-    /// The arguments after the program name.
-    pub fn arguments(&self) -> Vec<String> {
+    /// The program, found on the `PATH` it is started with.
+    #[must_use]
+    pub fn executable(&self) -> PathBuf {
+        resolve(&self.binary, self.variable("PATH").as_deref())
+    }
+
+    /// The user's extra arguments, split.
+    #[must_use]
+    pub fn user_arguments(&self) -> Vec<String> {
         let override_args = self
             .variable(LAUNCH_ARGS_ENV)
             .and_then(|value| value.into_string().ok())
             .filter(|value| !value.trim().is_empty());
-        let tokens = tokenize(override_args.as_deref().unwrap_or(&self.launch_args));
+        tokenize(override_args.as_deref().unwrap_or(&self.launch_args))
+    }
+
+    /// Changes to the inherited environment, in order; `None` removes the variable.
+    #[must_use]
+    pub fn environment(&self) -> Vec<(OsString, Option<OsString>)> {
+        let mut changes: Vec<(OsString, Option<OsString>)> = self
+            .env
+            .iter()
+            .map(|(name, value)| (name.into(), Some(value.into())))
+            .collect();
+        changes.push((ORIGINATOR_ENV.into(), None));
+        if let Some(home) = &self.home {
+            changes.push(("CODEX_HOME".into(), Some(expand_home(home).into())));
+        }
+        changes
+    }
+
+    /// The arguments of `codex app-server` after the program name.
+    pub fn arguments(&self) -> Vec<String> {
+        let tokens = self.user_arguments();
         let set_unload_delay = !tokens.iter().any(|token| token == "--strict-config")
             || self
                 .version
@@ -95,19 +122,19 @@ impl Launch {
     }
 
     pub(crate) fn command(&self) -> Command {
-        let program = resolve(&self.binary, self.variable("PATH").as_deref());
-        let mut command = Command::new(program);
+        let mut command = Command::new(self.executable());
         command
             .args(self.arguments())
             .current_dir(&self.cwd)
-            .envs(self.env.iter().map(|(key, value)| (key, value)))
-            .env_remove(ORIGINATOR_ENV)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        if let Some(home) = &self.home {
-            command.env("CODEX_HOME", expand_home(home));
+        for (name, value) in self.environment() {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            };
         }
         hide_window(&mut command);
         command
@@ -158,7 +185,8 @@ fn expand_home(path: &Path) -> PathBuf {
 }
 
 /// Whether a release version is at least `minimum`. A prerelease sorts below its release.
-pub(crate) fn at_least(version: &str, minimum: (u64, u64, u64)) -> bool {
+#[must_use]
+pub fn at_least(version: &str, minimum: (u64, u64, u64)) -> bool {
     let (release, prerelease) = match version.split_once('-') {
         Some((release, _)) => (release, true),
         None => (version, false),

@@ -219,7 +219,10 @@ pub async fn logout(launch: &Launch) -> Result<(), Error> {
     let failed = || Error::Transport("Antigravity sign-out failed. Try again.".into());
     let work = async {
         let mut id = writer
-            .request("initialize", initialize_params(&ClientInfo::default()))
+            .request(
+                "initialize",
+                initialize_params(&ClientInfo::default(), true),
+            )
             .await?;
         let mut initialized = false;
         loop {

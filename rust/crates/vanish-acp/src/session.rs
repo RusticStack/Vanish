@@ -90,6 +90,8 @@ pub struct SessionOptions {
     pub policy: RuntimePolicy,
     /// Folders besides `cwd` the agent may read through the client, such as attachments.
     pub read_roots: Vec<PathBuf>,
+    /// Whether the agent reads files through the client; else it is told that it cannot.
+    pub serves_files: bool,
     pub timeouts: Timeouts,
 }
 
@@ -110,6 +112,7 @@ impl SessionOptions {
                 ..RuntimePolicy::default()
             },
             read_roots: Vec::new(),
+            serves_files: true,
             timeouts: Timeouts::default(),
             cwd,
         }
@@ -465,7 +468,7 @@ enum Stop {
     Failed(String),
 }
 
-pub(crate) fn initialize_params(client: &ClientInfo) -> Value {
+pub(crate) fn initialize_params(client: &ClientInfo, serves_files: bool) -> Value {
     let info = json!({"name": client.name, "title": client.title, "version": client.version});
     // `info` and `capabilities` are how a protocol 2 agent reads the same request.
     json!({
@@ -473,7 +476,7 @@ pub(crate) fn initialize_params(client: &ClientInfo) -> Value {
         "info": info,
         "capabilities": {"elicitation": {"form": {}}},
         "clientCapabilities": {
-            "fs": {"readTextFile": true, "writeTextFile": false},
+            "fs": {"readTextFile": serves_files, "writeTextFile": false},
             "terminal": false,
             "session": {"notices": {}, "compaction": {}},
             "elicitation": {"form": {}},
@@ -566,7 +569,7 @@ impl Actor {
             &mut incoming,
             &mut held,
             "initialize",
-            initialize_params(&options.client),
+            initialize_params(&options.client, options.serves_files),
             limit,
         )
         .await?;
@@ -1107,7 +1110,7 @@ impl Actor {
                     None => self.respond(&id, json!({"action": "decline"})).await,
                 }
             }
-            "fs/read_text_file" if ours => {
+            "fs/read_text_file" if ours && self.options.serves_files => {
                 let cwd = self.options.cwd.clone();
                 let mut roots = self.options.policy.extra_roots.clone();
                 roots.extend(self.options.read_roots.iter().cloned());
