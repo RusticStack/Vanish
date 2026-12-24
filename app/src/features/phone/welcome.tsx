@@ -17,7 +17,7 @@ export function Welcome(props: { onDone: () => void }) {
       <If
         when={added()}
         else={
-          <ScrollArea contentClass="min-h-full justify-center gap-8 px-6 py-10">
+          <ScrollArea contentClass="gap-8 px-6 pb-10 pt-16">
             <Brand />
             <View class="gap-3">
               <Text class="text-3xl font-semibold tracking-tight text-foreground" role="header">Which computer runs your agents?</Text>

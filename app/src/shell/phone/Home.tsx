@@ -6,7 +6,7 @@ import { ThreadList } from "../../features/sidebar";
 import { newThread } from "../../features/sidebar/actions";
 import { ScopeMenu } from "../../features/sidebar/header";
 import { query, setQuery } from "../../features/sidebar/search";
-import { UsageBar, UsagePage } from "../../features/usage";
+import { MetricTabs, UsageBar, UsagePage } from "../../features/usage";
 import { Button, FloatingButton, SearchInput, TabBar, type BarTab } from "../../ui";
 import { client } from "../client";
 import { route } from "../navigation";
@@ -66,6 +66,7 @@ function Chats() {
 function Usage() {
   return (
     <Frame title="Usage" onBack={null} heading={<UsageBar />}>
+      <View class="px-4 pt-4"><MetricTabs /></View>
       <Slot name="Usage"><UsagePage /></Slot>
     </Frame>
   );

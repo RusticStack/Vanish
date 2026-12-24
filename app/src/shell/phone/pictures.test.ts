@@ -9,34 +9,78 @@ const start = (entry = "./sample-app.tsx", options: OpenOptions = {}) => open(en
 const shot = (app: App, name: string) => app.screenshot(`${SHOTS}/${name}.png`);
 
 test("the first start", async () => {
-  const app = await start("../../../Phone.tsx");
+  const app = await start("./first-app.tsx");
   await app.waitFor("Which computer runs your agents?");
   await shot(app, "welcome");
   for (const host of ["offline", "untailed", "nowhere", "example.com", "asleep", "empty", "router", "?"]) {
-    await app.type("role:textbox[Computer]", host);
+    await app.clear("label:Computer");
+    await app.type("label:Computer", host);
     await app.press(app.shows("Try again") ? "Try again" : "Connect");
     await app.waitFor("Try again");
     await shot(app, `welcome-${host === "?" ? "wrong" : host}`);
   }
-  await app.type("role:textbox[Computer]", "studio-pc");
+  await app.clear("label:Computer");
+  await app.type("label:Computer", "studio-pc");
   await app.press("Connect");
   await app.waitFor("Turn on notifications");
   await shot(app, "welcome-notices");
 }, SLOW);
 
-test("the list, a chat and a new one", async () => {
+test("the list", async () => {
   const app = await start();
   await app.waitFor("role:button[Refactor the event queue]");
   await shot(app, "chats");
   await app.press("label:Search chats");
-  await app.waitFor("role:textbox[Search chats]");
+  await app.type("label:Search chats", "flick");
+  await app.waitUntil(() => !app.shows("Write the setup guide"));
   await shot(app, "chats-search");
   await app.press("label:Go back");
+  await app.waitFor("Write the setup guide");
+  await app.press("label:Filter threads");
+  await shot(app, "chats-filter");
+}, SLOW);
+
+test("a chat", async () => {
+  const app = await start("./chat-app.tsx");
   await app.press("role:button[Refactor the event queue]");
   await app.waitFor("role:header[Refactor the event queue]");
   await shot(app, "chat");
   await app.press("label:Branch, changes and scripts");
+  await app.waitFor("role:dialog[This chat]");
   await shot(app, "chat-about");
+}, SLOW);
+
+test("a chat that needs an answer", async () => {
+  const app = await start("./chat-app.tsx");
+  await app.press("role:button[Add rate limits to the public routes]");
+  await app.waitFor("role:header[Add rate limits to the public routes]");
+  await shot(app, "chat-approval");
+  await app.press("label:Go back");
+  await app.press("role:button[Why does the sidebar flicker on resize?]");
+  await app.waitFor("role:header[Why does the sidebar flicker on resize?]");
+  await shot(app, "chat-question");
+}, SLOW);
+
+test("what the composer opens", async () => {
+  const app = await start("./chat-app.tsx");
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("role:header[Refactor the event queue]");
+  await app.press("Opus 5.6");
+  await shot(app, "chat-model");
+}, SLOW);
+
+test("the surfaces of a chat", async () => {
+  const app = await start("./chat-app.tsx");
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("role:header[Refactor the event queue]");
+  await app.press("label:Files");
+  await app.waitFor("role:header[Files]");
+  await shot(app, "files");
+  await app.press("label:Go back");
+  await app.waitFor("role:header[Refactor the event queue]");
+  await app.press("label:Terminal");
+  await app.waitFor("role:header[Terminal]");
+  await shot(app, "terminal");
 }, SLOW);
 
 test("the tabs", async () => {
