@@ -4,26 +4,13 @@
 use std::collections::HashMap;
 use std::io;
 use std::net::IpAddr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
 use serde::Deserialize;
 
 const TIMEOUT: Duration = Duration::from_secs(8);
-
-/// The Windows installer does not always put `tailscale` on the path.
-#[must_use]
-pub fn program() -> PathBuf {
-    #[cfg(windows)]
-    if let Some(files) = std::env::var_os("ProgramFiles") {
-        let installed = PathBuf::from(files).join("Tailscale").join("tailscale.exe");
-        if installed.is_file() {
-            return installed;
-        }
-    }
-    PathBuf::from("tailscale")
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Tailnet {
@@ -131,7 +118,10 @@ pub(crate) fn parse(json: &str) -> Result<Tailnet, serde_json::Error> {
     })
 }
 
-pub(crate) async fn look(program: &Path) -> io::Result<Tailnet> {
+pub(crate) async fn look(program: Option<&Path>) -> io::Result<Tailnet> {
+    let Some(program) = program else {
+        return Ok(Tailnet::Missing);
+    };
     let mut command = tokio::process::Command::new(program);
     command
         .args(["status", "--json"])
