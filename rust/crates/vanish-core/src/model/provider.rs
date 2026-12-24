@@ -33,6 +33,8 @@ pub type ProviderResult<T> = Result<T, ProviderError>;
 pub enum ProviderErrorKind {
     Capabilities,
     OpenSession,
+    /// The provider's program is not signed in. A start is not retried: only the user can fix it.
+    SignInRequired,
     CloseSession,
     ResumeThread,
     ThreadInUse,
@@ -62,7 +64,7 @@ impl ProviderErrorKind {
     pub const fn tag(self) -> &'static str {
         match self {
             Self::Capabilities => "ProviderAdapterCapabilitiesError",
-            Self::OpenSession => "ProviderAdapterOpenSessionError",
+            Self::OpenSession | Self::SignInRequired => "ProviderAdapterOpenSessionError",
             Self::CloseSession => "ProviderAdapterCloseSessionError",
             Self::ResumeThread => "ProviderAdapterResumeThreadError",
             Self::ThreadInUse => "ProviderAdapterThreadInUseError",
@@ -114,6 +116,14 @@ pub trait ProviderAdapter: Send + Sync {
     fn instance_id(&self) -> &ProviderInstanceId;
     fn driver(&self) -> &ProviderDriverKind;
     fn capabilities(&self) -> OrchestrationV2ProviderCapabilities;
+    /// See [`ProviderFacts::continuation_key`](crate::model::ProviderFacts::continuation_key).
+    fn continuation_key(&self) -> Option<String> {
+        None
+    }
+    /// False for an account the user turned off: its chats stay readable, no turn starts on it.
+    fn enabled(&self) -> bool {
+        true
+    }
     /// Opens a new native thread, or resumes the one in `request`.
     fn open(&self, request: OpenSession) -> BoxFuture<'_, ProviderResult<Opened>>;
 }
@@ -211,6 +221,7 @@ pub struct RequestAnswer {
 
 #[derive(Debug, Clone)]
 pub struct ForkInput {
+    pub source_provider_thread: Box<OrchestrationV2ProviderThread>,
     pub target_thread_id: ThreadId,
     pub source_turns: Vec<OrchestrationV2ProviderTurn>,
     /// Fork after this turn; the latest when absent.

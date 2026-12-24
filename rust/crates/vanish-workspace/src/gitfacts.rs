@@ -26,6 +26,8 @@ const BULK_COMMIT_FILES: usize = 50;
 pub(crate) struct Facts {
     pub status: HashMap<Box<str>, u8>,
     pub recency: HashMap<Box<str>, u16>,
+    /// The workspace is in a repository and `git status` did not answer.
+    pub status_unknown: bool,
 }
 
 impl Facts {

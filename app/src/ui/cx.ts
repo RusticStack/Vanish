@@ -1,0 +1,15 @@
+/** Joins class names, leaving out what is off. */
+export const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
+
+/** The ring every control shows when the keyboard moved the focus to it. */
+export const focusRing = "focus-visible:ring-2 focus-visible:ring-ring";
+
+/** The press feedback of controls that look like buttons. */
+export const press = "transition duration-100 active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100";
+
+/** The surface of everything that floats over the app. */
+export const popupSurface = "rounded-lg border border-border bg-popover text-popover-foreground shadow-popup";
+
+/** How popups come and go: 180 ms in, fade and a 4 px rise. */
+export const popupTransition = "transition duration-150 motion-reduce:transition-none";
+export const popupFrom = "opacity-0 translate-y-1";

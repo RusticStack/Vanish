@@ -1,0 +1,52 @@
+see https://example.com/foo(bar).
+(https://example.com)
+**https://example.com**
+[docs](https://example.com/a?b=1#c) more
+on http://[::1]:3000/
+https://example.com/a。次
+modified:   src/config/url.zig
+Edit src/main.ts.
+Loading /usr/share/foo...
+cd ../..
+cat ~/.config/app `./b.txt`
+(@scope/pkg/src/a.ts, docs/b.md)
+src/app/(home)/[[...slug]]/page.tsx
+routes/$id.tsx
+گزارش‌ها/界.md
+C:\repo\a.ts:3
+src/a.ts:3:7 - error
+src/a.ts:12:const x = 1
+src/a.ts:const x = 1
+src/a.ts(3,7): error
+a.ts:3:7: error
+a.cs(3,7): error
+    at main (/repo/a.js:2:9)
+    at file:///repo/a%20b.mjs:2:9
+  File "main.py", line 12, in f
+./run.sh: line 3: foo
+run.sh: line 3: foo
+in /srv/index.php on line 4
+open 'my dir/a.txt'
+/My App/src/a.test.ts:3 bad
+C:\My App\a.ts:3 bad
+cp /bin/foo src/b.ts
+// a comment
+s3://bucket/key.txt
+Node.js is fast
+at 12:30:45
+README
+src/a.ts(42,7): error TS2322: Type mismatch
+[ERROR]src/a.ts failed
+   --> crates/vanish-client/src/terminal/screen.rs:120:9
+error[E0308]: mismatched types in C:\Projects\app\src\lib.rs
+warning: 日本語/テスト.rs:3 と src/日本.rs
+ M app/src/shell/keys/engine.ts
+diff --git a/apps/web/src/x.tsx b/apps/web/src/x.tsx
+HTTPS://EXAMPLE.COM/Up and http://a.b/c,d;e!
+"quoted.rs:3:4" and 'x.y' and "no slash"
+it's fine/or not isn't it
+C:/Users/me/a.txt, D:\b\c.txt; \\server\share\d.txt
+https://github.com/a/b/pull/12#issuecomment-3).
+-rw-r--r-- 1 me me 1024 Dec 23 10:00 file.txt
+npm warn deprecated glob@7.2.3: see https://npm.im/glob
+~/work/x.md:10 ~ ./ ../a/ /

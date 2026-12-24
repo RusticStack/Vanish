@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 use tokio::time::Instant;
 
 use crate::event::{
-    AskKind, Channel, Event, Failure, FailureClass, PermissionRequest, Question, QuestionOption,
-    RateLimit, Status, Subagent, Todo, TodoStatus, ToolCall,
+    AskKind, BackgroundTask, Channel, Event, Failure, FailureClass, PermissionRequest, Question,
+    QuestionOption, RateLimit, Status, Subagent, Todo, TodoStatus, ToolCall,
 };
 use crate::options::{PermissionMode, SessionOptions};
 use crate::tools::{self, Output};
@@ -27,7 +27,6 @@ const PENDING_LAUNCHES: usize = 64;
 
 /// System messages that carry nothing the events need.
 const IGNORED_SYSTEM: &[&str] = &[
-    "background_tasks_changed",
     "commands_changed",
     "elicitation_complete",
     "files_persisted",
@@ -41,14 +40,12 @@ const IGNORED_SYSTEM: &[&str] = &[
     "permission_denied",
     "plugin_install",
     "session_state_changed",
-    "session_title_changed",
     "task_updated",
     "thinking_tokens",
     "ui_panes",
 ];
 const IGNORED_TYPES: &[&str] = &[
     "auth_status",
-    "command_lifecycle",
     "keep_alive",
     "prompt_suggestion",
     "tool_progress",
@@ -109,6 +106,8 @@ pub enum Decision {
 /// What an `Agent` call asked its subagent to run with.
 struct Launch {
     tool_id: String,
+    /// The `Agent` call of the subagent that made this one.
+    parent: Option<String>,
     model: Option<String>,
     effort: Option<String>,
 }
@@ -147,11 +146,15 @@ pub(crate) struct Translator {
     stopped_tools: HashSet<String>,
     /// The prompt whose result has not arrived, and the steers sent after it.
     awaiting: Vec<String>,
+    /// Prompts and steers the program has not yet said anything about.
+    unread: Vec<String>,
     /// This CLI names the prompts it was given, and already in the frames before the result.
     echoes_prompts: bool,
     echoes_early: bool,
     pending_children: HashMap<String, Vec<Value>>,
     ignored_tasks: HashSet<String>,
+    /// The conversation's title as last announced.
+    title: Option<String>,
     pending: HashMap<u64, Pending>,
     turn: Turn,
 }
@@ -203,6 +206,19 @@ fn is_tool_use(kind: &str) -> bool {
 
 fn is_tool_result(block: &Value) -> bool {
     block["tool_use_id"].is_string() && str_of(block, "type").ends_with("tool_result")
+}
+
+/// One background task from a `task_*` message or a roster entry.
+fn background_task(task: &Value, status: Status) -> BackgroundTask {
+    BackgroundTask {
+        task_id: str_of(task, "task_id").to_owned(),
+        tool_id: owned(task, "tool_use_id"),
+        task_type: str_of(task, "task_type").to_owned(),
+        description: str_of(task, "description").to_owned(),
+        parent_task_id: owned(task, "parent_task_id"),
+        status,
+        summary: owned(task, "summary"),
+    }
 }
 
 fn context_tokens(usage: &Value) -> u64 {
@@ -257,10 +273,12 @@ impl Translator {
             subagents: Vec::new(),
             stopped_tools: HashSet::new(),
             awaiting: Vec::new(),
+            unread: Vec::new(),
             echoes_prompts: false,
             echoes_early: false,
             pending_children: HashMap::new(),
             ignored_tasks: HashSet::new(),
+            title: None,
             pending: HashMap::new(),
             turn: Turn::default(),
         }
@@ -272,7 +290,37 @@ impl Translator {
         self.turn.active = true;
         if let Some(uuid) = message["uuid"].as_str() {
             self.awaiting.push(uuid.to_owned());
+            self.unread.push(uuid.to_owned());
         }
+    }
+
+    /// Reports the prompts `message` names as started or dropped.
+    fn prompt_states(&mut self, message: &Value, out: &mut Out) {
+        if self.unread.is_empty() {
+            return;
+        }
+        let lifecycle = (str_of(message, "type") == "command_lifecycle")
+            .then(|| message["command_uuid"].as_str())
+            .flatten();
+        let read = match str_of(message, "state") {
+            "cancelled" | "discarded" | "refused" if lifecycle.is_some() => false,
+            "started" if lifecycle.is_some() => true,
+            _ if lifecycle.is_some() => return,
+            _ => true,
+        };
+        let before_result = str_of(message, "type") != "result";
+        let named: Vec<&str> = echoed(message).chain(lifecycle).collect();
+        self.unread.retain(|uuid| {
+            if !named.contains(&uuid.as_str()) {
+                return true;
+            }
+            out.events.push_back(Event::PromptState {
+                uuid: uuid.clone(),
+                read,
+                before_result,
+            });
+            false
+        });
     }
 
     pub(crate) fn interrupting(&mut self) {
@@ -372,6 +420,7 @@ impl Translator {
 
     pub(crate) fn message(&mut self, message: Value, out: &mut Out) {
         self.watch(&message);
+        self.prompt_states(&message, out);
         let parent = owned(&message, "parent_tool_use_id");
         let ours = |uuid: &str| self.awaiting.iter().any(|a| a == uuid);
         let in_frame = echoed(&message).any(ours);
@@ -396,6 +445,7 @@ impl Translator {
             "result" => self.result(&message, out),
             "rate_limit_event" => self.rate_limit(&message, out),
             "conversation_reset" => out.events.push_back(Event::Context { used_tokens: 0 }),
+            "command_lifecycle" => {}
             kind if IGNORED_TYPES.contains(&kind) => {}
             kind => out.events.push_back(Event::Unknown {
                 kind: kind.to_owned(),
@@ -473,12 +523,22 @@ impl Translator {
                 self.blocks.clear();
                 self.partial_inputs.clear();
                 if event["message"]["usage"].is_object() {
+                    out.events.push_back(Event::Usage {
+                        usage: event["message"]["usage"].clone(),
+                        start: true,
+                    });
                     out.events.push_back(Event::Context {
                         used_tokens: context_tokens(&event["message"]["usage"]),
                     });
                 }
             }
             "message_delta" => {
+                if event["usage"].is_object() {
+                    out.events.push_back(Event::Usage {
+                        usage: event["usage"].clone(),
+                        start: false,
+                    });
+                }
                 let used = context_tokens(&event["usage"]);
                 if used > 0 {
                     out.events.push_back(Event::Context { used_tokens: used });
@@ -603,6 +663,7 @@ impl Translator {
         let tool = ToolCall {
             title,
             source,
+            non_execution_kind: None,
             id: id.to_owned(),
             parent,
             name: name.to_owned(),
@@ -644,7 +705,8 @@ impl Translator {
         }
     }
 
-    fn launched(&mut self, block: &Value, root: bool) {
+    fn launched(&mut self, block: &Value, parent: Option<&str>) {
+        let root = parent.is_none();
         let input = &block["input"];
         let asked = |key: &str| {
             input[key]
@@ -662,6 +724,7 @@ impl Translator {
         }
         self.launches.push_back(Launch {
             tool_id: str_of(block, "id").to_owned(),
+            parent: parent.map(str::to_owned),
             model,
             effort: asked("effort"),
         });
@@ -725,7 +788,7 @@ impl Translator {
                     let (id, name) = (str_of(block, "id"), str_of(block, "name"));
                     // A nested launch is reported as a subagent of its own.
                     if name == "Agent" {
-                        self.launched(block, false);
+                        self.launched(block, Some(&parent));
                     } else {
                         self.start_tool(
                             id,
@@ -755,6 +818,12 @@ impl Translator {
 
     fn root_assistant(&mut self, message: &Value, out: &mut Out) {
         let model = str_of(&message["message"], "model");
+        if let Some(uuid) = owned(message, "uuid") {
+            out.events.push_back(Event::AssistantMessage {
+                uuid,
+                model: (!model.is_empty() && model != "<synthetic>").then(|| model.to_owned()),
+            });
+        }
         self.turn.assistant_limited = message["error"] == "rate_limit";
         if message["error"] == "authentication_failed" {
             self.turn.signed_out = true;
@@ -832,8 +901,12 @@ impl Translator {
                 kind if is_tool_use(kind) => {
                     let (id, name) = (str_of(block, "id").to_owned(), str_of(block, "name"));
                     match name {
-                        "Agent" => self.launched(block, true),
-                        "TodoWrite" => out.events.push_back(Event::Todos(todos(&block["input"]))),
+                        "Agent" => self.launched(block, None),
+                        "TodoWrite" => {
+                            self.start_tool(&id, name, block["input"].clone(), None, out);
+                            self.present(&id, message, out);
+                            out.events.push_back(Event::Todos(todos(&block["input"])));
+                        }
                         _ => {
                             self.start_tool(&id, name, block["input"].clone(), None, out);
                             self.present(&id, message, out);
@@ -948,6 +1021,9 @@ impl Translator {
             _ if failed => Status::Failed,
             _ => Status::Completed,
         };
+        if let Some(tool) = self.tools.iter_mut().find(|t| t.id == id) {
+            tool.non_execution_kind = ran.map(str::to_owned);
+        }
         self.end_tool(id, status, &output, out);
     }
 
@@ -1000,8 +1076,24 @@ impl Translator {
                     let summary = owned(message, "summary").filter(|text| *text != info.title);
                     let result = info.result.is_none().then_some(summary).flatten();
                     self.settle(at, status, result, out);
+                } else {
+                    let mut task = background_task(message, status);
+                    if self.ignored_tasks.contains(&task.task_id) {
+                        "local_bash".clone_into(&mut task.task_type);
+                    }
+                    out.events.push_back(Event::BackgroundTask(task));
                 }
             }
+            "background_tasks_changed" => {
+                let tasks = message["tasks"].as_array().into_iter().flatten();
+                out.events.push_back(Event::BackgroundTasks(
+                    tasks
+                        .map(|task| background_task(task, Status::Running))
+                        .filter(|task| !task.task_id.is_empty())
+                        .collect(),
+                ));
+            }
+            "session_title_changed" => self.title = owned(message, "title"),
             "status" => self.compaction_status(message, out),
             "compact_boundary" => {
                 let id = self
@@ -1097,6 +1189,10 @@ impl Translator {
         let task_id = str_of(message, "task_id").to_owned();
         // Background shell commands are tool calls, not subagents.
         if message["task_type"] == "local_bash" {
+            out.events.push_back(Event::BackgroundTask(background_task(
+                message,
+                Status::Running,
+            )));
             self.ignored_tasks.insert(task_id);
             return;
         }
@@ -1123,6 +1219,7 @@ impl Translator {
                 info: Subagent {
                     task_id,
                     tool_id: tool_id.clone(),
+                    parent_tool_id: None,
                     title: title.clone(),
                     prompt: None,
                     progress: None,
@@ -1153,6 +1250,7 @@ impl Translator {
             .position(|l| Some(&l.tool_id) == tool_id.as_ref())
             && let Some(launch) = self.launches.remove(at)
         {
+            task.info.parent_tool_id = task.info.parent_tool_id.take().or(launch.parent);
             task.info.model = task.info.model.take().or(launch.model);
             task.info.effort = task.info.effort.take().or(launch.effort);
         }
@@ -1338,6 +1436,7 @@ impl Translator {
         });
         self.turn = Turn::default();
         self.awaiting.clear();
+        self.unread.clear();
     }
 
     /// A request from one of the SDK's callbacks.
@@ -1421,6 +1520,7 @@ impl Translator {
                     reason: (!reason.is_empty() && reason != prompt).then_some(reason),
                     prompt,
                     can_allow_for_session: options["suppressAlwaysAllowRule"] != true,
+                    matched_ask_rule: !options["matchedAskRule"].is_null(),
                     agent_id,
                 }));
                 let suggestions = options["suggestions"]

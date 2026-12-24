@@ -50,10 +50,19 @@ struct Id {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Loaded {
-    thread: Id,
+    thread: LoadedThread,
     model: String,
     cwd: String,
     reasoning_effort: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LoadedThread {
+    id: String,
+    created_at: Option<i64>,
+    updated_at: Option<i64>,
+    forked_from_id: Option<String>,
 }
 
 /// The answer to `turn/start`.
@@ -91,6 +100,7 @@ pub enum Input {
     Image(String),
     LocalImage(String),
     Audio(String),
+    LocalAudio(String),
     Skill {
         name: String,
         path: String,
@@ -108,6 +118,7 @@ impl Input {
             Self::Image(url) => json!({ "type": "image", "url": url }),
             Self::LocalImage(path) => json!({ "type": "localImage", "path": path }),
             Self::Audio(url) => json!({ "type": "audio", "url": url }),
+            Self::LocalAudio(path) => json!({ "type": "localAudio", "path": path }),
             Self::Skill { name, path } => json!({ "type": "skill", "name": name, "path": path }),
             Self::Mention { name, path } => {
                 json!({ "type": "mention", "name": name, "path": path })
@@ -141,6 +152,11 @@ pub struct Thread {
     pub model: String,
     pub cwd: String,
     pub reasoning_effort: Option<String>,
+    /// Unix seconds, when the server says.
+    pub created_at: Option<i64>,
+    pub updated_at: Option<i64>,
+    /// The thread this one was forked from.
+    pub forked_from_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -362,6 +378,7 @@ impl Codex {
             replies: VecDeque::new(),
             settling: JoinSet::new(),
             open: true,
+            tap: false,
         };
         Ok((Self(shared), events))
     }
@@ -378,6 +395,16 @@ impl Codex {
     ) -> Result<T, Error> {
         let answer = self.0.rpc.call(method, params).await?;
         serde_json::from_value(answer).map_err(|_| Error::decode(method))
+    }
+
+    /// Sends a request this client has no method for and returns its raw result. A server that
+    /// stays silent for two minutes is retired.
+    ///
+    /// # Errors
+    ///
+    /// Fails like every request: the server rejects it, stays silent or is gone.
+    pub async fn request(&self, method: &str, params: Value) -> Result<Value, Error> {
+        self.prompt(method, params).await
     }
 
     /// Like [`Self::call`], but gives up on a silent server and retires it.
@@ -468,6 +495,9 @@ impl Codex {
             model: answer.model,
             cwd: answer.cwd,
             reasoning_effort: answer.reasoning_effort,
+            created_at: answer.thread.created_at,
+            updated_at: answer.thread.updated_at,
+            forked_from_id: answer.thread.forked_from_id,
         };
         self.0.state.session().closed_threads.remove(&thread.id);
         thread
@@ -924,6 +954,13 @@ impl Codex {
         Err(Error::RepeatedCursor)
     }
 
+    /// Keeps confirmations of these MCP servers for the user, whatever the access mode. For a
+    /// server that asks only when a person has to answer.
+    pub fn always_ask(&self, servers: &[&str]) {
+        self.0.state.session().ask_servers =
+            servers.iter().map(|name| (*name).to_owned()).collect();
+    }
+
     /// Answers an [`crate::EventKind::ApprovalRequested`].
     ///
     /// # Errors
@@ -1191,11 +1228,31 @@ pub struct Events {
     incoming: mpsc::Receiver<Incoming>,
     state: Arc<State>,
     client: Weak<Shared>,
-    queue: VecDeque<Event>,
+    queue: VecDeque<Received>,
     replies: VecDeque<Reply>,
     /// Checks of which commands a completed turn left alive.
     settling: JoinSet<(String, String, Option<HashSet<String>>)>,
     open: bool,
+    /// Keep the server's messages as well, for [`Events::next_received`].
+    tap: bool,
+}
+
+/// What [`Events::next_received`] yields.
+#[derive(Debug)]
+pub enum Received {
+    Event(Event),
+    /// A notification as the server sent it, ahead of the events made from it.
+    Notification {
+        method: String,
+        params: Value,
+    },
+    /// A request from the server as it was sent, ahead of the events made from it.
+    Request {
+        method: String,
+        params: Value,
+    },
+    /// The connection ended.
+    Closed(Error),
 }
 
 impl Events {
@@ -1204,9 +1261,31 @@ impl Events {
     /// Cancel safe: dropping the future loses neither events nor replies.
     pub async fn next(&mut self) -> Option<Event> {
         loop {
-            self.send_replies().await;
-            if let Some(event) = self.queue.pop_front() {
+            if let Received::Event(event) = self.pop().await? {
                 return Some(event);
+            }
+        }
+    }
+
+    /// Makes [`Events::next_received`] yield the server's own messages too, for a caller that
+    /// reads more from them than the events carry.
+    #[must_use]
+    pub fn with_messages(mut self) -> Self {
+        self.tap = true;
+        self
+    }
+
+    /// The next event or server message, or `None` once the connection is closed and drained.
+    /// Cancel safe like [`Events::next`].
+    pub async fn next_received(&mut self) -> Option<Received> {
+        self.pop().await
+    }
+
+    async fn pop(&mut self) -> Option<Received> {
+        loop {
+            self.send_replies().await;
+            if let Some(received) = self.queue.pop_front() {
+                return Some(received);
             }
             tokio::select! {
                 Some(settled) = self.settling.join_next() => {
@@ -1249,6 +1328,19 @@ impl Events {
     }
 
     fn receive(&mut self, incoming: Incoming) {
+        if self.tap {
+            self.queue.push_back(match &incoming {
+                Incoming::Notification { method, params } => Received::Notification {
+                    method: method.clone(),
+                    params: params.clone(),
+                },
+                Incoming::Request { method, params, .. } => Received::Request {
+                    method: method.clone(),
+                    params: params.clone(),
+                },
+                Incoming::Closed(error) => Received::Closed(error.clone()),
+            });
+        }
         let closes_thread = matches!(
             &incoming,
             Incoming::Notification { method, .. } if method == "thread/closed"
@@ -1261,7 +1353,8 @@ impl Events {
     }
 
     fn apply(&mut self, out: Output) {
-        self.queue.extend(out.events);
+        self.queue
+            .extend(out.events.into_iter().map(Received::Event));
         self.replies.extend(out.replies);
         if let Some((thread_id, turn_id)) = out.settle
             && let Some(client) = self.client.upgrade()
