@@ -1,5 +1,5 @@
 //! "Replay (dev)": a made-up agent inside the server, for tests and for looking at screens. It
-//! starts no program and asks nobody. Only a server started with `VANISH_REPLAY=1` offers it.
+//! starts no program and asks nobody. A server that offers it runs no other account.
 //!
 //! Its models are what it does: `reply`, `command`, `slow` and `fail`.
 
@@ -26,9 +26,23 @@ use vanish_core::model::{
 use vanish_core::sessions::bridge::{
     Failure, ItemPositions, TextItem, TextKind, TurnScope, provider_failure, strong_ref, terminal,
 };
+use vanish_providers::replay::Scene;
 use vanish_settings::settings::Settings;
 
-pub(crate) const ENV: &str = "VANISH_REPLAY";
+const ENV: &str = "VANISH_REPLAY";
+/// Lets a development build use the accounts of whoever runs it.
+const REAL_ACCOUNTS: &str = "VANISH_REAL_ACCOUNTS";
+
+/// Whether this server runs the replay agent and nothing else. A development build does unless it
+/// is told otherwise, so that no test and no screenshot reaches somebody's real accounts.
+pub(crate) fn runs_alone(variable: impl Fn(&str) -> Option<String>) -> bool {
+    decide(cfg!(debug_assertions), variable)
+}
+
+fn decide(development: bool, variable: impl Fn(&str) -> Option<String>) -> bool {
+    let is_set = |name| variable(name).is_some_and(|value| value == "1");
+    is_set(ENV) || (development && !is_set(REAL_ACCOUNTS))
+}
 const NAME: &str = "Replay (dev)";
 const ID: &str = "devReplay";
 const MODELS: [(&str, &str); 4] = [
@@ -68,35 +82,13 @@ fn record<T: DeserializeOwned>(value: Value) -> ProviderResult<T> {
     serde_json::from_value(value).map_err(protocol)
 }
 
-/// As the list of accounts shows it.
-pub(crate) fn status(checked_at: &str) -> Value {
-    let models: Vec<Value> = MODELS
-        .iter()
-        .map(|(slug, name)| {
-            json!({
-                "slug": slug,
-                "name": name,
-                "isCustom": false,
-                "capabilities": { "optionDescriptors": [] },
-            })
-        })
-        .collect();
-    json!({
-        "instanceId": ID,
-        "driver": ID,
-        "displayName": NAME,
-        "continuation": { "groupKey": format!("{ID}:{ID}") },
-        "supportsTextGeneration": false,
-        "enabled": true,
-        "installed": true,
-        "version": null,
-        "status": "ready",
-        "auth": { "status": "authenticated" },
-        "checkedAt": checked_at,
-        "models": models,
-        "slashCommands": [],
-        "skills": [],
-    })
+/// What the list of models shows.
+pub(crate) fn scenes() -> Vec<Scene> {
+    let scene = |(id, name): &(&str, &str)| Scene {
+        id: (*id).to_owned(),
+        name: (*name).to_owned(),
+    };
+    MODELS.iter().map(scene).collect()
 }
 
 pub(crate) struct Replay {
@@ -564,5 +556,26 @@ impl Playing {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_development_build_keeps_away_from_real_accounts() {
+        let alone = |development, set: &[&str]| {
+            decide(development, |name| {
+                set.contains(&name).then(|| "1".to_owned())
+            })
+        };
+        assert!(alone(true, &[]));
+        assert!(!alone(true, &[REAL_ACCOUNTS]));
+        assert!(alone(true, &[ENV, REAL_ACCOUNTS]));
+        assert!(!alone(false, &[]));
+        assert!(alone(false, &[ENV]));
+        assert!(!decide(false, |_| Some("0".to_owned())));
+        assert!(decide(true, |_| Some("0".to_owned())));
     }
 }

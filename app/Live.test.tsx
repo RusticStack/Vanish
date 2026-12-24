@@ -15,6 +15,7 @@ const start = (options: OpenOptions = {}) =>
 
 live("threads arrive from the server and a rename goes there and back", async () => {
   const app = await start();
+  await app.waitFor("role:button[Fix the login redirect 0]");
   await app.press("role:button[Fix the login redirect 0]");
   await app.waitFor("role:header[Fix the login redirect 0]");
   await app.keyboard.press("mod+k");
@@ -30,6 +31,7 @@ live("threads arrive from the server and a rename goes there and back", async ()
 
 live("a rename the server refuses is taken back and said", async () => {
   const app = await start();
+  await app.waitFor("role:button[Add rate limits to the API 1]");
   await app.press("role:button[Add rate limits to the API 1]");
   await app.keyboard.press("mod+k");
   await app.type("label:Commands", "rename thread");
@@ -45,6 +47,7 @@ live("a rename the server refuses is taken back and said", async () => {
 
 live("deleting the open thread takes its row away", async () => {
   const app = await start();
+  await app.waitFor("role:button[Upgrade the build tools 2]");
   await app.press("role:button[Upgrade the build tools 2]");
   await app.keyboard.press("mod+k");
   await app.type("label:Commands", "delete thread");

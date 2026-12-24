@@ -96,7 +96,7 @@ impl Item {
 
 /// The folder of the composer's own files.
 pub fn folder() -> Result<PathBuf, String> {
-    nsh_core::data_dir()
+    crate::folder(nsh_core::data_dir())
         .map(|dir| dir.join("composer"))
         .ok_or_else(|| "This computer has no folder for the app's files.".to_owned())
 }
