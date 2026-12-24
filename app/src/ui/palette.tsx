@@ -1,5 +1,6 @@
 import { computed, Text, View, type JSX } from "nsh";
 import { Command, Dialog as Base, type CommandItem } from "nsh/base";
+import { Button } from "./button";
 import { cx } from "./cx";
 import { Icon, type IconName } from "./icon";
 import { Kbd } from "./kbd";
@@ -22,6 +23,11 @@ export interface PaletteItem {
   keys?: string;
   /** Leads to another page of the palette. */
   more?: boolean;
+}
+
+/** Leads back to the page before, in the place of the search icon. */
+function Back(props: { onPress: () => void }) {
+  return <Button variant="ghost-muted" size="icon-xs" icon="arrow-left" class="-ml-1.5" accessibilityLabel="Back" hint="Back" onPress={() => props.onPress()} />;
 }
 
 function Hint(props: { keys: string[]; text: string }) {
@@ -61,6 +67,8 @@ export function SearchPalette(props: {
   renderGroup?: (heading: string) => JSX.Element;
   onSelect: (id: string) => void;
   onClose: () => void;
+  /** There is a page before this one: Escape and Backspace lead to it while nothing is typed. */
+  onBack?: () => void;
 }) {
   return (
     <Base
@@ -73,48 +81,55 @@ export function SearchPalette(props: {
       backdropClass="bg-backdrop"
       class={cx("mx-auto mb-auto mt-[8%] max-h-[80%] max-w-[92%] overflow-hidden rounded-2xl border border-border bg-popover shadow-dialog", props.wide ? "w-192" : "w-144")}
     >
-      <Command
-        items={[...props.items]}
-        query={props.query}
-        onQueryChange={(event) => props.onQueryChange(event.query)}
-        filterable={false}
-        loading={props.loading}
-        autoFocus
-        placeholder={props.placeholder}
-        accessibilityLabel="Results"
-        searchAccessibilityLabel={props.label ?? props.placeholder}
+      <View
         class="min-h-0 shrink"
-        separator={false}
-        searchBarClass="min-h-12 flex-row items-center gap-2 px-4"
-        searchClass="min-w-0 flex-1 text-sm text-foreground placeholder:text-muted-foreground"
-        searchPrefix={<Icon name="search" />}
-        searchSuffix={
-          <View class="flex-row items-center gap-1">
-            <If when={props.loading}>
-              <Spinner size="sm" tone="muted" label="Searching" />
-            </If>
-            {props.options}
-          </View>
-        }
-        listClass="max-h-120 px-2 pb-2"
-        groupClass="px-2 pb-1 pt-2 text-xs font-medium text-muted-foreground"
-        itemClass="min-h-7 flex-row items-center rounded-md px-2 focus:bg-accent"
-        renderItem={(entry) => props.renderItem(entry.id)}
-        renderGroup={props.renderGroup ? (group) => props.renderGroup!(group.heading) : undefined}
-        empty={<Text class="px-4 py-6 text-center text-sm text-muted-foreground">{props.empty}</Text>}
-        footer={
-          <View>
-            {props.status}
-            <View class="flex-row items-center gap-4 border-t border-border bg-muted px-4 py-2">
-              <Hint keys={["↑", "↓"]} text="Navigate" />
-              <Hint keys={["Enter"]} text={props.action} />
-              <Hint keys={["Esc"]} text="Close" />
+        onKeyDown={(event) => {
+          if (event.key === "Backspace" && props.query === "") props.onBack?.();
+        }}
+      >
+        <Command
+          items={[...props.items]}
+          query={props.query}
+          onQueryChange={(event) => props.onQueryChange(event.query)}
+          filterable={false}
+          loading={props.loading}
+          autoFocus
+          placeholder={props.placeholder}
+          accessibilityLabel="Results"
+          searchAccessibilityLabel={props.label ?? props.placeholder}
+          class="min-h-0 shrink"
+          separator={false}
+          searchBarClass="min-h-12 flex-row items-center gap-2 px-4"
+          searchClass="min-w-0 flex-1 text-sm text-foreground placeholder:text-muted-foreground"
+          searchPrefix={<If when={props.onBack} else={<Icon name="search" />}>{(back) => <Back onPress={() => back()()} />}</If>}
+          searchSuffix={
+            <View class="flex-row items-center gap-1">
+              <If when={props.loading}>
+                <Spinner size="sm" tone="muted" label="Searching" />
+              </If>
+              {props.options}
             </View>
-          </View>
-        }
-        onSelect={(event) => props.onSelect(event.id)}
-        onCancel={() => props.onClose()}
-      />
+          }
+          listClass="max-h-120 px-2 pb-2"
+          groupClass="px-2 pb-1 pt-2 text-xs font-medium text-muted-foreground"
+          itemClass="min-h-7 flex-row items-center rounded-md px-2 focus:bg-accent"
+          renderItem={(entry) => props.renderItem(entry.id)}
+          renderGroup={props.renderGroup ? (group) => props.renderGroup!(group.heading) : undefined}
+          empty={<Text class="px-4 py-6 text-center text-sm text-muted-foreground">{props.empty}</Text>}
+          footer={
+            <View>
+              {props.status}
+              <View class="flex-row items-center gap-4 border-t border-border bg-muted px-4 py-2">
+                <Hint keys={["↑", "↓"]} text="Navigate" />
+                <Hint keys={["Enter"]} text={props.action} />
+                <Hint keys={["Esc"]} text={props.onBack ? "Back" : "Close"} />
+              </View>
+            </View>
+          }
+          onSelect={(event) => props.onSelect(event.id)}
+          onCancel={() => (props.onBack ?? props.onClose)()}
+        />
+      </View>
     </Base>
   );
 }
@@ -131,6 +146,7 @@ export function CommandPalette(props: {
   searching?: boolean;
   onSelect: (id: string) => void;
   onClose: () => void;
+  onBack?: () => void;
 }) {
   const byId = computed(() => new Map(props.items.map((item) => [item.id, item])));
   return (
@@ -143,10 +159,11 @@ export function CommandPalette(props: {
       onQueryChange={props.onQueryChange}
       items={props.items.map((item) => ({ id: item.id, label: item.label, group: item.group, shortcut: item.keys }))}
       loading={props.searching}
-      empty="No matching commands, projects or threads."
+      empty="Nothing matches."
       action="Select"
       onSelect={props.onSelect}
       onClose={props.onClose}
+      onBack={props.onBack}
       renderItem={(id) => {
         const item = () => byId().get(id);
         return (

@@ -1,5 +1,4 @@
 //! Installing a provider's program with its vendor's own installer, only when the user asks.
-//! Replaces `VendorCliInstallation.ts`, `providerInstallation.ts` and `vendorCliInstall.ts`.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

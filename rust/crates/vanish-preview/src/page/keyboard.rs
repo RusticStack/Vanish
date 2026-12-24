@@ -85,7 +85,7 @@ static KEYS: LazyLock<HashMap<&'static str, Shiftable>> = LazyLock::new(|| {
             },
             location: definition.location,
         };
-        let shifted = (!definition.shift_key.is_empty()).then(|| Key {
+        let shifted = (!definition.shift_key.is_empty()).then_some(Key {
             key: definition.shift_key,
             text: definition.shift_key,
             key_code: if definition.shift_key_code == 0 {

@@ -1,5 +1,5 @@
 //! The fold of command output into the text a terminal would show, shared by the server, the chat
-//! rows and the app. See the README for the differences from the TypeScript it replaces.
+//! rows and the app. See the README for what recorded tests accept as different.
 
 mod feed;
 mod line;

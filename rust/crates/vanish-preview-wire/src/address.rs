@@ -179,6 +179,15 @@ pub fn is_this_computer(host: &str) -> bool {
             .is_ok_and(|address| address.is_loopback())
 }
 
+/// Whether an address leads to the computer it is opened on.
+#[must_use]
+pub fn stays_on_computer(text: &str) -> bool {
+    normalize(text)
+        .ok()
+        .and_then(|address| Url::parse(&address).ok())
+        .is_some_and(|url| url.host_str().is_some_and(is_this_computer))
+}
+
 /// The page or the search that a text in the address bar means.
 ///
 /// # Errors
@@ -342,6 +351,26 @@ mod tests {
             }
         }
         assert!(different.is_empty(), "{}", different.join("\n"));
+    }
+
+    #[test]
+    fn an_address_that_leads_nowhere_else_is_known() {
+        for here in [
+            "http://localhost:5173/a",
+            "127.0.0.1:80",
+            "http://app.localhost",
+            "http://[::1]:9/",
+        ] {
+            assert!(stays_on_computer(here), "{here}");
+        }
+        for there in [
+            "https://example.com/localhost",
+            "http://192.168.0.2:5173",
+            "mailto:a@localhost",
+            "",
+        ] {
+            assert!(!stays_on_computer(there), "{there}");
+        }
     }
 
     #[test]

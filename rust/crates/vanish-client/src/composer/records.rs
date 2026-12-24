@@ -1,5 +1,6 @@
 //! What a message carries beside its text, and the text it goes out with.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use serde::Deserialize;
@@ -64,6 +65,15 @@ pub enum DraftContext {
         /// See [`crate::preview::note_details`].
         details: serde_json::Map<String, Value>,
     },
+    /// The answer that the message replies to.
+    Response {
+        id: String,
+        label: String,
+        item_id: String,
+        /// The answer's place and text, as the protocol names them.
+        citation: Value,
+        subagents: Option<Value>,
+    },
 }
 
 impl DraftContext {
@@ -73,6 +83,7 @@ impl DraftContext {
             Self::Terminal { .. } => "terminal",
             Self::Mention { .. } => "mention",
             Self::PreviewAnnotation { .. } => "preview-annotation",
+            Self::Response { .. } => "response",
         }
     }
 
@@ -81,7 +92,8 @@ impl DraftContext {
             Self::ReviewComment { id, label, .. }
             | Self::Terminal { id, label, .. }
             | Self::Mention { id, label, .. }
-            | Self::PreviewAnnotation { id, label, .. } => (id, label),
+            | Self::PreviewAnnotation { id, label, .. }
+            | Self::Response { id, label, .. } => (id, label),
         }
     }
 
@@ -139,6 +151,18 @@ impl DraftContext {
                 record["pageTitle"] = json!(page_title);
                 record["comment"] = json!(comment);
                 record["targetSummary"] = json!(target_summary);
+                record
+            }
+            Self::Response {
+                item_id,
+                citation,
+                subagents,
+                ..
+            } => {
+                let mut record = json!({ "itemId": item_id, "citation": citation });
+                if let Some(subagents) = subagents {
+                    record["subagents"] = subagents.clone();
+                }
                 record
             }
         };
@@ -209,13 +233,20 @@ pub fn message_text(
     has_attachments: bool,
 ) -> (String, Option<Value>) {
     let text = text.trim();
-    let chips: Vec<String> = contexts
-        .iter()
-        .map(|context| {
-            let (id, label) = context.named();
-            links::context_link(context.kind(), id, label)
-        })
-        .collect();
+    let link = |context: &DraftContext| {
+        let (id, label) = context.named();
+        links::context_link(context.kind(), id, label)
+    };
+    let is_reply = |context: &&DraftContext| matches!(context, DraftContext::Response { .. });
+    // The answer that is replied to stands before what is said to it.
+    let replied: Vec<String> = contexts.iter().filter(is_reply).map(link).collect();
+    let text = &*if replied.is_empty() {
+        Cow::Borrowed(text)
+    } else {
+        Cow::Owned(format!("{} {text}", replied.join(" ")).trim().to_owned())
+    };
+    let others = contexts.iter().filter(|context| !is_reply(context));
+    let chips: Vec<String> = others.map(link).collect();
     let chips = chips.join(" ");
     let sent = match (text.is_empty(), chips.is_empty()) {
         (true, true) if has_attachments => ONLY_FILES.to_owned(),
@@ -257,7 +288,7 @@ pub fn draft_of(text: &str, records: &[ComposerContextRecord]) -> (String, Vec<V
         let (kind, id, label) = (field("kind"), field("contextId"), field("label"));
         let is_part = matches!(
             &*kind,
-            "review-comment" | "terminal" | "mention" | "preview-annotation"
+            "review-comment" | "terminal" | "mention" | "preview-annotation" | "response"
         );
         // Files come back by themselves, and a chat stays a link in the text.
         if !is_part && !matches!(&*kind, "image" | "file") {
@@ -320,14 +351,6 @@ mod tests {
     use super::*;
     use crate::preview::{note_details, wire::Note};
 
-    fn excerpt() -> DraftContext {
-        serde_json::from_value(json!({
-            "kind": "terminal", "id": "c1", "label": "Build lines 3 to 4", "terminalId": "t",
-            "terminalLabel": "Build", "lineStart": 3, "lineEnd": 4, "text": "error: x",
-        }))
-        .unwrap()
-    }
-
     #[test]
     fn a_message_carries_its_contexts_and_linked_chats_as_the_server_reads_them() {
         let link = thread_link("t-9", "Old [chat]");
@@ -338,6 +361,10 @@ mod tests {
             thread: "t-9".into(),
             title: "Old [chat]".to_owned(),
         };
+        let excerpt = json!({
+            "kind": "terminal", "id": "c1", "label": "Build lines 3 to 4", "terminalId": "t",
+            "terminalLabel": "Build", "lineStart": 3, "lineEnd": 4, "text": "error: x",
+        });
         let note = json!({
             "kind": "preview-annotation", "id": "c2", "label": "Too wide", "pageUrl": "http://h/",
             "pageTitle": null, "comment": "Too wide", "targetSummary": "1 marked region",
@@ -346,14 +373,22 @@ mod tests {
                 element_ids: vec![], regions: 1, strokes: 0, style_changes: vec![], picture: None,
             }),
         });
-        let contexts = [excerpt(), serde_json::from_value(note).unwrap()];
+        let reply = json!({
+            "kind": "response", "id": "r1", "label": "It works", "itemId": "i-1",
+            "citation": {
+                "version": 1, "environmentId": "e", "threadId": "t-1", "messageId": "m-1",
+                "text": "It works", "start": 0, "end": 8, "prefix": "", "suffix": "",
+            },
+        });
+        let contexts = [excerpt, note, reply].map(|part| serde_json::from_value(part).unwrap());
         let (sent, context) = message_text(&text, &contexts, &[linked], false);
+        assert!(sent.starts_with("[It works](vanish-context://v1/response/r1) Look at"));
         assert!(sent.ends_with(
             "\n\n[Build lines 3 to 4](vanish-context://v1/terminal/c1) [Too wide](vanish-context://v1/preview-annotation/c2)"
         ));
         let context: OrchestrationMessageContext =
             serde_json::from_value(context.unwrap()).unwrap();
-        assert_eq!(context.records.len(), 3);
+        assert_eq!(context.records.len(), 4);
 
         let (back, parts) = draft_of(&sent, &context.records);
         assert_eq!(back, text);

@@ -3,6 +3,7 @@
 use std::io;
 
 use crate::target::SshTarget;
+use crate::wsl;
 
 /// Failed output kept in a message; the cause is usually at the end.
 const MAX_MESSAGE_BYTES: usize = 4_000;
@@ -77,11 +78,11 @@ impl SshError {
         )
     }
 
-    pub(crate) fn spawn(error: &io::Error) -> Self {
-        if error.kind() == io::ErrorKind::NotFound {
+    pub(crate) fn spawn(target: &SshTarget, error: &io::Error) -> Self {
+        if error.kind() == io::ErrorKind::NotFound && !target.wsl {
             Self::ClientMissing
         } else {
-            Self::Local(format!("Failed to start ssh: {error}"))
+            Self::Local(format!("Failed to start {}: {error}", target.program()))
         }
     }
 
@@ -90,7 +91,7 @@ impl SshError {
     }
 }
 
-/// The error for an `ssh` run that ended with `code`. 255 is `ssh`'s own; any other code is the
+/// The error for an `ssh` or `wsl.exe` run that ended with `code`. 255 is `ssh`'s own; any other code is the
 /// remote command's.
 pub(crate) fn classify(
     target: &SshTarget,
@@ -98,6 +99,9 @@ pub(crate) fn classify(
     stdout: &str,
     stderr: &str,
 ) -> SshError {
+    if target.wsl {
+        return wsl::failure(target, code, stdout, stderr);
+    }
     let destination = target.destination();
     let exit = code.map_or_else(|| "unknown".to_owned(), |code| code.to_string());
     let message = || {

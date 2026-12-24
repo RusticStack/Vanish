@@ -77,7 +77,7 @@ impl Tabs {
         self.sessions.iter().filter(shown)
     }
 
-    /// The connection was lost: a new list tells what happened meanwhile.
+    /// The connection was lost, or nobody listened: a new list tells what happened meanwhile.
     pub fn disconnected(&mut self) {
         self.epoch = None;
         self.early = None;

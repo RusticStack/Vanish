@@ -370,6 +370,7 @@ impl Host for WorkflowHost {
                     output_schema: None,
                     scheduled_task_id: Some(ScheduledTaskId::new(message.task_id).map_err(failed)?),
                     sender_thread_id: None,
+                    linked_sender: None,
                     created_by: message.created_by,
                     creation_source: message.creation_source,
                 })

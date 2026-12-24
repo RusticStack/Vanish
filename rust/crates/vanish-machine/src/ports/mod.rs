@@ -806,11 +806,12 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("port");
-        // The shell stands for the agent. With -m, its command gets a process group of its own.
+        // The shell stands for the agent, whose commands get a process group of their own. With
+        // its -m the shell would need a terminal for that.
         let mut agent = std::process::Command::new("sh")
             .args([
-                "-mc",
-                "\"$0\" --ignored --exact ports::tests::listens_for_another_test & wait",
+                "-c",
+                "setsid \"$0\" --ignored --exact ports::tests::listens_for_another_test & wait",
             ])
             .arg(std::env::current_exe().unwrap())
             .env("VANISH_THREAD_ID", "chat")

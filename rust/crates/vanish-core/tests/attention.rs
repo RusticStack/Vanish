@@ -474,3 +474,56 @@ async fn a_cursor_behind_the_dropped_rows_is_told_of_the_gap() {
     let head = sequence(replayed.last().unwrap());
     assert_eq!(server.subscribe(Some(head)).replay().await.len(), 1);
 }
+
+fn passed(sequence: u64, attention: &str, clears: Option<u64>) -> Value {
+    json!({
+        "sequence": sequence, "threadId": "thread:there", "title": "There",
+        "attention": attention, "text": "Which **one**?", "clears": clears,
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_server_is_heard_once_and_under_its_name() {
+    let server = Server::start().await;
+    let pass = async |is_whole: bool, items: Vec<Value>| {
+        let input = json!({
+            "environmentId": "build", "label": "Build box", "isWhole": is_whole, "items": items,
+        });
+        let now = decode(&json!(NOW), "time").unwrap();
+        server
+            .store
+            .pass_attention(decode(&input, "input").unwrap(), now)
+            .await
+            .unwrap();
+    };
+    let mut live = server.subscribe(None);
+    live.replay().await;
+    pass(true, vec![passed(7, "question", None)]).await;
+    let first = live.next().await;
+    assert_eq!(said(&first), ("question", "thread:there", "Which one?"));
+    assert_eq!(
+        (&first["origin"], &first["originId"]),
+        (&json!("Build box"), &json!("build"))
+    );
+
+    // Its app connected again, with the same request open.
+    pass(true, vec![passed(7, "question", None)]).await;
+    live.silent().await;
+    pass(
+        false,
+        vec![passed(9, "finished", None), passed(10, "cleared", Some(7))],
+    )
+    .await;
+    let (finished, cleared) = (live.next().await, live.next().await);
+    assert_eq!(said(&finished).0, "finished");
+    assert_eq!(said(&cleared).0, "cleared");
+    assert_eq!(cleared["clears"], first["sequence"]);
+
+    // Answered while no app was there to say so.
+    pass(false, vec![passed(12, "approval", None)]).await;
+    let approval = live.next().await;
+    pass(true, Vec::new()).await;
+    assert_eq!(live.next().await["clears"], approval["sequence"]);
+    live.silent().await;
+    assert_eq!(server.subscribe(None).replay().await.len(), 1);
+}

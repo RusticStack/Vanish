@@ -35,9 +35,9 @@ export const chatsByProject = (scan: OrcaScan) => {
   return groups;
 };
 
-/** Why a chat cannot be taken at all, or null. */
-export function obstacle(project: OrcaProject | undefined): string | null {
-  if (!project) return "Its folder is not known.";
+/** Why a chat of this project cannot be taken at all, or null. The scan may know better why it has none. */
+export function obstacle(project: OrcaProject | undefined, reason: string | null = null): string | null {
+  if (!project) return reason ?? "Its folder is not known.";
   return project.missing ? "Its folder no longer exists." : null;
 }
 

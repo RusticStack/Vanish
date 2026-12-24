@@ -324,6 +324,10 @@ export const Git = {
     const key = keyOf(place); done.delete(key); await step(key, "Pulling latest changes...", false); running.delete(key); const why = taken(); post(); if (why) throw why;
     const branch = repositories.get(key)!.branch; finished(key, "Pulled", `Updated ${branch} from origin/${branch}`); change(key, { behind: 0 });
   },
+  keepRepositories(from: GitPlace, to: GitPlace): void {
+    const [a, b] = [from, to].map((place) => place.server + "/" + (place.thread ?? "new/" + place.project));
+    const added = pins.get(a!); pins.delete(a!); if (added) { pins.set(b!, added); post(); }
+  },
   cancel(place: GitPlace): void { canceled.add(keyOf(place)); },
   /** Has everything on screen looked at again, when the user comes back to the window. */
   lookAgain(): void { sent.push({ command: "lookAgain", value: null }); },

@@ -77,7 +77,12 @@ function programs(now: number): OrcaScan {
     servers: [],
     leftOut: [],
     projects: base.projects.filter((item) => own.some((chat) => chat.project === item.key)).map((item) => ({ ...item, hidden: false, fromChats: true, worktrees: [] })),
-    chats: [...own, { ...old, project: "project:lantern" }],
+    chats: [
+      ...own,
+      { ...old, project: "project:lantern" },
+      { key: "codex:home", provider: "codex", title: "What does this error mean?", updatedAt: new Date(now - 86_400_000).toISOString(), historyOnly: 0 },
+    ],
+    reasons: ["It ran in your home folder, not in a project."],
   };
 }
 

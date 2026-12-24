@@ -3,7 +3,7 @@
 import { computed, linkedSignal, List, signal, Text, untracked, View, type ListRef } from "nsh";
 import { registerCommands, shortcutFor } from "../../shell/api";
 import { Button, cx, focusKeys, Icon, Input, onPhone, type IconName } from "../../ui";
-import { sidebarData, type ProjectEntry } from "./data";
+import { serversOf, sidebarData, type ProjectEntry } from "./data";
 import { pinProject } from "./menus";
 import { findProjects } from "./move-dialog";
 import { ProjectBadge } from "./project-badge";
@@ -54,6 +54,9 @@ function Line(props: { choice: ProjectChoice; marked: boolean; onMark: () => voi
         {(icon) => <Icon name={icon()} size="md" />}
       </If>
       <Text class="min-w-0 flex-1 truncate text-sm text-popover-foreground">{props.choice.label}</Text>
+      <If when={props.choice.project && serversOf(props.choice.project).join(", ")}>
+        {(servers) => <Text class="max-w-28 shrink-0 truncate text-xs text-muted-foreground">{servers()}</Text>}
+      </If>
       <If when={props.choice.chosen}><Icon name="check" size="sm" tone="foreground" /></If>
       <If when={props.choice.project && (onPhone() || props.marked || props.choice.project.pinned) ? props.choice.project : null}>
         {(project) => <PinButton project={project()} />}

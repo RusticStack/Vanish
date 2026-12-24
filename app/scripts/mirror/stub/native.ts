@@ -4,21 +4,24 @@ import type { ConnectionsModule, LiveModule, ProjectsModule, ThreadsModule } fro
 
 interface WatchfulLive extends LiveModule {
   setVisible(visible: boolean): void;
+  setFocused(focused: boolean): void;
   setOnline(online: boolean): void;
   woke(): void;
 }
 
 export type LocalServerState = "starting" | "running" | "failed";
 export interface LocalServerStatus { state: LocalServerState; error?: string | null }
+export interface QuitEffects { unknown: boolean; service: boolean; agents: number; schedules: number; workflows: number; watches: number; devices: number }
 export interface LocalServerModule {
   now(): LocalServerStatus;
   onChange(listener: (status: LocalServerStatus) => void): () => void;
   keep(): Promise<void>;
   retry(): void;
   stop(): Promise<boolean>;
+  quitEffects(): Promise<QuitEffects | null>;
 }
 export type AlertKind = "finished" | "failed" | "limited" | "approval" | "question" | "cleared";
-export interface Alert { server: string; thread: string; title: string; kind: AlertKind; text: string }
+export interface Alert { server: string; thread: string; title: string; kind: AlertKind; text: string; origin?: string | null }
 export interface AlertsModule { listen(listener: (alerts: Alert[]) => void): () => void }
 export const Alerts: AlertsModule = { listen: () => () => {} };
 interface AllThreads extends ThreadsModule {
@@ -28,11 +31,52 @@ interface AllThreads extends ThreadsModule {
 
 const none = () => () => {};
 const nothing = async () => {};
-export const Live: WatchfulLive = { fixtures: () => true, start() {}, run: nothing, stop() {}, setVisible() {}, setOnline() {}, woke() {} };
+export const Live: WatchfulLive = { fixtures: () => true, start() {}, run: nothing, stop() {}, setVisible() {}, setFocused() {}, setOnline() {}, woke() {} };
 export const Connections: ConnectionsModule = { now: () => [], onChange: none, retry() {} };
 export const Projects: ProjectsModule = { now: () => [], onChange: none };
-export const LocalServer: LocalServerModule = { now: () => ({ state: "running" }), onChange: none, keep: nothing, retry() {}, stop: async () => true };
+export const LocalServer: LocalServerModule = { now: () => ({ state: "running" }), onChange: none, keep: nothing, retry() {}, stop: async () => true, quitEffects: async () => null };
 export const Threads: AllThreads = {
   keys: () => [], row: () => null, onChange: none, waiting: () => 0, onWaiting: none, working: () => 0, onWorking: none,
   rename: nothing, setPinned: nothing, setSettled: nothing, markRead() {}, send: nothing, delete: nothing,
+};
+
+export interface LinkPlace { server: string; id: string }
+export interface LinkText { text: string; hidden: number }
+export interface LinkModel { instance: string; model: string; exact: boolean }
+export interface OpenedLink {
+  prompt?: string | null;
+  hidden: number;
+  repository?: string | null;
+  repositoryUrl?: string | null;
+  pullRequest?: number | null;
+  project?: LinkPlace | null;
+  chat?: LinkPlace | null;
+  provider?: string | null;
+  model?: string | null;
+}
+export interface PromptLinksModule {
+  read(query: string): OpenedLink;
+  readPrompt(query: string): LinkText | null;
+  model(server: string, provider: string, model: string | null): LinkModel | null;
+  write(text: string): string | null;
+  writeWith(text: string, server: string, project: string | null, instance: string | null, model: string | null): string | null;
+}
+const inLink = (query: string, wanted: string) => {
+  const found = query.split("&").find((pair) => pair.startsWith(`${wanted}=`));
+  return found === undefined ? null : decodeURIComponent(found.slice(wanted.length + 1).replaceAll("+", " ")).trim() || null;
+};
+export const PromptLinks: PromptLinksModule = {
+  read(query) {
+    const prompt = inLink(query, "prompt");
+    if (!prompt) throw new Error("The link has no prompt.");
+    const repository = inLink(query, "repo");
+    return { prompt, hidden: 0, repository, repositoryUrl: repository && `https://github.com/${repository}`, provider: inLink(query, "provider"), model: inLink(query, "model") };
+  },
+  readPrompt(query) {
+    const text = inLink(query, "prompt");
+    return text ? { text, hidden: 0 } : null;
+  },
+  model: () => null,
+  write: (text) => `vanish://new?prompt=${encodeURIComponent(text)}`,
+  writeWith: (text) => `vanish://new?prompt=${encodeURIComponent(text)}`,
 };

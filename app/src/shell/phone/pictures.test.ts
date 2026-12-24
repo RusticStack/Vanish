@@ -45,6 +45,9 @@ test("a chat", async () => {
   await app.press("role:button[Refactor the event queue]");
   await app.waitFor("role:header[Refactor the event queue]");
   await shot(app, "chat");
+  await app.press("role:button[Worked for 1m 4s]");
+  await app.wait(400);
+  await shot(app, "chat-work");
   await app.press("label:Branch, changes and scripts");
   await app.waitFor("role:dialog[This chat]");
   await shot(app, "chat-about");

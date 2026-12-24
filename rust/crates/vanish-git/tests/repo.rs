@@ -1,4 +1,4 @@
-//! Repository detection, listing and remotes, compared with the TypeScript original.
+//! Repository detection, listing and remotes, as recorded.
 
 #![allow(
     clippy::unwrap_used,
@@ -12,7 +12,7 @@ mod support;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
-use support::{Oracle, commit_all, git, init, remove, run, snapshot, write};
+use support::{Recording, commit_all, git, init, normalized, remove, run, snapshot, write};
 use tokio_util::sync::CancellationToken;
 use vanish_git::VcsError;
 use vanish_git::repo;
@@ -22,26 +22,6 @@ fn answer<T>(result: Result<T, VcsError>, encode: impl FnOnce(T) -> Value) -> Va
         Ok(value) => json!({ "ok": encode(value) }),
         Err(error) => json!({ "error": { "tag": error.tag(), "detail": error.detail() } }),
     }
-}
-
-/// The fields of a TypeScript answer that are not about when it was read.
-fn without_freshness(mut reply: Value) -> Value {
-    if let Some(value) = reply.get_mut("ok").and_then(Value::as_object_mut) {
-        value.remove("freshness");
-        value.remove("kind");
-        if let Some(remotes) = value.get_mut("remotes").and_then(Value::as_array_mut) {
-            for remote in remotes {
-                // An option encodes as { _id, _tag, value }.
-                let push_url = remote["pushUrl"].get("value").cloned();
-                remote["pushUrl"] = push_url.unwrap_or(Value::Null);
-            }
-        }
-    }
-    reply
-}
-
-fn normalized(root: &Path, value: &Value) -> String {
-    support::normalize_root(root, &value.to_string())
 }
 
 /// Folders of every kind a project can point at.
@@ -126,11 +106,8 @@ fn build(root: &Path) -> Vec<(&'static str, PathBuf)> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn repositories_match_typescript() {
-    let Some(mut oracle) = Oracle::start() else {
-        println!("TypeScript reference not available; differential test skipped");
-        return;
-    };
+async fn repositories_are_read_as_recorded() {
+    let recording = Recording::open("repositories");
     let base = tempfile::Builder::new().prefix("vgr").tempdir().unwrap();
     let root = dunce::canonicalize(base.path()).unwrap();
     let folders = build(&root);
@@ -150,13 +127,10 @@ async fn repositories_match_typescript() {
     ]
     .map(str::to_owned)
     .to_vec();
-    let mut failures = Vec::new();
-    let mut compared = 0;
     for (name, cwd) in &folders {
         let calls = [
             (
                 "detectRepository",
-                oracle.call("detectRepository", json!({ "cwd": cwd })),
                 answer(repo::detect_repository(&git, cwd, &cancel).await, |found| {
                     found.map_or(Value::Null, |found| {
                         json!({ "rootPath": found.root_path, "metadataPath": found.metadata_path })
@@ -165,7 +139,6 @@ async fn repositories_match_typescript() {
             ),
             (
                 "listWorkspaceFiles",
-                oracle.call("listWorkspaceFiles", json!({ "cwd": cwd })),
                 answer(
                     repo::list_workspace_files(&git, cwd, &cancel).await,
                     |files| json!({ "paths": files.paths, "truncated": files.truncated }),
@@ -173,7 +146,6 @@ async fn repositories_match_typescript() {
             ),
             (
                 "listRemotes",
-                oracle.call("listRemotes", json!({ "cwd": cwd })),
                 answer(
                     repo::list_remotes(&git, cwd, &cancel).await,
                     |remotes| json!({ "remotes": remotes }),
@@ -181,39 +153,22 @@ async fn repositories_match_typescript() {
             ),
             (
                 "filterIgnoredPaths",
-                oracle.call(
-                    "filterIgnoredPaths",
-                    json!({ "cwd": cwd, "paths": ignored }),
-                ),
                 answer(
                     repo::filter_ignored_paths(&git, cwd, &ignored, &cancel).await,
                     |paths| json!(paths),
                 ),
             ),
         ];
-        for (op, ts, port) in calls {
-            compared += 1;
-            // A missing folder's spawn error is worded by the runtime on each side.
-            let ts = normalized(&root, &without_freshness(ts));
-            let port = normalized(&root, &port);
-            if ts != port {
-                failures.push(format!(
-                    "{name}: {op}\n  typescript: {ts}\n  rust:       {port}"
-                ));
-            }
+        let mut scenario = recording.scenario(name);
+        for (op, ours) in calls {
+            scenario.answer(op, &normalized(&root, &ours));
         }
     }
 
-    // Initialising a folder leaves the same repository behind.
-    let (ts, port) = (root.join("init-ts"), root.join("init-rs"));
-    std::fs::create_dir_all(&ts).unwrap();
-    std::fs::create_dir_all(&port).unwrap();
-    let reply = oracle.call("initRepository", json!({ "cwd": ts }));
-    assert_eq!(reply, json!({ "ok": null }));
-    repo::init_repository(&git, &port, &cancel).await.unwrap();
-    assert_eq!(snapshot(&ts), snapshot(&port));
-    compared += 1;
-
-    println!("{} folders, {compared} compared answers", folders.len());
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    let made = root.join("init");
+    std::fs::create_dir_all(&made).unwrap();
+    repo::init_repository(&git, &made, &cancel).await.unwrap();
+    recording
+        .scenario("a new repository")
+        .state("init", snapshot(&made));
 }

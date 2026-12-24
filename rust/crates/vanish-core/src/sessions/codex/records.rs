@@ -3,7 +3,7 @@
 use serde_json::{Map, Value, json};
 use vanish_codex::{Access, Input, Mode, Permissions, ThreadOptions, Trigger, TurnOptions};
 use vanish_contracts::{
-    ModelSelection, OrchestrationV2AppThread, ProviderInteractionMode, ProviderOptionDescriptor,
+    ModelSelection, ProviderInteractionMode, ProviderOptionDescriptor,
     ProviderOptionSelectionValue, RuntimeMode, ServerProviderModel,
 };
 
@@ -15,11 +15,7 @@ use crate::sessions::instructions::{
 };
 use crate::sessions::mcp::McpSession;
 
-/// A thread another agent delegated: no one types in it.
-pub(super) fn is_delegated(thread: &OrchestrationV2AppThread) -> bool {
-    let lineage = serde_json::to_value(&thread.lineage).unwrap_or_default();
-    lineage["relationshipToParent"] == "subagent" || thread.delegated_from.is_some()
-}
+pub(super) use crate::sessions::suggestion::is_delegated;
 
 fn option<'a>(selection: &'a ModelSelection, id: &str) -> Option<&'a ProviderOptionSelectionValue> {
     selection
