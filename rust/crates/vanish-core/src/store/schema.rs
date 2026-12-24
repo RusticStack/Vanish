@@ -93,6 +93,9 @@ CREATE INDEX threads_parent ON threads (parent_id) WHERE parent_id IS NOT NULL;
 CREATE INDEX threads_worktree ON threads (worktree)
   WHERE worktree IS NOT NULL AND deleted_at IS NULL;
 CREATE INDEX threads_origin ON threads (origin) WHERE origin IS NOT NULL;
+-- The threads that go to another server, or will when their turn ends.
+CREATE INDEX threads_moving ON threads (id)
+  WHERE json_extract(body, '$.handoff.state') IN ('pending', 'departing');
 -- Usage-limit recovery looks for the threads with one armed.
 CREATE INDEX threads_limit_recovery ON threads (id)
   WHERE json_extract(body, '$.limitRecovery') IS NOT NULL;
@@ -264,8 +267,7 @@ CREATE INDEX subagents_thread ON subagents (thread_id);
 CREATE INDEX subagents_child ON subagents (child_thread_id) WHERE child_thread_id IS NOT NULL;
 CREATE INDEX subagents_provider_thread ON subagents (provider_thread_id)
   WHERE provider_thread_id IS NOT NULL;
-CREATE INDEX subagents_remote ON subagents (thread_id)
-  WHERE remote = 1 AND status IN ('pending', 'starting', 'running', 'waiting', 'idle');
+CREATE INDEX subagents_remote ON subagents (thread_id) WHERE remote = 1;
 
 CREATE TABLE transfers (
   id TEXT NOT NULL UNIQUE,

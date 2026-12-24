@@ -10,6 +10,7 @@ mod folders;
 mod git;
 mod launch;
 pub(crate) mod machine;
+mod moves;
 mod orca;
 mod orchestration;
 mod preview;
@@ -258,6 +259,9 @@ pub(crate) fn call(
             many!(ProviderInstallSubscribe, providers::install_states)
         }
         Method::LaunchThread => one!(LaunchThread, launch::launch),
+        Method::ThreadHandoffOptions => one!(ThreadHandoffOptions, moves::options),
+        Method::ThreadHandoffStart => one!(ThreadHandoffStart, moves::start),
+        Method::ThreadHandoffCancel => one!(ThreadHandoffCancel, moves::cancel),
         Method::OrcaScan => one!(OrcaScan, orca::scan),
         Method::OrcaImport => many!(OrcaImport, orca::import),
         _ => Box::pin(std::future::ready(not_available(method))),

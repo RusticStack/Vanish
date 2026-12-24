@@ -6,6 +6,7 @@ pub(crate) mod attachments;
 mod commit;
 mod import;
 mod load;
+pub mod moved;
 pub mod outbox;
 mod positions;
 mod project;

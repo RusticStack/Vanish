@@ -41,6 +41,7 @@ vanish-http = { path = "../vanish-http" }
 vanish-mcp = { path = "../vanish-mcp" }
 vanish-machine = { path = "../vanish-machine" }
 vanish-orca = { path = "../vanish-orca" }
+vanish-peers = { path = "../vanish-peers" }
 vanish-preview = { path = "../vanish-preview" }
 vanish-preview-wire = { path = "../vanish-preview-wire" }
 vanish-providers = { path = "../vanish-providers" }

@@ -10,6 +10,7 @@ pub(crate) mod git;
 pub(crate) mod launch;
 pub(crate) mod mcp;
 pub(crate) mod orca;
+pub(crate) mod peers;
 pub(crate) mod projects;
 pub(crate) mod records;
 pub(crate) mod secret_requests;

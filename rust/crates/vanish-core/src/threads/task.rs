@@ -739,6 +739,19 @@ impl Threads {
             .await?)
     }
 
+    /// The model the provider reports for `run`.
+    pub async fn executed_model(&self, run: &OrchestrationV2Run) -> Result<Option<String>, Error> {
+        let (thread_id, attempt) = (run.thread_id.clone(), run.active_attempt_id.clone());
+        self.env
+            .store
+            .read(move |conn| {
+                let turns = View::new(conn).provider_turns(&thread_id)?;
+                let turn = latest_provider_turn_for_attempt(&turns, attempt.as_ref());
+                Ok(turn.and_then(|turn| turn.model.clone()))
+            })
+            .await
+    }
+
     /// The place of the result the task's parent was sent, `None` while there is none.
     pub async fn task_report(
         &self,

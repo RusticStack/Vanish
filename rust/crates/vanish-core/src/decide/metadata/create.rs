@@ -1,7 +1,7 @@
 //! `thread.create`, with the first message when the command brings one.
 
 use vanish_contracts::{
-    MessageId, OrchestrationV2AppThread, OrchestrationV2AppThreadLineage,
+    DateTimeUtc, MessageId, OrchestrationV2AppThread, OrchestrationV2AppThreadLineage,
     OrchestrationV2CommandMessageDispatch as MessageDispatch,
     OrchestrationV2CommandMessageDispatchDispatchMode as DispatchMode,
     OrchestrationV2CommandMessageDispatchDispatchModeDeferStart as DeferStart,
@@ -29,7 +29,12 @@ pub(super) fn create(
             thread_id: thread_id.clone(),
         });
     }
-    let thread = new_thread(plan, command);
+    let decision = plan.decision();
+    let thread = new_thread(
+        command,
+        decision.now,
+        decision.facts.settings.thread_groups_enabled,
+    );
     let meta = plan
         .meta(thread_id)?
         .instance(&command.model_selection.instance_id);
@@ -45,11 +50,11 @@ pub(super) fn create(
     }
 }
 
-fn new_thread(
-    plan: &PlanBuilder<'_>,
+pub(crate) fn new_thread(
     command: &OrchestrationV2CommandThreadCreate,
+    now: DateTimeUtc,
+    groups_enabled: bool,
 ) -> OrchestrationV2AppThread {
-    let now = plan.decision().now;
     let review = command
         .review_pull_request
         .as_ref()
@@ -129,7 +134,7 @@ fn new_thread(
         group: command
             .group
             .clone()
-            .filter(|_| plan.decision().facts.settings.thread_groups_enabled)
+            .filter(|_| groups_enabled)
             .map(Some),
         tool_overrides: command.tool_overrides.clone(),
         last_visited_at: None,

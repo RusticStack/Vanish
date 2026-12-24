@@ -31,6 +31,7 @@ use vanish_http::secrets::{SecretError, SecretStore};
 use vanish_mcp::host::Bridge;
 use vanish_mcp::sessions::ChatSessions;
 use vanish_mcp::{Mcp, Services};
+use vanish_peers::{Listed, Neighbours, OwnTailnet, Peers};
 use vanish_http::{Body, Limits, ListenError, ServerOptions};
 use vanish_machine::{Editors, HostResources, LocalServers, Processes};
 use vanish_preview::Preview;
@@ -62,6 +63,7 @@ use crate::host::computer::Computer;
 use crate::host::core::{CoreHost, Policy, Preparing};
 use crate::host::launch::ChatStarts;
 use crate::host::mcp::ToolHost;
+use crate::host::peers::PeerHost;
 use crate::host::projects::{Overrides, ProjectsHost};
 use crate::host::records::{CurrentSettings, Records};
 use crate::host::secret_requests::SecretRequests;
@@ -170,6 +172,8 @@ pub(crate) struct Server {
     pub(crate) diffs: Diffs,
     pub(crate) stopping: Stopping,
     pub(crate) intake: Intake,
+    /// The other computers of the same person.
+    pub(crate) peers: Peers,
     pub(crate) projects: Projects,
     pub(crate) repositories: Arc<Repositories>,
     pub(crate) workspaces: Workspaces,
@@ -273,6 +277,18 @@ fn environment_variable(name: &str) -> Option<OsString> {
     std::env::var_os(name)
 }
 
+/// Names a file with the other computers for a server that keeps away from real accounts. It
+/// never asks Tailscale for them.
+const OTHER_COMPUTERS: &str = "VANISH_OTHER_COMPUTERS";
+
+fn neighbours(whose: &Accounts) -> Arc<dyn Neighbours> {
+    if *whose == Accounts::Real {
+        return Arc::new(OwnTailnet);
+    }
+    let list = environment_variable(OTHER_COMPUTERS).unwrap_or_default();
+    Arc::new(Listed(PathBuf::from(list)))
+}
+
 /// What a start needs from disks, off the async threads.
 struct Prepared {
     paths: DataPaths,
@@ -323,6 +339,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     .await?;
     let store = Store::open(db.clone()).await?;
     db.migrate(task_folders::SCHEMA).await?;
+    db.migrate(vanish_peers::SCHEMA).await?;
 
     let replay = whose == Accounts::Replay;
     let (settings, keybindings, environment, stored, providers) = blocking({
@@ -566,7 +583,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         commands: Arc::clone(&core.dispatcher) as _,
         settings: Arc::new(Overrides(Arc::clone(&settings))),
         host: Arc::new(ProjectsHost {
-            identities,
+            identities: Arc::clone(&identities),
             favicons: Arc::clone(assets.favicons()),
             restorer: Arc::clone(&disk.restorer),
             setups: setups.clone(),
@@ -601,6 +618,25 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     );
     // The projects behind a launch ask the schedules, which ask this host.
     let _ = host.launches.set(launches.clone());
+    let environment = Arc::new(environment);
+    let peers = Peers::new(vanish_peers::Parts {
+        here: environment.id.clone(),
+        db: db.clone(),
+        threads: threads.clone(),
+        assets: assets.clone(),
+        host: Arc::new(PeerHost {
+            environment: Arc::clone(&environment),
+            records: records.clone(),
+            git: disk.git.clone(),
+            moves_dir: paths.state_dir.join("moves"),
+            providers: providers.clone(),
+            identities,
+            task_folders: Arc::clone(&disk.task_folders),
+            workspaces: workspaces.clone(),
+            launch: Arc::clone(&launch_host),
+        }),
+        neighbours: neighbours(&whose),
+    });
     let server = Arc::new(Server {
         cleanup,
         settling,
@@ -628,7 +664,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             checkpoints: Checkpoints::new(disk.git.clone()),
         },
         paths,
-        environment: Arc::new(environment),
+        environment,
+        peers,
         settings,
         keybindings,
         lifecycle: Lifecycle::default(),
@@ -678,6 +715,10 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             let (records, streams) = (server.records.clone(), Arc::clone(&server.core.streams));
             server.repositories.run(records, streams, server.projects.clone()).await;
         }
+    });
+    server.spawn({
+        let server = Arc::clone(&server);
+        async move { server.peers.run().await }
     });
     server.spawn(awake::run(
         server.records.clone(),
@@ -929,6 +970,9 @@ impl Running {
         // Before chats end, so no step takes its chat's end for a failure.
         server.workflows.close();
         server.cleanup.stop();
+        if tokio::time::timeout(TASKS_END_WITHIN, server.peers.stop()).await.is_err() {
+            tracing::warn!("a chat that moves is taken up again at the next start");
+        }
         server.stop.cancel();
         accounts.iter().for_each(JoinHandle::abort);
         server.tasks.close();

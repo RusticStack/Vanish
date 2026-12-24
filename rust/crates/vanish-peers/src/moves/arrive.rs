@@ -1,0 +1,941 @@
+//! The computer a chat moves to: it takes the files, makes the checkout and the chat, and lets its
+//! agent go on. Every step may be cut off and asked for again.
+
+use std::collections::HashMap;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use bytes::{Buf as _, Bytes};
+use http::{Method, Request, Response, StatusCode};
+use http_body_util::BodyExt as _;
+use hyper::body::Incoming;
+use tokio::io::AsyncWriteExt as _;
+use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
+use uuid::Uuid;
+use vanish_assets::Assets;
+use vanish_contracts::{
+    ChatAttachment, CommandId, MessageId, OrchestrationV2Actor, OrchestrationV2Command,
+    OrchestrationV2CommandMessageDispatch, OrchestrationV2CommandThreadCreate,
+    OrchestrationV2CreationSource, OrchestrationV2LinkedSender, OrchestrationV2ThreadReference,
+    ProjectId, ThreadId,
+};
+use vanish_core::model::Error;
+use vanish_core::store::moved::MovedChat;
+use vanish_core::store::reads;
+use vanish_core::threads::Threads;
+use vanish_db::rusqlite::{Connection, OptionalExtension as _, params};
+use vanish_git::moves::{Applied, AppliedBranch, ApplyInput, MAX_BUNDLE_BYTES, MoveGit};
+use vanish_http::{Body, empty};
+
+use super::{
+    CHECK, Choice, GitWork, HOLD_SECONDS, MAX_ATTACHMENTS, MAX_FILES, MAX_MANIFEST, Manifest, PATH,
+    Prospect, Question, Status, What, is_move_id, moved_thread_id, scratch,
+};
+use crate::Host;
+use crate::http::{answer_json, read_json, refuse};
+
+/// How long an upload may stand still.
+const STALLED: Duration = Duration::from_secs(60);
+/// Files nobody asked to land. The other computer sends them again when it still wants to.
+const ABANDONED: i64 = 24 * 60 * 60 * 1000;
+/// How long the outcome of a move is remembered.
+const REMEMBERED: i64 = 30 * 24 * 60 * 60 * 1000;
+
+const CANCELLED: &str = "The move was cancelled.";
+
+/// A landing under way.
+#[derive(Clone)]
+struct Landing {
+    cancel: CancellationToken,
+    done: watch::Receiver<bool>,
+}
+
+struct Inner {
+    host: Arc<dyn Host>,
+    threads: Threads,
+    assets: Assets,
+    git: MoveGit,
+    landings: Mutex<HashMap<String, Landing>>,
+    tasks: TaskTracker,
+    stop: CancellationToken,
+}
+
+/// Clones share the moves under way.
+#[derive(Clone)]
+pub(super) struct Arrivals(Arc<Inner>);
+
+/// What is written down of a move here.
+struct Row {
+    state: String,
+    thread_id: Option<String>,
+    message: Option<String>,
+}
+
+fn row(conn: &Connection, id: &str) -> Result<Option<Row>, Error> {
+    let found = conn
+        .prepare_cached("SELECT state, thread_id, message FROM peer_moves WHERE id = ?1")?
+        .query_row([id], |row| {
+            Ok(Row { state: row.get(0)?, thread_id: row.get(1)?, message: row.get(2)? })
+        })
+        .optional()?;
+    Ok(found)
+}
+
+fn status_of(row: Option<Row>) -> Status {
+    let Some(row) = row else { return Status::Unknown };
+    match (row.state.as_str(), row.thread_id.map(ThreadId::new)) {
+        ("imported" | "landed", Some(Ok(thread_id))) => Status::Landed { thread_id },
+        ("received", _) => Status::Received,
+        ("landing", _) => Status::Landing,
+        ("failed", _) => Status::Failed { message: row.message.unwrap_or_default() },
+        ("cancelled", _) => Status::Cancelled,
+        _ => Status::Unknown,
+    }
+}
+
+/// Why something did not work. The text is shown on the computer the chat comes from.
+struct Trouble(String);
+
+impl From<Error> for Trouble {
+    fn from(error: Error) -> Self {
+        tracing::warn!(%error, "a chat could not be taken in");
+        Self(error.to_string())
+    }
+}
+
+impl From<io::Error> for Trouble {
+    fn from(error: io::Error) -> Self {
+        tracing::warn!(%error, "the files of a moving chat could not be used");
+        Self(format!("Its files could not be stored there: {error}"))
+    }
+}
+
+enum Taken {
+    Checkout(Box<Applied>),
+    Folder(PathBuf),
+}
+
+/// What a landing made so far.
+#[derive(Default)]
+struct Made {
+    workspace: Option<Taken>,
+    attachments: Vec<String>,
+}
+
+/// The place a chat works in here.
+#[derive(Debug, Clone, Default)]
+struct Workspace {
+    project_id: Option<ProjectId>,
+    path: Option<String>,
+    branch: Option<String>,
+}
+
+/// A request body read in pieces of a wanted size.
+struct Reader {
+    body: Incoming,
+    held: Bytes,
+}
+
+impl Reader {
+    /// Up to `most` bytes, at least one.
+    async fn some(&mut self, most: u64) -> io::Result<Bytes> {
+        while self.held.is_empty() {
+            let frame = tokio::time::timeout(STALLED, self.body.frame())
+                .await
+                .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))?
+                .ok_or(io::ErrorKind::UnexpectedEof)?
+                .map_err(io::Error::other)?;
+            self.held = frame.into_data().unwrap_or_default();
+        }
+        let most = usize::try_from(most).unwrap_or(usize::MAX).min(self.held.len());
+        Ok(self.held.split_to(most))
+    }
+
+    async fn exactly(&mut self, size: u32) -> io::Result<Vec<u8>> {
+        let mut read = Vec::new();
+        while read.len() < size as usize {
+            let more = self.some(u64::from(size) - read.len() as u64).await?;
+            read.extend_from_slice(&more);
+        }
+        Ok(read)
+    }
+
+    async fn to_file(&mut self, path: &Path, size: u64) -> io::Result<()> {
+        let mut file = tokio::fs::File::create_new(path).await?;
+        let mut left = size;
+        while left > 0 {
+            let mut more = self.some(left).await?;
+            left -= more.len() as u64;
+            while more.has_remaining() {
+                file.write_all_buf(&mut more).await?;
+            }
+        }
+        file.flush().await
+    }
+}
+
+fn is_sensible(manifest: &Manifest) -> bool {
+    let mut sizes = (0_u64, 0_u64, 0_u64);
+    let mut bundles = 0;
+    for entry in &manifest.files {
+        let total = match &entry.what {
+            What::Bundle => {
+                bundles += 1;
+                &mut sizes.0
+            }
+            What::File { .. } => &mut sizes.1,
+            What::Attachment { .. } => &mut sizes.2,
+            What::Folder { .. } if entry.size == 0 => continue,
+            What::Folder { .. } => return false,
+        };
+        *total = total.saturating_add(entry.size);
+    }
+    bundles == usize::from(manifest.work.is_some())
+        && manifest.files.len() <= MAX_FILES
+        && sizes.0 <= MAX_BUNDLE_BYTES
+        && sizes.1 <= scratch::MAX_BYTES
+        && sizes.2 <= MAX_ATTACHMENTS
+}
+
+fn internal(error: &Error) -> Response<Body> {
+    tracing::error!(%error, "a move of a chat could not be answered");
+    refuse(StatusCode::INTERNAL_SERVER_ERROR, &error.to_string())
+}
+
+impl Arrivals {
+    pub(super) fn new(
+        host: Arc<dyn Host>,
+        threads: Threads,
+        assets: Assets,
+        tasks: TaskTracker,
+        stop: CancellationToken,
+    ) -> Self {
+        let git = MoveGit::new(host.git());
+        let landings = Mutex::default();
+        Self(Arc::new(Inner { host, threads, assets, git, landings, tasks, stop }))
+    }
+
+    fn folder(&self, id: &str) -> PathBuf {
+        self.0.host.moves_dir().join(format!("in-{id}"))
+    }
+
+    async fn status(&self, id: &str) -> Result<Status, Error> {
+        let id = id.to_owned();
+        let row = self.0.threads.env().store.read(move |conn| row(conn, &id)).await?;
+        Ok(status_of(row))
+    }
+
+    /// Answers a request below [`PATH`].
+    pub(super) async fn answer(&self, request: Request<Incoming>) -> Response<Body> {
+        let rest = request.uri().path().strip_prefix(PATH).unwrap_or_default().to_owned();
+        let (id, action) = rest.split_once('/').unwrap_or((&rest, ""));
+        let answered = match (request.method(), id, action) {
+            (&Method::POST, CHECK, "") => return self.check(request.into_body()).await,
+            (_, id, _) if !is_move_id(id) => return empty(StatusCode::NOT_FOUND),
+            (&Method::PUT, id, "") => return self.receive(id, request.into_body()).await,
+            (&Method::POST, id, "land") => self.land(id).await,
+            (&Method::DELETE, id, "") => self.cancel(id).await,
+            _ => return empty(StatusCode::NOT_FOUND),
+        };
+        answered.map_or_else(|error| internal(&error), |status| answer_json(&status))
+    }
+
+    async fn check(&self, body: Incoming) -> Response<Body> {
+        let question = match read_json(body).await {
+            Ok(question) => question,
+            Err(response) => return response,
+        };
+        let prospect = self.prospect(&question).await;
+        prospect.map_or_else(|error| internal(&error), |prospect| answer_json(&prospect))
+    }
+
+    /// Whether such a chat can come here, and to which projects.
+    async fn prospect(&self, question: &Question) -> Result<Prospect, Error> {
+        let host = &self.0.host;
+        let store = &self.0.threads.env().store;
+        let refusal = |message: String| {
+            Ok(Prospect { refusal: Some(message), ..Prospect::default() })
+        };
+        if host.account(&question.driver, &question.account).is_none() {
+            let provider = provider_name(question.driver.as_str());
+            return refusal(format!(
+                "No {provider} account is signed in on {}. Sign in there first.",
+                host.label()
+            ));
+        }
+        if let Some(id) = &question.project_id {
+            let id = id.clone();
+            let project = store.read(move |conn| reads::project(conn, &id)).await?;
+            let Some(project) = project.filter(|project| project.deleted_at.is_none()) else {
+                return refusal(format!("The project is no longer on {}.", host.label()));
+            };
+            if let Some(reason) = host.project_blocked(&project.project_id) {
+                return refusal(reason);
+            }
+        }
+        let Some(repository) = &question.repository else {
+            return Ok(Prospect::default());
+        };
+        let mut projects = Vec::new();
+        for project in store.read(reads::projects).await? {
+            if project.deleted_at.is_none()
+                && host.repository(project.workspace_root.clone()).await.as_ref() == Some(repository)
+            {
+                projects.push(Choice {
+                    id: project.project_id,
+                    title: project.title,
+                    workspace_root: project.workspace_root,
+                });
+            }
+        }
+        Ok(Prospect { projects, refusal: None })
+    }
+
+    /// Takes the files of a move. Sent again, they replace what came before.
+    async fn receive(&self, id: &str, body: Incoming) -> Response<Body> {
+        match self.status(id).await {
+            Ok(Status::Unknown | Status::Received | Status::Failed { .. }) => {}
+            Ok(Status::Cancelled) => return refuse(StatusCode::CONFLICT, CANCELLED),
+            Ok(status) => return answer_json(&status),
+            Err(error) => return internal(&error),
+        }
+        let part = self.0.host.moves_dir().join(format!("part-{}", Uuid::new_v4().simple()));
+        let received = self.store(id, &part, body).await;
+        if !matches!(received, Ok(Ok(_)))
+            && let Err(error) = tokio::fs::remove_dir_all(&part).await
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            tracing::warn!(%error, "could not remove the files of a move that broke off");
+        }
+        match received {
+            Ok(Ok(status)) => answer_json(&status),
+            Ok(Err(message)) => refuse(StatusCode::BAD_REQUEST, message),
+            Err(Trouble(message)) => refuse(StatusCode::INTERNAL_SERVER_ERROR, &message),
+        }
+    }
+
+    async fn store(
+        &self,
+        id: &str,
+        part: &Path,
+        body: Incoming,
+    ) -> Result<Result<Status, &'static str>, Trouble> {
+        const INVALID: &str = "The other computer could not read this move. Update Vanish on both.";
+        tokio::fs::create_dir_all(part).await?;
+        let mut reader = Reader { body, held: Bytes::new() };
+        let size = reader.exactly(4).await?;
+        let size = <[u8; 4]>::try_from(size).map(u32::from_be_bytes).unwrap_or(u32::MAX);
+        if size > MAX_MANIFEST {
+            return Ok(Err(INVALID));
+        }
+        let text = reader.exactly(size).await?;
+        let Ok(manifest) = serde_json::from_slice::<Manifest>(&text) else {
+            return Ok(Err(INVALID));
+        };
+        if !is_sensible(&manifest) || moved_thread_id(&manifest.source, id).is_none() {
+            return Ok(Err(INVALID));
+        }
+        tokio::fs::write(part.join("manifest.json"), text).await?;
+        for (index, entry) in manifest.files.iter().enumerate() {
+            if !matches!(entry.what, What::Folder { .. }) {
+                reader.to_file(&part.join(index.to_string()), entry.size).await?;
+            }
+        }
+
+        let (id, part, folder) = (id.to_owned(), part.to_path_buf(), self.folder(id));
+        let source = manifest.source;
+        let store = &self.0.threads.env().store;
+        // The folder takes its place in the same step as the row, so that two uploads of one move
+        // cannot mix.
+        let status = store
+            .transact(move |tx| {
+                let conn = tx.conn();
+                let before = status_of(row(conn, &id)?);
+                if !matches!(before, Status::Unknown | Status::Received | Status::Failed { .. }) {
+                    return Ok(Ok(before));
+                }
+                if let Err(error) = replace(&part, &folder) {
+                    return Ok(Err(error));
+                }
+                conn.execute(
+                    "INSERT OR REPLACE INTO peer_moves
+                       (id, source_environment, source_thread, state, updated_at)
+                     VALUES (?1, ?2, ?3, 'received', ?4)",
+                    params![
+                        id,
+                        source.environment_id.as_str(),
+                        source.thread_id.as_str(),
+                        crate::now().epoch_millis()
+                    ],
+                )?;
+                Ok(Ok(Status::Received))
+            })
+            .await??;
+        Ok(Ok(status))
+    }
+
+    /// Lets a move that has arrived become a chat, and says where that is after a while.
+    async fn land(&self, id: &str) -> Result<Status, Error> {
+        let status = self.status(id).await?;
+        if !matches!(status, Status::Received | Status::Landing) {
+            return Ok(status);
+        }
+        let mut landing = self.landing(id);
+        let held = Duration::from_secs(HOLD_SECONDS);
+        let _ = tokio::time::timeout(held, landing.done.wait_for(|done| *done)).await;
+        self.status(id).await
+    }
+
+    /// The landing under way, or a new one.
+    fn landing(&self, id: &str) -> Landing {
+        let mut landings = self.0.landings.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(landing) = landings.get(id) {
+            return landing.clone();
+        }
+        let (told, done) = watch::channel(false);
+        let landing = Landing { cancel: self.0.stop.child_token(), done };
+        landings.insert(id.to_owned(), landing.clone());
+        let (this, id, cancel) = (self.clone(), id.to_owned(), landing.cancel.clone());
+        self.0.tasks.spawn(async move {
+            if let Err(error) = this.bring_down(&id, &cancel).await {
+                tracing::error!(%error, "the state of a move could not be written down");
+            }
+            let mut landings = this.0.landings.lock().unwrap_or_else(PoisonError::into_inner);
+            landings.remove(&id);
+            drop(landings);
+            let _ = told.send(true);
+        });
+        landing
+    }
+
+    async fn bring_down(&self, id: &str, cancel: &CancellationToken) -> Result<(), Error> {
+        let taken = self
+            .update(id, "state = 'received'", "state = 'landing', message = NULL", Vec::new())
+            .await?;
+        if !taken {
+            return Ok(());
+        }
+        let mut made = Made::default();
+        let landed = self.make(id, cancel, &mut made).await;
+        let Err(Trouble(message)) = landed else {
+            self.forget_files(id).await;
+            return Ok(());
+        };
+        self.undo(made).await;
+        if self.0.stop.is_cancelled() {
+            // Not its failure: it is asked to land again once this server is back.
+            self.update(id, "state = 'landing'", "state = 'received'", Vec::new()).await?;
+            return Ok(());
+        }
+        let set = if cancel.is_cancelled() {
+            "state = 'cancelled', message = ?3"
+        } else {
+            "state = 'failed', message = ?3"
+        };
+        self.update(id, "state = 'landing'", set, vec![message]).await?;
+        self.forget_files(id).await;
+        Ok(())
+    }
+
+    /// Changes the row while it is as expected.
+    async fn update(
+        &self,
+        id: &str,
+        expected: &str,
+        set: &str,
+        values: Vec<String>,
+    ) -> Result<bool, Error> {
+        let sql = format!(
+            "UPDATE peer_moves SET {set}, updated_at = ?2 WHERE id = ?1 AND {expected}"
+        );
+        let id = id.to_owned();
+        self.0
+            .threads
+            .env()
+            .store
+            .transact(move |tx| {
+                let now = crate::now().epoch_millis().to_string();
+                let values = [id, now].into_iter().chain(values);
+                let values = vanish_db::rusqlite::params_from_iter(values);
+                Ok(tx.conn().execute(&sql, values)? == 1)
+            })
+            .await
+    }
+
+    async fn forget_files(&self, id: &str) {
+        if let Err(error) = tokio::fs::remove_dir_all(self.folder(id)).await
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            tracing::warn!(%error, "could not remove the files of a move");
+        }
+    }
+
+    async fn undo(&self, made: Made) {
+        match made.workspace {
+            Some(Taken::Checkout(applied)) => applied.undo().await,
+            Some(Taken::Folder(folder)) => {
+                if let Err(error) = tokio::fs::remove_dir_all(&folder).await {
+                    tracing::warn!(%error, "could not remove the folder of a move that failed");
+                }
+            }
+            None => {}
+        }
+        if let Err(error) = self.0.assets.remove_attachments(made.attachments).await {
+            tracing::warn!(%error, "could not remove the attachments of a move that failed");
+        }
+    }
+
+    async fn make(&self, id: &str, cancel: &CancellationToken, made: &mut Made) -> Result<(), Trouble> {
+        let folder = self.folder(id);
+        let text = tokio::fs::read(folder.join("manifest.json")).await?;
+        let mut manifest: Manifest =
+            serde_json::from_slice(&text).map_err(|error| Trouble(error.to_string()))?;
+        let thread_id = moved_thread_id(&manifest.source, id)
+            .ok_or_else(|| Trouble("The move has no valid id.".to_owned()))?;
+        let question = Question {
+            driver: manifest.driver.clone(),
+            account: manifest.model_selection.instance_id.clone(),
+            repository: None,
+            project_id: manifest.project_id.clone(),
+        };
+        if let Some(refusal) = self.prospect(&question).await?.refusal {
+            return Err(Trouble(refusal));
+        }
+        if let Some(account) = self.0.host.account(&question.driver, &question.account) {
+            manifest.model_selection.instance_id = account;
+        }
+
+        let files: Vec<(What, PathBuf)> = manifest
+            .files
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| (entry.what.clone(), folder.join(index.to_string())))
+            .collect();
+        let workspace = match (&manifest.project_id, &manifest.work) {
+            (Some(project), Some(work)) => {
+                self.check_out(id, project, work, &files, cancel, made).await?
+            }
+            _ => self.unpack(id, &thread_id, &manifest.title, files.clone(), made).await?,
+        };
+        if cancel.is_cancelled() {
+            return Err(Trouble(CANCELLED.to_owned()));
+        }
+        self.take_attachments(&thread_id, &mut manifest, &files, made).await?;
+        if cancel.is_cancelled() {
+            return Err(Trouble(CANCELLED.to_owned()));
+        }
+
+        let source = manifest.source.clone();
+        let (title, continuation) = (manifest.title.clone(), manifest.continuation.clone());
+        let chat = self.chat(manifest, thread_id.clone(), workspace)?;
+        let row_id = id.to_owned();
+        let thread = thread_id.as_str().to_owned();
+        let created = self
+            .0
+            .threads
+            .env()
+            .store
+            .transact(move |tx| {
+                let now = crate::now();
+                let created = tx.import_moved(chat, now)?;
+                tx.conn().execute(
+                    "UPDATE peer_moves SET state = 'imported', thread_id = ?2, updated_at = ?3
+                     WHERE id = ?1",
+                    params![row_id, thread, now.epoch_millis()],
+                )?;
+                Ok(created)
+            })
+            .await?;
+        if !created {
+            // An earlier try made the chat, with a checkout of its own.
+            self.undo(std::mem::take(made)).await;
+        }
+        let sender = OrchestrationV2LinkedSender {
+            environment_id: source.environment_id,
+            thread_id: source.thread_id,
+            title,
+        };
+        self.go_on(id, thread_id, sender, continuation).await;
+        Ok(())
+    }
+
+    async fn check_out(
+        &self,
+        id: &str,
+        project_id: &ProjectId,
+        work: &GitWork,
+        files: &[(What, PathBuf)],
+        cancel: &CancellationToken,
+        made: &mut Made,
+    ) -> Result<Workspace, Trouble> {
+        let project = project_id.clone();
+        let store = &self.0.threads.env().store;
+        let project = store.read(move |conn| reads::project(conn, &project)).await?;
+        let project = project.ok_or_else(|| Trouble("The project is gone.".to_owned()))?;
+        let settings = self.0.host.worktrees(project_id);
+        let Some(directory) = settings.directory else {
+            return Err(Trouble(
+                "This environment's worktree location is not usable. Fix it in Settings → Storage."
+                    .to_owned(),
+            ));
+        };
+        let repo_root = PathBuf::from(&project.workspace_root);
+        let bundle = files.iter().find(|(what, _)| *what == What::Bundle);
+        let bundle_path = bundle.map(|(_, path)| path.clone()).unwrap_or_default();
+        // Worktree paths are stored trimmed, so the folder must not end in a space the branch has.
+        // A branch that trims to "." would name the parent itself.
+        let name = work.branch.as_deref().unwrap_or_default().replace('/', "-");
+        let name = match name.trim() {
+            "" | "." | ".." => format!("handoff-{id}"),
+            name => name.to_owned(),
+        };
+        let parent = directory.join(repo_root.file_name().unwrap_or_default());
+        let preferred = parent.join(&name);
+        // An earlier move of the same branch may still have its checkout there.
+        let worktree_path = if tokio::fs::symlink_metadata(&preferred).await.is_ok() {
+            parent.join(format!("{name}-{}", &id[..8]))
+        } else {
+            preferred
+        };
+        let path = worktree_path.to_string_lossy().into_owned();
+        let places = vec![project.workspace_root.clone(), path.clone()];
+        self.update(id, "state = 'landing'", "repo_root = ?3, worktree = ?4", places).await?;
+        let input = ApplyInput {
+            repo_root,
+            worktree_path,
+            move_id: id.to_owned(),
+            bundle_path,
+            branch: work.branch.clone(),
+            tip: work.tip.clone(),
+            snapshot: work.snapshot.clone(),
+            submodules: settings.submodules,
+            extras: work
+                .subagents
+                .iter()
+                .map(|extra| AppliedBranch {
+                    branch: extra.name.clone(),
+                    commit: extra.commit.clone(),
+                })
+                .collect(),
+        };
+        let applied = self
+            .0
+            .git
+            .apply(input, cancel)
+            .await
+            .map_err(|error| Trouble(error.to_string()))?;
+        let branch = applied.branch.clone();
+        made.workspace = Some(Taken::Checkout(Box::new(applied)));
+        Ok(Workspace { project_id: Some(project_id.clone()), path: Some(path), branch })
+    }
+
+    async fn unpack(
+        &self,
+        id: &str,
+        thread_id: &ThreadId,
+        title: &str,
+        files: Vec<(What, PathBuf)>,
+        made: &mut Made,
+    ) -> Result<Workspace, Trouble> {
+        let host = &self.0.host;
+        let project = host.scratch_project().await.map_err(Trouble)?;
+        let folder = host
+            .scratch_folder(&project, thread_id, title)
+            .await
+            .map_err(Trouble)?
+            .ok_or_else(|| Trouble("Could not create a No project folder.".to_owned()))?;
+        made.workspace = Some(Taken::Folder(PathBuf::from(&folder)));
+        self.update(id, "state = 'landing'", "worktree = ?3", vec![folder.clone()]).await?;
+        let place = PathBuf::from(&folder);
+        tokio::task::spawn_blocking(move || scratch::place(&place, &files))
+            .await
+            .map_err(|error| Trouble(error.to_string()))?
+            .map_err(Trouble)?;
+        Ok(Workspace { project_id: Some(project), path: Some(folder), branch: None })
+    }
+
+    /// Stores the files of the messages, and gives the messages their ids here.
+    async fn take_attachments(
+        &self,
+        thread_id: &ThreadId,
+        manifest: &mut Manifest,
+        files: &[(What, PathBuf)],
+        made: &mut Made,
+    ) -> Result<(), Trouble> {
+        let stored: HashMap<&str, &PathBuf> = files
+            .iter()
+            .filter_map(|(what, path)| match what {
+                What::Attachment { id } => Some((id.as_str(), path)),
+                _ => None,
+            })
+            .collect();
+        for message in &mut manifest.messages {
+            for attachment in std::mem::take(&mut message.attachments) {
+                let Some(from) = stored.get(id_of(&attachment)) else { continue };
+                let from = (*from).clone();
+                let taken = self.0.assets.receive(thread_id, attachment, from).await?;
+                if let Some(attachment) = taken {
+                    made.attachments.push(id_of(&attachment).to_owned());
+                    message.attachments.push(attachment);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn chat(
+        &self,
+        manifest: Manifest,
+        thread_id: ThreadId,
+        workspace: Workspace,
+    ) -> Result<MovedChat, Trouble> {
+        let groups = self.0.threads.env().settings.settings().thread_groups_enabled;
+        let command_id = CommandId::new(format!("command:thread-import:{thread_id}"));
+        let command_id = command_id.map_err(|error| Trouble(error.to_string()))?;
+        let project_id = workspace
+            .project_id
+            .ok_or_else(|| Trouble("The move has no project.".to_owned()))?;
+        Ok(MovedChat {
+            create: OrchestrationV2CommandThreadCreate {
+                r#type: Default::default(),
+                created_by: OrchestrationV2Actor::Agent,
+                creation_source: OrchestrationV2CreationSource::Mcp,
+                command_id,
+                thread_id,
+                project_id,
+                launched_from: Some(OrchestrationV2ThreadReference {
+                    thread_id: manifest.source.thread_id,
+                    environment_id: Some(manifest.source.environment_id),
+                    title: Some(manifest.title.clone()),
+                }),
+                title: manifest.title,
+                title_renamed: None,
+                model_selection: manifest.model_selection,
+                runtime_mode: manifest.runtime_mode,
+                interaction_mode: manifest.interaction_mode,
+                branch: workspace.branch,
+                worktree_path: workspace.path,
+                tool_overrides: None,
+                review_pull_request: None,
+                group: manifest.group.filter(|_| groups),
+                link_origin: None,
+                delegated_from: None,
+                workflow_run: None,
+                imported_native_thread: None,
+                initial_message: None,
+            },
+            subagent_branches: manifest
+                .work
+                .into_iter()
+                .flat_map(|work| work.subagents)
+                .map(|branch| branch.name)
+                .collect(),
+            messages: manifest.messages,
+        })
+    }
+
+    /// Tells the agent to go on. The chat is here either way: when this fails, its user writes.
+    async fn go_on(
+        &self,
+        id: &str,
+        thread_id: ThreadId,
+        sender: OrchestrationV2LinkedSender,
+        text: String,
+    ) {
+        let ids = (
+            CommandId::new(format!("command:thread-import:{thread_id}:continue")),
+            MessageId::new(format!("{thread_id}:continue")),
+        );
+        let (Ok(command_id), Ok(message_id)) = ids else { return };
+        let message = OrchestrationV2CommandMessageDispatch {
+            creation_source: OrchestrationV2CreationSource::Mcp,
+            linked_sender: Some(sender),
+            ..crate::plain_message(thread_id, command_id, message_id, text)
+        };
+        let message = OrchestrationV2Command::MessageDispatch(Box::new(message));
+        if let Err(error) = self.0.threads.dispatch(message).await {
+            tracing::warn!(%error, "the agent of a chat that moved here could not go on");
+        }
+        if let Err(error) =
+            self.update(id, "state = 'imported'", "state = 'landed'", Vec::new()).await
+        {
+            tracing::warn!(%error, "the end of a move could not be written down");
+        }
+    }
+
+    /// Stops a move wherever it is. One that has landed stays: the answer says so.
+    async fn cancel(&self, id: &str) -> Result<Status, Error> {
+        let store = &self.0.threads.env().store;
+        loop {
+            let landing = {
+                let landings = self.0.landings.lock().unwrap_or_else(PoisonError::into_inner);
+                landings.get(id).cloned()
+            };
+            if let Some(mut landing) = landing {
+                landing.cancel.cancel();
+                let _ = landing.done.wait_for(|done| *done).await;
+            }
+            let row_id = id.to_owned();
+            // Also when nothing is known of it: an upload still on its way is refused then.
+            let status = store
+                .transact(move |tx| {
+                    tx.conn().execute(
+                        "INSERT INTO peer_moves
+                           (id, source_environment, source_thread, state, updated_at)
+                         VALUES (?1, '', '', 'cancelled', ?2)
+                         ON CONFLICT (id) DO UPDATE SET state = 'cancelled', updated_at = ?2
+                           WHERE state IN ('received', 'failed')",
+                        params![row_id, crate::now().epoch_millis()],
+                    )?;
+                    Ok(status_of(row(tx.conn(), &row_id)?))
+                })
+                .await?;
+            if status == Status::Cancelled {
+                self.forget_files(id).await;
+            }
+            // Another request may have begun to land it in between.
+            if status != Status::Landing || self.0.stop.is_cancelled() {
+                return Ok(status);
+            }
+        }
+    }
+
+    /// Finishes or takes back what a stop cut off, and forgets what is old.
+    pub(super) async fn recover(&self) -> Result<(), Error> {
+        let store = &self.0.threads.env().store;
+        let open = store
+            .read(|conn| {
+                let mut statement = conn.prepare(
+                    "SELECT id, state, thread_id, repo_root, worktree FROM peer_moves
+                     WHERE state IN ('landing', 'imported')",
+                )?;
+                let rows = statement.query_map([], |row| {
+                    Ok(Cut {
+                        id: row.get(0)?,
+                        imported: row.get::<_, String>(1)? == "imported",
+                        thread_id: row.get(2)?,
+                        repo_root: row.get(3)?,
+                        worktree: row.get(4)?,
+                    })
+                })?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            })
+            .await?;
+        for cut in open {
+            if cut.imported {
+                self.finish(&cut).await;
+            } else {
+                self.take_back(&cut).await?;
+            }
+        }
+        self.sweep().await
+    }
+
+    async fn finish(&self, cut: &Cut) {
+        let Some(Ok(thread_id)) = cut.thread_id.clone().map(ThreadId::new) else { return };
+        let manifest = tokio::fs::read(self.folder(&cut.id).join("manifest.json")).await;
+        let manifest = manifest.ok().and_then(|text| serde_json::from_slice::<Manifest>(&text).ok());
+        if let Some(manifest) = manifest {
+            let sender = OrchestrationV2LinkedSender {
+                environment_id: manifest.source.environment_id,
+                thread_id: manifest.source.thread_id,
+                title: manifest.title,
+            };
+            self.go_on(&cut.id, thread_id, sender, manifest.continuation).await;
+        }
+        self.forget_files(&cut.id).await;
+    }
+
+    async fn take_back(&self, cut: &Cut) -> Result<(), Error> {
+        match (&cut.repo_root, &cut.worktree) {
+            (Some(root), Some(worktree)) => {
+                self.0.git.discard(Path::new(root), Path::new(worktree), &cut.id).await;
+            }
+            (None, Some(folder)) => {
+                if let Err(error) = tokio::fs::remove_dir_all(folder).await
+                    && error.kind() != io::ErrorKind::NotFound
+                {
+                    tracing::warn!(%error, "could not remove the folder of a move that was cut off");
+                }
+            }
+            _ => {}
+        }
+        let set = "state = 'received', repo_root = NULL, worktree = NULL";
+        self.update(&cut.id, "state = 'landing'", set, Vec::new()).await?;
+        Ok(())
+    }
+
+    async fn sweep(&self) -> Result<(), Error> {
+        let now = crate::now().epoch_millis();
+        let known = self
+            .0
+            .threads
+            .env()
+            .store
+            .transact(move |tx| {
+                let conn = tx.conn();
+                conn.execute(
+                    "DELETE FROM peer_moves WHERE updated_at < ?1
+                       OR (state = 'received' AND updated_at < ?2)",
+                    params![now - REMEMBERED, now - ABANDONED],
+                )?;
+                let mut statement =
+                    conn.prepare("SELECT id FROM peer_moves WHERE state = 'received'")?;
+                let ids = statement.query_map([], |row| row.get::<_, String>(0))?;
+                Ok(ids.collect::<Result<Vec<_>, _>>()?)
+            })
+            .await?;
+        let Ok(mut folders) = tokio::fs::read_dir(self.0.host.moves_dir()).await else {
+            return Ok(());
+        };
+        while let Ok(Some(folder)) = folders.next_entry().await {
+            let name = folder.file_name();
+            let id = name.to_str().and_then(|name| name.strip_prefix("in-"));
+            if id.is_some_and(|id| known.iter().any(|known| known == id)) {
+                continue;
+            }
+            if let Err(error) = tokio::fs::remove_dir_all(folder.path()).await {
+                tracing::warn!(%error, "could not remove files left of a move");
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A landing that a stop cut off.
+struct Cut {
+    id: String,
+    imported: bool,
+    thread_id: Option<String>,
+    repo_root: Option<String>,
+    worktree: Option<String>,
+}
+
+fn replace(part: &Path, folder: &Path) -> io::Result<()> {
+    match std::fs::remove_dir_all(folder) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    std::fs::rename(part, folder)
+}
+
+fn id_of(attachment: &ChatAttachment) -> &str {
+    match attachment {
+        ChatAttachment::Image(image) => &image.id,
+        ChatAttachment::File(file) => &file.id,
+        ChatAttachment::Unknown(other) => &other.id,
+    }
+}
+
+pub(super) fn provider_name(driver: &str) -> &str {
+    match driver {
+        "claudeAgent" => "Claude",
+        "codex" => "Codex",
+        "antigravity" => "Antigravity",
+        other => other,
+    }
+}

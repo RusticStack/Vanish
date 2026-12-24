@@ -64,6 +64,9 @@ pub(crate) async fn answer(server: Arc<Server>, request: Request<Incoming>) -> R
     if path.starts_with(vanish_preview_wire::stream::PATH) {
         return crate::preview::answer(server, request).await;
     }
+    if path.starts_with(vanish_peers::PATH) {
+        return server.peers.answer(request).await;
+    }
     if path.starts_with(vanish_http::ASSETS) || path.starts_with(UPLOADS) {
         return server.assets.answer(request).await;
     }
