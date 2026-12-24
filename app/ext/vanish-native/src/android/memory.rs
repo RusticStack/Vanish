@@ -16,6 +16,9 @@ const AFTER: [Duration; 3] = [
 const PURGE_ALL: c_int = -104;
 const PURGE: c_int = -101;
 
+/// The mark of a segment that may be written to; libc has no name for it.
+const WRITABLE: u32 = 2;
+
 /// Counts the times the app went out of sight.
 static STAY: AtomicU64 = AtomicU64::new(0);
 
@@ -83,7 +86,7 @@ fn unmap_program() {
         for (flags, at) in parts() {
             let (from, to) = (at.start.next_multiple_of(page), at.end / page * page);
             // What was never writable is as it is in the file, and comes back from there.
-            if flags & libc::PF_W == 0 && from < to {
+            if flags & WRITABLE == 0 && from < to {
                 // SAFETY: whole pages of a segment that nothing ever wrote to.
                 unsafe { libc::madvise(from as *mut c_void, to - from, libc::MADV_DONTNEED) };
             }
