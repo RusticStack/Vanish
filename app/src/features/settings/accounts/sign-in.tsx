@@ -86,7 +86,7 @@ function Step(props: { interaction: AuthInteraction; program: string; onPasted: 
       ) : null}
       {kind() === "credentials" ? (
         <>
-          <Each of={(at() as Extract<AuthInteraction, { type: "credentials" }>).fields} key={(field) => field.name}>
+          <Each of={(at() as Partial<Extract<AuthInteraction, { type: "credentials" }>>).fields ?? []} key={(field) => field.name}>
             {(field) => (
               <Field label={field().label} help={field().secret ? `${props.program} keeps it. Vanish does not save it.` : undefined}>
                 <Input accessibilityLabel={field().label} masked={field().secret} value={values()[field().name] ?? ""} onChange={(text) => values.set({ ...values(), [field().name]: text })} />

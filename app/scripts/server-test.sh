@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs Server.test.tsx against the real server with its replay agent: scripts/server-test.sh
 # VANISH_SERVER_BIN names the server program, NSH the nsh program; CARGO_TARGET_DIR is used by
-# all builds. The server gets a home folder of its own and finds no vendor's program.
+# all builds; VANISH_APP_DIR is the app to test when it is not this one. The server gets a home folder of its own and finds no vendor's program.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 target=${CARGO_TARGET_DIR:?set CARGO_TARGET_DIR}
@@ -36,4 +36,5 @@ data=$(windows "$folder/data")
 first_chat="$target/debug/examples/first_chat"
 trap '"$first_chat" stop "$data"; rm -rf "$folder"' EXIT
 "$first_chat" "$data" "$(windows "$folder/project")"
+cd "${VANISH_APP_DIR:-.}"
 VANISH_HOME=$data VANISH_FIXTURES=0 "${NSH:-nsh}" test Server.test.tsx "$@"

@@ -214,6 +214,7 @@ fn delta_line(item: &OrchestrationV2TurnItem) -> Option<String> {
 }
 
 /// What a fork did, for the thread it is merged back into.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn fork_delta(
     plan: &PlanBuilder<'_>,
     prepare: &Prepare<'_>,

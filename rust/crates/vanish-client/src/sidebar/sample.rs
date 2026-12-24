@@ -41,6 +41,7 @@ pub(super) fn home(threads: &[(&str, Value)]) -> ServerSnapshot {
         key: ServerKey::new("home"),
         label: "Home".to_owned(),
         this_machine: true,
+        url: String::new(),
         connection: ConnectionStatus {
             phase: Phase::Connected,
             ..ConnectionStatus::default()

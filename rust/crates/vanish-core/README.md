@@ -39,6 +39,21 @@ Proved by `tests/ingest.rs` (the recorded provider updates) and `tests/sessions.
 provider: turns, failures, close, detach, shutdown, lost work, an idle session's cost, and the
 recorded run endings and session releases).
 
+**Antigravity** (`sessions::acp`): `AcpAdapter::new(env, host, config)` drives the user's own
+`agy acp` through `vanish-acp`. The server implements `AcpHost`: the thread's MCP session, the
+attachments folder, and `connect` and `session_changed` when its list of accounts wants to know
+what a session reported. A chat can be copied only when the running `agy` says so. A command that
+runs on after its turn stays a row of that turn; its end, or a reply after a turn, asks for a
+continuation run.
+
+**Replay (dev)** (`sessions::replay`): `adapter(env, ReplayConfig)` is the same bridge with an
+agent in this process. Each of its `SCENES` is a model; every message plays the scene's next turn.
+
+Proof of both: `tests/acp_replay.rs` gives the bridge what the TypeScript adapter was given in
+100 recorded tests and compares every update, request and answer. Its lists `LEFT_OUT`, `UNTIL`
+and `ANY_ORDER` name what is not compared and why. `tests/acp_record` made the recording: a vitest
+config that puts `hooks.ts` into the adapter's own tests, and `scenarios.ts` with more of them.
+
 ## What is missing
 
 Everything that does work: storage, reading and streaming, decisions, reactions, recovery,
@@ -113,6 +128,32 @@ Proof: `tests/recovery.rs` builds 86 states and recovers each in five ways (430 
 TypeScript recovery did the same for `tests/fixtures/recovery.jsonl.gz`
 (`tests/recovery_record/README.md`). Differences from the original: a damaged thread does not
 stop the recovery, and the last step (outbox and resends) is one transaction.
+
+## Reactions (`react`)
+
+`Reactors::run` answers committed events. It starts with a pass over the rows, which it repeats
+when it falls behind the publications, so nothing below depends on memory. It waits only for known
+times (a failed wake's retry, a limit's reset). The server calls `run` after recovery and
+`settings_changed` after a settings change.
+
+| Reaction | On | Found again after a restart by |
+|---|---|---|
+| Queue unread steers again | run ended | pending steer items of an ended run |
+| Steer a queued message into the turn | provider turn running | nothing: the run is over, the queue takes the message |
+| Start the next queued run | run ended or held, a move or pull request change, a failed capture | queued runs not held, with no active run |
+| Release held messages of agents and tasks | run completed | held runs queued before the completed run started |
+| Retry a restart continuation | its start failed | failed continuation that is the thread's newest run |
+| End a restart load | continuation ended with no retry | nothing: the load ends with its process |
+| Give a delegated task its result | child run, subagent or provider thread | `subagents.owes` |
+| Settle and offer a completion wake | delivery run ended, task finished | `runs.owes` |
+| Dismiss a stopped task's questions | task result | pending requests of child threads |
+| Release a finished delegate's session | task result | nothing: no session outlives the server |
+| Tell the parent of a child's question, and withdraw it | request, task, parent run | pending requests; queued question wakes |
+| Tell a sender its steer was dropped | run ended | cancelled steer items of ended runs, receipt by id |
+| Agent went on by itself | `Sessions::continuation_requests` | stored at once as a queued run |
+| Usage limit: note the reset, continue | run, request, session, error item, settings | limit error items and `limitRecovery` of threads |
+
+Still missing: pull request watch and link sync, the auto-settle sweep.
 
 ## Starts of delegated turns (`effects::launches`)
 

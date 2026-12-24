@@ -1141,6 +1141,7 @@ impl Effects {
             events
                 .push(self.run_event(start, EventBody::ContextHandoffUpdated(Box::new(handoff)))?);
         }
+        self.inner.sessions.barrier(&loaded.thread.id).await;
         self.inner
             .env
             .store

@@ -4,7 +4,7 @@ import { Files, type TextFound } from "vanish-native";
 import { Button, fileIcon, Icon, Marked, SearchPalette, type IconName } from "../../ui";
 import { currentChat, findProject } from "../../shell/api";
 import { openFile, projectFolder, workspaceOf } from "./open";
-import { fileName, parentOf } from "./paths";
+import { errorText, fileName, parentOf } from "./paths";
 
 const WAIT = 120;
 const LONGEST = 256;
@@ -44,7 +44,7 @@ export function ContentSearch(props: { open: boolean; onClose: () => void }) {
     } catch (error) {
       if (request !== asked) return;
       found.set(null);
-      problem.set(error instanceof Error ? error.message : String(error));
+      problem.set(errorText(error));
     }
     searching.set(false);
   };

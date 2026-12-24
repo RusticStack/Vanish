@@ -6,7 +6,7 @@ mod common;
 #[path = "common/peer.rs"]
 mod peer;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::Folders;
 use peer::Peer;
@@ -239,6 +239,36 @@ fn a_chat_starts_in_a_worktree_of_its_own() {
     // Another one cannot take the same chat.
     let taken = peer.call::<m::LaunchThread>(launch("command:other", json!({ "type": "root" })));
     assert!(taken.is_err());
+    program.end();
+}
+
+/// The list comes at once; which repository a project belongs to is asked beside it and told after.
+#[test]
+fn a_started_server_finds_the_repository_of_a_project() {
+    let folders = Folders::new();
+    let project = folders.path("project");
+    git(&project, &["init", "-q", "-b", "main"]);
+    git(&project, &["remote", "add", "origin", "https://github.com/example/one.git"]);
+    let program = folders.start();
+    Peer::connect(&program).create_project(&project);
+    program.end();
+
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    let began = Instant::now();
+    let found = || {
+        let server = peer.client.server(&peer.key)?;
+        let identity = server.chats.projects.values().next()?.repository_identity.clone();
+        identity.flatten().map(|identity| identity.canonical_key.to_string())
+    };
+    loop {
+        if let Some(key) = found() {
+            assert_eq!(key, "github.com/example/one");
+            break;
+        }
+        assert!(began.elapsed() < Duration::from_secs(60), "no repository");
+        std::thread::sleep(Duration::from_millis(20));
+    }
     program.end();
 }
 

@@ -52,6 +52,7 @@ live("branches are listed, searched, made and checked out", async () => {
   await app.waitFor('Create new ref "work-here"', LONG);
   await app.keyboard.press("enter");
   await app.waitFor("role:button[Branch: work-here]", LONG);
+  await app.waitFor("label:Search refs", { state: "gone" });
   await app.press("role:button[Branch: work-here]");
   await app.waitFor("label:side, worktree", LONG);
   await app.press("label:main, default");
@@ -106,7 +107,7 @@ live("a new chat starts from a branch of the project", async () => {
   await app.waitFor("role:button[Branch: From main (remote)]", LONG);
 });
 
-live("the last chat of a worktree takes it along", async () => {
+live("a chat in a worktree shows the branch that is checked out there", async () => {
   const app = await chat("Work beside trees");
   await app.waitFor("role:button[Branch: side]", LONG);
 });

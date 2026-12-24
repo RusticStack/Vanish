@@ -419,7 +419,11 @@ mod tests {
                 runtime_mode,
                 ..vanish_acp::RuntimePolicy::default()
             };
-            let selection = selection("a", json!([{"id": SESSION_MODE, "value": pick}]));
+            let options = match pick {
+                "" => json!([]),
+                pick => json!([{"id": SESSION_MODE, "value": pick}]),
+            };
+            let selection = selection("a", options);
             mode(&info, &selection, &policy, interaction)
                 .map(|setting| setting.params["modeId"].as_str().unwrap().to_owned())
         };

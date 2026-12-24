@@ -13,10 +13,10 @@ use vanish_core::react::Reactors;
 use vanish_core::sessions::Sessions;
 use vanish_core::streams::{CoreStreams, Live};
 use vanish_git::checkpoint::Checkpoints;
-use vanish_workspace::identity::RepositoryIdentities;
 
 use crate::disk::Disk;
 use crate::host::records::{Clock, Records};
+use crate::repositories::Repositories;
 
 /// Wakes a parent with its finished tasks.
 struct Offers(Arc<Reactors>);
@@ -41,7 +41,7 @@ impl Core {
     pub(crate) fn new(
         records: &Records,
         disk: &Disk,
-        identities: Arc<RepositoryIdentities>,
+        repositories: Arc<Repositories>,
     ) -> Self {
         let clock = Arc::new(Clock);
         let env = Env {
@@ -53,6 +53,10 @@ impl Core {
         let live = Arc::new(Live::default());
         let sessions = Sessions::new(env.clone(), Arc::clone(&live), Vec::new());
         sessions.use_git(disk.driver.clone());
+        sessions.use_viewers({
+            let live = Arc::clone(&live);
+            Arc::new(move |thread_id| live.viewers(thread_id) > 0)
+        });
         let dispatcher = Arc::new(Dispatcher::new(env.clone(), Arc::clone(&sessions)));
         let reactors = Arc::new(Reactors::new(
             env.clone(),
@@ -62,13 +66,17 @@ impl Core {
         let offers = Arc::new(Offers(Arc::clone(&reactors)));
         let borrowed: Weak<dyn Completions> = Arc::downgrade(&(Arc::clone(&offers) as _));
         dispatcher.use_completions(borrowed);
+        let opened = {
+            let sessions = Arc::clone(&sessions);
+            move |thread_id: &ThreadId| sessions.viewed(thread_id)
+        };
         Self {
             dispatcher,
             reactors,
             _offers: offers,
             streams: Arc::new(
-                CoreStreams::new(env.clone(), live).with_repository_identities(move |folder| {
-                    identities.resolve(folder, false).ok().flatten()
+                CoreStreams::new(env.clone(), live).with_opened(opened).with_repository_identities(move |folder| {
+                    repositories.known(folder)
                 }),
             ),
             sessions,

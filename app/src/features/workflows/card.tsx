@@ -99,7 +99,8 @@ function Answered(props: { card: WorkflowCard; now: number }) {
   );
 }
 
-export function StepCard(props: { server: string; card: WorkflowCard; now: number; onOpenRun: (run: string) => void }) {
+/** What went wrong is left out when `told`, the reason of the pause above, says the same. */
+export function StepCard(props: { server: string; card: WorkflowCard; told?: string | null; now: number; onOpenRun: (run: string) => void }) {
   const all = signal(false);
   const said = () => (all() ? props.card.said : (props.card.start ?? props.card.said));
   return (
@@ -119,7 +120,7 @@ export function StepCard(props: { server: string; card: WorkflowCard; now: numbe
           </>
         }
       />
-      <If when={props.card.problem}>
+      <If when={props.card.problem === props.told ? null : props.card.problem}>
         {(problem) => (
           <View class="mt-3 flex-row gap-1.5">
             <If when={props.card.tone === "failed"}>

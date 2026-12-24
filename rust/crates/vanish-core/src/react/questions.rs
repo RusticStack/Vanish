@@ -300,9 +300,7 @@ impl Reactors {
             return Ok(());
         }
         let parent = parent_id.clone();
-        let queued = self
-            .view(move |view| Ok(view.run_window(&parent, &[])?))
-            .await?;
+        let queued = self.view(move |view| view.run_window(&parent, &[])).await?;
         for request_id in requests {
             let wake = message_id(parent_id, &request_id);
             let Some(run) = queued.iter().find(|run| {
