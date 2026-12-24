@@ -75,6 +75,18 @@ Git in the thread panel adds none either: its rows and counts change at once, in
 
 The settings add one: the row that a search led to is tinted and fades back over 300 ms, or at once under reduced motion. Rows, lists and what a server measures change in place, without travel.
 
+The phone moves only what a finger or a page moves:
+
+| What | How |
+| --- | --- |
+| A page opens or goes back | Android's own slide of `NavStack`; back follows the finger |
+| A sheet (menus, choices, dialogs) | NSH's slide from the bottom; it follows a finger down |
+| A row swiped to settle or snooze | follows the finger, then springs back (stiffness 320, damping 32) or leaves in 160 ms with one light tap |
+| Rows after settling, pinning or moving | slide to their places in 180 ms, as on the desktop |
+| Tabs, the chat above the keyboard, waiting messages, notices | change at once |
+
+Under reduced motion a swiped row jumps to its place and rows do not slide. While the app is hidden nothing is drawn at all.
+
 Nothing repaints all the time: skeletons are still, and the only loop is the spinner, mounted only while work runs. Under reduced motion (`motion-reduce:`) there is no scale, travel or spin; fades stay.
 
 ## States
@@ -82,6 +94,17 @@ Nothing repaints all the time: skeletons are still, and the only loop is the spi
 Every control has: rest, hover (`accent` or a 10% darker fill), pressed (scale .97), keyboard focus (2 point `ring`), selected or checked, disabled (64% opacity), and where it applies loading (spinner, no press) and invalid (destructive border and a line saying why).
 
 Every area has four states: loading (skeletons in the shape of the content), empty (`EmptyState`: what is missing and the next step), error (what failed, in words, and a retry), and content.
+
+## Phone
+
+One project, two shells: `src/shell/phone` lays the same features out as pages on a stack. A screen whose smaller side has 600 points or more shows the desktop's panes instead, with the phone's controls.
+
+- `onPhone()` and `phone("classes")` make a control as large as a finger: 48 points for buttons, fields and rows, 40 for the steps inside a chat, whose rows are as wide as the screen. `onePage()` asks for pages instead of panes.
+- What floats beside a control on the desktop (menu, popover, select, dialog) is a sheet from the bottom, at most 640 wide, that ends above the keyboard. It is the same `ui` control.
+- A right click is a long press, and every long press has a second way: a button, or the page's menu.
+- Hover never carries meaning alone: what a pointer uncovers is always there on a phone.
+- Back closes the top sheet, ends a selection or goes to the page before, and leaves the app from the list of chats.
+- Text keeps the desktop's sizes; titles of pages are 18 points.
 
 ## Keyboard and names
 

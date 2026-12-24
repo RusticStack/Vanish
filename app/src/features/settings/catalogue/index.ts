@@ -13,14 +13,17 @@ const deskOnly = new Set([
   "shared-panel-width", "chat-width", "interface-font", "prompt-font", "code-font", "terminal-font", "separate-fonts", "thread-popout-windows",
 ]);
 
-const forPhone = (pages: readonly PageCatalogue[]): readonly PageCatalogue[] =>
+/** What only a finger does. */
+const phoneOnly = new Set(["swipe-left", "swipe-right"]);
+
+const without = (ids: ReadonlySet<string>, pages: readonly PageCatalogue[]): readonly PageCatalogue[] =>
   pages.map((page) => ({
     ...page,
-    sections: page.sections.map((section) => ({ ...section, entries: section.entries.filter((entry) => !deskOnly.has(entry.id)) })).filter((section) => section.entries.length > 0),
+    sections: page.sections.map((section) => ({ ...section, entries: section.entries.filter((entry) => !ids.has(entry.id)) })).filter((section) => section.entries.length > 0),
   }));
 
 const all: readonly PageCatalogue[] = [general, appearance, chat, diffs, threads, browser, sourceControl, worktrees, maintenance, labs];
-export const catalogue = onPhone() ? forPhone(all) : all;
+export const catalogue = without(onPhone() ? deskOnly : phoneOnly, all);
 
 /** The entry with this id. A wrong id is a mistake in the code. */
 export function entryOf(id: string): Entry {
