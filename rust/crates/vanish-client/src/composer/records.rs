@@ -133,7 +133,8 @@ fn thread_record(thread: &str) -> String {
 }
 
 /// What takes the place of `@name` when the user picks a chat.
-pub(crate) fn thread_link(thread: &str, title: &str) -> String {
+#[must_use]
+pub fn thread_link(thread: &str, title: &str) -> String {
     links::context_link("thread", &thread_record(thread), title)
 }
 

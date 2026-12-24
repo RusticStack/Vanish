@@ -1139,6 +1139,7 @@ impl Effects {
     ) -> Result<(), Error> {
         let context = Arc::clone(context);
         let ids = Arc::clone(&self.inner.env.ids);
+        self.inner.sessions.barrier(&context.thread.id).await;
         self.inner
             .env
             .store

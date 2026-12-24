@@ -3,14 +3,14 @@ import { untracked, View } from "nsh";
 import { Button, LargeDialog } from "../../ui";
 import { dialogFile, openFile } from "./open";
 import { fileName } from "./paths";
-import { markdownRendered, renderMarkdown } from "./state";
+import { isRendered, setRendered } from "./state";
 import { FileSurface } from "./surface";
 
 export function FileDialog() {
   const toPanel = () => {
     const now = untracked(dialogFile);
     if (!now) return;
-    if (/\.(md|mdx|markdown|mdown|mkd)$/i.test(now.path)) renderMarkdown(false, markdownRendered(true));
+    if (/\.(md|mdx|markdown|mdown|mkd)$/i.test(now.path)) setRendered("markdown", false, isRendered("markdown", true));
     void openFile(now.at.chat, now.path, { ...now.place, in: "panel", exact: true });
   };
   return (

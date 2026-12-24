@@ -249,11 +249,24 @@ pub fn breakdown<'a>(files: impl IntoIterator<Item = (&'a str, u64, u64)>) -> Ve
 
 /// A chat that never ran in a folder with nothing to do shows no Git actions yet.
 #[must_use]
-pub fn quiet(ran: bool, action: &Action, changes: &Lines, report: bool, error: bool) -> bool {
+pub fn quiet(
+    ran: bool,
+    action: &Action,
+    changes: Option<&Lines>,
+    report: bool,
+    error: bool,
+) -> bool {
     !ran && !report
         && !error
         && action.reason.is_some()
-        && changes.insertions + changes.deletions == 0
+        && changes.is_none_or(|sum| sum.insertions + sum.deletions == 0)
+}
+
+/// Whether the changes are counted for it all the same: a repository that is only here has them
+/// from the start.
+#[must_use]
+pub fn counts(quiet: bool, action: &Action) -> bool {
+    !quiet || action.reason == Some(NO_ORIGIN)
 }
 
 #[cfg(test)]
@@ -424,14 +437,24 @@ mod tests {
     fn a_new_chat_stays_quiet_until_there_is_work() {
         let clean = status(false, true, 0, 0);
         let action = at(&clean).quick();
-        assert!(quiet(false, &action, &changes(&clean), false, false));
-        assert!(!quiet(true, &action, &changes(&clean), false, false));
-        assert!(!quiet(false, &action, &changes(&clean), true, false));
+        assert!(quiet(false, &action, Some(&changes(&clean)), false, false));
+        assert!(!quiet(true, &action, Some(&changes(&clean)), false, false));
+        assert!(!quiet(false, &action, Some(&changes(&clean)), true, false));
+        // Not read yet, and one that cannot be read.
+        assert!(quiet(false, &action, None, false, false));
+        assert!(!quiet(true, &action, None, false, false));
+        assert!(!quiet(false, &action, None, false, true));
+        assert!(!counts(true, &action));
+        let mut alone = status(false, false, 0, 0);
+        alone.local.origin = false;
+        let action = at(&alone).quick();
+        assert!(quiet(false, &action, Some(&changes(&alone)), false, false));
+        assert!(counts(true, &action));
         let ahead = status(false, true, 1, 0);
         assert!(!quiet(
             false,
             &at(&ahead).quick(),
-            &changes(&ahead),
+            Some(&changes(&ahead)),
             false,
             false
         ));

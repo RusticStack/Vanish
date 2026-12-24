@@ -145,6 +145,7 @@ pub(crate) fn subagent_thread_title(
 }
 
 /// A subagent's thread: its parent's settings, none of its parent's own history.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn subagent_child_thread(
     parent: &OrchestrationV2AppThread,
     child_thread_id: ThreadId,

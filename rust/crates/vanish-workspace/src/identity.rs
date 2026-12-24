@@ -532,6 +532,20 @@ impl RepositoryIdentities {
         ))
     }
 
+    /// What the last look found, however old, without asking Git; `None` when nobody looked.
+    #[must_use]
+    pub fn known(&self, cwd: &str) -> Option<Option<RepositoryIdentity>> {
+        let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        cache.get(cwd).map(|found| found.identity.clone())
+    }
+
+    /// Whether [`Self::resolve`] would answer without asking Git.
+    #[must_use]
+    pub fn is_fresh(&self, cwd: &str) -> bool {
+        let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        cache.get(cwd).is_some_and(|found| found.until > Instant::now())
+    }
+
     /// The next answer for `cwd` comes from Git.
     pub fn invalidate(&self, cwd: &str) {
         self.cache

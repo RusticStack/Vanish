@@ -1,6 +1,6 @@
 // Moving over from Orca: what is there, what to take, and what became of each item. Vanish only
 // reads from Orca, and doing it again adds only what is missing.
-import { computed, List, signal, Text, untracked, View } from "nsh";
+import { computed, List, signal, Text, untracked, View, type ListRef } from "nsh";
 import { Button as Press } from "nsh/base";
 import { Button, Checkbox, cx, EmptyState, focusRing, Icon, Progress, ProviderIcon, SearchInput, Skeleton, Tabs } from "../../ui";
 import type { IconName } from "../../ui";
@@ -77,8 +77,11 @@ const already: OrcaOutcome = { type: "alreadyThere" };
 
 /** The box of an item. A sign instead for one that is in Vanish already, and after the move for what became of it. */
 function Mark(props: { taken: boolean; partly?: boolean; disabled?: boolean; present: boolean; outcome: OrcaOutcome | undefined; label: string; onChange: (on: boolean) => void }) {
+  // Every tick makes a new plan, and most rows stay as they are in it.
+  const taken = computed(() => props.taken);
+  const partly = computed(() => props.partly ?? false);
   return (
-    <If when={props.outcome ?? (props.present ? already : undefined)} else={<Checkbox checked={props.taken} indeterminate={props.partly} disabled={props.disabled} accessibilityLabel={props.label} onChange={props.onChange} />}>
+    <If when={props.outcome ?? (props.present ? already : undefined)} else={<Checkbox checked={taken()} indeterminate={partly()} disabled={props.disabled} accessibilityLabel={props.label} onChange={props.onChange} />}>
       {(outcome) => <Icon name={outcomeMarks[outcome().type].icon} tone={outcomeMarks[outcome().type].tone} />}
     </If>
   );
@@ -110,6 +113,15 @@ function Items(props: { scan: OrcaScan }) {
   const refreshable = computed(() => props.scan.chats.some((chat) => plan().present.has(chat.key)));
   const copying = computed(() => openChats().filter((chat) => plan().taken.has(chat.key)).length);
 
+  let list: ListRef | undefined;
+  /** Other rows than before are read from the first one. */
+  const narrow = (change: () => void) => {
+    const filled = () => untracked(rows).length > 0;
+    const stays = filled();
+    change();
+    if (stays && filled()) list?.scrollToIndex({ index: 0, animated: false });
+  };
+  const search = (text: string) => narrow(() => query.set(text));
   const outcome = (key: string) => outcomes()?.get(key);
   const turn = (key: string, on: boolean) => switched.update((map) => new Map(map).set(key, on));
   const turnProject = (project: OrcaProject, on: boolean) =>
@@ -162,7 +174,7 @@ function Items(props: { scan: OrcaScan }) {
   };
   const accountNote = (account: OrcaAccount) => {
     const became = outcome(account.key);
-    const lent = "Its folder is in Orca's data. Keep that folder if you ever remove Orca.";
+    const lent = "Its sign-in is in Orca's data folder. If you remove Orca, keep that folder or add the account again in Vanish.";
     if (!became) return standing(account.key) ?? (account.needsSignIn ? "Needs one sign-in in Vanish: Orca keeps this one to itself." : account.inOrcaFolder ? lent : null);
     if (became.type !== "added") return outcomeText(became);
     return account.needsSignIn ? "Added. Sign in to it once, under Providers." : account.inOrcaFolder ? `Added. ${lent}` : "Added";
@@ -175,13 +187,13 @@ function Items(props: { scan: OrcaScan }) {
   return (
     <View class="min-h-0 flex-1 gap-3">
       <View class="flex-row flex-wrap items-center gap-3">
-        <SearchInput class="min-w-48 flex-1" accessibilityLabel="Search projects and chats" placeholder="Search projects and chats" value={query()} onChange={query.set} onKeyDown={(key) => key === "escape" && query.set("")} />
+        <SearchInput class="min-w-48 flex-1" accessibilityLabel="Search projects and chats" placeholder="Search projects and chats" value={query()} onChange={search} onKeyDown={(key) => key === "escape" && search("")} />
         {stage() === "finished" ? (
           <Tabs
             variant="segmented"
             accessibilityLabel="Which items"
             value={filter()}
-            onChange={(value) => filter.set(value as Filter)}
+            onChange={(value) => narrow(() => filter.set(value as Filter))}
             tabs={[
               { value: "all", label: "All" },
               { value: "added", label: `Added ${(totals()?.counts.added ?? 0) + (totals()?.counts.refreshed ?? 0)}` },
@@ -215,45 +227,52 @@ function Items(props: { scan: OrcaScan }) {
       </Each>
       <View class="min-h-0 flex-1 overflow-hidden rounded-2xl border border-border bg-card">
         <If when={rows().length > 0} else={<EmptyState class="flex-1" title={query() ? "No project or chat matches" : "Nothing here"} />}>
-          <List each={rows()} keyExtractor={(row) => row.key} estimatedItemSize={40} class="flex-1" accessibilityLabel="Found in Orca">
+          <List ref={(node: ListRef) => (list = node)} each={rows()} keyExtractor={(row) => row.key} estimatedItemSize={40} class="flex-1" accessibilityLabel="Found in Orca">
             {(row) => {
               const kind = computed(() => row().kind);
-              const at = <K extends Row["kind"]>() => row() as Extract<Row, { kind: K }>;
+              // A cell is used again for a row of another kind; until its content is exchanged, the old
+              // content keeps the row it had.
+              const held = new Map<Row["kind"], Row>();
+              const at = <K extends Row["kind"]>(wanted: K) => {
+                const now = row();
+                if (now.kind === wanted) held.set(wanted, now);
+                return held.get(wanted) as Extract<Row, { kind: K }>;
+              };
               return (
                 <View class="px-4">
                   {kind() === "heading" ? (
                     <View class="gap-0.5 pt-4 pb-1.5">
-                      <Text class="text-sm font-medium text-foreground" role="header">{at<"heading">().title}</Text>
-                      <Text class="text-xs text-muted-foreground">{at<"heading">().text}</Text>
+                      <Text class="text-sm font-medium text-foreground" role="header">{at("heading").title}</Text>
+                      <Text class="text-xs text-muted-foreground">{at("heading").text}</Text>
                     </View>
                   ) : kind() === "account" ? (
                     <View class="min-h-10 flex-row items-center gap-3 py-1">
-                      <Mark taken={plan().taken.has(row().key)} present={plan().present.has(row().key)} disabled={moving()} outcome={outcome(row().key)} label={`Take the account ${at<"account">().account.label}`} onChange={(on) => turn(row().key, on)} />
-                      <ProviderIcon provider={at<"account">().account.provider} />
+                      <Mark taken={plan().taken.has(row().key)} present={plan().present.has(row().key)} disabled={moving()} outcome={outcome(row().key)} label={`Take the account ${at("account").account.label}`} onChange={(on) => turn(row().key, on)} />
+                      <ProviderIcon provider={at("account").account.provider} />
                       <View class="min-w-0 flex-1">
                         <View class="flex-row items-center gap-2">
-                          <Each of={[at<"account">().account.label]} key={(label) => label}>
+                          <Each of={[at("account").account.label]} key={(label) => label}>
                             {(label) => (label().includes("@") ? <Email email={label()} /> : <Text class="text-sm text-foreground">{label()}</Text>)}
                           </Each>
-                          <Text class="min-w-0 shrink text-xs text-muted-foreground truncate">{at<"account">().account.organization ?? ""}</Text>
+                          <Text class="min-w-0 shrink text-xs text-muted-foreground truncate">{at("account").account.organization ?? ""}</Text>
                         </View>
-                        <Note bad={outcome(row().key)?.type === "failed"} text={accountNote(at<"account">().account)} />
+                        <Note bad={outcome(row().key)?.type === "failed"} text={accountNote(at("account").account)} />
                       </View>
                     </View>
                   ) : kind() === "server" ? (
                     <View class="min-h-10 flex-row items-center gap-3 py-1">
-                      <Mark taken={plan().taken.has(row().key)} present={plan().present.has(row().key)} disabled={moving()} outcome={outcome(row().key)} label={`Take the server ${at<"server">().server.label}`} onChange={(on) => turn(row().key, on)} />
+                      <Mark taken={plan().taken.has(row().key)} present={plan().present.has(row().key)} disabled={moving()} outcome={outcome(row().key)} label={`Take the server ${at("server").server.label}`} onChange={(on) => turn(row().key, on)} />
                       <Icon name="server" />
                       <View class="min-w-0 flex-1">
-                        <Text class="text-sm text-foreground truncate">{at<"server">().server.label}</Text>
+                        <Text class="text-sm text-foreground truncate">{at("server").server.label}</Text>
                         <Text class="text-xs text-muted-foreground truncate">
-                          {outcome(row().key) ? outcomeText(outcome(row().key)!) : standing(row().key) ?? `${at<"server">().server.user ? `${at<"server">().server.user}@` : ""}${at<"server">().server.host}${at<"server">().server.port === 22 ? "" : `:${at<"server">().server.port}`}`}
+                          {outcome(row().key) ? outcomeText(outcome(row().key)!) : standing(row().key) ?? `${at("server").server.user ? `${at("server").server.user}@` : ""}${at("server").server.host}${at("server").server.port === 22 ? "" : `:${at("server").server.port}`}`}
                         </Text>
                       </View>
                     </View>
                   ) : kind() === "project" ? (
                     <View class="min-h-10 flex-row items-center gap-3 border-t border-border py-1">
-                      <If when={at<"project">().project} else={<View class="size-4" />}>
+                      <If when={at("project").project} else={<View class="size-4" />}>
                         {(project) => (
                           <Mark
                             taken={plan().taken.has(project().key)}
@@ -262,27 +281,28 @@ function Items(props: { scan: OrcaScan }) {
                             present={plan().present.has(project().key)}
                             outcome={outcome(project().key)}
                             label={`Take the project ${project().name}`}
-                            onChange={(on) => turnProject(project(), on)}
+                            // A box that is partly ticked would only ever go to ticked.
+                            onChange={() => turnProject(project(), !untracked(plan).taken.has(project().key))}
                           />
                         )}
                       </If>
                       <Press
                         class={cx("min-h-8 min-w-0 flex-1 flex-row items-center gap-2 rounded-md px-1 hover:bg-accent", focusRing)}
-                        expanded={at<"project">().open}
-                        disabled={at<"project">().chats === 0}
-                        accessibilityLabel={`Chats of ${at<"project">().project?.name ?? "no known folder"}`}
-                        onPress={() => toggleOpen(at<"project">().project?.key ?? HOMELESS)}
+                        expanded={at("project").open}
+                        disabled={at("project").chats === 0}
+                        accessibilityLabel={`Chats of ${at("project").project?.name ?? "no known folder"}`}
+                        onPress={() => toggleOpen(at("project").project?.key ?? HOMELESS)}
                       >
-                        <Icon name={at<"project">().open ? "chevron-down" : "chevron-right"} size="sm" class={at<"project">().chats === 0 ? "opacity-0" : ""} />
+                        <Icon name={at("project").open ? "chevron-down" : "chevron-right"} size="sm" class={at("project").chats === 0 ? "opacity-0" : ""} />
                         <View class="min-w-0 flex-1">
                           <View class="flex-row items-center gap-2">
-                            <Text class="min-w-0 shrink text-sm font-medium text-foreground truncate">{at<"project">().project?.name ?? "Folder not known"}</Text>
-                            <Text class="min-w-0 flex-1 text-xs text-muted-foreground truncate">{at<"project">().project?.path ?? ""}</Text>
+                            <Text class="min-w-0 shrink text-sm font-medium text-foreground truncate">{at("project").project?.name ?? "Folder not known"}</Text>
+                            <Text class="min-w-0 flex-1 text-xs text-muted-foreground truncate">{at("project").project?.path ?? ""}</Text>
                           </View>
                           <Note
-                            bad={outcome(at<"project">().project?.key ?? "")?.type === "failed"}
+                            bad={outcome(at("project").project?.key ?? "")?.type === "failed"}
                             text={(() => {
-                              const project = at<"project">().project;
+                              const project = at("project").project;
                               const became = project && outcome(project.key);
                               if (became) return outcomeText(became);
                               if (!project) return "These chats ran in no folder that can be found.";
@@ -296,7 +316,7 @@ function Items(props: { scan: OrcaScan }) {
                         </View>
                         <Text class="text-xs text-muted-foreground">
                           {(() => {
-                            const { project, chats } = at<"project">();
+                            const { project, chats } = at("project");
                             if (chats === 0) return "No chats";
                             const { taken, present } = (project && plan().counts.get(project.key)) || { taken: 0, present: 0 };
                             if (!finished() && present > 0) return present === chats ? `${chats === 1 ? "1 chat" : `${chats} chats`} in Vanish` : `${taken} of ${chats - present} new ${chats - present === 1 ? "chat" : "chats"}`;
@@ -307,18 +327,18 @@ function Items(props: { scan: OrcaScan }) {
                     </View>
                   ) : kind() === "chat" ? (
                     <View class="min-h-9 flex-row items-center gap-3 py-1 pl-7">
-                      <Mark taken={plan().taken.has(row().key)} present={plan().present.has(row().key)} disabled={moving() || at<"chat">().blocked !== null} outcome={outcome(row().key)} label={`Take the chat ${at<"chat">().chat.title}`} onChange={(on) => turnChat(at<"chat">().chat, on)} />
-                      <ProviderIcon provider={at<"chat">().chat.provider} size="sm" />
+                      <Mark taken={plan().taken.has(row().key)} present={plan().present.has(row().key)} disabled={moving() || at("chat").blocked !== null} outcome={outcome(row().key)} label={`Take the chat ${at("chat").chat.title}`} onChange={(on) => turnChat(at("chat").chat, on)} />
+                      <ProviderIcon provider={at("chat").chat.provider} size="sm" />
                       <View class="min-w-0 flex-1">
-                        <Text class={cx("text-sm truncate", at<"chat">().blocked ? "text-muted-foreground" : "text-foreground")}>{at<"chat">().chat.title}</Text>
-                        <Note bad={outcome(row().key)?.type === "failed"} text={chatNote(at<"chat">())} />
+                        <Text class={cx("text-sm truncate", at("chat").blocked ? "text-muted-foreground" : "text-foreground")}>{at("chat").chat.title}</Text>
+                        <Note bad={outcome(row().key)?.type === "failed"} text={chatNote(at("chat"))} />
                       </View>
-                      <Text class="text-xs text-muted-foreground">{ago(Date.parse(at<"chat">().chat.updatedAt), now())}</Text>
+                      <Text class="text-xs text-muted-foreground">{ago(Date.parse(at("chat").chat.updatedAt), now())}</Text>
                     </View>
                   ) : (
                     <View class="gap-0.5 py-1.5">
-                      <Text class="text-sm text-foreground">{at<"left">().what}</Text>
-                      <Text class="text-xs text-muted-foreground">{at<"left">().reason}</Text>
+                      <Text class="text-sm text-foreground">{at("left").what}</Text>
+                      <Text class="text-xs text-muted-foreground">{at("left").reason}</Text>
                     </View>
                   )}
                 </View>

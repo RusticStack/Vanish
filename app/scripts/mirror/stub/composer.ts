@@ -1,5 +1,6 @@
 // The composer's part of the stand-in, in step with ext/vanish-native/src/composer: it has nothing
 // to show, `fixture.ts` does.
+import type { SidebarMark } from "./sidebar";
 import type { Provider } from "./types";
 
 export type ComposerRuntimeMode = "approval-required" | "auto-accept-edits" | "auto" | "full-access";
@@ -274,6 +275,13 @@ export interface ComposerWorkspace {
   branch?: string | null;
   worktreePath?: string | null;
   startFromOrigin: boolean;
+  repositories?: (string)[] | null;
+}
+
+export interface ComposerGroup {
+  id: string;
+  name: string;
+  icon?: SidebarMark | null;
 }
 
 export interface ComposerMessage {
@@ -287,6 +295,7 @@ export interface ComposerMessage {
   compactFirst: boolean;
   contexts: unknown;
   workspace?: ComposerWorkspace | null;
+  group?: ComposerGroup | null;
 }
 
 export interface ComposerStashed {
@@ -316,6 +325,7 @@ const idle = async (): Promise<never> => {
 
 export class Composer {
   constructor(_server: string, _thread: string | null, _project: string | null) {}
+  static chatLink = (thread: string, title: string) => `[${title}](t3-context://v1/thread/thread_${thread})`;
   close: () => void = () => {};
   status: () => ComposerStatus = () => ({ connected: false, blocked: null, started: false });
   onStatus: (listener: (value: ComposerStatus) => void) => () => void = none;
