@@ -257,6 +257,14 @@ impl Sessions {
         self.shared.registry().sessions.keys().cloned().collect()
     }
 
+    /// Whether the thread has an open session on this instance.
+    #[must_use]
+    pub fn is_open_on(&self, thread_id: &ThreadId, instance_id: &ProviderInstanceId) -> bool {
+        let registry = self.shared.registry();
+        let mut sessions = registry.sessions.iter();
+        sessions.any(|((_, id), entry)| id == thread_id && entry.instance_id == *instance_id)
+    }
+
     /// Closes the thread's session unless it has work, so that the next message opens it anew.
     /// Whether none is open now.
     pub async fn close_if_idle(

@@ -66,7 +66,9 @@ bench-heavy and bench-stream.
 
 Agents get Vanish's own tools at `/mcp` on 127.0.0.1 with a token of their chat. Behind a socket
 file there is no such address, and no other one is opened for it: agents then start
-`vanish mcp-bridge`, which passes their messages on to the socket.
+`vanish mcp-bridge`, which passes their messages on to the socket. A server of the user that does
+not start in an agent is shown with its account until it starts, is changed, or the user signs in to
+it (`mcp_starts.rs`).
 
 On Linux a server that no shell started, as from the desktop or by systemd, starts itself again
 with the environment of the user's login shell. `PATH` and the variables that MCP servers name are

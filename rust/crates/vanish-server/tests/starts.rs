@@ -243,11 +243,11 @@ fn a_program_of_the_user_starts_a_workflow_whose_agent_answers() {
         .unwrap();
     let definition = format!(
         "steps:\n  - id: ask\n    agent: Say hello to ${{{{ input.name }}}}.\n    project: {}\n    \
-         model: {{ instance: devReplay, model: reply }}\nresult: ${{{{ steps.ask.output }}}}\n",
+         model: {{ instanceId: devReplay, model: reply }}\nresult: ${{{{ steps.ask.output }}}}\n",
         project.to_string_lossy().replace('\\', "/")
     );
     let saved = peer
-        .call::<m::WorkflowsSaveDefinition>(json!({ "name": "hello", "source": definition }))
+        .call::<m::WorkflowsSaveDefinition>(json!({ "name": "hello.yaml", "source": definition }))
         .unwrap();
     assert_eq!(saved["problems"], json!([]), "{definition}");
 
@@ -255,7 +255,10 @@ fn a_program_of_the_user_starts_a_workflow_whose_agent_answers() {
         "jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": {
             "name": "vanish_workflow",
-            "arguments": { "action": "start", "workflow": "hello", "input": { "name": "Kim" } },
+            "arguments": {
+                "action": "start", "workflow": "hello", "input": { "name": "Kim" },
+                "idempotencyKey": "one",
+            },
         },
     })
     .to_string();
@@ -269,6 +272,7 @@ fn a_program_of_the_user_starts_a_workflow_whose_agent_answers() {
         ),
     );
     assert_eq!(status, 200, "{answer}");
+    let answer = answer.replace('\\', "");
     let id = answer.split("\"runId\":\"").nth(1);
     let id = id.and_then(|rest| rest.split('"').next());
     let id = id.unwrap_or_else(|| panic!("no run: {answer}"));
@@ -276,7 +280,7 @@ fn a_program_of_the_user_starts_a_workflow_whose_agent_answers() {
         let run = peer
             .call::<m::WorkflowsGet>(json!({ "runId": id }))
             .unwrap();
-        (run["run"]["status"] != "running").then_some(run)
+        (run["run"]["status"] != "running" && run["run"]["status"] != "waiting").then_some(run)
     });
     assert_eq!(run["run"]["status"], "completed", "{run:#}");
     let server = peer.client.server(&peer.key).unwrap();
