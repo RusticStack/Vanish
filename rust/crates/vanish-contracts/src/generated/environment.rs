@@ -286,12 +286,6 @@ pub struct ExecutionEnvironmentCapabilities {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub usage_limit_sources: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub provider_workspace_snapshots_on_demand: Option<bool>,
     #[serde(
         default,

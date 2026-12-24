@@ -406,8 +406,6 @@ pub struct SubscribeServerConfigInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment_themes: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub usage_limit_sources: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_pressure: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage_limits_command: Option<bool>,

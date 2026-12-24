@@ -110,12 +110,13 @@ fn secrets_are_kept_apart_and_never_sent_to_clients() {
 }
 
 #[test]
-fn an_older_file_with_a_password_manager_still_loads() {
+fn an_older_file_that_names_what_is_gone_still_loads() {
     let (_folder, store) = store();
     std::fs::write(
         store.path(),
         r#"{"addProjectBaseDirectory": "~/code",
             "secretProviders": {"work": {"kind": "one_password", "label": "Work"}},
+            "usageLimitSources": {"work": {"kind": "http", "url": "https://a.example/quota"}},
             "providerInstances": {
                 "codex": {"driver": "codex", "environment": [{"name": "TOKEN", "value": "",
                     "sensitive": true, "secret": {"provider": "work", "reference": "op://a/b"}}]},

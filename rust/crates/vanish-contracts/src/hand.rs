@@ -296,22 +296,6 @@ impl<'de> Deserialize<'de> for StoredThreadTags {
     }
 }
 
-/// The accounts of a usage source hub. No kept source has one, so the list is empty.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct NoHubAccounts;
-
-impl Serialize for NoHubAccounts {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        [(); 0].serialize(serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for NoHubAccounts {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Vec::<serde::de::IgnoredAny>::deserialize(deserializer).map(|_| Self)
-    }
-}
-
 /// What woke an agent.
 #[derive(Debug, Clone, PartialEq)]
 pub enum OrchestrationV2NotificationSource {

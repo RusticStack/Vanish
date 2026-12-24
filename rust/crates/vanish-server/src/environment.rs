@@ -44,7 +44,6 @@ const CAPABILITIES: &[&str] = &[
     "threadSnooze",
     "threadForceStop",
     "hostPressure",
-    "usageLimitSources",
     "providerWorkspaceSnapshotsOnDemand",
     "modelCatalogRefresh",
     "usagePriceOverrides",

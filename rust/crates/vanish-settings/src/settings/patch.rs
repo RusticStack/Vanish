@@ -524,7 +524,6 @@ pub fn apply(current: &Value, patch: &Value) -> Value {
         "backgroundActivityProfile",
         "backgroundActivity",
         "worktreeCleanup",
-        "usageLimitSources",
         "textGenerators",
         "sourceControlHosts",
         "usagePriceOverrides",
@@ -600,12 +599,7 @@ pub fn apply(current: &Value, patch: &Value) -> Value {
         next["projectSettingsOverrides"] =
             merge_project_overrides(&current["projectSettingsOverrides"], projects);
     }
-    for key in [
-        "usageLimitSources",
-        "usagePriceOverrides",
-        "usageModelAliases",
-        "mcpServers",
-    ] {
+    for key in ["usagePriceOverrides", "usageModelAliases", "mcpServers"] {
         if let Some(entries) = special.get(key) {
             next[key] = merge_entries(current.get(key), entries);
         }

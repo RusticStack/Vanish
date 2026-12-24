@@ -499,10 +499,7 @@ fn server_heartbeat(keep_alive: Duration) -> u64 {
 
 fn socket_url(target: &ServerTarget, quiet: Option<&Quiet>) -> Option<String> {
     let authority = crate::http::authority(&target.url)?;
-    let mut url = format!(
-        "ws://{authority}/ws?orchestrationProtocol={PROTOCOL_VERSION}\
-         &clientCapabilities=httpUsageLimitSources"
-    );
+    let mut url = format!("ws://{authority}/ws?orchestrationProtocol={PROTOCOL_VERSION}");
     if let Some(quiet) = quiet {
         url.push_str(&format!(
             "&heartbeatSeconds={}",

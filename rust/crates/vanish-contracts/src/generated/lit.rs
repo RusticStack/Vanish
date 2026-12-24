@@ -708,7 +708,6 @@ literal!(
     UrnIetfParamsOauthTokenTypeAccessToken,
     "urn:ietf:params:oauth:token-type:access_token"
 );
-literal!(UsageLimitSourcesUpdated, "usageLimitSourcesUpdated");
 literal!(UsageReadError, "UsageReadError");
 literal!(User, "user");
 literal!(UserInputRequest, "user_input_request");

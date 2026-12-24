@@ -11,10 +11,9 @@ use sha2::{Digest, Sha256};
 use vanish_contracts::{
     ModelSelection, ProviderDriverKind, ProviderInstanceId, ProviderOptionSelectionValue,
     ProviderUsageAccess, ServerSettings,
-    ServerSettingsFullWireUsageHistoryRetentionDays as Retention, UsageAccessRequest,
-    UsageLimitSourceSnapshot, UsagePricing, UsageProviderKind, UsageReadError,
-    UsageReadErrorReason, UsageResolution, UsageSource, UsageSourceFingerprint, UsageSourceStatus,
-    UsageSummary, UsageSummaryInput, lit,
+    ServerSettingsFullWireUsageHistoryRetentionDays as Retention, UsageAccessRequest, UsagePricing,
+    UsageProviderKind, UsageReadError, UsageReadErrorReason, UsageResolution, UsageSource,
+    UsageSourceFingerprint, UsageSourceStatus, UsageSummary, UsageSummaryInput, lit,
 };
 
 use crate::aggregate::{Aggregator, Prices, View, Window, canonical_filter, resolve_aliases};
@@ -23,7 +22,7 @@ use crate::rates::{RATE_SOURCES, Rates};
 use crate::reader::{self, Format, Parsed};
 use crate::records::{self, Record, Speed, name};
 use crate::sources::{self, ANTIGRAVITY, CLAUDE, CODEX, Places};
-use crate::{antigravity, limit_sources, pricing, sample, time};
+use crate::{antigravity, pricing, sample, time};
 
 /// Version of the summary's shape, `USAGE_CONTRACT_VERSION` of the contracts.
 pub const CONTRACT_VERSION: u32 = 6;
@@ -340,20 +339,6 @@ impl Usage {
             rates.snapshot().pricing
         })
         .await
-    }
-
-    /// Reads the user's quota sources once.
-    ///
-    /// # Errors
-    ///
-    /// When the settings cannot be read.
-    pub async fn limit_sources(&self) -> Result<Vec<UsageLimitSourceSnapshot>, UsageReadError> {
-        let host = Arc::clone(&self.inner.host);
-        blocking(move || {
-            let settings = read_settings(host.as_ref())?;
-            Ok(limit_sources::read(&settings))
-        })
-        .await?
     }
 
     /// Records the usage of one `thread/sample` request.

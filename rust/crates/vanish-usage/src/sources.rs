@@ -6,8 +6,8 @@ use std::path::{Component, Path, PathBuf};
 use serde_json::Value;
 use vanish_codex::HomeLayout;
 use vanish_contracts::{
-    ClaudeSettings, CodexSettings, CodexSettingsSetupMode,
-    ProviderInstanceConfig, ProviderUsageAccess, ServerSettings,
+    ClaudeSettings, CodexSettings, CodexSettingsSetupMode, ProviderInstanceConfig,
+    ProviderUsageAccess, ServerSettings,
 };
 
 use crate::reader::Format;

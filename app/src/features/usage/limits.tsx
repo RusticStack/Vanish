@@ -44,7 +44,6 @@ function Resets(props: { account: UsageLimitAccount; now: number }) {
   const saving = signal(false);
   const use = async () => {
     const { server, instance } = props.account;
-    if (!server || !instance) return;
     const sure = await confirm({
       title: `Use a reset for ${props.account.name}?`,
       description: "This redeems one credit on your account and clears the current rate-limit windows. It cannot be undone.",
@@ -71,7 +70,6 @@ function Account(props: { account: UsageLimitAccount; now: number; servers: numb
   const saving = signal(false);
   const allow = async () => {
     const { server, instance } = props.account;
-    if (!server || !instance) return;
     saving.set(true);
     await attempt("Could not save usage access", usage.allow(server, instance, true));
     saving.set(false);
@@ -104,7 +102,7 @@ function Account(props: { account: UsageLimitAccount; now: number; servers: numb
           </If>
         </View>
       </If>
-      <If when={props.account.resets > 0 && props.account.instance}>
+      <If when={props.account.resets > 0}>
         <Resets account={props.account} now={props.now} />
       </If>
     </View>

@@ -84,21 +84,6 @@ fn field_groups(
                     }
                 }
             }
-            ("usageLimitSources", Value::Object(sources)) => {
-                for (id, source) in sources {
-                    if let Some(source) = source.as_object_mut() {
-                        visit(source, &["managementKey"], &|field, host| match host {
-                            None => format!("usage-limit-source-{}", enc(id)),
-                            Some(_) => format!(
-                                "usage-limit-source-{}-{}{}",
-                                enc(id),
-                                enc(field),
-                                suffix(host)
-                            ),
-                        });
-                    }
-                }
-            }
             ("textGenerators", Value::Object(generators)) => {
                 for (id, generator) in generators {
                     if let Some(generator) = generator.as_object_mut() {
@@ -311,14 +296,15 @@ pub fn without_redirected(current: &Value, next: &Value) -> Value {
         }
     };
     let mut next = next.clone();
-    for (section, secret, url) in [
-        ("usageLimitSources", "managementKey", "url"),
-        ("textGenerators", "apiKey", "baseUrl"),
-    ] {
-        let entries = next.get_mut(section).and_then(Value::as_object_mut);
-        for (id, entry) in entries.into_iter().flatten() {
-            rebind(entry, &current[section][id], secret, url);
-        }
+    let generators = next.get_mut("textGenerators");
+    let generators = generators.and_then(Value::as_object_mut);
+    for (id, generator) in generators.into_iter().flatten() {
+        rebind(
+            generator,
+            &current["textGenerators"][id],
+            "apiKey",
+            "baseUrl",
+        );
     }
     let hosts = next
         .get_mut("simlockDeviceHosts")

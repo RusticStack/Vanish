@@ -14,7 +14,7 @@ use nsh_core::prelude::*;
 use tokio::sync::Mutex;
 use vanish_client::accounts::{self as rules, AccountError, Agent, Change, ModelChange};
 use vanish_client::contracts::{
-    DateTimeUtc, HttpQuotaAccountWindowsItemKind as Window, ProviderAuthCancelInput,
+    DateTimeUtc, UsageLimitWindowKind as Window, ProviderAuthCancelInput,
     ProviderAuthCompleteInput, ProviderAuthInteraction, ProviderAuthInteractionBrowserCallbackKind,
     ProviderAuthRespondInput, ProviderAuthResponse, ProviderAuthResponseCredentials,
     ProviderAuthStartInput, ProviderAuthState, ProviderAuthStatePhase as Signing,

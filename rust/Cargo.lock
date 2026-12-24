@@ -4704,7 +4704,6 @@ dependencies = [
  "tokio",
  "tracing",
  "ureq",
- "url",
  "vanish-codex",
  "vanish-contracts",
  "vanish-db",

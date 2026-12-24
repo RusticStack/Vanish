@@ -6,8 +6,8 @@ use indexmap::IndexMap;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use vanish_contracts::{
-    AntigravitySettings, ClaudeSettings, CodexSettings, CustomModelSetting,
-    ProviderDriverKind, ProviderInstanceConfig, ProviderInstanceId, ServerSettings,
+    AntigravitySettings, ClaudeSettings, CodexSettings, CustomModelSetting, ProviderDriverKind,
+    ProviderInstanceConfig, ProviderInstanceId, ServerSettings,
 };
 
 /// The kinds of accounts Vanish knows.

@@ -10,11 +10,11 @@ use serde_json::{Map, Value, json};
 use vanish_contracts::{
     ClientServerSettingsPatch, ClientServerSettingsPatchSetModelFavoritesItem,
     ClientServerSettingsPatchSetModelsHiddenItem, ClientServerSettingsPatchSetProviderModelOrder,
-    CustomModelEntry, CustomModelSetting, ModelCapabilities, ModelSelection,
-    ProviderDriverKind, ProviderInstanceConfig, ProviderInstanceEnvironmentVariable,
-    ProviderInstanceId, ProviderInstanceMutation, ProviderInstanceMutationMember0,
-    ProviderInstanceMutationMember1, ProviderInstanceMutationMember2, ProviderOptionDescriptor,
-    ProviderUsageAccess, SelectProviderOptionDescriptorRole, ServerProvider,
+    CustomModelEntry, CustomModelSetting, ModelCapabilities, ModelSelection, ProviderDriverKind,
+    ProviderInstanceConfig, ProviderInstanceEnvironmentVariable, ProviderInstanceId,
+    ProviderInstanceMutation, ProviderInstanceMutationMember0, ProviderInstanceMutationMember1,
+    ProviderInstanceMutationMember2, ProviderOptionDescriptor, ProviderUsageAccess,
+    SelectProviderOptionDescriptorRole, ServerProvider,
     ServerProviderCompatibilityStatus as Compatibility, ServerProviderState,
     ServerProviderUpdateInput, ServerProviderUpdateStatus as Updating,
     ServerProviderVersionAdvisoryStatus as Advisory, ServerUpdateSettingsInput, lit,
@@ -320,9 +320,7 @@ fn shown(entries: &Map<String, Value>) -> BTreeMap<String, String> {
         .iter()
         .filter_map(|(key, value)| {
             let text = match value {
-                value if is_secret(key) => {
-                    (value.as_str() != Some("")).then(|| SAVED.to_owned())
-                }
+                value if is_secret(key) => (value.as_str() != Some("")).then(|| SAVED.to_owned()),
                 // How the account was made is not the user's to change.
                 Value::String(text) if key != "setupMode" => Some(text.clone()),
                 _ => None,
