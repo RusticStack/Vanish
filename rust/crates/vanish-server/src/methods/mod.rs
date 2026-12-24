@@ -260,6 +260,8 @@ pub(crate) fn call(
         Method::LaunchThread => one!(LaunchThread, launch::launch),
         Method::OrcaScan => one!(OrcaScan, orca::scan),
         Method::OrcaImport => many!(OrcaImport, orca::import),
+        Method::ProgramsScan => one!(ProgramsScan, orca::scan_programs),
+        Method::ProgramsImport => many!(ProgramsImport, orca::import_programs),
         _ => Box::pin(std::future::ready(not_available(method))),
     }
 }
