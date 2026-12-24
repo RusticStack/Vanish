@@ -114,10 +114,7 @@ impl UsageState {
             _ => usage.last,
         };
         self.baseline = Some(current);
-        let turn = self
-            .turns
-            .entry(turn_id.to_owned())
-            .or_default();
+        let turn = self.turns.entry(turn_id.to_owned()).or_default();
         if delta.input_tokens > 0
             || delta.cached_input_tokens > 0
             || delta.output_tokens > 0

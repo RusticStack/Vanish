@@ -4,7 +4,10 @@
 //!
 //! `VANISH_CODEX_TEST` runs only the tests whose name contains it.
 
-#![allow(clippy::expect_used, reason = "a broken recording or harness ends the test")]
+#![allow(
+    clippy::expect_used,
+    reason = "a broken recording or harness ends the test"
+)]
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader};
@@ -426,8 +429,8 @@ fn mcp_session(params: &Value) -> Option<McpSession> {
         .unwrap_or_default();
     let mut session = McpSession {
         reach: Reach::Http("http://127.0.0.1:43123/mcp".to_owned()),
-        browser_tools: tools.contains("T3 Code browser"),
-        device_tools: tools.contains("T3 Code devices"),
+        browser_tools: tools.contains("Vanish browser"),
+        device_tools: tools.contains("Vanish devices"),
         ..McpSession::default()
     };
     if t3.is_null() && context["vanish_orchestration_01"].is_null() {
@@ -1533,7 +1536,7 @@ fn catalog(test: &str) -> Result<Vec<ServerProviderModel>, String> {
         }
         read::<ServerProviderModel>(&model, "model").map(|model| vec![model])
     };
-    if test.contains("T3 context restoration") {
+    if test.contains("Vanish context restoration") {
         return model(json!({ "capabilities": { "optionDescriptors": [{
             "id": "cyberAccessProgram", "label": "Cyber Access", "type": "select",
             "currentValue": "daybreakBlue",
@@ -1565,7 +1568,7 @@ fn left_out(test: &str) -> Option<&'static str> {
     if test.contains("MCP resource read") || test.contains("app's resource") {
         return Some("MCP app resource reads are left out: a plain tool row");
     }
-    if test.contains("as T3 Code's own: true") {
+    if test.contains("as Vanish's own: true") {
         return Some("only pull_request_create asked the user this way, and that tool is dropped");
     }
     if test.contains("waits on awaitClosed") {
