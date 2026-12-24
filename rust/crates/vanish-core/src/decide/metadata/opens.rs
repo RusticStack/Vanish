@@ -3,7 +3,9 @@
 
 use unicode_normalization::UnicodeNormalization as _;
 use unicode_normalization::char::is_combining_mark;
-use vanish_contracts::{DateTimeUtc, OrchestrationV2ThreadOpens, OrchestrationV2ThreadOpensPicksItem};
+use vanish_contracts::{
+    DateTimeUtc, OrchestrationV2ThreadOpens, OrchestrationV2ThreadOpensPicksItem,
+};
 
 use crate::decide::text;
 
@@ -50,7 +52,9 @@ fn picked(query: &str) -> String {
     });
     let folded: String = query.nfc().map(fold).collect::<String>().to_lowercase();
     let words = text::collapse_whitespace(&folded);
-    text::utf16_prefix(words.trim(), PICK_MAX_LENGTH).trim().to_owned()
+    text::utf16_prefix(words.trim(), PICK_MAX_LENGTH)
+        .trim()
+        .to_owned()
 }
 
 /// The opens after one at `now`. `query` is what the user searched for, if they did.
@@ -59,7 +63,10 @@ pub(super) fn record(
     now: DateTimeUtc,
     query: &str,
 ) -> OrchestrationV2ThreadOpens {
-    #[expect(clippy::cast_precision_loss, reason = "a time in milliseconds is below 2^53")]
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a time in milliseconds is below 2^53"
+    )]
     let at = now.epoch_millis() as f64;
     let pick = picked(query);
     let mut picks: Vec<OrchestrationV2ThreadOpensPicksItem> = previous

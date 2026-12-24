@@ -21,6 +21,18 @@ test("a server from the ssh config is looked at, then added; the password goes t
   await app.waitFor("Connected · deploy@10.0.4.17");
 });
 
+test("the shortcuts of the first nine choose a server while the list is there", async () => {
+  const app = await page("connections");
+  await app.press("role:button[Add server]");
+  await app.waitFor("role:button[orchard-prod, deploy@10.0.4.17]");
+  await app.keyboard.press("mod+1");
+  expect(app.value("label:Server")).toBe("orchard-prod");
+  expect(app.value("label:User name")).toBe("deploy");
+  await app.clear("label:Server");
+  await app.type("label:Server", "10.9.9.9");
+  await app.waitFor("No server in your ssh config matches “10.9.9.9”. An address still works.");
+});
+
 test("an unknown host key is never accepted by the app", async () => {
   const app = await page("connections");
   await app.press("role:button[Add server]");

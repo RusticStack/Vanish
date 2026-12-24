@@ -61,7 +61,10 @@ impl Effects {
         kind: &TitleKind,
     ) -> Result<(), Failure> {
         let request_id = &effect.command_id;
-        let outcome = match self.prepare_title(&effect.thread_id, kind, request_id).await {
+        let outcome = match self
+            .prepare_title(&effect.thread_id, kind, request_id)
+            .await
+        {
             Ok(Prepared::Stale) => return Ok(()),
             Ok(Prepared::Ended(outcome)) => outcome,
             Ok(Prepared::Ask(request)) => self.ask_title(&request, kind).await,
@@ -99,7 +102,9 @@ impl Effects {
                 match self.inner.host.generate_title(request).await {
                     Ok(title) => return Ok(title),
                     Err(detail) => {
-                        let refused = REFUSAL.as_ref().is_some_and(|refusal| refusal.is_match(&detail));
+                        let refused = REFUSAL
+                            .as_ref()
+                            .is_some_and(|refusal| refusal.is_match(&detail));
                         if retries == 0 || refused {
                             return Err(detail);
                         }
@@ -261,7 +266,9 @@ fn fork_source(
             .filter(|message| {
                 !message.streaming
                     && message.run_id.as_ref().map_or(imported, |id| {
-                        ordinals.get(id).is_some_and(|ordinal| *ordinal <= fork_ordinal)
+                        ordinals
+                            .get(id)
+                            .is_some_and(|ordinal| *ordinal <= fork_ordinal)
                     })
             })
             .collect();
@@ -425,25 +432,26 @@ fn format_context(
         .collect();
     let mut selected: Vec<Option<String>> = vec![None; sections.len()];
     let mut remaining = MAX_CONTEXT - units(OMITTED);
-    let add = |index: usize, budget: usize, selected: &mut Vec<Option<String>>, remaining: &mut usize| {
-        if selected[index].is_some() {
-            return;
-        }
-        let section = &sections[index];
-        let limit = budget
-            .min(*remaining)
-            .saturating_sub(units(section.prefix) + 2);
-        if limit <= units(TRUNCATED) {
-            return;
-        }
-        let contents = limit_message(&section.contents, limit);
-        if contents.is_empty() {
-            return;
-        }
-        let text = format!("{}{contents}", section.prefix);
-        *remaining -= units(&text) + 2;
-        selected[index] = Some(text);
-    };
+    let add =
+        |index: usize, budget: usize, selected: &mut Vec<Option<String>>, remaining: &mut usize| {
+            if selected[index].is_some() {
+                return;
+            }
+            let section = &sections[index];
+            let limit = budget
+                .min(*remaining)
+                .saturating_sub(units(section.prefix) + 2);
+            if limit <= units(TRUNCATED) {
+                return;
+            }
+            let contents = limit_message(&section.contents, limit);
+            if contents.is_empty() {
+                return;
+            }
+            let text = format!("{}{contents}", section.prefix);
+            *remaining -= units(&text) + 2;
+            selected[index] = Some(text);
+        };
     let first_user = sections.iter().position(|section| section.user);
     if let Some(index) = first_user {
         add(index, MAX_MESSAGE, &mut selected, &mut remaining);
@@ -469,7 +477,11 @@ fn format_context(
                 continue;
             };
             let budget = (units(previous) + remaining).saturating_sub(units(section.prefix));
-            let expanded = format!("{}{}", section.prefix, limit_message(&section.contents, budget));
+            let expanded = format!(
+                "{}{}",
+                section.prefix,
+                limit_message(&section.contents, budget)
+            );
             remaining = (remaining + units(previous)).saturating_sub(units(&expanded));
             selected[index] = Some(expanded);
         }
@@ -500,7 +512,12 @@ fn format_context(
     let keep = if first.is_some() { 3 } else { 4 };
     let attachments = first
         .into_iter()
-        .chain(recent.iter().copied().skip(recent.len().saturating_sub(keep)))
+        .chain(
+            recent
+                .iter()
+                .copied()
+                .skip(recent.len().saturating_sub(keep)),
+        )
         .cloned()
         .collect();
     (format!("{mark}{body}"), attachments)

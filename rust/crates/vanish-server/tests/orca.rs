@@ -380,7 +380,10 @@ fn talk(peer: &Peer, thread: &str, text: &str, program: &str) -> Vec<String> {
     let began = Instant::now();
     // Antigravity gets Vanish's instructions before the first message.
     let heard = format!("{program} heard");
-    while !said.iter().any(|said: &String| said.starts_with(&heard) && said.ends_with(text)) {
+    while !said
+        .iter()
+        .any(|said: &String| said.starts_with(&heard) && said.ends_with(text))
+    {
         let chat = peer.client.chat(&key);
         assert!(began.elapsed() < PATIENCE, "no answer: {chat:#?}");
         let data = chat.and_then(|chat| chat.data.clone());

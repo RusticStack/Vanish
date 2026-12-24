@@ -2,11 +2,11 @@
 import { Text, View } from "nsh";
 import { currentWindow, Window } from "nsh/desktop";
 import { Chat } from "../features/chat";
-import { Composer } from "../features/composer";
 import { Button } from "../ui";
 import { findThread, type ChatRef } from "./client";
 import { navigate } from "./navigation";
 import { chatWindowId, focusMain } from "./notify";
+import { Reply } from "./Reply";
 import { Slot } from "./Slot";
 
 
@@ -29,7 +29,7 @@ function PopoutContent(props: { chat: ChatRef }) {
       </View>
       <Slot name="Chat">
         <Chat chat={props.chat} server={props.chat.server} projectId={findThread(props.chat)?.projectId ?? null} />
-        <Composer chat={props.chat} server={props.chat.server} projectId={findThread(props.chat)?.projectId ?? null} />
+        <Reply chat={props.chat} server={props.chat.server} projectId={findThread(props.chat)?.projectId ?? null} />
       </Slot>
     </View>
   );

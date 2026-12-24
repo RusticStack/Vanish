@@ -79,9 +79,7 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
                     ))
                 })?;
             if let Some(blocker) = snooze_blocker(plan, &change.thread_id)? {
-                return Err(
-                    change.refuse_thread(&format!("{blocker} and cannot be snoozed."))
-                );
+                return Err(change.refuse_thread(&format!("{blocker} and cannot be snoozed.")));
             }
             thread.snoozed_until = Some(Some(until));
             thread.snoozed_at = Some(Some(now));
@@ -344,7 +342,8 @@ fn session_work_holds(plan: &PlanBuilder<'_>, change: &Change) -> Result<bool, E
 }
 
 fn is_delegate(thread: &OrchestrationV2AppThread) -> bool {
-    thread_state::is_delegated_app_thread(thread) && !thread_state::is_native_subagent_thread(thread)
+    thread_state::is_delegated_app_thread(thread)
+        && !thread_state::is_native_subagent_thread(thread)
 }
 
 /// Whether a command a delegate left behind still runs in a session that idles out soon.
@@ -403,7 +402,10 @@ fn auto_settle(
     let now = plan.decision().now;
     let thread_id = change.thread_id.clone();
     let thread = &change.thread;
-    let sleeps = thread.snoozed_until.flatten().is_some_and(|until| until > now);
+    let sleeps = thread
+        .snoozed_until
+        .flatten()
+        .is_some_and(|until| until > now);
     let kept_active = thread.settled_override == Some(Settled::Active)
         && (command.settled_at.is_none() || !sleeps);
     if change.is_settled() || kept_active || thread.updated_at > command.snapshot_at {
@@ -416,10 +418,10 @@ fn auto_settle(
         if restart_holds(plan, &thread_id, &latest)? {
             return Err(change.refuse("The thread is waiting for a restart continuation."));
         }
-        if thread_state::is_delegated_app_thread(thread) && awaits_limit_reset(plan, thread, &latest)? {
-            return Err(
-                change.refuse("The delegated thread is waiting for usage-limit recovery.")
-            );
+        if thread_state::is_delegated_app_thread(thread)
+            && awaits_limit_reset(plan, thread, &latest)?
+        {
+            return Err(change.refuse("The delegated thread is waiting for usage-limit recovery."));
         }
         if latest.completed_at.is_some_and(|at| is_recent(at, now))
             && view
@@ -510,7 +512,8 @@ fn awaits_limit_reset(
         snooze: settings.snooze_limited_threads,
         include_pending_resumes: true,
     };
-    let Some(candidate) = limit_recovery::candidate(view.conn(), &thread.id, options, decision.now)?
+    let Some(candidate) =
+        limit_recovery::candidate(view.conn(), &thread.id, options, decision.now)?
     else {
         return Ok(false);
     };
