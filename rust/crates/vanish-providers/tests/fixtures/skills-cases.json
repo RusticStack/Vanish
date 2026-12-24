@@ -1,0 +1,263 @@
+[
+ {
+  "name": "user and project",
+  "driver": "claude",
+  "cwd": "work",
+  "files": {
+   "home/.claude/skills/tidy/SKILL.md": "---\nname: other\ndescription: Tidies up\n---\nDo it.\n",
+   "home/.claude/skills/both/SKILL.md": "---\ndescription: \"user's\"\n---\nDo it.\n",
+   "home/.claude/skills/none/readme.md": "x",
+   "home/.claude/skills/plain/SKILL.md": "no head",
+   "home/.claude/skills/file.md": "x",
+   "home/.claude/skills/broken/SKILL.md": "---\ndescription: [a, b\n---\nDo it.\n",
+   "home/.claude/skills/list/SKILL.md": "---\n- a\n- b\n---\nDo it.\n",
+   "home/.claude/skills/empty/SKILL.md": "---\n\n---\n",
+   "home/.claude/skills/open/SKILL.md": "---\ndescription: x\n",
+   "home/.claude/skills/Colon/SKILL.md": "---\nname: x\ndescription: Use when: always # why\nother: \"a: b\"\n---\nDo it.\n",
+   "home/.claude/skills/special/SKILL.md": "---\ndescription: Use {this} or *that*\nargument-hint: [a] [b]\n---\nDo it.\n",
+   "home/.claude/skills/block/SKILL.md": "---\ndescription: >\n  one\n  two\nuser-invocable: no\n---\nDo it.\n",
+   "home/.claude/skills/num/SKILL.md": "---\ndescription: 12\ndisable-model-invocation: 1\n---\nDo it.\n",
+   "home/.claude/skills/quotednum/SKILL.md": "---\ndescription: \"12\"\ndisable-model-invocation: \"yes\"\nuser-invocable: 0\n---\nDo it.\n",
+   "home/.claude/skills/date/SKILL.md": "---\ndescription: 2020-01-01\ndisable-model-invocation: On\n---\nDo it.\n",
+   "home/.claude/skills/twice/SKILL.md": "---\ndescription: a\ndescription: b\n---\nDo it.\n",
+   "home/.claude/skills/anthropic-skills/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "home/.claude/skills/claims/SKILL.md": "---\nname: Anthropic-Skills:pdf\ndescription: a\n---\nDo it.\n",
+   "home/.claude/skills/crlf/SKILL.md": "---\r\ndescription: with returns\r\n---\r\nx",
+   "home/.claude/skills/bom/SKILL.md": "﻿---\ndescription: with mark\n---\nx",
+   "home/.claude/skills/tagged/SKILL.md": "---\ndescription: !!str 5\nname: &a x\nz: *a\n---\nDo it.\n",
+   "home/.claude/skills/nested/SKILL.md": "---\nmetadata:\n  description: inner\n  list: [1, {a: b}]\ndescription: outer\n---\nDo it.\n",
+   "home/.claude/skills/under_score/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "home/.claude/skills/under-score/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "work/.claude/skills/both/SKILL.md": "---\ndescription: project\n---\nDo it.\n",
+   "work/.claude/skills/own/SKILL.md": "---\ndescription: project\n---\nDo it.\n"
+  }
+ },
+ {
+  "name": "no folder",
+  "driver": "claude",
+  "files": {
+   "home/.claude/skills/tidy/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "work/.claude/skills/own/SKILL.md": "---\ndescription: a\n---\nDo it.\n"
+  }
+ },
+ {
+  "name": "own account folder",
+  "driver": "claude",
+  "cwd": "work",
+  "homePath": "$ROOT/acc",
+  "files": {
+   "home/.claude/skills/tidy/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "acc/skills/mine/SKILL.md": "---\ndescription: a\n---\nDo it.\n"
+  }
+ },
+ {
+  "name": "folder from the environment",
+  "driver": "claude",
+  "cwd": "work",
+  "env": {
+   "CLAUDE_CONFIG_DIR": "rel"
+  },
+  "files": {
+   "home/.claude/skills/tidy/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "work/rel/skills/mine/SKILL.md": "---\ndescription: a\n---\nDo it.\n"
+  }
+ },
+ {
+  "name": "overrides",
+  "driver": "claude",
+  "cwd": "work/sub",
+  "files": {
+   "work/.git/HEAD": "x",
+   "home/.claude/skills/a/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "home/.claude/skills/b/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "home/.claude/skills/c/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "home/.claude/skills/d/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "home/.claude/settings.json": "{ // mine\n \"skillOverrides\": {\"a\":\"off\",\"b\":\"user-invocable-only\",\"c\":\"off\",}, }",
+   "work/sub/.claude/settings.json": "{\"skillOverrides\":{\"a\":\"on\",\"b\":true,\"c\":\"on\"}}",
+   "work/sub/.claude/settings.local.json": "{\"skillOverrides\":{\"c\":\"name-only\"}}",
+   "work/.claude/settings.local.json": "{\"skillOverrides\":{\"d\":\"off\"}}"
+  }
+ },
+ {
+  "name": "launch folders",
+  "driver": "claude",
+  "cwd": "work",
+  "launchArgs": "--add-dir extra \"$ROOT/more\" --verbose x --add-dir=third --plugin-dir ./plug --plugin-dir=\"$ROOT/set\" --append-system-prompt --plugin-dir -- --plugin-dir no",
+  "files": {
+   "work/extra/.claude/skills/e/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "more/.claude/skills/m/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "work/third/.claude/skills/t/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "work/plug/.claude-plugin/plugin.json": "{\"name\":\"Plug\"}",
+   "work/plug/skills/one two/SKILL.md": "---\nname: named\ndescription: a\n---\nDo it.\n",
+   "set/a/.claude-plugin/plugin.json": "{\"defaultEnabled\":false}",
+   "set/a/skills/x/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "set/b/.claude-plugin/plugin.json": "{}",
+   "set/b/SKILL.md": "---\nname: b:only one\ndescription: a\n---\nDo it.\n",
+   "set/c/skills/x/SKILL.md": "---\ndescription: a\n---\nDo it.\n"
+  }
+ },
+ {
+  "name": "inline plugins of the environment",
+  "driver": "claude",
+  "cwd": "work",
+  "env": {
+   "CLAUDE_CODE_PLUGIN_DIRS": "rel;~/plug;"
+  },
+  "windowsOnly": true,
+  "files": {
+   "home/plug/.claude-plugin/plugin.json": "{\"name\":\"p1\",\"skills\":[\"./deep\",\"../out\",\"./gone\"]}",
+   "home/plug/deep/k/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "home/out/z/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "home/.claude/settings.json": "{\"enabledPlugins\":{\"p1@inline\":true}}"
+  }
+ },
+ {
+  "name": "installed plugins",
+  "driver": "claude",
+  "cwd": "work",
+  "files": {
+   "home/.claude/settings.json": "{\"enabledPlugins\":{\"u@m\":true,\"p@m\":true,\"q@m\":true,\"off@m\":false,\"gone@m\":true,\"dir@local\":true,\"odd@m\":[\"x\"],\"root@local\":true}}",
+   "home/.claude/plugins/installed_plugins.json": "{\"version\":2,\"plugins\":{\"u@m\":[{\"scope\":\"user\",\"installPath\":\"$ROOT/i/none\"},{\"scope\":\"user\",\"installPath\":\"$ROOT/i/u\"}],\"p@m\":[{\"scope\":\"project\",\"projectPath\":\"$ROOT/work\",\"installPath\":\"$ROOT/i/p\"}],\"q@m\":[{\"scope\":\"project\",\"projectPath\":\"$ROOT/else\",\"installPath\":\"$ROOT/i/q\"}],\"off@m\":[{\"scope\":\"user\",\"installPath\":\"$ROOT/i/u\"}],\"gone@m\":[{\"scope\":\"user\",\"installPath\":\"$ROOT/i/gone\"}],\"dir@local\":[{\"scope\":\"user\",\"installPath\":\"$ROOT/i/dir\"}],\"odd@m\":[{\"scope\":\"user\",\"installPath\":\"$ROOT/i/u\"}],\"root@local\":[{\"scope\":\"local\",\"projectPath\":\"$ROOT/work\",\"installPath\":\"$ROOT/i/root\"}]}}",
+   "home/.claude/plugins/known_marketplaces.json": "{\"m\":{\"installLocation\":\"$ROOT/mm\",\"source\":{\"source\":\"github\"}},\"local\":{\"installLocation\":\"$ROOT/lm\",\"source\":{\"source\":\"directory\"}}}",
+   "lm/.claude-plugin/marketplace.json": "{\"plugins\":[{\"name\":\"dir\",\"source\":\"./dir\"},{\"name\":\"root\",\"source\":\"./\",\"skills\":[\"./picked/a\"]}]}",
+   "i/u/.claude-plugin/plugin.json": "{\"name\":\"user-plug\"}",
+   "i/u/skills/s/SKILL.md": "---\nname: not this\ndescription: a\n---\nDo it.\n",
+   "i/p/skills/s/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "i/q/skills/s/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "i/dir/skills/copy/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "lm/dir/skills/live/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "lm/picked/a/x/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "lm/skills/unpicked/SKILL.md": "---\ndescription: a\n---\nDo it.\n"
+  }
+ },
+ {
+  "name": "plugins of a worktree",
+  "driver": "claude",
+  "cwd": "wt",
+  "files": {
+   "repo/.git/worktrees/wt/commondir": "../..\n",
+   "repo/.git/worktrees/wt/gitdir": "$ROOT/wt/.git\n",
+   "repo/.git/HEAD": "ref: x\n",
+   "wt/.git": "gitdir: $ROOT/repo/.git/worktrees/wt\n",
+   "home/.claude/settings.json": "{\"enabledPlugins\":{\"p@m\":true}}",
+   "home/.claude/plugins/installed_plugins.json": "{\"plugins\":{\"p@m\":[{\"scope\":\"project\",\"projectPath\":\"$ROOT/repo\",\"installPath\":\"$ROOT/i/p\"}]}}",
+   "i/p/skills/s/SKILL.md": "---\ndescription: a\n---\nDo it.\n"
+  }
+ },
+ {
+  "name": "synced",
+  "driver": "claude",
+  "cwd": "work",
+  "files": {
+   "home/.claude.json": "{\"oauthAccount\":{\"organizationUuid\":\"11111111-1111-4111-8111-111111111111\",\"accountUuid\":\"22222222-2222-4222-8222-222222222222\"}}",
+   "home/.claude/skills/synced/.bucket-11111111-1111-4111-8111-111111111111_22222222-2222-4222-8222-222222222222": "",
+   "home/.claude/skills/synced/11111111-1111-4111-8111-111111111111_22222222-2222-4222-8222-222222222222/pdf/SKILL.md": "---\nname: x\ndescription: a\n---\nDo it.\n",
+   "home/.claude/skills/synced/11111111-1111-4111-8111-111111111111_22222222-2222-4222-8222-222222222222/two words/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "home/.claude/settings.json": "{\"skillOverrides\":{\"pdf\":\"off\"},\"enabledPlugins\":{\"no@synced\":false}}",
+   "home/.claude/plugins/synced/.bucket-11111111-1111-4111-8111-111111111111_22222222-2222-4222-8222-222222222222": "",
+   "home/.claude/plugins/synced/11111111-1111-4111-8111-111111111111_22222222-2222-4222-8222-222222222222/manifest.json": "{\"plugins\":[{\"pluginId\":\"1\",\"name\":\"a:b. \"},{\"pluginId\":\"2\",\"name\":\"gen\",\"generation\":3},{\"pluginId\":\"3\",\"name\":\"no\"},{\"name\":\"x\"},{\"pluginId\":\"4\",\"name\":\"GEN\"}]}",
+   "home/.claude/plugins/synced/11111111-1111-4111-8111-111111111111_22222222-2222-4222-8222-222222222222/a_b/skills/k/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "home/.claude/plugins/synced/11111111-1111-4111-8111-111111111111_22222222-2222-4222-8222-222222222222/gen~g3/skills/k/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "home/.claude/plugins/synced/11111111-1111-4111-8111-111111111111_22222222-2222-4222-8222-222222222222/no/skills/k/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "home/.claude/plugins/synced/11111111-1111-4111-8111-111111111111_22222222-2222-4222-8222-222222222222/GEN/skills/z/SKILL.md": "---\ndescription: a\n---\nDo it.\n"
+  }
+ },
+ {
+  "name": "synced turned off",
+  "driver": "claude",
+  "cwd": "work",
+  "files": {
+   "home/.claude.json": "{\"oauthAccount\":{\"organizationUuid\":\"11111111-1111-4111-8111-111111111111\",\"accountUuid\":\"22222222-2222-4222-8222-222222222222\"}}",
+   "home/.claude/skills/synced/.bucket-11111111-1111-4111-8111-111111111111_22222222-2222-4222-8222-222222222222": "",
+   "home/.claude/skills/synced/11111111-1111-4111-8111-111111111111_22222222-2222-4222-8222-222222222222/pdf/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "home/.claude/settings.json": "{\"syncClaudeAiSkills\":false}"
+  }
+ },
+ {
+  "name": "managed",
+  "driver": "claude",
+  "cwd": "work",
+  "windowsOnly": true,
+  "env": {
+   "ProgramFiles": "$ROOT/pf"
+  },
+  "files": {
+   "pf/ClaudeCode/.claude/skills/m/SKILL.md": "---\ndescription: a\n---\nDo it.\n",
+   "home/.claude/skills/m/SKILL.md": "---\ndescription: b\n---\nDo it.\n",
+   "pf/ClaudeCode/managed-settings.json": "{\"enabledPlugins\":{\"c@x\":false},\"skillOverrides\":{\"m\":\"off\"}}",
+   "plug/.claude-plugin/plugin.json": "{\"name\":\"C\"}",
+   "plug/skills/s/SKILL.md": "---\ndescription: a\n---\nDo it.\n"
+  },
+  "launchArgs": "--plugin-dir $ROOT/plug"
+ },
+ {
+  "name": "user and project",
+  "driver": "antigravity",
+  "cwd": "work",
+  "files": {
+   "home/.gemini/config/skills/a/SKILL.md": "---\nname: alpha\ndescription: A: b\n---\nDo it.\n",
+   "home/.gemini/config/skills/b/skill.md": "text --- name: beta --- rest",
+   "home/.gemini/config/skills/c/SKILL.txt": "x",
+   "home/.gemini/config/skills/num/SKILL.md": "---\nname: 12\ndescription: true\n---\nDo it.\n",
+   "home/.gemini/config/skills/nul/SKILL.md": "---\nname: null\ndescription: ~\n---\nDo it.\n",
+   "home/.gemini/config/skills/padded/SKILL.md": "---\nname: \" x\"\n---\nDo it.\n",
+   "home/.gemini/config/skills/listed/SKILL.md": "---\nname: [a]\n---\nDo it.\n",
+   "home/.gemini/config/skills/deep/er/SKILL.md": "---\nname: deeper\n---\nDo it.\n",
+   "home/.gemini/antigravity-cli/skills/cli/SKILL.md": "---\nname: cli\n---\nDo it.\n",
+   "work/.gemini/skills/SKILL.md": "---\nname: rootskill\n---\nDo it.\n",
+   "work/.agents/skills/SKILL.md": "---\nname: ignored\n---\nDo it.\n",
+   "work/.agents/skills/p/SKILL.md": "---\nname: proj\n---\nDo it.\n",
+   "work/.agent/skills/p/SKILL.md": "---\nname: proj\ndescription: second\n---\nDo it.\n",
+   "profile/antigravity-acp/builtin/skills/sys/SKILL.md": "---\nname: sys\ndescription: s\n---\nDo it.\n"
+  }
+ },
+ {
+  "name": "own profile",
+  "driver": "antigravity",
+  "cwd": "work",
+  "files": {
+   "home/.gemini/config/skills/a/SKILL.md": "---\nname: alpha\n---\nDo it.\n",
+   "profile/config/skills/b/SKILL.md": "---\nname: beta\n---\nDo it.\n",
+   "profile/antigravity-cli/skills": null
+  }
+ },
+ {
+  "name": "configs",
+  "driver": "antigravity",
+  "cwd": "work",
+  "files": {
+   "work/.agents/skills.json": "{\"entries\":[{\"path\":\"lib\",\"include_only\":[\"one\",\"two\"],\"exclude\":[\"two\"]},{\"path\":\"lib/three/SKILL.md\"},{\"path\":\"~/no\"}],\"inherits\":[{\"path\":\"more/skills.json\",\"exclude\":[\"x\"]}]}",
+   "work/lib/one/SKILL.md": "---\nname: one\n---\nDo it.\n",
+   "work/lib/two/SKILL.md": "---\nname: two\n---\nDo it.\n",
+   "work/lib/three/SKILL.md": "---\nname: three\n---\nDo it.\n",
+   "work/more/skills.json": "{\"entries\":[{\"path\":\"s\"}],\"inherits\":[{\"path\":\"../.agents/skills.json\"}]}",
+   "work/more/s/x/SKILL.md": "---\nname: x\n---\nDo it.\n",
+   "work/more/s/y/SKILL.md": "---\nname: y\n---\nDo it.\n",
+   "home/.gemini/config/skills.json": "{\"entries\":[{\"path\":\"~/lib2\"}],\"inherits\":null}",
+   "home/lib2/h/SKILL.md": "---\nname: h\n---\nDo it.\n",
+   "profile/config/skills.json": "{\"entries\":[{\"path\":5}]}"
+  }
+ },
+ {
+  "name": "plugins",
+  "driver": "antigravity",
+  "cwd": "work",
+  "files": {
+   "profile/config/plugins/a/plugin.json": "{\"skills\":[\"extra\",\"one/SKILL.md\"]}",
+   "profile/config/plugins/a/skills/s/SKILL.md": "---\nname: s\n---\nDo it.\n",
+   "profile/config/plugins/a/extra/e/SKILL.md": "---\nname: e\n---\nDo it.\n",
+   "profile/config/plugins/a/one/SKILL.md": "---\nname: o\n---\nDo it.\n",
+   "profile/config/plugins/b/.gemini-plugin/plugin.json": "{\"disabled\":true}",
+   "profile/config/plugins/b/skills/s/SKILL.md": "---\nname: bs\n---\nDo it.\n",
+   "profile/config/plugins/c/.antigravity-plugin/plugin.json": "{\"disabled\":true,\"$schema\":\"https://agent-plugins.org/schemas/x\",\"skills\":[\"extra\"]}",
+   "profile/config/plugins/c/skills/s/SKILL.md": "---\nname: cs\n---\nDo it.\n",
+   "profile/config/plugins/c/extra/s/SKILL.md": "---\nname: ce\n---\nDo it.\n",
+   "profile/config/plugins/d/plugin.json": "{",
+   "profile/config/plugins/d/skills/s/SKILL.md": "---\nname: ds\n---\nDo it.\n",
+   "profile/config/plugins/e/skills/s/SKILL.md": "---\nname: es\n---\nDo it.\n",
+   "profile/config/plugins/f/plugin.json": "{}",
+   "profile/config/plugins/f/skills/s/SKILL.md": "---\nname: fs\n---\nDo it.\n",
+   "profile/config/config.json": "{\"plugins\":{\"c\":{\"enabled\":true},\"f\":{\"enabled\":false},\"a\":{}}}"
+  }
+ }
+]

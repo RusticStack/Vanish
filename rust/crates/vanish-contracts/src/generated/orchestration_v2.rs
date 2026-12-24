@@ -185,7 +185,7 @@ PromotedQueuedToSteer = "promoted_queued_to_steer",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct CommandNotificationSource {
     pub kind: lit::Command,
@@ -197,7 +197,7 @@ pub struct CommandNotificationSource {
     pub command_count: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DelegatedTaskNotificationSource {
     pub kind: lit::DelegatedTask,
@@ -206,7 +206,7 @@ pub struct DelegatedTaskNotificationSource {
     pub child_thread_id: Option<ThreadId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadOpens {
     #[serde(serialize_with = "json::numbers")]
@@ -223,7 +223,7 @@ pub struct OrchestrationV2ThreadOpens {
     pub picks: Vec<OrchestrationV2ThreadOpensPicksItem>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadOpensPicksItem {
     #[serde(deserialize_with = "de_string")]
@@ -232,7 +232,7 @@ pub struct OrchestrationV2ThreadOpensPicksItem {
     pub at: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct MonitorNotificationSource {
     pub kind: lit::Monitor,
@@ -242,7 +242,7 @@ pub struct MonitorNotificationSource {
     pub other_pull_requests: Option<Vec<MonitorNotificationSourcePullRequest>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct MonitorNotificationSourcePullRequest {
     #[serde(deserialize_with = "de_string_2")]
@@ -260,7 +260,7 @@ pub struct MonitorNotificationSourcePullRequest {
     pub section: Option<MonitorNotificationSourcePullRequestSection>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct MonitorNotificationSourcePullRequestSection {
     pub text: String,
@@ -279,7 +279,7 @@ Unknown = "unknown",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationGetWorkflowScriptError {
     #[serde(rename = "_tag")]
@@ -307,7 +307,7 @@ ReadFailed = "read-failed",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2AppThread {
     pub created_by: OrchestrationV2Actor,
@@ -483,7 +483,7 @@ pub struct OrchestrationV2AppThread {
     pub deleted_at: Option<DateTimeUtc>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2LinkOrigin {
     #[serde(deserialize_with = "de_string_2")]
@@ -495,7 +495,7 @@ pub struct OrchestrationV2LinkOrigin {
     pub adopted: Option<lit::True>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DelegatedFrom {
     pub environment_id: EnvironmentId,
@@ -503,7 +503,7 @@ pub struct OrchestrationV2DelegatedFrom {
     pub title: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadReference {
     pub thread_id: ThreadId,
@@ -513,7 +513,7 @@ pub struct OrchestrationV2ThreadReference {
     pub title: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2WorkflowOrigin {
     pub environment_id: EnvironmentId,
@@ -534,7 +534,7 @@ Failed(OrchestrationV2ThreadHandoffFailed) = Some("failed"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadHandoffPending {
     pub state: lit::Pending,
@@ -550,7 +550,7 @@ pub struct OrchestrationV2ThreadHandoffPending {
     pub accepted_at: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadHandoffDeparting {
     pub state: lit::Departing,
@@ -582,7 +582,7 @@ pub struct OrchestrationV2ThreadHandoffDeparting {
     pub sent_scratch: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadHandoffDepartingSentBundle {
     #[serde(deserialize_with = "de_string_3")]
@@ -595,7 +595,7 @@ pub struct OrchestrationV2ThreadHandoffDepartingSentBundle {
     pub snapshot: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadHandoffDeparted {
     pub state: lit::Departed,
@@ -606,7 +606,7 @@ pub struct OrchestrationV2ThreadHandoffDeparted {
     pub thread_id: ThreadId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadHandoffFailed {
     pub state: lit::Failed2,
@@ -617,7 +617,7 @@ pub struct OrchestrationV2ThreadHandoffFailed {
     pub last_error: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2AppThreadLineage {
     #[serde(deserialize_with = "de::required")]
@@ -648,7 +648,7 @@ ProviderThread(OrchestrationV2AppThreadForkedFromProviderThread) = Some("provide
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2AppThreadForkedFromRun {
     pub r#type: lit::Run,
@@ -656,14 +656,14 @@ pub struct OrchestrationV2AppThreadForkedFromRun {
     pub run_id: RunId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2AppThreadForkedFromNode {
     pub r#type: lit::Node,
     pub node_id: NodeId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2AppThreadForkedFromProviderThread {
     pub r#type: lit::ProviderThread,
@@ -679,7 +679,7 @@ Active = "active",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2LimitRecovery {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -691,7 +691,7 @@ pub struct OrchestrationV2LimitRecovery {
     pub snooze: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadGroup {
     #[serde(deserialize_with = "de_string_5")]
@@ -702,14 +702,14 @@ pub struct ThreadGroup {
     pub icon: Option<ProjectIconOverride>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2AppThreadTitleRegeneration {
     pub request_id: CommandId,
     pub started_at: DateTimeUtc,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2AppThreadLastTitleRegeneration {
     pub status: ThreadTitleRegenerationStatus,
@@ -719,7 +719,7 @@ pub struct OrchestrationV2AppThreadLastTitleRegeneration {
     pub completed_at: DateTimeUtc,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2AppThreadRollbackFailure {
     pub request_id: CommandId,
@@ -727,7 +727,7 @@ pub struct OrchestrationV2AppThreadRollbackFailure {
     pub message: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2AppThreadRollbackUnrestored {
     pub request_id: CommandId,
@@ -735,200 +735,14 @@ pub struct OrchestrationV2AppThreadRollbackUnrestored {
     pub repositories: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2AppThreadJson {
-    pub created_by: OrchestrationV2Actor,
-    pub creation_source: OrchestrationV2CreationSource,
-    pub id: ThreadId,
-    pub project_id: ProjectId,
-    #[serde(deserialize_with = "de_string_2")]
-    pub title: String,
-    pub provider_instance_id: ProviderInstanceId,
-    pub model_selection: ModelSelection,
-    pub runtime_mode: RuntimeMode,
-    pub interaction_mode: ProviderInteractionMode,
-    #[serde(deserialize_with = "de_option_string_2")]
-    pub branch: Option<String>,
-    #[serde(deserialize_with = "de_option_string_3")]
-    pub worktree_path: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub linked_pull_request: Option<Option<ThreadLinkedPullRequest>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pull_requests: Option<Vec<ThreadPullRequestLink>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub branch_pull_request: Option<Option<ThreadLinkedPullRequest>>,
-    #[serde(deserialize_with = "de::required")]
-    pub active_provider_thread_id: Option<ProviderThreadId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub history_origin: Option<OrchestrationV2ThreadHistoryOrigin>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub link_origin: Option<OrchestrationV2LinkOrigin>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub delegated_from: Option<OrchestrationV2DelegatedFrom>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub launched_from: Option<OrchestrationV2ThreadReference>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub workflow_run: Option<OrchestrationV2WorkflowOrigin>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub handoff: Option<OrchestrationV2ThreadHandoff>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_vec_string"
-    )]
-    pub moved_subagent_branches: Option<Vec<String>>,
-    pub lineage: OrchestrationV2AppThreadLineage,
-    #[serde(deserialize_with = "de::required")]
-    pub forked_from: Option<OrchestrationV2AppThreadForkedFrom>,
-    pub created_at: DateTimeUtc,
-    pub updated_at: DateTimeUtc,
-    #[serde(deserialize_with = "de::required")]
-    pub archived_at: Option<DateTimeUtc>,
-    #[serde(default)]
-    pub settled_override: Option<OrchestrationV2AppThreadSettledOverride>,
-    #[serde(default)]
-    pub settled_at: Option<DateTimeUtc>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub unsettled_at: Option<Option<DateTimeUtc>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub snoozed_until: Option<Option<DateTimeUtc>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub snoozed_at: Option<Option<DateTimeUtc>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub last_snooze_wake_at: Option<Option<DateTimeUtc>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub limit_recovery: Option<Option<OrchestrationV2LimitRecovery>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub pinned_at: Option<Option<DateTimeUtc>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub auto_settle_disabled_at: Option<Option<DateTimeUtc>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_option_string"
-    )]
-    pub pin_order_key: Option<Option<String>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_option_string"
-    )]
-    pub active_order_key: Option<Option<String>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub active_order_at: Option<Option<DateTimeUtc>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub tags: Option<StoredThreadTags>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub group: Option<Option<ThreadGroup>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_overrides: Option<ThreadToolOverrides>,
-    #[serde(default)]
-    pub last_visited_at: Option<DateTimeUtc>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_lenient_option_option_orchestration_v2_thread_op"
-    )]
-    pub opens: Option<Option<OrchestrationV2ThreadOpens>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub title_regeneration: Option<Option<OrchestrationV2AppThreadJsonTitleRegeneration>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub last_title_regeneration: Option<Option<OrchestrationV2AppThreadJsonLastTitleRegeneration>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub title_renamed: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rollback_request_id: Option<CommandId>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub rollback_failure: Option<Option<OrchestrationV2AppThreadRollbackFailure>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub rollback_unrestored: Option<Option<OrchestrationV2AppThreadRollbackUnrestored>>,
-    #[serde(deserialize_with = "de::required")]
-    pub deleted_at: Option<DateTimeUtc>,
-}
+pub type OrchestrationV2AppThreadJson = OrchestrationV2AppThread;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2AppThreadJsonTitleRegeneration {
-    pub request_id: CommandId,
-    pub started_at: DateTimeUtc,
-}
+pub type OrchestrationV2AppThreadJsonTitleRegeneration = OrchestrationV2AppThreadTitleRegeneration;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2AppThreadJsonLastTitleRegeneration {
-    pub status: ThreadTitleRegenerationStatus,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
-    pub request_id: CommandId,
-    pub completed_at: DateTimeUtc,
-}
+pub type OrchestrationV2AppThreadJsonLastTitleRegeneration =
+    OrchestrationV2AppThreadLastTitleRegeneration;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ApprovalCapabilities {
     pub supports_command_approval: bool,
@@ -940,7 +754,7 @@ pub struct OrchestrationV2ApprovalCapabilities {
     pub approvals_can_originate_from_subagents: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ArchivedShellSnapshot {
@@ -968,7 +782,7 @@ wire_form!(
     wire::ARCHIVED_SHELL_SNAPSHOT
 );
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadShell {
     pub created_by: OrchestrationV2Actor,
@@ -1231,7 +1045,7 @@ Waiting = "waiting",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2PendingRuntimeRequestSummary {
     pub id: RuntimeRequestId,
@@ -1256,7 +1070,7 @@ AuthRefresh = "auth_refresh",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2LatestVisibleMessageSummary {
     pub id: MessageId,
@@ -1283,7 +1097,7 @@ BackgroundTask(Box<OrchestrationV2PendingBackgroundTaskBackgroundTask>) = Some("
 fallback custom::orchestration_v2_pending_background_task_fallback;
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2PendingBackgroundTaskSubagent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1327,7 +1141,7 @@ pub struct OrchestrationV2PendingBackgroundTaskSubagent {
     pub child_thread_id: Option<ThreadId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2PendingBackgroundTaskCommand {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1367,7 +1181,7 @@ pub struct OrchestrationV2PendingBackgroundTaskCommand {
     pub kind: lit::Command,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2PendingBackgroundTaskMonitor {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1407,7 +1221,7 @@ pub struct OrchestrationV2PendingBackgroundTaskMonitor {
     pub kind: lit::Monitor,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2PendingBackgroundTaskBackgroundTask {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1447,7 +1261,7 @@ pub struct OrchestrationV2PendingBackgroundTaskBackgroundTask {
     pub kind: lit::BackgroundTask,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ProviderGoal {
     #[serde(deserialize_with = "de_string_2")]
@@ -1483,14 +1297,9 @@ pub struct OrchestrationV2ProviderGoal {
     pub last_check: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2ThreadShellTitleRegeneration {
-    pub request_id: CommandId,
-    pub started_at: DateTimeUtc,
-}
+pub type OrchestrationV2ThreadShellTitleRegeneration = OrchestrationV2AppThreadTitleRegeneration;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2Checkpoint {
     pub id: CheckpointId,
@@ -1528,7 +1337,7 @@ Stale = "stale",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CheckpointFileSummary {
     #[serde(deserialize_with = "de_string_7")]
@@ -1541,7 +1350,7 @@ pub struct OrchestrationV2CheckpointFileSummary {
     pub deletions: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CheckpointFileTotals {
     #[serde(deserialize_with = "de_u64_2")]
@@ -1552,7 +1361,7 @@ pub struct OrchestrationV2CheckpointFileTotals {
     pub deletions: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CheckpointCapabilities {
     pub app_can_checkpoint_filesystem: bool,
@@ -1562,36 +1371,9 @@ pub struct OrchestrationV2CheckpointCapabilities {
     pub provider_can_read_conversation_snapshot: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2CheckpointJson {
-    pub id: CheckpointId,
-    pub thread_id: ThreadId,
-    pub scope_id: CheckpointScopeId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    pub node_id: NodeId,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_checkpoint_id: Option<CheckpointId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal_within_scope: u64,
-    #[serde(deserialize_with = "de_option_u64_3")]
-    pub app_run_ordinal: Option<u64>,
-    pub r#ref: CheckpointRef,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub conversation_only: Option<lit::True>,
-    pub status: OrchestrationV2CheckpointStatus,
-    pub files: Vec<OrchestrationV2CheckpointFileSummary>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub files_total: Option<OrchestrationV2CheckpointFileTotals>,
-    pub captured_at: DateTimeUtc,
-}
+pub type OrchestrationV2CheckpointJson = OrchestrationV2Checkpoint;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CheckpointRollbackRequest {
     pub scope_id: CheckpointScopeId,
@@ -1599,15 +1381,9 @@ pub struct OrchestrationV2CheckpointRollbackRequest {
     pub requested_at: DateTimeUtc,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2CheckpointRollbackRequestJson {
-    pub scope_id: CheckpointScopeId,
-    pub checkpoint_id: CheckpointId,
-    pub requested_at: DateTimeUtc,
-}
+pub type OrchestrationV2CheckpointRollbackRequestJson = OrchestrationV2CheckpointRollbackRequest;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CheckpointScope {
     pub id: CheckpointScopeId,
@@ -1650,40 +1426,9 @@ Manual = "manual",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2CheckpointScopeJson {
-    pub id: CheckpointScopeId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    pub node_id: NodeId,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_scope_id: Option<CheckpointScopeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    pub kind: OrchestrationV2CheckpointScopeKind,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal_within_parent: u64,
-    pub advances_app_run_count: bool,
-    #[serde(deserialize_with = "de_string_8")]
-    pub cwd: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_6"
-    )]
-    pub label: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_3_2"
-    )]
-    pub repository_path: Option<String>,
-    pub created_at: DateTimeUtc,
-}
+pub type OrchestrationV2CheckpointScopeJson = OrchestrationV2CheckpointScope;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CheckpointUnavailableError {
     #[serde(rename = "_tag")]
@@ -1753,7 +1498,7 @@ ProviderSwitch(OrchestrationV2CommandProviderSwitch) = Some("provider.switch"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadStop {
     pub r#type: lit::ThreadStop,
@@ -1767,7 +1512,7 @@ pub struct OrchestrationV2CommandThreadStop {
     pub stop_delegated_tasks: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadCreate {
     pub r#type: lit::ThreadCreate,
@@ -1807,7 +1552,7 @@ pub struct OrchestrationV2CommandThreadCreate {
     pub initial_message: Option<OrchestrationV2CommandThreadCreateInitialMessage>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadCreateReviewPullRequest {
     #[serde(deserialize_with = "de_string_2")]
@@ -1820,7 +1565,7 @@ pub struct OrchestrationV2CommandThreadCreateReviewPullRequest {
     pub url: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadCreateImportedNativeThread {
     pub r#ref: OrchestrationV2CommandThreadCreateImportedNativeThreadRef,
@@ -1828,7 +1573,7 @@ pub struct OrchestrationV2CommandThreadCreateImportedNativeThread {
     pub metadata: Option<OrchestrationV2ProviderThreadNativeMetadata>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadCreateImportedNativeThreadRef {
     pub driver: ProviderDriverKind,
@@ -1837,7 +1582,7 @@ pub struct OrchestrationV2CommandThreadCreateImportedNativeThreadRef {
     pub strength: lit::Strong,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ProviderThreadNativeMetadata {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1869,7 +1614,7 @@ pub struct OrchestrationV2ProviderThreadNativeMetadata {
     pub claude_delivered_app_context: Option<IndexMap<String, String>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ProviderThreadNativeMetadataClaudeAttachmentBudget {
     #[serde(deserialize_with = "de_u64_2")]
@@ -1878,7 +1623,7 @@ pub struct OrchestrationV2ProviderThreadNativeMetadataClaudeAttachmentBudget {
     pub pages_used: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadCreateInitialMessage {
     pub message_id: MessageId,
@@ -1904,13 +1649,7 @@ pub struct OrchestrationV2CommandThreadCreateInitialMessage {
     pub workspace_strategy: Option<OrchestrationV2ThreadLaunchWorkspaceStrategy>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2LinkedSender {
-    pub environment_id: EnvironmentId,
-    pub thread_id: ThreadId,
-    pub title: String,
-}
+pub type OrchestrationV2LinkedSender = OrchestrationV2DelegatedFrom;
 
 tagged_union! {
 pub enum OrchestrationV2ThreadLaunchWorkspaceStrategy: "type" {
@@ -1920,7 +1659,7 @@ Worktree(OrchestrationV2ThreadLaunchWorkspaceStrategyWorktree) = Some("worktree"
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadLaunchWorkspaceStrategyRoot {
     pub r#type: lit::Root,
@@ -1932,7 +1671,7 @@ pub struct OrchestrationV2ThreadLaunchWorkspaceStrategyRoot {
     pub branch: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadLaunchWorkspaceStrategyExistingWorktree {
     pub r#type: lit::ExistingWorktree,
@@ -1946,7 +1685,7 @@ pub struct OrchestrationV2ThreadLaunchWorkspaceStrategyExistingWorktree {
     pub branch: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadLaunchWorkspaceStrategyWorktree {
     pub r#type: lit::Worktree,
@@ -1971,14 +1710,14 @@ pub struct OrchestrationV2ThreadLaunchWorkspaceStrategyWorktree {
     pub discovered_optional: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadLaunchWorkspaceStrategyWorktreeRepositoriesItem {
     #[serde(deserialize_with = "de_string_2")]
     pub path: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadArchive {
     pub r#type: lit::ThreadArchive,
@@ -1986,7 +1725,7 @@ pub struct OrchestrationV2CommandThreadArchive {
     pub thread_id: ThreadId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadUnarchive {
     pub r#type: lit::ThreadUnarchive,
@@ -1994,7 +1733,7 @@ pub struct OrchestrationV2CommandThreadUnarchive {
     pub thread_id: ThreadId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadDelete {
     pub r#type: lit::ThreadDelete,
@@ -2004,7 +1743,7 @@ pub struct OrchestrationV2CommandThreadDelete {
     pub only_if_unused: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadSettle {
     pub r#type: lit::ThreadSettle,
@@ -2016,7 +1755,7 @@ pub struct OrchestrationV2CommandThreadSettle {
     pub settled_at: Option<DateTimeUtc>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadAutoSettle {
     pub r#type: lit::ThreadAutoSettle,
@@ -2027,7 +1766,7 @@ pub struct OrchestrationV2CommandThreadAutoSettle {
     pub settled_at: Option<DateTimeUtc>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadUnsettle {
     pub r#type: lit::ThreadUnsettle,
@@ -2042,7 +1781,7 @@ pub struct OrchestrationV2CommandThreadUnsettle {
     pub restore_unsettled_at: Option<Option<String>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadSnooze {
     pub r#type: lit::ThreadSnooze,
@@ -2051,7 +1790,7 @@ pub struct OrchestrationV2CommandThreadSnooze {
     pub snoozed_until: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadUnsnooze {
     pub r#type: lit::ThreadUnsnooze,
@@ -2060,7 +1799,7 @@ pub struct OrchestrationV2CommandThreadUnsnooze {
     pub reason: lit::User,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadAutoSettleSet {
     pub r#type: lit::ThreadAutoSettleSet,
@@ -2069,7 +1808,7 @@ pub struct OrchestrationV2CommandThreadAutoSettleSet {
     pub enabled: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadPin {
     pub r#type: lit::ThreadPin,
@@ -2083,7 +1822,7 @@ pub struct OrchestrationV2CommandThreadPin {
     pub order_key: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadUnpin {
     pub r#type: lit::ThreadUnpin,
@@ -2091,7 +1830,7 @@ pub struct OrchestrationV2CommandThreadUnpin {
     pub thread_id: ThreadId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadTagSet {
     pub r#type: lit::ThreadTagSet,
@@ -2102,7 +1841,7 @@ pub struct OrchestrationV2CommandThreadTagSet {
     pub tagged: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadGroupSet {
     pub r#type: lit::ThreadGroupSet,
@@ -2118,7 +1857,7 @@ pub struct OrchestrationV2CommandThreadGroupSet {
     pub expected_group: Option<Option<ThreadGroup>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadToolOverridesSet {
     pub r#type: lit::ThreadToolOverridesSet,
@@ -2127,7 +1866,7 @@ pub struct OrchestrationV2CommandThreadToolOverridesSet {
     pub tool_overrides: ThreadToolOverrides,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadPinReorder {
     pub r#type: lit::ThreadPinReorder,
@@ -2137,7 +1876,7 @@ pub struct OrchestrationV2CommandThreadPinReorder {
     pub order_key: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadActiveReorder {
     pub r#type: lit::ThreadActiveReorder,
@@ -2147,7 +1886,7 @@ pub struct OrchestrationV2CommandThreadActiveReorder {
     pub order_key: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadVisit {
     pub r#type: lit::ThreadVisit,
@@ -2164,7 +1903,7 @@ pub struct OrchestrationV2CommandThreadVisit {
     pub search_query: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadMarkUnread {
     pub r#type: lit::ThreadMarkUnread,
@@ -2172,7 +1911,7 @@ pub struct OrchestrationV2CommandThreadMarkUnread {
     pub thread_id: ThreadId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadMetadataUpdate {
     pub r#type: lit::ThreadMetadataUpdate,
@@ -2235,21 +1974,21 @@ pub enum OrchestrationV2CommandThreadMetadataUpdateContinuation {
     ResumeRunId(OrchestrationV2CommandThreadMetadataUpdateContinuationResumeRunId),
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadMetadataUpdateContinuationText {
     pub message_id: MessageId,
     pub text: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadMetadataUpdateContinuationResumeRunId {
     pub message_id: MessageId,
     pub resume_run_id: RunId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2LimitRecoveryUpdate {
@@ -2265,7 +2004,7 @@ checked!(
     check_orchestration_v2_limit_recovery_update
 );
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadPullRequestLink {
     pub r#type: lit::ThreadPullRequestLink,
@@ -2288,7 +2027,7 @@ pub struct OrchestrationV2CommandThreadPullRequestLink {
     pub repository_web_url: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadPullRequestUnlink {
     pub r#type: lit::ThreadPullRequestUnlink,
@@ -2302,7 +2041,7 @@ pub struct OrchestrationV2CommandThreadPullRequestUnlink {
     pub number: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadPullRequestLinkSync {
     pub r#type: lit::ThreadPullRequestLinkSync,
@@ -2325,7 +2064,7 @@ pub struct OrchestrationV2CommandThreadPullRequestLinkSync {
     pub stack: Option<ThreadPullRequestStack>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadPullRequestWatch {
     pub r#type: lit::ThreadPullRequestWatch,
@@ -2352,7 +2091,7 @@ pub struct OrchestrationV2CommandThreadPullRequestWatch {
     pub link: Option<OrchestrationV2CommandThreadPullRequestWatchLink>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadPullRequestWatchLink {
     #[serde(deserialize_with = "de_string_2")]
@@ -2366,7 +2105,7 @@ pub struct OrchestrationV2CommandThreadPullRequestWatchLink {
     pub repository_web_url: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadPullRequestSync {
     pub r#type: lit::ThreadPullRequestSync,
@@ -2382,7 +2121,7 @@ pub struct OrchestrationV2CommandThreadPullRequestSync {
     pub linked_pull_request: Option<ThreadLinkedPullRequest>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadPullRequestSyncExpected {
     #[serde(deserialize_with = "de_string_2")]
@@ -2397,7 +2136,7 @@ pub struct OrchestrationV2CommandThreadPullRequestSyncExpected {
     pub branch_pull_request: Option<ThreadLinkedPullRequest>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadTitleRegenerationComplete {
     pub r#type: lit::ThreadTitleRegenerationComplete,
@@ -2414,7 +2153,7 @@ pub struct OrchestrationV2CommandThreadTitleRegenerationComplete {
     pub outcome: Option<ThreadTitleRegenerationOutcome>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadRuntimeModeSet {
     pub r#type: lit::ThreadRuntimeModeSet,
@@ -2423,7 +2162,7 @@ pub struct OrchestrationV2CommandThreadRuntimeModeSet {
     pub runtime_mode: RuntimeMode,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadInteractionModeSet {
     pub r#type: lit::ThreadInteractionModeSet,
@@ -2432,7 +2171,7 @@ pub struct OrchestrationV2CommandThreadInteractionModeSet {
     pub interaction_mode: ProviderInteractionMode,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadModelSelectionSet {
     pub r#type: lit::ThreadModelSelectionSet,
@@ -2441,7 +2180,7 @@ pub struct OrchestrationV2CommandThreadModelSelectionSet {
     pub model_selection: ModelSelection,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandProviderSessionDetach {
     pub r#type: lit::ProviderSessionDetach,
@@ -2452,7 +2191,7 @@ pub struct OrchestrationV2CommandProviderSessionDetach {
     pub reason: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandMessageDispatch {
     pub r#type: lit::MessageDispatch,
@@ -2514,7 +2253,7 @@ pub struct OrchestrationV2CommandMessageDispatch {
     pub dispatch_mode: OrchestrationV2CommandMessageDispatchDispatchMode,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2Notification {
     pub source: OrchestrationV2NotificationSource,
@@ -2529,7 +2268,7 @@ pub struct OrchestrationV2Notification {
     pub threads: Option<Vec<OrchestrationV2ThreadReference>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandMessageDispatchSourcePlanRef {
     pub thread_id: ThreadId,
@@ -2544,7 +2283,7 @@ Restart = "restart",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandMessageDispatchDelegatedCompletion {
     pub parent_run_id: RunId,
@@ -2563,7 +2302,7 @@ StartImmediately(OrchestrationV2CommandMessageDispatchDispatchModeStartImmediate
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandMessageDispatchDispatchModeDeferStart {
     pub r#type: lit::DeferStart,
@@ -2571,33 +2310,33 @@ pub struct OrchestrationV2CommandMessageDispatchDispatchModeDeferStart {
     pub workspace_strategy: Option<OrchestrationV2ThreadLaunchWorkspaceStrategy>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandMessageDispatchDispatchModeSteerActive {
     pub r#type: lit::SteerActive,
     pub target_run_id: RunId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandMessageDispatchDispatchModeRestartActive {
     pub r#type: lit::RestartActive,
     pub target_run_id: RunId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandMessageDispatchDispatchModeQueueAfterActive {
     pub r#type: lit::QueueAfterActive,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandMessageDispatchDispatchModeStartImmediately {
     pub r#type: lit::StartImmediately,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandPreparedRunRelease {
     pub r#type: lit::PreparedRunRelease,
@@ -2606,7 +2345,7 @@ pub struct OrchestrationV2CommandPreparedRunRelease {
     pub run_id: RunId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandNotificationDeliveryAccept {
     pub r#type: lit::NotificationDeliveryAccept,
@@ -2615,7 +2354,7 @@ pub struct OrchestrationV2CommandNotificationDeliveryAccept {
     pub message_id: MessageId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandPreparedRunProgress {
     pub r#type: lit::PreparedRunProgress,
@@ -2632,7 +2371,7 @@ Setup = "setup",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandPreparedRunFail {
     pub r#type: lit::PreparedRunFail,
@@ -2642,7 +2381,7 @@ pub struct OrchestrationV2CommandPreparedRunFail {
     pub failure: OrchestrationV2ProviderFailure,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ProviderFailure {
     pub class: OrchestrationV2ProviderFailureClass,
@@ -2666,7 +2405,7 @@ pub struct OrchestrationV2ProviderFailure {
     pub verification_url: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandPreparedRunRetry {
     pub r#type: lit::PreparedRunRetry,
@@ -2675,7 +2414,7 @@ pub struct OrchestrationV2CommandPreparedRunRetry {
     pub run_id: RunId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandSubagentStop {
     pub r#type: lit::SubagentStop,
@@ -2685,7 +2424,7 @@ pub struct OrchestrationV2CommandSubagentStop {
     pub subagent_id: NodeId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandRunInterrupt {
     pub r#type: lit::RunInterrupt,
@@ -2700,7 +2439,7 @@ pub struct OrchestrationV2CommandRunInterrupt {
     pub hold_queue: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandQueuedMessagePromoteToSteer {
     pub r#type: lit::QueuedMessagePromoteToSteer,
@@ -2712,7 +2451,7 @@ pub struct OrchestrationV2CommandQueuedMessagePromoteToSteer {
     pub unattended: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandQueueResume {
     pub r#type: lit::QueueResume,
@@ -2720,7 +2459,7 @@ pub struct OrchestrationV2CommandQueueResume {
     pub thread_id: ThreadId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandQueuedRunStart {
     pub r#type: lit::QueuedRunStart,
@@ -2729,7 +2468,7 @@ pub struct OrchestrationV2CommandQueuedRunStart {
     pub run_id: RunId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandQueuedRunReorder {
     pub r#type: lit::QueuedRunReorder,
@@ -2740,7 +2479,7 @@ pub struct OrchestrationV2CommandQueuedRunReorder {
     pub before_run_id: Option<RunId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandQueuedRunCancel {
     pub r#type: lit::QueuedRunCancel,
@@ -2749,7 +2488,7 @@ pub struct OrchestrationV2CommandQueuedRunCancel {
     pub run_id: RunId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandQueuedRunEdit {
     pub r#type: lit::QueuedRunEdit,
@@ -2765,7 +2504,7 @@ pub struct OrchestrationV2CommandQueuedRunEdit {
     pub attachments: Option<Vec<ChatAttachment>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandRuntimeRequestRespond {
     pub r#type: lit::RuntimeRequestRespond,
@@ -2796,7 +2535,7 @@ pub struct OrchestrationV2CommandRuntimeRequestRespond {
     pub answered_by: Option<OrchestrationV2ThreadReference>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadUserInputDismiss {
     pub r#type: lit::ThreadUserInputDismiss,
@@ -2805,7 +2544,7 @@ pub struct OrchestrationV2CommandThreadUserInputDismiss {
     pub request_id: RuntimeRequestId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandCheckpointRollback {
     pub r#type: lit::CheckpointRollback,
@@ -2817,7 +2556,7 @@ pub struct OrchestrationV2CommandCheckpointRollback {
     pub checkpoint_id: CheckpointId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadFork {
     pub r#type: lit::ThreadFork,
@@ -2847,27 +2586,27 @@ Checkpoint(OrchestrationV2ThreadForkSourcePointCheckpoint) = Some("checkpoint"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadForkSourcePointLatestStable {
     pub r#type: lit::LatestStable,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadForkSourcePointRun {
     pub r#type: lit::Run,
     pub run_id: RunId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadForkSourcePointCheckpoint {
     pub r#type: lit::Checkpoint,
     pub checkpoint_id: CheckpointId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadMergeBack {
     pub r#type: lit::ThreadMergeBack,
@@ -2881,7 +2620,7 @@ pub struct OrchestrationV2CommandThreadMergeBack {
     pub created_at: Option<DateTimeUtc>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandDelegatedTaskRequest {
     pub r#type: lit::DelegatedTaskRequest,
@@ -2917,7 +2656,7 @@ SettledOnly = "settled_only",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandDelegatedTaskWakePolicy {
     pub r#type: lit::DelegatedTaskWakePolicy,
@@ -2927,7 +2666,7 @@ pub struct OrchestrationV2CommandDelegatedTaskWakePolicy {
     pub completion_wake: OrchestrationV2CommandDelegatedTaskRequestCompletionWake,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandDelegatedTaskCompletionDeliveryAcknowledge {
     pub r#type: lit::DelegatedTaskCompletionDeliveryAcknowledge,
@@ -2938,7 +2677,7 @@ pub struct OrchestrationV2CommandDelegatedTaskCompletionDeliveryAcknowledge {
     pub observed_by_run_id: Option<RunId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandDelegatedTaskCompletionDeliveryDispose {
     pub r#type: lit::DelegatedTaskCompletionDeliveryDispose,
@@ -2947,7 +2686,7 @@ pub struct OrchestrationV2CommandDelegatedTaskCompletionDeliveryDispose {
     pub task_id: NodeId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandThreadCreatedRecord {
     pub r#type: lit::ThreadCreatedRecord,
@@ -2960,7 +2699,7 @@ pub struct OrchestrationV2CommandThreadCreatedRecord {
     pub target_run_id: Option<RunId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandProviderSwitch {
     pub r#type: lit::ProviderSwitch,
@@ -2969,7 +2708,7 @@ pub struct OrchestrationV2CommandProviderSwitch {
     pub model_selection: ModelSelection,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandOutputError {
     #[serde(rename = "_tag")]
@@ -2984,7 +2723,7 @@ pub struct OrchestrationV2CommandOutputError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CommandOutputFrame {
     pub kind: OrchestrationV2CommandOutputFrameKind,
@@ -3000,7 +2739,7 @@ Append = "append",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ContextCapabilities {
     pub accepts_system_context: bool,
@@ -3014,7 +2753,7 @@ pub struct OrchestrationV2ContextCapabilities {
     pub max_recommended_handoff_chars: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ContextHandoff {
     pub id: ContextHandoffId,
@@ -3048,7 +2787,7 @@ pub struct OrchestrationV2ContextHandoff {
     pub updated_at: DateTimeUtc,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ContextHandoffCoveredRunOrdinals {
     #[serde(deserialize_with = "de_u64")]
@@ -3076,7 +2815,7 @@ Superseded = "superseded",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ContextHandoffHistory {
     pub messages: Vec<OrchestrationV2HistoricalMessage>,
@@ -3089,7 +2828,7 @@ pub struct OrchestrationV2ContextHandoffHistory {
     pub omitted_runs: Option<Vec<OrchestrationV2ContextHandoffHistoryOmittedRunsItem>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2HistoricalMessage {
     pub role: OrchestrationThreadSearchSource,
@@ -3110,7 +2849,7 @@ pub struct OrchestrationV2HistoricalMessage {
     pub kind: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ContextHandoffHistoryOmittedRunsItem {
     pub run_id: RunId,
@@ -3118,7 +2857,7 @@ pub struct OrchestrationV2ContextHandoffHistoryOmittedRunsItem {
     pub through_ordinal: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ContextHandoffDelivery {
     pub native_thread_id: String,
@@ -3138,41 +2877,9 @@ Inline = "inline",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2ContextHandoffJson {
-    pub id: ContextHandoffId,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub transfer_id: Option<Option<ContextTransferId>>,
-    pub thread_id: ThreadId,
-    pub target_run_id: RunId,
-    pub from_provider_thread_ids: Vec<ProviderThreadId>,
-    pub to_provider_thread_id: ProviderThreadId,
-    pub covered_run_ordinals: OrchestrationV2ContextHandoffCoveredRunOrdinals,
-    pub strategy: OrchestrationV2ContextHandoffStrategy,
-    pub status: OrchestrationV2ContextHandoffStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub summary_message_id: Option<MessageId>,
-    pub summary_text: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub history: Option<OrchestrationV2ContextHandoffHistory>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub delivery: Option<OrchestrationV2ContextHandoffDelivery>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub body_omitted: Option<lit::True>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub detail_in_turn_item: Option<lit::True>,
-    #[serde(deserialize_with = "de::required")]
-    pub created_by_provider_instance_id: Option<ProviderInstanceId>,
-    pub created_at: DateTimeUtc,
-    pub updated_at: DateTimeUtc,
-}
+pub type OrchestrationV2ContextHandoffJson = OrchestrationV2ContextHandoff;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ContextSourcePoint {
     pub thread_id: ThreadId,
@@ -3188,7 +2895,7 @@ pub struct OrchestrationV2ContextSourcePoint {
     pub provider_turn_ref: Option<OrchestrationV2ProviderRef>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ProviderRef {
     pub driver: ProviderDriverKind,
@@ -3209,7 +2916,7 @@ pub struct OrchestrationV2ProviderRef {
     pub ordinal: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ContextTransfer {
     pub id: ContextTransferId,
@@ -3239,7 +2946,7 @@ pub struct OrchestrationV2ContextTransfer {
     pub consumed_at: Option<DateTimeUtc>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ProviderTurnTokenUsage {
     #[serde(deserialize_with = "de_u64_2")]
@@ -3312,72 +3019,44 @@ pub enum OrchestrationV2ContextTransferResolution {
     Member4(OrchestrationV2ContextTransferResolutionMember4),
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ContextTransferResolutionProviderThreadRef {
     pub strategy: lit::NativeFork,
     pub provider_thread_ref: OrchestrationV2ProviderRef,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ContextTransferResolutionMember1 {
     pub strategy: lit::PortableContext,
     pub context_handoff_id: ContextHandoffId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ContextTransferResolutionMember2 {
     pub strategy: lit::DeltaContext,
     pub context_handoff_id: ContextHandoffId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ContextTransferResolutionMember3 {
     pub strategy: lit::ForkDeltaContext,
     pub context_handoff_id: ContextHandoffId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ContextTransferResolutionMember4 {
     pub strategy: lit::CheckpointContext,
     pub context_handoff_id: ContextHandoffId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2ContextTransferJson {
-    pub id: ContextTransferId,
-    pub r#type: OrchestrationV2ContextTransferType,
-    pub source_thread_id: ThreadId,
-    pub target_thread_id: ThreadId,
-    pub source_point: OrchestrationV2ContextSourcePoint,
-    #[serde(deserialize_with = "de::required")]
-    pub base_point: Option<OrchestrationV2ContextSourcePoint>,
-    #[serde(deserialize_with = "de::required")]
-    pub source_provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_token_usage: Option<OrchestrationV2ProviderTurnTokenUsage>,
-    #[serde(deserialize_with = "de::required")]
-    pub target_provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(deserialize_with = "de::required")]
-    pub target_run_id: Option<RunId>,
-    pub status: OrchestrationV2ContextTransferStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub resolution: Option<OrchestrationV2ContextTransferResolution>,
-    pub created_by: OrchestrationV2Actor,
-    #[serde(deserialize_with = "de::required")]
-    pub error: Option<String>,
-    pub created_at: DateTimeUtc,
-    pub updated_at: DateTimeUtc,
-    #[serde(deserialize_with = "de::required")]
-    pub consumed_at: Option<DateTimeUtc>,
-}
+pub type OrchestrationV2ContextTransferJson = OrchestrationV2ContextTransfer;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ConversationMessage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3416,55 +3095,12 @@ pub struct OrchestrationV2ConversationMessage {
     pub delegated_completion: Option<OrchestrationV2ConversationMessageDelegatedCompletion>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2ConversationMessageDelegatedCompletion {
-    pub parent_run_id: RunId,
-    #[serde(deserialize_with = "de_u64")]
-    pub generation: u64,
-    pub task_ids: Vec<NodeId>,
-}
+pub type OrchestrationV2ConversationMessageDelegatedCompletion =
+    OrchestrationV2CommandMessageDispatchDelegatedCompletion;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2ConversationMessageJson {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub notification: Option<OrchestrationV2Notification>,
-    pub created_by: OrchestrationV2Actor,
-    pub creation_source: OrchestrationV2CreationSource,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scheduled_task_id: Option<ScheduledTaskId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub follows_thread_selection: Option<lit::True>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sender_thread_id: Option<ThreadId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub linked_sender: Option<OrchestrationV2LinkedSender>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub idle_compaction: Option<OrchestrationV2IdleCompaction>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub workflow_script: Option<bool>,
-    pub id: MessageId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    pub role: OrchestrationV2LatestVisibleMessageSummaryRole,
-    pub text: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub context: Option<OrchestrationMessageContext>,
-    pub attachments: Vec<ChatAttachment>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub media_sizes: Option<IndexMap<String, AssetImageDimensions>>,
-    pub streaming: bool,
-    pub created_at: DateTimeUtc,
-    pub updated_at: DateTimeUtc,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub delegated_completion: Option<OrchestrationV2ConversationMessageDelegatedCompletion>,
-}
+pub type OrchestrationV2ConversationMessageJson = OrchestrationV2ConversationMessage;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DelegatedCompletionCohort {
     pub disposition: OrchestrationV2DelegatedCompletionCohortDisposition,
@@ -3488,7 +3124,7 @@ Disposed = "disposed",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DelegatedCompletionDelivery {
     #[serde(deserialize_with = "de_u64")]
@@ -3497,7 +3133,7 @@ pub struct OrchestrationV2DelegatedCompletionDelivery {
     pub task_ids: Vec<NodeId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DelegatedCompletionTaskDelivery {
     pub state: OrchestrationV2DelegatedCompletionTaskDeliveryState,
@@ -3507,7 +3143,7 @@ pub struct OrchestrationV2DelegatedCompletionTaskDelivery {
     pub shared_remote_result: Option<lit::True>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DispatchCommandError {
     #[serde(rename = "_tag")]
@@ -3525,7 +3161,7 @@ pub struct OrchestrationV2DispatchCommandError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DispatchCommandResult {
     #[serde(deserialize_with = "de_u64_2")]
@@ -3563,7 +3199,7 @@ ContextTransferUpdated(Box<OrchestrationV2DomainEventContextTransferUpdated>) = 
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventThreadCreated {
     pub id: EventId,
@@ -3585,7 +3221,7 @@ pub struct OrchestrationV2DomainEventThreadCreated {
     pub payload: OrchestrationV2AppThread,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventThreadArchived {
     pub id: EventId,
@@ -3635,7 +3271,7 @@ ThreadProviderSwitched = "thread.provider-switched",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventThreadPullRequestLinkUpdated {
     pub id: EventId,
@@ -3657,7 +3293,7 @@ pub struct OrchestrationV2DomainEventThreadPullRequestLinkUpdated {
     pub payload: ThreadPullRequestLink,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventThreadVisitRecorded {
     pub id: EventId,
@@ -3679,7 +3315,7 @@ pub struct OrchestrationV2DomainEventThreadVisitRecorded {
     pub payload: OrchestrationV2ThreadVisit,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadVisit {
     #[serde(default)]
@@ -3692,7 +3328,7 @@ pub struct OrchestrationV2ThreadVisit {
     pub opens: Option<Option<OrchestrationV2ThreadOpens>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventRunCreated {
     pub id: EventId,
@@ -3714,7 +3350,7 @@ pub struct OrchestrationV2DomainEventRunCreated {
     pub payload: OrchestrationV2Run,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2Run {
     pub id: RunId,
@@ -3779,7 +3415,7 @@ pub struct OrchestrationV2Run {
     pub output: Option<OrchestrationV2RunOutput>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2RestartCancelledBackgroundWork {
     pub kind: OrchestrationV2RestartCancelledBackgroundWorkKind,
@@ -3806,21 +3442,16 @@ Task = "task",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2RunSourcePlanRef {
-    pub thread_id: ThreadId,
-    pub plan_id: PlanId,
-}
+pub type OrchestrationV2RunSourcePlanRef = OrchestrationV2CommandMessageDispatchSourcePlanRef;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2RunOutput {
     pub value: Value,
     pub submitted_at: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventRunUpdated {
     pub id: EventId,
@@ -3842,7 +3473,7 @@ pub struct OrchestrationV2DomainEventRunUpdated {
     pub payload: OrchestrationV2Run,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventRunBackgroundWorkCancelled {
     pub id: EventId,
@@ -3864,14 +3495,14 @@ pub struct OrchestrationV2DomainEventRunBackgroundWorkCancelled {
     pub payload: OrchestrationV2RunBackgroundWorkCancelled,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2RunBackgroundWorkCancelled {
     pub run_id: RunId,
     pub restart_cancelled_background_work: Vec<OrchestrationV2RestartCancelledBackgroundWork>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventRunOutputSubmitted {
     pub id: EventId,
@@ -3893,14 +3524,14 @@ pub struct OrchestrationV2DomainEventRunOutputSubmitted {
     pub payload: OrchestrationV2RunOutputSubmitted,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2RunOutputSubmitted {
     pub run_id: RunId,
     pub output: OrchestrationV2RunOutput,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventRunAttemptCreated {
     pub id: EventId,
@@ -3922,7 +3553,7 @@ pub struct OrchestrationV2DomainEventRunAttemptCreated {
     pub payload: OrchestrationV2RunAttempt,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2RunAttempt {
     pub id: RunAttemptId,
@@ -3967,14 +3598,14 @@ Superseded = "superseded",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2RunAttemptStartedModes {
     pub runtime_mode: RuntimeMode,
     pub interaction_mode: ProviderInteractionMode,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventRunAttemptUpdated {
     pub id: EventId,
@@ -3996,7 +3627,7 @@ pub struct OrchestrationV2DomainEventRunAttemptUpdated {
     pub payload: OrchestrationV2RunAttempt,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventNodeUpdated {
     pub id: EventId,
@@ -4018,7 +3649,7 @@ pub struct OrchestrationV2DomainEventNodeUpdated {
     pub payload: OrchestrationV2ExecutionNode,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ExecutionNode {
     pub id: NodeId,
@@ -4077,7 +3708,7 @@ RolledBack = "rolled_back",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventSubagentUpdated {
     pub id: EventId,
@@ -4099,7 +3730,7 @@ pub struct OrchestrationV2DomainEventSubagentUpdated {
     pub payload: OrchestrationV2Subagent,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2Subagent {
     pub id: NodeId,
@@ -4171,7 +3802,7 @@ AppOwned = "app_owned",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2RemoteTaskChild {
     pub environment_id: EnvironmentId,
@@ -4191,7 +3822,7 @@ pub struct OrchestrationV2RemoteTaskChild {
     pub stop_count: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2SubagentWorkflow {
     #[serde(
@@ -4224,7 +3855,7 @@ pub struct OrchestrationV2SubagentWorkflow {
     pub duration_ms: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2WorkflowRunHandles {
     #[serde(
@@ -4247,7 +3878,7 @@ pub struct OrchestrationV2WorkflowRunHandles {
     pub script_path: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2WorkflowPhase {
     #[serde(deserialize_with = "de_u64_2")]
@@ -4256,7 +3887,7 @@ pub struct OrchestrationV2WorkflowPhase {
     pub title: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2WorkflowAgent {
     #[serde(deserialize_with = "de_u64_2")]
@@ -4371,7 +4002,7 @@ Failed = "failed",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventProviderSessionAttached {
     pub id: EventId,
@@ -4400,7 +4031,7 @@ ProviderSessionUpdated = "provider-session.updated",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ProviderSession {
     pub id: ProviderSessionId,
@@ -4441,7 +4072,7 @@ Error = "error",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ProviderCapabilities {
     pub sessions: OrchestrationV2SessionCapabilities,
@@ -4462,7 +4093,7 @@ pub struct OrchestrationV2ProviderCapabilities {
     pub runtime_policy: OrchestrationV2RuntimePolicyCapabilities,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2SessionCapabilities {
     pub supports_multiple_provider_threads_per_session: bool,
@@ -4472,7 +4103,7 @@ pub struct OrchestrationV2SessionCapabilities {
     pub pending_requests_survive_restart: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadCapabilities {
     pub can_create_empty_thread: bool,
@@ -4486,7 +4117,7 @@ pub struct OrchestrationV2ThreadCapabilities {
     pub exposes_native_thread_id: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnCapabilities {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4509,7 +4140,7 @@ pub struct OrchestrationV2TurnCapabilities {
     pub terminal_status_quality: OrchestrationV2NativeRefStrength,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2StreamingCapabilities {
     pub streams_assistant_text: bool,
@@ -4519,7 +4150,7 @@ pub struct OrchestrationV2StreamingCapabilities {
     pub emits_message_completed: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ToolCapabilities {
     pub exposes_tool_item_ids: bool,
@@ -4532,7 +4163,7 @@ pub struct OrchestrationV2ToolCapabilities {
     pub supports_background_wait: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2PlanningCapabilities {
     pub emits_plan_updated: bool,
@@ -4542,7 +4173,7 @@ pub struct OrchestrationV2PlanningCapabilities {
     pub plan_deltas_have_item_ids: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2SubagentCapabilities {
     pub supports_subagents: bool,
@@ -4553,7 +4184,7 @@ pub struct OrchestrationV2SubagentCapabilities {
     pub can_fork_subagent_thread: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2IdentityCapabilities {
     pub native_thread_ids: OrchestrationV2NativeRefStrength,
@@ -4562,7 +4193,7 @@ pub struct OrchestrationV2IdentityCapabilities {
     pub native_request_ids: OrchestrationV2NativeRefStrength,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2RuntimePolicyCapabilities {
     pub enforcement: OrchestrationV2RuntimePolicyCapabilitiesEnforcement,
@@ -4575,7 +4206,7 @@ ClientBoundary = "client-boundary",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventProviderSessionDetached {
     pub id: EventId,
@@ -4597,7 +4228,7 @@ pub struct OrchestrationV2DomainEventProviderSessionDetached {
     pub payload: OrchestrationV2ProviderSessionDetached,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ProviderSessionDetached {
     pub provider_session_id: ProviderSessionId,
@@ -4606,7 +4237,7 @@ pub struct OrchestrationV2ProviderSessionDetached {
     pub reason: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventProviderThreadUpdated {
     pub id: EventId,
@@ -4628,7 +4259,7 @@ pub struct OrchestrationV2DomainEventProviderThreadUpdated {
     pub payload: OrchestrationV2ProviderThread,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ProviderThread {
     pub id: ProviderThreadId,
@@ -4678,7 +4309,7 @@ Error = "error",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ProviderThreadForkedFrom {
     pub provider_thread_id: ProviderThreadId,
@@ -4688,7 +4319,7 @@ pub struct OrchestrationV2ProviderThreadForkedFrom {
     pub checkpoint_id: Option<CheckpointId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventProviderTurnUpdated {
     pub id: EventId,
@@ -4710,7 +4341,7 @@ pub struct OrchestrationV2DomainEventProviderTurnUpdated {
     pub payload: OrchestrationV2ProviderTurn,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ProviderTurn {
     pub id: ProviderTurnId,
@@ -4754,7 +4385,7 @@ Cancelled = "cancelled",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventRuntimeRequestUpdated {
     pub id: EventId,
@@ -4776,7 +4407,7 @@ pub struct OrchestrationV2DomainEventRuntimeRequestUpdated {
     pub payload: OrchestrationV2RuntimeRequest,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2RuntimeRequest {
     pub id: RuntimeRequestId,
@@ -4816,7 +4447,7 @@ NotResumable(OrchestrationV2RuntimeRequestResponseCapabilityNotResumable) = Some
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2RuntimeRequestResponseCapabilityLive {
     pub r#type: lit::Live,
@@ -4825,20 +4456,20 @@ pub struct OrchestrationV2RuntimeRequestResponseCapabilityLive {
     pub supports_feedback: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2RuntimeRequestResponseCapabilityMessage {
     pub r#type: lit::Message,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2RuntimeRequestResponseCapabilityNotResumable {
     pub r#type: lit::NotResumable,
     pub reason: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventMessageUpdated {
     pub id: EventId,
@@ -4860,7 +4491,7 @@ pub struct OrchestrationV2DomainEventMessageUpdated {
     pub payload: OrchestrationV2ConversationMessage,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventTurnItemUpdated {
     pub id: EventId,
@@ -4913,7 +4544,7 @@ DynamicTool(Box<OrchestrationV2TurnItemDynamicTool>) = Some("dynamic_tool"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemNotification {
     #[serde(
@@ -4969,7 +4600,7 @@ pub struct OrchestrationV2TurnItemNotification {
     pub detail_truncated: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemNotificationDeferredWork {
     #[serde(deserialize_with = "de_string_2")]
@@ -4986,7 +4617,7 @@ pub struct OrchestrationV2TurnItemNotificationDeferredWork {
     pub deferred_turn: Option<lit::True>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemUserMessage {
     #[serde(
@@ -5058,14 +4689,14 @@ pub struct OrchestrationV2TurnItemUserMessage {
     pub model_switch: Option<OrchestrationV2ModelSwitch>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ModelSwitch {
     pub from: ModelSelection,
     pub to: ModelSelection,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemAssistantMessage {
     #[serde(
@@ -5134,7 +4765,7 @@ FinalAnswer = "final_answer",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemReasoning {
     #[serde(
@@ -5186,7 +4817,7 @@ pub struct OrchestrationV2TurnItemReasoning {
     pub streaming: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemProposedPlan {
     #[serde(
@@ -5233,7 +4864,7 @@ pub struct OrchestrationV2TurnItemProposedPlan {
     pub streaming: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemTodoList {
     #[serde(
@@ -5281,7 +4912,7 @@ pub struct OrchestrationV2TurnItemTodoList {
     pub explanation: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2PlanStep {
     #[serde(deserialize_with = "de_string_2")]
@@ -5307,7 +4938,7 @@ Completed = "completed",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemUserInputRequest {
     #[serde(
@@ -5359,7 +4990,7 @@ pub struct OrchestrationV2TurnItemUserInputRequest {
     pub response_mode: Option<lit::Message>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2UserInputQuestion {
     #[serde(deserialize_with = "de_string_2")]
@@ -5385,7 +5016,7 @@ pub struct OrchestrationV2UserInputQuestion {
     pub required: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2UserInputQuestionOptionsItem {
     #[serde(deserialize_with = "de_string_2")]
@@ -5398,7 +5029,7 @@ pub struct OrchestrationV2UserInputQuestionOptionsItem {
     pub preview: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemFileChange {
     #[serde(
@@ -5466,7 +5097,7 @@ pub struct OrchestrationV2TurnItemFileChange {
     pub changes: Option<Vec<OrchestrationV2FileChangeDetail>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2FileChangeDetail {
     #[serde(deserialize_with = "de_string_2")]
@@ -5493,7 +5124,7 @@ pub struct OrchestrationV2FileChangeDetail {
     pub mime_type: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemCommandExecution {
     #[serde(
@@ -5556,7 +5187,7 @@ pub struct OrchestrationV2TurnItemCommandExecution {
     pub completion_wake: Option<lit::Always>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemFileSearch {
     #[serde(
@@ -5604,7 +5235,7 @@ pub struct OrchestrationV2TurnItemFileSearch {
     pub results: Option<Vec<OrchestrationV2FileSearchResult>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2FileSearchResult {
     #[serde(deserialize_with = "de_string_7")]
@@ -5625,7 +5256,7 @@ pub struct OrchestrationV2FileSearchResult {
     pub preview: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemWebSearch {
     #[serde(
@@ -5673,7 +5304,7 @@ pub struct OrchestrationV2TurnItemWebSearch {
     pub results: Option<Vec<OrchestrationV2WebSearchResult>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2WebSearchResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5688,7 +5319,7 @@ pub struct OrchestrationV2WebSearchResult {
     pub snippet: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemApprovalRequest {
     #[serde(
@@ -5746,7 +5377,7 @@ pub struct OrchestrationV2TurnItemApprovalRequest {
     pub options: Option<Vec<ProviderApprovalOption>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemCheckpoint {
     #[serde(
@@ -5805,7 +5436,7 @@ pub struct OrchestrationV2TurnItemCheckpoint {
     pub files_omitted: Option<lit::True>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemRunInterruptRequest {
     #[serde(
@@ -5858,7 +5489,7 @@ pub struct OrchestrationV2TurnItemRunInterruptRequest {
     pub unresponsive_at: Option<DateTimeUtc>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemRunInterruptResult {
     #[serde(
@@ -5903,7 +5534,7 @@ pub struct OrchestrationV2TurnItemRunInterruptResult {
     pub message: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemSystemNotice {
     #[serde(
@@ -5960,7 +5591,7 @@ Error = "error",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemSystemNoticeMcpSignIn {
     pub server: String,
@@ -5972,7 +5603,7 @@ pub struct OrchestrationV2TurnItemSystemNoticeMcpSignIn {
     pub requested: Option<lit::True>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemError {
     #[serde(
@@ -6019,7 +5650,7 @@ pub struct OrchestrationV2TurnItemError {
     pub retry: Option<OrchestrationV2ProviderRetry>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ProviderRetry {
     #[serde(deserialize_with = "de_u64")]
@@ -6030,7 +5661,7 @@ pub struct OrchestrationV2ProviderRetry {
     pub retry_delay_ms: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemCompaction {
     #[serde(
@@ -6090,7 +5721,7 @@ pub struct OrchestrationV2TurnItemCompaction {
     pub after_token_count: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemHandoff {
     #[serde(
@@ -6146,7 +5777,7 @@ pub struct OrchestrationV2TurnItemHandoff {
     pub summary: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemFork {
     #[serde(
@@ -6192,39 +5823,16 @@ pub struct OrchestrationV2TurnItemFork {
     pub target_thread_id: ThreadId,
 }
 
-tagged_union! {
-pub enum OrchestrationV2TurnItemForkSource: "type" {
-Run(OrchestrationV2TurnItemForkSourceRun) = Some("run"),
-Node(OrchestrationV2TurnItemForkSourceNode) = Some("node"),
-ProviderThread(OrchestrationV2TurnItemForkSourceProviderThread) = Some("provider_thread"),
-}
-}
+pub type OrchestrationV2TurnItemForkSource = OrchestrationV2AppThreadForkedFrom;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemForkSourceRun {
-    pub r#type: lit::Run,
-    pub thread_id: ThreadId,
-    pub run_id: RunId,
-}
+pub type OrchestrationV2TurnItemForkSourceRun = OrchestrationV2AppThreadForkedFromRun;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemForkSourceNode {
-    pub r#type: lit::Node,
-    pub node_id: NodeId,
-}
+pub type OrchestrationV2TurnItemForkSourceNode = OrchestrationV2AppThreadForkedFromNode;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemForkSourceProviderThread {
-    pub r#type: lit::ProviderThread,
-    pub provider_thread_id: ProviderThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-}
+pub type OrchestrationV2TurnItemForkSourceProviderThread =
+    OrchestrationV2AppThreadForkedFromProviderThread;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemThreadCreated {
     #[serde(
@@ -6274,7 +5882,7 @@ pub struct OrchestrationV2TurnItemThreadCreated {
     pub target_model: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemSecretRequest {
     #[serde(
@@ -6330,7 +5938,7 @@ pub struct OrchestrationV2TurnItemSecretRequest {
     pub secret_status: OrchestrationV2SecretRequestStatus,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2SecretRequestField {
     #[serde(deserialize_with = "de_string_2")]
@@ -6345,7 +5953,7 @@ pub struct OrchestrationV2SecretRequestField {
     pub optional: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemLinkRequest {
     #[serde(
@@ -6413,7 +6021,7 @@ pub struct OrchestrationV2TurnItemLinkRequest {
     pub failure: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemHandoffRequest {
     #[serde(
@@ -6478,7 +6086,7 @@ pub struct OrchestrationV2TurnItemHandoffRequest {
     pub failure: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemSubagent {
     #[serde(
@@ -6547,7 +6155,7 @@ pub struct OrchestrationV2TurnItemSubagent {
     pub result_omitted: Option<lit::True>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemDynamicTool {
     #[serde(
@@ -6612,7 +6220,7 @@ pub struct OrchestrationV2TurnItemDynamicTool {
     pub output_expired: Option<lit::True>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventPlanUpdated {
     pub id: EventId,
@@ -6641,7 +6249,7 @@ TodoList(OrchestrationV2PlanArtifactTodoList) = Some("todo_list"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2PlanArtifactProposedPlan {
     pub id: PlanId,
@@ -6665,7 +6273,7 @@ Superseded = "superseded",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2PlanArtifactTodoList {
     pub id: PlanId,
@@ -6684,7 +6292,7 @@ pub struct OrchestrationV2PlanArtifactTodoList {
     pub reported_by_run_id: Option<RunId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventCheckpointScopeCreated {
     pub id: EventId,
@@ -6706,7 +6314,7 @@ pub struct OrchestrationV2DomainEventCheckpointScopeCreated {
     pub payload: OrchestrationV2CheckpointScope,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventCheckpointCaptured {
     pub id: EventId,
@@ -6728,7 +6336,7 @@ pub struct OrchestrationV2DomainEventCheckpointCaptured {
     pub payload: OrchestrationV2Checkpoint,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventCheckpointRollbackRequested {
     pub id: EventId,
@@ -6750,7 +6358,7 @@ pub struct OrchestrationV2DomainEventCheckpointRollbackRequested {
     pub payload: OrchestrationV2CheckpointRollbackRequest,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventContextHandoffUpdated {
     pub id: EventId,
@@ -6772,7 +6380,7 @@ pub struct OrchestrationV2DomainEventContextHandoffUpdated {
     pub payload: OrchestrationV2ContextHandoff,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventContextTransferCreated {
     pub id: EventId,
@@ -6794,7 +6402,7 @@ pub struct OrchestrationV2DomainEventContextTransferCreated {
     pub payload: OrchestrationV2ContextTransfer,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventContextTransferUpdated {
     pub id: EventId,
@@ -6847,29 +6455,9 @@ ContextTransferUpdated(Box<OrchestrationV2DomainEventJsonContextTransferUpdated>
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonThreadCreated {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: lit::ThreadCreated,
-    pub payload: OrchestrationV2AppThreadJson,
-}
+pub type OrchestrationV2DomainEventJsonThreadCreated = OrchestrationV2DomainEventThreadCreated;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2DomainEventJsonThreadArchived {
     pub id: EventId,
@@ -6919,2389 +6507,156 @@ ThreadProviderSwitched = "thread.provider-switched",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonThreadPullRequestLinkUpdated {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: lit::ThreadPullRequestLinkUpdated,
-    pub payload: ThreadPullRequestLink,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonThreadVisitRecorded {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: lit::ThreadVisitRecorded,
-    pub payload: OrchestrationV2ThreadVisitJson,
-}
-
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2ThreadVisitJson {
-    #[serde(default)]
-    pub last_visited_at: Option<DateTimeUtc>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_lenient_option_option_orchestration_v2_thread_op"
-    )]
-    pub opens: Option<Option<OrchestrationV2ThreadOpens>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonRunCreated {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: lit::RunCreated,
-    pub payload: OrchestrationV2RunJson,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2RunJson {
-    pub id: RunId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de_u64")]
-    pub ordinal: u64,
-    pub provider_instance_id: ProviderInstanceId,
-    pub model_selection: ModelSelection,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    pub user_message_id: MessageId,
-    #[serde(deserialize_with = "de::required")]
-    pub root_node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub active_attempt_id: Option<RunAttemptId>,
-    pub status: OrchestrationV2RunStatus,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_option_u64_2"
-    )]
-    pub queue_position: Option<Option<u64>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub queue_held: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub explicit_queue: Option<lit::True>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub steer_when_ready_run_id: Option<RunId>,
-    pub requested_at: DateTimeUtc,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub checkpoint_id: Option<CheckpointId>,
-    #[serde(deserialize_with = "de::required")]
-    pub context_handoff_id: Option<ContextHandoffId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub restart_continuation_of_run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub manual_continuation_of_run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub usage_limit_continuation_of_run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub delegated_task_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub work_started_at: Option<DateTimeUtc>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub restart_cancelled_background_work:
-        Option<Vec<OrchestrationV2RestartCancelledBackgroundWork>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_plan_ref: Option<OrchestrationV2RunSourcePlanRef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub delegated_completion: Option<OrchestrationV2DelegatedCompletionCohort>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub workspace_preparation: Option<OrchestrationV2ThreadLaunchWorkspaceStrategy>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fresh_context: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub output_schema: Option<IndexMap<String, Value>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub output: Option<OrchestrationV2RunOutput>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonRunUpdated {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: lit::RunUpdated,
-    pub payload: OrchestrationV2RunJson,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonRunBackgroundWorkCancelled {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: lit::RunBackgroundWorkCancelled,
-    pub payload: OrchestrationV2RunBackgroundWorkCancelled,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonRunOutputSubmitted {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: lit::RunOutputSubmitted,
-    pub payload: OrchestrationV2RunOutputSubmitted,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonRunAttemptCreated {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: lit::RunAttemptCreated,
-    pub payload: OrchestrationV2RunAttemptJson,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2RunAttemptJson {
-    pub id: RunAttemptId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub native_thread_id: Option<String>,
-    pub run_id: RunId,
-    #[serde(deserialize_with = "de_u64")]
-    pub attempt_ordinal: u64,
-    pub root_node_id: NodeId,
-    pub provider_instance_id: ProviderInstanceId,
-    pub provider_thread_id: ProviderThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    pub reason: OrchestrationV2RunAttemptReason,
-    pub status: OrchestrationV2RunAttemptStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub started_modes: Option<OrchestrationV2RunAttemptStartedModes>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonRunAttemptUpdated {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: lit::RunAttemptUpdated,
-    pub payload: OrchestrationV2RunAttemptJson,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonNodeUpdated {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: lit::NodeUpdated,
-    pub payload: OrchestrationV2ExecutionNodeJson,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2ExecutionNodeJson {
-    pub id: NodeId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_node_id: Option<NodeId>,
-    pub root_node_id: NodeId,
-    pub kind: OrchestrationV2ExecutionNodeKind,
-    pub status: OrchestrationV2ExecutionNodeStatus,
-    pub counts_for_run: bool,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub runtime_request_id: Option<RuntimeRequestId>,
-    #[serde(deserialize_with = "de::required")]
-    pub checkpoint_scope_id: Option<CheckpointScopeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonSubagentUpdated {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: lit::SubagentUpdated,
-    pub payload: OrchestrationV2SubagentJson,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2SubagentJson {
-    pub id: NodeId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    pub parent_node_id: NodeId,
-    pub origin: OrchestrationV2SubagentOrigin,
-    pub created_by: OrchestrationV2Actor,
-    pub driver: ProviderDriverKind,
-    pub provider_instance_id: ProviderInstanceId,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub child_thread_id: Option<ThreadId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub remote_child: Option<OrchestrationV2RemoteTaskChild>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub remote_result_run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_task_ref: Option<OrchestrationV2ProviderRef>,
-    pub prompt: String,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub model: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model_selection: Option<ModelSelection>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub executed_model: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub completion_wake: Option<OrchestrationV2CommandDelegatedTaskRequestCompletionWake>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub completion_delivery: Option<OrchestrationV2DelegatedCompletionTaskDelivery>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cancelled_run_id: Option<RunId>,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub parked: Option<lit::True>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub progress: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub workflow: Option<OrchestrationV2SubagentWorkflow>,
-    #[serde(deserialize_with = "de::required")]
-    pub result: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub prompt_omitted: Option<lit::True>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub result_omitted: Option<lit::True>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonProviderSessionAttached {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: OrchestrationV2DomainEventProviderSessionAttachedType,
-    pub payload: OrchestrationV2ProviderSessionJson,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2ProviderSessionJson {
-    pub id: ProviderSessionId,
-    pub driver: ProviderDriverKind,
-    pub provider_instance_id: ProviderInstanceId,
-    pub status: OrchestrationV2ProviderSessionStatus,
-    #[serde(deserialize_with = "de_string_2")]
-    pub cwd: String,
-    #[serde(deserialize_with = "de_option_string")]
-    pub model: Option<String>,
-    pub capabilities: OrchestrationV2ProviderCapabilities,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_9"
-    )]
-    pub startup_phase: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub startup_phase_thread_id: Option<ThreadId>,
-    pub created_at: DateTimeUtc,
-    pub updated_at: DateTimeUtc,
-    #[serde(deserialize_with = "de::required")]
-    pub last_error: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonProviderSessionDetached {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: lit::ProviderSessionDetached,
-    pub payload: OrchestrationV2ProviderSessionDetachedJson,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2ProviderSessionDetachedJson {
-    pub provider_session_id: ProviderSessionId,
-    pub detached_at: DateTimeUtc,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonProviderThreadUpdated {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: lit::ProviderThreadUpdated,
-    pub payload: OrchestrationV2ProviderThreadJson,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2ProviderThreadJson {
-    pub id: ProviderThreadId,
-    pub driver: ProviderDriverKind,
-    pub provider_instance_id: ProviderInstanceId,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_session_id: Option<ProviderSessionId>,
-    #[serde(deserialize_with = "de::required")]
-    pub app_thread_id: Option<ThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub owner_node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_thread_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_conversation_head_ref: Option<OrchestrationV2ProviderRef>,
-    pub status: OrchestrationV2ProviderThreadStatus,
-    #[serde(deserialize_with = "de_option_u64_3")]
-    pub first_run_ordinal: Option<u64>,
-    #[serde(deserialize_with = "de_option_u64_3")]
-    pub last_run_ordinal: Option<u64>,
-    pub handoff_ids: Vec<ContextHandoffId>,
-    #[serde(deserialize_with = "de::required")]
-    pub forked_from: Option<OrchestrationV2ProviderThreadForkedFrom>,
-    #[serde(
-        default,
-        deserialize_with = "de_null_default_vec_orchestration_v2_pending_background_"
-    )]
-    pub pending_background_tasks: Vec<OrchestrationV2PendingBackgroundTask>,
-    #[serde(default)]
-    pub context_usage: Option<ThreadTokenUsageSnapshot>,
-    #[serde(default)]
-    pub native_metadata: Option<OrchestrationV2ProviderThreadNativeMetadata>,
-    #[serde(default)]
-    pub goal: Option<OrchestrationV2ProviderGoal>,
-    pub created_at: DateTimeUtc,
-    pub updated_at: DateTimeUtc,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonProviderTurnUpdated {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: lit::ProviderTurnUpdated,
-    pub payload: OrchestrationV2ProviderTurnJson,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2ProviderTurnJson {
-    pub id: ProviderTurnId,
-    pub provider_thread_id: ProviderThreadId,
-    pub node_id: NodeId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_attempt_id: Option<RunAttemptId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_turn_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub native_thread_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de_u64")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2ProviderTurnStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub token_usage: Option<OrchestrationV2ProviderTurnTokenUsage>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub turn_token_usage: Option<TurnTokenUsage>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_5"
-    )]
-    pub model: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub prompt_dropped: Option<lit::True>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonRuntimeRequestUpdated {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: lit::RuntimeRequestUpdated,
-    pub payload: OrchestrationV2RuntimeRequestJson,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2RuntimeRequestJson {
-    pub id: RuntimeRequestId,
-    pub node_id: NodeId,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_request_ref: Option<OrchestrationV2ProviderRef>,
-    pub kind: OrchestrationV2PendingRuntimeRequestSummaryKind,
-    pub status: OrchestrationV2RuntimeRequestStatus,
-    pub response_capability: OrchestrationV2RuntimeRequestResponseCapability,
-    pub created_at: DateTimeUtc,
-    #[serde(deserialize_with = "de::required")]
-    pub resolved_at: Option<DateTimeUtc>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub decision: Option<ProviderApprovalDecision>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub feedback: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub answers: Option<IndexMap<String, Value>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonMessageUpdated {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: lit::MessageUpdated,
-    pub payload: OrchestrationV2ConversationMessageJson,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonTurnItemUpdated {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: lit::TurnItemUpdated,
-    pub payload: OrchestrationV2TurnItemJson,
-}
-
-tagged_union! {
-pub enum OrchestrationV2TurnItemJson: "type" {
-Notification(Box<OrchestrationV2TurnItemJsonNotification>) = Some("notification"),
-UserMessage(Box<OrchestrationV2TurnItemJsonUserMessage>) = Some("user_message"),
-AssistantMessage(Box<OrchestrationV2TurnItemJsonAssistantMessage>) = Some("assistant_message"),
-Reasoning(Box<OrchestrationV2TurnItemJsonReasoning>) = Some("reasoning"),
-ProposedPlan(Box<OrchestrationV2TurnItemJsonProposedPlan>) = Some("proposed_plan"),
-TodoList(Box<OrchestrationV2TurnItemJsonTodoList>) = Some("todo_list"),
-UserInputRequest(Box<OrchestrationV2TurnItemJsonUserInputRequest>) = Some("user_input_request"),
-FileChange(Box<OrchestrationV2TurnItemJsonFileChange>) = Some("file_change"),
-CommandExecution(Box<OrchestrationV2TurnItemJsonCommandExecution>) = Some("command_execution"),
-FileSearch(Box<OrchestrationV2TurnItemJsonFileSearch>) = Some("file_search"),
-WebSearch(Box<OrchestrationV2TurnItemJsonWebSearch>) = Some("web_search"),
-ApprovalRequest(Box<OrchestrationV2TurnItemJsonApprovalRequest>) = Some("approval_request"),
-Checkpoint(Box<OrchestrationV2TurnItemJsonCheckpoint>) = Some("checkpoint"),
-RunInterruptRequest(Box<OrchestrationV2TurnItemJsonRunInterruptRequest>) = Some("run_interrupt_request"),
-RunInterruptResult(Box<OrchestrationV2TurnItemJsonRunInterruptResult>) = Some("run_interrupt_result"),
-SystemNotice(Box<OrchestrationV2TurnItemJsonSystemNotice>) = Some("system_notice"),
-Error(Box<OrchestrationV2TurnItemJsonError>) = Some("error"),
-Compaction(Box<OrchestrationV2TurnItemJsonCompaction>) = Some("compaction"),
-Handoff(Box<OrchestrationV2TurnItemJsonHandoff>) = Some("handoff"),
-Fork(Box<OrchestrationV2TurnItemJsonFork>) = Some("fork"),
-ThreadCreated(Box<OrchestrationV2TurnItemJsonThreadCreated>) = Some("thread_created"),
-SecretRequest(Box<OrchestrationV2TurnItemJsonSecretRequest>) = Some("secret_request"),
-LinkRequest(Box<OrchestrationV2TurnItemJsonLinkRequest>) = Some("link_request"),
-HandoffRequest(Box<OrchestrationV2TurnItemJsonHandoffRequest>) = Some("handoff_request"),
-Subagent(Box<OrchestrationV2TurnItemJsonSubagent>) = Some("subagent"),
-DynamicTool(Box<OrchestrationV2TurnItemJsonDynamicTool>) = Some("dynamic_tool"),
-}
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonNotification {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub r#type: lit::Notification,
-    pub source: OrchestrationV2NotificationSource,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_run_id: Option<RunId>,
-    pub outcome: MonitorNotificationSourcePullRequestSectionOutcome,
-    #[serde(deserialize_with = "de_string_2")]
-    pub summary: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub detail: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub threads: Option<Vec<OrchestrationV2ThreadReference>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub detail_truncated: Option<bool>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonUserMessage {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub created_by: OrchestrationV2Actor,
-    pub creation_source: OrchestrationV2CreationSource,
-    pub r#type: lit::UserMessage,
-    pub message_id: MessageId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scheduled_task_id: Option<ScheduledTaskId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sender_thread_id: Option<ThreadId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub linked_sender: Option<OrchestrationV2LinkedSender>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub idle_compaction: Option<OrchestrationV2IdleCompaction>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub workflow_script: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fresh_context: Option<bool>,
-    pub input_intent: OrchestrationV2UserMessageInputIntent,
-    pub text: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub text_omitted: Option<lit::True>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub context: Option<OrchestrationMessageContext>,
-    pub attachments: Vec<ChatAttachment>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model_switch: Option<OrchestrationV2ModelSwitch>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonAssistantMessage {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub r#type: lit::AssistantMessage,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub phase: Option<OrchestrationV2TurnItemAssistantMessagePhase>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub delivery: Option<lit::Async>,
-    pub message_id: MessageId,
-    pub text: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub text_omitted: Option<lit::True>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub attachments: Option<Vec<ChatAttachment>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub media_sizes: Option<IndexMap<String, AssetImageDimensions>>,
-    pub streaming: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonReasoning {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub r#type: lit::Reasoning,
-    pub text: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub text_omitted: Option<lit::True>,
-    pub streaming: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonProposedPlan {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub r#type: lit::ProposedPlan,
-    pub plan_id: PlanId,
-    pub markdown: String,
-    pub streaming: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonTodoList {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub r#type: lit::TodoList,
-    pub plan_id: PlanId,
-    pub steps: Vec<OrchestrationV2PlanStep>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub explanation: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonUserInputRequest {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub r#type: lit::UserInputRequest,
-    pub request_id: RuntimeRequestId,
-    pub questions: Vec<OrchestrationV2UserInputQuestion>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub question_answer: Option<UserInputAttachmentAnswerPayload>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub answered_by: Option<OrchestrationV2ThreadReference>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub response_mode: Option<lit::Message>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonFileChange {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub r#type: lit::FileChange,
-    #[serde(deserialize_with = "de_string_2")]
-    pub file_name: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_u64_2"
-    )]
-    pub additions: Option<u64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_u64_2"
-    )]
-    pub deletions: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub diff_str: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub old_str: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub new_str: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub operation: Option<OrchestrationV2FileOperation>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub changes: Option<Vec<OrchestrationV2FileChangeDetail>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonCommandExecution {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub r#type: lit::CommandExecution,
-    pub input: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub output: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub output_omitted: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub output_indicates_failure: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_i64"
-    )]
-    pub exit_code: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub monitor: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub completion_wake: Option<lit::Always>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonFileSearch {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub r#type: lit::FileSearch,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pattern: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub results: Option<Vec<OrchestrationV2FileSearchResult>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonWebSearch {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub r#type: lit::WebSearch,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub patterns: Option<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub results: Option<Vec<OrchestrationV2WebSearchResult>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonApprovalRequest {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub r#type: lit::ApprovalRequest,
-    pub request_id: RuntimeRequestId,
-    pub request_kind: ProviderRequestKind,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub prompt: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub full_access_override: Option<ProviderApprovalFullAccessOverride>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub app_name: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub push_hooks: Option<ProviderApprovalPushHooks>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub options: Option<Vec<ProviderApprovalOption>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonCheckpoint {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub r#type: lit::Checkpoint,
-    pub checkpoint_id: CheckpointId,
-    pub scope_id: CheckpointScopeId,
-    pub files: Vec<OrchestrationV2CheckpointFileSummary>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub files_total: Option<OrchestrationV2CheckpointFileTotals>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub files_omitted: Option<lit::True>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonRunInterruptRequest {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub r#type: lit::RunInterruptRequest,
-    pub message: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stopped_by: Option<OrchestrationV2ThreadReference>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub unresponsive_at: Option<DateTimeUtc>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonRunInterruptResult {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub r#type: lit::RunInterruptResult,
-    pub message: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonSystemNotice {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub r#type: lit::SystemNotice,
-    pub message: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub level: Option<OrchestrationV2TurnItemSystemNoticeLevel>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mcp_sign_in: Option<OrchestrationV2TurnItemSystemNoticeMcpSignIn>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonError {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub r#type: lit::Error,
-    pub failure: OrchestrationV2ProviderFailure,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub retry: Option<OrchestrationV2ProviderRetry>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonCompaction {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub r#type: lit::Compaction,
-    #[serde(deserialize_with = "de::required")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub summary: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_u64_2"
-    )]
-    pub before_token_count: Option<u64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_u64_2"
-    )]
-    pub after_token_count: Option<u64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonHandoff {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub r#type: lit::Handoff,
-    pub context_handoff_id: ContextHandoffId,
-    pub from_provider_thread_ids: Vec<ProviderThreadId>,
-    pub to_provider_thread_id: ProviderThreadId,
-    pub from_provider_instance_ids: Vec<ProviderInstanceId>,
-    pub to_provider_instance_id: ProviderInstanceId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub from_model_selections: Option<Vec<ModelSelection>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub to_model: Option<String>,
-    pub strategy: OrchestrationV2ContextHandoffStrategy,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub summary: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonFork {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub r#type: lit::Fork,
-    pub source: OrchestrationV2TurnItemJsonForkSource,
-    pub target_thread_id: ThreadId,
-}
-
-tagged_union! {
-pub enum OrchestrationV2TurnItemJsonForkSource: "type" {
-Run(OrchestrationV2TurnItemJsonForkSourceRun) = Some("run"),
-Node(OrchestrationV2TurnItemJsonForkSourceNode) = Some("node"),
-ProviderThread(OrchestrationV2TurnItemJsonForkSourceProviderThread) = Some("provider_thread"),
-}
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonForkSourceRun {
-    pub r#type: lit::Run,
-    pub thread_id: ThreadId,
-    pub run_id: RunId,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonForkSourceNode {
-    pub r#type: lit::Node,
-    pub node_id: NodeId,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonForkSourceProviderThread {
-    pub r#type: lit::ProviderThread,
-    pub provider_thread_id: ProviderThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonThreadCreated {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub r#type: lit::ThreadCreated2,
-    pub target_thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub target_run_id: Option<RunId>,
-    pub target_provider_instance_id: ProviderInstanceId,
-    #[serde(deserialize_with = "de_string_2")]
-    pub target_model: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonSecretRequest {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub r#type: lit::SecretRequest,
-    #[serde(deserialize_with = "de_string_2")]
-    pub label: String,
-    pub reason: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub url: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub placeholder: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub delivery: Option<lit::File>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fields: Option<Vec<OrchestrationV2SecretRequestField>>,
-    pub secret_status: OrchestrationV2SecretRequestStatus,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonLinkRequest {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub r#type: lit::LinkRequest,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_5"
-    )]
-    pub url: Option<String>,
-    pub reason: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub environment_id: Option<EnvironmentId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hint: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requested_access: Option<AuthMcpClientAccess>,
-    pub link_status: OrchestrationV2LinkRequestStatus,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub linked_environment_id: Option<EnvironmentId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub linked_label: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub linked_access: Option<AuthMcpClientAccess>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub failure: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonHandoffRequest {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub r#type: lit::HandoffRequest,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub environment_id: Option<EnvironmentId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub project_id: Option<ProjectId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub continuation_prompt: Option<String>,
-    pub handoff_status: OrchestrationV2HandoffRequestStatus,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub accepted_environment_id: Option<EnvironmentId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub accepted_label: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_5"
-    )]
-    pub accepted_handoff_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub failure: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonSubagent {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub r#type: lit::Subagent,
-    pub subagent_id: NodeId,
-    pub origin: OrchestrationV2SubagentOrigin,
-    pub driver: ProviderDriverKind,
-    pub provider_instance_id: ProviderInstanceId,
-    #[serde(deserialize_with = "de::required")]
-    pub child_thread_id: Option<ThreadId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub remote_child: Option<OrchestrationV2RemoteTaskChild>,
-    pub prompt: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub progress: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub result: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub prompt_omitted: Option<lit::True>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub result_omitted: Option<lit::True>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2TurnItemJsonDynamicTool {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub deferred_work: Option<OrchestrationV2TurnItemNotificationDeferredWork>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_non_execution_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_surface: Option<ToolActivitySurface>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_icon: Option<ToolActivityIcon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_source: Option<ToolActivitySource>,
-    pub id: TurnItemId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
-    #[serde(deserialize_with = "de::required")]
-    pub node_id: Option<NodeId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_thread_id: Option<ProviderThreadId>,
-    #[serde(deserialize_with = "de::required")]
-    pub provider_turn_id: Option<ProviderTurnId>,
-    #[serde(deserialize_with = "de::required")]
-    pub native_item_ref: Option<OrchestrationV2ProviderRef>,
-    #[serde(deserialize_with = "de::required")]
-    pub parent_item_id: Option<TurnItemId>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ordinal: u64,
-    pub status: OrchestrationV2TurnItemStatus,
-    #[serde(deserialize_with = "de::required")]
-    pub title: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub started_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub completed_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
-    pub r#type: lit::DynamicTool,
-    #[serde(deserialize_with = "de_option_string")]
-    pub tool_name: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_5"
-    )]
-    pub viewed_image_path: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub viewed_image_dimensions: Option<AssetImageDimensions>,
-    pub input: Value,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub output: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub output_omitted: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub output_expired: Option<lit::True>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonPlanUpdated {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: lit::PlanUpdated,
-    pub payload: OrchestrationV2PlanArtifact,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonCheckpointScopeCreated {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: lit::CheckpointScopeCreated,
-    pub payload: OrchestrationV2CheckpointScopeJson,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonCheckpointCaptured {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: lit::CheckpointCaptured,
-    pub payload: OrchestrationV2CheckpointJson,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonCheckpointRollbackRequested {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: lit::CheckpointRollbackRequested,
-    pub payload: OrchestrationV2CheckpointRollbackRequestJson,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonContextHandoffUpdated {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: lit::ContextHandoffUpdated,
-    pub payload: OrchestrationV2ContextHandoffJson,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonContextTransferCreated {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: lit::ContextTransferCreated,
-    pub payload: OrchestrationV2ContextTransferJson,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonContextTransferUpdated {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: lit::ContextTransferUpdated,
-    pub payload: OrchestrationV2ContextTransferJson,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub type OrchestrationV2DomainEventJsonThreadPullRequestLinkUpdated =
+    OrchestrationV2DomainEventThreadPullRequestLinkUpdated;
+
+pub type OrchestrationV2DomainEventJsonThreadVisitRecorded =
+    OrchestrationV2DomainEventThreadVisitRecorded;
+
+pub type OrchestrationV2ThreadVisitJson = OrchestrationV2ThreadVisit;
+
+pub type OrchestrationV2DomainEventJsonRunCreated = OrchestrationV2DomainEventRunCreated;
+
+pub type OrchestrationV2RunJson = OrchestrationV2Run;
+
+pub type OrchestrationV2DomainEventJsonRunUpdated = OrchestrationV2DomainEventRunUpdated;
+
+pub type OrchestrationV2DomainEventJsonRunBackgroundWorkCancelled =
+    OrchestrationV2DomainEventRunBackgroundWorkCancelled;
+
+pub type OrchestrationV2DomainEventJsonRunOutputSubmitted =
+    OrchestrationV2DomainEventRunOutputSubmitted;
+
+pub type OrchestrationV2DomainEventJsonRunAttemptCreated =
+    OrchestrationV2DomainEventRunAttemptCreated;
+
+pub type OrchestrationV2RunAttemptJson = OrchestrationV2RunAttempt;
+
+pub type OrchestrationV2DomainEventJsonRunAttemptUpdated =
+    OrchestrationV2DomainEventRunAttemptUpdated;
+
+pub type OrchestrationV2DomainEventJsonNodeUpdated = OrchestrationV2DomainEventNodeUpdated;
+
+pub type OrchestrationV2ExecutionNodeJson = OrchestrationV2ExecutionNode;
+
+pub type OrchestrationV2DomainEventJsonSubagentUpdated = OrchestrationV2DomainEventSubagentUpdated;
+
+pub type OrchestrationV2SubagentJson = OrchestrationV2Subagent;
+
+pub type OrchestrationV2DomainEventJsonProviderSessionAttached =
+    OrchestrationV2DomainEventProviderSessionAttached;
+
+pub type OrchestrationV2ProviderSessionJson = OrchestrationV2ProviderSession;
+
+pub type OrchestrationV2DomainEventJsonProviderSessionDetached =
+    OrchestrationV2DomainEventProviderSessionDetached;
+
+pub type OrchestrationV2ProviderSessionDetachedJson = OrchestrationV2ProviderSessionDetached;
+
+pub type OrchestrationV2DomainEventJsonProviderThreadUpdated =
+    OrchestrationV2DomainEventProviderThreadUpdated;
+
+pub type OrchestrationV2ProviderThreadJson = OrchestrationV2ProviderThread;
+
+pub type OrchestrationV2DomainEventJsonProviderTurnUpdated =
+    OrchestrationV2DomainEventProviderTurnUpdated;
+
+pub type OrchestrationV2ProviderTurnJson = OrchestrationV2ProviderTurn;
+
+pub type OrchestrationV2DomainEventJsonRuntimeRequestUpdated =
+    OrchestrationV2DomainEventRuntimeRequestUpdated;
+
+pub type OrchestrationV2RuntimeRequestJson = OrchestrationV2RuntimeRequest;
+
+pub type OrchestrationV2DomainEventJsonMessageUpdated = OrchestrationV2DomainEventMessageUpdated;
+
+pub type OrchestrationV2DomainEventJsonTurnItemUpdated = OrchestrationV2DomainEventTurnItemUpdated;
+
+pub type OrchestrationV2TurnItemJson = OrchestrationV2TurnItem;
+
+pub type OrchestrationV2TurnItemJsonNotification = OrchestrationV2TurnItemNotification;
+
+pub type OrchestrationV2TurnItemJsonUserMessage = OrchestrationV2TurnItemUserMessage;
+
+pub type OrchestrationV2TurnItemJsonAssistantMessage = OrchestrationV2TurnItemAssistantMessage;
+
+pub type OrchestrationV2TurnItemJsonReasoning = OrchestrationV2TurnItemReasoning;
+
+pub type OrchestrationV2TurnItemJsonProposedPlan = OrchestrationV2TurnItemProposedPlan;
+
+pub type OrchestrationV2TurnItemJsonTodoList = OrchestrationV2TurnItemTodoList;
+
+pub type OrchestrationV2TurnItemJsonUserInputRequest = OrchestrationV2TurnItemUserInputRequest;
+
+pub type OrchestrationV2TurnItemJsonFileChange = OrchestrationV2TurnItemFileChange;
+
+pub type OrchestrationV2TurnItemJsonCommandExecution = OrchestrationV2TurnItemCommandExecution;
+
+pub type OrchestrationV2TurnItemJsonFileSearch = OrchestrationV2TurnItemFileSearch;
+
+pub type OrchestrationV2TurnItemJsonWebSearch = OrchestrationV2TurnItemWebSearch;
+
+pub type OrchestrationV2TurnItemJsonApprovalRequest = OrchestrationV2TurnItemApprovalRequest;
+
+pub type OrchestrationV2TurnItemJsonCheckpoint = OrchestrationV2TurnItemCheckpoint;
+
+pub type OrchestrationV2TurnItemJsonRunInterruptRequest =
+    OrchestrationV2TurnItemRunInterruptRequest;
+
+pub type OrchestrationV2TurnItemJsonRunInterruptResult = OrchestrationV2TurnItemRunInterruptResult;
+
+pub type OrchestrationV2TurnItemJsonSystemNotice = OrchestrationV2TurnItemSystemNotice;
+
+pub type OrchestrationV2TurnItemJsonError = OrchestrationV2TurnItemError;
+
+pub type OrchestrationV2TurnItemJsonCompaction = OrchestrationV2TurnItemCompaction;
+
+pub type OrchestrationV2TurnItemJsonHandoff = OrchestrationV2TurnItemHandoff;
+
+pub type OrchestrationV2TurnItemJsonFork = OrchestrationV2TurnItemFork;
+
+pub type OrchestrationV2TurnItemJsonForkSource = OrchestrationV2AppThreadForkedFrom;
+
+pub type OrchestrationV2TurnItemJsonForkSourceRun = OrchestrationV2AppThreadForkedFromRun;
+
+pub type OrchestrationV2TurnItemJsonForkSourceNode = OrchestrationV2AppThreadForkedFromNode;
+
+pub type OrchestrationV2TurnItemJsonForkSourceProviderThread =
+    OrchestrationV2AppThreadForkedFromProviderThread;
+
+pub type OrchestrationV2TurnItemJsonThreadCreated = OrchestrationV2TurnItemThreadCreated;
+
+pub type OrchestrationV2TurnItemJsonSecretRequest = OrchestrationV2TurnItemSecretRequest;
+
+pub type OrchestrationV2TurnItemJsonLinkRequest = OrchestrationV2TurnItemLinkRequest;
+
+pub type OrchestrationV2TurnItemJsonHandoffRequest = OrchestrationV2TurnItemHandoffRequest;
+
+pub type OrchestrationV2TurnItemJsonSubagent = OrchestrationV2TurnItemSubagent;
+
+pub type OrchestrationV2TurnItemJsonDynamicTool = OrchestrationV2TurnItemDynamicTool;
+
+pub type OrchestrationV2DomainEventJsonPlanUpdated = OrchestrationV2DomainEventPlanUpdated;
+
+pub type OrchestrationV2DomainEventJsonCheckpointScopeCreated =
+    OrchestrationV2DomainEventCheckpointScopeCreated;
+
+pub type OrchestrationV2DomainEventJsonCheckpointCaptured =
+    OrchestrationV2DomainEventCheckpointCaptured;
+
+pub type OrchestrationV2DomainEventJsonCheckpointRollbackRequested =
+    OrchestrationV2DomainEventCheckpointRollbackRequested;
+
+pub type OrchestrationV2DomainEventJsonContextHandoffUpdated =
+    OrchestrationV2DomainEventContextHandoffUpdated;
+
+pub type OrchestrationV2DomainEventJsonContextTransferCreated =
+    OrchestrationV2DomainEventContextTransferCreated;
+
+pub type OrchestrationV2DomainEventJsonContextTransferUpdated =
+    OrchestrationV2DomainEventContextTransferUpdated;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ForceStopThreadError {
     #[serde(rename = "_tag")]
@@ -9317,7 +6672,7 @@ pub struct OrchestrationV2ForceStopThreadError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ForceStopThreadInput {
     pub thread_id: ThreadId,
@@ -9329,7 +6684,7 @@ pub struct OrchestrationV2ForceStopThreadInput {
     pub run_id: Option<RunId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ForceStopThreadResult {
     pub outcome: OrchestrationV2ForceStopThreadResultOutcome,
@@ -9345,7 +6700,7 @@ Shared = "shared",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2GetArchivedShellSnapshotInput {
     #[serde(
@@ -9362,7 +6717,7 @@ pub struct OrchestrationV2GetArchivedShellSnapshotInput {
     pub compact_ids: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2GetNativeChildWorkError {
     #[serde(rename = "_tag")]
@@ -9376,19 +6731,19 @@ pub struct OrchestrationV2GetNativeChildWorkError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2GetNativeChildWorkInput {
     pub thread_id: ThreadId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2GetNativeChildWorkResult {
     pub children: Vec<OrchestrationV2NativeChildWork>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2NativeChildWork {
     #[serde(deserialize_with = "de_string_2")]
@@ -9400,7 +6755,7 @@ pub struct OrchestrationV2NativeChildWork {
     pub truncated: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2NativeChildStep {
     #[serde(deserialize_with = "de_u64_2")]
@@ -9413,14 +6768,14 @@ pub struct OrchestrationV2NativeChildStep {
     pub tool_calls: Vec<OrchestrationV2NativeChildStepToolCallsItem>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2NativeChildStepToolCallsItem {
     pub name: String,
     pub input: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2GetOlderSettledThreadsInput {
     pub before: OrchestrationV2OlderSettledCursor,
@@ -9446,7 +6801,7 @@ pub struct OrchestrationV2GetOlderSettledThreadsInput {
     pub compact_ids: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2OlderSettledCursor {
     pub settled_at: String,
@@ -9458,7 +6813,7 @@ pub struct OrchestrationV2OlderSettledCursor {
     pub thread_id: Option<ThreadId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2GetShellSnapshotError {
     #[serde(rename = "_tag")]
@@ -9472,7 +6827,7 @@ pub struct OrchestrationV2GetShellSnapshotError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2GetThreadFamilyInput {
     pub thread_id: ThreadId,
@@ -9490,7 +6845,7 @@ pub struct OrchestrationV2GetThreadFamilyInput {
     pub compact_ids: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2GetThreadProjectionError {
     #[serde(rename = "_tag")]
@@ -9505,7 +6860,7 @@ pub struct OrchestrationV2GetThreadProjectionError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2GetThreadProjectionInput {
     pub thread_id: ThreadId,
@@ -9555,13 +6910,13 @@ ContextTransfers = "contextTransfers",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2GetThreadTitlesInput {
     pub thread_ids: Vec<ThreadId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2GetTurnItemInput {
     pub thread_id: ThreadId,
@@ -9570,14 +6925,14 @@ pub struct OrchestrationV2GetTurnItemInput {
     pub revision: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2GetTurnItemResult {
     #[serde(deserialize_with = "de::required")]
     pub item: Option<OrchestrationV2TurnItem>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2GetWorkflowScriptInput {
     pub thread_id: ThreadId,
@@ -9585,7 +6940,7 @@ pub struct OrchestrationV2GetWorkflowScriptInput {
     pub script_path: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2GetWorkflowScriptResult {
     #[serde(deserialize_with = "de_string_2")]
@@ -9594,23 +6949,17 @@ pub struct OrchestrationV2GetWorkflowScriptResult {
     pub truncated: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2GetWorktreeThreadIdsInput {
     #[serde(deserialize_with = "de_string_2")]
     pub worktree_path: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2LatestVisibleMessageSummaryJson {
-    pub id: MessageId,
-    pub role: OrchestrationV2LatestVisibleMessageSummaryRole,
-    pub text: String,
-    pub updated_at: DateTimeUtc,
-}
+pub type OrchestrationV2LatestVisibleMessageSummaryJson =
+    OrchestrationV2LatestVisibleMessageSummary;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2OlderSettledCount {
     pub project_id: ProjectId,
@@ -9618,7 +6967,7 @@ pub struct OrchestrationV2OlderSettledCount {
     pub count: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2OlderSettledThreads {
     pub before: String,
@@ -9627,7 +6976,7 @@ pub struct OrchestrationV2OlderSettledThreads {
     pub counts: Vec<OrchestrationV2OlderSettledCount>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2OlderSettledThreadsPage {
@@ -9653,19 +7002,10 @@ wire_form!(
     wire::OLDER_SETTLED_THREADS_PAGE
 );
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2PendingRuntimeRequestSummaryJson {
-    pub id: RuntimeRequestId,
-    pub kind: OrchestrationV2PendingRuntimeRequestSummaryKind,
-    pub created_at: DateTimeUtc,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub blocking: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub user_only: Option<bool>,
-}
+pub type OrchestrationV2PendingRuntimeRequestSummaryJson =
+    OrchestrationV2PendingRuntimeRequestSummary;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ProjectedTurnItem {
     #[serde(deserialize_with = "de_u64_2")]
@@ -9684,7 +7024,7 @@ Synthetic = "synthetic",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ProjectedTurnItemJson {
     #[serde(deserialize_with = "de_u64_2")]
@@ -9695,14 +7035,14 @@ pub struct OrchestrationV2ProjectedTurnItemJson {
     pub item: OrchestrationV2TurnItemJson,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2PromptSuggestion {
     pub run_id: RunId,
     pub text: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2SearchThreadError {
     #[serde(rename = "_tag")]
@@ -9710,7 +7050,7 @@ pub struct OrchestrationV2SearchThreadError {
     pub cause: Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2SearchThreadInput {
     pub thread_id: ThreadId,
@@ -9767,7 +7107,7 @@ Light = "light",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2SearchThreadInputSkillsItem {
     #[serde(deserialize_with = "de_string_13")]
@@ -9780,7 +7120,7 @@ pub struct OrchestrationV2SearchThreadInputSkillsItem {
     pub display_name: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2SearchThreadInputStart {
     #[serde(deserialize_with = "de_string_2")]
@@ -9795,7 +7135,7 @@ pub struct OrchestrationV2SearchThreadInputStart {
     pub near: Option<OrchestrationV2SearchThreadInputStartNear>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2SearchThreadInputStartNear {
     #[serde(deserialize_with = "de_string_14")]
@@ -9804,7 +7144,7 @@ pub struct OrchestrationV2SearchThreadInputStartNear {
     pub after: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2SearchThreadResult {
     #[serde(
@@ -9829,7 +7169,7 @@ pub struct OrchestrationV2SearchThreadResult {
     pub navigation: Option<Vec<OrchestrationV2SearchThreadResultNavigationItem>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadFindMatch {
     #[serde(deserialize_with = "de_string_2")]
@@ -9840,7 +7180,7 @@ pub struct OrchestrationV2ThreadFindMatch {
     pub occurrence: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2SearchThreadResultNavigationItem {
     #[serde(deserialize_with = "de_string_2")]
@@ -9853,7 +7193,7 @@ pub struct OrchestrationV2SearchThreadResultNavigationItem {
     pub count: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2SearchThreadsInput {
     #[serde(deserialize_with = "de_string_15")]
@@ -9890,7 +7230,7 @@ pub struct OrchestrationV2SearchThreadsInput {
     pub titles_only: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2SearchThreadsResult {
     pub matches: Vec<OrchestrationThreadSearchMatch>,
@@ -9908,7 +7248,7 @@ pub struct OrchestrationV2SearchThreadsResult {
     pub threads: Option<Vec<OrchestrationV2ThreadShell>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ShellHttpSnapshot {
@@ -9946,13 +7286,13 @@ pub struct OrchestrationV2ShellHttpSnapshot {
 }
 wire_form!(OrchestrationV2ShellHttpSnapshot, wire::SHELL_HTTP_SNAPSHOT);
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ShellResumable {
     pub resumable: lit::True,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ShellSnapshot {
     #[serde(deserialize_with = "de_u64")]
@@ -9970,7 +7310,7 @@ pub struct OrchestrationV2ShellSnapshot {
     pub older_settled: Option<OrchestrationV2OlderSettledThreads>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ShellSnapshotJson {
     #[serde(deserialize_with = "de_u64")]
@@ -9988,7 +7328,7 @@ pub struct OrchestrationV2ShellSnapshotJson {
     pub older_settled: Option<OrchestrationV2OlderSettledThreads>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadShellJson {
     pub created_by: OrchestrationV2Actor,
@@ -10243,22 +7583,11 @@ pub struct OrchestrationV2ThreadShellJson {
     pub deleted_at: Option<DateTimeUtc>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2ThreadShellJsonTitleRegeneration {
-    pub request_id: CommandId,
-    pub started_at: DateTimeUtc,
-}
+pub type OrchestrationV2ThreadShellJsonTitleRegeneration =
+    OrchestrationV2AppThreadTitleRegeneration;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2ThreadShellJsonLastTitleRegeneration {
-    pub status: ThreadTitleRegenerationStatus,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
-    pub request_id: CommandId,
-    pub completed_at: DateTimeUtc,
-}
+pub type OrchestrationV2ThreadShellJsonLastTitleRegeneration =
+    OrchestrationV2AppThreadLastTitleRegeneration;
 
 tagged_union! {
 pub enum OrchestrationV2ShellStreamItem: "kind" {
@@ -10275,7 +7604,7 @@ ThreadRemoved(OrchestrationV2ShellStreamItemThreadRemoved) = Some("thread.remove
 wire wire::SHELL_STREAM_ITEM;
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ShellStreamItemSynchronized {
     pub kind: lit::Synchronized,
@@ -10287,13 +7616,13 @@ pub struct OrchestrationV2ShellStreamItemSynchronized {
     pub through_sequence: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ShellStreamItemSnapshotRequired {
     pub kind: lit::SnapshotRequired,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ShellStreamItemCursor {
     pub kind: lit::Cursor,
@@ -10301,7 +7630,7 @@ pub struct OrchestrationV2ShellStreamItemCursor {
     pub sequence: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ShellStreamItemSnapshot {
     pub kind: lit::Snapshot,
@@ -10326,7 +7655,7 @@ pub struct OrchestrationV2ShellStreamItemSnapshot {
     pub id_table: Option<lit::True>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ShellStreamItemProjectUpdated {
     pub kind: lit::ProjectUpdated,
@@ -10341,7 +7670,7 @@ pub struct OrchestrationV2ShellStreamItemProjectUpdated {
     pub compact_shell: Option<lit::True>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ShellStreamItemProjectRemoved {
     pub kind: lit::ProjectRemoved,
@@ -10350,7 +7679,7 @@ pub struct OrchestrationV2ShellStreamItemProjectRemoved {
     pub project_id: ProjectId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ShellStreamItemThreadUpdated {
     pub kind: lit::ThreadUpdated,
@@ -10373,7 +7702,7 @@ Archive = "archive",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ShellStreamItemThreadPatched {
     pub kind: lit::ThreadPatched,
@@ -10384,7 +7713,7 @@ pub struct OrchestrationV2ShellStreamItemThreadPatched {
     pub patch: OrchestrationV2ThreadShellPatch,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadShellPatch {
     #[serde(
@@ -10767,7 +8096,7 @@ pub struct OrchestrationV2ThreadShellPatch {
     pub deleted_at: Option<Option<DateTimeUtc>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ShellStreamItemThreadRemoved {
     pub kind: lit::ThreadRemoved,
@@ -10777,7 +8106,7 @@ pub struct OrchestrationV2ShellStreamItemThreadRemoved {
     pub thread_id: ThreadId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2StopWorkflowError {
     #[serde(rename = "_tag")]
@@ -10802,14 +8131,14 @@ StopFailed = "stop-failed",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2StopWorkflowInput {
     pub thread_id: ThreadId,
     pub subagent_id: NodeId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2StoredEvent {
     #[serde(deserialize_with = "de_u64_2")]
@@ -10819,20 +8148,16 @@ pub struct OrchestrationV2StoredEvent {
     pub event: OrchestrationV2DomainEvent,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2SubscribeCommandOutputInput {
     pub thread_id: ThreadId,
     pub item_id: TurnItemId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2SubscribePromptSuggestionInput {
-    pub thread_id: ThreadId,
-}
+pub type OrchestrationV2SubscribePromptSuggestionInput = OrchestrationV2GetNativeChildWorkInput;
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2SubscribeShellInput {
     #[serde(
@@ -10891,7 +8216,7 @@ pub struct OrchestrationV2SubscribeShellInput {
     pub accept_shell_deltas: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2SubscribeThreadInput {
     pub thread_id: ThreadId,
@@ -10969,7 +8294,7 @@ pub struct OrchestrationV2SubscribeThreadInput {
     pub accept_history_gap: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadBoundedSnapshot {
@@ -11005,7 +8330,7 @@ wire_form!(
     wire::THREAD_BOUNDED_SNAPSHOT
 );
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadProjection {
     pub thread: OrchestrationV2AppThread,
@@ -11030,38 +8355,9 @@ pub struct OrchestrationV2ThreadProjection {
     pub updated_at: DateTimeUtc,
 }
 
-tagged_union! {
-pub enum OrchestrationV2ThreadProjectionTurnItemsItem: "type" {
-Notification(Box<OrchestrationV2TurnItemNotification>) = Some("notification"),
-UserMessage(Box<OrchestrationV2TurnItemUserMessage>) = Some("user_message"),
-AssistantMessage(Box<OrchestrationV2TurnItemAssistantMessage>) = Some("assistant_message"),
-Reasoning(Box<OrchestrationV2TurnItemReasoning>) = Some("reasoning"),
-ProposedPlan(Box<OrchestrationV2TurnItemProposedPlan>) = Some("proposed_plan"),
-TodoList(Box<OrchestrationV2TurnItemTodoList>) = Some("todo_list"),
-UserInputRequest(Box<OrchestrationV2TurnItemUserInputRequest>) = Some("user_input_request"),
-FileChange(Box<OrchestrationV2TurnItemFileChange>) = Some("file_change"),
-CommandExecution(Box<OrchestrationV2TurnItemCommandExecution>) = Some("command_execution"),
-FileSearch(Box<OrchestrationV2TurnItemFileSearch>) = Some("file_search"),
-WebSearch(Box<OrchestrationV2TurnItemWebSearch>) = Some("web_search"),
-ApprovalRequest(Box<OrchestrationV2TurnItemApprovalRequest>) = Some("approval_request"),
-Checkpoint(Box<OrchestrationV2TurnItemCheckpoint>) = Some("checkpoint"),
-RunInterruptRequest(Box<OrchestrationV2TurnItemRunInterruptRequest>) = Some("run_interrupt_request"),
-RunInterruptResult(Box<OrchestrationV2TurnItemRunInterruptResult>) = Some("run_interrupt_result"),
-SystemNotice(Box<OrchestrationV2TurnItemSystemNotice>) = Some("system_notice"),
-Error(Box<OrchestrationV2TurnItemError>) = Some("error"),
-Compaction(Box<OrchestrationV2TurnItemCompaction>) = Some("compaction"),
-Handoff(Box<OrchestrationV2TurnItemHandoff>) = Some("handoff"),
-Fork(Box<OrchestrationV2TurnItemFork>) = Some("fork"),
-ThreadCreated(Box<OrchestrationV2TurnItemThreadCreated>) = Some("thread_created"),
-SecretRequest(Box<OrchestrationV2TurnItemSecretRequest>) = Some("secret_request"),
-LinkRequest(Box<OrchestrationV2TurnItemLinkRequest>) = Some("link_request"),
-HandoffRequest(Box<OrchestrationV2TurnItemHandoffRequest>) = Some("handoff_request"),
-Subagent(Box<OrchestrationV2TurnItemSubagent>) = Some("subagent"),
-DynamicTool(Box<OrchestrationV2TurnItemDynamicTool>) = Some("dynamic_tool"),
-}
-}
+pub type OrchestrationV2ThreadProjectionTurnItemsItem = OrchestrationV2TurnItem;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadDetailSnapshot {
     #[serde(deserialize_with = "de_u64_2")]
@@ -11093,7 +8389,7 @@ pub struct OrchestrationV2ThreadDetailSnapshot {
     pub history_gap_cursor: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadFamily {
@@ -11115,7 +8411,7 @@ pub struct OrchestrationV2ThreadFamily {
 }
 wire_form!(OrchestrationV2ThreadFamily, wire::THREAD_FAMILY);
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadHistoryPage {
@@ -11165,7 +8461,7 @@ pub struct OrchestrationV2ThreadHistoryPage {
 }
 wire_form!(OrchestrationV2ThreadHistoryPage, wire::THREAD_HISTORY_PAGE);
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadLaunchError {
     #[serde(rename = "_tag")]
@@ -11183,7 +8479,7 @@ pub struct OrchestrationV2ThreadLaunchError {
     pub thread_id_taken: Option<lit::True>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadLaunchInput {
     pub command_id: CommandId,
@@ -11216,7 +8512,7 @@ Worktree(OrchestrationV2ThreadLaunchInputWorkspaceStrategyWorktree) = Some("work
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadLaunchInputWorkspaceStrategyWorktree {
     pub r#type: lit::Worktree,
@@ -11251,7 +8547,7 @@ pub struct OrchestrationV2ThreadLaunchInputWorkspaceStrategyWorktree {
     pub plain_project_base_ref: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadLaunchInputInitialMessage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -11262,7 +8558,7 @@ pub struct OrchestrationV2ThreadLaunchInputInitialMessage {
     pub attachments: Vec<ChatAttachment>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadLaunchResult {
     pub thread_id: ThreadId,
@@ -11276,7 +8572,7 @@ pub struct OrchestrationV2ThreadLaunchResult {
     pub sequence: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadLinkMetadata {
     pub title: String,
@@ -11284,7 +8580,7 @@ pub struct OrchestrationV2ThreadLinkMetadata {
     pub project_id: Option<ProjectId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadProjectionJson {
     pub thread: OrchestrationV2AppThreadJson,
@@ -11309,38 +8605,9 @@ pub struct OrchestrationV2ThreadProjectionJson {
     pub updated_at: DateTimeUtc,
 }
 
-tagged_union! {
-pub enum OrchestrationV2ThreadProjectionJsonTurnItemsItem: "type" {
-Notification(Box<OrchestrationV2TurnItemJsonNotification>) = Some("notification"),
-UserMessage(Box<OrchestrationV2TurnItemJsonUserMessage>) = Some("user_message"),
-AssistantMessage(Box<OrchestrationV2TurnItemJsonAssistantMessage>) = Some("assistant_message"),
-Reasoning(Box<OrchestrationV2TurnItemJsonReasoning>) = Some("reasoning"),
-ProposedPlan(Box<OrchestrationV2TurnItemJsonProposedPlan>) = Some("proposed_plan"),
-TodoList(Box<OrchestrationV2TurnItemJsonTodoList>) = Some("todo_list"),
-UserInputRequest(Box<OrchestrationV2TurnItemJsonUserInputRequest>) = Some("user_input_request"),
-FileChange(Box<OrchestrationV2TurnItemJsonFileChange>) = Some("file_change"),
-CommandExecution(Box<OrchestrationV2TurnItemJsonCommandExecution>) = Some("command_execution"),
-FileSearch(Box<OrchestrationV2TurnItemJsonFileSearch>) = Some("file_search"),
-WebSearch(Box<OrchestrationV2TurnItemJsonWebSearch>) = Some("web_search"),
-ApprovalRequest(Box<OrchestrationV2TurnItemJsonApprovalRequest>) = Some("approval_request"),
-Checkpoint(Box<OrchestrationV2TurnItemJsonCheckpoint>) = Some("checkpoint"),
-RunInterruptRequest(Box<OrchestrationV2TurnItemJsonRunInterruptRequest>) = Some("run_interrupt_request"),
-RunInterruptResult(Box<OrchestrationV2TurnItemJsonRunInterruptResult>) = Some("run_interrupt_result"),
-SystemNotice(Box<OrchestrationV2TurnItemJsonSystemNotice>) = Some("system_notice"),
-Error(Box<OrchestrationV2TurnItemJsonError>) = Some("error"),
-Compaction(Box<OrchestrationV2TurnItemJsonCompaction>) = Some("compaction"),
-Handoff(Box<OrchestrationV2TurnItemJsonHandoff>) = Some("handoff"),
-Fork(Box<OrchestrationV2TurnItemJsonFork>) = Some("fork"),
-ThreadCreated(Box<OrchestrationV2TurnItemJsonThreadCreated>) = Some("thread_created"),
-SecretRequest(Box<OrchestrationV2TurnItemJsonSecretRequest>) = Some("secret_request"),
-LinkRequest(Box<OrchestrationV2TurnItemJsonLinkRequest>) = Some("link_request"),
-HandoffRequest(Box<OrchestrationV2TurnItemJsonHandoffRequest>) = Some("handoff_request"),
-Subagent(Box<OrchestrationV2TurnItemJsonSubagent>) = Some("subagent"),
-DynamicTool(Box<OrchestrationV2TurnItemJsonDynamicTool>) = Some("dynamic_tool"),
-}
-}
+pub type OrchestrationV2ThreadProjectionJsonTurnItemsItem = OrchestrationV2TurnItem;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadShellSnapshot {
     #[serde(deserialize_with = "de_u64")]
@@ -11364,13 +8631,13 @@ UnknownEvent(OrchestrationV2UnknownThreadStreamEvent) = Some("event"),
 wire wire::THREAD_STREAM_ITEM;
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadStreamItemSynchronized {
     pub kind: lit::Synchronized,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadStreamItemSnapshot {
     pub kind: lit::Snapshot,
@@ -11421,7 +8688,7 @@ pub struct OrchestrationV2ThreadStreamItemSnapshot {
     pub id_table: Option<lit::True>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadStreamItemEvent {
     pub kind: lit::Event,
@@ -11430,7 +8697,7 @@ pub struct OrchestrationV2ThreadStreamItemEvent {
     pub event: OrchestrationV2DomainEvent,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadStreamItemTextDelta {
     pub kind: lit::TextDelta,
@@ -11468,7 +8735,7 @@ pub struct OrchestrationV2ThreadStreamItemTextDelta {
     pub done: Option<lit::True>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadStreamItemTextDelta2 {
     pub kind: lit::TextDelta,
@@ -11494,7 +8761,7 @@ pub struct OrchestrationV2ThreadStreamItemTextDelta2 {
     pub done: Option<lit::True>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadStreamItemTextDelta3 {
     pub kind: lit::TextDelta,
@@ -11520,7 +8787,7 @@ pub struct OrchestrationV2ThreadStreamItemTextDelta3 {
     pub mirror_updated_at: Option<DateTimeUtc>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadTranscript {
     pub thread_id: ThreadId,
@@ -11529,13 +8796,9 @@ pub struct OrchestrationV2ThreadTranscript {
     pub items: Vec<OrchestrationV2ProjectedTurnItem>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2WorktreeThreadIds {
-    pub thread_ids: Vec<ThreadId>,
-}
+pub type OrchestrationV2WorktreeThreadIds = OrchestrationV2GetThreadTitlesInput;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationWorkflowFileError {
     #[serde(rename = "_tag")]
@@ -11571,7 +8834,7 @@ RuntimeExit(ProviderReplayEntryRuntimeExit) = Some("runtime_exit"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderReplayEntryExpectOutbound {
     pub r#type: lit::ExpectOutbound,
@@ -11584,7 +8847,7 @@ pub struct ProviderReplayEntryExpectOutbound {
     pub frame: Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderReplayEntryEmitInbound {
     pub r#type: lit::EmitInbound,
@@ -11603,7 +8866,7 @@ pub struct ProviderReplayEntryEmitInbound {
     pub after_ms: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderReplayEntryRuntimeExit {
     pub r#type: lit::RuntimeExit,
@@ -11631,7 +8894,7 @@ ProviderReplayEntry(ProviderReplayEntry) = Some("expect_outbound") | Some("emit_
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderReplayTranscriptHeader {
     pub r#type: lit::TranscriptStart,
@@ -11647,7 +8910,7 @@ pub struct ProviderReplayTranscriptHeader {
     pub metadata: Option<IndexMap<String, Value>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderReplayTranscript {
     #[serde(deserialize_with = "de_string_2")]
@@ -11663,7 +8926,7 @@ pub struct ProviderReplayTranscript {
     pub entries: Vec<ProviderReplayEntry>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SubagentNotificationSource {
     pub kind: lit::Subagent,
@@ -11671,7 +8934,7 @@ pub struct SubagentNotificationSource {
     pub child_thread_id: Option<ThreadId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SystemNotificationSource {
     pub kind: lit::System,

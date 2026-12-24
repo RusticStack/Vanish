@@ -564,7 +564,7 @@ pub fn with_message_references(
     }
 }
 
-fn delegated_completion_text(task_ids: &[&str]) -> String {
+pub(crate) fn delegated_completion_text(task_ids: &[&str]) -> String {
     match task_ids {
         [task] => format!(
             "Delegated task finished. Read the result with task_status {}",

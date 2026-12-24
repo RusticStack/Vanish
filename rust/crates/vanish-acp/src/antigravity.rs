@@ -173,13 +173,33 @@ impl Profile {
     }
 }
 
-/// How to start `agy acp`. With `profile`, `agy` keeps that account's sign-in and settings in
-/// its folder; without, it uses the user's own.
+/// Whose files `agy` works with.
+#[derive(Debug, Clone, Copy)]
+pub enum Home<'a> {
+    /// An account of this app, with everything in the account's folder.
+    Profile(&'a Profile),
+    /// The folder of the user's own `agy`, as a second terminal would use it. `agy` finds its
+    /// sign-in there by itself.
+    Shared {
+        /// Usually `~/.gemini`.
+        gemini_dir: &'a Path,
+        /// The name of the folder below it that holds the conversations. A conversation can
+        /// only be continued with the one it is in.
+        app_data_dir: &'a str,
+    },
+}
+
+impl Home<'_> {
+    /// Where `agy` in a terminal keeps its conversations.
+    pub const USER_DATA_DIR: &'static str = "antigravity-cli";
+}
+
+/// How to start `agy acp`.
 #[must_use]
 pub fn launch(
     executable: impl Into<PathBuf>,
     base_env: impl IntoIterator<Item = (OsString, OsString)>,
-    profile: Option<&Profile>,
+    home: Home<'_>,
 ) -> Launch {
     let mut env: BTreeMap<OsString, OsString> = base_env
         .into_iter()
@@ -191,21 +211,27 @@ pub fn launch(
         })
         .collect();
     env.insert("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into());
-    let mut args: Vec<OsString> = vec!["acp".into()];
-    if let Some(profile) = profile {
-        let directory = profile.directory.as_os_str();
-        env.insert("GEMINI_HOME".into(), directory.into());
-        // Without these, agy keeps one sign-in in the OS keyring for every profile.
-        env.insert("AGY_CLI_FORCE_FILE_TOKEN_STORAGE".into(), "1".into());
-        env.insert("AGY_ACP_FORCE_FILE_STORAGE".into(), "1".into());
-        args.extend([
-            "--gemini-dir".into(),
-            directory.into(),
-            "--app-data-dir".into(),
-            DATA_DIR.into(),
-        ]);
-    }
-    let sign_in = profile.map(|profile| &profile.sign_in);
+    let (gemini_dir, app_data_dir, sign_in) = match home {
+        Home::Profile(profile) => {
+            // Without these, agy keeps one sign-in in the OS keyring for every profile.
+            env.insert("AGY_CLI_FORCE_FILE_TOKEN_STORAGE".into(), "1".into());
+            env.insert("AGY_ACP_FORCE_FILE_STORAGE".into(), "1".into());
+            let sign_in = Some(&profile.sign_in);
+            (profile.directory.as_path(), DATA_DIR, sign_in)
+        }
+        Home::Shared {
+            gemini_dir,
+            app_data_dir,
+        } => (gemini_dir, app_data_dir, None),
+    };
+    env.insert("GEMINI_HOME".into(), gemini_dir.into());
+    let args = vec![
+        "acp".into(),
+        "--gemini-dir".into(),
+        gemini_dir.into(),
+        "--app-data-dir".into(),
+        app_data_dir.into(),
+    ];
     if let Some((name, key)) = sign_in.and_then(SignIn::key) {
         env.insert(name.into(), key.0.clone().into());
     }
@@ -325,7 +351,8 @@ impl OwnMcpTools {
 }
 
 /// The policy's answer, adjusted for how `agy` asks.
-pub(crate) fn permission_disposition(
+#[must_use]
+pub fn permission_disposition(
     policy: &RuntimePolicy,
     base: Disposition,
     tool_call: &Value,
@@ -373,7 +400,8 @@ fn option_label(option: &Value) -> String {
 }
 
 /// The question behind an `interaction_` permission request.
-pub(crate) fn question(params: &Value) -> Option<Question> {
+#[must_use]
+pub fn question(params: &Value) -> Option<Question> {
     let tool_call = &params["toolCall"];
     let options = params["options"].as_array()?;
     if !is_question(tool_call) || options.is_empty() {
@@ -414,7 +442,8 @@ pub(crate) fn question(params: &Value) -> Option<Question> {
 }
 
 /// The option the user's answer to [`question`] names, by id or else by an unambiguous label.
-pub(crate) fn answered_option(params: &Value, answer: &Value) -> Option<String> {
+#[must_use]
+pub fn answered_option(params: &Value, answer: &Value) -> Option<String> {
     let answer = match answer {
         Value::Array(items) if items.len() == 1 => items[0].as_str()?,
         other => other.as_str()?,
@@ -433,7 +462,8 @@ pub(crate) fn answered_option(params: &Value, answer: &Value) -> Option<String> 
 }
 
 /// The id of the first option of `kind`.
-pub(crate) fn option_of_kind<'a>(params: &'a Value, kind: &str) -> Option<&'a Value> {
+#[must_use]
+pub fn option_of_kind<'a>(params: &'a Value, kind: &str) -> Option<&'a Value> {
     params["options"].as_array()?.iter().find(|option| {
         option["kind"] == kind
             && option["optionId"]
@@ -443,7 +473,8 @@ pub(crate) fn option_of_kind<'a>(params: &'a Value, kind: &str) -> Option<&'a Va
 }
 
 /// The buttons of an approval card.
-pub(crate) fn approval_options(params: &Value) -> Vec<ApprovalOption> {
+#[must_use]
+pub fn approval_options(params: &Value) -> Vec<ApprovalOption> {
     let button = |decision, label: &str, warning| ApprovalOption {
         decision,
         label: label.into(),

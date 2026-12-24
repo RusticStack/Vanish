@@ -65,6 +65,8 @@ Radius: 4 (checkbox, kbd), 6 (rows, small buttons), 8 (buttons, fields, menus), 
 | Dialogs, toasts | 200 ms |
 | Sheets and panels | NSH's own slide, about 240 ms |
 
+The composer adds one: a request of an agent fades in over 150 ms, without travel, because the text under it must not move twice. The field, chips, waiting messages, notices and the suggestion list change at once.
+
 Nothing repaints all the time: skeletons are still, and the only loop is the spinner, mounted only while work runs. Under reduced motion (`motion-reduce:`) there is no scale, travel or spin; fades stay.
 
 ## States

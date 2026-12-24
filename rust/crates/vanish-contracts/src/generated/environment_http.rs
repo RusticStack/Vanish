@@ -58,7 +58,7 @@ SessionKeyRequired = "session_key_required",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentAuthInvalidError {
     #[serde(rename = "_tag")]
@@ -91,7 +91,7 @@ EnvironmentInternalError(EnvironmentInternalError) = Some("EnvironmentInternalEr
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentRequestInvalidError {
     #[serde(rename = "_tag")]
@@ -102,7 +102,7 @@ pub struct EnvironmentRequestInvalidError {
     pub trace_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentOperationForbiddenError {
     #[serde(rename = "_tag")]
@@ -113,7 +113,7 @@ pub struct EnvironmentOperationForbiddenError {
     pub trace_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentResourceNotFoundError {
     #[serde(rename = "_tag")]
@@ -124,7 +124,7 @@ pub struct EnvironmentResourceNotFoundError {
     pub trace_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentInternalError {
     #[serde(rename = "_tag")]
@@ -141,7 +141,7 @@ pub struct EnvironmentInternalError {
     pub trace_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentHttpForbiddenError {
     #[serde(rename = "_tag")]
@@ -149,7 +149,7 @@ pub struct EnvironmentHttpForbiddenError {
     pub message: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentHttpInternalServerError {
     #[serde(rename = "_tag")]
@@ -157,7 +157,7 @@ pub struct EnvironmentHttpInternalServerError {
     pub message: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentHttpUnauthorizedError {
     #[serde(rename = "_tag")]
@@ -165,7 +165,7 @@ pub struct EnvironmentHttpUnauthorizedError {
     pub message: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentOrchestrationShellSnapshotQuery {
     #[serde(
@@ -200,7 +200,7 @@ pub struct EnvironmentOrchestrationShellSnapshotQuery {
     pub compact_ids: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentOrchestrationThreadBoundedSnapshotQuery {
     #[serde(
@@ -253,7 +253,7 @@ pub struct EnvironmentOrchestrationThreadBoundedSnapshotQuery {
     pub history_gap: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentOrchestrationThreadHistoryQuery {
     #[serde(deserialize_with = "de_string")]
@@ -318,7 +318,7 @@ Work = "work",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentPreviewOpenRequest {
     pub thread_id: ThreadId,
@@ -326,7 +326,7 @@ pub struct EnvironmentPreviewOpenRequest {
     pub url: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentPreviewOpenResult {
     pub target: BrowserLinkTarget,
