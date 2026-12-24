@@ -56,7 +56,9 @@ macro_rules! regex {
 }
 
 fn matches(pattern: &LazyLock<Option<Regex>>, text: &str) -> bool {
-    pattern.as_ref().is_some_and(|pattern| pattern.is_match(text))
+    pattern
+        .as_ref()
+        .is_some_and(|pattern| pattern.is_match(text))
 }
 
 regex!(STATUS_SUFFIX, r"(?i)\s+(?:complete|completed)\s*$");
@@ -65,12 +67,18 @@ regex!(
     NAMESPACE_LABEL,
     r"(?i)^(?:t3[-_]code[-_]direct|t3-code|t3_code|t3code)(?:[.:/]|\s*·\s*)(.+)$"
 );
-regex!(PREFIXED_LABEL, r"(?i)^(?:mcp[-_]{1,2})?t3[-_ ]?code(?:__|[-_.:/ ])(.+)$");
+regex!(
+    PREFIXED_LABEL,
+    r"(?i)^(?:mcp[-_]{1,2})?t3[-_ ]?code(?:__|[-_.:/ ])(.+)$"
+);
 
 /// The T3 tool a provider's tool name stands for. The caller compares it with the names it knows.
 pub(crate) fn t3_tool(name: Option<&str>) -> Option<&str> {
     let mut label = name?;
-    if let Some(found) = STATUS_SUFFIX.as_ref().and_then(|pattern| pattern.find(label)) {
+    if let Some(found) = STATUS_SUFFIX
+        .as_ref()
+        .and_then(|pattern| pattern.find(label))
+    {
         label = label.get(..found.start()).unwrap_or(label);
     }
     let label = label.trim();
@@ -82,7 +90,13 @@ pub(crate) fn t3_tool(name: Option<&str>) -> Option<&str> {
             .map(|found| found.as_str())
     };
     if let Some(server) = tool(&MCP_LABEL, 1) {
-        let ours = ["t3-code", "t3_code", "t3code", "t3-code-direct", "t3_code_direct"];
+        let ours = [
+            "t3-code",
+            "t3_code",
+            "t3code",
+            "t3-code-direct",
+            "t3_code_direct",
+        ];
         return ours
             .iter()
             .any(|name| server.eq_ignore_ascii_case(name))
@@ -164,9 +178,9 @@ fn read_result(value: &Value, budget: &mut Budget, depth: usize) -> Envelope {
             let content = match present("structuredContent").or_else(|| present("content")) {
                 Some(content) => Some(content),
                 None => {
-                    after_marker = terminal.split_once(TERMINAL_OUTPUT_MARKER).map(|(_, rest)| {
-                        Value::String(rest.to_owned())
-                    });
+                    after_marker = terminal
+                        .split_once(TERMINAL_OUTPUT_MARKER)
+                        .map(|(_, rest)| Value::String(rest.to_owned()));
                     after_marker.as_ref()
                 }
             };
@@ -238,7 +252,9 @@ fn html_render(value: Option<&Value>) -> Option<Value> {
                     let [width, height] = entry.as_array()?.as_slice() else {
                         return None;
                     };
-                    let width = width.as_u64().filter(|width| (1..=10_000).contains(width))?;
+                    let width = width
+                        .as_u64()
+                        .filter(|width| (1..=10_000).contains(width))?;
                     Some((width, clamp_height(height.as_f64()?)))
                 })
                 .collect::<Option<Vec<_>>>()?;
@@ -275,7 +291,12 @@ fn mcp_app(value: Option<&Value>) -> Option<Value> {
     app.insert("resourceUri".to_owned(), resource.into());
     if let Some(csp) = value.get("csp").and_then(Value::as_object) {
         let mut kept = Map::new();
-        for key in ["connectDomains", "resourceDomains", "frameDomains", "baseUriDomains"] {
+        for key in [
+            "connectDomains",
+            "resourceDomains",
+            "frameDomains",
+            "baseUriDomains",
+        ] {
             let domains: Vec<&str> = csp
                 .get(key)
                 .and_then(Value::as_array)
@@ -314,7 +335,11 @@ pub(crate) fn compact_output(value: &Value, tool_name: Option<&str>) -> Option<M
     let tool = t3_tool(tool_name);
     let reads_thread = tool == Some("t3_thread_read");
     let mut budget = Budget {
-        bytes: if reads_thread { MAX_THREAD_READ_BYTES } else { MAX_PARSED_BYTES },
+        bytes: if reads_thread {
+            MAX_THREAD_READ_BYTES
+        } else {
+            MAX_PARSED_BYTES
+        },
         nodes: MAX_ENVELOPE_NODES,
         exceeded: false,
     };
@@ -351,7 +376,10 @@ pub(crate) fn compact_output(value: &Value, tool_name: Option<&str>) -> Option<M
             put("status", "rolled_back".into());
         }
         for key in ["linkedCount", "unlinkedCount"] {
-            if let Some(count) = data.get(key).filter(|value| value.is_i64() || value.is_u64()) {
+            if let Some(count) = data
+                .get(key)
+                .filter(|value| value.is_i64() || value.is_u64())
+            {
                 put(key, count.clone());
             }
         }
@@ -395,7 +423,11 @@ pub(crate) fn compact_output(value: &Value, tool_name: Option<&str>) -> Option<M
             let mut nested = Map::new();
             nested.insert("threadId".to_owned(), id.into());
             if reads_thread && !result.failed {
-                let title = thread.get("title").and_then(Value::as_str).unwrap_or("").trim();
+                let title = thread
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim();
                 if !title.is_empty() && utf16_len(title) <= 1024 {
                     nested.insert("title".to_owned(), title.into());
                 }
@@ -456,7 +488,9 @@ fn shrink(mut output: Map<String, Value>, reads_thread: bool) -> Option<Map<Stri
         output.shift_remove(key);
     }
     if oversized(&output)
-        && let Some(app) = output.get_mut(MCP_APP_OUTPUT_KEY).and_then(Value::as_object_mut)
+        && let Some(app) = output
+            .get_mut(MCP_APP_OUTPUT_KEY)
+            .and_then(Value::as_object_mut)
     {
         app.shift_remove("csp");
     }

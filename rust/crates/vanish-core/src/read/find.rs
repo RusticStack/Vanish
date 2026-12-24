@@ -121,10 +121,13 @@ fn markdown_segments(markdown: &str, user: bool, out: &mut Vec<String>) {
             Event::End(TagEnd::Image) => images = images.saturating_sub(1),
             // Inline wrappers do not split a phrase.
             Event::Start(Tag::Emphasis | Tag::Strong | Tag::Strikethrough | Tag::Link { .. })
-            | Event::End(TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough | TagEnd::Link) => {
-            }
+            | Event::End(
+                TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough | TagEnd::Link,
+            ) => {}
             Event::Start(_) | Event::End(_) | Event::HardBreak | Event::Rule => segments.flush(),
-            Event::Text(text) if images == 0 && !in_code => segments.text.push_str(&as_chips(&text)),
+            Event::Text(text) if images == 0 && !in_code => {
+                segments.text.push_str(&as_chips(&text))
+            }
             Event::Text(text) | Event::Code(text) if images == 0 => segments.text.push_str(&text),
             Event::SoftBreak => {
                 if user {
@@ -184,7 +187,10 @@ fn plan_segments(markdown: &str) -> Vec<String> {
         let (line, rest) = body.split_once('\n').unwrap_or((body, ""));
         let mut heading = Vec::new();
         markdown_segments(line, false, &mut heading);
-        title = heading.into_iter().next().map(|text| text.trim().to_owned());
+        title = heading
+            .into_iter()
+            .next()
+            .map(|text| text.trim().to_owned());
         body = rest;
     }
     let mut segments = vec![title.unwrap_or_else(|| "Proposed plan".to_owned())];
@@ -218,7 +224,11 @@ fn answer_text(value: &serde_json::Value, question: Option<&Question>) -> String
 fn card_segments(answers: &Answers, questions: &[Question], none_selected: &str) -> Vec<String> {
     let mut ids: Vec<&str> = Vec::new();
     let mut seen = HashSet::new();
-    let texts = answers.question_text_by_id.iter().flatten().map(|(id, _)| id);
+    let texts = answers
+        .question_text_by_id
+        .iter()
+        .flatten()
+        .map(|(id, _)| id);
     for id in texts
         .chain(answers.answers.keys())
         .chain(answers.attachments_by_question_id.keys())
@@ -236,7 +246,8 @@ fn card_segments(answers: &Answers, questions: &[Question], none_selected: &str)
             segments.push(text.clone());
         }
         let value = answers.answers.get(id);
-        let none = question.is_some_and(|q| q.multi_select == Some(true) && q.required != Some(true))
+        let none = question
+            .is_some_and(|q| q.multi_select == Some(true) && q.required != Some(true))
             && value.and_then(|v| v.as_array()).is_some_and(Vec::is_empty);
         let text = if none {
             none_selected.to_owned()
@@ -277,7 +288,10 @@ fn asked_to_compact(answers: &Answers) -> bool {
 /// Text as find compares it: lower case, straight quotes, accents apart from their letters.
 fn fold(text: &str) -> Vec<char> {
     if text.is_ascii() {
-        return text.bytes().map(|b| b.to_ascii_lowercase() as char).collect();
+        return text
+            .bytes()
+            .map(|b| b.to_ascii_lowercase() as char)
+            .collect();
     }
     text.chars()
         .flat_map(|c| if c == 'İ' { 'i' } else { c }.to_lowercase())
@@ -442,7 +456,10 @@ pub(crate) fn search_thread(conn: &Connection, input: &Input) -> Result<Output, 
         .filter(|e| e.kind == "compaction")
         .filter_map(|e| e.run())
         .collect();
-    let none_selected = input.none_selected_label.as_deref().unwrap_or("None selected");
+    let none_selected = input
+        .none_selected_label
+        .as_deref()
+        .unwrap_or("None selected");
     // A question's answer sent during its run is part of the card, not a message of its own.
     let mut folded_answers: HashMap<String, Option<RunId>> = HashMap::new();
     let mut shown: Vec<(Document, bool)> = Vec::new();
@@ -490,7 +507,10 @@ pub(crate) fn search_thread(conn: &Connection, input: &Input) -> Result<Output, 
                     item.run_id.clone(),
                 );
                 let replaced = asked_to_compact(answers)
-                    && item.run_id.as_ref().is_some_and(|run| compacted.contains(run.as_str()));
+                    && item
+                        .run_id
+                        .as_ref()
+                        .is_some_and(|run| compacted.contains(run.as_str()));
                 if replaced {
                     continue;
                 }
@@ -551,7 +571,9 @@ fn select(input: &Input, needle: &[char], documents: &[Document], sequence: u64)
     let active = if input.index.is_none() && total > 0 {
         let total = i64::try_from(total).unwrap_or(i64::MAX);
         let at = i64::try_from(requested).unwrap_or(i64::MAX);
-        let moved = at.saturating_add(input.offset.unwrap_or(0)).rem_euclid(total);
+        let moved = at
+            .saturating_add(input.offset.unwrap_or(0))
+            .rem_euclid(total);
         usize::try_from(moved).unwrap_or(0)
     } else {
         requested.min(total.saturating_sub(1))
@@ -623,7 +645,10 @@ mod tests {
 
     #[test]
     fn markdown_is_searched_as_it_is_shown() {
-        let segments = assistant_segments("# A **bold** [link](u)\n\n- one\n- `two_three`\nfour", false);
+        let segments = assistant_segments(
+            "# A **bold** [link](u)\n\n- one\n- `two_three`\nfour",
+            false,
+        );
         assert_eq!(segments, ["A bold link", "one", "two_three four"]);
         assert_eq!(user_segments("a\nb <x>"), ["a", "b <x>"]);
         assert_eq!(

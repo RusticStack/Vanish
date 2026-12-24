@@ -5,10 +5,10 @@ use vanish_contracts::{
     DateTimeUtc, OrchestrationV2AppThread, OrchestrationV2AppThreadSettledOverride as Settled,
     OrchestrationV2ContextTransferStatus as TransferStatus,
     OrchestrationV2ContextTransferType as TransferType, OrchestrationV2PendingBackgroundTask,
-    OrchestrationV2ProviderTurn,
-    OrchestrationV2ProviderTurnTokenUsage as TokenUsage, OrchestrationV2RunStatus as RunStatus,
-    OrchestrationV2RuntimeRequest, OrchestrationV2RuntimeRequestStatus as RequestStatus,
-    OrchestrationV2SubagentOrigin, OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus, RunId,
+    OrchestrationV2ProviderTurn, OrchestrationV2ProviderTurnTokenUsage as TokenUsage,
+    OrchestrationV2RunStatus as RunStatus, OrchestrationV2RuntimeRequest,
+    OrchestrationV2RuntimeRequestStatus as RequestStatus, OrchestrationV2SubagentOrigin,
+    OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus, RunId,
 };
 
 use super::{View, thread_state};
@@ -37,7 +37,10 @@ pub fn window(
         || thread.archived_at.is_some()
         || thread.settled_at.is_some()
         || thread.settled_override == Some(Settled::Settled)
-        || thread.snoozed_until.flatten().is_some_and(|until| until > now)
+        || thread
+            .snoozed_until
+            .flatten()
+            .is_some_and(|until| until > now)
         || !thread_state::is_listed_lineage(&thread.lineage)
     {
         return Ok(None);
@@ -136,11 +139,7 @@ fn has_background_work(view: &View<'_>, thread: &OrchestrationV2AppThread) -> Re
     }
     for item in view.open_turn_items(&thread.id)? {
         let run_id = match &item {
-            OrchestrationV2TurnItem::CommandExecution(item)
-                if is_open(item.status) =>
-            {
-                &item.run_id
-            }
+            OrchestrationV2TurnItem::CommandExecution(item) if is_open(item.status) => &item.run_id,
             OrchestrationV2TurnItem::DynamicTool(item)
                 if is_open(item.status) && item.input.get("persistent") != Some(&true.into()) =>
             {

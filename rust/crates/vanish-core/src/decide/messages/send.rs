@@ -111,7 +111,12 @@ pub(super) fn send(
     if thread.last_visited_at.is_none() && !maintenance {
         thread.last_visited_at = DateTimeUtc::from_epoch_millis(now.epoch_millis() - 1).ok();
         let instance = thread.provider_instance_id.clone();
-        update_thread(plan, ThreadEvent::ThreadMetadataUpdated, &thread, Some(&instance))?;
+        update_thread(
+            plan,
+            ThreadEvent::ThreadMetadataUpdated,
+            &thread,
+            Some(&instance),
+        )?;
     }
     // Read before the thread changes below: the source run is one of these.
     let continued_task = continued_task(plan, command, &runs)?;
@@ -125,8 +130,13 @@ pub(super) fn send(
         .unwrap_or_else(|| thread.model_selection.clone());
     let goal = match policy::parse_goal_command(&command.text, &command.attachments) {
         Some(goal)
-            if goal_driver(plan, &command.command_id, COMMAND, &model_selection.instance_id)?
-                .is_some() =>
+            if goal_driver(
+                plan,
+                &command.command_id,
+                COMMAND,
+                &model_selection.instance_id,
+            )?
+            .is_some() =>
         {
             Some(goal)
         }
@@ -234,8 +244,7 @@ pub(super) fn send(
         let selection = if delegated_completion.is_none() && notification.is_none() {
             model_selection
         } else {
-            find(&runs, target_id)
-                .map_or(model_selection, |run| run.model_selection.clone())
+            find(&runs, target_id).map_or(model_selection, |run| run.model_selection.clone())
         };
         let message = conversation_message(command, text, delegated_completion, notification, now);
         return steer::steer_into_run(
@@ -314,7 +323,10 @@ pub(super) fn send(
     // now.
     let joins_conversation = delegated_completion.is_some()
         || (command.notification.as_ref().is_some_and(|notification| {
-            matches!(notification.source, OrchestrationV2NotificationSource::Monitor(_))
+            matches!(
+                notification.source,
+                OrchestrationV2NotificationSource::Monitor(_)
+            )
         }) && !is_buffered_provider_notification(
             command.created_by,
             command.creation_source,
@@ -341,19 +353,24 @@ pub(super) fn send(
         let tail = queue_tail_model_selection(view, &thread, &runs)?;
         // A queued run can name an instance removed from settings since; it fails when it
         // starts.
-        model_selection = if plan.decision().facts.providers.contains_key(&tail.instance_id) {
+        model_selection = if plan
+            .decision()
+            .facts
+            .providers
+            .contains_key(&tail.instance_id)
+        {
             tail
         } else {
             thread.model_selection.clone()
         };
     }
     ensure_goal_command_supported(
-            plan,
-            &command.command_id,
-            COMMAND,
-            (&command.text, &command.attachments),
-            &model_selection.instance_id,
-        )?;
+        plan,
+        &command.command_id,
+        COMMAND,
+        (&command.text, &command.attachments),
+        &model_selection.instance_id,
+    )?;
     // A client send resumes a held queue. Answering a question leaves it paused.
     let worktree_setup_unresolved =
         thread.worktree_path.is_none() && view.has_unprepared_worktree_run(thread_id)?;
@@ -400,12 +417,9 @@ pub(super) fn send(
     };
     match behind {
         Some(behind) => {
-            if view
-                .context_transfers(thread_id)
-                .map(|transfers| {
-                    !thread_state::pending_merge_back_transfers(&transfers, thread_id).is_empty()
-                })?
-            {
+            if view.context_transfers(thread_id).map(|transfers| {
+                !thread_state::pending_merge_back_transfers(&transfers, thread_id).is_empty()
+            })? {
                 return Err(refused(
                     command,
                     format!(
@@ -555,7 +569,12 @@ fn title_thread(
     }));
     thread.updated_at = now;
     let instance = thread.provider_instance_id.clone();
-    update_thread(plan, ThreadEvent::ThreadMetadataUpdated, thread, Some(&instance))?;
+    update_thread(
+        plan,
+        ThreadEvent::ThreadMetadataUpdated,
+        thread,
+        Some(&instance),
+    )?;
     plan.effect(
         format!("effect:{}:thread-title.generate", command.command_id),
         &thread.id,

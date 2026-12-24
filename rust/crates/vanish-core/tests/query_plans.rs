@@ -30,7 +30,10 @@ const WHOLE_LIST: [(&str, &str); 9] = [
     ("projects", "FROM projects"),
     ("threads", "relationshipToParent') IS 'subagent'"),
     ("records", "WHERE kind = 'scope'"),
-    ("session_threads", "supportsMultipleProviderThreadsPerSession"),
+    (
+        "session_threads",
+        "supportsMultipleProviderThreadsPerSession",
+    ),
     ("transfers", "t.type = 'merge_back'"),
     ("events", "events AS old"),
     ("events", "ORDER BY seq DESC LIMIT 1"),
