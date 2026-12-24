@@ -271,13 +271,21 @@ async fn a_copy_is_taken_once() {
     let mut imported = chat("Open elsewhere", "2026-01-01T00:00:00.000Z");
     imported.fork = true;
     import(&store, imported, 1).await;
-    let pending = || store.read(|conn| reads::import_fork_pending(conn, &thread_id()));
-    assert!(pending().await.unwrap());
+    let pending = |session: &'static str| {
+        let origin = ImportOrigin {
+            native_session_id: session.to_owned(),
+            ..origin()
+        };
+        store.read(move |conn| reads::import_fork_pending(conn, &thread_id(), &origin))
+    };
+    assert!(pending("active").await.unwrap());
+    // Moved to another program before its first message, the chat has nothing to copy.
+    assert!(!pending("other").await.unwrap());
     store
         .transact(|tx| tx.import_forked(&thread_id()))
         .await
         .unwrap();
-    assert!(!pending().await.unwrap());
+    assert!(!pending("active").await.unwrap());
 }
 
 async fn event_types(store: &Store) -> Vec<String> {
@@ -301,6 +309,8 @@ async fn a_deleted_thread_keeps_only_that_it_was_deleted() {
     write_events(&store, vec![event("e3", "message.updated", message)]).await;
     // Nothing happens to a thread that is not deleted.
     assert_eq!(store.purge_deleted_thread(&thread_id()).await.unwrap(), 0);
+    let was_deleted = || store.read(|conn| reads::session_was_deleted(conn, &origin()));
+    assert!(!was_deleted().await.unwrap());
     assert_eq!(history(&store).await, (2, 2));
 
     let mut deleted = json!(thread(&store).await);
@@ -332,6 +342,10 @@ async fn a_deleted_thread_keeps_only_that_it_was_deleted() {
     assert!(!text.contains("Secret plans"), "{text}");
     // Safe to run again.
     assert_eq!(store.purge_deleted_thread(&thread_id()).await.unwrap(), 0);
+    // An import can still tell that the user did not want it.
+    assert!(was_deleted().await.unwrap());
+    let known = store.read(|conn| reads::imported_chat(conn, &origin()));
+    assert_eq!(known.await.unwrap(), None);
 }
 
 #[tokio::test]

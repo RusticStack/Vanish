@@ -155,14 +155,13 @@ fn every_read(conn: &Connection) -> Result<(), Error> {
     reads::has_unsettled_checkpoint_capture(conn, &thread)?;
     reads::thread_attachment_ids(conn, &thread, false)?;
     reads::unpurged_thread_ids(conn)?;
-    reads::import_fork_pending(conn, &thread)?;
-    reads::imported_chat(
-        conn,
-        &ImportOrigin {
-            driver: vanish_contracts::ProviderDriverKind::new("codex").unwrap(),
-            native_session_id: "x".to_owned(),
-        },
-    )?;
+    let origin = ImportOrigin {
+        driver: vanish_contracts::ProviderDriverKind::new("codex").unwrap(),
+        native_session_id: "x".to_owned(),
+    };
+    reads::import_fork_pending(conn, &thread, &origin)?;
+    reads::imported_chat(conn, &origin)?;
+    reads::session_was_deleted(conn, &origin)?;
     for lane in [
         None,
         Some(EffectLane::Turns),
