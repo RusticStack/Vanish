@@ -8,6 +8,7 @@ import {
   chatWidths,
   currentChat,
   draft,
+  draftCarries,
   draftContexts,
   draftKey,
   provideKeyContext,
@@ -22,8 +23,10 @@ import {
   type ChatProps,
 } from "../../shell/api";
 import { scrollChat } from "../../shell/chat-scroll";
-import { chatLink, draggedChat } from "../../shell/composer";
+import { chatLink, draggedChats } from "../../shell/composer";
+import { pathOf } from "../../shell/file-uri";
 import { setNextModel } from "../../shell/next-model";
+import { provideDraftFiles } from "../../shell/unsent";
 import { BranchNotice } from "../../shell/git";
 import { AddSecretDialog } from "./add-secret";
 import { AttachmentStrip } from "./attachments";
@@ -45,6 +48,7 @@ import { Strip } from "./strip";
 import { SuggestionList, suggestions } from "./suggestions";
 
 provideComposing(Live.fixtures() ? fixtureComposing : nativeComposing);
+if (Live.fixtures()) provideDraftFiles({ move: (from, to) => void fixtureComposing(from).moveTo(to), drop: (at) => fixtureComposing(at).set.attachments.set([]) });
 
 /** A lost connection is mentioned after this long: most come back sooner. */
 const OFFLINE_AFTER = 2_000;
@@ -72,6 +76,13 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
   const gate = typingGate();
   gate.reset(untracked(data.requests));
   effect(() => gate.arrived(data.requests()));
+  // The list of chats marks what is not sent. Files of an earlier run come a little later.
+  let attached = 0;
+  effect(() => {
+    const now = data.attachments().length;
+    if (now !== attached) draftCarries(key, "files", now);
+    attached = now;
+  });
   const waiting = computed(() => data.requests().filter((request) => !gate.held().has(request.id)));
   const front = computed(() => frontRequest(state, waiting()));
   const question = computed(() => {
@@ -351,9 +362,8 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
 
   // Its agent reads a dropped chat by the link, which reaches only chats of its own server.
   const droppable = (value: unknown) => {
-    const dropped = draggedChat(value);
-    if (!dropped || dropped.chat.server !== target.server || dropped.chat.thread === target.chat?.thread) return null;
-    return untracked(() => question()?.question().allowCustomAnswer ?? true) ? dropped : null;
+    const dropped = draggedChats(value).filter(({ chat }) => chat.server === target.server && chat.thread !== target.chat?.thread);
+    return dropped.length > 0 && untracked(() => question()?.question().allowCustomAnswer ?? true) ? dropped : null;
   };
   const chatOver = signal(false);
 
@@ -372,7 +382,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
       onDrop={(event: { value: unknown }) => {
         chatOver.set(false);
         const dropped = droppable(event.value);
-        if (dropped) field?.insertWord(chatLink(dropped.chat, dropped.title));
+        if (dropped) field?.insertWord(dropped.map(({ chat, title }) => chatLink(chat, title)).join(" "));
         focusField();
       }}
       onFocusIn={useKeys}
@@ -533,10 +543,4 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
       <SuggestionList suggestions={menu} anchor={box()} width={width()} onChoose={choose} />
     </View>
   );
-}
-
-/** The path a `file:` address names. */
-function pathOf(uri: string): string {
-  const path = decodeURIComponent(uri.replace(/^file:\/\//, ""));
-  return /^\/[A-Za-z]:/.test(path) ? path.slice(1) : path;
 }

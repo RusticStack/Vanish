@@ -49,6 +49,10 @@ pub struct Single {
     pub branch: Option<String>,
     /// The folder it works in.
     pub path: Option<String>,
+    /// Its worktree, when it works in one.
+    pub worktree: Option<String>,
+    /// The server settles it on its own after a while.
+    pub auto_settles: bool,
     /// It can move to another project once nothing runs.
     pub can_move: bool,
     /// A chat without a project whose own folder can become one, once nothing runs.
@@ -112,13 +116,10 @@ fn single(servers: &[ServerSnapshot], thread: &Thread) -> Single {
         title: shell.title.clone(),
         branch: shell.branch.clone(),
         path: shell.worktree_path.as_deref().or(root).map(str::to_owned),
+        worktree: shell.worktree_path.clone(),
+        auto_settles: thread.auto_settles(),
         can_move: can_change_project(thread),
-        can_become_project: !thread.is_side_chat()
-            && is_scratch
-            && shell
-                .worktree_path
-                .as_ref()
-                .is_some_and(|path| !path.is_empty()),
+        can_become_project: !thread.is_side_chat() && is_scratch && worktree.is_some(),
     }
 }
 
@@ -174,3 +175,4 @@ pub(crate) fn joinable_groups<'a>(world: &World<'a>) -> Vec<&'a ThreadGroup> {
     groups.sort_by(|left, right| collate::compare(&left.name, &right.name));
     groups
 }
+

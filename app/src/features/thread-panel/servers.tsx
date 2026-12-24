@@ -68,7 +68,6 @@ function Section(props: { chat: ChatRef; outside: boolean }) {
   const more = () => servers().length - FIRST;
   return (
     <If when={servers().length > 0}>
-      <View class="-mx-2 my-1 h-px bg-border" />
       <View class="min-h-7 flex-row items-center pl-2">
         <Text class="text-xs font-medium text-muted-foreground" role="header">Servers</Text>
       </View>

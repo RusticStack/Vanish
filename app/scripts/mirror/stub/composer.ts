@@ -324,9 +324,17 @@ const idle = async (): Promise<never> => {
   throw new Error("Not connected to a server.");
 };
 
+export interface ComposerPlace {
+  server: string;
+  thread?: string;
+  project?: string;
+}
+
 export class Composer {
   constructor(_server: string, _thread: string | null, _project: string | null) {}
   static chatLink = (thread: string, title: string) => `[${title}](vanish-context://v1/thread/thread_${thread})`;
+  static handOver = (_from: ComposerPlace, _to: ComposerPlace) => {};
+  static dropFiles = (_place: ComposerPlace) => {};
   close: () => void = () => {};
   status: () => ComposerStatus = () => ({ connected: false, blocked: null, started: false });
   onStatus: (listener: (value: ComposerStatus) => void) => () => void = none;
@@ -394,4 +402,16 @@ export class Composer {
   fork: () => Promise<ComposerChat> = idle;
 }
 
-export const NewChats = { id: (server: string, project: string | null) => `next-${server}-${project ?? ""}` };
+const nextIds = new Map<string, string>();
+const nextOf = (server: string, project: string | null) => `${server}-${project ?? ""}`;
+export const NewChats = {
+  id(server: string, project: string | null) {
+    const of = nextOf(server, project);
+    if (!nextIds.has(of)) nextIds.set(of, `next-${of}${nextIds.size > 0 ? `-${nextIds.size}` : ""}`);
+    return nextIds.get(of)!;
+  },
+  handOver(server: string, from: string | null, to: string | null) {
+    nextIds.set(nextOf(server, to), this.id(server, from));
+    nextIds.delete(nextOf(server, from));
+  },
+};

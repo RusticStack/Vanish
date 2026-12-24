@@ -3,7 +3,7 @@
 import { View } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { SettingsNav } from "../features/settings/Nav";
-import { MachineWarningButton, Sidebar } from "../features/sidebar";
+import { AgentNewsNotice, MachineWarningButton, Sidebar, UndoNotice } from "../features/sidebar";
 import { Button } from "../ui";
 import { Brand } from "./brand/Brand";
 import { runCommand } from "./commands";
@@ -44,7 +44,7 @@ function Footer() {
       >
         <Button variant="ghost" size="sm" icon="arrow-left" label="Back" onPress={leaveUtility} />
       </If>
-      <View class="flex-1" />
+      <View class="min-w-0 flex-1 flex-row"><UndoNotice /></View>
       <MachineWarningButton />
     </View>
   );
@@ -70,6 +70,7 @@ export function SidebarFrame() {
       >
         <SettingsNav />
       </If>
+      <AgentNewsNotice />
       <Footer />
     </View>
   );

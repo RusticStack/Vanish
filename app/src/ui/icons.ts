@@ -108,7 +108,9 @@ import icon_git_fork from "./icons/git-fork.svg";
 import icon_git_merge from "./icons/git-merge.svg";
 import icon_git_pull_request from "./icons/git-pull-request.svg";
 import icon_git_pull_request_closed from "./icons/git-pull-request-closed.svg";
+import icon_git_pull_request_draft from "./icons/git-pull-request-draft.svg";
 import icon_globe from "./icons/globe.svg";
+import icon_grip_vertical from "./icons/grip-vertical.svg";
 import icon_hammer from "./icons/hammer.svg";
 import icon_handshake from "./icons/handshake.svg";
 import icon_hard_drive from "./icons/hard-drive.svg";
@@ -360,7 +362,9 @@ export const icons = {
   "git-merge": icon_git_merge,
   "git-pull-request": icon_git_pull_request,
   "git-pull-request-closed": icon_git_pull_request_closed,
+  "git-pull-request-draft": icon_git_pull_request_draft,
   "globe": icon_globe,
+  "grip-vertical": icon_grip_vertical,
   "hammer": icon_hammer,
   "handshake": icon_handshake,
   "hard-drive": icon_hard_drive,
