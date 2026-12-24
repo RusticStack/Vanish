@@ -1,4 +1,4 @@
-//! Where the screen goes when the open chat leaves the list (`planForwardNavigation`).
+//! Where the screen goes when the open chat leaves the list.
 
 use crate::ChatKey;
 

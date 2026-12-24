@@ -1,5 +1,5 @@
-//! Text as the search compares it (`paletteSearch.ts`): folded in place, so that a place in the
-//! folded text is the same place in the original. It counts UTF-16 units, as the server does.
+//! Text as the search compares it: folded in place, so that a place in the folded text is the same
+//! place in the text itself. It counts UTF-16 units, as the server does.
 
 use unicode_normalization::UnicodeNormalization as _;
 use unicode_normalization::char::is_combining_mark;

@@ -189,7 +189,7 @@ pub(crate) fn dispatch_error(message: String, cause: Value) -> OrchestrationDisp
     }
 }
 
-/// An error as today's `Schema.Defect` writes it.
+/// An error as the wire writes a defect.
 fn defect(name: &str, message: &str, cause: Option<&str>) -> Value {
     match cause {
         Some(cause) => json!({ "name": name, "message": message, "cause": cause }),

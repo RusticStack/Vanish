@@ -1,5 +1,5 @@
 //! The sidebar's search: threads by title, pull request, branch, project and server, then those
-//! whose messages match (`searchThreadList` in `threadList.ts`, `paletteSearch.ts`).
+//! whose messages match.
 
 mod excerpt;
 mod fields;

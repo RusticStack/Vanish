@@ -1,5 +1,4 @@
-//! Which parts of a message's excerpt a query found (`findSearchTokenRanges` in
-//! `paletteSearch.ts`).
+//! Which parts of a message's excerpt a query found.
 
 use std::cmp::Reverse;
 
@@ -42,7 +41,7 @@ pub(super) fn parts(excerpt: &str, query: &str) -> Vec<Part> {
 }
 
 /// What find in the chat looks for, as the excerpt writes it: the whole query where it stands
-/// together, else its longest word, best as a word of its own (`findForMessageMatch`).
+/// together, else its longest word, best as a word of its own.
 pub(super) fn sought(excerpt: &str, query: &str, together: bool) -> String {
     let words = words(query);
     let field = Field::new(excerpt);

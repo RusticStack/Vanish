@@ -1,6 +1,6 @@
 // "Applying settings for [All projects] on [All servers]": whose settings the page shows.
 import { Text, View } from "nsh";
-import { client } from "../../shell/api";
+import { client, type Project } from "../../shell/api";
 import { Select } from "../../ui";
 import { scope, setScope } from "./scope";
 
@@ -14,6 +14,11 @@ export function ScopeBar(props: { projects?: boolean; one?: boolean }) {
   const servers = () => client().connections();
   const projects = () => client().projects().filter((project) => !scope().server || project.server === scope().server || scope().project);
   const several = () => servers().length > 1;
+  /** Tells projects of one name apart: by their server, on one server by their folder. */
+  const place = (project: Project) => {
+    const alike = projects().some((other) => other !== project && other.title === project.title && other.server === project.server);
+    return [several() ? label(project.server) : null, alike ? project.path : null].filter(Boolean).join(" · ") || undefined;
+  };
   const label = (server: string) => servers().find((entry) => entry.server === server)?.label;
   // Nothing to choose: one server, and settings that are the same in every project.
   const fixed = () => !several() && (props.one || props.projects === false);
@@ -34,7 +39,7 @@ export function ScopeBar(props: { projects?: boolean; one?: boolean }) {
                 ...projects().map((project) => ({
                   value: `${project.server}/${project.id}`,
                   label: project.title,
-                  description: several() ? label(project.server) : undefined,
+                  description: place(project),
                 })),
               ]}
               onChange={(value) => {

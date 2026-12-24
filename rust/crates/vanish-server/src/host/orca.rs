@@ -197,7 +197,7 @@ fn reasoning(model: &ServerProviderModel, level: &str) -> Option<Value> {
     })
 }
 
-/// The records of a chat that ran elsewhere, as the original's importer writes them.
+/// The records of a chat that ran elsewhere.
 fn records(
     chat: &NewChat<'_>,
     instance: &str,
