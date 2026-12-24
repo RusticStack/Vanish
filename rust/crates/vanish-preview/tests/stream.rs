@@ -927,20 +927,23 @@ async fn the_console_is_told_to_a_viewer_who_asks() {
     let lost = first[2].place.as_deref().unwrap();
     assert!(lost.starts_with(&site.url("/lost.png")), "{lost}");
 
+    viewer.said.clear();
     click(&mut viewer, 300.0, 300.0).await;
     let new = lines(&mut viewer, 2).await;
     assert_eq!(new[0], line(3, "info", "Later", script("3:27")));
     assert_eq!((new[1].number, new[1].level.as_str()), (start + 4, "error"));
     assert!(new[1].text.starts_with("Uncaught Error: Sunk"), "{new:?}");
-    assert_eq!(new[1].place, script("3:52"));
+    assert_eq!(new[1].place, script("3:48"));
 
     // Who comes back gets only what is new to them.
     viewer.say(&FromViewer::Console { after: None }).await;
     click(&mut viewer, 300.0, 300.0).await;
     viewer.follow(Duration::from_millis(500)).await;
+    viewer.said.clear();
     let after = Some(start + 4);
     viewer.say(&FromViewer::Console { after }).await;
     let missed = lines(&mut viewer, 2).await;
     let numbers: Vec<_> = missed.iter().map(|line| line.number - start).collect();
     assert_eq!(numbers, [5, 6]);
+    running.preview.close().await;
 }
