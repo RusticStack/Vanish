@@ -28,7 +28,8 @@ use vanish_contracts::{
     OrchestrationV2ConversationMessage as Message,
     OrchestrationV2ConversationMessageDelegatedCompletion, OrchestrationV2CreationSource,
     OrchestrationV2DelegatedCompletionCohortDisposition as Disposition,
-    OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, OrchestrationV2ExecutionNode,
+    MessageId, OrchestrationV2DomainEventThreadArchivedType as ThreadEvent,
+    OrchestrationV2ExecutionNode,
     OrchestrationV2ExecutionNodeKind, OrchestrationV2ExecutionNodeStatus as NodeStatus,
     OrchestrationV2IdleCompaction, OrchestrationV2LatestVisibleMessageSummaryRole,
     OrchestrationV2ModelSwitch, OrchestrationV2Notification, OrchestrationV2NotificationSource,
@@ -510,37 +511,76 @@ fn is_shown_prompt(item: &OrchestrationV2TurnItem, run: &OrchestrationV2Run) -> 
 
 /// `{workStartedAt}` of a run a wake or an agent's message starts: the run that started last
 /// keeps the elapsed time going (`wakeWorkStartedAt`).
-fn wake_work_started_at(
+fn command_work_started_at(
     plan: &PlanBuilder<'_>,
     command: &MessageDispatch,
 ) -> Result<Option<DateTimeUtc>, Error> {
-    let view = plan.decision().view;
-    let wake = command.notification.is_some()
-        || command.delegated_completion.is_some()
-        || command.restart_continuation_of_run_id.is_some();
-    let from_own_child = command.created_by == OrchestrationV2Actor::Agent
-        && command.creation_source == OrchestrationV2CreationSource::Mcp
-        && match &command.sender_thread_id {
-            Some(sender) => view.has_app_owned_child(&command.thread_id, sender)?,
+    wake_work_started_at(
+        plan.decision().view,
+        &command.thread_id,
+        &WakeTrigger {
+            wake: command.notification.is_some()
+                || command.delegated_completion.is_some()
+                || command.restart_continuation_of_run_id.is_some(),
+            created_by: command.created_by,
+            creation_source: command.creation_source,
+            sender_thread_id: command.sender_thread_id.as_ref(),
+            delivery: Delivery::Immediate,
+        },
+    )
+}
+
+/// How the message that starts a run reached it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Delivery {
+    Immediate,
+    /// The queue moved on by itself after a run ended.
+    AutomaticQueue,
+    /// A person released the queue.
+    ExplicitQueue,
+}
+
+pub(super) struct WakeTrigger<'a> {
+    /// A notification, a delegated completion or a restart continuation.
+    pub wake: bool,
+    pub created_by: OrchestrationV2Actor,
+    pub creation_source: OrchestrationV2CreationSource,
+    pub sender_thread_id: Option<&'a ThreadId>,
+    pub delivery: Delivery,
+}
+
+pub(super) fn wake_work_started_at(
+    view: &View<'_>,
+    thread_id: &ThreadId,
+    trigger: &WakeTrigger<'_>,
+) -> Result<Option<DateTimeUtc>, Error> {
+    let from_own_child = trigger.created_by == OrchestrationV2Actor::Agent
+        && trigger.creation_source == OrchestrationV2CreationSource::Mcp
+        && match trigger.sender_thread_id {
+            Some(sender) => match trigger.delivery {
+                Delivery::AutomaticQueue => true,
+                Delivery::Immediate => view.has_app_owned_child(thread_id, sender)?,
+                Delivery::ExplicitQueue => false,
+            },
             None => false,
         };
-    if !wake && !from_own_child {
+    if !trigger.wake && !from_own_child {
         return Ok(None);
     }
     Ok(view
-        .last_started_run(&command.thread_id)?
+        .last_started_run(thread_id)?
         .and_then(|run| run.work_started_at.or(run.started_at)))
 }
 
 /// What tells a follow-up to the run's provider threads apart from the thread's own.
-struct Lineage {
-    runs: Vec<OrchestrationV2Run>,
-    prompts: Vec<OrchestrationV2TurnItem>,
-    boundary: u64,
+pub(super) struct Lineage {
+    pub runs: Vec<OrchestrationV2Run>,
+    pub prompts: Vec<OrchestrationV2TurnItem>,
+    pub boundary: u64,
 }
 
 impl Lineage {
-    fn of(
+    pub(super) fn of(
         view: &View<'_>,
         thread_id: &ThreadId,
         provider_threads: &[OrchestrationV2ProviderThread],
@@ -560,7 +600,7 @@ impl Lineage {
         })
     }
 
-    fn predates_boundary(&self, thread: &OrchestrationV2ProviderThread) -> bool {
+    pub(super) fn predates_boundary(&self, thread: &OrchestrationV2ProviderThread) -> bool {
         self.boundary > 0
             && thread
                 .first_run_ordinal
@@ -568,7 +608,7 @@ impl Lineage {
     }
 
     /// A fresh-session schedule run started the thread's side conversation.
-    fn started_by_scheduled_fresh_run(&self, thread: &OrchestrationV2ProviderThread) -> bool {
+    pub(super) fn started_by_scheduled_fresh_run(&self, thread: &OrchestrationV2ProviderThread) -> bool {
         let fresh = |run| thread_state::is_scheduled_fresh_run(run, &self.prompts);
         let task = |run| thread_state::scheduled_run_task_id(run, &self.prompts);
         self.runs
@@ -627,22 +667,44 @@ fn dispatch_provider_thread(
 ) -> Result<Option<OrchestrationV2ProviderThread>, Error> {
     let threads = plan.provider_threads(&thread.id)?;
     if fresh_context || command.notification.is_some() {
-        return Ok(threads
-            .iter()
-            .find(|candidate| Some(&candidate.id) == thread.active_provider_thread_id.as_ref())
-            .cloned());
+        return Ok(active_provider_thread(thread, &threads));
     }
     let lineage = Lineage::of(plan.decision().view, &thread.id, &threads)?;
-    let parent = command
+    let parent_run = command
         .delegated_completion
         .as_ref()
-        .and_then(|completion| find(runs, &completion.parent_run_id))
+        .map(|completion| &completion.parent_run_id);
+    Ok(continued_provider_thread(&lineage, thread, &threads, runs, parent_run))
+}
+
+/// The one wakes and fresh starts act on.
+pub(super) fn active_provider_thread(
+    thread: &OrchestrationV2AppThread,
+    threads: &[OrchestrationV2ProviderThread],
+) -> Option<OrchestrationV2ProviderThread> {
+    threads
+        .iter()
+        .find(|candidate| Some(&candidate.id) == thread.active_provider_thread_id.as_ref())
+        .cloned()
+}
+
+/// The one a message goes on in: a delegated task's completion returns to the session its
+/// dispatching run ran on.
+pub(super) fn continued_provider_thread(
+    lineage: &Lineage,
+    thread: &OrchestrationV2AppThread,
+    threads: &[OrchestrationV2ProviderThread],
+    runs: &[OrchestrationV2Run],
+    parent_run: Option<&RunId>,
+) -> Option<OrchestrationV2ProviderThread> {
+    let parent = parent_run
+        .and_then(|id| find(runs, id))
         .and_then(|run| run.provider_thread_id.as_ref())
         .and_then(|id| threads.iter().find(|candidate| candidate.id == *id));
-    Ok(match parent {
+    match parent {
         Some(parent) if !lineage.predates_boundary(parent) => Some(parent.clone()),
-        _ => lineage.conversation(thread, &threads),
-    })
+        _ => lineage.conversation(thread, threads),
+    }
 }
 
 /// The selection a queued message with no model of its own joins: the last queued pick.
@@ -826,8 +888,22 @@ fn is_stale_question_wake(
     plan: &PlanBuilder<'_>,
     command: &MessageDispatch,
 ) -> Result<bool, Error> {
-    let view = plan.decision().view;
-    let Some(notification) = &command.notification else {
+    stale_question_wake(
+        plan.decision().view,
+        &command.thread_id,
+        &command.message_id,
+        command.notification.as_ref(),
+    )
+}
+
+/// The same for a message already queued.
+pub(super) fn stale_question_wake(
+    view: &View<'_>,
+    thread_id: &ThreadId,
+    message_id: &MessageId,
+    notification: Option<&OrchestrationV2Notification>,
+) -> Result<bool, Error> {
+    let Some(notification) = notification else {
         return Ok(false);
     };
     let OrchestrationV2NotificationSource::DelegatedTask(source) = &notification.source else {
@@ -840,7 +916,7 @@ fn is_stale_question_wake(
     for id in &source.task_ids {
         task = view
             .subagent(id)?
-            .filter(|task| task.thread_id == command.thread_id);
+            .filter(|task| task.thread_id == *thread_id);
         if task.is_some() {
             break;
         }
@@ -859,8 +935,8 @@ fn is_stale_question_wake(
     let Some(child) = &task.child_thread_id else {
         return Ok(task.remote_child.is_none());
     };
-    let prefix = format!("message:delegated-task-question:{}:", command.thread_id);
-    let asked = command.message_id.as_str().strip_prefix(prefix.as_str());
+    let prefix = format!("message:delegated-task-question:{}:", thread_id);
+    let asked = message_id.as_str().strip_prefix(prefix.as_str());
     Ok(!view
         .open_records::<OrchestrationV2RuntimeRequest>(child, "request")?
         .iter()
@@ -1020,7 +1096,7 @@ fn grouped(value: usize) -> String {
     grouped
 }
 
-fn next_run_ordinal(plan: &PlanBuilder<'_>, thread_id: &ThreadId) -> Result<u64, Error> {
+pub(super) fn next_run_ordinal(plan: &PlanBuilder<'_>, thread_id: &ThreadId) -> Result<u64, Error> {
     Ok(queue::next_run_ordinal(&plan.run_window(thread_id, &[])?))
 }
 
@@ -1029,7 +1105,7 @@ fn queue_position(run: &OrchestrationV2Run) -> u64 {
 }
 
 /// Compaction matters only when the thread has used more than one provider.
-fn retired_by_compaction(
+pub(super) fn retired_by_compaction(
     view: &View<'_>,
     thread_id: &ThreadId,
     provider_threads: &[OrchestrationV2ProviderThread],
@@ -1228,7 +1304,7 @@ fn new_message(
 
 /// The timeline row of a message.
 #[allow(clippy::too_many_arguments)]
-fn user_message_item(
+pub(super) fn user_message_item(
     message: &Message,
     id: TurnItemId,
     run_id: &RunId,
@@ -1279,7 +1355,7 @@ fn user_message_item(
 }
 
 /// The tasks a completion's notification row names.
-fn notification_tasks(
+pub(super) fn notification_tasks(
     plan: &PlanBuilder<'_>,
     thread_id: &ThreadId,
     message: &Message,

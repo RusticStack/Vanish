@@ -2064,6 +2064,7 @@ dependencies = [
  "vanish-core",
  "vanish-db",
  "vanish-git",
+ "vanish-github",
  "vanish-rpc",
 ]
 
