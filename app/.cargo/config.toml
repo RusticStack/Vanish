@@ -1,0 +1,61 @@
+# Packages only (`nsh package` builds with the profile "runner", which lists NSH's own crates the
+# same way). Diagrams are drawn once and kept, and the contracts are one long list of types: both
+# run little and are large, which counts most on a phone.
+[profile.runner.package.dugong]
+opt-level = "s"
+[profile.runner.package.dugong-graphlib]
+opt-level = "s"
+[profile.runner.package.merman]
+opt-level = "s"
+[profile.runner.package.merman-analysis]
+opt-level = "s"
+[profile.runner.package.merman-ascii]
+opt-level = "s"
+[profile.runner.package.merman-ascii-core]
+opt-level = "s"
+[profile.runner.package.merman-ascii-graph]
+opt-level = "s"
+[profile.runner.package.merman-ascii-sequence]
+opt-level = "s"
+[profile.runner.package.merman-ascii-structured]
+opt-level = "s"
+[profile.runner.package.merman-core]
+opt-level = "s"
+[profile.runner.package.merman-core-flow]
+opt-level = "s"
+[profile.runner.package.merman-core-graph]
+opt-level = "s"
+[profile.runner.package.merman-core-preprocess]
+opt-level = "s"
+[profile.runner.package.merman-core-sequence]
+opt-level = "s"
+[profile.runner.package.merman-core-structured]
+opt-level = "s"
+[profile.runner.package.merman-editor-core]
+opt-level = "s"
+[profile.runner.package.merman-layout-shoal]
+opt-level = "s"
+[profile.runner.package.merman-markup]
+opt-level = "s"
+[profile.runner.package.merman-model]
+opt-level = "s"
+[profile.runner.package.merman-render]
+opt-level = "s"
+[profile.runner.package.merman-render-charts]
+opt-level = "s"
+[profile.runner.package.merman-render-core]
+opt-level = "s"
+[profile.runner.package.merman-render-flow]
+opt-level = "s"
+[profile.runner.package.merman-render-graph]
+opt-level = "s"
+[profile.runner.package.merman-render-sequence]
+opt-level = "s"
+[profile.runner.package.merman-render-structured]
+opt-level = "s"
+[profile.runner.package.merman-theme-contract]
+opt-level = "s"
+[profile.runner.package.merman-unicode-linebreak]
+opt-level = "s"
+[profile.runner.package.vanish-contracts]
+opt-level = "s"

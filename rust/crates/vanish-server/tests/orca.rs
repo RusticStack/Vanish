@@ -22,7 +22,7 @@ use peer::Peer;
 use serde_json::{Value, json};
 use vanish_client::ChatKey;
 use vanish_client::FeedEvent;
-use vanish_client::contracts::{OrcaChoices, methods as m};
+use vanish_client::contracts::{OrcaChoices, OrcaImportProgress, Rpc, methods as m};
 use vanish_db::rusqlite::Connection;
 
 const CLAUDE: &str = "11111111-1111-4111-8111-111111111111";
@@ -291,12 +291,17 @@ fn same_folder(shown: &Value, folder: &Path) -> bool {
         .is_some_and(|shown| key(shown) == key(folder.to_str().unwrap()))
 }
 
-/// The outcome of each item, by its key.
 fn import(peer: &Peer, choices: Value) -> Vec<(String, Value)> {
+    import_by::<m::OrcaImport>(peer, choices)
+}
+
+/// The outcome of each item, by its key.
+fn import_by<M>(peer: &Peer, choices: Value) -> Vec<(String, Value)>
+where
+    M: Rpc<Input = OrcaChoices, Output = OrcaImportProgress> + 'static,
+{
     let choices: OrcaChoices = serde_json::from_value(choices).unwrap();
-    let mut feed = peer
-        .client
-        .watch::<m::OrcaImport>(peer.key.clone(), &choices);
+    let mut feed = peer.client.watch::<M>(peer.key.clone(), &choices);
     let (began, mut report) = (Instant::now(), Vec::new());
     loop {
         match feed.try_next() {
@@ -522,4 +527,70 @@ fn chats_from_orca_go_on_in_their_own_programs() {
     let mut now = all(pc.owner.path());
     now.retain(|path| !path.starts_with(&cache));
     assert_eq!(now, untouched);
+}
+
+#[test]
+fn chats_of_the_programs_themselves_go_on_without_orca() {
+    let pc = Pc::new();
+    let home = pc.folders.path("home");
+    let orca = pc.account.ancestors().nth(3).unwrap();
+    std::fs::remove_dir_all(orca).unwrap();
+    let theirs = [home.join(".claude/projects"), home.join(".codex/sessions")];
+    let transcripts = || {
+        let files = theirs.iter().flat_map(|folder| all(folder));
+        let files = files.filter(|path| path.is_file());
+        files
+            .map(|path| (std::fs::read(&path).unwrap(), path))
+            .collect::<Vec<_>>()
+    };
+    let before = transcripts();
+    let program = pc.start();
+    let peer = Peer::connect(&program);
+    assert_eq!(
+        peer.call::<m::OrcaScan>(json!({})).unwrap()["scan"],
+        Value::Null
+    );
+
+    let scan = || peer.call::<m::ProgramsScan>(json!({})).unwrap()["scan"].clone();
+    let found = scan();
+    let chat = |provider: &str, id: &str| format!("chat:{provider}:{id}");
+    let taken = [
+        chat("claude", CLAUDE),
+        chat("claude", OPEN),
+        chat("codex", CODEX),
+    ];
+    let mut listed_chats: Vec<_> = (found["chats"].as_array().unwrap().iter())
+        .map(|chat| chat["key"].as_str().unwrap())
+        .collect();
+    listed_chats.sort_unstable();
+    assert_eq!(listed_chats, taken, "{found:#}");
+    assert_eq!(found["projects"].as_array().unwrap().len(), 1, "{found:#}");
+    assert_eq!(found["accounts"], json!([]));
+
+    let choices = json!({ "copyOpenChats": true });
+    let first = import_by::<m::ProgramsImport>(&peer, choices.clone());
+    let second = import_by::<m::ProgramsImport>(&peer, choices);
+    for key in &taken {
+        assert_eq!(outcome(&first, key), "added", "{first:?}");
+        assert_eq!(outcome(&second, key), "alreadyThere", "{second:?}");
+    }
+    assert_eq!(scan()["present"].as_array().unwrap().len(), 4);
+
+    for (title, session, method, name) in [
+        ("Ask Claude", CLAUDE, "resume", "claude"),
+        ("Still open", OPEN, "fork", "claude"),
+        ("Ask Codex", CODEX, "thread/resume", "codex"),
+    ] {
+        let (id, _) = wait(title, || listed(&peer, title));
+        let said = talk(&peer, &id, "Carry on, please", name);
+        assert!(said.iter().any(|text| text == title), "{said:?}");
+        let opened = pc.opened();
+        let entry = opened.iter().find(|entry| entry["session"] == session);
+        let entry = entry.unwrap_or_else(|| panic!("{title}: {opened:#?}"));
+        assert_eq!(entry["method"], method, "{entry:#}");
+        // The program's own default folder: its variable is not set.
+        assert_eq!(entry["home"], Value::Null, "{entry:#}");
+    }
+    assert_eq!(transcripts(), before);
+    program.end();
 }

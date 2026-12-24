@@ -60,7 +60,7 @@ impl Dispatcher {
                 let view = View::new(conn);
                 let known = view.thread(&id)?.map(|thread| {
                     let recovery = thread.limit_recovery.clone().flatten();
-                    (recovery, thread.snoozed_until.clone().flatten())
+                    (recovery, thread.snoozed_until.flatten())
                 });
                 Ok((
                     known,

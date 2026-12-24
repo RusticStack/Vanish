@@ -57,11 +57,11 @@
    "items": [
     {
      "status": "completed",
-     "title": "Read /private/var/folders/b3/b51_pdxj7dl0t981zpqkxxhr0000gn/T/t3-orchestrator-v2-claude-agent-sdk-record-subagent-jAoxxI/package.json",
+     "title": "Read /private/var/folders/b3/b51_pdxj7dl0t981zpqkxxhr0000gn/T/vanish-orchestrator-v2-claude-agent-sdk-record-subagent-jAoxxI/package.json",
      "type": "dynamic_tool",
      "toolName": "Read",
      "input": {
-      "file_path": "/private/var/folders/b3/b51_pdxj7dl0t981zpqkxxhr0000gn/T/t3-orchestrator-v2-claude-agent-sdk-record-subagent-jAoxxI/package.json"
+      "file_path": "/private/var/folders/b3/b51_pdxj7dl0t981zpqkxxhr0000gn/T/vanish-orchestrator-v2-claude-agent-sdk-record-subagent-jAoxxI/package.json"
      },
      "output": "1\t{\"name\":\"claude-read-only-fixture\",\"private\":true,\"scripts\":{\"typecheck\":\"tsc --noEmit\"}}"
     },
@@ -80,11 +80,11 @@
    "items": [
     {
      "status": "completed",
-     "title": "Read /private/var/folders/b3/b51_pdxj7dl0t981zpqkxxhr0000gn/T/t3-orchestrator-v2-claude-agent-sdk-record-subagent-jAoxxI/tsconfig.json",
+     "title": "Read /private/var/folders/b3/b51_pdxj7dl0t981zpqkxxhr0000gn/T/vanish-orchestrator-v2-claude-agent-sdk-record-subagent-jAoxxI/tsconfig.json",
      "type": "dynamic_tool",
      "toolName": "Read",
      "input": {
-      "file_path": "/private/var/folders/b3/b51_pdxj7dl0t981zpqkxxhr0000gn/T/t3-orchestrator-v2-claude-agent-sdk-record-subagent-jAoxxI/tsconfig.json"
+      "file_path": "/private/var/folders/b3/b51_pdxj7dl0t981zpqkxxhr0000gn/T/vanish-orchestrator-v2-claude-agent-sdk-record-subagent-jAoxxI/tsconfig.json"
      },
      "output": "1\t{\"compilerOptions\":{\"module\":\"ESNext\",\"strict\":true,\"target\":\"ES2022\"}}"
     },

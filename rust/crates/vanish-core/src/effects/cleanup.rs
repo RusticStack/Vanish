@@ -7,7 +7,6 @@ use vanish_contracts::{ProviderSessionId, RunId, ThreadId};
 
 use super::delivery::wire;
 use super::{Effects, Failure};
-use crate::model::Error;
 use crate::store::reads;
 
 const NOT_RELEASED: &str =
@@ -60,21 +59,20 @@ impl Effects {
 
     /// Deleted threads an earlier run of the server could not purge yet, because something
     /// still read them. Once per start.
-    pub(super) async fn purge_left_over(&self) -> Result<(), Error> {
-        let threads = self
-            .inner
-            .env
-            .store
-            .read(reads::unpurged_thread_ids)
-            .await?;
+    pub(super) async fn purge_left_over(&self) {
+        let store = &self.inner.env.store;
+        let threads = match store.read(reads::unpurged_thread_ids).await {
+            Ok(threads) => threads,
+            Err(error) => {
+                tracing::error!(%error, "what deleted chats left behind could not be read");
+                return;
+            }
+        };
         for thread_id in threads {
-            self.inner
-                .env
-                .store
-                .purge_deleted_thread(&thread_id)
-                .await?;
+            if let Err(error) = store.purge_deleted_thread(&thread_id).await {
+                tracing::error!(%thread_id, %error, "a deleted chat could not be cleared");
+            }
         }
-        Ok(())
     }
 
     /// `attachment.cleanup`. With `skip_referenced`, a file another message or answer shares

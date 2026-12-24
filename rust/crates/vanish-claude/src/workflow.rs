@@ -1,5 +1,4 @@
-//! The phases and agents of a running workflow, as its `task_*` messages report them. Replaces
-//! `claudeWorkflowProgress.ts`.
+//! The phases and agents of a running workflow, as its `task_*` messages report them.
 
 use std::collections::BTreeMap;
 

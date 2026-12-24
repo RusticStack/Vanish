@@ -52,7 +52,7 @@ pub const fn is_tailnet(address: IpAddr) -> bool {
 }
 
 /// Why a server was not reached.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Trouble {
     #[error("No computer has this name.")]
     UnknownName,
@@ -64,6 +64,12 @@ pub enum Trouble {
     Silent,
     #[error("Something other than Vanish answers there.")]
     NotVanish,
+    /// The server answers only to the names Tailscale gives its computer.
+    #[error("Vanish runs there under another name.")]
+    OtherName,
+    /// In the words of the server.
+    #[error("{0}")]
+    NotLetIn(String),
 }
 
 impl From<&io::Error> for Trouble {
@@ -109,7 +115,7 @@ pub(crate) fn trouble(error: &io::Error) -> Trouble {
     error
         .get_ref()
         .and_then(|inner| inner.downcast_ref::<Trouble>())
-        .copied()
+        .cloned()
         .unwrap_or_else(|| error.into())
 }
 
@@ -130,6 +136,10 @@ pub(crate) async fn look(
         Ok(Ok(found)) => Ok(found),
         Ok(Err(HttpError::Io(error))) => Err(trouble(&error)),
         Ok(Err(HttpError::Address)) => Err(Trouble::UnknownName),
+        Ok(Err(HttpError::NotLetIn { code, .. })) if code == "host_refused" => {
+            Err(Trouble::OtherName)
+        }
+        Ok(Err(HttpError::NotLetIn { message, .. })) => Err(Trouble::NotLetIn(message)),
         Ok(Err(_)) => Err(Trouble::NotVanish),
     })
 }
@@ -144,7 +154,14 @@ mod tests {
         for yes in ["100.64.0.1", "100.127.255.254", "fd7a:115c:a1e0::1"] {
             assert!(is_tailnet(yes.parse().unwrap()), "{yes}");
         }
-        for no in ["100.63.0.1", "100.128.0.1", "192.168.1.2", "10.0.2.2", "fd00::1", "::1"] {
+        for no in [
+            "100.63.0.1",
+            "100.128.0.1",
+            "192.168.1.2",
+            "10.0.2.2",
+            "fd00::1",
+            "::1",
+        ] {
             assert!(!is_tailnet(no.parse().unwrap()), "{no}");
         }
     }
@@ -153,7 +170,9 @@ mod tests {
     async fn an_address_outside_the_tailnet_is_not_opened() {
         let error = connect("192.0.2.1:9", Reach::Tailnet).await.unwrap_err();
         assert_eq!(trouble(&error), Trouble::NotTailnet);
-        let error = connect("no-such-computer.invalid:9", Reach::Tailnet).await.unwrap_err();
+        let error = connect("no-such-computer.invalid:9", Reach::Tailnet)
+            .await
+            .unwrap_err();
         assert_eq!(trouble(&error), Trouble::UnknownName);
     }
 }

@@ -1,4 +1,5 @@
 import { setting, ZOOM } from "../../../shell/api";
+import { onPhone } from "../../../ui";
 import { page } from "./types";
 
 export const appearance = page("appearance", [
@@ -8,7 +9,7 @@ export const appearance = page("appearance", [
       {
         id: "text-size",
         title: "Text size",
-        description: "Make all text smaller or larger, as Ctrl + Plus and Ctrl + Minus do.",
+        description: onPhone() ? "Make all text smaller or larger. At 100% it follows the phone." : "Make all text smaller or larger, as Ctrl + Plus and Ctrl + Minus do.",
         terms: "zoom scale font size bigger interface",
         kind: "slider",
         ...ZOOM,
