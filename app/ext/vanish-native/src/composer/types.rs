@@ -269,7 +269,8 @@ impl From<logic::ProviderInstance> for ComposerProvider {
         Self {
             instance_id: provider.instance,
             driver: match provider.driver {
-                logic::Driver::Claude => Provider::Claude,
+                // The replay agent has no picture of its own.
+                logic::Driver::Claude | logic::Driver::Replay => Provider::Claude,
                 logic::Driver::Codex => Provider::Codex,
                 logic::Driver::Antigravity => Provider::Antigravity,
             },
