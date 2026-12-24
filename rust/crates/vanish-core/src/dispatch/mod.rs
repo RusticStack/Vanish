@@ -5,6 +5,7 @@
 
 mod command;
 mod context;
+pub mod launch;
 mod locks;
 mod project;
 mod queue;

@@ -206,6 +206,8 @@ pub(crate) fn subagent_child_thread(
 
 mod finalize;
 
+pub(crate) use finalize::is_unread_steer;
+
 // Reads.
 
 fn thread(

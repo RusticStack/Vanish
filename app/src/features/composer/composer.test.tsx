@@ -301,3 +301,75 @@ test("a digit in another field or a menu answers nothing", async () => {
   await app.wait(100);
   expect(sentOf(app, "decide").length).toBe(0);
 });
+
+test("a dropped folder is named in the text, a secret is added under its name", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.dropFiles("id:composer", ["file:///C:/work/assets"]);
+  await app.waitUntil(() => text(app)!.startsWith("[assets](C:/work/assets) "));
+  await app.type(message, "/secret");
+  await app.waitFor("id:suggestions");
+  await app.keyboard.press("enter");
+  await app.type("label:Name", "DEPLOY_KEY");
+  await app.type("label:Value", "hunter22");
+  await app.press("role:button[Add to message]");
+  await app.waitUntil(() => text(app)!.startsWith("[assets](C:/work/assets) DEPLOY_KEY (saved in"));
+  expect(JSON.stringify(app.storage())).not.toContain("hunter22");
+});
+
+test("a long history is summarized first unless it is to be kept", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await change(app, { thread: "queue", set: { compaction: 240_000 } });
+  await app.type(message, "go on");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sentOf(app, "send").length === 1);
+  await app.press("label:Compact 240k tokens of history before sending");
+  await app.type(message, "and on");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sentOf(app, "send").length === 2);
+  expect(sentOf(app, "send").map((value) => value.compactFirst)).toEqual([true, false]);
+});
+
+test("Enter ends a composition and does not send", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.type(message, "ab");
+  await app.compose(message, "か");
+  await app.keyboard.press("enter");
+  await app.wait(100);
+  expect(sentOf(app, "send").length).toBe(0);
+});
+
+test("the shell's shortcuts work from the field, and Control and B makes a selection bold", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.type(message, "word");
+  const sidebarOpen = () => JSON.parse(app.storage()["vanish.settings"]!).sidebarOpen !== false;
+  expect(sidebarOpen()).toBe(true);
+  await app.keyboard.press("ctrl+b");
+  await app.waitUntil(() => !sidebarOpen());
+  await app.keyboard.press("ctrl+b");
+  await app.waitUntil(sidebarOpen);
+  await app.keyboard.press("ctrl+a");
+  await app.keyboard.press("ctrl+b");
+  await app.waitUntil(() => text(app) === "**word**");
+  expect(sidebarOpen()).toBe(true);
+  await app.keyboard.press("ctrl+b");
+  await app.waitUntil(() => text(app) === "word");
+  await app.keyboard.press("ctrl+k");
+  await app.waitFor("label:Command palette");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("label:Command palette"));
+  await app.type(message, "still selected");
+  expect(text(app)).toBe("still selected");
+});
+
+test("a reply quotes the answer, and the next key goes on below it", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.press("label:Reply to this response >> nth=1");
+  await app.waitUntil(() => text(app)!.startsWith("> One test expected"));
+  await app.keyboard.press("x");
+  expect(text(app)!.endsWith("\n\nx")).toBe(true);
+});

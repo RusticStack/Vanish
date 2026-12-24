@@ -49,17 +49,17 @@ const T3_TOOLS: &[&str] = &[
     "delete_scheduled_task",
     "request_secret",
     "create_threads",
-    "t3_thread_start",
-    "t3_thread_list",
-    "t3_thread_read",
-    "t3_thread_send",
-    "t3_thread_wait",
-    "t3_workflow_stop",
-    "t3_background_wait",
-    "t3_thread_interrupt",
-    "t3_thread_force_stop",
-    "t3_worktree_handoff",
-    "t3_worktree_status",
+    "vanish_thread_start",
+    "vanish_thread_list",
+    "vanish_thread_read",
+    "vanish_thread_send",
+    "vanish_thread_wait",
+    "vanish_workflow_stop",
+    "vanish_background_wait",
+    "vanish_thread_interrupt",
+    "vanish_thread_force_stop",
+    "vanish_worktree_handoff",
+    "vanish_worktree_status",
     "preview_status",
     "preview_open",
     "preview_navigate",
@@ -85,56 +85,56 @@ const T3_TOOLS: &[&str] = &[
     "device_screenshot",
     "device_close",
     "run_scheduled_task_now",
-    "t3_queue",
-    "t3_pending_request",
-    "t3_workflow",
-    "t3_submit_output",
-    "t3_queue_list",
-    "t3_queue_read",
-    "t3_queue_edit",
-    "t3_queue_cancel",
-    "t3_queue_reorder",
-    "t3_queue_promote_to_steer",
-    "t3_pending_request_list",
-    "t3_pending_request_read",
-    "t3_pending_request_respond",
-    "t3_thread_configuration",
-    "t3_thread_configure",
-    "t3_thread_transfer",
-    "t3_thread_fork",
-    "t3_thread_merge_back",
-    "t3_thread_search",
-    "t3_thread_transfers",
-    "t3_thread_organize",
-    "t3_thread_group",
-    "t3_thread_update",
-    "t3_worktree_list",
-    "t3_preview_list",
-    "t3_preview_close",
-    "t3_environment_read",
-    "t3_thread_handoff",
-    "t3_environment_links",
-    "t3_environment_link",
-    "t3_environment_unlink",
-    "t3_environment_preferences_update",
-    "t3_theme_read",
-    "t3_theme_set",
-    "t3_widget_set",
-    "t3_widget_list",
-    "t3_widget_delete",
-    "t3_mcp_servers_read",
-    "t3_mcp_server_update",
-    "t3_thread_launch",
-    "t3_thread_import",
-    "t3_project_list",
-    "t3_project_read",
-    "t3_project_create",
-    "t3_project_update",
-    "t3_project_delete",
-    "t3_project_clone",
-    "t3_attachment_prepare_upload",
-    "t3_attachment_discard",
-    "t3_thread_send_attachments",
+    "vanish_queue",
+    "vanish_pending_request",
+    "vanish_workflow",
+    "vanish_submit_output",
+    "vanish_queue_list",
+    "vanish_queue_read",
+    "vanish_queue_edit",
+    "vanish_queue_cancel",
+    "vanish_queue_reorder",
+    "vanish_queue_promote_to_steer",
+    "vanish_pending_request_list",
+    "vanish_pending_request_read",
+    "vanish_pending_request_respond",
+    "vanish_thread_configuration",
+    "vanish_thread_configure",
+    "vanish_thread_transfer",
+    "vanish_thread_fork",
+    "vanish_thread_merge_back",
+    "vanish_thread_search",
+    "vanish_thread_transfers",
+    "vanish_thread_organize",
+    "vanish_thread_group",
+    "vanish_thread_update",
+    "vanish_worktree_list",
+    "vanish_preview_list",
+    "vanish_preview_close",
+    "vanish_environment_read",
+    "vanish_thread_handoff",
+    "vanish_environment_links",
+    "vanish_environment_link",
+    "vanish_environment_unlink",
+    "vanish_environment_preferences_update",
+    "vanish_theme_read",
+    "vanish_theme_set",
+    "vanish_widget_set",
+    "vanish_widget_list",
+    "vanish_widget_delete",
+    "vanish_mcp_servers_read",
+    "vanish_mcp_server_update",
+    "vanish_thread_launch",
+    "vanish_thread_import",
+    "vanish_project_list",
+    "vanish_project_read",
+    "vanish_project_create",
+    "vanish_project_update",
+    "vanish_project_delete",
+    "vanish_project_clone",
+    "vanish_attachment_prepare_upload",
+    "vanish_attachment_discard",
+    "vanish_thread_send_attachments",
     "html_preview",
     "html_render",
     "send_to_user",
@@ -144,11 +144,9 @@ const T3_TOOLS: &[&str] = &[
 /// The names T3's MCP server goes by. Codex registers the `-direct` ones for tools kept out of
 /// Code Mode.
 const T3_SERVERS: &[&str] = &[
-    "t3-code",
-    "t3_code",
-    "t3code",
-    "t3-code-direct",
-    "t3_code_direct",
+    "vanish",
+    "vanish-direct",
+    "vanish_direct",
 ];
 
 fn pattern(source: &str) -> Regex {
@@ -161,10 +159,10 @@ static LABEL_DONE: LazyLock<Regex> =
 static QUALIFIED: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"(?i)^mcp__(?P<server>.+?)__(?P<tool>.+)$"));
 static NAMESPACED: LazyLock<Regex> = LazyLock::new(|| {
-    pattern(r"(?i)^(?:t3[-_]code[-_]direct|t3-code|t3_code|t3code)(?:[.:/]|\s*·\s*)(?P<tool>.+)$")
+    pattern(r"(?i)^(?:vanish[-_]direct|vanish)(?:[.:/]|\s*·\s*)(?P<tool>.+)$")
 });
 static PREFIXED: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"(?i)^(?:mcp[-_]{1,2})?t3[-_ ]?code(?:__|[-_.:/ ])(?P<tool>.+)$"));
+    LazyLock::new(|| pattern(r"(?i)^(?:mcp[-_]{1,2})?vanish(?:__|[-_.:/ ])(?P<tool>.+)$"));
 static SKY_CALL: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?-u:\b)sky\s*\."));
 static SKY_IMPORT: LazyLock<Regex> = LazyLock::new(|| pattern(r#"["']@oai/sky["']"#));
 
@@ -173,6 +171,11 @@ pub fn is_t3_mcp_server(server: &str) -> bool {
     T3_SERVERS
         .iter()
         .any(|name| name.eq_ignore_ascii_case(server))
+}
+
+/// Every tool of T3's MCP server.
+pub(crate) fn t3_tools() -> impl Iterator<Item = &'static str> {
+    T3_TOOLS.iter().copied()
 }
 
 /// The T3 tool a tool name or ACP title stands for.
@@ -434,4 +437,74 @@ pub fn mcp_result_output(content: Option<&Value>, structured: Option<&Value>) ->
         Some(structured) => Some(structured.clone()),
         None => content.cloned(),
     }
+}
+
+/// The first of `keys` that holds text, trimmed.
+pub(crate) fn text_field<'a>(input: &'a Value, keys: &[&str]) -> Option<&'a str> {
+    keys.iter()
+        .filter_map(|key| input.get(key)?.as_str())
+        .map(str::trim)
+        .find(|text| !text.is_empty())
+}
+
+/// What a search in files looks for and where (`formatSearchToolLabel`).
+#[must_use]
+pub fn search_label(input: &Value) -> Option<String> {
+    let query = text_field(
+        input,
+        &["pattern", "query", "searchTerm", "regex", "grep", "needle"],
+    );
+    let glob = text_field(
+        input,
+        &[
+            "glob",
+            "globPattern",
+            "glob_pattern",
+            "include",
+            "filePattern",
+            "file_pattern",
+        ],
+    );
+    let target = text_field(
+        input,
+        &[
+            "path",
+            "target_directory",
+            "targetDirectory",
+            "directory",
+            "cwd",
+            "root",
+        ],
+    )
+    .and_then(|path| {
+        path.split(['/', '\\'])
+            .rfind(|part| !part.is_empty() && *part != ".")
+    });
+    Some(match (query, target.or(glob), glob, target) {
+        (Some(query), Some(scope), ..) => format!("Searched {query} in {scope}"),
+        (_, _, Some(glob), Some(target)) => format!("Searched files {glob} in {target}"),
+        (_, _, Some(glob), None) => format!("Searched files {glob}"),
+        (Some(query), None, ..) => format!("Searched {query}"),
+        (None, _, None, Some(target)) => format!("Searched in {target}"),
+        (None, _, None, None) => return None,
+    })
+}
+
+const IMAGE_EXTENSIONS: [&str; 16] = [
+    ".apng", ".avif", ".bmp", ".gif", ".ico", ".heic", ".heif", ".jfif", ".jpeg", ".jpg", ".png",
+    ".svg", ".tif", ".tiff", ".webp", ".cur",
+];
+
+/// The path when it is an image clients can load.
+#[must_use]
+pub fn viewed_image(path: &str) -> Option<String> {
+    let lower = path.to_ascii_lowercase();
+    let remote = lower
+        .split_once("://")
+        .is_some_and(|(scheme, _)| scheme != "file" && scheme.len() > 1);
+    (path.len() <= 4_096
+        && !path.contains(['\r', '\n'])
+        && !remote
+        && IMAGE_EXTENSIONS.iter().any(|ext| lower.ends_with(ext)))
+    .then(|| path.to_owned())
 }

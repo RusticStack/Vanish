@@ -236,6 +236,7 @@ pub(super) async fn open(shared: Arc<Shared>, request: OpenSession) -> ProviderR
     let native_id = thread.id.clone();
     let thread_id = request.thread_id.clone();
     let records = (provider_thread.clone(), provider_session.clone());
+    let reloaded = resumed.map(|_| thread.clone());
     let token = process
         .with(move |state| {
             let token = state.add_session(
@@ -248,6 +249,9 @@ pub(super) async fn open(shared: Arc<Shared>, request: OpenSession) -> ProviderR
             );
             if let Some(session) = state.sessions.get_mut(&token) {
                 session.turns.goals.restart_load = restart;
+            }
+            if let Some(thread) = &reloaded {
+                state.thread_resumed(thread);
             }
             state.replay_early(&native_id);
             token

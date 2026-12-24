@@ -246,6 +246,10 @@ pub fn launch(
     }
 }
 
+/// Older releases keep one Google sign-in for every profile of the computer, so two accounts
+/// would overwrite each other.
+pub const MINIMUM_VERSION: [u32; 3] = [1, 5, 30];
+
 /// The release in a version string such as `agy_acp_server_1.5.30`.
 #[must_use]
 pub fn parse_version(version: &str) -> Option<[u32; 3]> {
@@ -507,9 +511,10 @@ pub fn approval_options(params: &Value) -> Vec<ApprovalOption> {
 
 /// `agy` reports its checklist only as `update_steps` tool calls, never as ACP plans.
 #[derive(Debug, Default)]
-pub(crate) struct UpdateSteps(HashSet<String>);
+pub struct UpdateSteps(HashSet<String>);
 
-pub(crate) enum Steps {
+#[derive(Debug)]
+pub enum Steps {
     /// Not an `update_steps` call.
     Other,
     /// Part of one, with nothing new to show.
@@ -518,7 +523,7 @@ pub(crate) enum Steps {
 }
 
 impl UpdateSteps {
-    pub(crate) fn read(&mut self, update: &Value) -> Steps {
+    pub fn read(&mut self, update: &Value) -> Steps {
         let Some(id) = update["toolCallId"].as_str() else {
             return Steps::Other;
         };

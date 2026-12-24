@@ -31,7 +31,8 @@ pub(crate) enum Ask {
     Elicitation(Value),
     /// `execCommandApproval` and `applyPatchApproval`.
     Legacy(ApprovalKind),
-    Questions(BTreeSet<String>),
+    /// The question ids as shown, each with the one Codex gave it.
+    Questions(BTreeMap<String, String>),
 }
 
 #[derive(Debug)]
@@ -300,7 +301,7 @@ impl Session {
         if !self.turns.contains_key(&ask.turn_id) {
             return Self::failed_handler(out, id, "item/tool/requestUserInput");
         }
-        let mut ids = BTreeSet::new();
+        let mut ids = BTreeMap::new();
         let questions = ask
             .questions
             .into_iter()
@@ -308,7 +309,12 @@ impl Session {
             .map(|(index, question)| {
                 let question_id =
                     items::or_else(&question.id, || format!("question-{}", index + 1));
-                ids.insert(question_id.clone());
+                let native = if question.id.trim().is_empty() {
+                    question_id.clone()
+                } else {
+                    question.id.clone()
+                };
+                ids.insert(question_id.clone(), native);
                 Question {
                     id: question_id,
                     header: items::or_else(&question.header, || "Question".to_owned()),
@@ -492,8 +498,10 @@ impl Session {
         };
         let answers: Map<String, Value> = answers
             .into_iter()
-            .filter(|(id, _)| ids.contains(id))
-            .map(|(id, value)| (id, json!({ "answers": strings(value) })))
+            .filter_map(|(id, value)| {
+                let native = ids.get(&id)?.clone();
+                Some((native, json!({ "answers": strings(value) })))
+            })
             .collect();
         Ok((pending.rpc_id, json!({ "answers": answers })))
     }

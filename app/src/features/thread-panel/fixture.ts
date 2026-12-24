@@ -36,7 +36,6 @@ export function fixturePanel(): PanelData {
       };
     },
     openIn: async () => {},
-    runScript: async () => {},
     saveScript: async (_chat, script) => {
       const saved = { ...script, id: script.id ?? `script-${++made}` };
       scripts.update((list) => (script.id ? list.map((item) => (item.id === script.id ? saved : item)) : [...list, saved]));

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::task::{Id, JoinSet};
 use tokio::time::Instant;
 
@@ -132,6 +132,29 @@ pub fn starting_run(request: &EffectRequest) -> Option<&vanish_contracts::RunId>
     }
 }
 
+/// `tokio::time::timeout` that stands still while a turn start waits for its turn (a quota
+/// may take days to reset), and starts over when it goes on. `None` when the limit passed.
+async fn limited<T>(
+    limit: Duration,
+    waiting: Option<watch::Receiver<bool>>,
+    work: impl Future<Output = T>,
+) -> Option<T> {
+    let Some(mut waiting) = waiting else {
+        return tokio::time::timeout(limit, work).await.ok();
+    };
+    let mut work = std::pin::pin!(work);
+    let mut open = true;
+    loop {
+        let paused = open && *waiting.borrow_and_update();
+        tokio::select! {
+            biased;
+            output = &mut work => return Some(output),
+            changed = waiting.changed(), if open => open = changed.is_ok(),
+            () = tokio::time::sleep(limit), if !paused => return None,
+        }
+    }
+}
+
 /// The place in the turns lane of one turn start, for [`super::Launches`].
 #[derive(Clone)]
 pub struct LaunchSlot {
@@ -139,19 +162,34 @@ pub struct LaunchSlot {
     pub capacity: usize,
     key: u64,
     released: mpsc::UnboundedSender<u64>,
+    /// True while the start waits for its turn: the time limit of the attempt stands still.
+    waiting: Arc<watch::Sender<bool>>,
     /// Set for a resend after a restart, whose attempt does not count while it waits.
     resend: Option<(Store, Arc<dyn crate::model::Clock>, String)>,
 }
 
 impl LaunchSlot {
+    /// A slot of no lane.
+    #[cfg(test)]
+    pub(super) fn detached(capacity: usize) -> Self {
+        Self {
+            capacity,
+            key: 0,
+            released: mpsc::unbounded_channel().0,
+            resend: None,
+        }
+    }
+
     /// The start waits for its turn: the lane may take other work in its place.
     pub fn release(&self) {
         // A lane that stopped has no slots to give.
         let _ = self.released.send(self.key);
     }
 
-    /// Marks a resend as waiting, so that a restart does not count this attempt.
+    /// Called around every wait for a turn. The time limit does not count the wait, and a
+    /// resend that waits is marked so that a restart does not count its attempt.
     pub async fn set_resend_waiting(&self, waiting: bool) -> Result<(), Error> {
+        self.waiting.send_replace(waiting);
         let Some((store, clock, effect_id)) = self.resend.clone() else {
             return Ok(());
         };
@@ -246,6 +284,7 @@ impl Worker {
                             capacity: limits.running.min(limits.hard_cap).saturating_sub(1).max(1),
                             key,
                             released: released_tx.clone(),
+                            waiting: Arc::new(watch::Sender::new(false)),
                             resend: resend_of(&effect).then(|| {
                                 (self.store.clone(), self.clock.clone(), effect.id.clone())
                             }),
@@ -370,14 +409,16 @@ impl Worker {
         let will_retry = effect.attempt_count < MAX_ATTEMPTS;
         let kind = effect.request.effect_type();
         let limit = time_limit(kind);
-        let execution = tokio::time::timeout(
+        let waiting = slot.as_ref().map(|slot| slot.waiting.subscribe());
+        let execution = limited(
             limit,
+            waiting,
             self.execute.execute(&effect, will_retry, slot),
         );
         let outcome = tokio::select! {
             biased;
             () = self.store.effect_cancelled(&effect.id) => return,
-            outcome = execution => outcome.unwrap_or(Err(Failure::TimedOut(limit))),
+            outcome = execution => outcome.unwrap_or_else(|| Err(Failure::TimedOut(limit))),
         };
         match outcome {
             Ok(()) => self.settle_success(&effect).await,
