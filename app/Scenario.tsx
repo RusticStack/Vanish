@@ -3,6 +3,7 @@
 import "./src/ui/fonts";
 import { mount, signal, Storage } from "nsh";
 import { hasProjects } from "./src/features/settings/testing/client";
+import { navigate } from "./src/shell/api";
 import { Shell } from "./src/shell/Shell";
 import { fixtureAccounts } from "./src/features/settings/accounts/fixture";
 import { provideAccounts } from "./src/features/settings/accounts/source";
@@ -20,6 +21,7 @@ function App() {
     provideAccounts(fixtureAccounts(scenario.accounts));
     provideConnections(fixtureConnections(scenario.connections));
     provideOrca(fixtureOrca(scenario.orca));
+    if (scenario.page) navigate({ name: "settings", page: scenario.page });
     ready.set(true);
   });
   return <>{ready() ? <Shell /> : null}</>;
