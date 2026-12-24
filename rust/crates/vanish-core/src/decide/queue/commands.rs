@@ -94,7 +94,7 @@ fn attachment_id(attachment: &ChatAttachment) -> &str {
 }
 
 /// What a queued run starts on: the thread's current pick when its message carries none.
-fn model_selection(
+pub(super) fn model_selection(
     message: Option<&Message>,
     thread_selection: &ModelSelection,
     run: &OrchestrationV2Run,

@@ -25,6 +25,8 @@ export interface ComposerState {
   folded: Signal<string | null>;
   /** The next message starts the agent without the earlier ones. */
   fresh: Signal<boolean>;
+  /** A long conversation goes out whole although summarizing it first is offered. */
+  keepHistory: Signal<boolean>;
   sending: Signal<boolean>;
 }
 
@@ -44,6 +46,7 @@ export function composerState(key: string): ComposerState {
       editing: signal<string | null>(null),
       folded: signal<string | null>(null),
       fresh: signal(false),
+      keepHistory: signal(false),
       sending: signal(false),
     };
     states.set(key, state);

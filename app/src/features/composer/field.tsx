@@ -176,7 +176,6 @@ export function Field(props: FieldProps) {
         plainPaste = true;
         editor!.run("paste");
       },
-      "mod+b": () => mark("**"),
       "mod+i": () => mark("*"),
       "mod+e": () => mark("`"),
     });
@@ -220,6 +219,7 @@ export function Field(props: FieldProps) {
       <Editor
         ref={(made: EditorRef) => {
           editor = made;
+          if (text) queueMicrotask(() => made.run("moveDocumentEnd"));
         }}
         defaultValue={text}
         readOnly={props.readOnly}

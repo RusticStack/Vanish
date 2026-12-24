@@ -3,11 +3,11 @@
 //! `thread.model-selection.set` commands). Package D.
 
 use vanish_contracts::{
-    CommandId, ModelSelection, OrchestrationV2Command, OrchestrationV2DomainEventThreadArchivedType as ThreadEvent,
-    OrchestrationV2ProviderSession, OrchestrationV2ProviderSessionDetached,
-    OrchestrationV2ProviderSessionStatus, OrchestrationV2ProviderThread,
-    OrchestrationV2ProviderTurnStatus, OrchestrationV2RunStatus, OrchestrationV2SessionCapabilities,
-    ProviderDriverKind, ProviderSessionId, ThreadId,
+    CommandId, ModelSelection, OrchestrationV2Command,
+    OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, OrchestrationV2ProviderSession,
+    OrchestrationV2ProviderSessionDetached, OrchestrationV2ProviderSessionStatus,
+    OrchestrationV2ProviderThread, OrchestrationV2ProviderTurnStatus, OrchestrationV2RunStatus,
+    OrchestrationV2SessionCapabilities, ProviderDriverKind, ProviderSessionId, ThreadId,
 };
 
 use super::{PlanBuilder, policy, thread_state};
@@ -48,7 +48,10 @@ pub fn check_selection_change(
 }
 
 /// Instances that resume each other's native threads have the same key.
-fn continuation_key(facts: &ProviderFacts, instance: &vanish_contracts::ProviderInstanceId) -> String {
+fn continuation_key(
+    facts: &ProviderFacts,
+    instance: &vanish_contracts::ProviderInstanceId,
+) -> String {
     facts.continuation_key.clone().unwrap_or_else(|| {
         let driver = facts.driver.as_ref().map_or("", ProviderDriverKind::as_str);
         format!("{driver}:instance:{}", instance.as_str())
@@ -111,7 +114,12 @@ fn plan_of(
     if resumable && !instance_changed && selection_changed {
         // With no session record left there is nothing to switch in place.
         if let Some(session) = negotiated {
-            check_selection_change(target_driver, &session.capabilities.sessions, current, target)?;
+            check_selection_change(
+                target_driver,
+                &session.capabilities.sessions,
+                current,
+                target,
+            )?;
         }
     }
     // Without a resumable conversation the target starts from a handoff.
@@ -144,9 +152,11 @@ pub fn switch_plan(
     target: &ModelSelection,
 ) -> Result<SwitchPlan, Error> {
     let decision = plan.decision();
-    let thread = plan.thread(thread_id)?.ok_or_else(|| Error::ThreadNotFound {
-        thread_id: thread_id.clone(),
-    })?;
+    let thread = plan
+        .thread(thread_id)?
+        .ok_or_else(|| Error::ThreadNotFound {
+            thread_id: thread_id.clone(),
+        })?;
     let sessions = decision.view.provider_sessions(thread_id)?;
     let provider_threads = plan.provider_threads(thread_id)?;
     plan_of(
@@ -192,13 +202,22 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
     };
     let decision = plan.decision();
     let refused = |cause: String| policy::refused(command_id, command_type, cause);
-    let thread = plan.thread(thread_id)?.ok_or_else(|| Error::ThreadNotFound {
-        thread_id: thread_id.clone(),
-    })?;
+    let thread = plan
+        .thread(thread_id)?
+        .ok_or_else(|| Error::ThreadNotFound {
+            thread_id: thread_id.clone(),
+        })?;
     if thread.deleted_at.is_some() {
-        return Err(refused(format!("Thread {} is deleted.", thread_id.as_str())));
+        return Err(refused(format!(
+            "Thread {} is deleted.",
+            thread_id.as_str()
+        )));
     }
-    if !decision.facts.providers.contains_key(&selection.instance_id) {
+    if !decision
+        .facts
+        .providers
+        .contains_key(&selection.instance_id)
+    {
         return Err(Error::ProviderAdapter {
             command_id: command_id.clone(),
             provider_instance_id: selection.instance_id.clone(),
@@ -311,7 +330,8 @@ fn apply_to_running_turn(
         return Ok(());
     };
     let provider_threads = view.provider_threads(thread_id)?;
-    let Some(provider_thread) = thread_state::provider_thread_for_run(&provider_threads, run) else {
+    let Some(provider_thread) = thread_state::provider_thread_for_run(&provider_threads, run)
+    else {
         return Ok(());
     };
     let Some(session_id) = provider_thread.provider_session_id.as_ref() else {

@@ -1,0 +1,6770 @@
+[
+ {
+  "name": "chatgpt",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "chatgpt",
+      "email": "someone@example.invalid",
+      "planType": "plus"
+     },
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {},
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "limitId": "codex",
+      "planType": "pro",
+      "primary": {
+       "usedPercent": 12,
+       "windowDurationMins": 300,
+       "resetsAt": 1798000000
+      },
+      "secondary": {
+       "usedPercent": 140,
+       "windowDurationMins": 10080,
+       "resetsAt": 1798500000
+      }
+     },
+     "rateLimitsByLimitId": null,
+     "rateLimitResetCredits": {
+      "availableCount": 2,
+      "credits": [
+       {
+        "id": "a",
+        "status": "available",
+        "expiresAt": 1798900000,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       },
+       {
+        "id": "b",
+        "status": "redeemed",
+        "expiresAt": 1,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       }
+      ]
+     },
+     "accountId": " ws-1 "
+    }
+   }
+  }
+ },
+ {
+  "name": "custom models and fast tier",
+  "settings": {
+   "customModels": [
+    "my-model",
+    "gpt-6-sol",
+    {
+     "slug": "gpt-6-astra",
+     "name": "Star"
+    },
+    {
+     "slug": "own",
+     "name": "Own",
+     "capabilities": {
+      "optionDescriptors": [
+       {
+        "id": "serviceTier",
+        "label": "Tier",
+        "type": "select",
+        "options": [
+         {
+          "id": "default",
+          "label": "Std",
+          "isDefault": true
+         },
+         {
+          "id": "priority",
+          "label": "Fast"
+         }
+        ],
+        "currentValue": "default"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "chatgpt",
+      "email": "someone@example.invalid",
+      "planType": "plus"
+     },
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {
+      "service_tier": "fast",
+      "daybreak": true
+     },
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "limitId": "codex",
+      "planType": "pro",
+      "primary": {
+       "usedPercent": 12,
+       "windowDurationMins": 300,
+       "resetsAt": 1798000000
+      },
+      "secondary": {
+       "usedPercent": 140,
+       "windowDurationMins": 10080,
+       "resetsAt": 1798500000
+      }
+     },
+     "rateLimitsByLimitId": null,
+     "rateLimitResetCredits": {
+      "availableCount": 2,
+      "credits": [
+       {
+        "id": "a",
+        "status": "available",
+        "expiresAt": 1798900000,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       },
+       {
+        "id": "b",
+        "status": "redeemed",
+        "expiresAt": 1,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       }
+      ]
+     },
+     "accountId": " ws-1 "
+    }
+   }
+  }
+ },
+ {
+  "name": "old version misses models",
+  "settings": {},
+  "scenario": {
+   "userAgent": "x/0.150.0 (y)",
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "chatgpt",
+      "email": "someone@example.invalid",
+      "planType": "plus"
+     },
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {},
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "limitId": "codex",
+      "planType": "pro",
+      "primary": {
+       "usedPercent": 12,
+       "windowDurationMins": 300,
+       "resetsAt": 1798000000
+      },
+      "secondary": {
+       "usedPercent": 140,
+       "windowDurationMins": 10080,
+       "resetsAt": 1798500000
+      }
+     },
+     "rateLimitsByLimitId": null,
+     "rateLimitResetCredits": {
+      "availableCount": 2,
+      "credits": [
+       {
+        "id": "a",
+        "status": "available",
+        "expiresAt": 1798900000,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       },
+       {
+        "id": "b",
+        "status": "redeemed",
+        "expiresAt": 1,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       }
+      ]
+     },
+     "accountId": " ws-1 "
+    }
+   }
+  }
+ },
+ {
+  "name": "signed out",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": null,
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {},
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "limitId": "codex",
+      "planType": "pro",
+      "primary": {
+       "usedPercent": 12,
+       "windowDurationMins": 300,
+       "resetsAt": 1798000000
+      },
+      "secondary": {
+       "usedPercent": 140,
+       "windowDurationMins": 10080,
+       "resetsAt": 1798500000
+      }
+     },
+     "rateLimitsByLimitId": null,
+     "rateLimitResetCredits": {
+      "availableCount": 2,
+      "credits": [
+       {
+        "id": "a",
+        "status": "available",
+        "expiresAt": 1798900000,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       },
+       {
+        "id": "b",
+        "status": "redeemed",
+        "expiresAt": 1,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       }
+      ]
+     },
+     "accountId": " ws-1 "
+    }
+   }
+  }
+ },
+ {
+  "name": "signed out with home",
+  "settings": {
+   "homePath": "$HOME/work home"
+  },
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": null,
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {},
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "limitId": "codex",
+      "planType": "pro",
+      "primary": {
+       "usedPercent": 12,
+       "windowDurationMins": 300,
+       "resetsAt": 1798000000
+      },
+      "secondary": {
+       "usedPercent": 140,
+       "windowDurationMins": 10080,
+       "resetsAt": 1798500000
+      }
+     },
+     "rateLimitsByLimitId": null,
+     "rateLimitResetCredits": {
+      "availableCount": 2,
+      "credits": [
+       {
+        "id": "a",
+        "status": "available",
+        "expiresAt": 1798900000,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       },
+       {
+        "id": "b",
+        "status": "redeemed",
+        "expiresAt": 1,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       }
+      ]
+     },
+     "accountId": " ws-1 "
+    }
+   }
+  }
+ },
+ {
+  "name": "no sign-in needed",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": null,
+     "requiresOpenaiAuth": false
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {},
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "limitId": "codex",
+      "planType": "pro",
+      "primary": {
+       "usedPercent": 12,
+       "windowDurationMins": 300,
+       "resetsAt": 1798000000
+      },
+      "secondary": {
+       "usedPercent": 140,
+       "windowDurationMins": 10080,
+       "resetsAt": 1798500000
+      }
+     },
+     "rateLimitsByLimitId": null,
+     "rateLimitResetCredits": {
+      "availableCount": 2,
+      "credits": [
+       {
+        "id": "a",
+        "status": "available",
+        "expiresAt": 1798900000,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       },
+       {
+        "id": "b",
+        "status": "redeemed",
+        "expiresAt": 1,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       }
+      ]
+     },
+     "accountId": " ws-1 "
+    }
+   }
+  }
+ },
+ {
+  "name": "api key",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "apiKey"
+     },
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {
+      "features": {
+       "api_key_cyber_access_programs": false
+      }
+     },
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "limitId": "codex",
+      "planType": "pro",
+      "primary": {
+       "usedPercent": 12,
+       "windowDurationMins": 300,
+       "resetsAt": 1798000000
+      },
+      "secondary": {
+       "usedPercent": 140,
+       "windowDurationMins": 10080,
+       "resetsAt": 1798500000
+      }
+     },
+     "rateLimitsByLimitId": null,
+     "rateLimitResetCredits": {
+      "availableCount": 2,
+      "credits": [
+       {
+        "id": "a",
+        "status": "available",
+        "expiresAt": 1798900000,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       },
+       {
+        "id": "b",
+        "status": "redeemed",
+        "expiresAt": 1,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       }
+      ]
+     },
+     "accountId": " ws-1 "
+    }
+   }
+  }
+ },
+ {
+  "name": "bedrock",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "amazonBedrock"
+     },
+     "requiresOpenaiAuth": false
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {},
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "limitId": "codex",
+      "planType": "pro",
+      "primary": {
+       "usedPercent": 12,
+       "windowDurationMins": 300,
+       "resetsAt": 1798000000
+      },
+      "secondary": {
+       "usedPercent": 140,
+       "windowDurationMins": 10080,
+       "resetsAt": 1798500000
+      }
+     },
+     "rateLimitsByLimitId": null,
+     "rateLimitResetCredits": {
+      "availableCount": 2,
+      "credits": [
+       {
+        "id": "a",
+        "status": "available",
+        "expiresAt": 1798900000,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       },
+       {
+        "id": "b",
+        "status": "redeemed",
+        "expiresAt": 1,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       }
+      ]
+     },
+     "accountId": " ws-1 "
+    }
+   }
+  }
+ },
+ {
+  "name": "gcp",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "gcp"
+     },
+     "requiresOpenaiAuth": false
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {},
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "limitId": "codex",
+      "planType": "pro",
+      "primary": {
+       "usedPercent": 12,
+       "windowDurationMins": 300,
+       "resetsAt": 1798000000
+      },
+      "secondary": {
+       "usedPercent": 140,
+       "windowDurationMins": 10080,
+       "resetsAt": 1798500000
+      }
+     },
+     "rateLimitsByLimitId": null,
+     "rateLimitResetCredits": {
+      "availableCount": 2,
+      "credits": [
+       {
+        "id": "a",
+        "status": "available",
+        "expiresAt": 1798900000,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       },
+       {
+        "id": "b",
+        "status": "redeemed",
+        "expiresAt": 1,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       }
+      ]
+     },
+     "accountId": " ws-1 "
+    }
+   }
+  }
+ },
+ {
+  "name": "plan free",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "chatgpt",
+      "email": null,
+      "planType": "free"
+     },
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {},
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "planType": "unknown"
+     },
+     "rateLimitsByLimitId": null
+    }
+   }
+  }
+ },
+ {
+  "name": "plan go",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "chatgpt",
+      "email": null,
+      "planType": "go"
+     },
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {},
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "planType": "unknown"
+     },
+     "rateLimitsByLimitId": null
+    }
+   }
+  }
+ },
+ {
+  "name": "plan prolite",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "chatgpt",
+      "email": null,
+      "planType": "prolite"
+     },
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {},
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "planType": "unknown"
+     },
+     "rateLimitsByLimitId": null
+    }
+   }
+  }
+ },
+ {
+  "name": "plan promax",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "chatgpt",
+      "email": null,
+      "planType": "promax"
+     },
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {},
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "planType": "unknown"
+     },
+     "rateLimitsByLimitId": null
+    }
+   }
+  }
+ },
+ {
+  "name": "plan self_serve_business_prolite",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "chatgpt",
+      "email": null,
+      "planType": "self_serve_business_prolite"
+     },
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {},
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "planType": "unknown"
+     },
+     "rateLimitsByLimitId": null
+    }
+   }
+  }
+ },
+ {
+  "name": "plan business",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "chatgpt",
+      "email": null,
+      "planType": "business"
+     },
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {},
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "planType": "unknown"
+     },
+     "rateLimitsByLimitId": null
+    }
+   }
+  }
+ },
+ {
+  "name": "plan enterprise",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "chatgpt",
+      "email": null,
+      "planType": "enterprise"
+     },
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {},
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "planType": "unknown"
+     },
+     "rateLimitsByLimitId": null
+    }
+   }
+  }
+ },
+ {
+  "name": "plan edu",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "chatgpt",
+      "email": null,
+      "planType": "edu"
+     },
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {},
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "planType": "unknown"
+     },
+     "rateLimitsByLimitId": null
+    }
+   }
+  }
+ },
+ {
+  "name": "plan unknown",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "chatgpt",
+      "email": null,
+      "planType": "unknown"
+     },
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {},
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "planType": "unknown"
+     },
+     "rateLimitsByLimitId": null
+    }
+   }
+  }
+ },
+ {
+  "name": "custom base url",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "chatgpt",
+      "email": "someone@example.invalid",
+      "planType": "plus"
+     },
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {
+      "openai_base_url": "http://gw.example.com:80/v1"
+     },
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "limitId": "codex",
+      "planType": "pro",
+      "primary": {
+       "usedPercent": 12,
+       "windowDurationMins": 300,
+       "resetsAt": 1798000000
+      },
+      "secondary": {
+       "usedPercent": 140,
+       "windowDurationMins": 10080,
+       "resetsAt": 1798500000
+      }
+     },
+     "rateLimitsByLimitId": null,
+     "rateLimitResetCredits": {
+      "availableCount": 2,
+      "credits": [
+       {
+        "id": "a",
+        "status": "available",
+        "expiresAt": 1798900000,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       },
+       {
+        "id": "b",
+        "status": "redeemed",
+        "expiresAt": 1,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       }
+      ]
+     },
+     "accountId": " ws-1 "
+    }
+   }
+  }
+ },
+ {
+  "name": "custom provider",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "chatgpt",
+      "email": "someone@example.invalid",
+      "planType": "plus"
+     },
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {
+      "model_provider": "gw",
+      "model_providers": {
+       "gw": {
+        "base_url": "https://gw.example.com:8443/v1"
+       }
+      }
+     },
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "limitId": "codex",
+      "planType": "pro",
+      "primary": {
+       "usedPercent": 12,
+       "windowDurationMins": 300,
+       "resetsAt": 1798000000
+      },
+      "secondary": {
+       "usedPercent": 140,
+       "windowDurationMins": 10080,
+       "resetsAt": 1798500000
+      }
+     },
+     "rateLimitsByLimitId": null,
+     "rateLimitResetCredits": {
+      "availableCount": 2,
+      "credits": [
+       {
+        "id": "a",
+        "status": "available",
+        "expiresAt": 1798900000,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       },
+       {
+        "id": "b",
+        "status": "redeemed",
+        "expiresAt": 1,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       }
+      ]
+     },
+     "accountId": " ws-1 "
+    }
+   }
+  }
+ },
+ {
+  "name": "missing provider",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "chatgpt",
+      "email": "someone@example.invalid",
+      "planType": "plus"
+     },
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {
+      "model_provider": "gone"
+     },
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "limitId": "codex",
+      "planType": "pro",
+      "primary": {
+       "usedPercent": 12,
+       "windowDurationMins": 300,
+       "resetsAt": 1798000000
+      },
+      "secondary": {
+       "usedPercent": 140,
+       "windowDurationMins": 10080,
+       "resetsAt": 1798500000
+      }
+     },
+     "rateLimitsByLimitId": null,
+     "rateLimitResetCredits": {
+      "availableCount": 2,
+      "credits": [
+       {
+        "id": "a",
+        "status": "available",
+        "expiresAt": 1798900000,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       },
+       {
+        "id": "b",
+        "status": "redeemed",
+        "expiresAt": 1,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       }
+      ]
+     },
+     "accountId": " ws-1 "
+    }
+   }
+  }
+ },
+ {
+  "name": "openai provider by address",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "chatgpt",
+      "email": "someone@example.invalid",
+      "planType": "plus"
+     },
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {
+      "model_provider": "o",
+      "model_providers": {
+       "o": {
+        "base_url": "https://api.openai.com/v1"
+       }
+      }
+     },
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "limitId": "codex",
+      "planType": "pro",
+      "primary": {
+       "usedPercent": 12,
+       "windowDurationMins": 300,
+       "resetsAt": 1798000000
+      },
+      "secondary": {
+       "usedPercent": 140,
+       "windowDurationMins": 10080,
+       "resetsAt": 1798500000
+      }
+     },
+     "rateLimitsByLimitId": null,
+     "rateLimitResetCredits": {
+      "availableCount": 2,
+      "credits": [
+       {
+        "id": "a",
+        "status": "available",
+        "expiresAt": 1798900000,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       },
+       {
+        "id": "b",
+        "status": "redeemed",
+        "expiresAt": 1,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       }
+      ]
+     },
+     "accountId": " ws-1 "
+    }
+   }
+  }
+ },
+ {
+  "name": "config unreadable",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "chatgpt",
+      "email": "someone@example.invalid",
+      "planType": "plus"
+     },
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "error": {
+      "code": -32000,
+      "message": "broken config"
+     }
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "limitId": "codex",
+      "planType": "pro",
+      "primary": {
+       "usedPercent": 12,
+       "windowDurationMins": 300,
+       "resetsAt": 1798000000
+      },
+      "secondary": {
+       "usedPercent": 140,
+       "windowDurationMins": 10080,
+       "resetsAt": 1798500000
+      }
+     },
+     "rateLimitsByLimitId": null,
+     "rateLimitResetCredits": {
+      "availableCount": 2,
+      "credits": [
+       {
+        "id": "a",
+        "status": "available",
+        "expiresAt": 1798900000,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       },
+       {
+        "id": "b",
+        "status": "redeemed",
+        "expiresAt": 1,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       }
+      ]
+     },
+     "accountId": " ws-1 "
+    }
+   }
+  }
+ },
+ {
+  "name": "config silent",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "chatgpt",
+      "email": "someone@example.invalid",
+      "planType": "plus"
+     },
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": "never",
+    "configRequirements/read": "never",
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "limitId": "codex",
+      "planType": "pro",
+      "primary": {
+       "usedPercent": 12,
+       "windowDurationMins": 300,
+       "resetsAt": 1798000000
+      },
+      "secondary": {
+       "usedPercent": 140,
+       "windowDurationMins": 10080,
+       "resetsAt": 1798500000
+      }
+     },
+     "rateLimitsByLimitId": null,
+     "rateLimitResetCredits": {
+      "availableCount": 2,
+      "credits": [
+       {
+        "id": "a",
+        "status": "available",
+        "expiresAt": 1798900000,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       },
+       {
+        "id": "b",
+        "status": "redeemed",
+        "expiresAt": 1,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       }
+      ]
+     },
+     "accountId": " ws-1 "
+    }
+   }
+  }
+ },
+ {
+  "name": "usage refused",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "chatgpt",
+      "email": "someone@example.invalid",
+      "planType": "plus"
+     },
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {},
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "error": {
+      "code": -32603,
+      "message": "no"
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "usage by limit id",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "chatgpt",
+      "email": "someone@example.invalid",
+      "planType": "plus"
+     },
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {},
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "limitId": "other",
+      "primary": {
+       "usedPercent": 1,
+       "windowDurationMins": 300,
+       "resetsAt": 1798000000
+      }
+     },
+     "rateLimitsByLimitId": {
+      "codex": {
+       "limitId": "codex",
+       "planType": "go",
+       "primary": {
+        "usedPercent": 33,
+        "windowDurationMins": 43200,
+        "resetsAt": 1798000000
+       },
+       "individualLimit": {
+        "limit": "5",
+        "used": "1",
+        "remainingPercent": 80,
+        "resetsAt": 1798000000
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "sandbox rules",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "chatgpt",
+      "email": "someone@example.invalid",
+      "planType": "plus"
+     },
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {},
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": {
+      "allowedSandboxModes": [
+       "read-only",
+       "workspace-write"
+      ]
+     }
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "limitId": "codex",
+      "planType": "pro",
+      "primary": {
+       "usedPercent": 12,
+       "windowDurationMins": 300,
+       "resetsAt": 1798000000
+      },
+      "secondary": {
+       "usedPercent": 140,
+       "windowDurationMins": 10080,
+       "resetsAt": 1798500000
+      }
+     },
+     "rateLimitsByLimitId": null,
+     "rateLimitResetCredits": {
+      "availableCount": 2,
+      "credits": [
+       {
+        "id": "a",
+        "status": "available",
+        "expiresAt": 1798900000,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       },
+       {
+        "id": "b",
+        "status": "redeemed",
+        "expiresAt": 1,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       }
+      ]
+     },
+     "accountId": " ws-1 "
+    }
+   }
+  }
+ },
+ {
+  "name": "no sandbox left",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "chatgpt",
+      "email": "someone@example.invalid",
+      "planType": "plus"
+     },
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {},
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": {
+      "allowedSandboxModes": []
+     }
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "limitId": "codex",
+      "planType": "pro",
+      "primary": {
+       "usedPercent": 12,
+       "windowDurationMins": 300,
+       "resetsAt": 1798000000
+      },
+      "secondary": {
+       "usedPercent": 140,
+       "windowDurationMins": 10080,
+       "resetsAt": 1798500000
+      }
+     },
+     "rateLimitsByLimitId": null,
+     "rateLimitResetCredits": {
+      "availableCount": 2,
+      "credits": [
+       {
+        "id": "a",
+        "status": "available",
+        "expiresAt": 1798900000,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       },
+       {
+        "id": "b",
+        "status": "redeemed",
+        "expiresAt": 1,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       }
+      ]
+     },
+     "accountId": " ws-1 "
+    }
+   }
+  }
+ },
+ {
+  "name": "models refused",
+  "settings": {},
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "account": {
+      "type": "chatgpt",
+      "email": "someone@example.invalid",
+      "planType": "plus"
+     },
+     "requiresOpenaiAuth": true
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": {
+     "error": {
+      "code": -32000,
+      "message": "list broke"
+     }
+    },
+    "config/read": {
+     "config": {},
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "limitId": "codex",
+      "planType": "pro",
+      "primary": {
+       "usedPercent": 12,
+       "windowDurationMins": 300,
+       "resetsAt": 1798000000
+      },
+      "secondary": {
+       "usedPercent": 140,
+       "windowDurationMins": 10080,
+       "resetsAt": 1798500000
+      }
+     },
+     "rateLimitsByLimitId": null,
+     "rateLimitResetCredits": {
+      "availableCount": 2,
+      "credits": [
+       {
+        "id": "a",
+        "status": "available",
+        "expiresAt": 1798900000,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       },
+       {
+        "id": "b",
+        "status": "redeemed",
+        "expiresAt": 1,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       }
+      ]
+     },
+     "accountId": " ws-1 "
+    }
+   }
+  }
+ },
+ {
+  "name": "account refused",
+  "settings": {
+   "customModels": [
+    "mine"
+   ]
+  },
+  "scenario": {
+   "answers": {
+    "account/read": {
+     "error": {
+      "code": -32000,
+      "message": "account broke"
+     }
+    },
+    "skills/list": {
+     "data": [
+      {
+       "cwd": "elsewhere",
+       "errors": [],
+       "skills": [
+        {
+         "name": "tidy",
+         "description": "Tidies",
+         "path": "/s/tidy/SKILL.md",
+         "enabled": true,
+         "scope": "user"
+        },
+        {
+         "name": "plan",
+         "description": "",
+         "path": "/s/plan/SKILL.md",
+         "enabled": false,
+         "scope": "repo",
+         "shortDescription": "Plans",
+         "interface": {
+          "displayName": "Planner",
+          "shortDescription": "other"
+         }
+        },
+        {
+         "name": "x",
+         "description": "d",
+         "path": "/s/x/SKILL.md",
+         "enabled": true,
+         "scope": "system",
+         "interface": {
+          "shortDescription": "From interface"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "model/list": [
+     {
+      "data": [
+       {
+        "id": "gpt-6-sol",
+        "model": "gpt-6-sol",
+        "displayName": "GPT-6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": true,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ],
+        "serviceTiers": [
+         {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+         },
+         {
+          "id": "ultrafast",
+          "name": "Ultrafast",
+          "description": "x"
+         }
+        ],
+        "availableAccessPrograms": {
+         "cyber": [
+          "standard",
+          "daybreakBlue"
+         ]
+        }
+       },
+       {
+        "id": "gpt-6-astra",
+        "model": "gpt-6-astra",
+        "displayName": "GPT-6-ASTRA",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "audio"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "xhigh",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": "1"
+     },
+     {
+      "data": [
+       {
+        "id": "gpt-5.6-sol",
+        "model": "gpt-5.6-sol",
+        "displayName": "GPT-5.6-SOL",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       },
+       {
+        "id": "strange",
+        "model": "strange",
+        "displayName": "STRANGE",
+        "description": "",
+        "hidden": false,
+        "isDefault": false,
+        "inputModalities": [
+         "text",
+         "image"
+        ],
+        "supportsPersonality": false,
+        "defaultReasoningEffort": "medium",
+        "supportedReasoningEfforts": [
+         {
+          "reasoningEffort": "low",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "medium",
+          "description": ""
+         },
+         {
+          "reasoningEffort": "xhigh",
+          "description": ""
+         }
+        ]
+       }
+      ],
+      "nextCursor": null
+     }
+    ],
+    "config/read": {
+     "config": {},
+     "origins": {}
+    },
+    "configRequirements/read": {
+     "requirements": null
+    },
+    "account/rateLimits/read": {
+     "rateLimits": {
+      "limitId": "codex",
+      "planType": "pro",
+      "primary": {
+       "usedPercent": 12,
+       "windowDurationMins": 300,
+       "resetsAt": 1798000000
+      },
+      "secondary": {
+       "usedPercent": 140,
+       "windowDurationMins": 10080,
+       "resetsAt": 1798500000
+      }
+     },
+     "rateLimitsByLimitId": null,
+     "rateLimitResetCredits": {
+      "availableCount": 2,
+      "credits": [
+       {
+        "id": "a",
+        "status": "available",
+        "expiresAt": 1798900000,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       },
+       {
+        "id": "b",
+        "status": "redeemed",
+        "expiresAt": 1,
+        "grantedAt": 1,
+        "resetType": "codexRateLimits"
+       }
+      ]
+     },
+     "accountId": " ws-1 "
+    }
+   },
+   "versionOutput": "codex-cli 0.178.2-alpha.1\n"
+  }
+ },
+ {
+  "name": "exits at once",
+  "settings": {},
+  "scenario": {
+   "exit": {
+    "code": 3,
+    "stderr": "error: unexpected argument\n"
+   },
+   "versionOutput": "0.120.0\r\n"
+  }
+ },
+ {
+  "name": "exits, other banner",
+  "settings": {},
+  "scenario": {
+   "exit": {
+    "code": 1,
+    "stderr": ""
+   },
+   "versionOutput": "wrapper v1.2.3\nmore\n"
+  }
+ },
+ {
+  "name": "exits, version fails",
+  "settings": {},
+  "scenario": {
+   "exit": {
+    "code": 1,
+    "stderr": ""
+   },
+   "versionExit": 2
+  }
+ },
+ {
+  "name": "missing program",
+  "settings": {
+   "binaryPath": "$HOME/none/codex-gone"
+  },
+  "scenario": {}
+ },
+ {
+  "name": "disabled",
+  "settings": {
+   "enabled": false,
+   "customModels": [
+    "mine"
+   ]
+  },
+  "scenario": {}
+ }
+]

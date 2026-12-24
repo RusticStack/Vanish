@@ -2209,7 +2209,6 @@ dependencies = [
  "hyper",
  "hyper-util",
  "indexmap",
- "memchr",
  "parking_lot",
  "regex",
  "serde",
@@ -2253,6 +2252,16 @@ dependencies = [
  "serde_json",
  "url",
  "vanish-contracts",
+ "vanish-contracts-derive",
+]
+
+[[package]]
+name = "vanish-contracts-derive"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -2284,7 +2293,9 @@ dependencies = [
  "vanish-core",
  "vanish-db",
  "vanish-git",
+ "vanish-github",
  "vanish-rpc",
+ "vanish-workspace",
 ]
 
 [[package]]
@@ -2408,13 +2419,17 @@ dependencies = [
  "getrandom 0.4.4",
  "indexmap",
  "regex-lite",
+ "saphyr-parser",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror",
  "tokio",
  "tracing",
+ "url",
  "vanish-acp",
+ "vanish-ansi",
  "vanish-claude",
  "vanish-codex",
  "vanish-contracts",

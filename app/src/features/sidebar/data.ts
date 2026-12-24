@@ -47,8 +47,7 @@ export interface ThreadRow {
   /** Key of its project among `projects()`; null for a chat without one. */
   project: string | null;
   projectTitle: string | null;
-  /** Named only while there is more than one server, or the row's layout asks for it. */
-  serverLabel: string | null;
+  serverLabel: string;
   thisMachine: boolean;
   branch: string | null;
   inWorktree: boolean;
@@ -292,3 +291,6 @@ let data: SidebarData | null = null;
 
 /** Made at the first use: while modules load there is no client yet. */
 export const sidebarData = () => (data ??= fixtureSidebar());
+
+/** Other data in its place, before anything is drawn: the pictures' samples. */
+export const provideSidebarData = (other: SidebarData) => void (data = other);

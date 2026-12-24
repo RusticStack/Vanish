@@ -1,5 +1,5 @@
 // Text and changes to read before an answer: all of it, however long, without drawing all of it.
-import { computed, View, windowSize } from "nsh";
+import { computed, Text, View, windowSize } from "nsh";
 import { DiffView, Editor, type EditorDecoration } from "nsh/base";
 import { cx } from "../../ui";
 import type { TextMark } from "./data";
@@ -54,12 +54,29 @@ export function RequestPatch(props: { patch: string; expanded: boolean }) {
     for (let at = props.patch.indexOf("\n"); at >= 0 && count < 200; at = props.patch.indexOf("\n", at + 1)) count += 1;
     return count;
   });
+  // Where each part begins in the new file; several files have no single count.
+  const starts = computed(() => {
+    const files = props.patch.match(/^\+\+\+ /gm)?.length ?? 0;
+    return files > 1 ? [] : Array.from(props.patch.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)/gm), (found) => found[1]!);
+  });
   return (
     <View
       class={cx("overflow-hidden rounded-lg border border-border bg-background")}
       style={{ height: Math.min(rows() + 1, props.expanded ? roomy() : 11) * ROW }}
     >
-      <DiffView patch={props.patch} layout="unified" lineHeight={ROW} softWrap class="flex-1" />
+      <DiffView
+        patch={props.patch}
+        layout="unified"
+        lineHeight={ROW}
+        softWrap
+        class="flex-1"
+        renderSeparator={(part) => (
+          <View class="h-full flex-row items-center gap-2 bg-muted px-3">
+            <Text class="shrink-0 text-xs text-muted-foreground">{starts()[part.gap] ? `Line ${starts()[part.gap]}` : "…"}</Text>
+            <Text class="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{part.header ?? ""}</Text>
+          </View>
+        )}
+      />
     </View>
   );
 }

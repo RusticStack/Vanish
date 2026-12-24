@@ -128,7 +128,7 @@ TraceFileReadFailed = "trace-file-read-failed",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct CompactServerConfig {
@@ -348,7 +348,7 @@ KeybindingsInvalidEntry(ServerConfigIssueKeybindingsInvalidEntry) = Some("keybin
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfigIssueKeybindingsMalformedConfig {
     pub kind: lit::KeybindingsMalformedConfig,
@@ -356,7 +356,7 @@ pub struct ServerConfigIssueKeybindingsMalformedConfig {
     pub message: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfigIssueKeybindingsInvalidEntry {
     pub kind: lit::KeybindingsInvalidEntry,
@@ -366,7 +366,7 @@ pub struct ServerConfigIssueKeybindingsInvalidEntry {
     pub index: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProvider {
     #[serde(
@@ -517,7 +517,7 @@ pub struct ServerProvider {
     pub loaded_catalog_digest: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpStartupFailure {
     pub name: String,
@@ -541,21 +541,21 @@ Project = "project",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpStartupFailureSignIn {
     pub thread_id: ThreadId,
     pub provider_thread_id: ProviderThreadId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProviderContinuation {
     #[serde(deserialize_with = "de_string")]
     pub group_key: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProviderSetup {
     pub can_authenticate: bool,
@@ -568,7 +568,7 @@ pub struct ServerProviderSetup {
     pub documentation_url: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProviderRuntimePaths {
     #[serde(deserialize_with = "de_string")]
@@ -577,7 +577,7 @@ pub struct ServerProviderRuntimePaths {
     pub shadow_home_path: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProviderAuth {
     pub status: ServerProviderAuthStatus,
@@ -623,7 +623,7 @@ pub struct ServerProviderAuth {
     pub endpoint_unknown: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProviderModel {
     #[serde(deserialize_with = "de_string")]
@@ -663,7 +663,7 @@ pub struct ServerProviderModel {
     pub capabilities: Option<ModelCapabilities>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProviderUpdateRequiredModel {
     #[serde(deserialize_with = "de_string")]
@@ -676,7 +676,7 @@ pub struct ServerProviderUpdateRequiredModel {
     pub min_version: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProviderSlashCommand {
     #[serde(deserialize_with = "de_string")]
@@ -691,14 +691,14 @@ pub struct ServerProviderSlashCommand {
     pub input: Option<ServerProviderSlashCommandInput>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProviderSlashCommandInput {
     #[serde(deserialize_with = "de_string")]
     pub hint: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProviderSkill {
     #[serde(deserialize_with = "de_string")]
@@ -736,7 +736,7 @@ pub struct ServerProviderSkill {
     pub user_invocable: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProviderWorkspaceSnapshot {
     #[serde(deserialize_with = "de_string")]
@@ -760,7 +760,7 @@ pub struct ServerProviderWorkspaceSnapshot {
     pub models_pending: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProviderVersionAdvisory {
     pub status: ServerProviderVersionAdvisoryStatus,
@@ -784,7 +784,7 @@ pub struct ServerProviderVersionAdvisory {
     pub message: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProviderCompatibilityAdvisory {
     pub status: ServerProviderCompatibilityStatus,
@@ -802,7 +802,7 @@ pub struct ServerProviderCompatibilityAdvisory {
     pub recommended_range: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProviderUpdateState {
     pub status: ServerProviderUpdateStatus,
@@ -816,7 +816,7 @@ pub struct ServerProviderUpdateState {
     pub output: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerDirectEndpoint {
     pub kind: ServerDirectEndpointKind,
@@ -824,7 +824,7 @@ pub struct ServerDirectEndpoint {
     pub http_base_url: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerObservability {
     #[serde(deserialize_with = "de_string")]
@@ -884,14 +884,14 @@ pub struct ServerObservability {
     pub browser_trace_upload: Option<ServerObservabilityBrowserTraceUpload>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerObservabilityBrowserTraceUpload {
     pub gzip: bool,
     pub sample_routine_spans: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerFeatureFlags {
     #[serde(
@@ -902,7 +902,7 @@ pub struct ServerFeatureFlags {
     pub secret_providers: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerEventLoopStall {
     pub detected_at: String,
@@ -919,7 +919,7 @@ pub struct ServerEventLoopStall {
     pub cpu_count: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentTheme {
     #[serde(deserialize_with = "de_string_2")]
@@ -963,7 +963,7 @@ pub struct EnvironmentTheme {
     pub background: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentThemeVariants {
     #[serde(
@@ -980,7 +980,7 @@ pub struct EnvironmentThemeVariants {
     pub dark: Option<IndexMap<String, String>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DatabaseMigrationProgress {
     #[serde(deserialize_with = "de_u64_3")]
@@ -995,14 +995,14 @@ pub struct DatabaseMigrationProgress {
     pub long: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopUpdateCommitInput {
     #[serde(deserialize_with = "de_string")]
     pub request_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentThemeFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1038,7 +1038,7 @@ pub struct EnvironmentThemeFile {
     pub css: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OtlpEndpointCheckInput {
     pub signal: OtlpSignal,
@@ -1054,7 +1054,7 @@ Unreachable(OtlpEndpointCheckResultUnreachable) = Some("Unreachable"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OtlpEndpointCheckResultAccepted {
     #[serde(rename = "_tag")]
@@ -1063,7 +1063,7 @@ pub struct OtlpEndpointCheckResultAccepted {
     pub latency_ms: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OtlpEndpointCheckResultRejected {
     #[serde(rename = "_tag")]
@@ -1072,7 +1072,7 @@ pub struct OtlpEndpointCheckResultRejected {
     pub status: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OtlpEndpointCheckResultUnreachable {
     #[serde(rename = "_tag")]
@@ -1080,14 +1080,14 @@ pub struct OtlpEndpointCheckResultUnreachable {
     pub timed_out: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderRuntimeModeLimit {
     pub mode: RuntimeMode,
     pub reason: ProviderRuntimeModeLimitReason,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderRuntimeModeLimitsInput {
     pub instance_id: ProviderInstanceId,
@@ -1095,14 +1095,14 @@ pub struct ProviderRuntimeModeLimitsInput {
     pub cwd: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderRuntimeModeLimitsResult {
     #[serde(deserialize_with = "de_plain_vec_provider_runtime_mode_limit")]
     pub limits: Vec<ProviderRuntimeModeLimit>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfig {
     pub environment: ExecutionEnvironmentDescriptor,
@@ -1290,7 +1290,7 @@ pub struct ServerConfig {
     pub host_pressure: Option<HostPressure>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfigCheckStampsUpdatedPayload {
     #[serde(
@@ -1307,7 +1307,7 @@ pub struct ServerConfigCheckStampsUpdatedPayload {
     pub usage_limit_sources: Option<Vec<UsageLimitSourceCheckStamp>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProviderCheckStamp {
     pub instance_id: ProviderInstanceId,
@@ -1331,7 +1331,7 @@ pub struct ServerProviderCheckStamp {
     pub version_advisory_checked_at: Option<Option<String>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageLimitSourceCheckStamp {
     pub id: UsageLimitSourceId,
@@ -1343,7 +1343,7 @@ pub struct UsageLimitSourceCheckStamp {
     pub checked_at: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfigDiscoveryUpdatedPayload {
     #[serde(
@@ -1378,13 +1378,13 @@ pub struct ServerConfigDiscoveryUpdatedPayload {
     pub direct_endpoints: Option<Vec<ServerDirectEndpoint>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfigEnvironmentThemesUpdatedPayload {
     pub themes: Vec<EnvironmentTheme>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfigKeybindingsUpdatedPayload {
     #[serde(deserialize_with = "de_vec_resolved_keybinding_rule")]
@@ -1399,7 +1399,7 @@ pub struct ServerConfigKeybindingsUpdatedPayload {
     pub overrides_only: Option<lit::True>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfigProviderStatusDeltasPayload {
     #[serde(deserialize_with = "de_plain_vec_server_provider_delta")]
@@ -1412,7 +1412,7 @@ pub struct ServerConfigProviderStatusDeltasPayload {
     pub model_capability_profiles: Option<IndexMap<String, Vec<ProviderOptionDescriptor>>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProviderDelta {
     #[serde(
@@ -1570,7 +1570,7 @@ pub struct ServerProviderDelta {
     pub loaded_catalog_digest: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfigProviderStatusesPayload {
     #[serde(deserialize_with = "de_plain_vec_server_provider")]
@@ -1583,13 +1583,13 @@ pub struct ServerConfigProviderStatusesPayload {
     pub model_capability_profiles: Option<IndexMap<String, Vec<ProviderOptionDescriptor>>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfigSettingsUpdatedPayload {
     pub settings: ServerSettingsFullWire,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfigStreamCheckStampsUpdatedEvent {
     pub version: lit::N1,
@@ -1597,7 +1597,7 @@ pub struct ServerConfigStreamCheckStampsUpdatedEvent {
     pub payload: ServerConfigCheckStampsUpdatedPayload,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfigStreamCompactSnapshotEvent {
     pub version: lit::N1,
@@ -1605,7 +1605,7 @@ pub struct ServerConfigStreamCompactSnapshotEvent {
     pub config: CompactServerConfig,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfigStreamDiscoveryUpdatedEvent {
     pub version: lit::N1,
@@ -1613,7 +1613,7 @@ pub struct ServerConfigStreamDiscoveryUpdatedEvent {
     pub payload: ServerConfigDiscoveryUpdatedPayload,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfigStreamEnvironmentThemesUpdatedEvent {
     pub version: lit::N1,
@@ -1639,7 +1639,7 @@ CheckStampsUpdated(ServerConfigStreamCheckStampsUpdatedEvent) = Some("checkStamp
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfigStreamSnapshotEvent {
     pub version: lit::N1,
@@ -1647,7 +1647,7 @@ pub struct ServerConfigStreamSnapshotEvent {
     pub config: ServerConfig,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfigStreamSnapshotUnchangedEvent {
     pub version: lit::N1,
@@ -1672,7 +1672,7 @@ pub struct ServerConfigStreamSnapshotUnchangedEvent {
     pub provider_check_stamps: Option<Vec<ServerProviderCheckStamp>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfigStreamKeybindingsUpdatedEvent {
     pub version: lit::N1,
@@ -1680,7 +1680,7 @@ pub struct ServerConfigStreamKeybindingsUpdatedEvent {
     pub payload: ServerConfigKeybindingsUpdatedPayload,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfigStreamProviderStatusesEvent {
     pub version: lit::N1,
@@ -1688,7 +1688,7 @@ pub struct ServerConfigStreamProviderStatusesEvent {
     pub payload: ServerConfigProviderStatusesPayload,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfigStreamProviderStatusDeltasEvent {
     pub version: lit::N1,
@@ -1696,7 +1696,7 @@ pub struct ServerConfigStreamProviderStatusDeltasEvent {
     pub payload: ServerConfigProviderStatusDeltasPayload,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfigStreamSettingsUpdatedEvent {
     pub version: lit::N1,
@@ -1704,7 +1704,7 @@ pub struct ServerConfigStreamSettingsUpdatedEvent {
     pub payload: ServerConfigSettingsUpdatedPayload,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfigStreamSettingsPatchedEvent {
     pub version: lit::N1,
@@ -1712,7 +1712,7 @@ pub struct ServerConfigStreamSettingsPatchedEvent {
     pub payload: ServerSettingsWirePatch,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfigStreamUsageLimitSourcesUpdatedEvent {
     pub version: lit::N1,
@@ -1720,14 +1720,14 @@ pub struct ServerConfigStreamUsageLimitSourcesUpdatedEvent {
     pub payload: ServerConfigUsageLimitSourcesUpdatedPayload,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfigUsageLimitSourcesUpdatedPayload {
     #[serde(deserialize_with = "de_plain_vec_usage_limit_source_snapshot")]
     pub sources: Vec<UsageLimitSourceSnapshot>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfigStreamHostPressureUpdatedEvent {
     pub version: lit::N1,
@@ -1735,7 +1735,7 @@ pub struct ServerConfigStreamHostPressureUpdatedEvent {
     pub payload: HostPressure,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfigUpdatedPayload {
     #[serde(deserialize_with = "de_plain_vec_server_config_issue")]
@@ -1746,7 +1746,7 @@ pub struct ServerConfigUpdatedPayload {
     pub settings: Option<ServerSettingsFullWire>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerLifecycleLegacyThreadMigrationPayload {
     pub status: ServerLifecycleLegacyThreadMigrationPayloadStatus,
@@ -1761,7 +1761,7 @@ Complete = "complete",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerLifecycleReadyPayload {
     pub at: String,
@@ -1774,7 +1774,7 @@ pub struct ServerLifecycleReadyPayload {
     pub update_outcome: Option<ServerSelfUpdateOutcome>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerSelfUpdateOutcome {
     #[serde(deserialize_with = "de_string")]
@@ -1808,7 +1808,7 @@ LegacyThreadMigration(ServerLifecycleStreamLegacyThreadMigrationEvent) = Some("l
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerLifecycleStreamWelcomeEvent {
     pub version: lit::N1,
@@ -1818,7 +1818,7 @@ pub struct ServerLifecycleStreamWelcomeEvent {
     pub payload: ServerLifecycleWelcomePayload,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerLifecycleWelcomePayload {
     pub environment: ExecutionEnvironmentDescriptor,
@@ -1845,7 +1845,7 @@ Complete = "complete",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerLifecycleStreamReadyEvent {
     pub version: lit::N1,
@@ -1855,7 +1855,7 @@ pub struct ServerLifecycleStreamReadyEvent {
     pub payload: ServerLifecycleReadyPayload,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerLifecycleStreamLegacyThreadMigrationEvent {
     pub version: lit::N1,
@@ -1865,7 +1865,7 @@ pub struct ServerLifecycleStreamLegacyThreadMigrationEvent {
     pub payload: ServerLifecycleLegacyThreadMigrationPayload,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerNpmRelease {
     pub version: String,
@@ -1877,7 +1877,7 @@ pub struct ServerNpmRelease {
     pub database_migration: Option<i64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerNpmReleaseError {
     #[serde(rename = "_tag")]
@@ -1885,14 +1885,14 @@ pub struct ServerNpmReleaseError {
     pub reason: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerNpmReleaseInput {
     #[serde(deserialize_with = "de_string_5")]
     pub spec: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerPrepareTriageError {
     #[serde(rename = "_tag")]
@@ -1905,19 +1905,19 @@ pub struct ServerPrepareTriageError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerPrepareTriageInput {
     pub client: AuthClientPresentationMetadata,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerPrepareTriageResult {
     pub prompt: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProcessDiagnosticsEntry {
     #[serde(deserialize_with = "de_u64_2")]
@@ -1950,7 +1950,7 @@ pub struct ServerProcessDiagnosticsEntry {
     pub child_pids: Vec<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProcessDiagnosticsResult {
     #[serde(deserialize_with = "de_u64_2")]
@@ -1966,14 +1966,14 @@ pub struct ServerProcessDiagnosticsResult {
     pub error: EffectOption<ServerProcessDiagnosticsResultError>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProcessDiagnosticsResultError {
     #[serde(deserialize_with = "de_string")]
     pub message: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProcessResourceHistoryBucket {
     pub started_at: DateTimeUtc,
@@ -1988,22 +1988,9 @@ pub struct ServerProcessResourceHistoryBucket {
     pub max_process_count: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerProcessResourceHistoryInput {
-    #[serde(deserialize_with = "de_u64")]
-    pub window_ms: u64,
-    #[serde(deserialize_with = "de_u64")]
-    pub bucket_ms: u64,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_u64"
-    )]
-    pub since_timestamp: Option<u64>,
-}
+pub type ServerProcessResourceHistoryInput = ResourceTelemetryHistoryInput;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProcessResourceHistoryResult {
     pub read_at: DateTimeUtc,
@@ -2024,7 +2011,7 @@ pub struct ServerProcessResourceHistoryResult {
     pub incremental: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProcessResourceHistorySummary {
     #[serde(deserialize_with = "de_string")]
@@ -2062,7 +2049,7 @@ pub struct ServerProcessResourceHistorySummary {
     pub sample_count: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProcessResourceHistoryResultError {
     pub failure_tag: ServerProcessResourceHistoryFailureTag,
@@ -2070,7 +2057,7 @@ pub struct ServerProcessResourceHistoryResultError {
     pub message: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProviderUpdateError {
     #[serde(rename = "_tag")]
@@ -2086,7 +2073,7 @@ pub struct ServerProviderUpdateError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProviderUpdateInput {
     pub provider: ProviderDriverKind,
@@ -2104,14 +2091,14 @@ pub struct ServerProviderUpdateInput {
     pub instance_id: Option<ProviderInstanceId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProviderUpdatedPayload {
     #[serde(deserialize_with = "de_plain_vec_server_provider")]
     pub providers: Vec<ServerProvider>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerRemoveKeybindingInput {
     #[serde(deserialize_with = "de_string_6")]
@@ -2137,22 +2124,9 @@ pub struct ServerRemoveKeybindingInput {
     pub keybindings_defaults_digest: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerRemoveKeybindingResult {
-    #[serde(deserialize_with = "de_vec_resolved_keybinding_rule")]
-    pub keybindings: Vec<ResolvedKeybindingRule>,
-    #[serde(deserialize_with = "de_plain_vec_server_config_issue")]
-    pub issues: Vec<ServerConfigIssue>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub overrides_only: Option<lit::True>,
-}
+pub type ServerRemoveKeybindingResult = ServerConfigKeybindingsUpdatedPayload;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerSelfUpdateError {
     #[serde(rename = "_tag")]
@@ -2173,14 +2147,14 @@ pub struct ServerSelfUpdateError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerSelfUpdateErrorTrackMismatch {
     pub build_channel: DesktopUpdateChannelSchema,
     pub saved_channel: DesktopUpdateChannelSchema,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerSelfUpdateInput {
     #[serde(deserialize_with = "de_string")]
@@ -2212,21 +2186,21 @@ Complete(ServerSelfUpdateProgressEventComplete) = Some("complete"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerSelfUpdateProgressEventProgress {
     pub r#type: lit::Progress,
     pub stage: ServerSelfUpdateProgressStage,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerSelfUpdateProgressEventComplete {
     pub r#type: lit::Complete,
     pub result: ServerSelfUpdateResult,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerSelfUpdateResult {
     #[serde(deserialize_with = "de_string")]
@@ -2246,7 +2220,7 @@ pub struct ServerSelfUpdateResult {
     pub desktop_update_token: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerSignalProcessInput {
     #[serde(deserialize_with = "de_u64_2")]
@@ -2256,7 +2230,7 @@ pub struct ServerSignalProcessInput {
     pub signal: ServerProcessSignal,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerSignalProcessResult {
     #[serde(deserialize_with = "de_u64_2")]
@@ -2267,7 +2241,7 @@ pub struct ServerSignalProcessResult {
     pub message: EffectOption<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerStartupStatus {
     pub status: lit::Starting,
@@ -2275,7 +2249,7 @@ pub struct ServerStartupStatus {
     pub migration: Option<DatabaseMigrationProgress>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerTraceDiagnosticsFailureSummary {
     #[serde(deserialize_with = "de_string")]
@@ -2291,7 +2265,7 @@ pub struct ServerTraceDiagnosticsFailureSummary {
     pub span_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerTraceDiagnosticsLogEvent {
     #[serde(deserialize_with = "de_string")]
@@ -2307,7 +2281,7 @@ pub struct ServerTraceDiagnosticsLogEvent {
     pub span_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerTraceDiagnosticsRecentFailure {
     #[serde(deserialize_with = "de_string")]
@@ -2323,7 +2297,7 @@ pub struct ServerTraceDiagnosticsRecentFailure {
     pub span_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerTraceDiagnosticsResult {
     #[serde(deserialize_with = "de_string")]
@@ -2356,7 +2330,7 @@ pub struct ServerTraceDiagnosticsResult {
     pub error: EffectOption<ServerTraceDiagnosticsResultError>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerTraceDiagnosticsSpanSummary {
     #[serde(deserialize_with = "de_string")]
@@ -2373,7 +2347,7 @@ pub struct ServerTraceDiagnosticsSpanSummary {
     pub max_duration_ms: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerTraceDiagnosticsSpanOccurrence {
     #[serde(deserialize_with = "de_string")]
@@ -2387,7 +2361,7 @@ pub struct ServerTraceDiagnosticsSpanOccurrence {
     pub span_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerTraceDiagnosticsResultError {
     pub kind: ServerTraceDiagnosticsErrorKind,
@@ -2395,7 +2369,7 @@ pub struct ServerTraceDiagnosticsResultError {
     pub message: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerUpsertKeybindingInput {
     #[serde(deserialize_with = "de_string_6")]
@@ -2423,19 +2397,7 @@ pub struct ServerUpsertKeybindingInput {
     pub keybindings_defaults_digest: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerUpsertKeybindingInputReplace {
-    #[serde(deserialize_with = "de_string_6")]
-    pub key: String,
-    pub command: KeybindingCommand,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_7"
-    )]
-    pub when: Option<String>,
-}
+pub type ServerUpsertKeybindingInputReplace = KeybindingRule;
 
 pub type ServerUpsertKeybindingResult = ServerRemoveKeybindingResult;
 
@@ -2852,19 +2814,6 @@ fn check_vec_u64(v: &mut [u64]) -> check::Checked {
 fn de_vec_u64<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u64>, D::Error> {
     let mut value = <Vec<u64>>::deserialize(d)?;
     check_vec_u64(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_u64(v: &mut Option<u64>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::int(*x0, &[Rule::SafeInt, Rule::Ge(0.0)])?;
-    }
-    Ok(())
-}
-
-fn de_option_u64<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
-    let mut value = <Option<u64>>::deserialize(d)?;
-    check_option_u64(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }
 

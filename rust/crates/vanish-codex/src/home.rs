@@ -127,6 +127,11 @@ impl HomeLayout {
         }
     }
 
+    /// The folder with the threads.
+    pub fn shared_home(&self) -> &Path {
+        &self.shared_home
+    }
+
     /// Instances with the same key can continue each other's threads.
     pub fn continuation_key(&self) -> String {
         format!("codex:home:{}", self.shared_home.display())
