@@ -2,7 +2,7 @@
 import { Text, View, type JSX } from "nsh";
 import { Button as Press } from "nsh/base";
 import type { WorkflowFact, WorkflowLink, WorkflowReference, WorkflowReferenceMark, WorkflowTone } from "vanish-native";
-import { Button, cx, focusRing, Icon, Kbd, type IconName, type IconTone } from "../../ui";
+import { Button, cx, focusRing, Icon, type IconName, type IconTone, Kbd, phone } from "../../ui";
 import { canOpen, openReference, openWeb } from "./open";
 import { chip } from "./words";
 
@@ -80,7 +80,7 @@ export function ReferenceChip(props: { server: string; reference: WorkflowRefere
 export function PageLink(props: { link: WorkflowLink }) {
   return (
     <Press
-      class={cx("min-h-6 flex-row items-center gap-1 rounded-sm px-1 text-muted-foreground hover:text-foreground", focusRing)}
+      class={cx("min-h-6 flex-row items-center gap-1 rounded-sm px-1 text-muted-foreground hover:text-foreground", phone("min-h-12"), focusRing)}
       accessibilityLabel={`Open ${props.link.label}`}
       onPress={() => void openWeb(props.link.url)}
     >
