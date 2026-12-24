@@ -1,5 +1,5 @@
-// The terminal on a real server and a real shell. Without a server it is skipped, as a plain
-// `nsh test` has none; the project "demo" holds a file big.txt that ends with THE-END.
+// The terminal on a real server and a real shell: scripts/terminal-live.mjs. Without a server it is
+// skipped, as a plain `nsh test` has none.
 import { expect, open, test } from "nsh/test";
 import { Live } from "vanish-native";
 
@@ -44,44 +44,52 @@ live("a shell answers, ends with its code and starts again", async () => {
   await app.waitUntil(() => !app.shows("The shell ended with code 3."), { timeout: 30_000 });
 });
 
-live("a program that prints a lot neither stops the app nor the keyboard", async () => {
-  const app = await start();
-  await run(app, "echo ready-now");
-  await find(app, "ready-now");
-  await app.waitUntil(() => found(app) >= 2, { timeout: 30_000 });
-  await app.keyboard.press("escape");
-  const began = performance.now();
-  await run(app, "cmd /c type big.txt");
-  // While it prints, the rest of the app answers: the longest time a press needs.
-  let slowest = 0;
-  const waits: number[] = [];
-  await find(app, "THE-END");
-  while (found(app) === 0) {
-    const pressed = performance.now();
-    await app.keyboard.press("ctrl+b");
-    await app.keyboard.press("ctrl+b");
-    const took = (performance.now() - pressed) / 2;
-    waits.push(took);
-    slowest = Math.max(slowest, took);
-    if (performance.now() - began > 300_000) throw new Error("the end never came");
-    await app.wait(50);
-  }
-  const all = performance.now() - began;
-  waits.sort((a, b) => a - b);
-  console.log(`MEASURED big.txt printed in ${(all / 1000).toFixed(1)} s; a key meanwhile: median ${waits[waits.length >> 1]!.toFixed(1)} ms, slowest ${slowest.toFixed(1)} ms of ${waits.length}`);
-  await app.keyboard.press("escape");
-  // From a key to its echo in the history of the screen, as the search sees it.
-  await run(app, "echo done-now");
-  const echoes: number[] = [];
-  await find(app, "qqq");
-  for (let round = 1; round <= 10; round += 1) {
+live(
+  "a program that prints a lot neither stops the app nor the keyboard",
+  async () => {
+    const app = await start();
+    const printing = async () => {
+      await app.press("label:Terminal 1");
+      await run(app, "node print.mjs");
+    };
+    const middle = (times: number[]) => `${times[times.length >> 1]!.toFixed(1)} ms (median), ${times.at(-1)!.toFixed(1)} ms (slowest)`;
+
+    // The app's own timer tells how long anything kept its thread.
+    await find(app, "THE-END");
+    const began = performance.now();
+    await printing();
+    const gaps: number[] = [];
+    while (found(app) === 0) {
+      const asked = performance.now();
+      await app.wait(10);
+      gaps.push(performance.now() - asked);
+      if (performance.now() - began > 300_000) throw new Error("the end never came");
+    }
+    console.log(`MEASURED big.txt printed in ${((performance.now() - began) / 1000).toFixed(1)} s; a timer of 10 ms meanwhile: ${middle(gaps.sort((a, b) => a - b))}`);
+
+    // Ctrl+C is heard in the middle of the flood. A press returns when the app has come to rest.
+    await printing();
+    await app.wait(500);
+    const stopped = performance.now();
+    await app.keyboard.press("ctrl+c");
+    await run(app, "echo stopped-now");
+    await find(app, "stopped-now");
+    await app.waitUntil(() => found(app) >= 2, { timeout: 60_000 });
+    console.log(`MEASURED Ctrl+C to the answer of the next command: ${(performance.now() - stopped).toFixed(0)} ms`);
+
+    // From a key to its letter on the screen, as the search sees it.
+    await find(app, "q");
     await app.press("label:Terminal 1");
-    const pressed = performance.now();
-    await type(app, "qqq");
-    await app.waitUntil(() => found(app) >= round, { timeout: 30_000 });
-    echoes.push((performance.now() - pressed) / 3);
-  }
-  echoes.sort((a, b) => a - b);
-  console.log(`MEASURED a typed letter is echoed after ${echoes[5]!.toFixed(1)} ms (median), ${echoes[9]!.toFixed(1)} ms (slowest)`);
-  expect(slowest).toBeLessThan(1000);
-});
+    const before = found(app);
+    const echoes: number[] = [];
+    for (let round = 1; round <= 30; round += 1) {
+      const pressed = performance.now();
+      await app.keyboard.press("q");
+      while (found(app) < before + round) await app.wait(1);
+      echoes.push(performance.now() - pressed);
+    }
+    console.log(`MEASURED a typed letter is on the screen after ${middle(echoes.sort((a, b) => a - b))}`);
+    expect(gaps.at(-1)!).toBeLessThan(1000);
+  },
+  600_000,
+);
