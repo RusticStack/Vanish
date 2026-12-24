@@ -170,9 +170,9 @@ export function Control(props: { entry: Entry; bound: Bound }) {
     case "days":
       return (
         <View class="flex-row items-center gap-3">
-          {bound.value() === null ? null : (
+          <If when={bound.value() !== null}>
             <NumberControl label={entry.title} unit="days" min={entry.min} max={entry.max} value={number()} disabled={bound.locked()} onChange={bound.set} />
-          )}
+          </If>
           <Switch
             checked={bound.value() !== null}
             disabled={bound.locked()}

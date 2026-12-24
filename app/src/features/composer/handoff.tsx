@@ -52,7 +52,7 @@ export function HandoffCard(props: RequestCardProps) {
               project.set(null);
             }}
           />
-          {needsProject() ? (
+          <If when={needsProject()}>
             <Select
               accessibilityLabel="Project"
               size="compact"
@@ -61,7 +61,7 @@ export function HandoffCard(props: RequestCardProps) {
               options={place()!.projects.map((item) => ({ value: item.id, label: item.title, description: item.path }))}
               onChange={project.set}
             />
-          ) : null}
+          </If>
         </View>
       )}
     </RequestFrame>

@@ -68,6 +68,8 @@ export function RequestFrame(props: {
   footer?: JSX.Element;
   problem?: string | null;
 }) {
+  // Read once: every read makes its buttons.
+  const footer = props.footer;
   return (
     <View class="gap-2.5 px-3 pb-3 pt-2.5">
       <View class="min-h-6 flex-row items-center gap-2">
@@ -87,7 +89,7 @@ export function RequestFrame(props: {
           <Text class="min-w-0 flex-1 text-xs text-destructive-foreground">{props.problem}</Text>
         </View>
       ) : null}
-      {props.footer ? <View class="flex-row flex-wrap items-center gap-2">{props.footer}</View> : null}
+      {footer ? <View class="flex-row flex-wrap items-center gap-2">{footer}</View> : null}
     </View>
   );
 }
