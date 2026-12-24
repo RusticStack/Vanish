@@ -3686,6 +3686,7 @@ dependencies = [
  "vanish-rpc",
  "vanish-settings",
  "vanish-setup",
+ "vanish-ssh",
  "vanish-terminal",
  "vanish-textgen",
  "vanish-usage",

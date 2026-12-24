@@ -5,53 +5,39 @@ import { cx, fileIcon, Icon, Marked, SearchPalette } from "../../ui";
 import { currentChat, findProject } from "../../shell/api";
 import { openFile, projectFolder, workspaceOf } from "./open";
 import { errorText, fileName, parentOf } from "./paths";
-
-const WAIT = 120;
+import { typedSearch } from "./typed-search";
 
 export function FilePicker(props: { open: boolean; onClose: () => void }) {
   const query = signal("");
   const found = signal<readonly FoundPath[]>([]);
   const more = signal(false);
   const problem = signal<string | null>(null);
-  const searching = signal(false);
   const at = computed(() => (props.open ? projectFolder(workspaceOf(currentChat())) : null));
   const byPath = computed(() => new Map(found().map((entry) => [entry.path, entry])));
 
-  let asked = 0;
-  const search = async () => {
+  const { searching, soon, stop } = typedSearch(async (current) => {
     const place = untracked(at);
-    const request = ++asked;
-    if (!place) return void searching.set(false);
-    searching.set(true);
+    if (!place) return;
     try {
       const result = await Files.find(place.server, place.folder, untracked(query));
-      if (request !== asked) return;
+      if (!current()) return;
       problem.set(null);
       more.set(result.more);
       found.set(result.entries.filter((entry) => !entry.folder));
     } catch (error) {
-      if (request !== asked) return;
+      if (!current()) return;
       found.set([]);
       problem.set(errorText(error));
     }
-    searching.set(false);
-  };
-  let timer: number | null = null;
-  const later = (wait: number) => {
-    if (timer !== null) clearTimeout(timer);
-    timer = setTimeout(() => void search(), wait);
-  };
+  });
   effect(() => {
     if (!props.open) return;
     untracked(() => {
       query.set("");
       found.set([]);
-      later(0);
+      soon(0);
     });
-    return () => {
-      asked++;
-      if (timer !== null) clearTimeout(timer);
-    };
+    return stop;
   });
 
   const title = () => {
@@ -70,8 +56,7 @@ export function FilePicker(props: { open: boolean; onClose: () => void }) {
       query={query()}
       onQueryChange={(text) => {
         query.set(text);
-        searching.set(true);
-        later(WAIT);
+        soon();
       }}
       items={found().map((entry) => ({ id: entry.path, label: entry.path, group: title() }))}
       loading={searching()}

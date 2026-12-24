@@ -29,6 +29,7 @@ mod service;
 #[cfg(windows)]
 mod session_end;
 mod signals;
+mod wrong_tokens;
 
 pub use server::{Options, Running, StartError, start};
 

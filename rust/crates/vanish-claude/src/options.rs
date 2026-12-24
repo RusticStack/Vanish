@@ -90,6 +90,8 @@ pub struct SessionOptions {
     pub overage_model: Option<String>,
     /// How long a sent request may stay silent before the turn fails and the session closes.
     pub unanswered_timeout: Duration,
+    /// How long a program may say nothing at all after its first prompt before it is given up.
+    pub start_timeout: Duration,
     /// Further variables for the `claude` process, such as `CLAUDE_CODE_RESUME_INTERRUPTED_TURN`.
     pub env: Vec<(String, String)>,
 }
@@ -128,6 +130,7 @@ impl SessionOptions {
             env: Vec::new(),
             overage_model: None,
             unanswered_timeout: Duration::from_secs(10 * 60),
+            start_timeout: Duration::from_secs(5 * 60),
         }
     }
 
