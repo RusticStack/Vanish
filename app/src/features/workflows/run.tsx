@@ -108,7 +108,7 @@ export function Run(props: {
             {(reference) => <ReferenceChip server={server} reference={reference()} small={reference().title !== "" && top.head.title.includes(reference().title)} />}
           </Each>
           <Each of={props.links ?? []} key={(link) => link.url}>
-            {(link) => <PageLink link={link()} />}
+            {(link) => <PageLink server={props.server} link={link()} />}
           </Each>
         </View>
       </If>

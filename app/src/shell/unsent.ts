@@ -58,7 +58,7 @@ async function moveMessage(from: Place, to: Place, what: "message" | "chat") {
     moveContexts(a, b);
     moveDraft(a, b);
     const offered = untracked(() => takeOfferedFiles(a));
-    if (offered.length > 0) offerFiles(b, offered);
+    if (offered) offerFiles(b, offered.files, offered.send);
     const group = untracked(() => draftGroup(a));
     if (group) setDraftGroup(b, group);
     setDraftGroup(a, null);

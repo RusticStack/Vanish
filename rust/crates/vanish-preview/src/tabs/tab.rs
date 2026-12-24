@@ -25,7 +25,7 @@ use crate::cdp::{CdpError, Ignored, Nothing};
 use crate::control::Control;
 use crate::manager::Adjustment;
 use crate::page::{Page, PageError, Size};
-use crate::recording::Recording;
+use crate::recording::{Recorder, Recording};
 use crate::viewer::Viewer;
 
 pub(crate) const NAVIGATION_TIMEOUT: Duration = Duration::from_secs(15);
@@ -282,6 +282,18 @@ impl Tab {
                 dialog: dialog.clone(),
             });
         }
+    }
+
+    /// Whether a viewer records the page.
+    pub(crate) fn is_recorded(&self) -> bool {
+        let state = self.state();
+        let recording = state.recording.as_ref();
+        recording.is_some_and(|recording| recording.by == Recorder::User)
+    }
+
+    pub(crate) fn tell_recording(&self) {
+        let on = self.is_recorded();
+        self.tell(&FromServer::Recording { on });
     }
 
     pub(crate) fn tell_viewport(&self) {
