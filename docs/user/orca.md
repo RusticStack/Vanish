@@ -2,7 +2,7 @@
 
 If you used Orca on this computer, Vanish can take over your projects, chats, accounts and servers. It only reads from Orca. Nothing there is changed, and you can go on using it.
 
-Vanish offers this on the first start. Later, go to **Settings → Move from Orca**.
+Vanish offers this on the first start. Later, go to **Settings → Import**.
 
 ## What moves
 

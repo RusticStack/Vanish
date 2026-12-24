@@ -48,10 +48,4 @@ Codex can ask before it uses one of these tools. Those you chose to always allow
 
 ## Use Vanish from a program of your own
 
-A coding agent that you started outside Vanish, such as Claude Code in a terminal, can use these tools too while Vanish runs on the same computer:
-
-```
-claude mcp add --transport http vanish http://127.0.0.1:8264/mcp --header "x-vanish-app: 1"
-```
-
-It may do everything you may do in Vanish.
+A coding agent that you start yourself, such as Claude Code in a terminal, can use these tools too while Vanish runs on the same computer. **Settings → Environments** shows the address under **Address for agents**, with the command that adds it to Claude Code. Such an agent may do everything you may do in Vanish.

@@ -1,6 +1,6 @@
 # Vanish
 
-Vanish is an app for Windows and Linux for working with coding agents: Claude Code, Codex and Antigravity. Each agent is its vendor's own program and uses your own account. The agents run in a small server on your computer, so they can go on working when you close the app: **Settings → General → Quitting while agents work** decides.
+Vanish is an app for working with coding agents: Claude Code, Codex and Antigravity. The agents run on Windows or Linux, and an app for Android shows their chats on the phone. Each agent is its vendor's own program and uses your own account. A small server on your computer runs them, so they can go on working when you close the app: **Settings → General → Quitting while agents work** decides.
 
 ## First steps
 
@@ -26,6 +26,7 @@ There is no account to make for Vanish. Your projects and chats stay on the comp
 - [Project file](project-file.md): what `vanish.json` in a project can set.
 - [Secrets and tools](secrets-and-tools.md): keys, MCP servers, skills, and what agents can do in Vanish.
 - [Other computers](other-computers.md): your other PCs over Tailscale, and servers over SSH.
+- [Phone](phone.md): the Android app, and its notifications.
 - [Moving over from Orca](orca.md): take your projects, chats and accounts with you.
 - [Command line](command-line.md): the `vanish` program and its data folder.
 - [Keyboard](keyboard.md): the shortcuts and how to change them.

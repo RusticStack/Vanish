@@ -41,5 +41,6 @@ A project can also be a folder with several repositories. A new worktree then ge
 Vanish works with GitHub through GitHub's own program `gh`. Install it and run `gh auth login` once. **Settings → Source control** says whether it is signed in.
 
 - The chat and the chat list show the state of the chat's pull request. A click opens it on GitHub.
+- **Link pull request to thread…** in the command palette adds one yourself. The menu of a linked one has **Watch** and **Unlink from this thread**.
 - Ask the agent to open a pull request, or to watch one. While it watches, Vanish wakes the agent when checks fail or pass, or when somebody comments or reviews.
 - **New thread from pull request…** in the command palette starts a chat on an existing one. Give its address or number.
