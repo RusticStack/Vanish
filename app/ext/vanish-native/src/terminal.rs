@@ -55,6 +55,27 @@ pub struct TerminalListing {
     pub terminals: Vec<TerminalInfo>,
 }
 
+/// A command to run in a terminal.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct TerminalCommand {
+    /// What runs; it can have several lines.
+    pub text: String,
+    /// An action of the project, which the shell does not remember where it can be told so.
+    pub action: bool,
+    /// Its shell ends when the chat settles.
+    pub stop_on_settle: bool,
+}
+
+impl TerminalCommand {
+    /// What is typed for it. Bash, zsh and fish leave a line that begins with a space out of their
+    /// history. Lines end in CR, the byte Enter sends: PowerShell does not run a line on a LF.
+    fn typed(&self) -> String {
+        let space = if self.action { " " } else { "" };
+        let lines = self.text.replace("\r\n", "\n").replace('\n', "\r");
+        format!("{space}{lines}\r")
+    }
+}
+
 thread_local! {
     /// Terminals whose shell is replaced: the server reports them gone for a moment.
     static RESTARTING: RefCell<HashSet<Key>> = RefCell::new(HashSet::new());
@@ -208,11 +229,11 @@ impl Terminals {
         thread: String,
         project: Option<String>,
         terminal: String,
-        command: String,
+        command: TerminalCommand,
     ) -> Result<(), String> {
         let key = Key::new(&server, &thread, &terminal);
         let Some(client) = live::client() else {
-            sample::open(&key).write(&format!("{command}\r"));
+            sample::open(&key).write(&command.typed());
             return Ok(());
         };
         let spec = shell::spec(&client, &key, project.as_deref());
@@ -228,14 +249,14 @@ impl Terminals {
             rows: None,
             env: Some(spec.env),
             provider_instance_id: None,
-            stop_on_settle: None,
+            stop_on_settle: Some(command.stop_on_settle),
         };
         let at = ServerKey::new(&server);
         live::command(|client| client.call::<methods::TerminalOpen>(at.clone(), &open)).await?;
         let write = TerminalWriteInput {
             thread_id: thread,
             terminal_id: terminal,
-            data: format!("{command}\r"),
+            data: command.typed(),
             bracketed_paste: None,
             plain_write: None,
             binary: None,
@@ -281,6 +302,17 @@ mod tests {
         all.iter()
             .map(|info| (info.id.clone(), info.running))
             .collect()
+    }
+
+    #[test]
+    fn a_command_is_typed_line_by_line() {
+        let command = |action| TerminalCommand {
+            text: "cd app\r\nnpm test".into(),
+            action,
+            stop_on_settle: false,
+        };
+        assert_eq!(command(false).typed(), "cd app\rnpm test\r");
+        assert_eq!(command(true).typed(), " cd app\rnpm test\r");
     }
 
     #[test]

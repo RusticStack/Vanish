@@ -2,9 +2,10 @@
 // with the app.
 import { computed, context, signal, Storage, untracked } from "nsh";
 import { ChatAlone, Live } from "vanish-native";
-import { chatKey, type ChatRef } from "./client";
+import { chatKey, firstProject, type ChatRef } from "./client";
 import { chatInFront, hasWindow, popoutInFront } from "./front";
 import { currentChat, route } from "./navigation";
+import { newChat } from "./new-chat";
 import { setSetting, setting } from "./settings";
 import type { IconName } from "../ui";
 
@@ -53,12 +54,18 @@ const states = signal<ReadonlyMap<string, PanelState>>(new Map());
 const reopen: { key: string; surface: Surface }[] = [];
 const version = signal(0);
 
-/** Of the main window: null on pages without panels, and for a chat that is in a window of its own. */
+/**
+ * Of the main window: null on pages without panels, and for a chat that is in a window of its own. An unsent one has
+ * the key of the chat it will be.
+ */
 const mainKey = computed(() => {
   const at = route();
   if (at.name === "chat") return hasWindow(at.chat) ? null : chatKey(at.chat);
-  if (at.name === "draft") return `draft/${at.server}/${at.projectId ?? ""}`;
-  return at.name === "home" ? "home" : null;
+  if (at.name === "draft") return chatKey(newChat(at));
+  if (at.name !== "home") return null;
+  // It shows the unsent chat of the first project.
+  const first = firstProject();
+  return first ? chatKey(newChat({ server: first.server, projectId: first.id })) : "home";
 });
 
 const Place = context<"main" | { chat: ChatRef } | null>(null);
@@ -145,6 +152,15 @@ function save() {
 
 const here = (change: (state: PanelState) => PanelState) => update(untracked(panelKey), change);
 
+// What the user opens takes the keyboard. What comes along with a chat leaves it to the message.
+let opening = false;
+/** Whether the user opens a panel or the terminals in this very turn. */
+export const isOpening = () => opening;
+function byHand() {
+  opening = true;
+  setTimeout(() => (opening = false), 0);
+}
+
 export interface OpenSurfaceOptions {
   resource?: string;
   title?: string;
@@ -158,6 +174,7 @@ export interface OpenSurfaceOptions {
 let request = 0;
 
 export function openSurface(kind: SurfaceKind, options: OpenSurfaceOptions = {}) {
+  byHand();
   const resource = options.chat ? chatKey(options.chat) : options.resource;
   const id = resource ? `${kind}:${resource}` : kind;
   here((state) => {
@@ -233,6 +250,7 @@ export function markUnsaved(id: string, on: boolean) {
 }
 
 export function activateSurface(id: string) {
+  byHand();
   here((state) => ({ ...state, active: id }));
 }
 
@@ -275,7 +293,10 @@ export function reopenSurface() {
 }
 
 /** Shows the empty panel's list, or the surface that was open. */
-export const setPanelOpen = (open: boolean) => here((state) => ({ ...state, open, maximized: open && state.maximized }));
+export function setPanelOpen(open: boolean) {
+  if (open) byHand();
+  here((state) => ({ ...state, open, maximized: open && state.maximized }));
+}
 export const togglePanel = () => setPanelOpen(!untracked(panel).open);
 export const toggleMaximized = () => here((state) => ({ ...state, open: true, maximized: !state.maximized }));
 /** Back to the list of surfaces without closing any. */
@@ -285,5 +306,8 @@ export const showSurfaceList = () => here((state) => ({ ...state, open: true, ac
 export const panelWidth = () => (!setting("sharedPanelWidth") && panel().width) || setting("rightPanelWidth");
 export const setPanelWidth = (width: number) => (setting("sharedPanelWidth") ? setSetting("rightPanelWidth", width) : here((state) => ({ ...state, width })));
 
-export const setTerminalOpen = (open: boolean) => here((state) => ({ ...state, terminal: open }));
+export function setTerminalOpen(open: boolean) {
+  if (open) byHand();
+  here((state) => ({ ...state, terminal: open }));
+}
 export const toggleTerminal = () => setTerminalOpen(!untracked(panel).terminal);

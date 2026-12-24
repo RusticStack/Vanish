@@ -1,13 +1,17 @@
 // The terminals each chat has open, in the drawer and in the right panel. Kept while the app
 // runs; the drawers also in the app's storage, so that tabs and splits are there again.
 import { signal, Storage, untracked } from "nsh";
-import { chatKey, client, findThread, navigate, route, setTerminalOpen, type ChatRef } from "../../shell/api";
+import type { TerminalCommand } from "vanish-native";
+import { chatKey, client, findThread, focusRegion, navigate, route, setTerminalOpen, type ChatRef } from "../../shell/api";
+import { newChat } from "../../shell/new-chat";
 import { add, EMPTY, terminalsOf, type Layout } from "./layout";
 
-/** Whose terminals: a chat's, or those of the new chat of a project. */
+/** Whose terminals: a chat's, or those of the unsent chat of a project. */
 export interface Home {
+  /** Null while it is not sent. */
   chat: ChatRef | null;
   server: string;
+  /** The same before and after it was sent. */
   thread: string;
   project: string | null;
 }
@@ -18,7 +22,7 @@ export function homeOf(chat: ChatRef | null): Home {
   const first = client().projects()[0];
   const server = at.name === "draft" ? at.server : (first?.server ?? client().connections()[0]?.server ?? "local");
   const project = at.name === "draft" ? at.projectId : (first?.id ?? null);
-  return { chat: null, server, thread: `new-${project ?? "chat"}`, project };
+  return { chat: null, ...newChat({ server, projectId: project }), project };
 }
 
 export const homeKey = (home: Home) => chatKey(home);
@@ -86,11 +90,13 @@ export function showTerminal(chat: ChatRef, terminal: string) {
   navigate({ name: "chat", chat });
   change(chatKey(chat), (layout) => add(layout, terminal));
   setTerminalOpen(true);
+  // A drawer that was open already.
+  focusRegion("terminal");
 }
 
 /** Something to type into a terminal of a chat's drawer. */
 export interface Script {
-  command: string;
+  command: TerminalCommand;
   done: () => void;
   failed: (error: unknown) => void;
 }
@@ -110,9 +116,11 @@ export function takeScripts(home: Home): readonly Script[] {
 
 /**
  * Opens the drawer of the chat on screen and runs a command there, in a shell that is idle or a
- * new one. Rejects with what the server said.
+ * new one. `action`: one of the project's own, not a line somebody typed. Rejects with what the
+ * server said.
  */
-export function runInTerminal(chat: ChatRef | null, command: string): Promise<void> {
+export function runInTerminal(chat: ChatRef | null, text: string, action?: { stopOnSettle: boolean }): Promise<void> {
+  const command = { text, action: action !== undefined, stopOnSettle: action?.stopOnSettle ?? false };
   return new Promise((done, failed) => {
     const key = homeKey(untracked(() => homeOf(chat)));
     waiting.set(new Map(untracked(waiting)).set(key, [...(untracked(waiting).get(key) ?? []), { command, done, failed }]));
