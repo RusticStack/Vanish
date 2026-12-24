@@ -17,6 +17,8 @@ pub struct McpSession {
     pub endpoint: String,
     /// The `Authorization` header.
     pub authorization: Redacted<String>,
+    /// Further headers the server demands of every request.
+    pub headers: Vec<(String, String)>,
     /// The user lets the agent use the shared browser (`preview_*`).
     pub browser_tools: bool,
     /// The session holds the `device` capability.
@@ -38,6 +40,7 @@ impl Default for McpSession {
         Self {
             endpoint: String::new(),
             authorization: Redacted::new(String::new()),
+            headers: Vec::new(),
             browser_tools: false,
             device_tools: false,
             home_widgets: false,
