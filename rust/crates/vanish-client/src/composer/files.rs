@@ -89,6 +89,17 @@ pub struct Prepared {
 }
 
 impl Prepared {
+    /// Whether it may have text to look at. Many files of code have no kind of their own.
+    #[must_use]
+    pub fn may_be_text(&self) -> bool {
+        let other = [
+            "application/json",
+            "application/xml",
+            "application/octet-stream",
+        ];
+        self.mime.starts_with("text/") || other.contains(&self.mime.as_str())
+    }
+
     /// Whether two attachments are the same file.
     #[must_use]
     pub fn same_as(&self, other: &Self) -> bool {
@@ -339,6 +350,52 @@ pub fn prepare(
     })
 }
 
+/// The start of a file that has text in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileText {
+    pub text: String,
+    /// The file goes on.
+    pub cut: bool,
+}
+
+/// What is shown of a text at most.
+const MAX_SHOWN: u64 = 1024 * 1024;
+
+/// Reads an attached file to look at.
+pub fn file_text(client: &Client, path: PathBuf) -> Reply<FileText> {
+    run(client, move |_| {
+        blocking(move || {
+            let mut bytes = Vec::new();
+            let read = File::open(&path).and_then(|file| {
+                let size = file.metadata()?.len();
+                file.take(MAX_SHOWN).read_to_end(&mut bytes)?;
+                Ok(size > MAX_SHOWN)
+            });
+            let refused = |message: String| CommandError::Refused { tag: None, message };
+            let cut =
+                read.map_err(|error| refused(format!("The file cannot be read: {error}.")))?;
+            let text = text_in(bytes, cut)
+                .ok_or_else(|| refused("This file has no text to show.".to_owned()))?;
+            Ok(FileText { text, cut })
+        })
+    })
+}
+
+/// The text of a file, or none for anything else. The end of a cut one can be half a letter.
+fn text_in(mut bytes: Vec<u8>, cut: bool) -> Option<String> {
+    if bytes.contains(&0) {
+        return None;
+    }
+    if let Err(error) = std::str::from_utf8(&bytes) {
+        if !cut || error.error_len().is_some() {
+            return None;
+        }
+        bytes.truncate(error.valid_up_to());
+    }
+    let text = String::from_utf8(bytes).ok()?;
+    Some(text.trim_start_matches('\u{feff}').to_owned())
+}
+
 /// Removes a copy that is no longer needed.
 pub fn discard(client: &Client, prepared: &Prepared) {
     if !prepared.owned {
@@ -399,5 +456,12 @@ mod tests {
         assert!(matches!(linked, Intake::Linked(link) if link.starts_with('[')));
         assert!(take(path, ServerPlace::Elsewhere).is_err());
         assert!(take(bytes("a.txt", b""), ServerPlace::Elsewhere).is_err());
+    }
+
+    #[test]
+    fn only_text_is_shown_and_a_cut_end_loses_half_a_letter() {
+        assert_eq!(text_in(b"a\xc3".to_vec(), true).as_deref(), Some("a"));
+        assert_eq!(text_in(b"a\xc3".to_vec(), false), None);
+        assert_eq!(text_in(b"MZ\0\x01".to_vec(), true), None);
     }
 }

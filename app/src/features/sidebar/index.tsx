@@ -19,6 +19,7 @@ export { AgentNewsNotice } from "./agent-news";
 export { ChatTitle, Crumb, titleTyped } from "./chat-title";
 export { MachineWarningButton } from "./machine-warning";
 export { chatEntries } from "./menus";
+export { lastUndo } from "./undo";
 export { UndoNotice } from "./undo-notice";
 
 /** Why the list is empty, and the way out. */

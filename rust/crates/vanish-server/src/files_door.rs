@@ -64,8 +64,8 @@ where
             let _slot = slot;
             let service = service_fn(move |request: Request<Incoming>| {
                 let reads = matches!(*request.method(), Method::GET | Method::HEAD);
-                let answer = (reads && request.uri().path().starts_with(ASSETS))
-                    .then(|| files(request));
+                let answer =
+                    (reads && request.uri().path().starts_with(ASSETS)).then(|| files(request));
                 async move {
                     Ok::<_, Infallible>(match answer {
                         Some(answer) => answer.await,

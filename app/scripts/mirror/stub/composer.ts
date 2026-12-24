@@ -119,9 +119,15 @@ export interface ComposerAttachment {
   kind: ComposerAttachmentKind;
   sizeBytes: number;
   preview?: string | null;
+  text: boolean;
   state: ComposerAttachmentState;
   progress?: number | null;
   problem?: string | null;
+}
+
+export interface ComposerFileText {
+  text: string;
+  cut: boolean;
 }
 
 export interface ComposerQueuedMessage {
@@ -364,6 +370,7 @@ export class ComposerFiles {
   attach: (files: ComposerFile[], resize: boolean) => Promise<string> = idle;
   detach: (id: string) => void = () => {};
   retryAttachment: (id: string) => void = () => {};
+  fileText: (id: string) => Promise<ComposerFileText> = idle;
   clear: () => void = () => {};
   moveToMessage: () => void = () => {};
 }
@@ -420,6 +427,7 @@ export class Composer {
   attach: (files: (ComposerFile)[], resize: boolean) => Promise<string> = idle;
   detach: (id: string) => void = () => {};
   retryAttachment: (id: string) => void = () => {};
+  fileText: (id: string) => Promise<ComposerFileText> = idle;
   hasKey: (text: string) => boolean = () => false;
   onlyKey: (text: string) => ComposerPastedKey | null = () => null;
   pastedChat: (text: string) => string | null = () => null;

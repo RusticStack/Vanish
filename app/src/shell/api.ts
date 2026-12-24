@@ -28,6 +28,8 @@ export { clockTime, timeAgo } from "./time";
 export { chatWidths, codeFont, promptFont, terminalFont, type TextFont } from "./appearance";
 export { projectGrouping, setGroupingRule } from "./grouping";
 export { settingsDetails, settingsLabel, settingsNav } from "./settings-nav";
+export { ReleaseNotes, UpdateButton, UpdateProgress, updateText } from "./UpdateNotice";
+export { lookedForUpdate, lookForUpdate, newVersion, updatesItself, updateStep } from "./updates";
 export { deviceDefaults, setSetting, setting, ZOOM, type DeviceSettings } from "./settings";
 
 import type { ChatRef } from "./client";

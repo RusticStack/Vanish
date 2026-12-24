@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -101,8 +102,11 @@ pub fn read_kept(client: &Client, folder: PathBuf, copies: PathBuf) -> Reply<Kep
     })
 }
 
-/// Writes the list down. `number` grows with every change.
-pub fn write_kept(client: &Client, folder: PathBuf, number: u64, kept: Kept) -> Reply<()> {
+/// Writes the list down. The newest call wins.
+pub fn write_kept(client: &Client, folder: PathBuf, kept: Kept) -> Reply<()> {
+    // Of the whole program: Android can start the app again within it.
+    static ASKED: AtomicU64 = AtomicU64::new(0);
+    let number = ASKED.fetch_add(1, Ordering::Relaxed) + 1;
     run(client, move |_| {
         blocking(move || save(&folder, number, &kept))
     })

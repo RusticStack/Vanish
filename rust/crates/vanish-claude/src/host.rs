@@ -13,8 +13,9 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, ChildStdout, Command};
+use tokio::process::{ChildStdout, Command};
 use tokio::sync::{mpsc, oneshot};
+use vanish_terminal::process::{Branch, OwnedChild};
 
 use crate::runtime;
 
@@ -27,6 +28,8 @@ const WRITE_QUEUE: usize = 64;
 /// Largest line accepted from the worker; attachments are capped well below this.
 const MAX_LINE_BYTES: u64 = 64 * 1024 * 1024;
 const STDERR_TAIL_BYTES: usize = 4 * 1024;
+/// How long what a `claude` started gets to end by itself after it, such as its MCP servers.
+const CHILDREN_END_WITHIN: Duration = Duration::from_secs(2);
 const CALL_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// How to start the worker.
@@ -137,6 +140,14 @@ pub(crate) enum Frame {
         value: Option<Value>,
         error: Option<String>,
     },
+    /// The worker started a program.
+    Started {
+        pid: u32,
+    },
+    /// A program of the worker ended.
+    Exited {
+        pid: u32,
+    },
 }
 
 impl Frame {
@@ -148,7 +159,7 @@ impl Frame {
             | Self::Mcp { session, .. }
             | Self::Stderr { session, .. }
             | Self::End { session, .. } => Some(session),
-            Self::Result { .. } => None,
+            Self::Result { .. } | Self::Started { .. } | Self::Exited { .. } => None,
         }
     }
 }
@@ -376,7 +387,8 @@ impl Claude {
                 source,
             }
         };
-        let mut child = command.spawn().map_err(spawn_error)?;
+        let mut worker = OwnedChild::spawn(&mut command).map_err(spawn_error)?;
+        let child = &mut worker.child;
         let (Some(mut stdin), Some(stdout), Some(stderr)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
@@ -397,7 +409,7 @@ impl Claude {
         });
         let tail = tokio::spawn(stderr_tail(stderr));
         tokio::spawn(read(
-            child,
+            worker,
             stdout,
             tail,
             generation,
@@ -480,7 +492,7 @@ async fn stderr_tail(mut stderr: impl AsyncRead + Unpin) -> String {
 
 /// Routes the worker's lines until it exits, then fails everything that waited on it.
 async fn read(
-    mut child: Child,
+    mut worker: OwnedChild,
     stdout: ChildStdout,
     tail: tokio::task::JoinHandle<String>,
     generation: u64,
@@ -489,6 +501,8 @@ async fn read(
 ) {
     let mut reader = BufReader::new(stdout);
     let mut line = Vec::new();
+    // A program of the worker is one session's, and what it started ends with it.
+    let mut programs: HashMap<u32, Branch> = HashMap::new();
     loop {
         line.clear();
         match (&mut reader)
@@ -507,6 +521,22 @@ async fn read(
                 continue;
             }
         };
+        match frame {
+            Frame::Started { pid } => {
+                programs.extend(worker.branch(pid).map(|program| (pid, program)));
+                continue;
+            }
+            Frame::Exited { pid } => {
+                if let Some(program) = programs.remove(&pid) {
+                    tokio::spawn(async move {
+                        tokio::time::sleep(CHILDREN_END_WITHIN).await;
+                        drop(program);
+                    });
+                }
+                continue;
+            }
+            _ => {}
+        }
         if let Frame::Result { id, value, error } = frame {
             if let Some((_, reply)) = lock(&routes).calls.remove(&id) {
                 let result = match error {
@@ -533,11 +563,13 @@ async fn read(
             let _ = route.send(Inbound { frame, cost });
         }
     }
-    let _ = child.start_kill();
-    let status = child
+    let _ = worker.child.start_kill();
+    let status = worker
+        .child
         .wait()
         .await
         .map_or_else(|e| e.to_string(), |s| s.to_string());
+    drop(worker);
     let tail = tail.await.unwrap_or_default();
     let reason = if tail.is_empty() {
         status

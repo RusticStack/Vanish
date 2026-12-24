@@ -78,6 +78,8 @@ export function RequestFrame(props: {
   const footer = props.footer;
   const tight = signal(false);
   const actions = props.actions?.(tight);
+  // "1/2" stays beside the title.
+  const below = () => tight() && (props.note?.length ?? 0) > 8;
   return (
     <View class="gap-2.5 px-3 pb-3 pt-2.5" onLayout={(event) => tight.set(event.bounds.size.width < ROOMY)}>
       <View class="min-h-6 flex-row items-center gap-2">
@@ -85,12 +87,12 @@ export function RequestFrame(props: {
         <Text class="shrink truncate text-sm font-medium text-foreground" role="header">
           {props.title}
         </Text>
-        <If when={!tight() && props.note}><Text class="min-w-0 shrink truncate text-sm text-muted-foreground">{props.note}</Text></If>
+        <If when={!below() && props.note}><Text class="min-w-0 shrink truncate text-sm text-muted-foreground">{props.note}</Text></If>
         <View class="flex-1" />
         {actions}
         <Button variant="ghost-muted" size="icon-xs" icon="chevron-down" accessibilityLabel="Fold away" hint="Fold away" onPress={props.onFold} />
       </View>
-      <If when={tight() && props.note}><Text class="-mt-1.5 text-sm text-muted-foreground">{props.note}</Text></If>
+      <If when={below() && props.note}><Text class="-mt-1.5 text-sm text-muted-foreground">{props.note}</Text></If>
       {props.children}
       <If when={props.problem}>
         <View class="flex-row items-center gap-1.5" role="alert">

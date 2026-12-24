@@ -5,7 +5,7 @@ use vanish_contracts::AssetResource;
 
 use super::*;
 use crate::composer::{FileKind, Prepared, upload};
-use crate::{FeedEvent, SaveStep};
+use crate::{CommandError, FeedEvent, Piece, SaveStep};
 
 const REPORT: &[u8] = b"line one\nline two\n";
 
@@ -34,6 +34,7 @@ pub(super) async fn is_plain(stream: &TcpStream) -> bool {
     let start = String::from_utf8_lossy(&start);
     [
         "GET /api/assets/",
+        "GET /api/update/",
         "GET /api/preview-stream/down",
         "GET /api/device-stream/scree",
         "POST /api/",
@@ -61,6 +62,21 @@ pub(super) async fn serve(mut stream: TcpStream) {
         assert_eq!(body, REPORT);
         let reply = b"HTTP/1.1 204 No Content\r\n\r\n";
         return stream.write_all(reply).await.unwrap();
+    }
+    if head.starts_with("GET /api/update/none") {
+        let reply = b"HTTP/1.1 404 Not Found\r\ncontent-length: 7\r\n\r\nNo file";
+        return stream.write_all(reply).await.unwrap();
+    }
+    if head.contains("range: bytes=5-") {
+        let left = &REPORT[5..];
+        let head = format!(
+            "HTTP/1.1 206 Partial Content\r\ncontent-length: {}\r\n\r\n",
+            left.len()
+        );
+        return stream
+            .write_all(&[head.as_bytes(), left].concat())
+            .await
+            .unwrap();
     }
     let head = format!(
         "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n",
@@ -115,6 +131,52 @@ fn a_file_comes_down_whole_or_not_at_all() {
 
     let nowhere = folder.path().join("missing").join("report.txt");
     assert!(matches!(save(&nowhere), Some(FeedEvent::Failed(_))));
+}
+
+#[test]
+fn a_file_is_read_from_where_it_was_left() {
+    let fake = Arc::new(Fake::small());
+    let host = host(&fake);
+    let client = Client::start(Options::default()).unwrap();
+    client.add_server(target(host.address));
+    let read = |path: &str, from| {
+        let mut feed = client.read_path(server_key(), path.to_owned(), from);
+        let mut events = Vec::new();
+        until("the end of the file", || {
+            while let Some(event) = feed.try_next() {
+                events.push(event);
+            }
+            feed.is_over()
+        });
+        events
+    };
+    let total = Some(REPORT.len() as u64);
+    for from in [0, 5] {
+        let mut next = from;
+        for event in read("/api/update/v1/file", from) {
+            let FeedEvent::Value(Piece {
+                at,
+                bytes,
+                total: said,
+            }) = event
+            else {
+                panic!("{event:?}");
+            };
+            assert_eq!((at, said), (next, total));
+            let start = usize::try_from(at).unwrap();
+            assert_eq!(bytes, REPORT[start..start + bytes.len()]);
+            next += bytes.len() as u64;
+        }
+        assert_eq!(Some(next), total);
+    }
+    let refused = CommandError::Refused {
+        tag: None,
+        message: "No file".to_owned(),
+    };
+    assert_eq!(
+        read("/api/update/none/file", 0),
+        [FeedEvent::Failed(refused)]
+    );
 }
 
 #[test]

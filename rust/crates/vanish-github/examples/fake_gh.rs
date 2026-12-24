@@ -1,6 +1,7 @@
 //! Stands in for `gh api` in tests, with what is in `$FAKE_GH_DIR`: `routes.json` is a list of
 //! answers, the first whose `when` texts all occur in the call being taken, and `world.json` holds
-//! the pull requests a batched query asks about. Each call is appended to `calls.jsonl`.
+//! the pull requests a batched query asks about. Each call is appended to `calls.jsonl`. An answer
+//! with `file` is that file of the folder, from the byte asked for.
 
 use std::env;
 use std::fs;
@@ -52,6 +53,9 @@ fn main() -> ExitCode {
             eprintln!("{}", route["stderr"].as_str().unwrap_or_default());
             return ExitCode::from(u8::try_from(code).unwrap_or(9));
         }
+        if let Some(name) = route["file"].as_str() {
+            return file(&dir.join(name), &args);
+        }
         let status = route["status"].as_u64().unwrap_or(200);
         return answer(status, &route["headers"], &route["body"]);
     }
@@ -66,6 +70,24 @@ fn main() -> ExitCode {
     }
     eprintln!("fake gh: nothing answers {call}");
     ExitCode::from(9)
+}
+
+fn file(path: &Path, args: &[String]) -> ExitCode {
+    let Ok(bytes) = fs::read(path) else {
+        return ExitCode::from(9);
+    };
+    let from = args.iter().find_map(|arg| {
+        let from = arg.strip_prefix("range: bytes=")?.strip_suffix('-')?;
+        from.parse::<usize>().ok()
+    });
+    let status = if from.is_some() { 206 } else { 200 };
+    let mut out = format!("HTTP/2.0 {status} Fake\r\n\r\n").into_bytes();
+    out.extend_from_slice(bytes.get(from.unwrap_or_default()..).unwrap_or_default());
+    // Refused when the reader has gone away.
+    match std::io::stdout().write_all(&out) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
+    }
 }
 
 /// The pull requests of several head branch names.

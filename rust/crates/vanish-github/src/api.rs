@@ -43,8 +43,8 @@ struct Held {
 }
 
 #[derive(Debug)]
-struct Shared {
-    gh: GhProgram,
+pub(crate) struct Shared {
+    pub(crate) gh: GhProgram,
     limits: Limits,
     slots: Semaphore,
     held: Mutex<HashMap<(String, String), Held>>,
@@ -53,13 +53,13 @@ struct Shared {
 /// The GitHub of the signed-in `gh`. Clones share quotas and held answers.
 #[derive(Debug, Clone)]
 pub struct GitHub {
-    shared: Arc<Shared>,
+    pub(crate) shared: Arc<Shared>,
 }
 
-struct Response {
-    status: u16,
-    headers: HashMap<String, String>,
-    body: String,
+pub(crate) struct Response {
+    pub(crate) status: u16,
+    pub(crate) headers: HashMap<String, String>,
+    pub(crate) body: String,
 }
 
 enum Call<'a> {
@@ -148,7 +148,7 @@ fn normalize_host(host: &str) -> Result<String> {
 }
 
 /// What `gh api --include` prints: the status line, the headers, an empty line and the body.
-fn parse_included(text: &str) -> Option<Response> {
+pub(crate) fn parse_included(text: &str) -> Option<Response> {
     let (first, mut rest) = text.split_once('\n')?;
     let status = first
         .strip_prefix("HTTP/")?
@@ -189,7 +189,7 @@ fn graphql_errors(body: &str) -> Vec<GqlError> {
 }
 
 /// GitHub's `message` and `errors` of a refused request.
-fn rest_errors(body: &str) -> Vec<String> {
+pub(crate) fn rest_errors(body: &str) -> Vec<String> {
     let Ok(body) = serde_json::from_str::<Value>(body) else {
         return Vec::new();
     };
