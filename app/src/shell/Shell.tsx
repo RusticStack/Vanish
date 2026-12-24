@@ -8,6 +8,7 @@ import { Sheet, Split, SplitPanel, Toaster } from "../ui";
 import { Intro, QuickIntro } from "./brand/Intro";
 import { client } from "./client";
 import { DialogHost } from "./dialogs";
+import { GitHost } from "./git";
 import { useShortcuts } from "./keys/engine";
 import { heldKeys, useHeldKeys } from "./keys/held";
 import { parseLink } from "./links";
@@ -135,6 +136,7 @@ export function Shell() {
         </View>
       </Sheet>
       <Palette />
+      <GitHost />
       <ThreadsHost />
       <DialogHost />
       <FilesOverlays />

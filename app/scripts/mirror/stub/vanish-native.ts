@@ -1,6 +1,7 @@
 // Stand-in for the Rust module, only for quick looks at the screens.
 export * from "./chat";
 export * from "./types";
+export * from "./git";
 export * from "./files";
 export * from "./settings";
 export * from "./terminal";

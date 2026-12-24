@@ -1,0 +1,327 @@
+import type { GitSample, SampleRepository } from "vanish-native";
+import { expect, open, test, type App } from "nsh/test";
+
+const settled = { "vanish.settings": JSON.stringify({ introSeen: true }) };
+const HARBOR = "C:/work/harbor-api";
+const QUEUE = "C:/work/worktrees/harbor-api/refactor-queue";
+const LANTERN = "C:/work/paper-lantern";
+const SLOW = { timeout: 20_000 };
+
+const start = () => open("../../../App.tsx", { platform: "windows", width: 1280, height: 860, storage: settled, host: {} });
+/** The app with one of the invented chats open, and the card over it. */
+async function chat(title: string) {
+  const app = await start();
+  await app.waitFor(`role:button[${title}]`, SLOW);
+  await app.press(`role:button[${title}]`);
+  await app.waitFor("id:git", SLOW);
+  return app;
+}
+const queue = "Refactor the event queue";
+const docs = "Write the setup guide";
+const flaky = "Fix the flaky upload test";
+const seed = "Seed the database with sample orchards";
+
+const sample = (app: App, change: GitSample) => app.host.send("git", change);
+const lantern = (rest: Partial<SampleRepository>): GitSample => ({
+  repositories: [{ server: "local", folder: LANTERN, repository: true, branch: "main", defaultBranch: "main", origin: true, upstream: true, ahead: 0, behind: 0, files: [], insertions: 0, deletions: 0, branches: [{ name: "main", remote: false }], ...rest }],
+});
+interface Command {
+  command: string;
+  value: unknown;
+}
+/** The commands that went to the server since the last call. */
+async function sent(app: App): Promise<Command[]> {
+  await sample(app, { sent: true } as GitSample);
+  await app.wait(20);
+  const all = JSON.parse(app.storage()["fixture.git.sent"] ?? "[]") as Command[];
+  return all.filter((item) => item.command !== "refresh");
+}
+const reason = (app: App, selector: string) => app.accessibility(selector)?.description;
+
+test("the card offers the next step of each state and says why there is none", async () => {
+  const app = await chat(docs);
+  const action = async (name: string) => {
+    const selector = `role:button[${name}]`;
+    await app.waitFor(selector);
+    return app.enabled(selector) ? "on" : reason(app, selector);
+  };
+  expect(await action("Push")).toBe("on");
+  await sample(app, lantern({ behind: 2 }));
+  expect(await action("Pull")).toBe("on");
+  await sample(app, lantern({ ahead: 1, behind: 2 }));
+  expect(await action("Sync ref")).toBe("Branch has diverged from upstream. Rebase/merge first.");
+  await sample(app, lantern({}));
+  expect(await action("Commit")).toBe("Branch is up to date. No action needed.");
+  await sample(app, lantern({ files: [{ path: "a.ts", insertions: 3, deletions: 1 }] }));
+  expect(await action("Commit & push")).toBe("on");
+  await app.waitFor("label:Changes, Uncommitted, 3 additions, 1 deletions");
+  await sample(app, lantern({ comparedWith: "main", branch: "guide", insertions: 9, deletions: 0 }));
+  await app.waitFor("label:Changes, vs main, 9 additions, 0 deletions");
+  await sample(app, lantern({ branch: null }));
+  expect(await action("Commit")).toBe("Create and checkout a ref before pushing.");
+  await app.press("role:button[Git action options]");
+  await app.waitFor("Detached HEAD: create and check out a branch to enable push.");
+  await app.keyboard.press("escape");
+  await sample(app, { ...lantern({ ahead: 1 }), away: true });
+  expect(await action("Commit")).toBe("Not connected.");
+});
+
+test("a repository without a remote commits and cannot push", async () => {
+  const app = await chat(seed);
+  await app.press("role:button[Git action options]");
+  await app.waitFor("role:menuitem[Push]");
+  expect(app.enabled("role:menuitem[Commit]")).toBe(true);
+  expect(reason(app, "role:menuitem[Push]")).toBe('Add an "origin" remote before pushing.');
+});
+
+test("a commit takes the chosen files and the typed message", async () => {
+  const app = await chat(queue);
+  await app.press("role:button[Git action options]");
+  await app.press("role:menuitem[Commit]");
+  await app.waitFor("Commit changes");
+  await app.press("role:button[Edit]");
+  await app.press("label:Include docs/queue.md");
+  await app.press("label:Include package-lock.json");
+  expect(app.count("Excluded")).toBe(2);
+  await app.type("label:Commit message", "Retry failed jobs");
+  await app.press("role:button[Commit]");
+  await app.waitFor("Committed 3f9c2ab");
+  await app.waitFor("Retry failed jobs");
+  const [run] = await sent(app);
+  expect(run!.value).toMatchObject({ action: "commit", message: "Retry failed jobs", newBranch: false, files: ["src/queue/worker.ts", "src/queue/index.ts", "src/queue/retry.ts", "src/queue/worker.test.ts"] });
+  await app.waitFor("label:Changes, Uncommitted, 232 additions, 122 deletions");
+});
+
+test("the file with the focus keeps it while files are chosen by keyboard", async () => {
+  const app = await chat(queue);
+  await app.press("role:button[Git action options]");
+  await app.press("role:menuitem[Commit]");
+  await app.press("role:button[Edit]");
+  // The message has the focus; the last file is the control before it.
+  await app.press("label:Commit message");
+  await app.keyboard.press("shift+tab");
+  const checked = () => app.accessibility("label:Include package-lock.json")?.checked;
+  await app.keyboard.press("space");
+  expect(checked()).toBe("false");
+  await app.keyboard.press("space");
+  expect(checked()).toBe("true");
+});
+
+test("a failed commit keeps the message, an empty one is written from the changes", async () => {
+  const app = await chat(queue);
+  const dialog = async () => {
+    await app.press("role:button[Git action options]");
+    await app.press("role:menuitem[Commit]");
+    await app.waitFor("Commit changes");
+  };
+  await dialog();
+  await app.type("label:Commit message", "Retry failed jobs");
+  await sample(app, { fail: "The pre-commit hook failed. (exit 1)" });
+  await app.press("role:button[Commit]");
+  await app.waitFor("Action failed");
+  await app.waitFor("The pre-commit hook failed. (exit 1)");
+  await dialog();
+  expect(app.value("label:Commit message")).toBe("Retry failed jobs");
+  await app.clear("label:Commit message");
+  await app.press("role:button[Commit on new branch]");
+  await app.waitFor("Committed 3f9c2ab");
+  await app.waitFor("role:button[Branch: feature/update]");
+  const runs = await sent(app);
+  expect(runs[1]!.value).toMatchObject({ message: null, newBranch: true, files: null });
+});
+
+test("pushing to the default branch is asked first", async () => {
+  const app = await chat(docs);
+  await app.press("role:button[Push]");
+  await app.waitFor("Push to default ref?");
+  expect(app.enabled("role:button[Check out feature branch & continue]")).toBe(false);
+  await app.press("role:button[Abort]");
+  await app.waitFor("Push to default ref?", { state: "gone" });
+  expect(await sent(app)).toEqual([]);
+  await app.press("role:button[Push]");
+  await app.press("role:button[Push to main]");
+  await app.waitFor("Pushed to origin/main");
+  await sample(app, lantern({ files: [{ path: "a.ts", insertions: 3, deletions: 1 }] }));
+  await app.waitFor("role:button[Commit & push]", SLOW);
+  await app.press("role:button[Commit & push]");
+  await app.press("role:button[Check out feature branch & continue]");
+  await app.waitFor("Pushed 3f9c2ab to origin/feature/update");
+  const runs = await sent(app);
+  expect(runs.map((item) => (item.value as { newBranch: boolean }).newBranch)).toEqual([false, true]);
+});
+
+test("a running push says what it does and can be cancelled", async () => {
+  const app = await chat(queue);
+  await sample(app, { pauseAt: "Pushing" });
+  await app.press("role:button[Commit & push]");
+  await app.waitFor("Pushing...");
+  await app.press("role:button[Cancel]");
+  await app.waitFor("role:button[Commit & push]");
+  expect(app.count("Action failed")).toBe(0);
+});
+
+test("a hook shows its last line while it runs", async () => {
+  const app = await chat(queue);
+  await sample(app, { pauseAt: "Committing", pauseOutput: "42 files checked" });
+  await app.press("role:button[Commit & push]");
+  await app.waitFor("Running pre-commit...");
+  await app.waitFor("42 files checked");
+  await sample(app, { pauseAt: "" });
+  await app.waitFor("text:/^Pushed 3f9c2ab/");
+});
+
+test("a pull that fails says why", async () => {
+  const app = await chat(docs);
+  await sample(app, { ...lantern({ behind: 2 }), fail: "The remote cannot be reached. (network)" });
+  await app.press("role:button[Pull]");
+  await app.waitFor("Pull failed");
+  await app.waitFor("The remote cannot be reached. (network)");
+  await app.press("role:button[Pull]");
+  await app.waitFor("Updated main from origin/main");
+});
+
+test("a folder without Git gets a repository", async () => {
+  const app = await chat(docs);
+  await sample(app, lantern({ repository: false, branch: null }));
+  await app.waitFor("role:button[Initialize Git]");
+  expect(app.count("label:Changes")).toBe(0);
+  await app.press("role:button[Initialize Git]");
+  await app.waitFor("role:button[Branch: main]");
+  expect(await sent(app)).toEqual([{ command: "init", value: LANTERN }]);
+});
+
+test("a branch is found, checked out and made by keyboard", async () => {
+  const app = await chat(queue);
+  await app.press("role:button[Branch: refactor/queue]");
+  await app.waitFor("Showing 100 of 136 refs");
+  await app.type("label:Search refs", "new bill");
+  await app.waitFor("label:origin/feature/new-billing, remote");
+  await app.keyboard.press("enter");
+  await app.waitFor("role:button[Branch: feature/new-billing]");
+  await app.press("role:button[Branch: feature/new-billing]");
+  await app.type("label:Search refs", "try again");
+  await app.waitFor('Create new ref "try-again"');
+  await app.keyboard.press("enter");
+  await app.waitFor("role:button[Branch: try-again]");
+  expect(await sent(app)).toEqual([
+    { command: "pickBranch", value: { name: "origin/feature/new-billing", folder: QUEUE } },
+    { command: "createBranch", value: { name: "try-again", folder: QUEUE } },
+  ]);
+});
+
+test("a branch that cannot be checked out stays as it was", async () => {
+  const app = await chat(queue);
+  await sample(app, { fail: "Your changes to src/queue/index.ts would be lost." });
+  await app.press("role:button[Branch: refactor/queue]");
+  await app.press("label:release/2.4");
+  await app.waitFor("Failed to switch ref.");
+  await app.waitFor("Your changes to src/queue/index.ts would be lost.");
+  await app.waitFor("role:button[Branch: refactor/queue]");
+});
+
+test("a running chat does not move to another worktree", async () => {
+  const app = await chat(flaky);
+  await app.press("role:button[Branch: main]");
+  await app.waitFor("Stop the current turn to switch worktrees.");
+  expect(app.enabled("label:refactor/queue, worktree")).toBe(false);
+  expect(app.enabled("label:release/2.4")).toBe(true);
+});
+
+test("a new chat chooses where it works", async () => {
+  const app = await start();
+  await app.waitFor(`role:button[${queue}]`, SLOW);
+  await app.keyboard.press("mod+n");
+  await app.waitFor("role:button[Workspace: Current checkout]", SLOW);
+  await app.press("role:button[Workspace: Current checkout]");
+  await app.press("label:New worktree");
+  await app.waitFor("role:button[Branch: From main (remote)]");
+  await app.press("role:button[Branch: From main (remote)]");
+  await app.press("label:release/2.4");
+  await app.waitFor("role:button[Branch: From release/2.4 (remote)]");
+  await app.press("role:button[Branch: From release/2.4 (remote)]");
+  await app.press("label:Start worktree from remote");
+  await app.keyboard.press("escape");
+  await app.waitFor("role:button[Branch: From release/2.4]");
+  await app.press("role:button[Workspace: New worktree]");
+  await app.press("label:Previous worktree, refactor/queue");
+  await app.waitFor("role:button[Workspace: Current worktree]");
+  await app.waitFor("role:button[Branch: refactor/queue]");
+  expect(await sent(app)).toEqual([]);
+});
+
+test("a project with several repositories chooses which get a worktree", async () => {
+  const app = await start();
+  await app.waitFor(`role:button[${queue}]`, SLOW);
+  const repositories = ["api", "web", "docs"].map((name) => ({ name, path: `${HARBOR}/${name}` }));
+  await sample(app, { projects: [{ server: "local", project: "harbor", folder: HARBOR, repositories, worktreeByDefault: true, fromOriginByDefault: true, commands: [] }] });
+  await app.keyboard.press("mod+n");
+  await app.waitFor("role:button[Repositories in the new worktree: All repositories]", SLOW);
+  await app.press("role:button[Repositories in the new worktree: All repositories]");
+  await app.press("label:web");
+  await app.waitFor("role:button[Repositories in the new worktree: 2 repositories]");
+  await app.press("role:button[Select none]");
+  await app.waitFor("role:button[Repositories in the new worktree: No repositories]");
+});
+
+test("the other repositories of a project come with their own actions", async () => {
+  const app = await chat(queue);
+  const made = (name: string, files: SampleRepository["files"]): SampleRepository => ({ ...lantern({}).repositories![0]!, folder: `${HARBOR}/${name}`, files });
+  await sample(app, {
+    repositories: [made("web", [{ path: "a.ts", insertions: 5, deletions: 2 }]), made("docs", [])],
+    projects: [{ server: "local", project: "harbor", folder: HARBOR, repositories: ["web", "docs"].map((name) => ({ name, path: `${HARBOR}/${name}` })), worktreeByDefault: false, fromOriginByDefault: true, commands: [] }],
+  });
+  await app.press("role:button[web, main]");
+  await app.waitFor("label:Git actions for web");
+  await app.press("role:button[Other repositories...]");
+  await app.press("role:menuitem[docs]");
+  await app.waitFor("role:button[Remove from this thread]");
+  await app.press("role:button[Remove from this thread]");
+  await app.waitFor("role:button[docs, main]", { state: "gone" });
+});
+
+const scene = () => open("../../../GitScene.tsx", { platform: "windows", width: 900, height: 860, storage: settled, host: {} });
+const moved = { chats: [{ server: "local", thread: "flaky", project: "harbor", branch: "release/2.4", running: false, ran: true, updatedAt: 1 }] };
+
+test("a chat whose folder changed its branch can go back", async () => {
+  const app = await scene();
+  await sample(app, moved);
+  await app.wait(50);
+  expect(app.count("id:branch-notice")).toBe(0);
+  await app.type("label:Message", "Go on");
+  await app.waitFor("Branch changed from");
+  await app.press("role:button[Restore branch]");
+  await app.waitFor("Branch changed from", { state: "gone" });
+  await sample(app, { chats: [{ ...moved.chats[0]!, branch: "fix/upload-timeout" }] });
+  await app.press("role:button[Dismiss branch change notice]");
+  await app.waitFor("Branch changed from", { state: "gone" });
+});
+
+test("a project's worktree commands need an answer before they run", async () => {
+  const app = await scene();
+  const project = { server: "local", project: "harbor", folder: HARBOR, repositories: [], worktreeByDefault: false, fromOriginByDefault: true };
+  await sample(app, { projects: [{ ...project, commands: [{ kind: "create", command: "pnpm install", approved: false }] }] });
+  await app.press("role:button[Send]");
+  await app.waitFor("Let this project run its worktree commands?");
+  await app.waitFor("pnpm install");
+  await app.press("role:button[Cancel]");
+  await app.waitFor("Not sent");
+  await app.press("role:button[Send]");
+  await app.press("role:button[Approve and continue]");
+  await app.waitFor("Sent");
+  await app.press("role:button[Send]");
+  await app.wait(50);
+  expect(app.count("Let this project run its worktree commands?")).toBe(0);
+});
+
+test("the last chat of a worktree asks what becomes of it", async () => {
+  const app = await scene();
+  await app.press("role:button[Delete chat]");
+  await app.waitFor("Delete the worktree too?");
+  await app.press("role:button[Keep worktree]");
+  await app.waitFor("Deleted");
+  expect(await sent(app)).toEqual([]);
+  await app.press("role:button[Delete chat]");
+  await app.press("role:button[Delete worktree]");
+  await app.wait(50);
+  expect(await sent(app)).toEqual([{ command: "removeWorktree", value: QUEUE }]);
+});
