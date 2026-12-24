@@ -3,6 +3,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
+#[cfg(debug_assertions)]
+#[path = "common/fakes.rs"]
+mod fakes;
 #[path = "common/peer.rs"]
 mod peer;
 
@@ -11,8 +14,8 @@ use std::time::Duration;
 use common::Folders;
 use peer::Peer;
 use serde_json::{Value, json};
-use vanish_client::contracts::methods as m;
-use vanish_client::ChatKey;
+use vanish_client::contracts::{GitActionProgressEvent, methods as m};
+use vanish_client::{ChatKey, FeedEvent};
 
 #[test]
 fn a_client_works_with_files_settings_and_stays_out_of_what_is_missing() {
@@ -240,6 +243,87 @@ fn a_chat_starts_in_a_worktree_of_its_own() {
     let taken = peer.call::<m::LaunchThread>(launch("command:other", json!({ "type": "root" })));
     assert!(taken.is_err());
     program.end();
+}
+
+/// The user's own program writes the title, the branch name and the commit message, each with one
+/// start.
+#[cfg(debug_assertions)]
+#[test]
+fn short_texts_come_from_the_users_program() {
+    let folders = Folders::new();
+    let (project, log) = (folders.path("project"), folders.path("log"));
+    git(&project, &["init", "-q", "-b", "main"]);
+    git(&project, &["config", "user.name", "Test"]);
+    git(&project, &["config", "user.email", "test@example.invalid"]);
+    git(&project, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    fakes::install_vendors(folders.root.path(), &log);
+    let program = folders.start_with(|command| {
+        command
+            .env_remove("VANISH_REPLAY")
+            .env("VANISH_FAKE_PROGRAMS", folders.root.path());
+    });
+    let peer = Peer::connect(&program);
+    peer.create_project(&project);
+    peer.call::<m::LaunchThread>(json!({
+        "commandId": "command:launch",
+        "threadId": "thread-one",
+        "projectId": "project-one",
+        "title": "Good morning",
+        "generateTitle": true,
+        "modelSelection": { "instanceId": "codex", "model": "gpt-test" },
+        "runtimeMode": "full-access",
+        "interactionMode": "default",
+        "workspaceStrategy": { "type": "worktree", "baseRef": "main" },
+        "initialMessage": { "text": "Good morning", "attachments": [] },
+    }))
+    .unwrap();
+
+    let began = std::time::Instant::now();
+    let folder = loop {
+        let chat = peer.call::<m::GetThreadProjection>(json!({ "threadId": "thread-one" }));
+        let thread = chat.unwrap()["thread"].clone();
+        let named = thread["branch"].as_str().is_some_and(|name| name.ends_with("/fake-branch"));
+        if named && thread["title"] == "Fake title" {
+            break thread["worktreePath"].as_str().unwrap().to_owned();
+        }
+        let patient = began.elapsed() < Duration::from_secs(180);
+        assert!(patient, "{thread:#}\n{}", std::fs::read_to_string(&log).unwrap());
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let folder = std::path::Path::new(&folder);
+    assert!(git(folder, &["branch", "--show-current"]).ends_with("/fake-branch"));
+
+    std::fs::write(folder.join("new.txt"), "hello").unwrap();
+    let commit = serde_json::from_value(json!({
+        "actionId": "action-one",
+        "cwd": folder,
+        "action": "commit",
+        "threadId": "thread-one",
+    }));
+    let mut feed = peer.client.perform::<m::GitRunStackedAction>(peer.key.clone(), &commit.unwrap());
+    let began = std::time::Instant::now();
+    loop {
+        match feed.try_next() {
+            Some(FeedEvent::Value(GitActionProgressEvent::ActionFinished(_))) => break,
+            Some(FeedEvent::Value(GitActionProgressEvent::ActionFailed(failed))) => panic!("{failed:?}"),
+            Some(FeedEvent::Failed(error)) => panic!("{error}"),
+            Some(_) => {}
+            None => std::thread::sleep(Duration::from_millis(20)),
+        }
+        assert!(began.elapsed() < Duration::from_secs(180), "no commit");
+    }
+    assert_eq!(git(folder, &["log", "-1", "--format=%s%n%n%b"]), "Fake subject\n\nFake body");
+    program.end();
+
+    let log = std::fs::read_to_string(&log).unwrap();
+    let mut asked: Vec<Value> = log
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap()["fields"].take())
+        .filter(|fields| !fields.is_null())
+        .collect();
+    asked.sort_by_key(Value::to_string);
+    let title = json!(["title", "needsRefinement"]);
+    assert_eq!(asked, [json!(["branch"]), json!(["subject", "body"]), title], "{log}");
 }
 
 #[test]

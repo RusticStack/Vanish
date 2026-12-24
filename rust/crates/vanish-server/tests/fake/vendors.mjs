@@ -2,8 +2,9 @@
 // vendors.mjs <log> <name> <arguments of the program>.
 // Writes how it was started and which conversation it opened to the log, and answers a prompt with
 // "<name> heard <prompt>".
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
+import { text } from "node:stream/consumers";
 
 const [, , log, program, ...argv] = process.argv;
 const now = () => Math.floor(Date.now() / 1000);
@@ -90,8 +91,22 @@ function agy({ id, method, params }) {
   }
 }
 
+// `codex exec`: says "Fake <field>" for every field that is asked for.
+async function writeText() {
+  const file = (flag) => argv[argv.indexOf(flag) + 1];
+  const schema = JSON.parse(readFileSync(file("--output-schema"), "utf8"));
+  const fields = Object.keys(schema.properties);
+  note({ fields, prompt: await text(process.stdin) });
+  const answer = Object.fromEntries(fields.map((field) => [field, `Fake ${field}`]));
+  writeFileSync(file("--output-last-message"), JSON.stringify(answer));
+}
+
 if (argv.includes("--version")) {
   console.log({ codex: "codex-cli 0.170.0", agy: "1.5.30", claude: "2.2.50 (Claude Code)" }[program]);
+} else if (program === "codex" && argv.includes("exec")) {
+  await writeText();
+} else if (program === "codex" && argv.includes("mcp")) {
+  console.log("[]");
 } else if (program === "claude") {
   console.log(JSON.stringify({ loggedIn: true, email: "nobody@example.invalid" }));
 } else {
