@@ -203,7 +203,31 @@ pub fn may_have_written(chat: &ChatData, items: &BTreeSet<Id>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use vanish_contracts::methods;
+    use vanish_rpc::{CallError, Cause};
+
     use super::*;
+
+    #[test]
+    fn a_refusal_is_known_by_the_reason_the_server_names() {
+        let known = |reason: &str| {
+            let sent = serde_json::json!({
+                "_tag": "ProjectReadFileError",
+                "failure": reason,
+                "message": "Failed to read workspace file 'a'.",
+            });
+            let error = serde_json::value::to_raw_value(&sent).unwrap();
+            let error = CallError::Failed(vec![Cause::Fail { error }]);
+            failure(&CommandError::from_call::<methods::ProjectsReadFile>(&error))
+        };
+        assert_eq!(known("binary_file"), Failure::Binary);
+        assert_eq!(known("path_not_file"), Failure::NotAFile);
+        assert_eq!(known("changed_on_disk"), Failure::ChangedOnDisk);
+        assert_eq!(
+            known("operation_failed"),
+            Failure::Failed("Failed to read workspace file 'a'.".to_owned())
+        );
+    }
 
     #[test]
     fn the_last_file_of_a_cut_patch_is_cut() {
