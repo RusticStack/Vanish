@@ -5,7 +5,6 @@ use vanish_client::contracts::{self, RepositoryIdentity, ThreadPullRequestLink, 
 use vanish_client::pull_requests::{PullRequestPlace, own_commit, typed};
 use vanish_client::{ChatKey, ServerKey, ServerSnapshot, ThreadCommand, ThreadShell};
 
-use super::rows::shared;
 use super::standing::{ChatWatched, watched};
 use crate::live;
 
