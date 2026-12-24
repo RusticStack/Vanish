@@ -18,6 +18,7 @@ use common::{Folders, Program};
 use peer::Peer;
 use serde_json::{Value, json};
 use vanish_client::ChatKey;
+use vanish_client::chat::TurnItem;
 use vanish_client::contracts::methods as m;
 
 fn model(id: &str) -> Value {
@@ -187,6 +188,75 @@ fn a_server_told_to_end_when_idle_lets_the_turn_finish() {
     assert_eq!(first["status"], "completed", "{first}");
     // Nobody works now: it ends at once.
     program.end_with("/api/shutdown?when=idle");
+}
+
+#[test]
+fn a_stopped_turn_goes_on_when_the_user_resumes_it() {
+    let folders = Folders::new();
+    let program = folders.start_with(|command| {
+        command.env("VANISH_REPLAY_PAUSE", "20");
+    });
+    let peer = Peer::connect(&program);
+    peer.create_project(&folders.path("project"));
+    let key = peer.create_chat("bench-stream");
+    peer.client.open_chat(key.clone());
+    peer.say("Go");
+    wait("nothing is said", || {
+        let chat = peer.client.chat(&key)?;
+        let said = |item: &std::sync::Arc<TurnItem>| match &**item {
+            TurnItem::AssistantMessage(answer) => answer.text.contains("Step 1"),
+            _ => false,
+        };
+        chat.data
+            .as_ref()?
+            .turn_items
+            .values()
+            .any(said)
+            .then_some(())
+    });
+    let first = runs(&peer, "thread-one")[0]["id"].clone();
+    peer.call::<m::DispatchCommand>(json!({
+        "type": "run.interrupt",
+        "commandId": "command:stop",
+        "threadId": "thread-one",
+        "runId": first,
+        "holdQueue": true,
+    }))
+    .unwrap();
+    wait("the turn does not stop", || {
+        (runs(&peer, "thread-one")[0]["status"] == "interrupted").then_some(())
+    });
+    peer.call::<m::DispatchCommand>(json!({
+        "type": "message.dispatch",
+        "commandId": "command:resume",
+        "createdBy": "user",
+        "creationSource": "web",
+        "threadId": "thread-one",
+        "messageId": "message-two",
+        "text": "Continue where you left off.",
+        "attachments": [],
+        "manualContinuationOfRunId": first,
+        "dispatchMode": { "type": "start_immediately" },
+    }))
+    .unwrap();
+    peer.call::<m::DispatchCommand>(json!({
+        "type": "queue.resume",
+        "commandId": "command:queue",
+        "threadId": "thread-one",
+    }))
+    .unwrap();
+    let second = wait("the turn does not go on", || {
+        let run = runs(&peer, "thread-one")[1].clone();
+        let status = run["status"].as_str()?.to_owned();
+        (!["queued", "starting", "preparing"].contains(&status.as_str())).then_some(status)
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    let run = runs(&peer, "thread-one")[1].clone();
+    assert!(
+        ["running", "completed"].contains(&run["status"].as_str().unwrap()),
+        "{second} {run:#}"
+    );
+    program.end();
 }
 
 #[test]

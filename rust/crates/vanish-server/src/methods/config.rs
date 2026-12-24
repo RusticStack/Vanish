@@ -1,5 +1,6 @@
 //! The server's config, settings and shortcuts, and the streams that keep a client up to date.
 
+use std::net::TcpStream;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -21,6 +22,9 @@ use crate::rpc::{End, Out, blocking};
 use crate::server::Server;
 
 const ASK_AGAIN: Duration = Duration::from_secs(10);
+const SSH_PORT: u16 = 22;
+/// The server asks itself, so silence means that nobody listens.
+const SSH_ANSWERS_WITHIN: Duration = Duration::from_millis(300);
 
 pub(super) async fn probe(_: Arc<Server>, _: Empty) -> Result<Value, Never> {
     Ok(json!({ "serverTime": iso_now() }))
@@ -95,6 +99,22 @@ fn load(
     config["newProjectsRoot"] = folders.named_projects_root().into();
     if let Some(root) = folders.scratch_root() {
         config["scratchWorkspaceRoot"] = root.into();
+    }
+    let on_tailnet = server.on_tailnet.get();
+    if let Some((on_tailnet, address)) = on_tailnet.and_then(|own| Some((own, own.address()?))) {
+        config["directEndpoints"] =
+            json!([{ "kind": "tailnet", "httpBaseUrl": format!("http://{address}/") }]);
+        // An editor on another computer opens files here through SSH.
+        let ssh = (address.ip(), SSH_PORT).into();
+        if let Some(name) = on_tailnet.name()
+            && TcpStream::connect_timeout(&ssh, SSH_ANSWERS_WITHIN).is_ok()
+        {
+            let mut target = json!({ "kind": "tailscale", "host": name });
+            if let Ok(user) = std::env::var("USERNAME").or_else(|_| std::env::var("USER")) {
+                target["username"] = user.into();
+            }
+            config["remoteOpenTargets"] = json!([target]);
+        }
     }
     if let Some(kind) = installed.reveal_kind {
         config["shellRevealInFileManager"] = true.into();
@@ -197,6 +217,7 @@ pub(super) async fn subscribe(
     let mut pressure =
         (input.host_pressure == Some(true)).then(|| server.machine.resources.watch_pressure());
     let installed = server.machine.editors.installed().await;
+    let mut on_tailnet = server.on_tailnet.get().cloned();
     let known = input.known_config_digest;
     let first = blocking({
         let server = Arc::clone(&server);
@@ -233,6 +254,9 @@ pub(super) async fn subscribe(
             }
             () = &mut late_scratch, if is_scratch_late => {
                 is_scratch_late = false;
+                snapshot(&server, omit_keybindings, statuses.first()).await?
+            }
+            Some(()) = async { on_tailnet.as_mut()?.changed().await } => {
                 snapshot(&server, omit_keybindings, statuses.first()).await?
             }
             Ok(()) = file_failure.changed() => settings_updated(&server).await?,

@@ -29,7 +29,7 @@ use hyper::body::Incoming;
 use serde_json::Value;
 
 pub use conditional::{matches_conditional_headers, matches_if_none_match, weak_file_etag};
-pub use server::{ListenError, Server, ServerOptions};
+pub use server::{ListenError, OnTailnet, Server, ServerOptions};
 pub use socket::websocket;
 pub use tailscale::{Cli, Run, Tailscale};
 
