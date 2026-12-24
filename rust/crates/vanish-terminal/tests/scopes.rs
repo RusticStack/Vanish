@@ -162,15 +162,16 @@ async fn a_scope_tells_who_ran_out_of_memory_and_leaves_nothing() {
     let script = "echo ready; read x; tail /dev/zero; echo survived; read x";
     let mut agent = Agent::start(&scopes, "tool", script).await;
     assert_eq!(agent.line().await, "ready");
+    // The scopes before it may still be listed: systemd removes them a moment after their end.
     let groups = scopes.control_groups().unwrap();
-    assert_eq!(groups.agents.len(), 1, "{groups:?}");
-    assert_eq!(groups.agents[0].thread_id.as_deref(), Some("tool"));
-    assert_eq!(groups.agents[0].agent, "test");
-    assert!(
-        Path::new("/sys/fs/cgroup")
-            .join(&groups.agents[0].path[1..])
-            .is_dir()
-    );
+    let mut of_tool = groups
+        .agents
+        .iter()
+        .filter(|group| group.thread_id.as_deref() == Some("tool"));
+    let group = of_tool.next().unwrap();
+    assert!(of_tool.next().is_none(), "{groups:?}");
+    assert_eq!(group.agent, "test");
+    assert!(Path::new("/sys/fs/cgroup").join(&group.path[1..]).is_dir());
     agent.limit_memory().await;
     agent.go_on().await;
     assert_eq!(agent.line().await, "survived");

@@ -9,7 +9,7 @@ use std::io;
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
 use rustix::process::{Pid, PidfdFlags, Signal, kill_process, pidfd_open};
@@ -40,6 +40,8 @@ const OOMD_MESSAGE_ID: &str = "d989611b15e44c9dbf31e3c81256e4ed";
 const MAX_TRACKED_THREADS: usize = 500;
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 const POLL_ATTEMPTS: u32 = 20;
+/// How long the end of an agent may take to be explained. A busy computer needs seconds for it.
+const DIAGNOSIS_LIMIT: Duration = Duration::from_secs(10);
 const GIB: u64 = 1024 * 1024 * 1024;
 /// How long a launch may take until the agent's PID is known and it is in its scope.
 const LAUNCH_LIMIT: Duration = Duration::from_secs(30);
@@ -324,6 +326,29 @@ async fn told(file: &Path) -> Option<Pid> {
         .flatten();
     let _ = std::fs::remove_file(file);
     pid
+}
+
+/// Whether the system has already killed the process, or it ends by itself. One that ran out of
+/// memory is still listed for a while after its kill was counted.
+fn is_dying(pid: u32) -> bool {
+    const KILL: u64 = 1 << 8;
+    const PF_EXITING: u64 = 4;
+    let read = |file: &str| std::fs::read_to_string(format!("/proc/{pid}/{file}"));
+    let (Ok(status), Ok(stat)) = (read("status"), read("stat")) else {
+        return true;
+    };
+    let is_killed = ["SigPnd:", "ShdPnd:"].iter().any(|key| {
+        let signals = status.lines().find_map(|line| line.strip_prefix(key));
+        signals
+            .and_then(|signals| u64::from_str_radix(signals.trim(), 16).ok())
+            .is_some_and(|signals| signals & KILL != 0)
+    });
+    // The name before it may hold spaces and parentheses.
+    let flags = stat.rsplit_once(')').and_then(|(_, fields)| {
+        let flags = fields.split_whitespace().nth(6)?;
+        flags.parse::<u64>().ok()
+    });
+    is_killed || flags.is_some_and(|flags| flags & PF_EXITING != 0)
 }
 
 /// The control group of a process, once it is in its scope.
@@ -653,7 +678,8 @@ impl AgentScopes {
         let Some(pid) = told(&file).await else {
             return;
         };
-        self.hold(&unit, pid.as_raw_nonzero().get().unsigned_abs());
+        let number = pid.as_raw_nonzero().get().unsigned_abs();
+        self.hold(&unit, number);
         let process = pidfd_open(pid, PidfdFlags::NONBLOCK).map_err(io::Error::from);
         let process = process.and_then(watch);
         let ended = async {
@@ -700,7 +726,12 @@ impl AgentScopes {
             tokio::select! {
                 biased;
                 () = &mut ended => break,
-                () = tokio::time::sleep(POLL_INTERVAL) => of_tools = kills(),
+                () = tokio::time::sleep(POLL_INTERVAL) => {}
+            }
+            // On a busy computer that moment is longer.
+            let counted = kills();
+            if !is_dying(number) {
+                of_tools = counted;
             }
         }
         let emptied = counter(&cgroup_file(&group, "cgroup.events"), "populated") != Some(1);
@@ -815,7 +846,8 @@ impl AgentScopes {
         let pid = entry.pid.filter(|_| state.oom_policy == "continue")?;
         let alive = cgroup_file(&state.control_group, "cgroup.procs")
             .lines()
-            .any(|line| line.parse() == Ok(pid));
+            .any(|line| line.parse() == Ok(pid))
+            && !is_dying(pid);
         if alive {
             entry.tool_oom_kills = state.oom_kills.unwrap_or(entry.tool_oom_kills);
         }
@@ -845,7 +877,8 @@ impl AgentScopes {
         let Some(oom_policy) = self.systemd.as_ref().map(|s| s.oom_policy) else {
             return false;
         };
-        for _ in 0..POLL_ATTEMPTS {
+        let asked = Instant::now();
+        while asked.elapsed() < DIAGNOSIS_LIMIT {
             let state = self.read_scope(&unit).await;
             let status = state.as_ref().map(classify);
             let alive = match (&state, &status) {
