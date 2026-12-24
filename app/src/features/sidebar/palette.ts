@@ -53,7 +53,7 @@ export function foundAnywhere(query: string, actions: readonly PaletteItem[], se
     ...some(foundItems(query, actions)),
     ...threads.map(threadItem("Threads")),
     ...some(foundProjects(query, "Projects")),
-    ...some(foundItems(query, settings)),
+    ...some([...settings]),
     ...messages.map(threadItem("In messages")),
   ];
 }

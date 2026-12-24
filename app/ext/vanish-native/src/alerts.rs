@@ -2,7 +2,7 @@
 //! or asks a question. The server decides what is worth it; how it is shown is up to TSX.
 
 use nsh_core::prelude::*;
-use vanish_client::{Attention, Notification};
+use vanish_client::{Attention, Client, Notification, sidebar};
 
 use crate::live;
 
@@ -48,6 +48,14 @@ impl From<&Notification> for Alert {
     }
 }
 
+/// A chat the user put out of sight stays quiet.
+fn is_told(client: &Client, from: &Notification) -> bool {
+    from.attention == Attention::Cleared
+        || !client
+            .server(&from.server)
+            .is_some_and(|server| sidebar::is_hidden(&server, from.thread.as_str()))
+}
+
 /// What chats of every server tell the user.
 #[module]
 pub struct Alerts;
@@ -60,12 +68,14 @@ impl Alerts {
         if let Some(client) = live::client() {
             client.set_alerts(true);
         }
-        let listening = live::listen(move |_, changes| {
-            if !changes.notifications.is_empty() {
-                live::tell(
-                    &listener,
-                    changes.notifications.iter().map(Alert::from).collect(),
-                );
+        let listening = live::listen(move |client, changes| {
+            let told = changes.notifications.iter();
+            let told: Vec<Alert> = told
+                .filter(|from| is_told(client, from))
+                .map(Alert::from)
+                .collect();
+            if !told.is_empty() {
+                live::tell(&listener, told);
             }
         });
         Stop::new(move || {

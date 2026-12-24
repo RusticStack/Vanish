@@ -60,8 +60,8 @@ function OpenIn(props: { server: string; folder: string; reachable: boolean }) {
 
 export { ScriptCommands } from "./scripts";
 
-/** Beside a chat, or beside a new one of the project. */
-export function ThreadPanel(props: Beside) {
+/** Beside a chat, or beside a new one of the project. `floating` leaves the frame to the popup around it. */
+export function ThreadPanel(props: Beside & { floating?: boolean }) {
   const state = followPanel(props);
   const choices = (): MenuEntry[] => [
     ...parts.map((part) => ({ label: part.label, checked: shows(part.id), onSelect: () => togglePart(part.id) })),
@@ -96,7 +96,7 @@ export function ThreadPanel(props: Beside) {
         <ContextMenu
           items={choices()}
           trigger={
-            <View class={cx("max-h-full", onePage() ? "w-full" : "w-70 rounded-2xl border border-border bg-card")} accessibilityLabel="Thread details" role="group">
+            <View class={cx(onePage() ? "max-h-full w-full" : "w-70", !onePage() && (props.floating ? "min-h-0 shrink" : "max-h-full rounded-2xl border border-border bg-card"))} accessibilityLabel="Thread details" role="group">
               <Scroll class="min-h-0 shrink" contentClass="p-2">
                 <Blocks render={content(panel)} />
                 <If when={nothing()}><Text class="px-2 py-1 text-xs text-muted-foreground">{onPhone() ? "Touch and hold to choose what to show" : "Right-click to choose what to show"}</Text></If>

@@ -61,9 +61,25 @@ pub async fn scan(options: ScanOptions) -> Result<Scan, Error> {
         return Err(Error::NoOrca(options.orca_data));
     }
     let lists = orca::lists(options.orca_program.as_deref()).await;
-    tokio::task::spawn_blocking(move || assemble(&options, &lists))
+    tokio::task::spawn_blocking(move || assemble(&options, Some(&lists)))
         .await
         .map_err(|error| Error::Task(error.to_string()))
+}
+
+/// Reads what the person's own Claude Code and Codex keep in the home folder, for who does not come
+/// from Orca. `None` when neither holds a chat. Changes nothing.
+///
+/// # Errors
+///
+/// When the work stopped unexpectedly.
+pub async fn scan_programs(mut options: ScanOptions) -> Result<Option<Scan>, Error> {
+    // Codex makes a folder per chat in the second one when it is started without a project.
+    let throwaways = ["Downloads", "Documents/Codex"].map(|name| options.home.join(name));
+    options.scratch.extend(throwaways);
+    let found = tokio::task::spawn_blocking(move || assemble(&options, None))
+        .await
+        .map_err(|error| Error::Task(error.to_string()))?;
+    Ok((!found.chats.is_empty()).then_some(found))
 }
 
 /// Which of these processes run now. `tasklist` took three minutes on a loaded PC, so ask the
@@ -249,10 +265,10 @@ fn claude_chats(options: &ScanOptions, orca: &orca::Found, found: &mut Found) {
     }
 }
 
-fn codex_chats(options: &ScanOptions, orca: &orca::Found, found: &mut Found) {
-    let default = options.home.join(".codex");
-    let homes: Vec<PathBuf> = std::iter::once(default.clone())
-        .chain(orca::codex_homes(&options.orca_data, &orca.accounts))
+/// `others` are the Codex homes besides `~/.codex`.
+fn codex_chats(options: &ScanOptions, orca: &orca::Found, others: Vec<PathBuf>, found: &mut Found) {
+    let homes: Vec<PathBuf> = std::iter::once(options.home.join(".codex"))
+        .chain(others)
         .collect();
     let orca_runtime = folders::key(&options.orca_data.join("codex-runtime-home"));
     let held_in = session_folders(orca, "sessions");
@@ -440,9 +456,11 @@ fn antigravity_chats(options: &ScanOptions, found: &mut Found, warnings: &mut Ve
     }
 }
 
-/// Gives every chat a project, adding projects for folders Orca does not list.
+/// Gives every chat a project, adding projects for folders that are not listed. The home folder
+/// itself becomes one only for who comes from Orca.
 fn place(
     options: &ScanOptions,
+    from_orca: bool,
     past: &[(PathBuf, String)],
     projects: &mut Vec<Project>,
     chats: &mut [Chat],
@@ -468,6 +486,7 @@ fn place(
     };
     let orca_data = folders::key(&options.orca_data);
     let scratch: Vec<String> = options.scratch.iter().map(|s| folders::key(s)).collect();
+    let home = folders::key(&options.home);
     let mut added: HashMap<String, Project> = HashMap::new();
     for chat in chats {
         let problem = match &chat.cwd {
@@ -485,6 +504,8 @@ fn place(
                     None
                 } else if scratch.iter().any(|root| folders::within(&folder, root)) {
                     Some("It ran in a temporary folder.")
+                } else if !from_orca && folder == home {
+                    Some("It ran in your home folder, not in a project.")
                 } else {
                     let path = main.unwrap_or_else(|| cwd.clone());
                     let key = folders::project_key(&path);
@@ -516,17 +537,26 @@ fn place(
     projects.append(&mut added);
 }
 
-fn assemble(options: &ScanOptions, lists: &orca::Lists) -> Scan {
-    let mut orca = orca::read(lists, &options.orca_data, &options.home);
+/// Without `lists`, only the person's own Claude Code and Codex are read.
+fn assemble(options: &ScanOptions, lists: Option<&orca::Lists>) -> Scan {
+    let mut orca = lists.map_or_else(orca::Found::default, |lists| {
+        orca::read(lists, &options.orca_data, &options.home)
+    });
     let mut found = Found {
         chats: Vec::new(),
         tally: Tally::default(),
     };
     claude_chats(options, &orca, &mut found);
-    codex_chats(options, &orca, &mut found);
-    antigravity_chats(options, &mut found, &mut orca.warnings);
+    let codex_homes = lists.map_or_else(Vec::new, |_| {
+        orca::codex_homes(&options.orca_data, &orca.accounts)
+    });
+    codex_chats(options, &orca, codex_homes, &mut found);
+    if lists.is_some() {
+        antigravity_chats(options, &mut found, &mut orca.warnings);
+    }
     place(
         options,
+        lists.is_some(),
         &orca.past_worktrees,
         &mut orca.projects,
         &mut found.chats,
@@ -536,7 +566,7 @@ fn assemble(options: &ScanOptions, lists: &orca::Lists) -> Scan {
         .sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then(a.key.cmp(&b.key)));
     orca.left_out.extend(found.tally.into_left_out());
     Scan {
-        orca_version: lists.version.clone(),
+        orca_version: lists.and_then(|lists| lists.version.clone()),
         accounts: orca.accounts,
         servers: orca.servers,
         projects: orca.projects,

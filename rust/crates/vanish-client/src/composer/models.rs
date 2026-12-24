@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use indexmap::IndexMap;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use vanish_contracts::{
     DateTimeUtc, HttpQuotaAccountWindowsItemKind as LimitKind, ModelCapabilities, ModelSelection,
@@ -145,14 +146,14 @@ pub struct UsageWindow {
 }
 
 /// The chosen account, model and options. Options are what the user chose, never the defaults.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Selection {
     pub instance: String,
     pub model: String,
     pub options: Vec<OptionValue>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OptionValue {
     pub id: String,
     pub value: String,

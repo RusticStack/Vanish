@@ -37,6 +37,7 @@ mod other_apps;
 pub mod pictures;
 mod preview;
 mod projects;
+mod prompt_links;
 mod pull_request;
 mod server;
 mod settings;
@@ -76,6 +77,7 @@ fn native(registry: &mut Registry) {
         .module::<machines::Machines>()
         .module::<other_apps::OtherApps>()
         .module::<projects::Projects>()
+        .module::<prompt_links::PromptLinks>()
         .module::<editors::Editors>()
         .module::<new_project::NewProjects>()
         .module::<pull_request::PullRequestChats>()
@@ -143,6 +145,7 @@ impl Live {
         }
         let client = live::start(Options {
             cache_dir: folder(nsh_core::cache_dir()).map(|dir| dir.join("client")),
+            saves_power: vanish_launch::saves_power,
             ..Options::default()
         })?;
         if computers::on_phone() {
@@ -178,6 +181,13 @@ impl Live {
             } else {
                 Mode::Minimized
             });
+        }
+    }
+
+    /// Whether the app has the keyboard. Servers do less for a window that was left a while ago.
+    pub fn set_focused(focused: bool) {
+        if let Some(client) = live::client() {
+            client.set_focused(focused);
         }
     }
 
