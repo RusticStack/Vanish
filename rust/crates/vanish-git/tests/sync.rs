@@ -1,4 +1,4 @@
-//! Remotes, fetching and pulling, compared with the TypeScript driver.
+//! Remotes, fetching and pulling, as recorded.
 
 // Test code, helpers included.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -8,9 +8,9 @@ mod support;
 
 use std::path::Path;
 
-use driver_support::{Oracle, call, compare};
+use driver_support::{call, compare};
 use serde_json::{Value, json};
-use support::{commit_all, run, write};
+use support::{Recording, commit_all, run, write};
 
 /// `repo` cloned from the bare `remote.git`, and `other` to push from.
 fn cloned(root: &Path) {
@@ -42,11 +42,8 @@ fn succeeded(answer: &Value) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn pulls_like_the_typescript_driver() {
-    let Some(mut oracle) = Oracle::start() else {
-        return;
-    };
-    let oracle = &mut oracle;
+async fn pulls_as_recorded() {
+    let recording = &Recording::open("pull");
 
     type Change = fn(&Path);
     let cases: Vec<(&str, Change, bool)> = vec![
@@ -123,17 +120,14 @@ async fn pulls_like_the_typescript_driver() {
             change(root);
         };
         let steps = [call("pullCurrentBranch", json!(["$ROOT/repo"]))];
-        let answers = compare(oracle, name, &setup, &steps).await;
+        let answers = compare(recording, name, &setup, &steps).await;
         assert_eq!(succeeded(&answers[0]), expected, "{name}: {}", answers[0]);
     }
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn fetches_like_the_typescript_driver() {
-    let Some(mut oracle) = Oracle::start() else {
-        return;
-    };
-    let oracle = &mut oracle;
+async fn fetches_as_recorded() {
+    let recording = &Recording::open("fetch");
 
     let ahead = |root: &Path| {
         cloned(root);
@@ -255,17 +249,14 @@ async fn fetches_like_the_typescript_driver() {
         ),
     ];
     for (name, op, args, expected) in cases {
-        let answers = compare(oracle, name, &ahead, &[call(op, args)]).await;
+        let answers = compare(recording, name, &ahead, &[call(op, args)]).await;
         assert_eq!(succeeded(&answers[0]), expected, "{name}: {}", answers[0]);
     }
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn adds_remotes_like_the_typescript_driver() {
-    let Some(mut oracle) = Oracle::start() else {
-        return;
-    };
-    let oracle = &mut oracle;
+async fn adds_remotes_as_recorded() {
+    let recording = &Recording::open("remotes");
 
     let with_urls = |root: &Path| {
         cloned(root);
@@ -299,15 +290,12 @@ async fn adds_remotes_like_the_typescript_driver() {
         ensure("///", "https://example.com/nameless.git"),
         ensure("y", "../remote.git"),
     ];
-    compare(oracle, "remotes", &with_urls, &steps).await;
+    compare(recording, "remotes", &with_urls, &steps).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn refreshes_a_checked_out_branch_like_the_typescript_driver() {
-    let Some(mut oracle) = Oracle::start() else {
-        return;
-    };
-    let oracle = &mut oracle;
+async fn refreshes_a_checked_out_branch_as_recorded() {
+    let recording = &Recording::open("refresh_checked_out_branch");
 
     // `target` is where `origin/main` moved to; both sides compute it from the same history.
     type Change = fn(&Path);
@@ -346,7 +334,7 @@ async fn refreshes_a_checked_out_branch_like_the_typescript_driver() {
             input[key] = value.clone();
         }
         let steps = [call("refreshCheckedOutBranch", at(input))];
-        compare(oracle, name, &setup, &steps).await;
+        compare(recording, name, &setup, &steps).await;
     }
 
     // A rewritten upstream is followed only while HEAD is where it was before the fetch.
@@ -376,6 +364,6 @@ async fn refreshes_a_checked_out_branch_like_the_typescript_driver() {
             at(json!({ "targetCommit": target.trim(), "resetWhenHeadCommit": head.trim() })),
         ),
     ];
-    let answers = compare(oracle, "rewritten", &rewritten, &steps).await;
+    let answers = compare(recording, "rewritten", &rewritten, &steps).await;
     assert_eq!(answers[1]["ok"]["moved"], json!(true), "{}", answers[1]);
 }

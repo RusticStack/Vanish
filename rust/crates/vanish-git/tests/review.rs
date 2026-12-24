@@ -1,4 +1,4 @@
-//! Review diffs against the TypeScript driver: the same requests on identical repositories.
+//! What a review reads, as recorded.
 
 #![allow(
     clippy::unwrap_used,
@@ -6,14 +6,14 @@
     reason = "test helpers fail by panicking"
 )]
 
-mod pair;
+mod case;
 mod support;
 
 use std::path::Path;
 
-use pair::{Pair, answer, compare, cwd_text, driver, normalized, oracle, without_nulls};
+use case::{Case, answer, driver};
 use serde_json::{Value, json};
-use support::{Oracle, commit_all, remove, run, try_run, write};
+use support::{Recording, commit_all, remove, run, try_run, write};
 use tokio_util::sync::CancellationToken;
 use vanish_git::DriverError;
 use vanish_git::review::{
@@ -39,182 +39,65 @@ impl BaseBranches for MainIsBase {
     }
 }
 
-/// One pair of repositories and a reviewer over the Rust one; requests only read.
-struct Session {
-    pair: Pair,
+/// A repository and a reviewer over it; requests only read.
+struct Session<'a> {
+    case: Case<'a>,
     reviewer: Reviewer<MainIsBase>,
-    differences: Vec<String>,
 }
 
-impl Session {
-    fn new(setup: impl Fn(&Path)) -> Self {
-        let pair = Pair::new(setup);
-        let driver = driver(&pair.state);
+impl<'a> Session<'a> {
+    fn new(recording: &'a Recording, name: &str, setup: impl Fn(&Path)) -> Self {
+        let case = Case::new(recording, name, setup);
+        let driver = driver(&case.state);
         let reviewer = Reviewer::new(driver, MainIsBase, ProtectedPaths::default());
-        Self {
-            pair,
-            reviewer,
-            differences: Vec::new(),
-        }
+        Self { case, reviewer }
     }
 
-    fn check(&mut self, context: &str, ts: &Value, rust: &Value) {
-        let ts = without_nulls(normalized(&self.pair.ts, ts));
-        let rust = without_nulls(normalized(&self.pair.rust, rust));
-        if std::env::var_os("VANISH_SHOW_ANSWERS").is_some() {
-            eprintln!("ANSWER {context}: {}", summary(&rust));
-        }
-        if ts != rust {
-            self.differences
-                .push(format!("{context}\n{}", difference("", &ts, &rust)));
-        }
+    fn input<T: serde::de::DeserializeOwned>(&self, mut request: Value) -> T {
+        request["cwd"] = json!(self.case.work());
+        serde_json::from_value(request).unwrap()
     }
 
-    /// Both sides' previews, without the clock and the random token; returns the tokens.
-    async fn preview(
-        &mut self,
-        oracle: &mut Oracle,
-        context: &str,
-        mut request: Value,
-        tokens: Option<&(Value, Value)>,
-    ) -> (Value, Value) {
-        request["cwd"] = json!(cwd_text(&self.pair.ts.join("work")));
-        if let Some((ts_token, _)) = tokens {
-            request["completionToken"] = ts_token.clone();
+    /// Without the clock and the random token; returns the token.
+    async fn preview(&mut self, context: &str, mut request: Value, token: Option<&Value>) -> Value {
+        if let Some(token) = token {
+            request["completionToken"] = token.clone();
         }
-        let mut ts = oracle.call("preview", request.clone());
-        request["cwd"] = json!(cwd_text(&self.pair.rust.join("work")));
-        if let Some((_, rust_token)) = tokens {
-            request["completionToken"] = rust_token.clone();
-        }
-        let input: PreviewInput = serde_json::from_value(request).unwrap();
-        let mut rust = answer(
-            self.reviewer
-                .preview(&input, &CancellationToken::new())
-                .await,
-        );
-        let take = |value: &mut Value| {
-            let Some(result) = value.get_mut("ok").and_then(Value::as_object_mut) else {
-                return Value::Null;
-            };
+        let input: PreviewInput = self.input(request);
+        let preview = self.reviewer.preview(&input, &CancellationToken::new());
+        let mut preview = answer(preview.await);
+        let mut token = Value::Null;
+        if let Some(result) = preview.get_mut("ok").and_then(Value::as_object_mut) {
             assert!(result.remove("generatedAt").is_some(), "{context}");
-            match result.get_mut("completionToken") {
-                Some(token) => std::mem::replace(token, json!("token")),
-                None => Value::Null,
+            if let Some(found) = result.get_mut("completionToken") {
+                token = std::mem::replace(found, json!("token"));
             }
-        };
-        let tokens = (take(&mut ts), take(&mut rust));
-        self.check(context, &ts, &rust);
-        tokens
-    }
-
-    async fn contents(&mut self, oracle: &mut Oracle, context: &str, mut request: Value) {
-        request["cwd"] = json!(cwd_text(&self.pair.ts.join("work")));
-        let ts = oracle.call("fileContents", request.clone());
-        request["cwd"] = json!(cwd_text(&self.pair.rust.join("work")));
-        let input: FileContentsInput = serde_json::from_value(request).unwrap();
-        let rust = answer(
-            self.reviewer
-                .file_contents(&input, &CancellationToken::new())
-                .await,
-        );
-        self.check(context, &ts, &rust);
-    }
-
-    async fn commits(&mut self, oracle: &mut Oracle, context: &str, mut request: Value) {
-        request["cwd"] = json!(cwd_text(&self.pair.ts.join("work")));
-        let ts = oracle.call("branchCommits", request.clone());
-        request["cwd"] = json!(cwd_text(&self.pair.rust.join("work")));
-        let input: BranchCommitsInput = serde_json::from_value(request).unwrap();
-        let rust = answer(
-            self.reviewer
-                .branch_commits(&input, &CancellationToken::new())
-                .await,
-        );
-        self.check(context, &ts, &rust);
-    }
-
-    /// Fails with every difference, then checks neither side changed its repository differently.
-    fn finish(self, context: &str) {
-        assert!(
-            self.differences.is_empty(),
-            "{context}: {} requests differ (TypeScript vs Rust)\n{}",
-            self.differences.len(),
-            self.differences.join("\n")
-        );
-        compare(&self.pair, context, &Value::Null, &Value::Null);
-    }
-}
-
-/// What an answer holds, to see that a scenario compares something.
-fn summary(answer: &Value) -> String {
-    let Some(ok) = answer.get("ok") else {
-        return answer.to_string().chars().take(200).collect();
-    };
-    let Some(sources) = ok.get("sources").and_then(Value::as_array) else {
-        return ok.to_string().chars().take(160).collect();
-    };
-    let sources: Vec<String> = sources
-        .iter()
-        .map(|source| {
-            let files = source["files"].as_array();
-            format!(
-                "{}: diff {} files {:?} fp {} cut {}",
-                source["id"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .chars()
-                    .take(12)
-                    .collect::<String>(),
-                source["diff"].as_str().map_or(0, str::len),
-                files.map(Vec::len),
-                files.map_or(0, |files| {
-                    files
-                        .iter()
-                        .filter(|file| file.get("fingerprint").is_some())
-                        .count()
-                }),
-                source["truncated"]
-            )
-        })
-        .collect();
-    format!(
-        "{} {}",
-        ok.get("completionMode").unwrap_or(&Value::Null),
-        sources.join(" | ")
-    )
-}
-
-/// The first place two answers differ.
-fn difference(path: &str, ts: &Value, rust: &Value) -> String {
-    match (ts, rust) {
-        (Value::Object(a), Value::Object(b)) => {
-            let mut keys: Vec<&String> = a.keys().chain(b.keys()).collect();
-            keys.sort();
-            keys.dedup();
-            for key in keys {
-                let (left, right) = (a.get(key), b.get(key));
-                if left != right {
-                    return difference(
-                        &format!("{path}.{key}"),
-                        left.unwrap_or(&Value::Null),
-                        right.unwrap_or(&Value::Null),
-                    );
-                }
-            }
-            String::new()
         }
-        (Value::Array(a), Value::Array(b)) if a.len() == b.len() => a
-            .iter()
-            .zip(b)
-            .enumerate()
-            .find(|(_, (left, right))| left != right)
-            .map(|(at, (left, right))| difference(&format!("{path}[{at}]"), left, right))
-            .unwrap_or_default(),
-        _ => {
-            let cut = |value: &Value| value.to_string().chars().take(700).collect::<String>();
-            format!("  at {path}\n  ts   {}\n  rust {}", cut(ts), cut(rust))
-        }
+        self.case.answer(context, preview);
+        token
+    }
+
+    async fn contents(&mut self, context: &str, request: Value) {
+        let input: FileContentsInput = self.input(request);
+        let contents = self
+            .reviewer
+            .file_contents(&input, &CancellationToken::new())
+            .await;
+        self.case.answer(context, answer(contents));
+    }
+
+    async fn commits(&mut self, context: &str, request: Value) {
+        let input: BranchCommitsInput = self.input(request);
+        let commits = self
+            .reviewer
+            .branch_commits(&input, &CancellationToken::new())
+            .await;
+        self.case.answer(context, answer(commits));
+    }
+
+    /// Reading changed nothing that is not recorded.
+    fn finish(mut self) {
+        self.case.state("afterwards");
     }
 }
 
@@ -269,10 +152,9 @@ fn selector(path: &str, previous: Option<&str>, kind: &str, change: &str) -> Val
 }
 
 #[tokio::test]
-async fn previews_match() {
-    let Some(mut oracle) = oracle() else { return };
-    let oracle = &mut oracle;
-    let mut session = Session::new(worked_on);
+async fn previews_as_recorded() {
+    let recording = &Recording::open("review_previews");
+    let mut session = Session::new(recording, "previews", worked_on);
     for (name, request) in [
         ("plain", json!({})),
         ("fingerprints", json!({ "includeFileFingerprints": true })),
@@ -284,7 +166,7 @@ async fn previews_match() {
         ("base that is not there", json!({ "baseRef": "nowhere" })),
         ("tracked only", json!({ "trackedOnly": true })),
     ] {
-        session.preview(oracle, name, request, None).await;
+        session.preview(name, request, None).await;
     }
 
     for (name, extra) in [
@@ -302,10 +184,10 @@ async fn previews_match() {
         let mut first = extra.clone();
         first["trackedOnly"] = json!(true);
         first.as_object_mut().unwrap().remove("completionDelta");
-        let tokens = session
-            .preview(oracle, &format!("{name}: tracked"), first, None)
+        let token = session
+            .preview(&format!("{name}: tracked"), first, None)
             .await;
-        session.preview(oracle, name, extra, Some(&tokens)).await;
+        session.preview(name, extra, Some(&token)).await;
     }
 
     let files = [
@@ -334,7 +216,6 @@ async fn previews_match() {
             });
             session
                 .preview(
-                    oracle,
                     &format!("file {path} {kind} {fingerprints}"),
                     request,
                     None,
@@ -344,7 +225,6 @@ async fn previews_match() {
     }
     session
         .preview(
-            oracle,
             "selectors that disagree",
             json!({ "sourceKind": "branch-range", "file": selector("a.txt", None, "working-tree", "change") }),
             None,
@@ -359,7 +239,6 @@ async fn previews_match() {
         for fingerprints in [false, true] {
             session
                 .preview(
-                    oracle,
                     &format!("group {kind} {fingerprints}"),
                     json!({ "files": group, "includeFileFingerprints": fingerprints }),
                     None,
@@ -367,26 +246,24 @@ async fn previews_match() {
                 .await;
         }
     }
-    session.finish("previews");
+    session.finish();
 }
 
 #[tokio::test]
-async fn commits_match() {
-    let Some(mut oracle) = oracle() else { return };
-    let oracle = &mut oracle;
-    let mut session = Session::new(worked_on);
-    let work = session.pair.rust.join("work");
+async fn commits_as_recorded() {
+    let recording = &Recording::open("review_commits");
+    let mut session = Session::new(recording, "commits", worked_on);
+    let work = session.case.work();
     let revision = |name: &str| run(&work, &["rev-parse", name]).trim().to_owned();
     let (head, first, root) = (revision("HEAD"), revision("HEAD~1"), revision("main"));
     for (name, sha) in [("mode change", &head), ("renames", &first), ("root", &root)] {
         for fingerprints in [false, true] {
             let request = json!({ "commitSha": sha, "includeFileFingerprints": fingerprints });
-            session.preview(oracle, name, request, None).await;
+            session.preview(name, request, None).await;
         }
     }
     session
         .preview(
-            oracle,
             "metadata",
             json!({ "commitSha": first, "metadataOnly": true }),
             None,
@@ -394,7 +271,6 @@ async fn commits_match() {
         .await;
     session
         .preview(
-            oracle,
             "one file of a commit",
             json!({
                 "commitSha": first,
@@ -406,7 +282,6 @@ async fn commits_match() {
         .await;
     session
         .preview(
-            oracle,
             "files of a commit",
             json!({
                 "commitSha": first,
@@ -430,13 +305,13 @@ async fn commits_match() {
             json!({ "file": selector("a.txt", None, "commit", "change") }),
         ),
     ] {
-        session.preview(oracle, name, request, None).await;
+        session.preview(name, request, None).await;
     }
     for (name, request) in [
         ("since main", json!({})),
         ("since a named base", json!({ "baseRef": "main" })),
     ] {
-        session.commits(oracle, name, request).await;
+        session.commits(name, request).await;
     }
     for (name, sha, parent, change, old, new) in [
         (
@@ -461,7 +336,7 @@ async fn commits_match() {
             "sourceKind": "commit", "changeType": change, "baseRef": parent, "headRef": sha,
             "oldPath": old, "newPath": new,
         });
-        session.contents(oracle, name, request).await;
+        session.contents(name, request).await;
     }
     for (name, kind, change, path) in [
         ("working tree", "working-tree", "change", "long.txt"),
@@ -489,9 +364,9 @@ async fn commits_match() {
             "headRef": if kind == "branch-range" { Some("topic") } else { None },
             "oldPath": path, "newPath": path,
         });
-        session.contents(oracle, name, request).await;
+        session.contents(name, request).await;
     }
-    session.finish("commits");
+    session.finish();
 }
 
 /// Output limits, legacy encodings, line-ending conversion and attributes.
@@ -531,10 +406,9 @@ fn awkward(root: &Path) {
 }
 
 #[tokio::test]
-async fn limits_encodings_and_conversions_match() {
-    let Some(mut oracle) = oracle() else { return };
-    let oracle = &mut oracle;
-    let mut session = Session::new(awkward);
+async fn limits_encodings_and_conversions_as_recorded() {
+    let recording = &Recording::open("review_limits");
+    let mut session = Session::new(recording, "awkward", awkward);
     for (name, request) in [
         ("truncated", json!({})),
         (
@@ -546,7 +420,7 @@ async fn limits_encodings_and_conversions_match() {
             json!({ "metadataOnly": true, "includeFileFingerprints": true }),
         ),
     ] {
-        session.preview(oracle, name, request, None).await;
+        session.preview(name, request, None).await;
     }
     let file = |path: &str, change: &str| selector(path, None, "working-tree", change);
     for (path, change) in [
@@ -558,18 +432,17 @@ async fn limits_encodings_and_conversions_match() {
         ("big-2.txt", "new"),
     ] {
         let request = json!({ "file": file(path, change), "includeFileFingerprints": true });
-        session.preview(oracle, path, request, None).await;
+        session.preview(path, request, None).await;
         let contents = json!({
             "sourceKind": "working-tree", "changeType": change, "baseRef": "HEAD", "headRef": null,
             "oldPath": path, "newPath": path,
         });
         session
-            .contents(oracle, &format!("contents {path}"), contents)
+            .contents(&format!("contents {path}"), contents)
             .await;
     }
     session
         .contents(
-            oracle,
             "ident collapses",
             json!({
                 "sourceKind": "working-tree", "changeType": "change", "baseRef": "HEAD",
@@ -579,7 +452,6 @@ async fn limits_encodings_and_conversions_match() {
         .await;
     session
         .preview(
-            oracle,
             "a group past the limit",
             json!({ "files": [
                 file("big-1.txt", "new"), file("big-2.txt", "new"), file("big-3.txt", "new"),
@@ -587,15 +459,14 @@ async fn limits_encodings_and_conversions_match() {
             None,
         )
         .await;
-    session.finish("awkward");
+    session.finish();
 }
 
 #[tokio::test]
-async fn places_without_history_match() {
-    let Some(mut oracle) = oracle() else { return };
-    let oracle = &mut oracle;
+async fn places_without_history_as_recorded() {
+    let recording = &Recording::open("review_without_history");
 
-    let mut unborn = Session::new(|root| {
+    let mut unborn = Session::new(recording, "unborn", |root| {
         let work = root.join("work");
         support::init(&work, &[]);
         write(&work, "first.txt", "hello\n");
@@ -610,19 +481,19 @@ async fn places_without_history_match() {
             json!({ "file": selector("staged.txt", None, "working-tree", "new") }),
         ),
     ] {
-        unborn.preview(oracle, name, request, None).await;
+        unborn.preview(name, request, None).await;
     }
-    unborn.commits(oracle, "unborn commits", json!({})).await;
-    unborn.finish("unborn");
+    unborn.commits("unborn commits", json!({})).await;
+    unborn.finish();
 
-    let mut plain = Session::new(|root| write(&root.join("work"), "file.txt", "no repository\n"));
+    let mut plain = Session::new(recording, "plain directory", |root| write(&root.join("work"), "file.txt", "no repository\n"));
     plain
-        .preview(oracle, "not a repository", json!({}), None)
+        .preview("not a repository", json!({}), None)
         .await;
-    plain.commits(oracle, "no commits", json!({})).await;
-    plain.finish("plain directory");
+    plain.commits("no commits", json!({})).await;
+    plain.finish();
 
-    let mut conflicted = Session::new(|root| {
+    let mut conflicted = Session::new(recording, "conflict", |root| {
         let work = root.join("work");
         support::init(&work, &[("a.txt", "base\n")]);
         run(&work, &["checkout", "-q", "-b", "side"]);
@@ -634,15 +505,15 @@ async fn places_without_history_match() {
         assert!(!try_run(&work, &["merge", "side"]).0);
     });
     conflicted
-        .preview(oracle, "during a conflict", json!({}), None)
+        .preview("during a conflict", json!({}), None)
         .await;
-    conflicted.finish("conflict");
+    conflicted.finish();
 }
 
 #[tokio::test]
 async fn a_long_branch_is_cut_at_a_hundred_commits() {
-    let Some(mut oracle) = oracle() else { return };
-    let mut session = Session::new(|root| {
+    let recording = &Recording::open("review_long_branch");
+    let mut session = Session::new(recording, "long branch", |root| {
         let work = root.join("work");
         support::init(&work, &[("a.txt", "base\n")]);
         run(&work, &["checkout", "-q", "-b", "long"]);
@@ -651,6 +522,6 @@ async fn a_long_branch_is_cut_at_a_hundred_commits() {
             run(&work, &["commit", "-q", "--allow-empty", "-m", &subject]);
         }
     });
-    session.commits(&mut oracle, "long branch", json!({})).await;
-    session.finish("long branch");
+    session.commits("long branch", json!({})).await;
+    session.finish();
 }

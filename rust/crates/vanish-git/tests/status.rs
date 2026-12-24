@@ -1,5 +1,5 @@
-//! Runs every status read through the TypeScript original and the port on two identical
-//! repositories, and compares the answers and the complete resulting tree, index and refs.
+//! Every status read on repositories of many kinds, as recorded: the answers and the complete
+//! resulting tree, index and refs.
 
 #![allow(
     clippy::unwrap_used,
@@ -11,12 +11,12 @@
 mod support;
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
 use support::{
-    Oracle, commit_all, git, init, normalize_root, remove, run, snapshot, try_run, write,
+    Recording, commit_all, git, init, normalized, remove, run, snapshot, try_run, write,
 };
 use tokio_util::sync::CancellationToken;
 use vanish_git::GitCommandError;
@@ -455,7 +455,7 @@ fn local_options(options: &Value) -> LocalOptions {
     }
 }
 
-async fn port(status: &Status, op: &str, cwd: &Path, options: &Value) -> Value {
+async fn read(status: &Status, op: &str, cwd: &Path, options: &Value) -> Value {
     let cancel = CancellationToken::new();
     match op {
         "statusDetailsLocal" => answer(
@@ -513,87 +513,27 @@ fn reads(branch: Option<&str>) -> Vec<(&'static str, Value)> {
     ]
 }
 
-fn without_root(root: &Path, value: &Value) -> String {
-    normalize_root(root, &value.to_string())
-}
-
 #[tokio::test(flavor = "multi_thread")]
-async fn status_reads_match_the_typescript_original() {
-    let Some(mut oracle) = Oracle::start_script("status.mjs", &[]) else {
-        eprintln!("skipped: the TypeScript server or Node is not available");
-        return;
-    };
+async fn status_reads_as_recorded() {
+    let recording = Recording::open("status");
     let status = Status::new(git(), Box::new(|| Duration::from_secs(30)));
-    let only = std::env::var("VANISH_SCENARIO").ok();
-    let mut failures = Vec::new();
-    let mut compared = 0;
-    let mut scenarios = 0;
     for scenario in SCENARIOS {
-        if only.as_deref().is_some_and(|only| only != scenario.name) {
-            continue;
-        }
-        scenarios += 1;
+        let mut recorded = recording.scenario(scenario.name);
         let temporary = tempfile::tempdir().unwrap();
-        let base = dunce::canonicalize(temporary.path()).unwrap();
-        let (ts_root, rs_root) = (base.join("ts"), base.join("rs"));
-        for root in [&ts_root, &rs_root] {
-            std::fs::create_dir_all(root).unwrap();
-            (scenario.build)(root);
-        }
-        let (ts_cwd, rs_cwd) = (ts_root.join(scenario.cwd), rs_root.join(scenario.cwd));
-        let branch = rs_cwd
+        let root = dunce::canonicalize(temporary.path()).unwrap().join("root");
+        std::fs::create_dir_all(&root).unwrap();
+        (scenario.build)(&root);
+        let cwd = root.join(scenario.cwd);
+        let branch = cwd
             .is_dir()
-            .then(|| try_run(&rs_cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"]))
+            .then(|| try_run(&cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"]))
             .filter(|(ok, _)| *ok)
             .map(|(_, out)| out.trim().to_owned());
         for (op, options) in reads(branch.as_deref()) {
-            let input = json!({
-                "cwd": ts_cwd,
-                "options": options,
-                "branch": options["branch"],
-                "refreshUpstream": true,
-            });
-            let started = Instant::now();
-            let expected = without_root(&ts_root, &oracle.call(op, input));
-            let ts_took = started.elapsed();
-            let actual = without_root(&rs_root, &port(&status, op, &rs_cwd, &options).await);
-            if std::env::var_os("VANISH_VERBOSE").is_some() {
-                eprintln!(
-                    "{} {op} {options} ts {ts_took:?} rs {:?}\n  {actual}",
-                    scenario.name,
-                    started.elapsed() - ts_took
-                );
-            }
-            compared += 1;
-            if expected != actual {
-                failures.push(format!(
-                    "{} {op} {options}\n  ts {expected}\n  rs {actual}",
-                    scenario.name
-                ));
-            }
+            let answer = read(&status, op, &cwd, &options).await;
+            recorded.answer(&format!("{op} {options}"), &normalized(&root, &answer));
         }
-        let (expected, actual) = (snapshot(&ts_root), snapshot(&rs_root));
-        if expected != actual {
-            let differs = expected
-                .lines()
-                .zip(actual.lines())
-                .find(|(a, b)| a != b)
-                .map_or_else(
-                    || (String::from("(length)"), String::new()),
-                    |(a, b)| (a.to_owned(), b.to_owned()),
-                );
-            failures.push(format!(
-                "{} repository state\n  ts {}\n  rs {}",
-                scenario.name, differs.0, differs.1
-            ));
-        }
+        recorded.state("afterwards", snapshot(&root));
     }
     status.shutdown();
-    eprintln!("compared {compared} answers over {scenarios} scenarios");
-    assert!(
-        failures.is_empty(),
-        "{} differences:\n{}",
-        failures.len(),
-        failures.join("\n")
-    );
 }

@@ -1,4 +1,4 @@
-//! Temporary repositories, the TypeScript oracle and complete snapshots of a repository's state.
+//! Temporary repositories, complete snapshots of their state, and what was recorded of them.
 
 #![allow(dead_code)]
 #![allow(
@@ -11,14 +11,16 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fmt::Write as _;
-use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use vanish_git::{Git, GitOptions};
-use vanish_recordings::renamed;
+
+mod recording;
+
+pub use recording::{Recording, Scenario};
 
 /// An empty file standing in for the user's global and system config.
 pub fn empty_config() -> &'static Path {
@@ -131,8 +133,8 @@ pub fn commit_all(root: &Path, message: &str) {
     run(root, &["commit", "-q", "--allow-empty", "-m", message]);
 }
 
-fn hex(bytes: &[u8]) -> String {
-    if bytes.len() > 200 {
+fn hex(bytes: &[u8], is_whole: bool) -> String {
+    if bytes.len() > 200 && !is_whole {
         let sum = bytes
             .iter()
             .fold(0_u64, |h, &b| h.wrapping_mul(1099511628211) ^ u64::from(b));
@@ -165,13 +167,18 @@ fn walk(root: &Path, directory: &Path, out: &mut String, repositories: &mut Vec<
         let metadata = std::fs::symlink_metadata(&path).unwrap();
         if metadata.file_type().is_symlink() {
             let target = std::fs::read_link(&path).unwrap();
-            writeln!(out, "link {relative} -> {}", target.display()).unwrap();
+            let target = target.to_string_lossy().replace('\\', "/");
+            writeln!(out, "link {relative} -> {target}").unwrap();
         } else if metadata.is_dir() {
             writeln!(out, "dir  {relative}").unwrap();
             walk(root, &path, out, repositories);
         } else {
-            let contents =
-                std::fs::read(&path).map_or_else(|e| format!("{:?}", e.kind()), |c| hex(&c));
+            let contents = std::fs::read(&path);
+            let contents = contents.map_or_else(
+                |error| format!("{:?}", error.kind()),
+                // It names a folder, so its length differs from PC to PC.
+                |bytes| hex(&bytes, entry.file_name() == ".git"),
+            );
             writeln!(
                 out,
                 "file {relative} ro={} {contents}",
@@ -182,10 +189,17 @@ fn walk(root: &Path, directory: &Path, out: &mut String, repositories: &mut Vec<
     }
 }
 
+/// What `git init` finds out about the file system.
+const OF_THE_FILE_SYSTEM: [&str; 3] = ["filemode", "symlinks", "ignorecase"];
+
 /// `git lfs install` writes a section's keys in a random order.
 fn sorted_within_sections(config: &str) -> String {
     let mut sections: Vec<Vec<&str>> = vec![Vec::new()];
-    for line in config.lines() {
+    let is_kept = |line: &&str| {
+        let key = line.split('=').next().unwrap_or_default().trim();
+        !OF_THE_FILE_SYSTEM.contains(&key)
+    };
+    for line in config.lines().filter(is_kept) {
         if line.starts_with('[') {
             sections.push(vec![line]);
         } else if let Some(section) = sections.last_mut() {
@@ -217,10 +231,10 @@ fn immutable(root: &Path, args: &[&str]) -> String {
 
 /// A commit without what differs between two runs: its ids and dates.
 fn describe_commit(root: &Path, commit: &str, depth: usize) -> String {
-    let info = renamed(&immutable(
+    let info = immutable(
         root,
         &["log", "-1", "--format=%T%x00%P%x00%an%x00%cn%x00%B", commit],
-    ));
+    );
     let fields: Vec<&str> = info.splitn(5, '\0').collect();
     if fields.len() < 5 {
         return "missing object".to_owned();
@@ -236,7 +250,7 @@ fn describe_commit(root: &Path, commit: &str, depth: usize) -> String {
         &["ls-tree", "-r", "--full-tree", fields[0]],
     ));
     for (index, parent) in fields[1].split_whitespace().enumerate() {
-        let author = renamed(&immutable(root, &["log", "-1", "--format=%an", parent]));
+        let author = immutable(root, &["log", "-1", "--format=%an", parent]);
         if author.trim() == "Vanish" && depth < 2 {
             let described = describe_commit(root, parent, depth + 1);
             writeln!(out, "parent {index}: {{\n{described}}}").unwrap();
@@ -298,7 +312,6 @@ fn repository_state(root: &Path, out: &mut String) {
             "--format=%(refname) %(objectname) %(symref)",
         ],
     );
-    let refs = renamed(&refs);
     let mut refs: Vec<&str> = refs.lines().collect();
     refs.sort_unstable();
     for line in refs {
@@ -311,15 +324,10 @@ fn repository_state(root: &Path, out: &mut String) {
         }
     }
     let config = std::fs::read_to_string(git_dir.join("config")).unwrap_or_default();
-    writeln!(
-        out,
-        "config:\n{}",
-        sorted_within_sections(&renamed(&config))
-    )
-    .unwrap();
+    writeln!(out, "config:\n{}", sorted_within_sections(&config)).unwrap();
     let mut names: Vec<String> = std::fs::read_dir(&git_dir)
         .unwrap()
-        .map(|e| renamed(&e.unwrap().file_name().to_string_lossy()))
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .filter(|name| name != "index")
         // A split index's name hashes the file times inside it.
         .map(|name| match name.strip_prefix("sharedindex.") {
@@ -357,74 +365,45 @@ pub fn snapshot(root: &Path) -> String {
         writeln!(out, "== repository /{relative}").unwrap();
         repository_state(&repository, &mut out);
     }
-    normalize_root(root, &out)
+    // File contents are written with their backslashes doubled.
+    normalize_root(root, &out, "\\\\")
 }
 
-/// `text` with `root` spelled `$ROOT` and the names of the TypeScript side as ours.
-pub fn normalize_root(root: &Path, text: &str) -> String {
+/// `text` with `root` spelled `$ROOT` and `/` for the `separator` in the paths below it.
+pub fn normalize_root(root: &Path, text: &str, separator: &str) -> String {
     let native = root.to_string_lossy().into_owned();
-    let forward = native.replace('\\', "/");
-    let escaped = native.replace('\\', "\\\\");
     let text = text
-        .replace(&escaped, "$ROOT")
+        .replace(&native.replace('\\', "\\\\"), "$ROOT")
         .replace(&native, "$ROOT")
-        .replace(&forward, "$ROOT");
-    renamed(&text)
+        .replace(&native.replace('\\', "/"), "$ROOT");
+    let mut parts = text.split("$ROOT");
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let end = part.find(['\n', '"', '\'']).unwrap_or(part.len());
+        out.push_str("$ROOT");
+        out.push_str(&part[..end].replace(separator, "/"));
+        out.push_str(&part[end..]);
+    }
+    out
 }
 
-/// The TypeScript implementation, as a child process answering one request per line.
-pub struct Oracle {
-    child: Child,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
-}
-
-impl Oracle {
-    /// `None` when the TypeScript code or Node is not available.
-    pub fn start() -> Option<Self> {
-        Self::start_script("oracle.mjs", &[])
-    }
-
-    /// Runs another script of `tests/oracle`, with extra variables. `VANISH_TS_SERVER` names the
-    /// TypeScript server when the crate is not beside it.
-    pub fn start_script(name: &str, env: &[(&str, &str)]) -> Option<Self> {
-        let manifest = dunce::canonicalize(env!("CARGO_MANIFEST_DIR")).ok()?;
-        let script = manifest.join("tests/oracle").join(name);
-        let server = std::env::var_os("VANISH_TS_SERVER")
-            .map_or_else(|| manifest.join("../../../apps/server"), PathBuf::from);
-        if !server.join("node_modules").exists() {
-            return None;
-        }
-        let mut child = Command::new("node")
-            .arg(script)
-            .envs(env.iter().copied())
-            .env("VANISH_TS_SERVER", server)
-            .envs(git_env())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .ok()?;
-        let stdin = child.stdin.take()?;
-        let stdout = BufReader::new(child.stdout.take()?);
-        Some(Self {
-            child,
-            stdin,
-            stdout,
-        })
-    }
-
-    pub fn call(&mut self, op: &str, input: Value) -> Value {
-        let request = json!({ "op": op, "input": input });
-        writeln!(self.stdin, "{request}").unwrap();
-        let mut line = String::new();
-        self.stdout.read_line(&mut line).unwrap();
-        serde_json::from_str(&line).unwrap_or_else(|_| panic!("oracle answered {line:?} to {op}"))
-    }
-}
-
-impl Drop for Oracle {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+/// An answer as it is on every PC: without the place of `root` and what depends on its length.
+pub fn normalized(root: &Path, value: &Value) -> Value {
+    match value {
+        Value::String(text) => normalize_root(root, text, "\\").into(),
+        Value::Array(items) => items.iter().map(|item| normalized(root, item)).collect(),
+        Value::Object(map) => map
+            .iter()
+            .map(|(key, item)| {
+                let item = match key.as_str() {
+                    "stdoutLength" | "stderrLength" | "outputLength" => {
+                        item.as_u64().map_or(Value::Null, |length| (length > 0).into())
+                    }
+                    _ => normalized(root, item),
+                };
+                (key.clone(), item)
+            })
+            .collect(),
+        other => other.clone(),
     }
 }

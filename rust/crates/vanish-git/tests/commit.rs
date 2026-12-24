@@ -1,5 +1,4 @@
-//! Commit, hooks and push against the TypeScript driver: the same calls on identical repositories
-//! must give the same answers and leave the same state behind.
+//! Commit, hooks and push as recorded: the answers and the state they leave behind.
 
 #![allow(
     clippy::unwrap_used,
@@ -7,21 +6,23 @@
     reason = "test helpers fail by panicking"
 )]
 
-mod pair;
+mod case;
 mod support;
 
 use std::path::Path;
 use std::sync::Mutex;
+use std::time::Duration;
 
-use pair::{Pair, answer, compare, cwd_text, driver, normalized, oracle, without_nulls};
+use case::{Case, answer, driver, git, push_state};
 use serde_json::{Value, json};
-use support::{Oracle, commit_all, remove, run, try_run, write};
+use support::{Recording, commit_all, remove, run, try_run, write};
 use tokio_util::sync::CancellationToken;
 use vanish_git::commit::{CommitOptions, CommitStage, PatchDetail};
 use vanish_git::error::OutputStream;
 use vanish_git::exec::CommandProgress;
 use vanish_git::hooks::HookPolicy;
-use vanish_git::push::{PushOptions, PushState};
+use vanish_git::push::PushOptions;
+use vanish_git::status::Status;
 
 /// A repository on `main` with a few files and an identity of its own.
 fn basic(root: &Path) {
@@ -62,38 +63,30 @@ fn hook(work: &Path, name: &str, script: &str) {
 }
 
 async fn check_prepare(
-    oracle: &mut Oracle,
+    recording: &Recording,
     context: &str,
     setup: impl Fn(&Path),
     subdirectory: &str,
     files: Option<&[&str]>,
     detail: PatchDetail,
 ) {
-    let pair = Pair::new(setup);
+    let mut case = Case::new(recording, context, setup);
     let files: Option<Vec<String>> = files.map(|files| files.iter().map(|&f| f.into()).collect());
-    let ts = oracle.call(
-        "prepareCommitContext",
-        json!({
-            "cwd": cwd_text(&pair.ts.join("work").join(subdirectory)),
-            "filePaths": files,
-            "options": { "includePatch": detail == PatchDetail::WithPatch },
-        }),
-    );
-    let rust = driver(&pair.state)
+    let context = driver(&case.state)
         .prepare_commit_context(
-            &pair.rust.join("work").join(subdirectory),
+            &case.work().join(subdirectory),
             files.as_deref(),
             detail,
             &CancellationToken::new(),
         )
         .await;
-    compare(&pair, context, &ts, &answer(rust));
+    case.check("context", answer(context));
 }
 
 /// The staged patch is decoded as one buffer, so each encoding is staged on its own.
 #[tokio::test]
-async fn legacy_encodings_match() {
-    let Some(mut oracle) = oracle() else { return };
+async fn legacy_encodings_are_read_as_recorded() {
+    let recording = Recording::open("legacy_encodings");
     let samples: &[(&str, &[u8])] = &[
         ("gbk", b"\xc4\xe3\xba\xc3\xa3\xac\xca\xc0\xbd\xe7\xa1\xa3\xce\xd2\xc3\xc7\xd4\xda\xd5\xe2\xc0\xef\n"),
         ("gb18030-four-byte", b"\xd6\xd0\xce\xc4 \x95\x32\x82\x36 \xb5\xc4\xce\xc4\xbc\xfe\n"),
@@ -107,39 +100,34 @@ async fn legacy_encodings_match() {
         ("utf8-bom", b"\xef\xbb\xbfwith a mark\n"),
         ("high-bytes", b"\x81\x81\x90\xa0\xfe\xff\x80 \x8f\x9d\n"),
     ];
-    let pair = Pair::new(|root| {
+    let mut case = Case::new(&recording, "encodings", |root| {
         basic(root);
         for (name, bytes) in samples {
             write(&root.join("work"), name, bytes);
         }
     });
-    let driver = driver(&pair.state);
+    let driver = driver(&case.state);
     for (name, _) in samples {
-        let ts = oracle.call(
-            "prepareCommitContext",
-            json!({ "cwd": cwd_text(&pair.ts.join("work")), "filePaths": [name] }),
-        );
-        let rust = driver
+        let context = driver
             .prepare_commit_context(
-                &pair.rust.join("work"),
+                &case.work(),
                 Some(&[(*name).to_owned()]),
                 PatchDetail::WithPatch,
                 &CancellationToken::new(),
             )
             .await;
-        compare(&pair, name, &ts, &answer(rust));
+        case.check(name, answer(context));
     }
 }
 
 #[tokio::test]
-async fn prepare_commit_context_matches() {
-    let Some(mut oracle) = oracle() else { return };
-    let oracle = &mut oracle;
+async fn a_commit_is_prepared_as_recorded() {
+    let recording = &Recording::open("prepare_commit");
     let full = PatchDetail::WithPatch;
-    check_prepare(oracle, "clean", basic, "", None, full).await;
-    check_prepare(oracle, "everything", dirty, "", None, full).await;
+    check_prepare(recording, "clean", basic, "", None, full).await;
+    check_prepare(recording, "everything", dirty, "", None, full).await;
     check_prepare(
-        oracle,
+        recording,
         "summary only",
         dirty,
         "",
@@ -147,9 +135,9 @@ async fn prepare_commit_context_matches() {
         PatchDetail::SummaryOnly,
     )
     .await;
-    check_prepare(oracle, "from a subdirectory", dirty, "dir", None, full).await;
+    check_prepare(recording, "from a subdirectory", dirty, "dir", None, full).await;
     check_prepare(
-        oracle,
+        recording,
         "selected",
         dirty,
         "dir",
@@ -166,7 +154,7 @@ async fn prepare_commit_context_matches() {
         write(&work, "kept.log", "forced, then edited\n");
     };
     check_prepare(
-        oracle,
+        recording,
         "force-added ignored and staged deletion",
         forced,
         "",
@@ -174,9 +162,9 @@ async fn prepare_commit_context_matches() {
         full,
     )
     .await;
-    check_prepare(oracle, "force-added ignored, all", forced, "", None, full).await;
+    check_prepare(recording, "force-added ignored, all", forced, "", None, full).await;
     check_prepare(
-        oracle,
+        recording,
         "selected ignored file that is not staged",
         dirty,
         "",
@@ -185,7 +173,7 @@ async fn prepare_commit_context_matches() {
     )
     .await;
     check_prepare(
-        oracle,
+        recording,
         "selected missing file",
         dirty,
         "",
@@ -194,7 +182,7 @@ async fn prepare_commit_context_matches() {
     )
     .await;
     check_prepare(
-        oracle,
+        recording,
         "large patch and legacy encoding",
         |root| {
             basic(root);
@@ -214,7 +202,7 @@ async fn prepare_commit_context_matches() {
     )
     .await;
     check_prepare(
-        oracle,
+        recording,
         "unborn",
         |root| {
             let work = root.join("work");
@@ -227,7 +215,7 @@ async fn prepare_commit_context_matches() {
     )
     .await;
     check_prepare(
-        oracle,
+        recording,
         "merge resolved to HEAD",
         |root| {
             merge_conflict(root);
@@ -240,7 +228,7 @@ async fn prepare_commit_context_matches() {
         full,
     )
     .await;
-    check_prepare(oracle, "conflict markers", merge_conflict, "", None, full).await;
+    check_prepare(recording, "conflict markers", merge_conflict, "", None, full).await;
 }
 
 fn merge_conflict(root: &Path) {
@@ -266,7 +254,7 @@ struct Commit<'a> {
     unverified: bool,
 }
 
-/// Events as the two sides can be compared: each stream's lines, and the hooks, in order.
+/// Each stream's lines, and the hooks, in order: between them the order is by chance.
 fn event_summary(events: &[Value]) -> Value {
     let of = |keep: &dyn Fn(&Value) -> bool| -> Vec<Value> {
         events.iter().filter(|event| keep(event)).cloned().collect()
@@ -279,41 +267,21 @@ fn event_summary(events: &[Value]) -> Value {
 }
 
 async fn check_commit(
-    oracle: &mut Oracle,
+    recording: &Recording,
     context: &str,
     setup: impl Fn(&Path),
     commit: Commit<'_>,
 ) {
-    let pair = Pair::new(setup);
+    let mut case = Case::new(recording, context, setup);
     let files: Option<Vec<String>> = commit
         .stage
         .flatten()
         .map(|files| files.iter().map(|&f| f.into()).collect());
-    let mut options = json!({});
-    if let Some(branch) = commit.expected_branch {
-        options["expectedBranch"] = json!(branch);
-    }
-    if commit.stage.is_some() {
-        options["stage"] = without_nulls(json!({
-            "filePaths": files,
-            "unverified": commit.unverified,
-        }));
-    }
     let subject = if commit.subject.is_empty() {
         "Change things"
     } else {
         commit.subject
     };
-    let ts = oracle.call(
-        "commit",
-        json!({
-            "cwd": cwd_text(&pair.ts.join("work").join(commit.subdirectory)),
-            "subject": subject,
-            "body": commit.body,
-            "options": options,
-        }),
-    );
-
     let events = Mutex::new(Vec::new());
     let progress = |event: CommandProgress<'_>| {
         events.lock().unwrap().push(match event {
@@ -331,9 +299,9 @@ async fn check_commit(
             }
         });
     };
-    let result = driver(&pair.state)
+    let result = driver(&case.state)
         .commit(
-            &pair.rust.join("work").join(commit.subdirectory),
+            &case.work().join(commit.subdirectory),
             subject,
             commit.body,
             CommitOptions {
@@ -348,29 +316,19 @@ async fn check_commit(
             &CancellationToken::new(),
         )
         .await;
-    let ts_events = ts["ok"]["events"].as_array().cloned().unwrap_or_default();
-    let ts = match ts["ok"].get("error") {
-        Some(error) => json!({ "error": error }),
-        None => json!({ "ok": ts["ok"]["result"] }),
-    };
-    assert_eq!(
-        normalized(&pair.ts, &event_summary(&ts_events)),
-        normalized(&pair.rust, &event_summary(&events.into_inner().unwrap())),
-        "{context}: progress differs (left TypeScript, right Rust)"
-    );
-    compare(&pair, context, &ts, &answer(result));
+    case.answer("progress", event_summary(&events.into_inner().unwrap()));
+    case.check("commit", answer(result));
 }
 
 #[tokio::test]
-async fn commit_matches() {
-    let Some(mut oracle) = oracle() else { return };
-    let oracle = &mut oracle;
+async fn commits_as_recorded() {
+    let recording = &Recording::open("commit");
     let staged = |root: &Path| {
         dirty(root);
         run(&root.join("work"), &["add", "a.txt"]);
     };
     check_commit(
-        oracle,
+        recording,
         "what is staged",
         staged,
         Commit {
@@ -380,7 +338,7 @@ async fn commit_matches() {
     )
     .await;
     check_commit(
-        oracle,
+        recording,
         "stage everything",
         dirty,
         Commit {
@@ -390,7 +348,7 @@ async fn commit_matches() {
     )
     .await;
     check_commit(
-        oracle,
+        recording,
         "stage selected beside other staged work",
         |root| {
             dirty(root);
@@ -406,7 +364,7 @@ async fn commit_matches() {
     )
     .await;
     check_commit(
-        oracle,
+        recording,
         "nothing to commit",
         basic,
         Commit {
@@ -415,9 +373,9 @@ async fn commit_matches() {
         },
     )
     .await;
-    check_commit(oracle, "nothing staged", dirty, Commit::default()).await;
+    check_commit(recording, "nothing staged", dirty, Commit::default()).await;
     check_commit(
-        oracle,
+        recording,
         "unverified empty selection keeps staged work",
         staged,
         Commit {
@@ -428,7 +386,7 @@ async fn commit_matches() {
     )
     .await;
     check_commit(
-        oracle,
+        recording,
         "another branch",
         staged,
         Commit {
@@ -438,7 +396,7 @@ async fn commit_matches() {
     )
     .await;
     check_commit(
-        oracle,
+        recording,
         "rejected by pre-commit",
         |root| {
             dirty(root);
@@ -458,7 +416,7 @@ async fn commit_matches() {
     )
     .await;
     check_commit(
-        oracle,
+        recording,
         "hooks that write and add files",
         |root| {
             dirty(root);
@@ -479,7 +437,7 @@ async fn commit_matches() {
     )
     .await;
     check_commit(
-        oracle,
+        recording,
         "a post-commit hook that commits again",
         |root| {
             dirty(root);
@@ -496,7 +454,7 @@ async fn commit_matches() {
     )
     .await;
     check_commit(
-        oracle,
+        recording,
         "conflict markers",
         merge_conflict,
         Commit {
@@ -506,7 +464,7 @@ async fn commit_matches() {
     )
     .await;
     check_commit(
-        oracle,
+        recording,
         "selection during a merge",
         merge_conflict,
         Commit {
@@ -516,7 +474,7 @@ async fn commit_matches() {
     )
     .await;
     check_commit(
-        oracle,
+        recording,
         "resolved merge",
         |root| {
             merge_conflict(root);
@@ -529,7 +487,7 @@ async fn commit_matches() {
     )
     .await;
     check_commit(
-        oracle,
+        recording,
         "first commit",
         |root| {
             let work = root.join("work");
@@ -553,8 +511,6 @@ fn with_remote(root: &Path) {
     let work = root.join("work");
     run(root, &["init", "-q", "--bare", "remote.git"]);
     run(&work, &["remote", "add", "origin", "../remote.git"]);
-    // The TypeScript status fetch runs beside the test; a fetch that records the remote's HEAD
-    // would otherwise land in one repository's snapshot and not the other's.
     run(
         &work,
         &["config", "remote.origin.followRemoteHEAD", "never"],
@@ -580,86 +536,55 @@ struct Push<'a> {
     approve: Option<bool>,
 }
 
-async fn check_push(oracle: &mut Oracle, context: &str, setup: impl Fn(&Path), push: Push<'_>) {
-    let pair = Pair::new(setup);
-    let cwd = |root: &Path| cwd_text(&root.join("work"));
+async fn check_push(
+    recording: &Recording,
+    context: &str,
+    setup: impl Fn(&Path),
+    push: Push<'_>,
+) {
+    let mut case = Case::new(recording, context, setup);
     let cancel = CancellationToken::new();
-    let driver = driver(&pair.state);
-    let work = pair.rust.join("work");
+    let driver = driver(&case.state);
+    let work = case.work();
 
-    let ts_hooks = oracle.call("pushHooks", json!({ "cwd": cwd(&pair.ts) }));
     let hooks = driver.push_hooks(&work, &cancel).await;
     let digest = hooks
         .as_ref()
         .ok()
         .and_then(|hooks| hooks.as_ref().map(|hooks| hooks.digest.clone()));
-    let ts_digest = ts_hooks["ok"]["digest"].clone();
-    // The digest covers file paths, which differ between the two roots.
+    // The digest covers the paths of the files.
     let strip = |mut value: Value| {
-        if let Some(hooks) = value.pointer_mut("/ok").and_then(Value::as_object_mut) {
-            hooks.remove("digest");
-        }
-        if let Some(hooks) = value
-            .pointer_mut("/error/hooks")
-            .and_then(Value::as_object_mut)
-        {
-            hooks.remove("digest");
+        for place in ["/ok", "/error/hooks"] {
+            if let Some(hooks) = value.pointer_mut(place).and_then(Value::as_object_mut) {
+                hooks.remove("digest");
+            }
         }
         value
     };
-    compare(
-        &pair,
-        &format!("{context}: hooks"),
-        &strip(ts_hooks),
-        &strip(answer(hooks)),
-    );
+    case.check("hooks", strip(answer(hooks)));
 
-    let state = oracle.call("pushState", json!({ "cwd": cwd(&pair.ts) }));
-    oracle.call("pushState", json!({ "cwd": cwd(&pair.rust) }));
-    let mut state: PushState = serde_json::from_value(state["ok"].clone()).unwrap_or_default();
+    let status = Status::new(git(), Box::new(|| Duration::from_secs(30)));
+    let mut state = push_state(&status, &work).await.unwrap_or_default();
+    status.shutdown();
     state.has_comparable_base = push.comparable_base;
-
-    if state.branch.is_some() {
-        let branch = state.branch.clone().unwrap();
-        let ts = oracle.call(
-            "pushTarget",
-            json!({ "cwd": cwd(&pair.ts), "branch": branch, "hasUpstream": state.has_upstream }),
-        );
-        let rust = driver
-            .resolve_push_target(&work, &branch, state.has_upstream, &cancel)
+    if let Some(branch) = &state.branch {
+        let target = driver
+            .resolve_push_target(&work, branch, state.has_upstream, &cancel)
             .await;
-        compare(&pair, &format!("{context}: target"), &ts, &answer(rust));
+        case.check("target", answer(target));
     }
 
-    let mut options = json!({});
-    if let Some(remote) = push.remote_name {
-        options["remoteName"] = json!(remote);
-    }
-    if let Some(branch) = push.expected_branch {
-        options["expectedBranch"] = json!(branch);
-    }
-    let mut input = json!({
-        "cwd": cwd(&pair.ts),
-        "fallbackBranch": push.fallback,
-        "options": options,
-    });
-    let policy = push.approve.map(|matching| {
-        let approved = |digest: Value| if matching { digest } else { json!("stale") };
-        input["policy"] = json!({ "_tag": "ApprovedPush", "digest": approved(ts_digest.clone()) });
-        HookPolicy::ApprovedPush {
-            digest: if matching {
+    let driver = match push.approve {
+        Some(is_matching) => driver.with_hooks(HookPolicy::ApprovedPush {
+            digest: if is_matching {
                 digest
             } else {
                 Some("stale".into())
             },
-        }
-    });
-    let ts = oracle.call("push", input);
-    let driver = match policy {
-        Some(policy) => driver.with_hooks(policy),
+        }),
         None => driver,
     };
-    let rust = driver
+    let pushed = driver
         .push_current_branch(
             &work,
             &state,
@@ -671,19 +596,18 @@ async fn check_push(oracle: &mut Oracle, context: &str, setup: impl Fn(&Path), p
             &cancel,
         )
         .await;
-    compare(&pair, context, &strip(ts), &strip(answer(rust)));
+    case.check("push", strip(answer(pushed)));
 }
 
 #[tokio::test]
-async fn push_matches() {
-    let Some(mut oracle) = oracle() else { return };
-    let oracle = &mut oracle;
+async fn pushes_as_recorded() {
+    let recording = &Recording::open("push");
     let plain = Push::default();
-    check_push(oracle, "ahead of upstream", ahead, plain).await;
-    check_push(oracle, "up to date", with_remote, plain).await;
-    check_push(oracle, "no remote", basic, plain).await;
+    check_push(recording, "ahead of upstream", ahead, plain).await;
+    check_push(recording, "up to date", with_remote, plain).await;
+    check_push(recording, "no remote", basic, plain).await;
     check_push(
-        oracle,
+        recording,
         "new branch",
         |root| {
             with_remote(root);
@@ -699,7 +623,7 @@ async fn push_matches() {
     )
     .await;
     check_push(
-        oracle,
+        recording,
         "branch that tracks a base",
         |root| {
             with_remote(root);
@@ -715,7 +639,7 @@ async fn push_matches() {
     )
     .await;
     check_push(
-        oracle,
+        recording,
         "branch that tracks a local branch",
         |root| {
             with_remote(root);
@@ -731,7 +655,7 @@ async fn push_matches() {
     )
     .await;
     check_push(
-        oracle,
+        recording,
         "upstream deleted and pruned",
         |root| {
             with_remote(root);
@@ -749,7 +673,7 @@ async fn push_matches() {
     )
     .await;
     check_push(
-        oracle,
+        recording,
         "push remote of a fork",
         |root| {
             ahead(root);
@@ -762,7 +686,7 @@ async fn push_matches() {
     )
     .await;
     check_push(
-        oracle,
+        recording,
         "requested remote",
         |root| {
             ahead(root);
@@ -785,9 +709,9 @@ async fn push_matches() {
         write(&work, "b.txt", "other\n");
         commit_all(&work, "other");
     };
-    check_push(oracle, "rejected, not a fast forward", diverged, plain).await;
+    check_push(recording, "rejected, not a fast forward", diverged, plain).await;
     check_push(
-        oracle,
+        recording,
         "rejected by the server",
         |root| {
             ahead(root);
@@ -798,7 +722,7 @@ async fn push_matches() {
     )
     .await;
     check_push(
-        oracle,
+        recording,
         "detached",
         |root| {
             with_remote(root);
@@ -808,7 +732,7 @@ async fn push_matches() {
     )
     .await;
     check_push(
-        oracle,
+        recording,
         "another branch",
         ahead,
         Push {
@@ -825,7 +749,7 @@ async fn push_matches() {
             "echo 'fatal: Authentication failed' >&2\nexit 3\n",
         );
     };
-    check_push(oracle, "stopped by pre-push", failing_hook, plain).await;
+    check_push(recording, "stopped by pre-push", failing_hook, plain).await;
     let hooked = |root: &Path| {
         ahead(root);
         let work = root.join("work");
@@ -837,7 +761,7 @@ async fn push_matches() {
         run(&work, &["config", "hook.audit.event", "pre-push"]);
     };
     check_push(
-        oracle,
+        recording,
         "approved hooks",
         hooked,
         Push {
@@ -847,7 +771,7 @@ async fn push_matches() {
     )
     .await;
     check_push(
-        oracle,
+        recording,
         "hooks that changed since approval",
         hooked,
         Push {
@@ -857,7 +781,7 @@ async fn push_matches() {
     )
     .await;
     check_push(
-        oracle,
+        recording,
         "husky shim",
         |root| {
             ahead(root);
@@ -884,9 +808,9 @@ async fn push_matches() {
 }
 
 #[tokio::test]
-async fn range_context_matches() {
-    let Some(mut oracle) = oracle() else { return };
-    let pair = Pair::new(|root| {
+async fn a_range_is_read_as_recorded() {
+    let recording = Recording::open("range_context");
+    let mut case = Case::new(&recording, "topic", |root| {
         basic(root);
         let work = root.join("work");
         run(&work, &["checkout", "-q", "-b", "topic"]);
@@ -897,7 +821,7 @@ async fn range_context_matches() {
         write(&work, "a.txt", "changed\n");
         commit_all(&work, "second");
     });
-    // For a base that is not there all three reads fail, and either driver names whichever
+    // For a base that is not there all three reads fail, and the driver names whichever
     // failed first.
     let whichever_failed = |mut answer: Value| {
         if let Some(error) = answer.get_mut("error").and_then(Value::as_object_mut) {
@@ -908,18 +832,9 @@ async fn range_context_matches() {
         answer
     };
     for base in ["main", "no-such-branch"] {
-        let ts = oracle.call(
-            "rangeContext",
-            json!({ "cwd": cwd_text(&pair.ts.join("work")), "baseRef": base }),
-        );
-        let rust = driver(&pair.state)
-            .read_range_context(&pair.rust.join("work"), base, &CancellationToken::new())
+        let range = driver(&case.state)
+            .read_range_context(&case.work(), base, &CancellationToken::new())
             .await;
-        compare(
-            &pair,
-            base,
-            &whichever_failed(ts),
-            &whichever_failed(answer(rust)),
-        );
+        case.check(base, whichever_failed(answer(range)));
     }
 }

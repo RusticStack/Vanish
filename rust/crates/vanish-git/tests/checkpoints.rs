@@ -1,5 +1,5 @@
-//! Runs every checkpoint operation through the TypeScript original and the port on two identical
-//! repositories, and compares the answers and the complete resulting tree, index and refs.
+//! Every checkpoint operation on repositories of many kinds, as recorded: the answers and the
+//! complete resulting tree, index and refs.
 
 #![allow(
     clippy::unwrap_used,
@@ -12,18 +12,19 @@ mod support;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
-use support::{Oracle, commit_all, git, init, remove, run, snapshot, try_run, write};
+use support::{
+    Recording, commit_all, git, init, normalized, remove, run, snapshot, try_run, write,
+};
 use vanish_git::VcsError;
 use vanish_git::checkpoint::{
     AuthoredPathsInput, CaptureInput, CheckpointRange, Checkpoints, DiffFormat, DiffInput,
     RestoreInput,
 };
 
-/// Keeps something held open while both sides run.
+/// Keeps something held open during an operation.
 type Held = Box<dyn std::any::Any>;
 
 struct Scenario {
@@ -1137,7 +1138,6 @@ fn scramble_nothing(root: &Path) {
     write(&r(root), "after.txt", "after\n");
 }
 
-/// An answer in a form both sides can produce.
 fn answer<T>(result: Result<T, VcsError>, encode: impl FnOnce(T) -> Value) -> Value {
     match result {
         Ok(value) => json!({ "ok": encode(value) }),
@@ -1155,77 +1155,21 @@ fn range_shape(mut reply: Value) -> Value {
     reply
 }
 
-struct Side {
+struct Case<'a> {
+    recorded: support::Scenario<'a>,
+    checkpoints: Checkpoints,
     root: PathBuf,
     cwd: PathBuf,
-}
-
-struct Comparison<'a> {
-    name: &'static str,
-    oracle: &'a mut Oracle,
-    checkpoints: Checkpoints,
-    ts: Side,
-    port: Side,
-    failures: Vec<String>,
-    steps: usize,
 }
 
 fn checkpoint(turn: usize) -> String {
     format!("refs/vanish/orchestration-v2/checkpoints/thread/turn/{turn}")
 }
 
-fn first_difference(left: &str, right: &str) -> String {
-    let left: Vec<&str> = left.lines().collect();
-    let right: Vec<&str> = right.lines().collect();
-    let at = left
-        .iter()
-        .zip(&right)
-        .position(|(a, b)| a != b)
-        .unwrap_or(left.len().min(right.len()));
-    let window = |lines: &[&str]| {
-        lines
-            .iter()
-            .skip(at.saturating_sub(2))
-            .take(8)
-            .map(|line| format!("      {line}"))
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
-    format!(
-        "    typescript:\n{}\n    rust:\n{}",
-        window(&left),
-        window(&right)
-    )
-}
-
-impl Comparison<'_> {
-    fn expect_same(&mut self, step: &str, ts: Value, port: Value) {
-        self.steps += 1;
-        let ts = support::normalize_root(&self.ts.root, &ts.to_string());
-        let port = support::normalize_root(&self.port.root, &port.to_string());
-        if ts != port {
-            self.failures.push(format!(
-                "{}: {step}: answers differ\n    typescript: {ts}\n    rust:       {port}",
-                self.name
-            ));
-        }
-        let ts = snapshot(&self.ts.root);
-        let port = snapshot(&self.port.root);
-        if ts != port {
-            self.failures.push(format!(
-                "{}: {step}: state differs\n{}",
-                self.name,
-                first_difference(&ts, &port)
-            ));
-        }
-    }
-
-    fn input(&self, extra: Value) -> Value {
-        let mut input = json!({ "cwd": self.ts.cwd });
-        for (key, value) in extra.as_object().unwrap() {
-            input[key] = value.clone();
-        }
-        input
+impl Case<'_> {
+    fn check(&mut self, step: &str, answer: &Value) {
+        self.recorded.answer(step, &normalized(&self.root, answer));
+        self.recorded.state(step, snapshot(&self.root));
     }
 
     async fn capture(
@@ -1235,16 +1179,11 @@ impl Comparison<'_> {
         previous: Option<usize>,
         excludes: &[String],
     ) {
-        let mut extra = json!({ "checkpointRef": checkpoint(turn), "excludePaths": excludes });
-        if let Some(previous) = previous {
-            extra["previousCheckpointRef"] = checkpoint(previous).into();
-        }
-        let ts = self.oracle.call("captureCheckpoint", self.input(extra));
-        let port = self
+        let range = self
             .checkpoints
             .capture(
                 CaptureInput {
-                    cwd: self.port.cwd.clone(),
+                    cwd: self.cwd.clone(),
                     checkpoint_ref: checkpoint(turn),
                     previous_checkpoint_ref: previous.map(checkpoint),
                     exclude_paths: excludes.to_vec(),
@@ -1252,362 +1191,202 @@ impl Comparison<'_> {
                 None,
             )
             .await;
-        let port = answer(port, |range: Option<CheckpointRange>| json!(range));
-        self.expect_same(step, range_shape(ts), range_shape(port));
+        let range = answer(range, |range: Option<CheckpointRange>| json!(range));
+        self.check(step, &range_shape(range));
     }
 
     async fn compare_turns(&mut self, from: usize, to: usize, excludes: &[String]) {
-        for (format, ts_format, whitespace) in [
-            (DiffFormat::Patch, "patch", false),
-            (DiffFormat::Numstat, "numstat", false),
-            (DiffFormat::Patch, "patch", true),
+        let input = DiffInput {
+            cwd: self.cwd.clone(),
+            from_checkpoint_ref: checkpoint(from),
+            to_checkpoint_ref: checkpoint(to),
+            exclude_paths: excludes.to_vec(),
+            ..DiffInput::default()
+        };
+        for (step, format, ignore_whitespace) in [
+            ("patch", DiffFormat::Patch, false),
+            ("numstat", DiffFormat::Numstat, false),
+            ("patch without whitespace", DiffFormat::Patch, true),
         ] {
-            let ts = self.oracle.call(
-                "diffCheckpoints",
-                self.input(json!({
-                    "fromCheckpointRef": checkpoint(from),
-                    "toCheckpointRef": checkpoint(to),
-                    "ignoreWhitespace": whitespace,
-                    "format": ts_format,
-                    "excludePaths": excludes,
-                })),
-            );
-            let port = self
-                .checkpoints
-                .diff(&DiffInput {
-                    cwd: self.port.cwd.clone(),
-                    from_checkpoint_ref: checkpoint(from),
-                    to_checkpoint_ref: checkpoint(to),
-                    ignore_whitespace: whitespace,
-                    format,
-                    exclude_paths: excludes.to_vec(),
-                    ..DiffInput::default()
-                })
-                .await;
-            self.expect_same(
-                &format!("diff {from}..{to} {ts_format}"),
-                ts,
-                answer(port, Value::String),
-            );
+            let diff = DiffInput {
+                ignore_whitespace,
+                format,
+                ..input.clone()
+            };
+            let diff = self.checkpoints.diff(&diff).await;
+            self.check(step, &answer(diff, Value::String));
         }
-        // Cut-off output, and a diff limited to some paths.
-        for (format, ts_format, limit, files) in [
-            (DiffFormat::Patch, "patch", Some(120), None),
-            (DiffFormat::Numstat, "numstat", Some(12), None),
-            (
-                DiffFormat::Patch,
-                "patch",
-                None,
-                Some(vec!["a.txt", "dir/c.txt", "nowhere"]),
-            ),
-            (DiffFormat::Numstat, "numstat", None, Some(Vec::new())),
+        let some = ["a.txt", "dir/c.txt", "nowhere"].map(str::to_owned);
+        for (step, format, max_output_bytes, file_paths) in [
+            ("patch cut off", DiffFormat::Patch, Some(120), None),
+            ("numstat cut off", DiffFormat::Numstat, Some(12), None),
+            ("patch of some", DiffFormat::Patch, None, Some(some.to_vec())),
+            ("numstat of none", DiffFormat::Numstat, None, Some(Vec::new())),
         ] {
-            let mut extra = json!({
-                "fromCheckpointRef": checkpoint(from),
-                "toCheckpointRef": checkpoint(to),
-                "ignoreWhitespace": false,
-                "format": ts_format,
-                "excludePaths": excludes,
-                "fallbackFromToHead": true,
-            });
-            if let Some(limit) = limit {
-                extra["maxOutputBytes"] = limit.into();
-            }
-            if let Some(files) = &files {
-                extra["filePaths"] = json!(files);
-            }
-            let ts = self.oracle.call("diffCheckpoints", self.input(extra));
-            let port = self
-                .checkpoints
-                .diff(&DiffInput {
-                    cwd: self.port.cwd.clone(),
-                    from_checkpoint_ref: checkpoint(from),
-                    to_checkpoint_ref: checkpoint(to),
-                    fallback_from_to_head: true,
-                    format,
-                    max_output_bytes: limit,
-                    file_paths: files.map(|files| files.into_iter().map(str::to_owned).collect()),
-                    exclude_paths: excludes.to_vec(),
-                    ..DiffInput::default()
-                })
-                .await;
-            self.expect_same(
-                &format!("diff {from}..{to} {ts_format} limited"),
-                ts,
-                answer(port, Value::String),
-            );
+            let diff = DiffInput {
+                fallback_from_to_head: true,
+                format,
+                max_output_bytes,
+                file_paths,
+                ..input.clone()
+            };
+            let diff = self.checkpoints.diff(&diff).await;
+            self.check(step, &answer(diff, Value::String));
         }
-        let ts = self.oracle.call(
-            "listAuthoredPaths",
-            self.input(json!({
-                "fromCheckpointRef": checkpoint(from),
-                "toCheckpointRef": checkpoint(to),
-            })),
-        );
-        let port = self
+        let paths = self
             .checkpoints
             .authored_paths(&AuthoredPathsInput {
-                cwd: self.port.cwd.clone(),
+                cwd: self.cwd.clone(),
                 from_checkpoint_ref: checkpoint(from),
                 to_checkpoint_ref: checkpoint(to),
                 range: None,
             })
             .await;
-        let port = answer(port, |paths: Option<HashSet<String>>| {
+        let paths = answer(paths, |paths: Option<HashSet<String>>| {
             paths.map_or(Value::Null, |paths| {
                 let mut paths: Vec<String> = paths.into_iter().collect();
                 paths.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
                 json!(paths)
             })
         });
-        self.expect_same(&format!("authored paths {from}..{to}"), ts, port);
+        self.check("authored paths", &paths);
     }
 
     async fn restore(&mut self, step: &str, turn: usize, fallback: bool, excludes: &[String]) {
-        let ts = self.oracle.call(
-            "restoreCheckpoint",
-            self.input(json!({
-                "checkpointRef": checkpoint(turn),
-                "fallbackToHead": fallback,
-                "excludePaths": excludes,
-            })),
-        );
-        let port = self
+        let restored = self
             .checkpoints
             .restore(RestoreInput {
-                cwd: self.port.cwd.clone(),
+                cwd: self.cwd.clone(),
                 checkpoint_ref: checkpoint(turn),
                 fallback_to_head: fallback,
                 exclude_paths: excludes.to_vec(),
             })
             .await;
-        self.expect_same(step, ts, answer(port, Value::Bool));
+        self.check(step, &answer(restored, Value::Bool));
     }
 
     async fn clean_head_and_copies(&mut self, excludes: &[String]) {
-        let ts = self.oracle.call("resolveCleanHead", self.input(json!({})));
-        let port = self.checkpoints.resolve_clean_head(&self.port.cwd).await;
-        self.expect_same("resolve clean head", ts, answer(port, |head| json!(head)));
-
-        let ts = self.oracle.call(
-            "copyCheckpointRefIfUnchanged",
-            self.input(json!({
-                "fromCheckpointRef": checkpoint(3),
-                "toCheckpointRef": checkpoint(4),
-                "excludePaths": excludes,
-            })),
-        );
-        let port = self
+        let head = self.checkpoints.resolve_clean_head(&self.cwd).await;
+        self.check("resolve clean head", &answer(head, |head| json!(head)));
+        let copied = self
             .checkpoints
-            .copy_ref_if_unchanged(&self.port.cwd, &checkpoint(3), &checkpoint(4), excludes)
+            .copy_ref_if_unchanged(&self.cwd, &checkpoint(3), &checkpoint(4), excludes)
             .await;
-        self.expect_same("copy if unchanged", ts, answer(port, Value::Bool));
-
-        let ts = self.oracle.call(
-            "copyCheckpointRef",
-            self.input(json!({
-                "fromCheckpointRef": checkpoint(1),
-                "toCheckpointRef": checkpoint(5),
-            })),
-        );
-        let port = self
+        self.check("copy if unchanged", &answer(copied, Value::Bool));
+        let copied = self
             .checkpoints
-            .copy_ref(&self.port.cwd, &checkpoint(1), &checkpoint(5))
+            .copy_ref(&self.cwd, &checkpoint(1), &checkpoint(5))
             .await;
-        self.expect_same("copy ref", ts, answer(port, Value::Bool));
+        self.check("copy ref", &answer(copied, Value::Bool));
     }
 
     /// Writes the blobs a first capture will need, without publishing anything.
     async fn prepare(&mut self) {
-        let ts = self.oracle.call("prepareCheckpoint", self.input(json!({})));
-        self.checkpoints.prepare(&self.port.cwd).await;
-        self.expect_same("prepare", ts, json!({ "ok": null }));
+        self.checkpoints.prepare(&self.cwd).await;
+        self.check("prepare", &Value::Null);
     }
 
     async fn capture_head(&mut self) {
-        let head = self.checkpoints.resolve_clean_head(&self.port.cwd).await;
+        let head = self.checkpoints.resolve_clean_head(&self.cwd).await;
         let Ok(Some(head)) = head else {
             return;
         };
-        let ts = self.oracle.call(
-            "captureHeadCheckpoint",
-            self.input(json!({ "checkpointRef": checkpoint(6), "head": head })),
-        );
-        let port = self
+        let captured = self
             .checkpoints
-            .capture_head(&self.port.cwd, &checkpoint(6), &head, None)
+            .capture_head(&self.cwd, &checkpoint(6), &head, None)
             .await;
-        self.expect_same("capture head", ts, answer(port, |()| Value::Null));
+        self.check("capture head", &answer(captured, |()| Value::Null));
     }
 
     /// A ref naming an object that is not there, as after an interrupted write.
     async fn broken_ref(&mut self) {
-        for side in [&self.ts, &self.port] {
-            let folder = side
-                .root
-                .join("repo/.git/refs/vanish/orchestration-v2/checkpoints/thread/turn");
-            if folder.is_dir() {
-                std::fs::write(folder.join("8"), format!("{}\n", "1".repeat(40))).unwrap();
-            }
+        let folder = self
+            .root
+            .join("repo/.git/refs/vanish/orchestration-v2/checkpoints/thread/turn");
+        if folder.is_dir() {
+            std::fs::write(folder.join("8"), format!("{}\n", "1".repeat(40))).unwrap();
         }
         self.restore("restore broken ref", 8, false, &[]).await;
     }
 
     async fn delete(&mut self) {
         let refs: Vec<String> = (1..=7).map(checkpoint).collect();
-        let ts = self.oracle.call(
-            "deleteCheckpointRefs",
-            self.input(json!({ "checkpointRefs": refs })),
-        );
-        let port = self.checkpoints.delete_refs(&self.port.cwd, &refs).await;
-        self.expect_same("delete refs", ts, answer(port, |()| Value::Null));
+        let deleted = self.checkpoints.delete_refs(&self.cwd, &refs).await;
+        self.check("delete refs", &answer(deleted, |()| Value::Null));
     }
 }
 
-async fn compare(
-    scenario: &Scenario,
-    base: &Path,
-    index: usize,
-    oracle: &mut Oracle,
-) -> (usize, Vec<String>) {
-    // Same length, so paths hash and wrap alike.
-    let side = |letter: &str| {
-        let root = base.join(format!("{index:02}{letter}"));
-        std::fs::create_dir_all(&root).unwrap();
-        (scenario.build)(&root);
-        Side {
-            cwd: root.join(scenario.cwd),
-            root,
-        }
-    };
-    let ts = side("t");
-    let port = side("r");
-    // The TypeScript side reads its cwd from the request.
-    let ts_root = ts.root.clone();
-    let port_root = port.root.clone();
-    let mut comparison = Comparison {
-        name: scenario.name,
-        oracle,
+async fn play(scenario: &Scenario, root: &Path, recording: &Recording) {
+    std::fs::create_dir_all(root).unwrap();
+    (scenario.build)(root);
+    let mut case = Case {
+        recorded: recording.scenario(scenario.name),
         checkpoints: Checkpoints::new(git()),
-        ts,
-        port,
-        failures: Vec::new(),
-        steps: 0,
+        root: root.to_owned(),
+        cwd: root.join(scenario.cwd),
     };
     let excludes: Vec<String> = scenario.excludes.iter().map(|&s| s.to_owned()).collect();
-    comparison.expect_same("setup", Value::Null, Value::Null);
-    if !comparison.failures.is_empty() {
-        return (comparison.steps, comparison.failures);
-    }
-    let both = |change: fn(&Path)| {
-        change(&ts_root);
-        change(&port_root);
-    };
-    comparison.prepare().await;
+    case.check("setup", &Value::Null);
+    case.prepare().await;
     {
-        let _held = ((scenario.hold)(&ts_root), (scenario.hold)(&port_root));
-        comparison
-            .capture("first capture", 1, None, &excludes)
-            .await;
+        let _held = (scenario.hold)(root);
+        case.capture("first capture", 1, None, &excludes).await;
     }
-    both(scenario.turn);
+    (scenario.turn)(root);
     {
-        let _held = ((scenario.hold)(&ts_root), (scenario.hold)(&port_root));
-        comparison
-            .capture("second capture", 2, Some(1), &excludes)
-            .await;
+        let _held = (scenario.hold)(root);
+        case.capture("second capture", 2, Some(1), &excludes).await;
     }
-    comparison.compare_turns(1, 2, &excludes).await;
-    comparison
-        .capture("unchanged capture", 3, Some(2), &excludes)
+    case.compare_turns(1, 2, &excludes).await;
+    case.capture("unchanged capture", 3, Some(2), &excludes)
         .await;
-    comparison.clean_head_and_copies(&excludes).await;
-    both(scenario.after);
+    case.clean_head_and_copies(&excludes).await;
+    (scenario.after)(root);
     {
-        let _held = ((scenario.hold)(&ts_root), (scenario.hold)(&port_root));
-        comparison
-            .restore("restore first", 1, false, &excludes)
-            .await;
+        let _held = (scenario.hold)(root);
+        case.restore("restore first", 1, false, &excludes).await;
     }
-    comparison
-        .capture("capture after restore", 7, Some(3), &excludes)
+    case.capture("capture after restore", 7, Some(3), &excludes)
         .await;
-    both(scenario.after);
+    (scenario.after)(root);
     {
-        let _held = ((scenario.hold)(&ts_root), (scenario.hold)(&port_root));
-        comparison
-            .restore("restore second", 2, false, &excludes)
-            .await;
+        let _held = (scenario.hold)(root);
+        case.restore("restore second", 2, false, &excludes).await;
     }
-    comparison
-        .restore("restore missing", 99, false, &excludes)
+    case.restore("restore missing", 99, false, &excludes).await;
+    case.capture_head().await;
+    (scenario.after)(root);
+    case.restore("restore missing to head", 99, true, &excludes)
         .await;
-    comparison.capture_head().await;
-    both(scenario.after);
-    comparison
-        .restore("restore missing to head", 99, true, &excludes)
-        .await;
-    comparison.broken_ref().await;
-    comparison.delete().await;
-    (comparison.steps, comparison.failures)
+    case.broken_ref().await;
+    case.delete().await;
 }
 
 #[test]
-fn checkpoints_match_typescript() {
-    if Oracle::start().is_none() {
-        println!("TypeScript reference not available; differential test skipped");
-        return;
-    }
+fn checkpoints_as_recorded() {
+    let recording = Recording::open("checkpoints");
     let base = tempfile::Builder::new().prefix("vgd").tempdir().unwrap();
-    let base_path = dunce::canonicalize(base.path()).unwrap();
-    let only = std::env::var("VANISH_SCENARIO").ok();
-    let all: Vec<(usize, Scenario)> = scenarios()
-        .into_iter()
-        .enumerate()
-        .filter(|(_, scenario)| {
-            only.as_ref()
-                .is_none_or(|only| only.split(',').any(|part| scenario.name.contains(part)))
-        })
-        .collect();
+    let base = dunce::canonicalize(base.path()).unwrap();
+    let all = scenarios();
     let next = AtomicUsize::new(0);
-    let steps = AtomicUsize::new(0);
-    let failures = Mutex::new(Vec::new());
     let workers = std::thread::available_parallelism().map_or(2, |n| n.get().min(6));
     std::thread::scope(|scope| {
-        for _ in 0..workers.min(all.len()) {
+        for _ in 0..workers {
             scope.spawn(|| {
                 let runtime = tokio::runtime::Builder::new_multi_thread()
                     .worker_threads(2)
                     .enable_all()
                     .build()
                     .unwrap();
-                let mut oracle = Oracle::start().unwrap();
-                while let Some((index, scenario)) = all.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let started = std::time::Instant::now();
-                    let (ran, failed) =
-                        runtime.block_on(compare(scenario, &base_path, *index, &mut oracle));
-                    println!(
-                        "{:<36} {ran} steps, {} differences, {:?}",
-                        scenario.name,
-                        failed.len(),
-                        started.elapsed()
-                    );
-                    steps.fetch_add(ran, Ordering::Relaxed);
-                    failures.lock().unwrap().extend(failed);
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(scenario) = all.get(index) else {
+                        return;
+                    };
+                    let root = base.join(format!("{index:02}"));
+                    runtime.block_on(play(scenario, &root, &recording));
                 }
             });
         }
     });
-    let failures = failures.into_inner().unwrap();
-    println!(
-        "{} scenarios, {} compared steps",
-        all.len(),
-        steps.load(Ordering::Relaxed)
-    );
-    assert!(
-        failures.is_empty(),
-        "{} differences:\n{}",
-        failures.len(),
-        failures.join("\n")
-    );
 }
