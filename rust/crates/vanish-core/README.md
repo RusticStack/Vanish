@@ -56,7 +56,10 @@ cost, and the recorded run endings and session releases).
 attachments folder, and `connect` and `session_changed` when its list of accounts wants to know
 what a session reported. A chat can be copied only when the running `agy` says so. A command that
 runs on after its turn stays a row of that turn; its end, or a reply after a turn, asks for a
-continuation run.
+continuation run. Why a turn failed is read from the stop reason, the answer to the request and the
+last message only (`failure.rs`): a used-up quota with its reset, an account to verify, the network,
+a full disk, and a saved conversation that can no longer be sent. After two failures in a row
+without a reason the next message starts a fresh session with the chat's context.
 
 **Replay (dev)** (`sessions::replay`): `adapter(env, ReplayConfig)` is the same bridge with an
 agent in this process. Each of its `SCENES` is a model; every message plays the scene's next turn.

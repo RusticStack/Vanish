@@ -1,5 +1,6 @@
 // The settings pages in their order.
 import type { IconName } from "../ui";
+import { onPhone } from "../ui/form";
 import { hasSettingsPage, type SettingsPage } from "./navigation";
 
 export interface SettingsNavItem {
@@ -43,7 +44,7 @@ const pages: readonly { heading: string; items: readonly SettingsNavItem[] }[] =
   {
     heading: "Connections",
     items: [
-      { page: "connections", label: "Environments", icon: "server" },
+      { page: "connections", label: onPhone() ? "Computers" : "Environments", icon: "server" },
       { page: "orca", label: "Import", icon: "folder-input" },
       { page: "secrets", label: "Secrets", icon: "key-round" },
     ],

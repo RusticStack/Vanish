@@ -35,7 +35,7 @@ export function BottomSheet(props: {
       closeOnBackdropPress={leave()}
       testID={props.testID}
       backdropClass="bg-backdrop"
-      popupClass={cx("w-full overflow-hidden rounded-t-2xl border-t border-border bg-popover text-popover-foreground", props.tall ? "h-[92%]" : "max-h-[92%]")}
+      popupClass={cx("mx-auto w-full max-w-160 overflow-hidden rounded-t-2xl border-t border-border bg-popover text-popover-foreground", props.tall ? "h-[92%]" : "max-h-[92%]")}
     >
       <If when={leave()} else={<View class="h-4" />}>
         <View class={sheetGrabber} />

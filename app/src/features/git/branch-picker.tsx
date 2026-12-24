@@ -279,7 +279,7 @@ export function BranchPicker(props: GitPickerProps) {
               }
             >
               <BranchPopup
-                class={panel() ? "w-66" : "w-80"}
+                class={onPhone() ? "w-full" : panel() ? "w-66" : "w-80"}
                 place={place()}
                 base={base()}
                 chosen={base() ? choice().branch : null}
@@ -310,7 +310,7 @@ export function BaseBranchPicker(props: { server: string; projectId: string; val
       trigger={<Button variant="outline" size="sm" class="min-w-0" icon="git-branch" trailingIcon="chevron-down" label={label()} accessibilityLabel={`Base branch: ${label()}`} disabled={!workspace().repository} expanded={open()} />}
     >
       <BranchPopup
-        class="w-80"
+        class={onPhone() ? "w-full" : "w-80"}
         place={place()}
         base
         chosen={props.value}

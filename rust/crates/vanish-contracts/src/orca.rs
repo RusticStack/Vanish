@@ -1,4 +1,4 @@
-//! Moving over from Orca ADE.
+//! Moving over from Orca ADE, or from Claude Code and Codex themselves (`programs.*`).
 //!
 //! A scan stays small with hundreds of chats: no transcript paths, a session id only inside its
 //! key, a folder only where it differs from the project's, and titles cut.
@@ -38,7 +38,7 @@ string_enum! {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrcaScanResult {
-    /// Absent when Orca is not on this computer.
+    /// Absent when Orca is not on this computer, or when neither program holds a chat.
     pub scan: Option<OrcaScan>,
 }
 

@@ -19,7 +19,7 @@ recording is only changed together with a decision to behave differently.
 | `streams` | 84 | `scenario` (index of the projections case), `steps` (batches applied, items each subscription had then), `subscriptions` (`name`, `input`, `items`): thread, bounded thread, shell, and resumes |
 | `recovery` | 430 | `events` and `effects` (the state a lost process left, written by hand), `settings`, and per step what it did (`do`, `wait` in ms): `result` (the counts, the claimed effect, or the commands a continuation sent), the `events` it wrote, all `effects` after it, and the threads that still count as `unfinished`. Event ids are random |
 | `launches` | 400 | random sequences of starts of delegated tasks and what was let through |
-| `acp_adapter`, `codex_adapter` | 100, 194 | everything a provider bridge was given and did, in order: calls, messages of the agent, prompts, answers, updates |
+| `acp_adapter`, `codex_adapter` | 100, 194 | everything a provider bridge was given and did, in order: calls, messages of the agent, prompts, answers, updates. Two answers of `acp_adapter` are changed: an agent that is no process has no exit code, and the stop reason `refusal` of Antigravity is a used-up quota |
 
 ## Not covered
 

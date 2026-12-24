@@ -546,7 +546,13 @@ fn connect_failure(label: &str, error: &ConnectError) -> Failure {
         ConnectError::Timeout => timed_out(label),
         ConnectError::Handshake(ws::HandshakeError::Refused { status }) => match status {
             401 => Failure::new(FailureReason::Authentication, no_socket),
-            403 => Failure::new(FailureReason::Permission, no_socket),
+            403 => Failure::new(
+                FailureReason::Permission,
+                format!(
+                    "{label} does not let this device in. Both must belong to the same \
+                     Tailscale user."
+                ),
+            ),
             // The server's answer to a protocol it does not speak.
             426 => Failure::new(
                 FailureReason::Unsupported,

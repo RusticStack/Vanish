@@ -18,6 +18,8 @@ export interface DeviceSettings {
   firstRunPending: boolean;
   /** Quitting while agents work on this computer: ask, keep them working, or stop them. */
   agentsOnQuit: "ask" | "keep" | "stop";
+  /** How often Ctrl+Q has to be pressed. */
+  quitShortcut: "once" | "twice";
 
   // The pages of `features/settings` show these; the screen that a setting changes reads it.
   notificationMode: "off" | "notifications" | "sound" | "notifications-and-sound";
@@ -101,6 +103,7 @@ export const deviceDefaults: DeviceSettings = {
   introSeen: false,
   firstRunPending: false,
   agentsOnQuit: "ask",
+  quitShortcut: "once",
 
   notificationMode: "off",
   notificationsOnlyWhenNeeded: false,
@@ -153,7 +156,8 @@ export const deviceDefaults: DeviceSettings = {
   browserDefaultViewport: null,
   browserDefaultZoomFactor: 1,
   browserDefaultAppearance: "system",
-  browserAutoShowFloatingPreview: true,
+  // On a phone it would cover the chat and stream pictures nobody asked for.
+  browserAutoShowFloatingPreview: !onPhone(),
   browserProfiles: [],
   browserDefaultProfileId: "default",
   browserSearchEngine: "duckduckgo",

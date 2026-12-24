@@ -1,6 +1,6 @@
 // What the bar above the Usage page shows: whose usage, how long, and which side of it.
 import { signal, Text, View } from "nsh";
-import { Button, Checkbox, onPhone, Popover, ProviderIcon, providerLabels, Tabs, type IconName } from "../../ui";
+import { Button, Checkbox, onePage, Popover, ProviderIcon, providerLabels, Tabs, type IconName } from "../../ui";
 import type { UsageServer } from "./data";
 import { allProviders, hidden, metric, servers, setHidden, setMetric, source, type Metric } from "./state";
 
@@ -106,7 +106,7 @@ export function UsageBar() {
   const refresh = () => (limits() ? "Refresh limits" : "Refresh usage");
   return (
     <View class="min-w-0 flex-1 flex-row items-center gap-2" onLayout={(event) => width.set(event.bounds.size.width)}>
-      <Text class={onPhone() ? "min-w-0 flex-1 text-lg font-semibold text-foreground" : "shrink-0 text-sm font-semibold text-foreground"} role="header">
+      <Text class={onePage() ? "min-w-0 flex-1 text-lg font-semibold text-foreground" : "shrink-0 text-sm font-semibold text-foreground"} role="header">
         Usage
       </Text>
       <If when={!small()}>
@@ -118,7 +118,7 @@ export function UsageBar() {
       </If>
       <Providers small={small()} />
       {/* A phone shows the tabs in a line of their own under this one. */}
-      <If when={!onPhone()}>
+      <If when={!onePage()}>
         <View class="flex-1" />
         <MetricTabs />
       </If>

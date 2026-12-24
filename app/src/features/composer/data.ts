@@ -419,7 +419,7 @@ export type Marker = "@" | "$" | "/";
 
 /** A file of this computer, picked or pasted bytes, a text too long for the message, or a file made
  *  in the app. */
-export type NewFile = { path: string } | { file: File } | { name: string; text: string } | DraftFile;
+export type NewFile = { file: File } | { name: string; text: string } | DraftFile;
 
 let open: ((target: Target) => Composing) | null = null;
 

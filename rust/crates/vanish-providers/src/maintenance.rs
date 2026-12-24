@@ -17,15 +17,21 @@ use vanish_contracts::{
     ServerProviderVersionAdvisory, ServerProviderVersionAdvisoryStatus as Advisory,
 };
 
+use crate::autoupdate::Quiet;
 use crate::env::{self, Env};
 use crate::instances::Driver;
 use crate::process::{self, Output, Tree};
 use crate::registry::{Account, Providers, Update, lock};
+use crate::skills::claude::release_channel;
 use crate::snapshot::now;
 use crate::{compat, regex, version};
 
 const FOUND_KEPT: Duration = Duration::from_secs(60 * 60);
 const MISSING_KEPT: Duration = Duration::from_secs(60);
+/// For a program that npm did not install: found or not.
+const OWN_KEPT: Duration = Duration::from_secs(6 * 60 * 60);
+/// How old an answer may be to replace a program without being asked.
+const JUST_ASKED: Duration = Duration::from_secs(10 * 60);
 const LOOKUP_LIMIT: Duration = Duration::from_secs(60);
 /// How long an update waits for work that uses the program.
 const DRAIN: Duration = Duration::from_secs(5);
@@ -103,13 +109,15 @@ impl Command {
 
 /// How an account's program can be updated.
 #[derive(Debug, Clone, PartialEq, Default)]
-struct Plan {
+pub(crate) struct Plan {
     update: Option<Command>,
     /// The folder npm keeps the program's package in.
     npm: Option<PathBuf>,
+    /// The tag that npm gives the version the program's own updater installs.
+    channel: Option<&'static str>,
     /// What the user can run themselves.
     manual: Option<String>,
-    path: Option<PathBuf>,
+    pub(crate) path: Option<PathBuf>,
 }
 
 fn package(driver: Driver) -> Option<&'static str> {
@@ -267,6 +275,11 @@ fn plan(driver: Driver, program: &str, env: &Env) -> Plan {
     if let Some(update) = own_updater(driver, &program, &real, env) {
         return Plan {
             update: Some(update),
+            channel: match driver {
+                Driver::Claude => Some(release_channel(env)),
+                Driver::Codex => Some("latest"),
+                Driver::Antigravity | Driver::Replay => None,
+            },
             ..manual(None)
         };
     }
@@ -292,23 +305,36 @@ fn npm_install(package: &str, prefix: &Path, wanted: &str) -> Command {
     }
 }
 
+async fn ask_npm(env: &Env, arguments: &[&str]) -> Option<Value> {
+    let npm = process::find("npm", env);
+    let command = process::command(&npm, arguments, env, &std::env::temp_dir());
+    let output = process::run(command, LOOKUP_LIMIT)
+        .await
+        .inspect_err(|error| tracing::debug!(%error, "npm did not answer"))
+        .ok()?;
+    // Two of the questions exit with 1 when they have something to report.
+    matches!(output.code, Some(0 | 1)).then_some(())?;
+    if output.stdout.trim().is_empty() {
+        return Some(Value::Object(serde_json::Map::new()));
+    }
+    serde_json::from_str(&output.stdout).ok()
+}
+
+/// The version behind a tag of a package that npm did not install here.
+async fn npm_published(package: &str, tag: &str, env: &Env) -> Option<String> {
+    process::locate("npm", env)?;
+    let package = format!("{package}@{tag}");
+    let version = ask_npm(env, &["view", "--global", "--json", &package, "version"]).await?;
+    version
+        .as_str()
+        .filter(|version| PLAIN_VERSION.is_match(version))
+        .map(str::to_owned)
+}
+
 /// The version npm would install: its own answer respects the user's minimum release age.
 async fn npm_latest(package: &str, prefix: &Path, env: &Env) -> Option<String> {
-    let npm = process::find("npm", env);
     let prefix = prefix.to_string_lossy();
-    let ask = async |arguments: &[&str]| -> Option<Value> {
-        let command = process::command(&npm, arguments, env, &std::env::temp_dir());
-        let output = process::run(command, LOOKUP_LIMIT)
-            .await
-            .inspect_err(|error| tracing::debug!(%error, "npm did not answer"))
-            .ok()?;
-        // Both exit with 1 when they have something to report.
-        matches!(output.code, Some(0 | 1)).then_some(())?;
-        if output.stdout.trim().is_empty() {
-            return Some(Value::Object(serde_json::Map::new()));
-        }
-        serde_json::from_str(&output.stdout).ok()
-    };
+    let ask = async |arguments: &[&str]| ask_npm(env, arguments).await;
     let outdated = ask(&["outdated", "-g", "--prefix", &prefix, "--json", package]).await?;
     if outdated.get("error").is_some() {
         return None;
@@ -328,20 +354,36 @@ async fn npm_latest(package: &str, prefix: &Path, env: &Env) -> Option<String> {
         .map(str::to_owned)
 }
 
-type Latest = HashMap<PathBuf, (Instant, Option<String>)>;
+/// When npm was asked for the newest version, and what is known since.
+#[derive(Debug, Clone)]
+struct Known {
+    asked: Instant,
+    version: Option<String>,
+}
+
+/// Why a version is wanted, which decides whether npm is asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Want {
+    /// It is shown when it is known.
+    Show,
+    /// A person looks at the accounts, or updates run by themselves.
+    Compare,
+    /// An update is about to start.
+    Install,
+}
 
 /// What is known about newer versions, and the updates that run.
 #[derive(Debug, Default)]
 pub(crate) struct Maintenance {
-    /// By the npm prefix and the package.
-    latest: tokio::sync::Mutex<Latest>,
+    /// By the npm prefix and the package, or by the package and its tag.
+    latest: tokio::sync::Mutex<HashMap<PathBuf, Known>>,
     /// One installer at a time: they lock each other out.
     turn: tokio::sync::Mutex<()>,
     running: Mutex<Vec<Driver>>,
 }
 
 impl Maintenance {
-    async fn plan(&self, account: &Account) -> Plan {
+    pub(crate) async fn plan(&self, account: &Account) -> Plan {
         let (driver, program, env) = (
             account.driver(),
             account.program_name(),
@@ -355,24 +397,46 @@ impl Maintenance {
             })
     }
 
-    async fn latest(&self, driver: Driver, plan: &Plan, env: &Env, fresh: bool) -> Option<String> {
-        let (package, prefix) = (package(driver)?, plan.npm.as_ref()?);
-        let key = prefix.join(package);
+    async fn latest(&self, driver: Driver, plan: &Plan, env: &Env, want: Want) -> Option<Known> {
+        let package = package(driver)?;
         // Held while asking, so that several accounts of one program ask once.
         let mut latest = self.latest.lock().await;
-        if let Some((asked, found)) = latest.get(&key).filter(|_| !fresh)
-            && asked.elapsed()
-                < if found.is_some() {
+        let asked = Instant::now();
+        if let Some(prefix) = &plan.npm {
+            let key = prefix.join(package);
+            let known = latest.get(&key).filter(|known| {
+                let kept = if known.version.is_some() {
                     FOUND_KEPT
                 } else {
                     MISSING_KEPT
-                }
-        {
-            return found.clone();
+                };
+                want != Want::Install && known.asked.elapsed() < kept
+            });
+            if let Some(known) = known {
+                return Some(known.clone());
+            }
+            let version = npm_latest(package, prefix, env).await;
+            let known = Known { asked, version };
+            latest.insert(key, known.clone());
+            return Some(known);
         }
-        let found = npm_latest(package, prefix, env).await;
-        latest.insert(key, (Instant::now(), found.clone()));
-        found
+        let tag = plan.channel?;
+        let key = PathBuf::from(format!("{package}@{tag}"));
+        let known = latest.get(&key).cloned();
+        if want == Want::Show
+            || known
+                .as_ref()
+                .is_some_and(|known| known.asked.elapsed() < OWN_KEPT)
+        {
+            return known;
+        }
+        // Noted before the answer: a question that is given up counts too.
+        let version = known.and_then(|known| known.version);
+        latest.insert(key.clone(), Known { asked, version });
+        let found = npm_published(package, tag, env).await;
+        let known = latest.get_mut(&key)?;
+        known.version = found.or(known.version.take());
+        Some(known.clone())
     }
 
     /// Whether the account's program is up to date and how to update it. Newer versions are
@@ -382,15 +446,16 @@ impl Maintenance {
         account: &Account,
         provider: &ServerProvider,
         allowed: bool,
-        fresh: bool,
+        want: Want,
     ) -> Option<ServerProviderVersionAdvisory> {
         if account.driver() == Driver::Replay {
             return None;
         }
         let plan = self.plan(account).await;
         let latest = if allowed && provider.version.is_some() {
-            self.latest(account.driver(), &plan, account.environment(), fresh)
+            self.latest(account.driver(), &plan, account.environment(), want)
                 .await
+                .and_then(|known| known.version)
         } else {
             None
         };
@@ -508,6 +573,13 @@ struct End {
     output: Option<String>,
 }
 
+/// An update that nobody asked for. It is left out when the program is in use.
+struct Quietly {
+    /// The version that waited long enough.
+    version: String,
+    quiet: Arc<dyn Quiet>,
+}
+
 impl End {
     fn failed(message: impl Into<String>) -> Self {
         Self {
@@ -548,18 +620,13 @@ impl Providers {
         if plan.update.is_none() {
             return Err(unsupported());
         }
-        let driver = account.driver();
-        {
-            let mut running = lock(&self.0.maintenance.running);
-            if running.contains(&driver) {
-                return Err(refused("An update is already running for this provider."));
-            }
-            running.push(driver);
-        }
+        let Some(running) = self.begin_update(account.driver()) else {
+            return Err(refused("An update is already running for this provider."));
+        };
         let (providers, target) = (self.clone(), input.target_version.clone());
         let work = tokio::spawn(async move {
-            let _running = Running(providers.clone(), driver);
-            providers.show_update(&account, plan, target).await;
+            let _running = running;
+            providers.show_update(&account, plan, target, None).await;
         });
         if let Err(error) = work.await {
             tracing::error!(%error, "an update broke off");
@@ -570,7 +637,55 @@ impl Providers {
         })
     }
 
-    async fn show_update(&self, account: &Arc<Account>, plan: Plan, target: Option<String>) {
+    fn begin_update(&self, driver: Driver) -> Option<Running> {
+        let mut running = lock(&self.0.maintenance.running);
+        if running.contains(&driver) {
+            return None;
+        }
+        running.push(driver);
+        Some(Running(self.clone(), driver))
+    }
+
+    /// Updates a program to `version` when nothing uses it, and shows nothing until it starts.
+    /// Tells whether it started. Like any update it goes on when the caller goes away.
+    pub(crate) async fn update_quietly(
+        &self,
+        account: &Arc<Account>,
+        version: &str,
+        quiet: &Arc<dyn Quiet>,
+    ) -> bool {
+        let plan = self.0.maintenance.plan(account).await;
+        if plan.update.is_none() {
+            return false;
+        }
+        let Some(running) = self.begin_update(account.driver()) else {
+            return false;
+        };
+        let quietly = Quietly {
+            version: version.to_owned(),
+            quiet: Arc::clone(quiet),
+        };
+        let (providers, account) = (self.clone(), Arc::clone(account));
+        let work = tokio::spawn(async move {
+            let _running = running;
+            providers
+                .show_update(&account, plan, None, Some(&quietly))
+                .await
+        });
+        work.await.unwrap_or_else(|error| {
+            tracing::error!(%error, "an update broke off");
+            true
+        })
+    }
+
+    /// Tells whether the update started, which only a quiet one may not.
+    async fn show_update(
+        &self,
+        account: &Arc<Account>,
+        plan: Plan,
+        target: Option<String>,
+        quietly: Option<&Quietly>,
+    ) -> bool {
         // The other accounts of the same program show its progress too.
         let mut shown = vec![account.id().clone()];
         let mut sharing = vec![account.clone()];
@@ -601,6 +716,7 @@ impl Providers {
         };
         let turn = match self.0.maintenance.turn.try_lock() {
             Ok(turn) => turn,
+            Err(_) if quietly.is_some() => return false,
             Err(_) => {
                 show(
                     Status::Queued,
@@ -615,9 +731,12 @@ impl Providers {
         let started = now();
         let say = |message: String| show(Status::Running, Some(&started), None, message, None);
         let end = self
-            .run_update(account, &sharing, &plan, target.as_deref(), &say)
+            .run_update(account, &sharing, &plan, target.as_deref(), quietly, &say)
             .await;
         drop(turn);
+        let Some(end) = end else {
+            return false;
+        };
         show(
             end.status,
             Some(&started),
@@ -625,21 +744,36 @@ impl Providers {
             end.message,
             end.output,
         );
+        true
     }
 
+    /// Nothing when a quiet update has to wait for a better time.
     async fn run_update(
         &self,
         account: &Arc<Account>,
         sharing: &[Arc<Account>],
         plan: &Plan,
         target: Option<&str>,
+        quietly: Option<&Quietly>,
         say: &(dyn Fn(String) + Sync),
-    ) -> End {
+    ) -> Option<End> {
         let maintenance = &self.0.maintenance;
-        say("Checking for the latest version".to_owned());
-        let latest = maintenance
-            .latest(account.driver(), plan, account.environment(), true)
+        if quietly.is_none() {
+            say("Checking for the latest version".to_owned());
+        }
+        let environment = account.environment();
+        let known = maintenance
+            .latest(account.driver(), plan, environment, Want::Install)
             .await;
+        if let Some(quietly) = quietly
+            && !known.as_ref().is_some_and(|known| {
+                known.version.as_ref() == Some(&quietly.version)
+                    && known.asked.elapsed() < JUST_ASKED
+            })
+        {
+            return None;
+        }
+        let latest = known.and_then(|known| known.version);
         let candidate = target.or(latest.as_deref());
         let rating = compat::rate(account.driver().kind(), candidate);
         let status = rating.as_ref().map(|rating| rating.status);
@@ -658,20 +792,23 @@ impl Providers {
                 || recommended != target
                 || status != Some(Compatibility::Supported))
         {
-            return End::failed(
+            return Some(End::failed(
                 "This version is no longer recommended or this installer cannot install a specific version. Refresh provider settings.",
-            );
+            ));
         }
         if matches!(
             status,
             Some(Compatibility::Broken | Compatibility::Unsupported)
         ) {
-            return End::failed(INCOMPATIBLE);
+            return quietly.is_none().then(|| End::failed(INCOMPATIBLE));
         }
         let Some(command) = command else {
-            return End::failed(CHANGED);
+            return Some(End::failed(CHANGED));
         };
+        // What is known of a program that npm did not install can be hours old: its own updater
+        // knows better when a person asks for it.
         if target.is_none()
+            && (plan.npm.is_some() || quietly.is_some())
             && let Some(latest) = &latest
         {
             self.refresh_account(account.id()).await;
@@ -683,30 +820,36 @@ impl Providers {
                         .is_some_and(|version| version::compare(&version, latest).is_ge())
             });
             if current {
-                return End {
+                return quietly.is_none().then(|| End {
                     status: Status::Succeeded,
                     message: "Already up to date.".to_owned(),
                     output: None,
-                };
+                });
             }
         }
 
-        say("Waiting for running provider work to finish.".to_owned());
+        let busy = || quietly.is_none().then(|| End::failed(BUSY));
+        let (wait, _nobody_works) = if let Some(quietly) = quietly {
+            (Duration::ZERO, Some(quietly.quiet.quiet().await?))
+        } else {
+            say("Waiting for running provider work to finish.".to_owned());
+            (DRAIN, None)
+        };
         let ids: Vec<ProviderInstanceId> =
             sharing.iter().map(|account| account.id().clone()).collect();
-        if self.has_working_sessions(&ids, DRAIN).await {
-            return End::failed(BUSY);
+        if self.has_working_sessions(&ids, wait).await {
+            return busy();
         }
         let output = {
             let Some(program) = self.program(account.driver()) else {
-                return End::failed(CHANGED);
+                return Some(End::failed(CHANGED));
             };
-            let Ok(_changing) = tokio::time::timeout(DRAIN, program.write()).await else {
-                return End::failed(BUSY);
+            let Ok(_changing) = tokio::time::timeout(wait, program.write()).await else {
+                return busy();
             };
             // The wait can have been long.
             if maintenance.plan(account).await != *plan {
-                return End::failed(CHANGED);
+                return quietly.is_none().then(|| End::failed(CHANGED));
             }
             self.close_sessions(&ids, "Updating the provider.").await;
             for account in sharing {
@@ -736,10 +879,10 @@ impl Providers {
                 Ok(output) => output,
                 Err(error) => {
                     tracing::warn!(%error, "an update command did not run");
-                    return End::failed(format!(
+                    return Some(End::failed(format!(
                         "Failed to run update command {}: {error}",
                         program.display()
-                    ));
+                    )));
                 }
             }
         };
@@ -750,19 +893,19 @@ impl Providers {
                 command = command.short(),
                 "an update command failed"
             );
-            return End {
+            return Some(End {
                 output: printed,
                 ..End::failed(failure(&output))
-            };
+            });
         }
         say("Verifying the installed version".to_owned());
         self.refresh_driver(account.driver()).await;
         let (status, message) = self.verify(account.id(), target, latest.as_deref());
-        End {
+        Some(End {
             status,
             message,
             output: printed,
-        }
+        })
     }
 
     fn verify(
@@ -906,7 +1049,16 @@ mod tests {
             &env(&folder(&format!("home/{native}"))),
         );
         assert_eq!(own.update.unwrap().arguments, ["update"]);
-        assert_eq!(own.npm, None);
+        assert_eq!((own.npm, own.channel), (None, Some("latest")));
+        std::fs::create_dir_all(home.join(".claude")).unwrap();
+        let chosen = r#"{ "autoUpdatesChannel": "stable" }"#;
+        std::fs::write(home.join(".claude/settings.json"), chosen).unwrap();
+        let own = plan(
+            Driver::Claude,
+            "claude",
+            &env(&folder(&format!("home/{native}"))),
+        );
+        assert_eq!(own.channel, Some("stable"));
         let other = plan(Driver::Claude, "claude", &env(&folder("tools")));
         assert_eq!((other.update, other.manual), (None, None));
         assert!(other.path.is_some());

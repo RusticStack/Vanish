@@ -125,11 +125,8 @@ export function moveContexts(from: string, to: string) {
   clearContexts(from);
 }
 
-/** A file made in the app, such as the picture of a page note. */
-export interface DraftFile {
-  name: string;
-  bytes: Uint8Array;
-}
+/** A file made in the app, such as the picture of a page note, or one another app of the phone shared. */
+export type DraftFile = { name: string; bytes: Uint8Array } | { path: string };
 
 const offered = signal<ReadonlyMap<string, readonly DraftFile[]>>(new Map());
 

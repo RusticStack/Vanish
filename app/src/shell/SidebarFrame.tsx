@@ -52,7 +52,7 @@ function Footer() {
 
 export function SidebarFrame() {
   return (
-    <View class="h-full min-w-0 flex-1 border-r border-sidebar-border bg-sidebar text-sidebar-foreground" accessibilityLabel="Sidebar" role="navigation">
+    <View class="h-full min-w-0 flex-1 overflow-hidden border-r border-sidebar-border bg-sidebar text-sidebar-foreground" accessibilityLabel="Sidebar" role="navigation">
       <View class="flex-row items-center justify-between pl-2 pr-1" desktop={{ windowDrag: true }} style={{ height: titleBar().height || 40 }}>
         <BrandCorner />
         <View class="flex-row items-center">

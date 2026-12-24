@@ -36,6 +36,7 @@ use vanish_mcp::sessions::ChatSessions;
 use vanish_mcp::{Mcp, Services};
 use vanish_preview::Preview;
 use vanish_projects::{Projects, Workspaces};
+use vanish_providers::autoupdate::AutoUpdates;
 use vanish_providers::registry::Providers;
 use vanish_settings::cleanup::StorageCleanup;
 use vanish_settings::keybindings::Keybindings;
@@ -71,6 +72,7 @@ use crate::host::source::Source;
 use crate::host::task_folders;
 use crate::host::terminals::TerminalHost;
 use crate::host::texts::Texts;
+use crate::host::upkeep::{NobodyWorks, Upkeep};
 use crate::host::usage::UsageHost;
 use crate::host::workflows::{self, WorkflowHost};
 use crate::intake::Intake;
@@ -82,7 +84,7 @@ use crate::repositories::Repositories;
 use crate::rpc::{Connection, blocking};
 use crate::stopping::Stopping;
 use crate::wrong_tokens::WrongTokens;
-use crate::{VERSION, awake, logs};
+use crate::{VERSION, awake, clock, logs};
 
 /// How long background work may take to end.
 const TASKS_END_WITHIN: Duration = Duration::from_secs(2);
@@ -740,7 +742,30 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     });
     server.keep("keeping the computer awake", |server| async move {
         let checks = server.core.pulls.checks_running();
-        awake::run(server.records.clone(), Arc::clone(&server.settings), checks).await;
+        let (records, settings) = (server.records.clone(), Arc::clone(&server.settings));
+        awake::run(records, settings, checks, server.whose == Accounts::Real).await;
+        Ok(())
+    });
+    server.keep("work by the clock", |server| async move {
+        let updates = (server.whose == Accounts::Real).then(|| {
+            AutoUpdates::new(
+                server.providers.clone(),
+                server
+                    .paths
+                    .state_dir
+                    .join("providers/waiting-updates.json"),
+                Arc::new(NobodyWorks(server.records.clone())),
+            )
+        });
+        let upkeep = Upkeep::new(
+            server.records.clone(),
+            Arc::clone(&server.background),
+            Arc::clone(&server.source),
+            server.providers.clone(),
+            updates,
+        );
+        let background = Arc::clone(&server.background);
+        clock::run(Arc::new(upkeep), background, server.settings.subscribe()).await;
         Ok(())
     });
     server.keep("the clean-up of secrets", |server| async move {

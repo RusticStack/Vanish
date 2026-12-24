@@ -1,7 +1,7 @@
 // The list of projects and threads.
 import { computed, List, Text, untracked, View, type Bounds, type JSX, type ListRef } from "nsh";
 import { focusWithin, registerRegion } from "../../shell/api";
-import { Button, onPhone, Skeleton } from "../../ui";
+import { Button, onePage, onPhone, Skeleton } from "../../ui";
 import { lastUndo, undo } from "./actions";
 import { addProject } from "./add-project";
 import { sidebarData } from "./data";
@@ -103,7 +103,7 @@ export function ThreadList(props: { header?: JSX.Element }) {
           estimatedItemSize={78}
           class="min-h-0 flex-1"
           // The last row can go above a phone's round button.
-          contentClass={onPhone() ? "px-1 pb-24 pt-2" : "px-2 pb-2"}
+          contentClass={onePage() ? "px-1 pb-24 pt-2" : "px-2 pb-2"}
           onLayout={push.onLayout}
           onContentSizeChange={push.onContentSizeChange}
           accessibilityLabel="Threads"

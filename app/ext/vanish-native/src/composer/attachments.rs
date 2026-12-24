@@ -6,17 +6,19 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use vanish_client::composer::{self as logic, FileKind, Intake, NewFile, Prepared, ServerPlace};
+use vanish_client::composer::{
+    self as logic, FileKind, Intake, NewFile, Prepared, ServerPlace, Unsent,
+};
 use vanish_client::contracts::ChatAttachment;
 use vanish_client::{ChatKey, Id, Phase};
 
-use super::state::{Shared, keep_running, now};
+use super::state::{Shared, Stale, keep_running, now};
 use super::types::{ComposerAttachment, ComposerAttachmentKind, ComposerAttachmentState};
 use crate::live::{self, Kept};
 
 thread_local! {
-    /// The files of all composers as they are on disk, and how often they changed. None until
-    /// they were read.
+    /// What all composers hold unsent, as it is on disk, and how often it changed. None until it
+    /// was read.
     static KEPT: RefCell<Option<(logic::Kept, u64)>> = const { RefCell::new(None) };
 }
 
@@ -123,13 +125,14 @@ fn address(path: &Path) -> String {
     address
 }
 
-/// Gives the composers the files that an earlier run kept for them.
+/// Gives the composers what an earlier run kept for them.
 pub fn restore(kept: logic::Kept) {
     KEPT.set(Some((kept, 0)));
     for shared in Shared::all() {
         shared.take_kept();
-        // What was attached before the old files were read.
-        shared.keep_files();
+        // What was attached or chosen before that was read.
+        shared.keep();
+        shared.reread(Stale::ALL);
     }
 }
 
@@ -155,7 +158,7 @@ impl Shared {
     fn show_attachments(&self) {
         let items = self.local.borrow().items.iter().map(Item::view).collect();
         self.parts.attachments.set(items);
-        self.keep_files();
+        self.keep();
     }
 
     /// Its name on disk.
@@ -168,33 +171,43 @@ impl Shared {
         }
     }
 
-    /// Attaches what an earlier run kept for this composer.
+    /// Takes over what an earlier run kept for this composer.
     pub fn take_kept(self: &Rc<Self>) {
         let name = self.name();
-        let files = KEPT.with_borrow(|kept| kept.as_ref()?.0.get(&name).cloned());
-        if let Some(files) = files {
-            self.add(files);
+        let kept = KEPT.with_borrow(|kept| kept.as_ref()?.0.get(&name).cloned());
+        let Some(unsent) = kept else { return };
+        self.local.borrow_mut().choose_again(&unsent);
+        if !unsent.files.is_empty() {
+            self.add(unsent.files);
         }
     }
 
-    /// Writes down which files this composer has, when that changed. A message on its way still
-    /// has its files.
-    fn keep_files(&self) {
-        let files: Vec<Prepared> = {
+    /// Writes down what this composer holds unsent, when that changed. A message on its way
+    /// still has its files.
+    pub fn keep(&self) {
+        let unsent = {
             let local = self.local.borrow();
             let items = local.items.iter().filter_map(|item| item.prepared.clone());
-            local.leaving.iter().cloned().chain(items).collect()
+            let files = local.leaving.iter().cloned().chain(items).collect();
+            if self.target.thread.is_none() {
+                local.unsent(files)
+            } else {
+                Unsent {
+                    files,
+                    ..Unsent::default()
+                }
+            }
         };
         let name = self.name();
         let changed = KEPT.with_borrow_mut(|kept| {
             let (all, number) = kept.as_mut()?;
-            if all.get(&name).map_or(&[][..], Vec::as_slice) == files {
+            if all.get(&name).unwrap_or(&Unsent::default()) == &unsent {
                 return None;
             }
-            if files.is_empty() {
+            if unsent == Unsent::default() {
                 all.remove(&name);
             } else {
-                all.insert(name, files);
+                all.insert(name, unsent);
             }
             *number += 1;
             Some((all.clone(), *number))
@@ -560,7 +573,7 @@ impl Shared {
     /// Forgets the files of a message that went out, or was put aside.
     pub fn release(&self, taken: Taken, sent: bool) {
         self.has_left(&taken);
-        self.keep_files();
+        self.keep();
         for item in taken.0 {
             if sent {
                 discard_all(&item);
