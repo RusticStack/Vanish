@@ -1,5 +1,3 @@
-//! Types of `packages/contracts/src/server.ts`.
-
 use crate::check::{self, Rule};
 use crate::custom;
 use crate::de;
@@ -133,8 +131,6 @@ TraceFileReadFailed = "trace-file-read-failed",
 #[serde(rename_all = "camelCase")]
 pub struct CompactServerConfig {
     pub environment: ExecutionEnvironmentDescriptor,
-    #[cfg(feature = "legacy-client")]
-    pub auth: ServerAuthDescriptor,
     #[serde(deserialize_with = "de_string")]
     pub cwd: String,
     #[serde(
@@ -1116,8 +1112,6 @@ pub struct ProviderRuntimeModeLimitsResult {
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfig {
     pub environment: ExecutionEnvironmentDescriptor,
-    #[cfg(feature = "legacy-client")]
-    pub auth: ServerAuthDescriptor,
     #[serde(deserialize_with = "de_string")]
     pub cwd: String,
     #[serde(

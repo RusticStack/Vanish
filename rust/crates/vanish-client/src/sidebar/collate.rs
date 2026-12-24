@@ -1,4 +1,4 @@
-//! The order of names and ids, as the original's `localeCompare` gives it.
+//! The order of names and ids, as JavaScript's `localeCompare` gives it.
 //!
 //! Punctuation sorts before digits, digits before letters, and case only breaks ties (lower case
 //! first). Accents break ties of the plain letters. Other scripts sort by code point after Latin.

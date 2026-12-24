@@ -8,10 +8,6 @@ publish.workspace = true
 name = "vanish"
 path = "src/main.rs"
 
-[features]
-# Serves today's TypeScript client. For tests only.
-ts-client = ["vanish-contracts/legacy-client", "vanish-http/ts-client"]
-
 [dependencies]
 base64 = "0.23.1"
 bytes = "1"

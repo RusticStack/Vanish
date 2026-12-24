@@ -1,4 +1,4 @@
-//! What a chat calls the models that work in it (`handoff.ts` of the web app).
+//! What a chat calls the models that work in it.
 
 use vanish_contracts::{
     ModelSelection, OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus,

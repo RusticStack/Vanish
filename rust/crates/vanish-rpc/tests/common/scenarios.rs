@@ -1,5 +1,4 @@
-//! The client scenarios of `tests/peer/peer.mjs`, run with this crate's client, and the checks
-//! both clients' results must pass.
+//! What a client does with a server, and the checks its results must pass.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -25,7 +24,7 @@ pub fn value(json: &Json) -> Value {
     serde_json::from_str(json.get()).expect("json")
 }
 
-/// A result in the shape the TypeScript client prints.
+/// A result in the shape of the recorded sessions.
 pub fn describe(result: Result<Value, CallError>) -> Value {
     match result {
         Ok(value) => json!({ "ok": true, "value": value }),

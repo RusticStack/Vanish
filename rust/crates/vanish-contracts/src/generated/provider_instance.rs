@@ -1,5 +1,3 @@
-//! Types of `packages/contracts/src/providerInstance.ts`.
-
 use crate::check::{self, Rule};
 use crate::de;
 use crate::lit;

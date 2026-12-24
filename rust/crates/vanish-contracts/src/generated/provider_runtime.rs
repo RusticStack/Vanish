@@ -1,5 +1,3 @@
-//! Types of `packages/contracts/src/providerRuntime.ts`.
-
 use crate::check::{self, Rule};
 use crate::json;
 use crate::lit;

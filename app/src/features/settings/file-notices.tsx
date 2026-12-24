@@ -2,7 +2,8 @@
 import { effect, untracked } from "nsh";
 import { attempt, client, navigate } from "../../shell/api";
 import { dismissToast, toast } from "../../ui";
-import { serverName } from "./scope";
+import { damagedNotice } from "./damaged-file";
+import { serverInText } from "./scope";
 import { serverValue } from "./servers";
 import { settingsData } from "./source";
 
@@ -17,7 +18,7 @@ function Watch(props: { server: string }) {
   // Its settings are on defaults for as long as this lasts, so it is told at the start too.
   effect(() => {
     const held = fault();
-    const id = `settings-file/${server}`;
+    const id = damagedNotice(server);
     if (!held) {
       told.delete(server);
       return dismissToast(id);
@@ -29,8 +30,8 @@ function Watch(props: { server: string }) {
         id,
         type: "warning",
         timeout: 0,
-        title: `The settings file of ${serverName(server)} is damaged`,
-        description: `Until it is repaired, it runs on careful defaults. ${held.message}`,
+        title: `The settings file of ${serverInText(server)} is damaged`,
+        description: `${held.message.charAt(0).toUpperCase()}${held.message.slice(1)}. Until it is repaired, this server runs on careful defaults and saves no setting.`,
         actions: [{ label: "Open file", onPress: () => void attempt("Could not open the settings file", SettingsFile.open(server)) }],
       }),
     );
@@ -51,7 +52,7 @@ function Watch(props: { server: string }) {
         id,
         type: "warning",
         timeout: 0,
-        title: `Some keybindings of ${serverName(server)} do not work`,
+        title: `Some keybindings of ${serverInText(server)} do not work`,
         description: problems,
         actions: [{ label: "Show", onPress: () => navigate({ name: "settings", page: "keybindings" }) }],
       }),

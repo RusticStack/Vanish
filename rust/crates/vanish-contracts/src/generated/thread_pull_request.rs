@@ -1,5 +1,3 @@
-//! Types of `packages/contracts/src/threadPullRequest.ts`.
-
 use crate::check::{self, Rule};
 use crate::de;
 use crate::lit;
@@ -35,7 +33,7 @@ pub struct ThreadLinkedPullRequest {
     pub number: u64,
     #[serde(deserialize_with = "de_string")]
     pub url: String,
-    /// What the server last read of a branch's pull request. Not in the original.
+    /// What the server last read of a branch's pull request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snapshot: Option<ThreadPullRequestSnapshot>,
 }

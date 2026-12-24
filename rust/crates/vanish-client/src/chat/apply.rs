@@ -1,4 +1,4 @@
-//! Applying the thread stream's events and text deltas to a chat, as the original's reducer does.
+//! Applying the thread stream's events and text deltas to a chat.
 
 use std::collections::HashMap;
 use std::sync::Arc;

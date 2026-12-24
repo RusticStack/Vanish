@@ -10,14 +10,14 @@ use nsh_core::prelude::*;
 use vanish_client::chat::ChatData;
 use vanish_client::chat::pending_handoff;
 use vanish_client::contracts::{
-    AssetResource, OrchestrationV2Command, OrchestrationV2ForceStopThreadInput,
+    AssetResource, Empty, OrchestrationV2Command, OrchestrationV2ForceStopThreadInput,
     OrchestrationV2ForceStopThreadResultOutcome as Outcome, OrchestrationV2GetTurnItemInput,
     OrchestrationV2ThreadProjection, OrchestrationV2TurnItem as Item, ProjectWriteFileInput,
     WorktreeSetupCancelInput, WorktreeSetupSnapshot, WorktreeSetupSubscribeInput, methods,
 };
 use vanish_client::{
-    ChatChanges, ChatKey, ChatSnapshot, Client, Feed, FeedEvent, History, ServerKey, SyncStatus,
-    TextTarget, ThreadCommand,
+    ChatChanges, ChatKey, ChatSnapshot, Client, Feed, FeedEvent, History, ServerKey,
+    ServerSnapshot, SyncStatus, TextTarget, ThreadCommand,
 };
 use vanish_timeline::{
     ChatContext, FoldRef, RowKind, Settings, Timeline, TimestampFormat, ToolCallVisibility, Update,
@@ -26,9 +26,11 @@ use vanish_timeline::{
 
 use super::about::{self, ChatOrigin};
 use super::begin::{self, ChatHandoff, ChatStarting};
+use super::copies::{self, ChatCopied, ChatReply};
 use super::detail::{self, ChatMissing};
 use super::folder::{self, ChatMissingFolder};
 use super::links::{self, ChatLinked};
+use super::mcp_icons::{self, McpIcons};
 use super::media;
 use super::named::{ChatNamed, Names};
 use super::overview::{self, ChatHit, ChatMark};
@@ -210,6 +212,7 @@ struct Open {
     setup: Option<Arc<WorktreeSetupSnapshot>>,
     client: vanish_timeline::ClientState,
     names: Names,
+    mcp_icons: McpIcons,
     state: ChatState,
 }
 
@@ -260,6 +263,7 @@ impl Open {
             setup: None,
             client: vanish_timeline::ClientState::default(),
             names: Names::default(),
+            mcp_icons: McpIcons::default(),
             state: ChatState::default(),
         })
     }
@@ -373,6 +377,7 @@ impl Open {
             title_of: &title_of,
             server_of: &server_of,
             detail_of: &detail_of,
+            mcp_icons: &self.mcp_icons,
         };
         Some(context.row(row))
     }
@@ -700,7 +705,7 @@ struct Shared {
 }
 
 impl Shared {
-    fn hear(&self, client: &Client, changes: &ChatChanges) {
+    fn hear(self: &Rc<Self>, client: &Client, changes: &ChatChanges) {
         // Text that comes in is by far the most frequent change, and says nothing about the rest.
         if only_text(changes) && self.open.borrow().loaded {
             let key = self.open.borrow().chat.clone();
@@ -716,12 +721,16 @@ impl Shared {
     }
 
     /// Takes over what the client has now, and tells what differs in the rows and in the state.
-    fn follow(&self, client: &Client, take: impl FnOnce(&mut Open, &ChatSnapshot) -> ListChange) {
+    fn follow(
+        self: &Rc<Self>,
+        client: &Client,
+        take: impl FnOnce(&mut Open, &ChatSnapshot) -> ListChange,
+    ) {
         let key = self.open.borrow().chat.clone();
         let Some(snapshot) = key.and_then(|key| client.chat(&key)) else {
             return;
         };
-        let (change, state) = {
+        let (change, state, new_icons) = {
             let mut open = self.open.borrow_mut();
             let change = take(&mut open, &snapshot);
             let server = client.server(&snapshot.key.server);
@@ -731,12 +740,33 @@ impl Shared {
             if differs {
                 open.state = state.clone();
             }
-            (change, differs.then_some(state))
+            let new_icons = server.is_some_and(|server| open.mcp_icons.follow(&server));
+            (change, differs.then_some(state), new_icons)
         };
         self.post(&change);
         if let Some(state) = state {
             self.states.post(&state);
         }
+        if new_icons {
+            self.fetch_mcp_icons(snapshot.key.server.clone());
+        }
+    }
+
+    fn fetch_mcp_icons(self: &Rc<Self>, server: ServerKey) {
+        let weak = Rc::downgrade(self);
+        drop(live::keep_running(async move {
+            let asked = live::command(|client| {
+                client.call::<methods::McpServerIcons>(server.clone(), &Empty {})
+            });
+            // Without them the rows keep the icons of their tools.
+            let Ok(answer) = asked.await else { return };
+            let Some(shared) = weak.upgrade() else { return };
+            shared.change(|open, change| {
+                if open.mcp_icons.take(answer.icons) {
+                    open.redraw(change, mcp_icons::may_show);
+                }
+            });
+        }));
     }
 
     fn post(&self, change: &ListChange) {
@@ -1136,6 +1166,43 @@ impl ChatFeed {
         links::marked(&text, self.shared.open.borrow().names.all())
     }
 
+    /// What was selected in a text, with its lists, links and bold. `near`: where it begins in a
+    /// copy of the whole text. Null for code and for words the text does not have.
+    pub fn copied(
+        &self,
+        text: String,
+        selected: String,
+        near: Option<f64>,
+        math: bool,
+    ) -> Option<ChatCopied> {
+        let open = self.shared.open.borrow();
+        copies::copied(&text, open.names.all(), math, &selected, near)
+    }
+
+    /// The link that quotes what was selected in the text of a message.
+    pub fn cite(
+        &self,
+        message: String,
+        text: String,
+        selected: String,
+        near: Option<f64>,
+    ) -> Option<String> {
+        let (chat, server) = self.snapshots()?;
+        let open = self.shared.open.borrow();
+        let text = (&*text, open.names.all());
+        copies::quoted((&chat, &server), &message, text, &selected, near)
+    }
+
+    /// What a message carries that replies to an answer.
+    pub fn reply(&self, message: String) -> Option<ChatReply> {
+        let (chat, server) = self.snapshots()?;
+        let open = self.shared.open.borrow();
+        let entry = open.timeline.entry(&message)?;
+        let ids = (&*message, entry.source_item_id.as_str());
+        let text = (source::text(&entry.item)?, open.names.all());
+        copies::reply((&chat, &server), ids, text)
+    }
+
     /// What the address of a quote names.
     pub fn quote(&self, address: String) -> Option<ChatQuote> {
         let chat = self.shared.open.borrow().chat.clone();
@@ -1450,6 +1517,12 @@ impl ChatFeed {
         if let (Some(client), Some(chat)) = (live::client(), chat) {
             client.load_earlier(chat, until);
         }
+    }
+
+    fn snapshots(&self) -> Option<(Arc<ChatSnapshot>, Arc<ServerSnapshot>)> {
+        let chat = self.shared.open.borrow().chat.clone()?;
+        let client = live::client()?;
+        Some((client.chat(&chat)?, client.server(&chat.server)?))
     }
 
     fn command(&self) -> Result<Commands, String> {
