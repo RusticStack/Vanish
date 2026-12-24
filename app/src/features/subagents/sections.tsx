@@ -139,9 +139,14 @@ function Rows(props: { server: string; rows: readonly FamilyRow[]; family: Famil
 function Previous(props: { server: string; rows: readonly FamilyRow[]; family: Family }) {
   const open = signal(false);
   const failed = () => props.rows.filter((row) => row.tone === "failed").length;
+  const toggle = () => {
+    open.update((is) => !is);
+    // The rest about them is read once somebody looks.
+    props.family.toggle("previous", untracked(open));
+  };
   return (
     <If when={props.rows.length > 0}>
-      <View class={cx(line, focusRing)} role="button" focusable accessible accessibilityLabel="Previous agents" accessibilityValue={{ text: String(props.rows.length) }} accessibilityState={{ expanded: open() }} onPress={() => open.update((is) => !is)}>
+      <View class={cx(line, focusRing)} role="button" focusable accessible accessibilityLabel="Previous agents" accessibilityValue={{ text: String(props.rows.length) }} accessibilityState={{ expanded: open() }} onPress={toggle}>
         <Icon name="bot" size="sm" />
         <Text class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">Previous agents</Text>
         <If when={failed() > 0}><Text class="text-2xs text-destructive-foreground">{`${failed()} failed`}</Text></If>
