@@ -87,6 +87,11 @@ pub trait CodexHost: McpSessions + 'static {
     /// The instance's published models.
     fn models(&self) -> Vec<ServerProviderModel>;
 
+    /// Whether an organization's rules allow no sandbox but the read-only one.
+    fn only_reads(&self) -> bool {
+        false
+    }
+
     /// Native thread ids with a live shell worker, for a host that ends the app-server with
     /// everything it started: `Start-Process` can end while such a worker still runs, and closing
     /// the app-server would kill it. The server here ends only the app-server, so it names none.
