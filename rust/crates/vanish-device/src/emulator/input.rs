@@ -30,11 +30,10 @@ const SLOP: f64 = 0.012;
 const STEP: Duration = Duration::from_millis(24);
 /// It rests before it leaves, so that the list does not go on by itself.
 const REST: Duration = Duration::from_millis(120);
-/// Android keeps this many letters its keyboard sent at once and forgets the others.
-const BURST: usize = 6;
-const BETWEEN_BURSTS: Duration = Duration::from_millis(10);
-/// Longer text is pasted, which takes no longer for more.
-const TYPED: usize = 120;
+/// Longer text is pasted: Android forgets what its keyboard sends at once beyond about eight letters.
+const TYPED: usize = 6;
+/// An app takes what it pastes from the clipboard only when it gets to it.
+const PASTED_WITHIN: Duration = Duration::from_millis(400);
 /// Near the edge a finger means the system's gestures.
 const EDGE: f64 = 0.06;
 
@@ -75,6 +74,7 @@ pub(crate) struct Input {
     size: (u32, u32),
     turns: u8,
     scrolling: Option<Scrolling>,
+    pasted: Option<Instant>,
     adb: Adb,
     serial: String,
 }
@@ -106,6 +106,7 @@ impl Input {
             size: control.natural_size().await?,
             turns: 0,
             scrolling: None,
+            pasted: None,
             adb,
             serial,
         })
@@ -343,37 +344,35 @@ impl Input {
         Ok(())
     }
 
-    pub(crate) async fn write(&self, control: &Control, text: String) -> Result<(), ControlError> {
+    async fn write(&mut self, control: &Control, text: String) -> Result<(), ControlError> {
         // Its keyboard has only these letters; anything else is pasted.
         if text.len() <= TYPED && text.bytes().all(|byte| matches!(byte, b' '..=b'~')) {
-            let mut rest = text.as_str();
-            loop {
-                let (burst, after) = rest.split_at(rest.len().min(BURST));
-                let event = KeyboardEvent {
-                    event_type: PRESS,
-                    text: burst.to_owned(),
-                    ..KeyboardEvent::default()
-                };
-                control.call::<Empty>("sendKey", &event).await?;
-                if after.is_empty() {
-                    return Ok(());
-                }
-                rest = after;
-                tokio::time::sleep(BETWEEN_BURSTS).await;
-            }
+            let event = KeyboardEvent {
+                event_type: PRESS,
+                text,
+                ..KeyboardEvent::default()
+            };
+            control.call::<Empty>("sendKey", &event).await?;
+            return Ok(());
+        }
+        if let Some(at) = self.pasted {
+            tokio::time::sleep_until(at + PASTED_WITHIN).await;
         }
         control
             .call::<Empty>("setClipboard", &ClipData { text })
             .await?;
         // The clipboard of the device changes a moment after this one.
         tokio::time::sleep(Duration::from_millis(150)).await;
-        self.key(control, Key::Paste, false).await
+        self.key(control, Key::Paste, false).await?;
+        self.pasted = Some(Instant::now());
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::emulator::Frame;
 
     #[test]
     fn a_turned_picture_is_touched_where_it_shows() {
@@ -385,6 +384,29 @@ mod tests {
             let back = |(x, y): (f64, f64)| on_glass((4 - turns) % 4, x, y);
             let (x, y) = back(on_glass(turns, 0.2, 0.3));
             assert!((x - 0.2).abs() < 1e-9 && (y - 0.3).abs() < 1e-9, "{turns}");
+        }
+
+        // The same way for a picture that is turned here.
+        let glass = Frame {
+            width: 3,
+            height: 2,
+            turns: 0,
+            pixels: (0..6).flat_map(|pixel| [pixel; 3]).collect(),
+        };
+        for turns in 0..4 {
+            let shown = glass.clone().turned(turns);
+            let sides = (f64::from(shown.width), f64::from(shown.height));
+            for (at, pixel) in shown.pixels.chunks(3).enumerate() {
+                let at = u32::try_from(at).unwrap();
+                let (x, y) = (at % shown.width, at / shown.width);
+                let (x, y) = (
+                    (f64::from(x) + 0.5) / sides.0,
+                    (f64::from(y) + 0.5) / sides.1,
+                );
+                let (x, y) = on_glass(turns, x, y);
+                let touched = (y * 2.0).floor() * 3.0 + (x * 3.0).floor();
+                assert!((touched - f64::from(pixel[0])).abs() < 0.1, "{turns}");
+            }
         }
     }
 }

@@ -61,14 +61,27 @@ impl Act {
         })
     }
 
-    /// Whether `later` makes this one needless: of a movement only where it got to counts.
-    pub(crate) fn replaced_by(&self, later: &Self) -> bool {
-        matches!(
-            (self, later),
+    /// Whether `later` now does what this one would have done as well: of a movement only where it
+    /// got to counts, and text goes along with the text after it.
+    pub(crate) fn goes_into(&self, later: &mut Self) -> bool {
+        match (self, later) {
             (
-                Self::Touch { phase: TouchPhase::Move, finger, .. },
-                Self::Touch { phase: TouchPhase::Move, finger: other, .. },
-            ) if finger == other
-        )
+                Self::Touch {
+                    phase: TouchPhase::Move,
+                    finger,
+                    ..
+                },
+                Self::Touch {
+                    phase: TouchPhase::Move,
+                    finger: other,
+                    ..
+                },
+            ) => finger == other,
+            (Self::Text(text), Self::Text(later)) => {
+                later.insert_str(0, text);
+                true
+            }
+            _ => false,
+        }
     }
 }

@@ -6,6 +6,7 @@ use vanish_contracts::{
     DeviceErrorReason as Reason, DeviceKind, DeviceOrientation, DevicePermission,
     DevicePermissionDecision, DeviceTextSize,
 };
+use vanish_device_wire::Size;
 
 use crate::adb::{AdbError, quoted};
 use crate::error::{failed, problem, with_details};
@@ -277,7 +278,27 @@ fn is_wide(text: &str) -> bool {
     screen_size(text).is_some_and(|(width, height)| width > height)
 }
 
-pub(crate) fn screen_size(text: &str) -> Option<(u32, u32)> {
+/// The size of the screen in pixels, as it is turned now.
+pub(crate) async fn screen(target: &Target) -> Result<Size, DeviceError> {
+    let said = target
+        // Others than the screen itself are listed too, one of scrcpy even before it.
+        .shell("dumpsys window displays | grep -A3 'mDisplayId=0 ' | grep -m1 -o 'cur=[0-9]*x[0-9]*'; wm size")
+        .await
+        .map_err(|error| failed("read the size of the screen", &error))?;
+    let now = said.lines().find_map(|line| {
+        let (width, height) = line.strip_prefix("cur=")?.split_once('x')?;
+        Some((width.parse().ok()?, height.trim().parse().ok()?))
+    });
+    let (width, height) = now.or_else(|| screen_size(&said)).ok_or_else(|| {
+        problem(
+            Reason::Failed,
+            "The device does not tell the size of its screen.",
+        )
+    })?;
+    Ok(Size { width, height })
+}
+
+fn screen_size(text: &str) -> Option<(u32, u32)> {
     text.lines().rev().find_map(|line| {
         let (width, height) = line.split_once("size:")?.1.trim().split_once('x')?;
         Some((width.parse().ok()?, height.parse().ok()?))

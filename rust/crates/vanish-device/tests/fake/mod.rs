@@ -102,6 +102,9 @@ pub struct Device {
 pub struct Screen {
     pub width: u32,
     pub height: u32,
+    /// How the emulator is held, in quarter turns to the left.
+    pub held: i32,
+    /// How Android has turned what it shows.
     pub turns: i32,
     pub color: [u8; 3],
 }
@@ -161,6 +164,7 @@ impl Android {
             screen: watch::Sender::new(Screen {
                 width: 1080,
                 height: 2400,
+                held: 0,
                 turns: 0,
                 color: [200, 0, 0],
             }),
@@ -290,6 +294,10 @@ fn packet(id: u8, content: &[u8]) -> Vec<u8> {
     packet.extend(u32::try_from(content.len()).unwrap().to_le_bytes());
     packet.extend(content);
     packet
+}
+
+fn turned(screen: Screen) -> String {
+    format!("mRotation=ROTATION_{}\n", screen.turns * 90)
 }
 
 impl Fake {
@@ -453,6 +461,8 @@ impl Fake {
             let booted = changes.wait_for(|_| self.device(serial).is_none_or(|one| one.booted));
             drop(booted.await);
             (String::new(), 0)
+        } else if command.contains("mRotation=") {
+            (turned(*self.screen.borrow()), 0)
         } else if command.starts_with("uiautomator") {
             // As Android does: the tree itself comes only without the shell's packets.
             ("UI hierchary dumped to: /dev/tty\n".to_owned(), 0)
@@ -474,11 +484,29 @@ impl Fake {
         let _ = stream.write_all(&answer).await;
     }
 
+    /// Tells how Android has turned the screen, for as long as somebody reads.
+    async fn turns(&self, mut stream: TcpStream) {
+        let mut screen = self.screen.subscribe();
+        loop {
+            let told = turned(*screen.borrow_and_update());
+            if stream.write_all(told.as_bytes()).await.is_err() {
+                return;
+            }
+            tokio::select! {
+                _ = screen.changed() => {}
+                _ = stream.read_u8() => return,
+            }
+        }
+    }
+
     async fn exec(&self, mut stream: TcpStream, command: &str) {
+        if command.contains("configuration_changed") {
+            return self.turns(stream).await;
+        }
         lock(&self.calls).push(command.to_owned());
-        let answer = if command == "screencap -p" {
-            PNG.to_vec()
-        } else if command == "screencap" {
+        let answer = if command.starts_with("screencap -p") {
+            [PNG, b" of adb"].concat()
+        } else if command.starts_with("screencap") {
             let mut raw = Vec::new();
             for number in [1080_u32, 2400, 1, 1] {
                 raw.extend(number.to_le_bytes());
@@ -655,13 +683,19 @@ fn framed(message: &impl Message) -> Bytes {
 /// The screen as an emulator gives it: never larger than asked, and turned.
 fn image(screen: Screen, format: &Format) -> Image {
     if format.format == 0 {
+        let rotation = Some(Rotation {
+            rotation: screen.held,
+        });
         return Image {
-            format: None,
+            format: Some(Format {
+                rotation,
+                ..Format::default()
+            }),
             image: Bytes::from_static(PNG),
         };
     }
     let (mut width, mut height) = (screen.width, screen.height);
-    if screen.turns % 2 == 1 {
+    if screen.held % 2 == 1 {
         (width, height) = (height, width);
     }
     if format.width > 0 && (width > format.width || height > format.height) {
@@ -676,7 +710,7 @@ fn image(screen: Screen, format: &Format) -> Image {
         format: Some(Format {
             format: 2,
             rotation: Some(Rotation {
-                rotation: screen.turns,
+                rotation: screen.held,
             }),
             width,
             height,

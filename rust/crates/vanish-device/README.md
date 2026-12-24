@@ -2,7 +2,7 @@
 
 Android emulators and phones of the server's computer, seen and used from the app and by agents. Runs without Node.
 
-Replaces `apps/server/src/device` and `apps/server/src/mcp/toolkits/device` with the npm helpers they drove (`expo-device-hub`, `agent-device`). `vanish-device-wire` has what the app needs too: the messages of a screen's stream.
+`vanish-device-wire` has what the app needs too: the messages of a screen's stream.
 
 ## What it covers
 
@@ -37,7 +37,10 @@ The messages of the emulator's gRPC are the few that are used, by hand from the 
 ## Traps
 
 - An emulator has gRPC only when it was started with `-grpc`, and its token only in the file it writes for itself.
-- Events of `streamInputEvent` arrive but texts and wheels do nothing, so a wheel is a finger that drags. A list only starts to scroll with the finger's first movement and moves with the next one, so one step of a wheel is two.
+- Events of `streamInputEvent` arrive but texts and wheels do nothing, so a wheel is a finger that drags. A list only starts to scroll with the finger's first movement and moves with the next one, so one step of a wheel is a way of several.
+- Android forgets what an emulator's keyboard sends at once beyond about eight letters: of 43 letters none arrived, in bursts of six every second time not all. So longer text is pasted, which also takes the device's clipboard. `input text` took 11 s for 200 letters.
+- The first text field on a new emulator can bring up an introduction to the stylus. It takes the keys, and `uiautomator` does not list it.
+- An emulator turns its pictures as it is held, not as Android has turned the screen: an app that is always wide, or a locked rotation, lies on its side in them. So Android is asked (`emulator/turns.rs`) and the picture turned here.
 - Both sources send a picture whenever an app draws, also the same again: those are not passed on.
 - Whoever waits for a device to change uses `followed`: a plain receiver waits for ever when nobody looks at a list.
 

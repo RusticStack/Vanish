@@ -400,32 +400,32 @@ async fn shows_and_touches_an_emulator() {
             button: Button::Back,
         })
         .await;
-    viewer
-        .send(&FromViewer::Text {
-            text: "a B".to_owned(),
-        })
-        .await;
-    viewer
-        .send(&FromViewer::Text {
-            text: "ä".to_owned(),
-        })
-        .await;
+    let text = |text: &str| FromViewer::Text {
+        text: text.to_owned(),
+    };
+    viewer.send(&text("a B")).await;
     assert_eq!(
-        told(&android, 8).await,
+        told(&android, 4).await,
         [
             "touch 0 539,599 1",
             "touch 0 539,599 0",
             "key GoBack0 2",
             "key a B0 2",
-            "clipboard ä",
-            "key 29 0",
-            "key 47 2",
-            "key 29 1",
-        ][..]
-            .iter()
-            .map(|line| (*line).to_owned())
-            .collect::<Vec<_>>()
+        ]
     );
+    let paste = ["key 29 0", "key 47 2", "key 29 1"];
+    viewer.send(&text("ä")).await;
+    let told_first = told(&android, 4).await;
+    assert_eq!(
+        (&*told_first[0], &told_first[1..]),
+        ("clipboard ä", &paste.map(String::from)[..])
+    );
+    // The app has time to take the first from the clipboard.
+    let pasted = Instant::now();
+    viewer.send(&text("ö")).await;
+    let told_second = told(&android, 4).await;
+    assert_eq!(told_second[0], "clipboard ö");
+    assert!(pasted.elapsed() > Duration::from_millis(300));
     // One step of the wheel is a way of several movements.
     let wheel = FromViewer::Scroll {
         x: 0.5,
@@ -448,6 +448,7 @@ async fn shows_and_touches_an_emulator() {
     );
     // Turned to the left the glass stays as it was.
     let turned = Screen {
+        held: 1,
         turns: 1,
         color: [0, 0, 200],
         ..android.screen()
@@ -457,9 +458,23 @@ async fn shows_and_touches_an_emulator() {
     assert_eq!((width, height), (540, 243));
     viewer.send(&touch(TouchPhase::Down, 0.0, 0.0)).await;
     assert_eq!(told(&android, 1).await, ["touch 0 1079,0 1"]);
+    // An app that stays upright is shown so, however the emulator is held.
+    android.show(Screen { turns: 0, ..turned });
+    viewer.until(|(_, height, _)| *height == 1200).await;
+    viewer.send(&touch(TouchPhase::Down, 0.0, 0.0)).await;
+    assert_eq!(told(&android, 1).await, ["touch 0 0,0 1"]);
+    let still = devices.screenshot("Pixel_9").await.unwrap();
+    assert!(
+        still.ends_with(b"of adb"),
+        "the emulator's lies on its side"
+    );
 
     // A second viewer sees the same source, in the larger of both sizes.
-    android.show(Screen { turns: 0, ..turned });
+    android.show(Screen {
+        held: 0,
+        turns: 0,
+        ..turned
+    });
     let mut second = Viewer::open(&devices, "Pixel_9", 1080, 2400).await;
     second.until(|(width, ..)| *width == 1080).await;
     assert_eq!(android.looks(), 1);
@@ -645,7 +660,8 @@ async fn reads_and_changes_settings() {
             .contains("does not ask for this permission")
     );
 
-    assert_eq!(&devices.screenshot("PHONE").await.unwrap()[..], fake::PNG);
+    let still = devices.screenshot("PHONE").await.unwrap();
+    assert!(still.starts_with(fake::PNG));
 }
 
 async fn gives_agents_what_they_ask_for() {
@@ -671,7 +687,7 @@ async fn gives_agents_what_they_ask_for() {
     assert_eq!(listed["devices"][0]["deviceId"], "Pixel_9");
     assert_eq!(listed["devices"][0]["state"], "stopped");
 
-    android.answer("dumpsys window displays", "cur=1080x2400\n", 0);
+    android.answer("'mDisplayId=0 '", "cur=1080x2400\n", 0);
     let (answer, text) = call("device_open", json!({})).await;
     assert!(!answer.is_error, "{text}");
     let opened: Value = serde_json::from_str(&text).unwrap();
@@ -682,7 +698,8 @@ async fn gives_agents_what_they_ask_for() {
     let state = devices.subscribe().borrow().clone();
     assert!(state.sessions[0].by_agent && is(&state, "Pixel_9", DeviceState::Ready));
 
-    let tree = "<?xml version='1.0'?><hierarchy><node class=\"android.widget.FrameLayout\" bounds=\"[0,0][1080,2400]\"><node class=\"android.widget.Button\" text=\"Save\" clickable=\"true\" bounds=\"[40,100][240,200]\" /></node></hierarchy>UI hierchary dumped to: /dev/tty\n";
+    // A dialog, which does not fill the screen.
+    let tree = "<?xml version='1.0'?><hierarchy><node class=\"android.widget.FrameLayout\" bounds=\"[14,80][1066,1453]\"><node class=\"android.widget.Button\" text=\"Save\" clickable=\"true\" bounds=\"[40,100][240,200]\" /></node></hierarchy>UI hierchary dumped to: /dev/tty\n";
     android.answer("uiautomator dump", tree, 0);
     let (answer, text) = call("device_elements", json!({})).await;
     assert!(!answer.is_error, "{text}");
@@ -745,7 +762,13 @@ async fn gives_agents_what_they_ask_for() {
     assert!(!answer.is_error, "{text}");
     assert_eq!(
         android.calls(),
-        ["key hello 0 2", "key world0 2", "key 28 2"]
+        [
+            "clipboard hello world",
+            "key 29 0",
+            "key 47 2",
+            "key 29 1",
+            "key 28 2"
+        ]
     );
 
     let app = android.dir.path().join("app.apk");

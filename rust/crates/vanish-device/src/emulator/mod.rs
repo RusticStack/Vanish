@@ -2,6 +2,7 @@
 
 mod control;
 mod input;
+pub(crate) mod turns;
 
 use std::fs::File;
 use std::net::{Ipv4Addr, TcpListener};
@@ -15,7 +16,7 @@ use crate::avd::Ini;
 use crate::error::{problem, with_details};
 use crate::sdk::{self, Sdk, Variables};
 
-pub(crate) use control::{Control, ControlError, Frame};
+pub(crate) use control::{Control, ControlError, Frame, Pictures};
 pub(crate) use input::Input;
 
 /// The console ports an emulator takes by itself, and more: adb learns of any from the emulator.
