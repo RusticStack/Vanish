@@ -28,6 +28,11 @@ const HoverTime = (props: { line: { time?: ChatLine["time"] } }) => (
   <If when={props.line.time}>{(time) => <Time time={time()} class="hidden h-6 justify-center pr-1 group-hover:flex group-focus-visible:flex" />}</If>
 );
 
+/** A tool's own picture takes no color that says the call failed. */
+const FailedLogo = (props: { shown: boolean }) => (
+  <If when={props.shown}><View class="h-6 shrink-0 justify-center"><Icon name="x" size="xs" class={looks.failedCall.icon} /></View></If>
+);
+
 function Step(props: { view: ChatView; line: ChatLine; inset?: boolean; onDetail?: (height: number) => void }) {
   const look = () => looks[props.line.look];
   // Nothing opens the rest of a line without a detail, and every chat's name is a link.
@@ -43,6 +48,7 @@ function Step(props: { view: ChatView; line: ChatLine; inset?: boolean; onDetail
         onPress={props.line.expandable ? () => props.view.toggle("line", props.line.id) : undefined}
       >
         <ToolIcon logo={props.line.logo} name={props.line.icon} tint={look().icon} />
+        <FailedLogo shown={props.line.look === "failedCall" && props.line.logo != null} />
         <Text class={cx("min-w-0 shrink", prose, look().text, wraps() ? "py-px" : "truncate")}>{props.line.label}</Text>
         <If when={props.line.answer}>{(answer) => <Text class={cx("min-w-0 shrink truncate", prose, props.line.open ? "text-muted-foreground" : "text-foreground")}>{answer()}</Text>}</If>
         <If when={props.line.beforeChats}>{(before) => <Text class={cx("shrink-0 text-muted-foreground", prose)}>{before()}</Text>}</If>
@@ -138,7 +144,7 @@ export function Work(props: { view: ChatView; work: ChatWork }) {
         </If>
       }
     >
-      <Follow live={props.view.state().working} class="max-h-96" contentClass="gap-2" label="Thoughts">
+      <Follow live={props.view.state().working && props.work.thinking} class="max-h-96" contentClass="gap-2" label="Thoughts">
         <Each of={props.work.lines} key={(line) => line.id}>
           {(line) => <If when={line().detail}>{(detail) => <Detail view={props.view} line={line().id} detail={detail()} />}</If>}
         </Each>
@@ -157,6 +163,7 @@ export function Group(props: { view: ChatView; group: ChatGroup }) {
       onPress={() => props.view.toggle("group", props.group.group)}
     >
       <ToolIcon logo={props.group.logo} name={props.group.icon} tint={props.group.failed ? looks.failedCall.icon : undefined} />
+      <FailedLogo shown={props.group.failed && props.group.logo != null} />
       <Text class={cx("min-w-0 flex-1 truncate text-muted-foreground", prose)}>{props.group.label}</Text>
       <HoverTime line={props.group} />
     </View>
@@ -180,6 +187,7 @@ export function Live(props: { view: ChatView; live: ChatLive }) {
       </If>
       <View class={row}>
         <ToolIcon logo={props.live.logo} name={props.live.icon} tint={props.live.failed ? looks.failedCall.icon : props.live.active ? "tint-foreground" : undefined} />
+        <FailedLogo shown={props.live.failed && props.live.logo != null} />
         <Text class={cx("min-w-0 flex-1 truncate", prose, props.live.active && !props.live.failed ? "text-foreground" : "text-muted-foreground")}>{props.live.label}</Text>
       </View>
     </View>
@@ -202,7 +210,7 @@ export function Thinking(props: { view: ChatView; thinking: ChatThinking }) {
           </LineIcon>
         )}
       </If>
-      <Text class={cx("min-w-0 flex-1 truncate text-foreground", prose)}>{starting()?.label ?? props.thinking.label ?? "Thinking"}</Text>
+      <Text class={cx("min-w-0 flex-1 truncate text-foreground", prose)}>{starting()?.label ?? props.thinking.label ?? props.thinking.preview ?? "Thinking"}</Text>
     </View>
   );
 }

@@ -80,7 +80,9 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
   const feed = Live.fixtures() ? ChatFeed.sample(sampleOf(chat)) : new ChatFeed(chat.server, chat.thread);
   cleanup(() => feed.dispose());
   const view = openView(chat, feed, once(() => props.embedded));
-  effect(() => feed.configure(clocks[setting("timestampFormat")]!, setting("toolCallVisibility")));
+  // Find also counts what is said between tool calls, which Zen hides.
+  const calls = () => (view.finding() && setting("toolCallVisibility") === "zen" ? "hideAll" : setting("toolCallVisibility"));
+  effect(() => feed.configure(clocks[setting("timestampFormat")]!, calls()));
 
   announceTo(view);
   jumps(view);

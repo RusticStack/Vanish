@@ -9,6 +9,7 @@ import { assetAt, type Asset } from "./assets";
 import { extensions } from "./chip-text";
 import { Chip } from "./chips";
 import { Code } from "./code";
+import { matches } from "./found";
 import { Media } from "./images";
 import { openLink, placeOf } from "./links";
 import { asCsv, asHtml, asMarkdown, asText } from "./table";
@@ -67,11 +68,16 @@ function TableActions(props: { table: TextViewTable }) {
   );
 }
 
-/** Where a text has what find looks for, in its plain text. Any space is like any other. */
-function matches(markdown: string, query: string, options: Parameters<typeof TextView.parse>[1]): TextViewRange[] {
-  const words = query.trim().split(/\s+/).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll("'", "['‘’]").replaceAll('"', '["“”]'));
-  const found = TextView.plainText(TextView.parse(markdown, options, extensions)).matchAll(new RegExp(words.join("\\s+"), "giu"));
-  return Array.from(found, (match) => ({ start: match.index, end: match.index + match[0].length }));
+/** The code blocks of a text and where each begins in its plain text. */
+function codesOf(markdown: string, options: Parameters<typeof TextView.parse>[1]): { code: string; start: number }[] {
+  const document = TextView.parse(markdown, options, extensions);
+  const plain = TextView.plainText(document);
+  let from = 0;
+  return nodesOf(document.blocks, (node) => (node.type === "codeBlock" ? (node as { code?: string }).code : undefined)).map((code) => {
+    const start = Math.max(from, plain.indexOf(code, from));
+    from = start + code.length;
+    return { code, start };
+  });
 }
 
 /** GitHub's name of a heading. */
@@ -90,20 +96,26 @@ function placeOfAnchor(markdown: string, anchor: string, options: Parameters<typ
   return at < 0 ? null : { start: at, end: at + words.length };
 }
 
-/** Every picture of a text, in order. */
-function picturesOf(markdown: string, options: Parameters<typeof TextView.parse>[1]): Asset[] {
-  const found: Asset[] = [];
+/** What `take` finds in a document, in order. Nothing is looked for inside of it. */
+function nodesOf<T>(blocks: unknown, take: (node: { type?: string }) => T | undefined): T[] {
+  const found: T[] = [];
   const look = (node: unknown) => {
-    if (Array.isArray(node)) node.forEach(look);
-    else if (typeof node === "object" && node !== null) {
-      const image = node as { type?: string; src?: string; alt?: string };
-      if (image.type === "image" && image.src) found.push(assetAt(image.src, image.alt ?? ""));
-      else Object.values(node).forEach(look);
-    }
+    if (Array.isArray(node)) return node.forEach(look);
+    if (typeof node !== "object" || node === null) return;
+    const taken = take(node);
+    if (taken === undefined) Object.values(node).forEach(look);
+    else found.push(taken);
   };
-  look(TextView.parse(markdown, options, extensions).blocks);
-  return found.filter((asset) => !asset.media);
+  look(blocks);
+  return found;
 }
+
+/** Every picture of a text, in order. */
+const picturesOf = (markdown: string, options: Parameters<typeof TextView.parse>[1]): Asset[] =>
+  nodesOf(TextView.parse(markdown, options, extensions).blocks, (node) => {
+    const image = node as { type?: string; src?: string; alt?: string };
+    return image.type === "image" && image.src ? assetAt(image.src, image.alt ?? "") : undefined;
+  }).filter((asset) => !asset.media);
 
 const menu = [
   { id: "openLink", label: "Open link" },
@@ -137,12 +149,19 @@ export function Markdown(props: {
       : { math: setting("mathRenderingEnabled"), streaming: props.streaming ?? false, preserveLineBreaks: props.text.includes("★ Insight") },
   );
   const text = computed(() => (props.view.state().names, props.view.feed.marked(props.text) ?? props.text));
-  const hits = computed(() => (props.item && props.view.found() ? matches(text(), props.view.found()!.query, options()) : []));
+  const hits = computed(() => (props.item && props.view.found() ? matches(TextView.plainText(TextView.parse(text(), options(), extensions)), props.view.found()!.query) : []));
   const current = computed(() => (props.view.found()?.item === props.item && hits().length > 0 ? Math.min(props.view.found()!.occurrence, hits().length - 1) : null));
   effect(() => {
     const at = current();
     if (at !== null) shown?.revealRange(hits()[at]!);
   });
+  /** Where in a code block the match is that find is on. */
+  const placeIn = (code: string): number | null => {
+    const at = current();
+    const hit = at === null ? null : hits()[at]!.start;
+    const block = hit === null ? undefined : codesOf(text(), options()).find((block) => block.code === code && hit >= block.start && hit < block.start + code.length);
+    return block ? hit! - block.start : null;
+  };
   const pressed = (url: string, other: boolean) => {
     const anchor = url.startsWith("#") ? once(() => placeOfAnchor(text(), decodeURIComponent(url.slice(1)), options())) : null;
     if (!anchor) return openLink(props.view, url, other);
@@ -178,6 +197,8 @@ export function Markdown(props: {
           item={props.item}
           answer={props.voice === "agent" && props.runs !== false}
           streaming={props.streaming ?? false}
+          found={props.item && hits().length > 0 ? props.view.found()!.query : null}
+          at={placeIn(block.code)}
           rendered={(markdown) => <Markdown view={props.view} text={markdown} voice="agent" runs={false} />}
         />
       )}

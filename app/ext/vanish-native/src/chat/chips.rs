@@ -536,6 +536,25 @@ fn link(text: &str, at: usize, to: usize) -> Option<(&str, &str, usize)> {
     None
 }
 
+/// A text with only the words of its links.
+pub(super) fn unlinked(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut from = 0;
+    while let Some(at) = text[from..].find('[').map(|at| from + at) {
+        let before = &text[from..at];
+        if let Some((label, _, end)) = link(text, at, text.len()) {
+            out.push_str(before.strip_suffix('!').unwrap_or(before));
+            out.push_str(&unescaped(label));
+            from = end;
+        } else {
+            out.push_str(&text[from..=at]);
+            from = at + 1;
+        }
+    }
+    out.push_str(&text[from..]);
+    out
+}
+
 /// Whether a link's text only repeats the file it leads to. Words of its own stay a link.
 fn repeats(label: &str, file: &ChatFileLink) -> bool {
     let label = label.trim().trim_matches('`');
@@ -742,6 +761,19 @@ mod tests {
         ];
         for (text, expected) in cases {
             assert_eq!(chips(text), *expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_line_keeps_the_words_of_its_links() {
+        for (text, words) in [
+            (
+                "Fix [it](a.md) and ![shot](t3-context://v1/image/1)",
+                "Fix it and shot",
+            ),
+            ("[ ] open [x\\_y](<a b.md>)", "[ ] open x_y"),
+        ] {
+            assert_eq!(unlinked(text), words);
         }
     }
 

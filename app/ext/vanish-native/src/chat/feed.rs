@@ -883,6 +883,22 @@ impl ChatFeed {
                 }
                 open.show(change);
             }
+            let shown = |open: &Open| {
+                let mut rows = open.timeline.rows().iter();
+                rows.any(|row| rows::shows(&row.kind, &item))
+            };
+            // Final answers only: this one is asked for all the same.
+            if !shown(open) && open.view.revealed_message_id.as_ref() != Some(&item) {
+                open.view.revealed_message_id = Some(item.clone());
+                open.show(change);
+            }
+            // The words of a question stand in the details of its line.
+            let asked = open.timeline.item(&item);
+            if asked.is_some_and(|asked| matches!(asked.item, Item::UserInputRequest(_)))
+                && open.opened.insert(item.clone())
+            {
+                change.changed.extend(open.row_of_line(&item));
+            }
         });
         let open = self.shared.open.borrow();
         let row = open

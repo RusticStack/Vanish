@@ -79,6 +79,7 @@ export interface ChatWork {
   lines: (ChatLine)[];
   grouped: boolean;
   thoughts: boolean;
+  thinking: boolean;
 }
 export interface ChatLogo {
   url: string;
@@ -113,7 +114,7 @@ export interface ChatFailure {
   retryRun?: string | null;
 }
 /** The script of an agent's workflow. */
-export interface ChatScript { id: string; text: string }
+export interface ChatScript { id: string; text: string; modelSwitch: string | null; fresh: boolean }
 
 export interface ChatTakenBack { text: string; parts: string[]; kept: string[] }
 
@@ -139,6 +140,7 @@ export interface ChatGroup {
 }
 export interface ChatThinking {
   label?: string | null;
+  preview?: string | null;
   group?: string | null;
   open: boolean;
 }
@@ -603,7 +605,7 @@ export class ChatFeed {
           const grouped = lines.length > 2;
           const open = this.opened.has(group);
           if (grouped) add(group, 0, { kind: "group", data: { group, label: `${lines.at(-1)!.label} · ${lines.length} steps`, icon: lines.at(-1)!.icon, time: lines.at(-1)!.time!, failed: false, open } });
-          if (!grouped || open) add(`work-${tools[0]!.id}`, 0, { kind: "work", data: { lines, grouped, thoughts: false } });
+          if (!grouped || open) add(`work-${tools[0]!.id}`, 0, { kind: "work", data: { lines, grouped, thoughts: false, thinking: false } });
           tools = [];
         };
         for (const item of before) {
@@ -816,7 +818,7 @@ function events(): ChatRow[] {
     prompt("p-agent", "The migration is ready.\n\nI changed **three** files and ran the tests.", { author: "agent", sender: { thread: "flaky", title: "Migrate the store" }, summary: "The migration is ready." }),
     { kind: "live", data: { group: "g1", label: "Running bun test", spoken: "Running bun test", icon: "terminal", failed: false, active: true, open: false, thought: "The test waits for a port that the last run still holds." } },
     { kind: "thinking", data: { label: null, group: null, open: false } },
-    { kind: "work", data: { grouped: false, thoughts: false, lines: [
+    { kind: "work", data: { grouped: false, thoughts: false, thinking: false, lines: [
       { ...base({ id: "w1", startedAt: "2026-12-23T09:41:00Z" }, "Asked: Which database?", "message-circle", { kind: "question", data: { questions: [{ files: [], question: "Which database should the tests use?", options: ["SQLite", "Postgres"], answer: "SQLite" }] } }), answer: "SQLite" },
       { ...base({ id: "w2", startedAt: "2026-12-23T09:41:00Z" }, "Command approval declined", "x", null), look: "notice" },
       { ...base({ id: "w3", startedAt: "2026-12-23T09:41:00Z" }, "The model is busy, trying again in 20 s", "circle-alert", null), look: "warning" },

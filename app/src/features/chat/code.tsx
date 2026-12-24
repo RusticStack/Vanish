@@ -6,6 +6,7 @@ import { codeFont } from "../../shell/appearance";
 import { attempt, findProject, findThread, setting } from "../../shell/api";
 import { runInTerminal } from "../../shell/terminals";
 import { Button, fileIcon, Icon, tooltip } from "../../ui";
+import { markedCode } from "./found";
 import { show } from "./images";
 import { CopyButton, Quiet } from "./parts";
 import { once, type ChatView } from "./view";
@@ -20,6 +21,9 @@ export interface CodeProps {
   answer: boolean;
   /** The text still arrives. */
   streaming: boolean;
+  /** What find looks for in this message, and where in this code the match is that it is on. */
+  found: string | null;
+  at: number | null;
   /** Shows the code of a Markdown file as what it says. */
   rendered: (markdown: string) => JSX.Element;
 }
@@ -113,10 +117,21 @@ export function Code(props: CodeProps) {
           else={<View class="mt-1 border-t border-border bg-background p-3">{props.rendered(props.block.code.replace(frontmatter, ""))}</View>}
         >
           <TextView
-            document={{ blocks: [{ type: "codeBlock", language: props.block.language, code: props.block.code, wrap: wrap() }] }}
+            document={{
+              blocks: [
+                {
+                  type: "codeBlock",
+                  language: props.block.language,
+                  code: props.block.code,
+                  // A match far to the right would stay out of view.
+                  wrap: wrap() || props.at !== null,
+                  content: props.found === null ? undefined : markedCode(props.block.code, props.found, props.at),
+                },
+              ],
+            }}
             codeBlockLanguageLabel={false}
             codeBlockActions={[]}
-            classes={{ codeBlock: "rounded-none border-0 bg-transparent", codeBlockCode: "px-3.5 pb-3 pt-1.5 font-mono" }}
+            classes={{ codeBlock: "rounded-none border-0 bg-transparent", codeBlockCode: "px-3.5 pb-3 pt-1.5 font-mono", highlight: "bg-warning/30" }}
             styles={{ codeBlockCode: { fontSize: size(), lineHeight: Math.round(size() * 1.4) } }}
           />
         </If>
