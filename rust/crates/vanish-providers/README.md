@@ -42,9 +42,8 @@ make an empty one. It is shown as signed out with the folder's path; signing in 
 ## Tests
 
 `cargo test -p vanish-providers` needs `node` on `PATH`. The programs are fakes in `tests/fake`, with
-temporary homes. `tests/fixtures` holds what today's TypeScript answered for the same fakes
-(`generate.ts`, `checks.ts` and `skills.ts` there, run from a copy in `apps/server`); snapshots, models and skills are compared
-field by field.
+temporary homes. `tests/fixtures` holds recorded answers for the same fakes; snapshots, models and
+skills are compared field by field.
 
 ## Left out, to keep vendor accounts safe
 

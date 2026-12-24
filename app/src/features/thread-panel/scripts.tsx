@@ -3,7 +3,7 @@ import { signal, Text, untracked, View } from "nsh";
 import { ActionDialog, actionIcons } from "../../shell/actions";
 import { attempt, registerCommands } from "../../shell/api";
 import { runInTerminal } from "../../shell/terminals";
-import { cx, focusRing, Icon } from "../../ui";
+import { cx, focusRing, Icon, phone } from "../../ui";
 import { followPanel, type Beside, type PanelScript, type ThreadPanelState } from "./data";
 import { SplitRow } from "./split-row";
 import { lastRun, setLastRun } from "./state";
@@ -47,7 +47,7 @@ export function Scripts(props: Beside & { panel: ThreadPanelState }) {
         when={first()}
         else={
           <View
-            class={cx("min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)}
+            class={cx("min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", phone("min-h-12"), focusRing)}
             role="button"
             focusable
             accessible

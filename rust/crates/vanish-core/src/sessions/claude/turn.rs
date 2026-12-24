@@ -31,6 +31,12 @@ use crate::sessions::bridge::{
 
 /// How often streamed text is written.
 const TEXT_INTERVAL: Duration = Duration::from_millis(50);
+/// How long a command may run before a message waiting on it moves it to the background: the
+/// program takes about this long to register a command as one it can move.
+const MOVE_GRACE: Duration = Duration::from_secs(3);
+/// A command the program has not registered yet is asked for again, this often and this long.
+const MOVE_RETRY: Duration = Duration::from_secs(1);
+const MOVE_WINDOW: Duration = Duration::from_secs(15);
 const STOP_HOOK: &str = "Stop hook asked Claude to continue";
 const BYPASS_DOWNGRADE: &str = "Vanish could not confirm Claude bypass permissions here, so Full access is running with approval checks.";
 
@@ -52,6 +58,15 @@ pub(super) struct Steer {
     pub text: String,
     /// The core sends it again if the program never reads it.
     pub requeued_if_unread: bool,
+    /// A person typed it: commands move at once.
+    pub direct: bool,
+}
+
+/// A running command or subagent that can be moved to the background.
+struct Foreground {
+    seen: Instant,
+    retry: Option<Instant>,
+    give_up: Option<Instant>,
 }
 
 /// The plans of the thread, of which each kind has one current.
@@ -90,6 +105,9 @@ pub(super) struct Turn {
     text: TextBuffer,
     streaming: IndexMap<String, Channel>,
     open_tools: IndexMap<String, ToolCall>,
+    foreground: IndexMap<String, Foreground>,
+    /// A message of the program streams: more calls may follow the ones seen.
+    mid_message: bool,
     pub steers: IndexMap<String, Steer>,
     /// Set once the program said it read any prompt: only then is an unread steer known.
     pub echoes: bool,
@@ -196,6 +214,8 @@ impl Turn {
             text: TextBuffer::new(TEXT_INTERVAL),
             streaming: IndexMap::new(),
             open_tools: IndexMap::new(),
+            foreground: IndexMap::new(),
+            mid_message: false,
             steers: IndexMap::new(),
             echoes: false,
             cursor: None,
@@ -230,6 +250,46 @@ impl Turn {
     /// When the streamed text is to be written next.
     pub(super) fn due(&self) -> Option<Instant> {
         self.text.due()
+    }
+
+    /// The commands to move while a message waits, and when. One that later calls of its
+    /// message wait for stays: the program would start them as soon as it moved.
+    fn movable(&self) -> impl Iterator<Item = (&String, Instant)> {
+        let waiting = !self.steers.is_empty() && !self.mid_message;
+        let direct = self.steers.values().any(|steer| steer.direct);
+        let last = self.open_tools.keys().next_back();
+        self.foreground
+            .iter()
+            .filter(move |(id, _)| waiting && Some(*id) == last)
+            .map(move |(id, call)| {
+                let grace = if direct { Duration::ZERO } else { MOVE_GRACE };
+                (id, call.retry.unwrap_or(call.seen + grace))
+            })
+    }
+
+    pub(super) fn move_due(&self) -> Option<Instant> {
+        self.movable().map(|(_, at)| at).min()
+    }
+
+    /// The calls to move now.
+    pub(super) fn moves(&self, instant: Instant) -> Vec<String> {
+        self.movable()
+            .filter(|(_, at)| *at <= instant)
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    /// What the program answered to a move.
+    pub(super) fn moved(&mut self, id: &str, moved: bool, instant: Instant) {
+        let Some(call) = self.foreground.get_mut(id) else {
+            return;
+        };
+        let give_up = *call.give_up.get_or_insert(instant + MOVE_WINDOW);
+        if moved || instant >= give_up {
+            self.foreground.shift_remove(id);
+        } else {
+            call.retry = Some(instant + MOVE_RETRY);
+        }
     }
 
     fn emit_text(
@@ -352,6 +412,19 @@ impl Turn {
             self.open_tools.insert(call.id.clone(), call.clone());
         } else {
             self.open_tools.shift_remove(&call.id);
+        }
+        let movable = matches!(call.name.as_str(), "Bash" | "PowerShell" | "Task" | "Agent")
+            && call.input["run_in_background"] != true;
+        if movable && call.status == Status::Running {
+            self.foreground
+                .entry(call.id.clone())
+                .or_insert_with(|| Foreground {
+                    seen: Instant::now(),
+                    retry: None,
+                    give_up: None,
+                });
+        } else {
+            self.foreground.shift_remove(&call.id);
         }
         out.push(node);
         out.push(self.scope.item_update(tools::item(call, base)));
@@ -748,6 +821,8 @@ impl Turn {
         now: DateTimeUtc,
         out: &mut Vec<Update>,
     ) {
+        // The first report of a request opens its message, the last closes it.
+        self.mid_message = start;
         if start {
             self.usage = delta.clone();
             self.requested_at = Some(now);

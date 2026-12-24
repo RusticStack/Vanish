@@ -62,10 +62,11 @@ fn a_client_works_with_files_settings_and_stays_out_of_what_is_missing() {
     let unknown = peer.call::<m::ToolsList>(json!({ "threadId": "nobody" })).unwrap_err();
     assert!(format!("{unknown:?}").contains("Couldn't read thread nobody."), "{unknown:?}");
 
-    // The tools of agents are there, for who has a chat's token.
+    // The tools of agents are there, also for a program of the user's without a chat's token,
+    // whose message only lacks its type here. A wrong token is refused.
     let app = "x-vanish-app: agent\r\n";
     assert_eq!(program.http("POST", "/mcp", "").0, 403);
-    assert_eq!(program.http("POST", "/mcp", app).0, 401);
+    assert_eq!(program.http("POST", "/mcp", app).0, 415);
     let forged = format!("{app}Authorization: Bearer forged\r\n");
     assert_eq!(program.http("POST", "/mcp", &forged).0, 401);
 
@@ -170,6 +171,28 @@ fn the_methods_of_accounts_answer() {
         ];
         println!("{instance}: {refused:#?}");
         assert!(refused.iter().all(|error| !format!("{error:?}").contains("not available")));
+    }
+
+    // The user's MCP servers: none yet, and none of an agent that is not there.
+    let servers = peer.call::<m::McpGatewayServers>(json!({})).unwrap();
+    assert_eq!(servers, json!({ "enabled": false, "servers": [] }));
+    let icons = peer.call::<m::McpServerIcons>(json!({})).unwrap();
+    assert_eq!(icons, json!({ "icons": {} }));
+    let of_agents = peer.call::<m::ToolsAgentMcpServers>(json!({})).unwrap();
+    assert_eq!(of_agents["servers"], json!([]));
+    let nobody = json!({ "server": "nobody" });
+    let ended = json!({ "server": "nobody", "callbackUrl": "http://127.0.0.1/?code=1" });
+    let chat = json!({ "threadId": "none", "providerThreadId": "none", "server": "nobody" });
+    let mut chat_ended = chat.clone();
+    chat_ended["callbackUrl"] = ended["callbackUrl"].clone();
+    for refused in [
+        peer.call::<m::McpGatewaySignInStart>(nobody).unwrap_err(),
+        peer.call::<m::McpGatewaySignInComplete>(ended).unwrap_err(),
+        peer.call::<m::ProviderMcpSignInStart>(chat).unwrap_err(),
+        peer.call::<m::ProviderMcpSignInComplete>(chat_ended).unwrap_err(),
+    ] {
+        let refused = format!("{refused:?}");
+        assert!(refused.contains("ProviderMcpSignInError"), "{refused}");
     }
 
     // Clients hear of a change of the settings by themselves.

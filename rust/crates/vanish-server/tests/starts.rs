@@ -141,6 +141,103 @@ fn a_scheduled_task_starts_a_chat() {
 }
 
 #[test]
+fn a_webhook_starts_a_chat_for_a_caller_who_only_knows_its_address() {
+    let folders = Folders::new();
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    peer.create_project(&folders.path("project"));
+    let made = peer
+        .call::<m::ScheduledTasksUpsert>(json!({
+            "title": "Build failed",
+            "prompt": "Look at the build.",
+            "enabled": true,
+            "schedule": { "type": "webhook", "signature": null },
+            "projectId": "project-one",
+            "workspaceStrategy": { "type": "root" },
+            "modelSelection": model("reply"),
+            "runtimeMode": "full-access",
+            "interactionMode": "default",
+        }))
+        .unwrap();
+    let path = made["task"]["webhook"]["path"].as_str().unwrap();
+    let error = |(status, answer): (u16, String)| {
+        (status, answer.split("\r\n\r\n").nth(1).unwrap().to_owned())
+    };
+    // Which hooks exist cannot be found out.
+    let (hook, _) = path.rsplit_once('/').unwrap();
+    let wrong = error(program.http("POST", &format!("{hook}/wrong"), ""));
+    assert_eq!(wrong.0, 404);
+    assert_eq!(wrong, error(program.http("POST", "/api/hooks/nothing/wrong", "")));
+    let large = error(program.http("POST", path, "Content-Length: 99000000\r\n"));
+    assert_eq!(large.0, 413, "{large:?}");
+    assert_eq!(program.http("GET", path, "").0, 403);
+
+    assert_eq!(program.http("POST", path, "").0, 202);
+    let chat = wait("the webhook starts no chat", || {
+        let server = peer.client.server(&peer.key)?;
+        Some(server.chats.threads.keys().next()?.to_string())
+    });
+    wait("its turn does not end", || {
+        (runs(&peer, &chat)[0]["status"] == "completed").then_some(())
+    });
+    program.end();
+}
+
+#[test]
+fn the_app_learns_what_stops_when_it_quits() {
+    let folders = Folders::new();
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    let effects = |peer: &Peer| peer.call::<m::ServerGetQuitEffects>(json!({})).unwrap();
+    let nothing = json!({
+        "service": false, "agents": 0, "schedules": 0, "workflows": 0, "watches": 0, "devices": 0,
+    });
+    assert_eq!(effects(&peer), nothing);
+
+    peer.create_project(&folders.path("project"));
+    peer.create_chat("bench-stream");
+    peer.say("Take your time");
+    let pull = json!({ "host": "github.com", "repository": "acme/harbor", "number": 7 });
+    for (number, mut command) in [
+        json!({
+            "type": "thread.pull-request.link",
+            "url": "https://github.com/acme/harbor/pull/7",
+            "source": "manual",
+        }),
+        json!({ "type": "thread.pull-request.watch", "watching": true }),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        command["threadId"] = json!("thread-one");
+        command["commandId"] = json!(format!("command:pull-{number}"));
+        command.as_object_mut().unwrap().extend(pull.as_object().unwrap().clone());
+        peer.call::<m::DispatchCommand>(command).unwrap();
+    }
+    peer.call::<m::ScheduledTasksUpsert>(json!({
+        "title": "Nightly",
+        "prompt": "Look around.",
+        "enabled": true,
+        "schedule": { "type": "interval", "everyMs": 86_400_000 },
+        "projectId": "project-one",
+        "workspaceStrategy": { "type": "root" },
+        "modelSelection": model("reply"),
+        "runtimeMode": "full-access",
+        "interactionMode": "default",
+    }))
+    .unwrap();
+    let phone = Peer::connect(&program);
+    let mut expected = nothing;
+    for name in ["agents", "schedules", "watches", "devices"] {
+        expected[name] = json!(1);
+    }
+    assert_eq!(effects(&peer), expected);
+    phone.client.remove_server(phone.key.clone());
+    wait("the phone stays connected", || (effects(&peer)["devices"] == 0).then_some(()));
+    program.end();
+}
+
+#[test]
 fn a_server_that_ends_in_a_turn_leaves_no_turn_that_runs() {
     let folders = Folders::new();
     let program = folders.start();

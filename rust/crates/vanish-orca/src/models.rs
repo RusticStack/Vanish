@@ -6,7 +6,7 @@ use serde::Deserialize;
 
 use crate::types::Provider;
 
-/// Older Codex names; `MODEL_SLUG_ALIASES_BY_PROVIDER` in contracts' `model.ts`.
+/// Older names of Codex models.
 const CODEX_ALIASES: [(&str, &str); 6] = [
     ("gpt-5-codex", "gpt-5.4"),
     ("5.4", "gpt-5.4"),

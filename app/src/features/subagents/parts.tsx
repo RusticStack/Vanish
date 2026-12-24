@@ -123,7 +123,7 @@ export const stopLabel = (row: FamilyRow) => (row.stops === "workflow" ? "Stop e
 export const stopRow = (row: FamilyRow, stop: (key: string) => Promise<void>) =>
   attempt(row.stops === "workflow" ? "Could not stop the workflow" : "Could not stop the subagent", stop(row.key));
 
-/** A row's menu and the card beside it. */
+/** A row's menu and the card beside it; it takes the room left on its line. */
 export function RowExtras(props: { server: string; row: FamilyRow; stop: (key: string) => Promise<void>; trigger: JSX.Element }) {
   const items = (): MenuEntry[] => [
     props.row.thread != null && !opensHere(props.row) && { label: "Open in side panel", icon: "panel-right", onSelect: () => openRow(props.server, props.row, "panel") },
@@ -133,6 +133,7 @@ export function RowExtras(props: { server: string; row: FamilyRow; stop: (key: s
   ];
   return (
     <ContextMenu
+      class="min-w-0 flex-1"
       items={items()}
       trigger={
         <HoverCard placement="left" trigger={props.trigger}>

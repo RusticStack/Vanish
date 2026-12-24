@@ -15,6 +15,26 @@ pub struct Origin {
     pub instance_id: ProviderInstanceId,
 }
 
+/// Who calls the tools.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Asker {
+    /// An agent in a chat, by the token of its session.
+    Chat(Origin),
+    /// A program Vanish did not start, which has no chat. The session is the one `initialize`
+    /// gave it, or empty.
+    Outside { session: String },
+}
+
+impl Asker {
+    #[must_use]
+    pub fn chat(&self) -> Option<&Origin> {
+        match self {
+            Self::Chat(origin) => Some(origin),
+            Self::Outside { .. } => None,
+        }
+    }
+}
+
 pub struct Tokens {
     key: [u8; 32],
     /// Sets the ids of repeated calls apart from those of an earlier run of the server.
@@ -44,10 +64,14 @@ impl Tokens {
         }
     }
 
-    /// What repeated calls of one chat are told apart by (`requestNamespace`).
+    /// What repeated calls of one chat, or of one outside program, are told apart by
+    /// (`requestNamespace`).
     #[must_use]
-    pub fn namespace(&self, origin: &Origin) -> String {
-        format!("{}:{}", self.run, origin.thread_id)
+    pub fn namespace(&self, asker: &Asker) -> String {
+        match asker {
+            Asker::Chat(origin) => format!("{}:{}", self.run, origin.thread_id),
+            Asker::Outside { session } => format!("{}:outside:{session}", self.run),
+        }
     }
 
     fn sign(&self, payload: &str) -> String {

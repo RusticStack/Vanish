@@ -7,13 +7,13 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Weak};
 
 use serde_json::Value;
-use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TrySendError;
+use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
+use url::Url;
 use vanish_codex::{Codex, Event, EventKind, Received};
 use vanish_contracts::{
-    DateTimeUtc, OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, RuntimeMode,
-    ThreadId,
+    DateTimeUtc, OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, ThreadId,
 };
 
 use super::Shared;
@@ -38,13 +38,9 @@ pub(super) struct Session {
     pub provider_session: OrchestrationV2ProviderSession,
     pub turns: super::turns::SessionTurns,
     pub requests: super::requests::SessionRequests,
-    /// The name last given to the native thread.
-    pub name: Option<String>,
     /// Extra context of the last turn, restored after a compaction on older Codex.
     pub context: Option<serde_json::Map<String, Value>>,
     pub loaded: super::open::LoadedConfig,
-    /// The runtime mode the session approvals were given under.
-    pub approvals: Option<(RuntimeMode, HashSet<String>)>,
     /// MCP servers Codex is still starting.
     pub starting_servers: HashSet<String>,
     out: Outbox,
@@ -86,7 +82,20 @@ pub(super) struct State {
     pub compacted: HashSet<String>,
     /// Commands the user stopped: their end asks for no new turn.
     pub user_stopped: HashSet<String>,
+    /// Codex's own sign-ins to MCP servers by the server's name, each good for every thread.
+    pub mcp_sign_ins: HashMap<String, McpSignIn>,
+    /// Names waiting for Codex to finish its resumes, by session; the latest wins.
+    pub deferred_names: HashMap<u64, String>,
     finished: bool,
+}
+
+/// A sign-in Codex waits for at an address of its own.
+#[derive(Clone)]
+pub(super) struct McpSignIn {
+    pub redirect: Url,
+    pub state: String,
+    /// Whether it succeeded, once Codex says so.
+    pub end: watch::Sender<Option<bool>>,
 }
 
 impl State {
@@ -106,6 +115,8 @@ impl State {
             rate_limits: Value::Null,
             compacted: HashSet::new(),
             user_stopped: HashSet::new(),
+            mcp_sign_ins: HashMap::new(),
+            deferred_names: HashMap::new(),
             finished: false,
         }
     }
@@ -134,10 +145,8 @@ impl State {
             provider_session,
             turns: Default::default(),
             requests: Default::default(),
-            name: None,
             context: None,
             loaded,
-            approvals: None,
             starting_servers: HashSet::new(),
             out: Outbox {
                 tx,
@@ -285,6 +294,12 @@ impl State {
     }
 
     // Work and timers
+
+    pub(super) fn is_resuming(&self) -> bool {
+        self.process
+            .upgrade()
+            .is_some_and(|process| process.is_resuming())
+    }
 
     pub(super) fn spawn<F>(&mut self, work: F)
     where

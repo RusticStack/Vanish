@@ -1,6 +1,7 @@
 import { Text, View, type JSX } from "nsh";
 import { Button as Base } from "nsh/base";
 import { cx, focusRing } from "./cx";
+import { onPhone } from "./form";
 import { Icon } from "./icon";
 
 const tones = { muted: "text-muted-foreground", emphasized: "text-foreground", accent: "text-primary" };
@@ -40,7 +41,7 @@ export function SectionHeader(props: {
       }
     >
       <Base
-        class={cx("min-h-8 flex-row items-center rounded-md px-2 hover:bg-accent", focusRing, props.class)}
+        class={cx("flex-row items-center rounded-md px-2 hover:bg-accent", onPhone() ? "min-h-12 active:bg-accent" : "min-h-8", focusRing, props.class)}
         expanded={props.open ?? null}
         accessibilityLabel={props.label}
         onPress={() => props.onToggle?.()}

@@ -1,15 +1,15 @@
 // How much of the provider's limits and of the chat's context is used.
 import { Text, View } from "nsh";
 import { clockTime, navigate, setting } from "../../shell/api";
-import { cx, focusRing, Icon, ProviderIcon, tooltip } from "../../ui";
+import { cx, focusRing, Icon, phone, ProviderIcon, tooltip } from "../../ui";
 import type { LimitTone, PanelContext, PanelLimit, PanelLimits } from "./data";
 import { isToggled, toggleLimits } from "./state";
 
 type Tone = LimitTone | null | undefined;
 const inks = { error: "text-destructive-foreground", warning: "text-warning-foreground" };
-const ink = (tone: Tone) => (tone == null ? "text-foreground" : inks[tone]);
+export const ink = (tone: Tone) => (tone == null ? "text-foreground" : inks[tone]);
 const washes = { error: "bg-destructive/15", warning: "bg-warning/15" };
-const bars = { error: "bg-destructive", warning: "bg-warning" };
+export const bars = { error: "bg-destructive", warning: "bg-warning" };
 const paces = { ahead: "Ahead of pace", on: "On pace", under: "Under pace" };
 
 // Limits read as what is used or as what is left, as the user chose.
@@ -40,7 +40,7 @@ function explain(limit: PanelLimit) {
 function LimitRow(props: { limit: PanelLimit }) {
   return (
     <View
-      class={cx("min-h-8 flex-row items-center justify-between gap-2 overflow-hidden rounded-md bg-muted px-2 py-1 hover:bg-accent", focusRing)}
+      class={cx("min-h-8 flex-row items-center justify-between gap-2 overflow-hidden rounded-md bg-muted px-2 py-1 hover:bg-accent", phone("min-h-12"), focusRing)}
       role="link"
       focusable
       accessible
@@ -65,7 +65,7 @@ function Limits(props: { limits: PanelLimits }) {
   return (
     <View class="gap-1">
       <View
-        class={cx("min-h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)}
+        class={cx("min-h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", phone("min-h-12"), focusRing)}
         role="button"
         focusable
         accessible
@@ -101,7 +101,7 @@ export function UsageRows(props: { limits: PanelLimits }) {
     <If when={props.limits.notice} else={<Limits limits={props.limits} />}>
       {(notice) => (
         <View
-          class={cx("min-h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)}
+          class={cx("min-h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", phone("min-h-12"), focusRing)}
           role="link"
           focusable
           accessible
@@ -147,7 +147,7 @@ export function ContextRow(props: { context: PanelContext }) {
   };
   return (
     <View
-      class={cx("min-h-7 flex-row items-center gap-3 rounded-md px-2 hover:bg-accent", focusRing)}
+      class={cx("min-h-7 flex-row items-center gap-3 rounded-md px-2 hover:bg-accent", phone("min-h-12"), focusRing)}
       focusable
       accessible
       accessibilityLabel={details().replaceAll("\n", ". ")}

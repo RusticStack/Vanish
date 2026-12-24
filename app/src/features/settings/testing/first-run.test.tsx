@@ -28,6 +28,18 @@ test("an agent is installed and signed in on the first step", async () => {
   await app.waitFor("role:button[Continue]");
 });
 
+test("all agents are set up in one go, one sign-in after the other", async () => {
+  const app = await start({ firstRun: true, accounts: "fresh", projects: false });
+  await app.press("role:button[Set up all]");
+  await app.waitFor("label:Code");
+  expect(app.shows("label:Address of the last page")).toBe(false);
+  await app.type("label:Code", "abc#def");
+  await app.submit("label:Code");
+  await app.waitFor("label:Address of the last page");
+  await app.waitFor("role:button[Turn on Antigravity]");
+  await app.waitFor("role:button[Continue]");
+});
+
 test("projects from Orca make the last step needless", async () => {
   const app = await start({ firstRun: true, projects: false });
   await app.press("role:button[Continue]");
@@ -39,7 +51,17 @@ test("projects from Orca make the last step needless", async () => {
   expect(app.shows("role:dialog[Add your first project]")).toBe(false);
 });
 
-test("without Orca there is no step for it", async () => {
+test("without Orca the step offers the chats of the programs", async () => {
+  const app = await start({ firstRun: true, orca: "programs", projects: false });
+  await app.waitFor("Step 1 of 3");
+  await app.press("role:button[Continue]");
+  await app.waitFor("role:dialog[Take over your chats]");
+  await app.press("role:button[Move over]");
+  await app.press("role:button[Continue]");
+  await app.waitUntil(() => settings(app).firstRunPending === false);
+});
+
+test("without Orca and without chats there is no step for it", async () => {
   const app = await start({ firstRun: true, orca: "absent", projects: false });
   await app.waitFor("Step 1 of 2");
   await app.press("role:button[Continue]");

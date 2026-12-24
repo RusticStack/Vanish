@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 const TOOLS: &str = include_str!("tools.json");
 
-/// What must hold for a tool to be listed. A call is never refused for it.
+/// What must hold for a tool to be listed. A call is refused for it only without a chat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum When {
@@ -19,6 +19,8 @@ pub enum When {
     ThreadGroups,
     /// The setting `workflowsEnabled`.
     Workflows,
+    /// The tool acts for the chat that calls it, which a program from outside does not have.
+    Chat,
     /// The browser agents share with the user, where there is one and the setting
     /// `enableAgentBrowserAccess` lets them. Such a tool is refused without it.
     Browser,
@@ -27,6 +29,7 @@ pub enum When {
 /// What of the caller and the settings [`When`] asks about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Audience {
+    pub chat: bool,
     pub background_wait: bool,
     pub subagent: bool,
     pub thread_groups: bool,
@@ -41,6 +44,7 @@ impl When {
             Self::NotSubagent => !audience.subagent,
             Self::ThreadGroups => audience.thread_groups,
             Self::Workflows => audience.workflows,
+            Self::Chat => audience.chat,
             Self::Browser => audience.browser,
         }
     }
@@ -60,6 +64,15 @@ impl Tool {
     #[must_use]
     pub fn offered(&self, audience: Audience) -> bool {
         self.when.is_none_or(|when| when.holds(audience))
+    }
+
+    /// Whether the tool is about the calling chat and can do nothing without one.
+    #[must_use]
+    pub fn needs_chat(&self) -> bool {
+        matches!(
+            self.when,
+            Some(When::Chat | When::BackgroundWait | When::Browser)
+        )
     }
 
     /// The arguments the tool takes.

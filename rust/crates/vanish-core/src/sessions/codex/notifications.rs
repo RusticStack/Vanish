@@ -10,6 +10,7 @@ use vanish_contracts::{
     OrchestrationV2TurnItemStatus as Status,
 };
 
+use super::SampleUsage;
 use super::config::{VANISH_DIRECT_SERVER, VANISH_SERVER};
 use super::items::str_of;
 use super::state::{Job, State};
@@ -166,7 +167,7 @@ impl State {
         let codex = self.codex.clone();
         let (thread_id, turn_id) = (thread_id.to_owned(), turn_id.to_owned());
         self.spawn(async move {
-            if let Err(error) = codex.interrupt(&thread_id, &turn_id).await {
+            if let Err(error) = codex.request_interrupt(&thread_id, &turn_id).await {
                 tracing::warn!(%error, "could not interrupt a Codex turn");
             }
             Box::new(|_: &mut State| {}) as Job
@@ -529,6 +530,7 @@ impl State {
         native_thread_id: &str,
         turn_id: &str,
         input: Arc<TurnInput>,
+        service_tier: Option<String>,
     ) {
         if !self
             .shared
@@ -547,6 +549,7 @@ impl State {
             return;
         }
         let codex = self.codex.clone();
+        let (thread, turn) = (native_thread_id.to_owned(), turn_id.to_owned());
         let params = json!({
             "threadId": native_thread_id,
             "expectedTurnId": turn_id,
@@ -564,6 +567,13 @@ impl State {
                         return;
                     }
                 };
+                state.shared.host.sample_usage(SampleUsage {
+                    native_thread_id: &thread,
+                    native_turn_id: &turn,
+                    model: &input.model_selection.model,
+                    service_tier: service_tier.as_deref(),
+                    response: &answer,
+                });
                 let suggested = answer["text"].as_str().unwrap_or_default();
                 let message = steer.as_deref().unwrap_or(&input.message);
                 let inline = if steer.is_some() {
@@ -586,6 +596,13 @@ impl State {
 
     /// `account/*`: the allowance Codex pushes.
     pub(super) fn account_notification(&mut self, method: &str, params: &Value) {
+        if method == "mcpServer/oauthLogin/completed" {
+            let sign_in = str_of(params, "name").and_then(|name| self.mcp_sign_ins.get(name));
+            if let Some(sign_in) = sign_in {
+                sign_in.end.send_replace(Some(params["success"] == true));
+            }
+            return;
+        }
         if method != "account/rateLimits/updated" {
             return;
         }

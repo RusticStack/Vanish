@@ -1,6 +1,6 @@
 // Search over titles and messages. Rust ranks and cuts the excerpts; this shows them.
 import { computed, effect, linkedSignal, List, signal, Storage, Text, untracked, View, type ListRef } from "nsh";
-import { Button, cx, focusRing, Icon, Spinner } from "../../ui";
+import { Button, cx, focusRing, Icon, onPhone, phone, Spinner } from "../../ui";
 import { openHit as open } from "./actions";
 import { ago } from "./clock";
 import { sidebarData, type SearchHit } from "./data";
@@ -75,7 +75,7 @@ export const recentSearches = {
 function Hit(props: { hit: SearchHit; picked: boolean }) {
   return (
     <View
-      class={cx("my-0.5 min-h-9 justify-center gap-0.5 rounded-md px-2.5 py-1.5 hover:bg-sidebar-hover", props.picked && "bg-sidebar-hover", focusRing)}
+      class={cx("my-0.5 min-h-9 justify-center gap-0.5 rounded-md px-2.5 py-1.5 hover:bg-sidebar-hover", phone("min-h-14 px-4 active:bg-sidebar-active"), props.picked && "bg-sidebar-hover", focusRing)}
       role="button"
       focusable
       accessible
@@ -118,7 +118,7 @@ export function SearchResults() {
         keyExtractor={(hit) => `${hit.server}/${hit.thread}`}
         estimatedItemSize={52}
         class="min-h-0 flex-1"
-        contentClass="px-2 pb-2"
+        contentClass={onPhone() ? "px-1 pb-4 pt-2" : "px-2 pb-2"}
         accessibilityLabel="Search results"
         empty={() => (
           <View class="px-4 py-3">

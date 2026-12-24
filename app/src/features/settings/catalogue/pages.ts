@@ -19,7 +19,7 @@ export const places: readonly Place[] = [
   { page: "projects", id: "project-actions", title: "Project actions", terms: "scripts commands run setup worktree" },
   { page: "source-control", id: "github", title: "GitHub", terms: "gh cli account sign in login pull requests" },
   { page: "connections", title: "Environments", terms: "servers remote ssh machines computers connect" },
-  { page: "orca", title: "Move from Orca", terms: "import accounts projects worktrees" },
+  { page: "orca", title: "Import", terms: "move over from orca claude code codex accounts projects chats threads worktrees" },
   { page: "secrets", title: "Secrets", terms: "password manager 1password bitwarden keys tokens variables" },
   { page: "diagnostics", id: "processes", title: "Processes", terms: "cpu memory resources running kill stop monitor" },
   { page: "diagnostics", id: "versions", title: "Versions", terms: "build number server system report bug" },
