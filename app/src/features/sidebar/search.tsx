@@ -1,5 +1,5 @@
 // Search over titles and messages. Rust ranks and cuts the excerpts; this shows them.
-import { computed, effect, List, signal, Storage, Text, untracked, View, type ListRef } from "nsh";
+import { computed, effect, linkedSignal, List, signal, Storage, Text, untracked, View, type ListRef } from "nsh";
 import { Button, cx, focusRing, Icon, Spinner } from "../../ui";
 import { openThread } from "./actions";
 import { ago } from "./clock";
@@ -25,8 +25,8 @@ function keep(list: readonly string[]) {
   void Storage.setItem(KEY, JSON.stringify(list)).catch((error) => console.warn("recent searches could not be saved", error));
 }
 
-// The hit Enter opens.
-const picked = signal(0);
+// The hit Enter opens; other words start at the first again.
+const picked = linkedSignal(() => (text(), 0));
 let hits: readonly SearchHit[] = [];
 let results: ListRef | null = null;
 
@@ -108,7 +108,6 @@ export function SearchResults() {
   const messages = () => sidebarData().messages();
   effect(() => {
     const words = text();
-    picked.set(0);
     untracked(() => sidebarData().lookUp(words));
   });
   return (
