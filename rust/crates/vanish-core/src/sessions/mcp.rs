@@ -2,7 +2,6 @@
 //! thread (`McpProviderSessionConfig`). The server implements [`McpSessions`] and gives the
 //! same object to every bridge.
 
-use std::collections::BTreeMap;
 use std::fmt;
 
 use vanish_contracts::{
@@ -39,10 +38,8 @@ pub struct McpSession {
     pub headers: Vec<(String, String)>,
     /// The user lets the agent use the shared browser (`preview_*`).
     pub browser_tools: bool,
-    /// The session holds the `device` capability.
+    /// The user lets the agent use Android devices (`device_*`).
     pub device_tools: bool,
-    /// Variables the device shim needs; `PATH` is put in front of the process's own.
-    pub device_environment: BTreeMap<String, Redacted<String>>,
     /// The user's enabled MCP servers, sorted by name, secrets filled in.
     pub servers: Vec<McpServer>,
     /// Skills hidden from the agent, sorted.
@@ -59,7 +56,6 @@ impl Default for McpSession {
             headers: Vec::new(),
             browser_tools: false,
             device_tools: false,
-            device_environment: BTreeMap::new(),
             servers: Vec::new(),
             disabled_skills: Vec::new(),
             disabled_agent_servers: Vec::new(),

@@ -183,6 +183,56 @@ async fn the_browser_is_for_agents_the_user_lets() {
     world.stop().await;
 }
 
+/// Off until the user allows them: the devices, and that agents use them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn devices_are_for_agents_the_user_lets() {
+    let world = World::of("read", &json!({})).await;
+    world.double.browses.store(true, Ordering::Relaxed);
+    let token = world.token("thread:caller", "codex");
+    let sessions = ChatSessions::default();
+    sessions.connect(Some(world.mcp.clone()));
+    let thread = ThreadId::new("thread:caller").unwrap();
+    let allow = |patch: Value| {
+        let patch: ServerSettingsPatch = serde_json::from_value(patch).unwrap();
+        world.settings.update(&patch).unwrap();
+    };
+    let tap = json!({ "x": 5, "y": 7.5 });
+    let used = async || {
+        let list = json!({});
+        let reply = world.client.request(&token, &[], "tools/list", list).await;
+        let tools = reply.message()["result"]["tools"].clone();
+        let mut tools = tools.as_array().unwrap().iter();
+        let offered = tools.any(|tool| tool["name"] == "device_tap");
+        let session = sessions.mcp_session(&thread).await.unwrap();
+        assert_eq!(session.device_tools, offered);
+        let reply = world.client.call(&token, &[], "device_tap", &tap).await;
+        let result = reply.message()["result"].clone();
+        assert_eq!(result["isError"], !offered);
+        (offered, result["content"][0]["text"].as_str().unwrap().to_owned())
+    };
+    for patch in [
+        json!({}),
+        json!({ "enableDeviceSupport": true }),
+        json!({ "enableDeviceSupport": false, "enableAgentDeviceAccess": true }),
+    ] {
+        allow(patch);
+        let (offered, why) = used().await;
+        assert!(!offered && why.contains("Agents can use devices"), "{why}");
+    }
+    allow(json!({ "enableDeviceSupport": true }));
+    let (offered, asked) = used().await;
+    let asked: Value = serde_json::from_str(&asked).unwrap();
+    assert!(offered);
+    assert_eq!((&asked["tool"], &asked["input"]), (&json!("device_tap"), &tap));
+    allow(json!({
+        "projectSettingsOverrides": {
+            "project:recorded": { "enableAgentDeviceAccess": false },
+        },
+    }));
+    assert!(!used().await.0, "a project decides for itself");
+    world.stop().await;
+}
+
 /// The same over stdin and stdout, here to a TCP port instead of a Unix socket.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_bridge_passes_messages_on() {

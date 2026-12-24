@@ -4,6 +4,7 @@ mod assets;
 mod automation;
 mod commands;
 mod config;
+mod device;
 mod discovery;
 mod files;
 mod folders;
@@ -214,6 +215,14 @@ pub(crate) fn call(
         Method::PreviewReportProfiles => own!(PreviewReportProfiles, preview::report_profiles),
         Method::PreviewReportStatus => one!(PreviewReportStatus, preview::report_status),
         Method::SubscribePreviewEvents => many!(SubscribePreviewEvents, preview::events),
+        Method::DeviceList => one!(DeviceList, device::list),
+        Method::DeviceOpen => one!(DeviceOpen, device::open),
+        Method::DeviceClose => one!(DeviceClose, device::close),
+        Method::DeviceShutdown => one!(DeviceShutdown, device::shutdown),
+        Method::DeviceDetail => one!(DeviceDetail, device::detail),
+        Method::DeviceElements => one!(DeviceElements, device::elements),
+        Method::DeviceAction => one!(DeviceAction, device::action),
+        Method::SubscribeDeviceState => many!(SubscribeDeviceState, device::states),
         Method::ProjectsMutate => one!(ProjectsMutate, projects::mutate),
         Method::ProjectsEnsureScratch => one!(ProjectsEnsureScratch, projects::ensure_scratch),
         Method::ProjectsCreateNew => one!(ProjectsCreateNew, projects::create_new),

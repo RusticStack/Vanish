@@ -20,6 +20,7 @@ use vanish_core::model::{
 };
 use vanish_git::broadcaster::Broadcaster;
 use vanish_git::status::StatusHost as _;
+use vanish_device::Devices;
 use vanish_preview::Preview;
 use vanish_providers::registry::Providers;
 use vanish_setup::{Observe, Outcome, SetupScripts, Trigger, resolve_scripts};
@@ -82,6 +83,7 @@ pub(crate) struct CoreHost {
     pub(crate) assets: Assets,
     pub(crate) terminals: TerminalManager,
     pub(crate) preview: Preview,
+    pub(crate) devices: Devices,
     pub(crate) scheduled: ScheduledTasks,
     pub(crate) preparing: Preparing,
     pub(crate) setup_scripts: SetupScripts,
@@ -458,6 +460,7 @@ impl Host for CoreHost {
         thread_id: &'a ThreadId,
     ) -> BoxFuture<'a, Result<(), Error>> {
         self.preview.close_thread(thread_id.as_str());
+        self.devices.chat_ended(thread_id);
         Box::pin(std::future::ready(Ok(())))
     }
 

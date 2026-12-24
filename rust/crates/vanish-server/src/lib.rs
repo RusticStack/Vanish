@@ -18,6 +18,7 @@ mod login;
 mod logs;
 mod methods;
 mod preview;
+mod device;
 mod replay;
 mod repositories;
 mod routes;

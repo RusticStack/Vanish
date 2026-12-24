@@ -33,6 +33,7 @@ use vanish_mcp::sessions::ChatSessions;
 use vanish_mcp::{Mcp, Services};
 use vanish_http::{Body, Limits, ListenError, ServerOptions};
 use vanish_machine::{Editors, HostResources, LocalServers, Processes};
+use vanish_device::Devices;
 use vanish_preview::Preview;
 use vanish_providers::registry::Providers;
 use vanish_projects::{Projects, Workspaces};
@@ -177,6 +178,8 @@ pub(crate) struct Server {
     pub(crate) threads: Threads,
     /// The browser of agents and the user.
     pub(crate) preview: Preview,
+    /// Android emulators and phones of this computer.
+    pub(crate) devices: Devices,
     /// What the sessions of chats connect to.
     pub(crate) tools: Arc<ChatSessions>,
     /// Set once the address is known.
@@ -502,6 +505,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         }),
     );
     let preview = crate::preview::start(&paths);
+    let devices = crate::device::start(&paths, &settings);
     let stop = CancellationToken::new();
     let setup_scripts = SetupScripts::new(terminals.clone(), stop.clone());
     let core_host = CoreHost {
@@ -516,6 +520,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         assets: assets.clone(),
         terminals: terminals.clone(),
         preview: preview.clone(),
+        devices: devices.clone(),
         scheduled: scheduled.clone(),
         preparing,
         setup_scripts: setup_scripts.clone(),
@@ -613,6 +618,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         providers,
         threads,
         preview,
+        devices,
         tools: Arc::default(),
         mcp: OnceLock::new(),
         projects,
@@ -692,6 +698,10 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         let server = Arc::clone(&server);
         async move { server.cleanup.run().await }
     });
+    server.spawn(crate::device::follow_settings(
+        server.devices.clone(),
+        Arc::clone(&server.settings),
+    ));
     server.spawn({
         let preview = server.preview.clone();
         async move {
@@ -797,6 +807,7 @@ fn agents_tools(
             machine: Arc::clone(&server.machine),
             secrets: Arc::clone(&server.secrets),
             preview: server.preview.clone(),
+            devices: server.devices.clone(),
             descriptor,
             origin: bridge.is_none().then(|| address.to_owned()),
             bridge,

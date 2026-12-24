@@ -47,7 +47,7 @@ use caller::Call;
 use catalog::{Audience, Catalog, When};
 use error::{Failure, ToolError};
 use exposure::{TOOL_CALL, TOOL_SEARCH};
-use host::{BrowserAnswer, Host};
+use host::{Host, HostAnswer};
 use protocol::{Active, Cancel};
 use token::{Origin, Tokens};
 
@@ -63,7 +63,7 @@ pub struct Caller {
 pub enum Answer {
     /// Shown to the model as JSON.
     Value(Value),
-    Browser(BrowserAnswer),
+    Host(HostAnswer),
 }
 
 /// The services behind the tools, which the server shares with its clients' methods.
@@ -168,8 +168,11 @@ impl Mcp {
             subagent: shell.as_ref().is_some_and(|shell| {
                 shell.lineage.relationship_to_parent == Some(Relationship::Subagent)
             }),
-            browser: shell.is_some_and(|shell| {
+            browser: shell.as_ref().is_some_and(|shell| {
                 tools::browser_for(&*self.host, &settings, &shell.project_id).is_some()
+            }),
+            devices: shell.is_some_and(|shell| {
+                tools::devices_for(&*self.host, &settings, &shell.project_id).is_some()
             }),
             thread_groups: settings.thread_groups_enabled,
             workflows: settings.workflows_enabled,
@@ -230,10 +233,11 @@ impl Mcp {
             caller,
             tool,
         };
-        if tool.when == Some(When::Browser) {
-            return call.browse(arguments).await.map(Answer::Browser);
+        match tool.when {
+            Some(When::Browser) => call.browse(arguments).await.map(Answer::Host),
+            Some(When::Devices) => call.use_device(arguments).await.map(Answer::Host),
+            _ => call.run(arguments).await.map(Answer::Value),
         }
-        call.run(arguments).await.map(Answer::Value)
     }
 }
 

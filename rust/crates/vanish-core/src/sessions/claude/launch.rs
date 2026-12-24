@@ -315,22 +315,6 @@ pub(super) fn launch(
         let thread = app_thread.id.as_str().to_owned();
         env.push(("CLAUDE_CODE_TASK_LIST_ID".to_owned(), thread));
     }
-    if let Some(mcp) = mcp {
-        for (name, value) in &mcp.device_environment {
-            let mut value = value.expose().clone();
-            if name == "PATH" {
-                let own = match &config.account.base_env {
-                    Some(base) => base.get("PATH").cloned(),
-                    None => std::env::var("PATH").ok(),
-                };
-                if let Some(own) = own {
-                    let separator = if cfg!(windows) { ';' } else { ':' };
-                    value = format!("{value}{separator}{own}");
-                }
-            }
-            env.push((name.clone(), value));
-        }
-    }
     env.push((THREAD_ENV.to_owned(), app_thread.id.as_str().to_owned()));
 
     let mut additional_directories: Vec<PathBuf> = runtime.cwd.iter().map(PathBuf::from).collect();

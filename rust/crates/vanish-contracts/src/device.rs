@@ -111,6 +111,9 @@ pub struct DeviceSummary {
     /// What adb calls it while it is connected.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub serial: Option<String>,
+    /// Why it did not start the last time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<DeviceError>,
 }
 
 /// What of the Android SDK is on the server's computer.

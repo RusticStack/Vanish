@@ -20,7 +20,7 @@ use tokio::sync::Mutex;
 
 use crate::process;
 
-pub(crate) use shell::{Output, Shell, quoted};
+pub(crate) use shell::{Output, Packet, Shell, quoted};
 pub(crate) use track::{Listed, Track};
 
 const DEFAULT_PORT: u16 = 5037;
@@ -63,6 +63,11 @@ impl Adb {
             port: port.unwrap_or(DEFAULT_PORT),
             starting: Mutex::new(()),
         }))
+    }
+
+    /// The server's port, when it is not the usual one.
+    pub(crate) fn port(&self) -> Option<u16> {
+        Some(self.0.port).filter(|port| *port != DEFAULT_PORT)
     }
 
     async fn connect(&self) -> io::Result<TcpStream> {

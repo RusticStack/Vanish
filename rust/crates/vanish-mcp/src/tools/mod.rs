@@ -1,6 +1,7 @@
 //! What each tool does. One arm per tool of `tools.json`; a test keeps the two together.
 
 mod browser;
+mod device;
 mod environment;
 mod files;
 mod launch;
@@ -27,6 +28,7 @@ use vanish_git::GitDriver;
 use crate::caller::Call;
 use crate::error::{Failure, ToolError};
 pub(crate) use browser::browser_for;
+pub(crate) use device::devices_for;
 pub(crate) use pulls::Watches;
 
 /// Which chat prepared an upload that is not sent yet. Only that chat may discard it.

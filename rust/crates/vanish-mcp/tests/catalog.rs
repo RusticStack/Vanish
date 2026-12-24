@@ -8,7 +8,8 @@ use std::path::Path;
 use regex::Regex;
 use serde_json::Value;
 use vanish_core::sessions::instructions::{
-    PULL_REQUEST_LINKING_INSTRUCTIONS, orchestration_instructions, orchestration_sections,
+    DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH, PULL_REQUEST_LINKING_INSTRUCTIONS,
+    orchestration_instructions, orchestration_sections,
 };
 use vanish_core::sessions::presentation::VANISH_TOOLS;
 use vanish_core::testing::renamed;
@@ -62,6 +63,7 @@ const EVERYONE: Audience = Audience {
     thread_groups: true,
     workflows: true,
     browser: true,
+    devices: true,
 };
 
 fn names(catalog: &Catalog) -> BTreeSet<&str> {
@@ -77,7 +79,9 @@ fn the_wording_is_kept() {
     let catalog = Catalog::load().unwrap();
     let old = renamed(include_str!("fixtures/catalog.json"));
     let old: Vec<Value> = serde_json::from_str(&old).unwrap();
-    assert_eq!(old.len() + 2, catalog.all().len());
+    let devices = |tool: &&vanish_mcp::catalog::Tool| tool.when == Some(When::Devices);
+    let new = 2 + catalog.all().iter().filter(devices).count();
+    assert_eq!(old.len() + new, catalog.all().len());
     for old in old {
         let name = old["name"].as_str().unwrap();
         let tool = catalog
@@ -144,6 +148,7 @@ fn every_tool_a_text_names_exists() {
     };
     check(&orchestration_instructions(), false);
     check(&orchestration_sections(false).concat(), false);
+    check(DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH, false);
     for tool in catalog.all() {
         check(tool.wire.get(), true);
     }
@@ -180,7 +185,7 @@ fn every_tool_does_something() {
     for tool in Catalog::load().unwrap().all() {
         let own = [TOOL_SEARCH, TOOL_CALL].contains(&tool.name.as_str());
         assert!(
-            own || tool.when == Some(When::Browser)
+            own || matches!(tool.when, Some(When::Browser | When::Devices))
                 || arms.contains(&format!("\"{}\" =>", tool.name)),
             "{}",
             tool.name
@@ -204,7 +209,7 @@ fn the_lists_stay_small() {
         bytes(Exposure::Proxy),
     );
     println!("all {all}, direct {direct}, proxy {proxy}");
-    assert!(all < 58_600, "{all}");
+    assert!(all < 64_100, "{all}");
     assert!(direct < 2_800, "{direct}");
     assert!(proxy < 4_000, "{proxy}");
 }

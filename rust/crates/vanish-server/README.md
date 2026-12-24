@@ -82,7 +82,7 @@ capability is announced only when its methods work (`environment`).
 | `server.listTextGeneratorModels` | dropped with the text generators that need a key |
 | `server.checkSecretSource` | dropped with secrets from password managers |
 | `tools.agentMcpServers` | dropped: the files it reads can hold keys |
-| `mcpApps.*`, `subscribeHtmlPreviewTheme`, `device.*`, `subscribeDeviceState` | dropped: widgets and devices |
+| `mcpApps.*`, `subscribeHtmlPreviewTheme` | dropped: widgets |
 | `peerLinks.*`, `threadHandoff.*`, `agentSessions.*` | dropped: other machines, old imports |
 | `server.updateServer*`, `server.commitDesktopUpdate`, `server.getNpmRelease` | dropped: the app updates the server |
 | `server.getTraceDiagnostics`, `server.checkOtlpEndpoint`, `server.prepareTriage`, `provider.uploadFeedback` | dropped: telemetry and triage |
