@@ -419,8 +419,8 @@ async fn drive(
         inline_context_length: 0,
         model_selection: run.model_selection.clone(),
         runtime_policy: RuntimePolicy {
-            runtime_mode: thread.runtime_mode.clone(),
-            interaction_mode: thread.interaction_mode.clone(),
+            runtime_mode: thread.runtime_mode,
+            interaction_mode: thread.interaction_mode,
             cwd: None,
             approval_policy: None,
             sandbox_policy: None,

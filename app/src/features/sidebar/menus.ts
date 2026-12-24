@@ -1,9 +1,15 @@
 // The menus of a thread, a group and a project folder. They read their state when they open.
 import { Clipboard, untracked } from "nsh";
-import { chatKey, navigate, prompt, setting, shortcutFor, type ChatRef } from "../../shell/api";
+import { attempt, chatKey, draftKey, navigate, prompt, setting, shortcutFor, type ChatRef } from "../../shell/api";
+import { setDraftGroup } from "../../shell/draft-group";
+import { popOut } from "../../shell/popout";
+import { openProjectSettings } from "../../shell/project-settings";
 import { toast, type MenuEntry } from "../../ui";
 import { act } from "./actions";
-import { sidebarData, type FolderRow, type GroupRow, type ProjectEntry, type ThreadRow } from "./data";
+import { rowKey, sidebarData, type DraftRow, type FolderRow, type GroupRow, type GroupVerb, type ProjectEntry, type ThreadRow } from "./data";
+import { askGroup } from "./group-dialog";
+import { rowsWillMove } from "./motion";
+import { askMove } from "./move-dialog";
 import { askSnooze } from "./snooze-dialog";
 import { chosen, renaming, toggleGroup } from "./state";
 
@@ -15,97 +21,153 @@ export async function copy(text: string, what: string) {
 
 const times = (label: string, count: number) => (count > 1 ? `${label} (${count})` : label);
 
-export function snoozeEntries(chats: readonly ChatRef[], woke = false): MenuEntry[] {
-  const presets = sidebarData().snoozePresets(chats[0]!.server);
+function snoozeChoices(chats: ChatRef[], snooze: (until: number) => void): MenuEntry[] {
+  return sidebarData()
+    .snoozePresets(chats[0]!.server)
+    .map((preset): MenuEntry => ({ label: preset.label, shortcut: preset.when, onSelect: () => snooze(preset.until) }));
+}
+
+export function snoozeEntries(chats: ChatRef[], woke = false): MenuEntry[] {
   return [
-    woke && { label: "Dismiss Woke notification", icon: "check", onSelect: () => void act(chats, { do: "dismissWoke" }) },
+    woke && { label: "Dismiss Woke notification", icon: "check", onSelect: () => void act(chats, { verb: "dismissWoke" }) },
     woke && "separator",
-    ...presets.map((preset): MenuEntry => ({
-      label: preset.label,
-      shortcut: preset.when,
-      onSelect: () => void act(chats, { do: "snooze", until: preset.until }),
-    })),
+    ...snoozeChoices(chats, (until) => void act(chats, { verb: "snooze", until })),
     "separator",
     { label: "Custom…", icon: "calendar", onSelect: () => askSnooze(chats) },
   ];
 }
 
-async function newGroup(chats: readonly ChatRef[]) {
+async function newGroup(chats: ChatRef[]) {
   const name = await prompt({ title: "New group", label: "Name", confirmLabel: "Create" });
-  if (name) await act(chats, { do: "group", id: null, name });
+  if (!name) return;
+  // A name that is there already means that group.
+  const same = untracked(() => sidebarData().menu(chats)?.groups)?.find((group) => group.name.toLowerCase() === name.trim().toLowerCase());
+  await act(chats, same ? { verb: "group", group: same.id } : { verb: "group", name });
 }
 
 export function threadEntries(row: ThreadRow): MenuEntry[] {
   const chat = { server: row.server, thread: row.thread };
   const chats = chosen(chat);
   const state = untracked(() => sidebarData().menu(chats));
+  if (!state) return [];
   const many = state.count > 1;
   const pinned = state.pinned === state.count;
   const settled = state.settled === state.count;
   const snoozed = state.snoozed === state.count;
+  const offered = state.groups ?? [];
   const groups: MenuEntry[] = [
-    ...state.groups.map((group): MenuEntry => ({ label: group.name, onSelect: () => void act(chats, { do: "group", id: group.id, name: group.name }) })),
-    state.groups.length > 0 && "separator",
+    ...offered.map((group): MenuEntry => ({ label: group.name, onSelect: () => void act(chats, { verb: "group", group: group.id }) })),
+    offered.length > 0 && "separator",
     { label: "New group…", icon: "plus", onSelect: () => void newGroup(chats) },
   ];
   return [
-    { label: times(pinned ? "Unpin" : "Pin", state.count), icon: pinned ? "pin-off" : "pin", keys: many ? undefined : shortcutFor("thread.pin"), onSelect: () => void act(chats, { do: pinned ? "unpin" : "pin" }) },
+    { label: times(pinned ? "Unpin" : "Pin", state.count), icon: pinned ? "pin-off" : "pin", keys: many ? undefined : shortcutFor("thread.pin"), onSelect: () => void act(chats, { verb: pinned ? "unpin" : "pin" }) },
     state.canSnooze && !snoozed && { label: times("Snooze", state.count), icon: "clock", items: snoozeEntries(chats, row.status === "woke") },
     snoozed
-      ? { label: times("Wake", state.count), icon: "alarm-clock-off", onSelect: () => void act(chats, { do: "wake" }) }
-      : { label: times(settled ? "Un-settle" : "Settle", state.count), icon: settled ? "undo-2" : "circle-check", keys: many ? undefined : shortcutFor("thread.settle"), onSelect: () => void act(chats, { do: settled ? "unsettle" : "settle" }) },
-    state.canMarkUnread > 0 && { label: times("Mark unread", state.count), icon: "mail-open", onSelect: () => void act(chats, { do: "markUnread" }) },
+      ? { label: times("Wake", state.count), icon: "alarm-clock-off", onSelect: () => void act(chats, { verb: "wake" }) }
+      : { label: times(settled ? "Un-settle" : "Settle", state.count), icon: settled ? "undo-2" : "circle-check", keys: many ? undefined : shortcutFor("thread.settle"), onSelect: () => void act(chats, { verb: settled ? "unsettle" : "settle" }) },
+    state.canMarkUnread > 0 && { label: times("Mark unread", state.count), icon: "mail-open", onSelect: () => void act(chats, { verb: "markUnread" }) },
     "separator",
-    !many && { label: "Rename…", icon: "pencil", keys: shortcutFor("thread.rename"), onSelect: () => renaming.set(chatKey(chat)) },
-    { label: state.retitling > 0 ? "Regenerating…" : times("Regenerate title", state.count), icon: "sparkles", disabled: state.retitling > 0, onSelect: () => void act(chats, { do: "retitle" }) },
-    { label: state.grouped > 0 ? "Move to group" : "Add to group", icon: "folder-input", items: groups },
-    state.grouped > 0 && { label: "Remove from group", icon: "ungroup", onSelect: () => void act(chats, { do: "ungroup" }) },
+    !many && { label: "Rename…", icon: "pencil", keys: shortcutFor("thread.rename"), onSelect: () => renaming.set(rowKey(chat)) },
+    { label: state.retitling > 0 ? "Regenerating…" : times("Regenerate title", state.count), icon: "sparkles", disabled: state.retitling > 0, onSelect: () => void act(chats, { verb: "retitle" }) },
+    state.groups != null && { label: state.grouped > 0 ? "Move to group" : "Add to group", icon: "folder-input", items: groups },
+    state.grouped > 0 && { label: "Remove from group", icon: "ungroup", onSelect: () => void act(chats, { verb: "ungroup" }) },
+    state.canMove && { label: "Move to project…", icon: "folder", disabled: state.running > 0, onSelect: () => askMove(chat) },
+    state.canBecomeProject && { label: "Turn into project", icon: "folder-plus", disabled: state.running > 0, onSelect: () => void attempt("Could not make a project", sidebarData().becomeProject(chat)) },
     "separator",
-    !many && { label: "Copy", icon: "copy", items: [
+    !many && setting("threadPopoutWindowsEnabled") && { label: "Pop out", icon: "app-window", onSelect: () => popOut(chat) },
+    !many && { label: "Copy link", icon: "link", onSelect: () => void copy(`vanish://thread/${chatKey(chat)}`, "Link") },
+    !many && { label: "Copy other", icon: "copy", items: [
       { label: "Thread ID", onSelect: () => void copy(row.thread, "Thread ID") },
-      state.branch !== null && { label: "Branch", onSelect: () => void copy(state.branch!, "Branch") },
-      state.path !== null && { label: "Path", onSelect: () => void copy(state.path!, "Path") },
+      state.branch != null && { label: "Branch", onSelect: () => void copy(state.branch!, "Branch") },
+      state.path != null && { label: "Path", onSelect: () => void copy(state.path!, "Path") },
     ] },
-    { label: times("Archive", state.count), icon: "archive", disabled: state.running > 0, onSelect: () => void act(chats, { do: "archive" }) },
-    { label: times(setting("confirmThreadDelete") || many ? "Delete…" : "Delete", state.count), icon: "trash-2", destructive: true, onSelect: () => void act(chats, { do: "delete" }) },
+    { label: times("Archive", state.count), icon: "archive", disabled: state.running > 0, onSelect: () => void act(chats, { verb: "archive" }) },
+    { label: times(setting("confirmThreadDelete") || many ? "Delete…" : "Delete", state.count), icon: "trash-2", destructive: true, onSelect: () => void act(chats, { verb: "delete" }) },
   ];
 }
 
-export function groupEntries(row: GroupRow): MenuEntry[] {
+const groupFailures: Record<GroupVerb, string> = {
+  pin: "Failed to pin group",
+  settle: "Failed to settle group",
+  snooze: "Failed to snooze group",
+  wake: "Failed to wake group",
+  dissolve: "Failed to ungroup threads",
+};
+
+function actGroup(key: string, verb: GroupVerb, until?: number) {
+  rowsWillMove();
+  return attempt(groupFailures[verb], sidebarData().runGroup(key, verb, until));
+}
+
+/** `key` is the key of the heading's row. */
+export function groupEntries(key: string, row: GroupRow): MenuEntry[] {
   const pinned = row.section === "pinned";
   const snoozed = row.section === "snoozed";
+  const settled = row.section === "settled";
+  const chats = row.members;
+  const places = untracked(() => placesOf(row));
   return [
-    { label: pinned ? "Unpin group" : "Pin group", icon: pinned ? "pin-off" : "pin", onSelect: () => void act(row.members, { do: pinned ? "unpin" : "pin" }) },
-    snoozed
-      ? { label: "Wake", icon: "alarm-clock-off", onSelect: () => void act(row.members, { do: "wake" }) }
-      : { label: "Snooze group", icon: "clock", items: snoozeEntries(row.members) },
-    row.section !== "settled" && { label: "Settle group", icon: "circle-check", onSelect: () => void act(row.members, { do: "settle" }) },
+    !snoozed && !settled && { label: pinned ? "Unpin group" : "Pin group", icon: pinned ? "pin-off" : "pin", onSelect: () => void actGroup(key, "pin") },
+    snoozed && { label: "Wake", icon: "alarm-clock-off", onSelect: () => void actGroup(key, "wake") },
+    untracked(() => sidebarData().canSnoozeGroup(key)) && { label: "Snooze group", icon: "clock", items: snoozeChoices(chats, (until) => void actGroup(key, "snooze", until)) },
+    !snoozed && { label: settled ? "Un-settle group" : "Settle group", icon: settled ? "undo-2" : "circle-check", onSelect: () => void actGroup(key, "settle") },
     "separator",
-    { label: "Rename group…", icon: "pencil", onSelect: () => void renameGroup(row) },
+    places.length > 1
+      ? { label: "New thread in group", icon: "square-pen", items: places.map((place) => ({ label: place.label, onSelect: place.start })) }
+      : places.length === 1 && { label: "New thread in group", icon: "square-pen", onSelect: places[0]!.start },
+    { label: "Edit group…", icon: "pencil", onSelect: () => askGroup(key, row) },
     { label: row.collapsed ? "Expand" : "Collapse", icon: row.collapsed ? "chevron-down" : "chevron-right", onSelect: () => toggleGroup(row.collapseKey) },
-    { label: "Ungroup threads", icon: "ungroup", onSelect: () => void act(row.members, { do: "ungroup" }) },
+    { label: "Ungroup threads", icon: "ungroup", onSelect: () => void actGroup(key, "dissolve") },
   ];
 }
 
-async function renameGroup(row: GroupRow) {
-  const name = await prompt({ title: "Rename group", label: "Name", value: row.name, confirmLabel: "Rename" });
-  if (name && name !== row.name) await act(row.members, { do: "group", id: row.group, name });
+/** The projects of a group's threads, each on its server: where a new thread of it can start. */
+function placesOf(row: GroupRow) {
+  const found = new Map<string, { label: string; start: () => void }>();
+  const several = new Set(row.members.map((chat) => chat.server)).size > 1;
+  for (const chat of row.members) {
+    const details = sidebarData().details(chat);
+    const project = findEntry(details?.project)?.members.find((member) => member.server === chat.server);
+    if (!details || !project) continue;
+    const key = draftKey({ chat: null, server: project.server, projectId: project.id });
+    found.set(key, {
+      label: several ? `${details.projectTitle} · ${details.server}` : (details.projectTitle ?? ""),
+      start: () => {
+        setDraftGroup(key, { id: row.group, name: row.name, icon: row.icon });
+        navigate({ name: "draft", server: project.server, projectId: project.id });
+      },
+    });
+  }
+  return [...found.values()];
 }
 
-export const findEntry = (key: string | null): ProjectEntry | undefined =>
-  key === null ? undefined : sidebarData().projects().find((project) => project.key === key);
+export const findEntry = (key: string | null | undefined): ProjectEntry | undefined =>
+  key == null ? undefined : sidebarData().project(key);
 
 export function draftIn(project: ProjectEntry) {
   const member = project.members[0];
   if (member) navigate({ name: "draft", server: member.server, projectId: member.id });
 }
 
-export async function pinProject(key: string, pinned: boolean) {
-  try {
-    await sidebarData().setProjectPinned(key, pinned);
-  } catch (error) {
-    toast({ type: "error", title: pinned ? "Failed to pin project" : "Failed to unpin project", description: error instanceof Error ? error.message : String(error) });
-  }
+export function projectSettings(project: ProjectEntry) {
+  const member = project.members[0];
+  if (member) openProjectSettings(member.server, member.id);
+}
+
+export const pinProject = (key: string, pinned: boolean) =>
+  attempt(pinned ? "Failed to pin project" : "Failed to unpin project", sidebarData().setProjectPinned(key, pinned));
+
+/** What the menu of an unsent chat has for its project. */
+export function projectEntries(row: DraftRow): MenuEntry[] {
+  const project = untracked(() => findEntry(row.project));
+  const member = project?.members.find((member) => member.server === row.server && member.id === row.projectId);
+  if (!member) return [];
+  return [
+    { label: "Project settings", icon: "settings", onSelect: () => openProjectSettings(member.server, member.id) },
+    { label: "Copy path", icon: "copy", onSelect: () => void copy(member.path, "Path") },
+    "separator",
+  ];
 }
 
 export function folderEntries(row: FolderRow): MenuEntry[] {
@@ -116,6 +178,6 @@ export function folderEntries(row: FolderRow): MenuEntry[] {
     { label: "New thread", icon: "square-pen", onSelect: () => draftIn(project) },
     path !== undefined && { label: "Copy path", icon: "copy", onSelect: () => void copy(path, "Path") },
     { label: row.pinned ? "Unpin project" : "Pin project", icon: row.pinned ? "pin-off" : "pin", onSelect: () => void pinProject(row.project, !row.pinned) },
-    { label: "Project settings", icon: "settings", onSelect: () => navigate({ name: "settings", page: "projects" }) },
+    { label: "Project settings", icon: "settings", onSelect: () => projectSettings(project) },
   ];
 }

@@ -5,11 +5,20 @@ import type { OrcaChat, OrcaChoices, OrcaOutcome, OrcaProject, OrcaReport, OrcaS
 export type Switched = ReadonlyMap<string, boolean>;
 
 export interface Plan {
+  /** What would be added. */
   taken: ReadonlySet<string>;
-  /** Chats taken and chats that could be, by project. */
-  counts: ReadonlyMap<string, { taken: number; possible: number }>;
-  totals: { accounts: number; servers: number; projects: number; chats: number; copies: number };
+  present: ReadonlySet<string>;
+  removed: ReadonlySet<string>;
+  /** Chats of a project: those that would be added, those that could be, and those in Vanish already. */
+  counts: ReadonlyMap<string, { taken: number; possible: number; present: number }>;
+  totals: { accounts: number; servers: number; projects: number; chats: number };
 }
+
+/** Chats another program has open, which can only be taken as copies. */
+export const openChatsOf = (scan: OrcaScan) => {
+  const present = new Set(scan.present);
+  return scan.chats.filter((chat) => chat.open && chat.historyOnly === undefined && !present.has(chat.key));
+};
 
 export const chatsByProject = (scan: OrcaScan) => {
   const groups = new Map<string, OrcaChat[]>();
@@ -24,57 +33,67 @@ export const chatsByProject = (scan: OrcaScan) => {
 };
 
 /** Why a chat cannot be taken at all, or null. */
-export function obstacle(chat: OrcaChat, project: OrcaProject | undefined): string | null {
+export function obstacle(project: OrcaProject | undefined): string | null {
   if (!project) return "Its folder is not known.";
-  if (project.missing) return "Its folder no longer exists.";
-  if (chat.open && chat.provider === "antigravity" && chat.historyOnly === undefined) return "Open in Orca now, and Antigravity cannot copy a chat. Close it there and look again.";
-  return null;
+  return project.missing ? "Its folder no longer exists." : null;
 }
 
 export function planOf(scan: OrcaScan, switched: Switched): Plan {
+  const present = new Set(scan.present);
+  const removed = new Set(scan.removed);
   const projects = new Map(scan.projects.map((project) => [project.key, project]));
   const taken = new Set<string>();
-  const counts = new Map<string, { taken: number; possible: number }>();
-  let copies = 0;
+  const counts: Map<string, { taken: number; possible: number; present: number }> = new Map();
   let chats = 0;
   for (const chat of scan.chats) {
     const project = chat.project === undefined ? undefined : projects.get(chat.project);
-    if (obstacle(chat, project) || !project) continue;
+    if (obstacle(project) || !project) continue;
     let count = counts.get(project.key);
-    if (!count) counts.set(project.key, (count = { taken: 0, possible: 0 }));
+    if (!count) counts.set(project.key, (count = { taken: 0, possible: 0, present: 0 }));
+    if (present.has(chat.key)) {
+      count.present += 1;
+      continue;
+    }
     count.possible += 1;
-    if (switched.get(project.key) === false || !(switched.get(chat.key) ?? (!chat.open && chat.historyOnly === undefined))) continue;
+    const asked = switched.get(project.key);
+    if (asked === false || (removed.has(project.key) && !asked)) continue;
+    // Asking for a removed project asks for its chats too.
+    const usual = !chat.open && chat.historyOnly === undefined && (asked === true || !removed.has(chat.key));
+    if (!(switched.get(chat.key) ?? usual)) continue;
     taken.add(chat.key);
     count.taken += 1;
     chats += 1;
-    if (chat.open) copies += 1;
   }
-  let projectCount = 0;
-  for (const project of scan.projects) {
-    if (project.missing) continue;
-    const needed = (counts.get(project.key)?.taken ?? 0) > 0;
-    if (!(switched.get(project.key) ?? (needed || (!project.fromChats && !project.hidden)))) continue;
-    taken.add(project.key);
-    projectCount += 1;
-  }
-  const chosen = (items: readonly { key: string }[]) => {
+  const choose = <T extends { key: string }>(items: readonly T[], usual: (item: T) => boolean) => {
     let count = 0;
     for (const item of items) {
-      if (switched.get(item.key) === false) continue;
+      if (present.has(item.key) || !(switched.get(item.key) ?? (!removed.has(item.key) && usual(item)))) continue;
       taken.add(item.key);
       count += 1;
     }
     return count;
   };
-  return { taken, counts, totals: { accounts: chosen(scan.accounts), servers: chosen(scan.servers), projects: projectCount, chats, copies } };
+  const needed = (project: OrcaProject) => (counts.get(project.key)?.taken ?? 0) > 0 || (!project.fromChats && !project.hidden);
+  const totals = {
+    accounts: choose(scan.accounts, () => true),
+    servers: choose(scan.servers, () => true),
+    projects: choose(scan.projects.filter((project) => !project.missing), needed),
+    chats,
+  };
+  return { taken, present, removed, counts, totals };
 }
 
 export function choicesOf(scan: OrcaScan, switched: Switched, plan: Plan): OrcaChoices {
   const items: Record<string, "take" | "copy" | "skip"> = {};
-  const open = new Set(scan.chats.filter((chat) => chat.open && chat.historyOnly === undefined).map((chat) => chat.key));
-  for (const [key, on] of switched) items[key] = on ? (open.has(key) ? "copy" : "take") : "skip";
-  // A project that was switched off takes its chats with it.
-  for (const chat of scan.chats) if (chat.project !== undefined && switched.get(chat.project) === false && !plan.taken.has(chat.key)) items[chat.key] = "skip";
+  const open = new Set(openChatsOf(scan).map((chat) => chat.key));
+  const take = (key: string) => (open.has(key) ? "copy" : "take");
+  for (const [key, on] of switched) items[key] = on ? take(key) : "skip";
+  for (const chat of scan.chats) {
+    // A project that was switched off takes its chats with it.
+    if (chat.project !== undefined && switched.get(chat.project) === false && !plan.taken.has(chat.key)) items[chat.key] = "skip";
+  }
+  // What was removed comes back only when it is named.
+  for (const key of plan.removed) if (plan.taken.has(key)) items[key] = take(key);
   return { items, hiddenProjects: false, historyOnly: false, copyOpenChats: false };
 }
 

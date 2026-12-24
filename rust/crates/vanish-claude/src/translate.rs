@@ -1153,6 +1153,9 @@ impl Translator {
                     failure: retry_failure(message),
                 });
             }
+            "notification" if message["key"] == "stop-hook-block-cap" => {
+                out.events.push_back(Event::StopHookGaveUp);
+            }
             subtype if IGNORED_SYSTEM.contains(&subtype) => {}
             subtype => out.events.push_back(Event::Unknown {
                 kind: format!("system.{subtype}"),

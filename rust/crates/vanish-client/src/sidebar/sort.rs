@@ -77,8 +77,10 @@ impl Ord for Key<'_> {
 
 fn by_identity(world: &World, left: Index, right: Index) -> Ordering {
     let (a, b) = (&world.threads[left], &world.threads[right]);
-    collate::compare(a.shell.id.as_str(), b.shell.id.as_str())
-        .then_with(|| collate::compare(&world.servers[a.server].key, &world.servers[b.server].key))
+    collate::compare(a.shell.id.as_str(), b.shell.id.as_str()).then_with(|| {
+        let key = |thread: &Thread| world.servers[thread.server].key.as_str();
+        collate::compare(key(a), key(b))
+    })
 }
 
 fn group_id<'a>(world: &World<'a>, index: Index) -> Option<&'a str> {
@@ -217,7 +219,7 @@ fn group_keys<'a>(
     keys
 }
 
-fn sort_by_keys(world: &World, list: &mut Vec<Index>, key: impl Fn(Index) -> Key<'_>) {
+fn sort_by_keys<'k>(world: &World, list: &mut Vec<Index>, key: impl Fn(Index) -> Key<'k>) {
     let mut keyed: Vec<(u64, Key, Index)> = list
         .iter()
         .map(|&index| {

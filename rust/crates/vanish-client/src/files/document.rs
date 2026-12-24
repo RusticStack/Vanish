@@ -137,6 +137,18 @@ impl Document {
         }
     }
 
+    /// Takes a text that was changed outside the editor, which starts over with it.
+    pub fn replace(&mut self, text: String) {
+        self.edit(text);
+        self.generation += 1;
+    }
+
+    /// Whether the text on disk begins like this.
+    #[must_use]
+    pub fn starts_with(&self, start: &str) -> bool {
+        self.disk.text.starts_with(start)
+    }
+
     /// Takes what is on disk now. Unsaved text stays, and so does the version it was made
     /// from, so that a write of it is refused. True when the text on screen changed.
     pub fn read(&mut self, read: Read) -> bool {

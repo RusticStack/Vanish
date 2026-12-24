@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use serde::Deserialize;
 use serde_json::Value;
 use vanish_contracts::{
-    DateTimeUtc, HttpQuotaAccountWindowsItemKind as Kind, ServerProviderResetCredits,
+    DateTimeUtc, HttpQuotaAccountWindowsItemKind as Kind, ServerProvider, ServerProviderResetCredits,
     ServerProviderUsageLimits, ServerProviderUsageLimitsUnavailable,
     ServerProviderUsageLimitsUnavailableReason, ServerProviderUsageWindow,
 };
@@ -247,9 +247,26 @@ fn scoped(name: &str, percent: f64, resets_at: Option<String>) -> ServerProvider
 pub(crate) struct Live {
     /// When a session last changed a window.
     changed: HashMap<String, String>,
+    /// What the program last answered when it was asked.
+    full: Option<ServerProviderUsageLimits>,
+    /// What sessions said later, the last word on each window.
+    streamed: Vec<ServerProviderUsageLimits>,
+    /// When it was last read who is signed in.
+    pub(crate) login_checked_at: Option<String>,
 }
 
 impl Live {
+    /// When the sign-in was read, and each reading of the limits with whether it is only a part.
+    pub(crate) fn facts(&self, shown: &ServerProvider) -> (Option<String>, Vec<(ServerProviderUsageLimits, bool)>) {
+        let full = match &self.full {
+            Some(full) => Some((full.clone(), false)),
+            // Kept from an earlier run, which mixed what was asked with what was streamed.
+            None => shown.usage_limits.clone().map(|limits| (limits, true)),
+        };
+        let streamed = self.streamed.iter().map(|limits| (limits.clone(), true));
+        (self.login_checked_at.clone(), full.into_iter().chain(streamed).collect())
+    }
+
     /// Takes over what a session reports. `None` when that changes nothing.
     pub(crate) fn report(
         &mut self,
@@ -274,6 +291,8 @@ impl Live {
                 continue;
             }
             self.changed.insert(window.id.clone(), now.to_owned());
+            self.streamed.retain(|earlier| earlier.windows.iter().all(|known| known.id != window.id));
+            self.streamed.push(limits(now.to_owned(), vec![window.clone()]));
             changed = true;
             match known {
                 Some(known) => *known = window,
@@ -301,6 +320,12 @@ impl Live {
         shown: Option<ServerProviderUsageLimits>,
         checked: Option<ServerProviderUsageLimits>,
     ) -> Option<ServerProviderUsageLimits> {
+        if let Some(checked) = &checked
+            && checked.unavailable.as_ref().is_none_or(|unavailable| unavailable.reason != ProbeFailed)
+        {
+            self.streamed.retain(|later| later.checked_at > checked.checked_at);
+            self.full = Some(checked.clone());
+        }
         let (Some(shown), Some(mut checked)) = (shown, checked.clone()) else {
             return checked;
         };
@@ -353,7 +378,25 @@ mod tests {
         let settled = live.settle(Some(shown.clone()), Some(checked)).unwrap();
         assert_eq!(settled.windows, [window("a", 9.0), window("b", 5.0)]);
         let failed = unavailable("2026-01-01T00:00:06.000Z".to_owned(), ProbeFailed, None);
-        assert_eq!(live.settle(Some(shown.clone()), Some(failed)), Some(shown));
+        assert_eq!(live.settle(Some(shown.clone()), Some(failed)), Some(shown.clone()));
+
+        // A delegated turn may start again after a full answer, not after what a session streamed.
+        let provider = ServerProvider {
+            usage_limits: Some(settled),
+            ..crate::snapshot::blank(
+                &vanish_contracts::ProviderInstanceId::new("codex").unwrap(),
+                &vanish_contracts::ProviderDriverKind::new("codex").unwrap(),
+                "Codex",
+                String::new(),
+            )
+        };
+        let read = |live: &Live| {
+            let (_, readings) = live.facts(&provider);
+            readings.into_iter().map(|(limits, partial)| (limits.windows, partial)).collect::<Vec<_>>()
+        };
+        let full = (vec![window("a", 5.0), window("b", 5.0)], false);
+        assert_eq!(read(&live), [full, (vec![window("a", 9.0)], true)]);
+        assert_eq!(read(&Live::default()), [(vec![window("a", 9.0), window("b", 5.0)], true)]);
     }
 
     #[test]

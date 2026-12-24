@@ -2,7 +2,7 @@
 
 use std::ffi::OsString;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -11,21 +11,26 @@ use hyper::body::Incoming;
 use serde_json::Value;
 use tokio::sync::Notify;
 use tokio::sync::broadcast::error::RecvError;
+use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use vanish_assets::Assets;
 use vanish_core::dispatch::Dispatcher;
+use vanish_core::dispatch::launch::{LaunchHost, Launches};
 use vanish_core::effects::Effects;
 use vanish_core::model::SettingsSource as _;
 use vanish_core::recovery;
 use vanish_core::store::Store;
+use vanish_core::threads::Threads;
 use vanish_db::{Database, LockError, OwnerLock};
 use vanish_git::checkpoint::Checkpoints;
 use vanish_github::clone::CloneTracker;
 use vanish_github::{GhProgram, GitHub};
 use vanish_http::secrets::{SecretError, SecretStore};
+use vanish_mcp::{Mcp, Services};
 use vanish_http::{Body, Limits, ListenError, ServerOptions};
 use vanish_machine::{Editors, HostResources, LocalServers, Processes};
+use vanish_providers::registry::Providers;
 use vanish_projects::{Projects, Workspaces};
 use vanish_settings::cleanup::StorageCleanup;
 use vanish_settings::keybindings::Keybindings;
@@ -47,8 +52,11 @@ use crate::diffs::Diffs;
 use crate::disk::{Disk, Folders};
 use crate::environment::Environment;
 use crate::host::assets::AssetHost;
+use crate::host::chats::ChatHost;
 use crate::host::cleanup::CleanupHost;
 use crate::host::core::{CoreHost, Policy, Preparing};
+use crate::host::launch::ChatStarts;
+use crate::host::mcp::ToolHost;
 use crate::host::projects::{Overrides, ProjectsHost};
 use crate::host::records::{CurrentSettings, Records};
 use crate::host::secret_requests::SecretRequests;
@@ -60,10 +68,12 @@ use crate::host::workflows::WorkflowHost;
 use crate::intake::Intake;
 use crate::lifecycle::Lifecycle;
 use crate::methods::machine::Machine;
-use crate::replay::{self, Replay};
+use crate::methods::providers;
+use crate::replay::{self, Accounts, Replay};
 use crate::rpc::{Connection, blocking};
 use crate::stopping::Stopping;
-use crate::{VERSION, logs};
+use crate::tools::{Offer, Tools};
+use crate::{VERSION, awake, logs};
 
 /// How long background work may take to end.
 const TASKS_END_WITHIN: Duration = Duration::from_secs(2);
@@ -115,6 +125,8 @@ pub enum StartError {
     Workflows(#[from] vanish_workflows::workflow::Error),
     #[error("cannot use the folder of attachments: {0}")]
     Attachments(std::io::Error),
+    #[error("cannot tell which folder this program is in: {0}")]
+    Program(std::io::Error),
     #[error("cannot start the terminals: {0}")]
     Terminals(std::io::Error),
     #[error("cannot watch for Tailscale: {0}")]
@@ -126,7 +138,7 @@ pub enum StartError {
 /// Everything the methods work with.
 pub(crate) struct Server {
     pub(crate) paths: DataPaths,
-    pub(crate) environment: Environment,
+    pub(crate) environment: Arc<Environment>,
     pub(crate) settings: Arc<Settings>,
     pub(crate) keybindings: Arc<Keybindings>,
     pub(crate) lifecycle: Lifecycle,
@@ -134,13 +146,14 @@ pub(crate) struct Server {
     pub(crate) records: Records,
     pub(crate) disk: Disk,
     pub(crate) background: Arc<Background>,
-    pub(crate) source: Source,
+    pub(crate) source: Arc<Source>,
     pub(crate) terminals: TerminalManager,
     pub(crate) clones: CloneTracker,
     pub(crate) usage: Usage,
     pub(crate) core: Core,
     pub(crate) assets: Assets,
-    pub(crate) machine: Machine,
+    pub(crate) machine: Arc<Machine>,
+    pub(crate) launch_host: Arc<dyn LaunchHost>,
     pub(crate) effects: Effects,
     pub(crate) setups: WorktreeSetups,
     pub(crate) cleanup: StorageCleanup<CleanupHost>,
@@ -151,14 +164,16 @@ pub(crate) struct Server {
     pub(crate) projects: Projects,
     pub(crate) workspaces: Workspaces,
     pub(crate) identities: Arc<RepositoryIdentities>,
-    /// The made-up agent for tests is offered.
-    pub(crate) replay: bool,
+    pub(crate) providers: Providers,
+    pub(crate) threads: Threads,
+    pub(crate) tools: Arc<Tools>,
     pub(crate) secrets: Arc<SecretRequests>,
     pub(crate) asked_to_end: Notify,
     pub(crate) scheduled: ScheduledTasks,
     pub(crate) workflows: Workflows,
     /// Held by the import from Orca that runs.
     pub(crate) orca: tokio::sync::Mutex<()>,
+    pub(crate) whose: Accounts,
     /// Work that belongs to no request. It ends when `stop` says so.
     pub(crate) tasks: TaskTracker,
     pub(crate) stop: CancellationToken,
@@ -236,6 +251,7 @@ pub struct Running {
     address: String,
     published: Option<Published>,
     owner: OwnerLock,
+    accounts: [JoinHandle<()>; 2],
 }
 
 fn environment_variable(name: &str) -> Option<OsString> {
@@ -247,19 +263,28 @@ struct Prepared {
     paths: DataPaths,
     owner: OwnerLock,
     home: PathBuf,
+    whose: Accounts,
 }
 
 fn prepare(options: &Options) -> Result<Prepared, StartError> {
-    let home = std::env::home_dir()
+    let whose = Accounts::choose(|name| environment_variable(name)?.into_string().ok());
+    let home = whose
+        .fakes()
+        .map_or_else(std::env::home_dir, |folder| Some(folder.join("home")))
         .filter(|home| home.is_absolute())
         .ok_or(StartError::NoHome)?;
-    let base = paths::base_dir(options.base_dir.as_deref(), &home, &environment_variable)?;
+    // The fakes have a home folder of their own, whatever this variable says.
+    let variable = |name: &str| {
+        let is_foreign = name == paths::HOME_ENV && whose.fakes().is_some();
+        environment_variable(name).filter(|_| !is_foreign)
+    };
+    let base = paths::base_dir(options.base_dir.as_deref(), &home, &variable)?;
     let paths = DataPaths::new(base);
     paths.ensure()?;
     // Before the log: a second server must not write into the first one's.
     let owner = OwnerLock::claim(&paths.state_dir)?;
     logs::start(&paths.logs_dir).map_err(StartError::Log)?;
-    Ok(Prepared { paths, owner, home })
+    Ok(Prepared { paths, owner, home, whose })
 }
 
 /// Starts a server and returns once it answers.
@@ -273,7 +298,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         (options, prepared)
     })
     .await;
-    let Prepared { paths, owner, home } = prepared?;
+    let Prepared { paths, owner, home, whose } = prepared?;
     tracing::info!(version = VERSION, folder = %paths.base_dir.display(), "starting");
 
     let db = blocking({
@@ -284,8 +309,9 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     let store = Store::open(db.clone()).await?;
     db.migrate(task_folders::SCHEMA).await?;
 
-    let replay = environment_variable(replay::ENV).is_some_and(|value| value == "1");
-    let (settings, keybindings, environment, stored) = blocking({
+    let replay = whose == Accounts::Replay;
+    let (settings, keybindings, environment, stored, providers) = blocking({
+        let (data, whose) = (paths.clone(), whose.clone());
         let paths = paths.clone();
         move || {
             let secrets = SecretStore::open(&paths.secrets_dir)?;
@@ -298,10 +324,12 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             if let Err(error) = keybindings.sync_defaults() {
                 tracing::warn!(%error, "could not bring the shortcuts up to date");
             }
+            let providers = providers::open(&data, &home, &settings, &whose)
+                .map_err(StartError::Program)?;
             let environment =
                 Environment::open(&paths.environment_id_path, home, Arc::clone(&settings))
                     .map_err(StartError::Identity)?;
-            Ok::<_, StartError>((settings, keybindings, environment, stored))
+            Ok::<_, StartError>((settings, keybindings, environment, stored, providers))
         }
     })
     .await?;
@@ -322,7 +350,11 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         &records,
     );
     let background = Arc::new(Background::default());
-    let github = GitHub::new(GhProgram::default());
+    let mut gh = GhProgram::default();
+    if let Some(folder) = whose.fakes() {
+        gh.program = folder.join("gh");
+    }
+    let github = GitHub::new(gh);
     let source = Source::new(
         github.clone(),
         &disk,
@@ -333,12 +365,14 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     );
     let identities = Arc::new(RepositoryIdentities::new(Arc::clone(&disk.runner)));
     let core = Core::new(&records, &disk, Arc::clone(&identities));
-    if replay {
-        match Replay::new(core.env.clone()) {
-            Ok(agent) => core.sessions.use_adapters(vec![Arc::new(agent)]),
-            Err(error) => tracing::error!(%error, "the replay agent is not offered"),
-        }
-    }
+    let threads = Threads::new(
+        core.env.clone(),
+        Arc::clone(&core.dispatcher) as _,
+        Arc::clone(&core.sessions) as _,
+        Arc::new(ChatHost {
+            restorer: Arc::clone(&disk.restorer),
+        }),
+    );
     let secrets = Arc::new(SecretRequests::new(
         stored.store,
         paths.secrets_dir.clone(),
@@ -350,6 +384,9 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         records: records.clone(),
         source: Arc::clone(&source.host),
         secrets: Arc::clone(&secrets),
+        threads: threads.clone(),
+        environment_id: environment.id.clone(),
+        launches: OnceLock::new(),
     });
     let wake = Arc::new(Notify::new());
     let scheduled = ScheduledTasks::open(
@@ -361,12 +398,12 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     .await?;
     let workflows = Workflows::open(
         db.clone(),
-        host,
+        Arc::clone(&host) as _,
         Arc::new(SystemClock),
         Arc::clone(&wake),
         workflow::Config {
             directory: paths.workflows_dir.clone(),
-            github,
+            github: github.clone(),
         },
     )
     .await?;
@@ -409,20 +446,26 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         local_servers: machine.local_servers.clone(),
     });
     let terminals = TerminalManager::start(terminals).map_err(StartError::Terminals)?;
+    let mut usage = vanish_usage::Config::new(
+        paths.state_dir.clone(),
+        paths.base_dir.clone(),
+        environment.home.clone(),
+        environment.hostname.clone(),
+    );
+    usage.env = providers::environment(&whose, usage.env);
+    if whose.fakes().is_some() {
+        usage.rate_sources.clear();
+    }
     let usage = Usage::new(
-        vanish_usage::Config::new(
-            paths.state_dir.clone(),
-            paths.base_dir.clone(),
-            environment.home.clone(),
-            environment.hostname.clone(),
-        ),
+        usage,
         Arc::new(UsageHost {
             records: records.clone(),
             runtime: tokio::runtime::Handle::current(),
         }),
     );
     let stop = CancellationToken::new();
-    let host = CoreHost {
+    let setup_scripts = SetupScripts::new(terminals.clone(), stop.clone());
+    let core_host = CoreHost {
         records: records.clone(),
         leases: disk.leases.clone(),
         restorer: Arc::clone(&disk.restorer),
@@ -433,16 +476,18 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         terminals: terminals.clone(),
         scheduled: scheduled.clone(),
         preparing,
-        setup_scripts: SetupScripts::new(terminals.clone(), stop.clone()),
+        setup_scripts: setup_scripts.clone(),
         stop: stop.clone(),
     };
     let policy = Arc::new(Policy {
-        folders: host.folders(),
+        folders: core_host.folders(),
         runtime: tokio::runtime::Handle::current(),
-        // Until the accounts say otherwise: empty means every mode.
-        modes: Arc::new(|_| Vec::new()),
+        modes: Arc::new({
+            let providers = providers.clone();
+            move |id| providers.runtime_modes(id)
+        }),
     });
-    let effects = core.effects(&disk, Arc::new(host), policy);
+    let effects = core.effects(&disk, Arc::new(core_host), policy);
     let cleanup = StorageCleanup::new(
         Arc::new(CleanupHost {
             records: records.clone(),
@@ -480,6 +525,24 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         vanish_workspace::paths::text(&paths.base_dir),
         tokio::runtime::Handle::current(),
     );
+    let launch_host: Arc<dyn LaunchHost> = Arc::new(ChatStarts {
+        records: records.clone(),
+        driver: disk.driver.clone(),
+        task_folders: Arc::clone(&disk.task_folders),
+        clones: clones.clone(),
+        managed: Arc::clone(workspaces.folders()),
+        setup_scripts,
+        terminals: terminals.clone(),
+        providers: providers.clone(),
+        stop: stop.clone(),
+    });
+    let launches = Launches::new(
+        Dispatcher::clone(&core.dispatcher),
+        Arc::clone(&launch_host),
+        setups.clone(),
+    );
+    // The projects behind a launch ask the schedules, which ask this host.
+    let _ = host.launches.set(launches.clone());
     let server = Arc::new(Server {
         cleanup,
         database: DatabaseCare::new(records.clone()),
@@ -488,7 +551,9 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             sessions: Arc::clone(&core.sessions),
             commands: Arc::clone(&core.dispatcher) as _,
         },
-        replay,
+        providers,
+        threads,
+        tools: Arc::new(Tools::new(records.clone())),
         projects,
         workspaces,
         identities,
@@ -496,13 +561,14 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             records: records.clone(),
             dispatcher: Dispatcher::clone(&core.dispatcher),
             assets: assets.clone(),
+            launches,
         },
         diffs: Diffs {
             store: records.store.clone(),
             checkpoints: Checkpoints::new(disk.git.clone()),
         },
         paths,
-        environment,
+        environment: Arc::new(environment),
         settings,
         keybindings,
         lifecycle: Lifecycle::default(),
@@ -510,18 +576,20 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         records,
         disk,
         background,
-        source,
+        source: Arc::new(source),
         terminals,
         clones,
         usage,
         core,
         assets,
-        machine,
+        launch_host,
+        machine: Arc::new(machine),
         secrets,
         asked_to_end: Notify::new(),
         scheduled,
         workflows,
         orca: tokio::sync::Mutex::default(),
+        whose,
         tasks: TaskTracker::new(),
         stop,
         effects,
@@ -534,13 +602,14 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     if recovered.threads > 0 {
         tracing::info!(?recovered, "took up what the last run left");
     }
-    start_core(&server);
+    let accounts = start_core(&server, replay);
     server.spawn(vanish_workflows::run_timer(
         server.scheduled.clone(),
         server.workflows.clone(),
         Arc::new(SystemClock),
         wake,
     ));
+    server.spawn(awake::run(server.records.clone(), Arc::clone(&server.settings)));
     server.spawn({
         let secrets = Arc::clone(&server.secrets);
         async move { secrets.sweep().await }
@@ -584,6 +653,14 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     };
 
     let descriptor = server.environment.descriptor();
+    // Behind a socket file agents have no address to reach their tools at.
+    let origin = options.socket.is_none().then(|| address.clone());
+    let offer = origin.and_then(|origin| {
+        agents_tools(&server, github, &descriptor, origin)
+            .inspect_err(|error| tracing::error!(error, "agents get no tools of Vanish"))
+            .ok()
+    });
+    server.tools.offer(offer);
     server
         .lifecycle
         .welcome(&descriptor, &server.environment.home.to_string_lossy());
@@ -595,11 +672,72 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         address,
         published,
         owner,
+        accounts,
+    })
+}
+
+/// Vanish's own tools, for the agents of its chats.
+fn agents_tools(
+    server: &Arc<Server>,
+    github: GitHub,
+    descriptor: &Value,
+    origin: String,
+) -> Result<Offer, String> {
+    let descriptor = serde_json::from_value(descriptor.clone()).map_err(|error| error.to_string())?;
+    let endpoint = format!("{origin}{}", crate::routes::MCP);
+    let mcp = Mcp::new(Services {
+        threads: server.threads.clone(),
+        launches: server.intake.launches.clone(),
+        tasks: server.scheduled.clone(),
+        workflows: server.workflows.clone(),
+        projects: server.projects.clone(),
+        workspaces: server.workspaces.clone(),
+        assets: server.assets.clone(),
+        settings: Arc::clone(&server.settings),
+        source: server.source.control.clone(),
+        clones: server.clones.clone(),
+        host: Arc::new(ToolHost {
+            environment: Arc::clone(&server.environment),
+            sessions: Arc::clone(&server.core.sessions),
+            providers: server.providers.clone(),
+            launch: Arc::clone(&server.launch_host),
+            source: Arc::clone(&server.source),
+            github,
+            machine: Arc::clone(&server.machine),
+            secrets: Arc::clone(&server.secrets),
+            descriptor,
+            origin,
+            runtime: tokio::runtime::Handle::current(),
+        }),
+    });
+    Ok(Offer {
+        mcp: Arc::new(mcp.map_err(|error| error.to_string())?),
+        endpoint,
     })
 }
 
 /// What follows from commands, once recovery has run.
-fn start_core(server: &Arc<Server>) {
+fn start_core(server: &Arc<Server>, replay: bool) -> [JoinHandle<()>; 2] {
+    let replay = replay
+        .then(|| Replay::new(server.core.env.clone()))
+        .and_then(|agent| {
+            agent
+                .inspect_err(|error| tracing::error!(%error, "the replay agent is not offered"))
+                .ok()
+        });
+    // Before the effects, or a turn that waits finds no account.
+    let accounts = providers::start(
+        &server.providers,
+        &server.settings,
+        &server.core.sessions,
+        server.core.env.clone(),
+        providers::Chats {
+            mcp: Arc::clone(&server.tools) as _,
+            attachments_dir: server.paths.attachments_dir.clone(),
+            settings: Arc::clone(&server.settings),
+            replay: replay.map(|agent| Arc::new(agent) as _),
+        },
+    );
     let effects = server.effects.clone();
     server.spawn(async move {
         if let Err(error) = effects.run().await {
@@ -619,6 +757,7 @@ fn start_core(server: &Arc<Server>) {
             reactors.settings_changed();
         }
     });
+    accounts
 }
 
 /// Settings and shortcuts may be edited by hand while the server runs.
@@ -671,6 +810,7 @@ impl Running {
             door,
             published,
             owner,
+            accounts,
             ..
         } = self;
         // Clients must not find an address that is about to go away.
@@ -680,6 +820,7 @@ impl Running {
         server.workflows.close();
         server.cleanup.stop();
         server.stop.cancel();
+        accounts.iter().for_each(JoinHandle::abort);
         server.tasks.close();
         if tokio::time::timeout(TASKS_END_WITHIN, server.tasks.wait())
             .await

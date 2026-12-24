@@ -69,11 +69,13 @@ Import from `../../ui`. Screens use these and add no styled controls of their ow
 | `Combobox` | One of a long list, filtered by typing | `<Combobox accessibilityLabel="Model" options={models()} value={v()} onChange={v.set} />` |
 | `Menu` | Actions under a button; `items` are lines, `"separator"`, submenus | `<Menu trigger={<Button label="More" />} items={[{label:"Rename",icon:"pencil",onSelect:rename}]} />` |
 | `ContextMenu` | The same on right click | `<ContextMenu trigger={row} items={items} />` |
-| `CommandPalette` | Search over things to do (the shell's palette uses it; a file picker can) | `<CommandPalette open={open()} items={items()} placeholder="Open a file…" onSelect={choose} onClose={close} />` |
+| `CommandPalette` | Search over things to do (the shell's palette uses it; a file picker can) | `<CommandPalette open={open()} items={found()} query={query()} onQueryChange={query.set} placeholder="Open a file…" onSelect={choose} onClose={close} />`: it shows the items as they are, the caller searches |
+| `SearchPalette` | A search the app answers itself, in the palette's place (file picker, content search) | `<SearchPalette open={open()} title="File picker" query={text()} onQueryChange={search} items={found()} renderItem={row} action="Open file" empty="No matching files." … />` |
 | `Popover` | Content beside its trigger | `<Popover trigger={<Button label="Filter" />} width="sm"><Filters /></Popover>` |
 | `tooltip` | Hover text for any element (`Button` has `hint`) | `<View tooltip={tooltip("Uncommitted changes")} />` |
 | `Dialog` | A task that takes over | `<Dialog open={open()} onOpenChange={open.set} title="Rename" footer={buttons}>…</Dialog>` |
 | `AlertDialog` | A question that must be answered (or `await confirm()` from the shell) | `<AlertDialog open title="Delete?" confirmLabel="Delete" confirmVariant="destructive" onConfirm={del} onCancel={close} />` |
+| `LargeDialog` | A dialog that fills most of the window, with its own header (the file dialog) | `<LargeDialog open={open()} title="notes.md" onClose={close}>…</LargeDialog>` |
 | `Sheet` | A panel from an edge | `<Sheet open={open()} onOpenChange={open.set} title="Details">…</Sheet>` |
 | `toast` | A short notice; errors stay until dismissed | `toast({ type: "error", title: "Could not push", actions: [{ label: "Retry", onPress: push }] })` |
 | `Tabs` | Switch what an area shows; `variant="segmented"` for two or three values | `<Tabs accessibilityLabel="View" tabs={[{value:"split",label:"Split"}]} value={v()} onChange={v.set} />` |
@@ -82,6 +84,7 @@ Import from `../../ui`. Screens use these and add no styled controls of their ow
 | `Checkbox` | A choice that applies later, or several | `<Checkbox label="Include untracked" checked={all()} onChange={all.set} />` |
 | `RadioGroup` | One of a few, all visible | `<RadioGroup accessibilityLabel="Mode" options={[{value:"a",label:"Ask"}]} value={m()} onChange={m.set} />` |
 | `ChoiceCards` | One of two to four, each with a mark and a line | `<ChoiceCards accessibilityLabel="Provider" options={[{value:"codex",label:"Codex"}]} value={v()} onChange={v.set} />` |
+| `MarkPicker` | A symbol, emoji or letters for a project or group | `<MarkPicker name={title()} value={mark()} problem={problem()} onChange={mark.set} />` |
 | `Slider` | A number on a range | `<Slider accessibilityLabel="Size" min={1} max={10} value={n()} onChange={n.set} />` |
 | `Badge` | A short state or count; with `onPress` it is a small button | `<Badge label="Failed" variant="error" />` |
 | `Kbd` | Key caps | `<Kbd keys="mod+k" />` |
@@ -102,6 +105,9 @@ Import from `../../ui`. Screens use these and add no styled controls of their ow
 | `ProjectIcon` | A project's mark | `<ProjectIcon name={project.title} />` |
 | `SettingsGroup`, `SettingsRow` | A settings page | `<SettingsGroup title="General"><SettingsRow title="Wrap"><Switch … /></SettingsRow></SettingsGroup>` |
 | `CodeBlock` | Highlighted code with copy | `<CodeBlock language="rust" code={source} />` |
+| `Marked` | One line with the found letters set off | `<Marked text={path} hits={[0, 4]} />` |
+| `FindBar` | Find, and with `replacement` also replace, over a text | `<FindBar query={query()} result="3 of 12" onChange={query.set} onNext={next} onPrevious={previous} onClose={close} />` |
+| `CommentForm`, `CommentCard` | A comment on lines, being written and written | `<CommentForm range="12 to 18" onCancel={close} onQuote={quote} onSubmit={add} />` |
 | `Icon` | A lucide glyph; add one with `node scripts/icon.mjs <name>` | `<Icon name="git-branch" size="sm" tone="muted" />` |
 | `trackEditable` | Spread on your own editor or terminal so shortcuts know text is being typed | `const editable = trackEditable(); <Editor {...editable} />` |
 

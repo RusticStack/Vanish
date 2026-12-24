@@ -2,7 +2,7 @@
 import { computed, effect, signal, Text, untracked, View } from "nsh";
 import { Files, type TextFound } from "vanish-native";
 import { Button, fileIcon, Icon, Marked, SearchPalette, type IconName } from "../../ui";
-import { codeFont, currentChat, findProject } from "../../shell/api";
+import { currentChat, findProject } from "../../shell/api";
 import { openFile, projectFolder, workspaceOf } from "./open";
 import { fileName, parentOf } from "./paths";
 
@@ -139,11 +139,12 @@ export function ContentSearch(props: { open: boolean; onClose: () => void }) {
         </View>
       )}
       renderItem={(id) => {
-        const hit = untracked(found)?.hits[Number(id)];
+        // A row stays for its place in the list, whatever is found there next.
+        const hit = computed(() => found()?.hits[Number(id)]);
         return (
           <View class="min-w-0 flex-1 flex-row items-center gap-3">
-            <Text class="w-10 text-right font-mono text-xs text-muted-foreground">{hit?.line}</Text>
-            <Marked class="min-w-0 flex-1 truncate font-mono text-xs text-popover-foreground" text={hit?.text ?? ""} ranges={hit?.ranges} markClass="bg-primary/25 text-foreground" />
+            <Text class="w-10 text-right font-mono text-xs text-muted-foreground">{hit()?.line}</Text>
+            <Marked class="min-w-0 flex-1 truncate font-mono text-xs text-popover-foreground" text={hit()?.text ?? ""} ranges={hit()?.ranges} markClass="bg-primary/25 text-foreground" />
           </View>
         );
       }}
@@ -152,7 +153,7 @@ export function ContentSearch(props: { open: boolean; onClose: () => void }) {
         // The rows on screen answer an older text while the one that is typed now is searched.
         if (!hit || untracked(searching)) return;
         props.onClose();
-        void openFile(untracked(currentChat), hit.path, { in: "panel", exact: true, line: hit.line, column: (hit.ranges[0]?.start ?? 0) + 1 });
+        void openFile(untracked(currentChat), hit.path, { in: "panel", exact: true, line: hit.line, column: hit.column });
       }}
       onClose={props.onClose}
     />

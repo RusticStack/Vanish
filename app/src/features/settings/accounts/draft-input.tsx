@@ -46,7 +46,7 @@ export function DraftInput(props: {
           problem.set(null);
         }}
       />
-      {problem() ? <Text class="text-xs text-destructive-foreground" accessibilityLiveRegion="polite">{problem()}</Text> : null}
+      <If when={problem()}><Text class="text-xs text-destructive-foreground" accessibilityLiveRegion="polite">{problem()}</Text></If>
     </View>
   );
 }

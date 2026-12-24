@@ -14,7 +14,12 @@ pub struct Machine {
 }
 
 fn repository<'a>(server: &'a ServerSnapshot, project: &str) -> Option<&'a str> {
-    let identity = server.chats.projects.get(project)?.repository_identity.as_ref()?;
+    let identity = server
+        .chats
+        .projects
+        .get(project)?
+        .repository_identity
+        .as_ref()?;
     Some(identity.as_ref()?.canonical_key.as_str())
 }
 
@@ -37,7 +42,8 @@ pub fn machines(
             } else {
                 wanted.and_then(|wanted| {
                     let mut ids = server.chats.projects.keys();
-                    ids.find(|id| repository(server, id) == Some(wanted)).cloned()
+                    ids.find(|id| repository(server, id) == Some(wanted))
+                        .cloned()
                 })
             };
             Machine {

@@ -15,7 +15,7 @@ export function Choice(props: { icon: IconName; label: string; chosen?: boolean;
     >
       <Icon name={props.icon} size="md" />
       <Text class="min-w-0 flex-1 truncate text-sm text-popover-foreground">{props.label}</Text>
-      {props.chosen ? <Icon name="check" size="sm" tone="foreground" /> : null}
+      <If when={props.chosen}><Icon name="check" size="sm" tone="foreground" /></If>
     </View>
   );
 }

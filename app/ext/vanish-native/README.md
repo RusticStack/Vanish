@@ -59,7 +59,7 @@ pub fn on_change(#[args(change)] listener: Callback<ListChange>) -> Stop { ALL.w
 
 ```tsx
 const threads = liveList(Area);
-<List each={threads.keys()} estimatedItemHeight={36}>
+<List each={threads.keys()}>
   {(key) => <ListRow title={threads.row(key()).title} />}
 </List>
 ```

@@ -30,10 +30,10 @@ impl Folders {
     }
 
     /// Only the system's own programs and Git are found, so no vendor's program is ever started.
-    fn search_path() -> std::ffi::OsString {
+    pub fn search_path() -> std::ffi::OsString {
         let path = std::env::var_os("PATH").unwrap_or_default();
         let kept = std::env::split_paths(&path).filter(|folder| {
-            !["claude", "codex", "agy", "gh"].iter().any(|name| {
+            !["claude", "codex", "agy", "gh", "orca", "orca-ide"].iter().any(|name| {
                 [".exe", ".cmd", ""]
                     .iter()
                     .any(|end| folder.join(format!("{name}{end}")).exists())
@@ -53,22 +53,25 @@ impl Folders {
         for name in ["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"] {
             command.env(name, self.path("home"));
         }
-        for name in ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "VANISH_HOME", "ORCA_HOME"] {
+        for name in ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "VANISH_HOME", "ORCA_HOME", "VANISH_REAL_ACCOUNTS"] {
             command.env_remove(name);
         }
         command
     }
 
     pub fn start(&self) -> Program {
+        self.start_with(|_| {})
+    }
+
+    pub fn start_with(&self, change: impl FnOnce(&mut Command)) -> Program {
         let began = Instant::now();
         let data = self.path("data");
         let state = data.join("userdata").join("server-runtime.json");
         let _ = std::fs::remove_file(&state);
-        let mut child = self
-            .command(&["serve", "--port", "0", "--base-dir", data.to_str().unwrap()])
-            .stdout(Stdio::null())
-            .spawn()
-            .unwrap();
+        let mut command =
+            self.command(&["serve", "--port", "0", "--base-dir", data.to_str().unwrap()]);
+        change(&mut command);
+        let mut child = command.stdout(Stdio::null()).spawn().unwrap();
         let port = loop {
             let text = std::fs::read_to_string(&state).unwrap_or_default();
             let port = serde_json::from_str::<serde_json::Value>(&text)
