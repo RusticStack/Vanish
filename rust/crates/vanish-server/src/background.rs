@@ -67,7 +67,8 @@ impl Activity {
             Selection::Custom => chosen.base_profile.unwrap_or(Profile::Balanced),
         };
         let preset = preset(profile);
-        let overrides = (chosen.profile == Selection::Custom).then_some(&chosen.overrides);
+        let overrides =
+            (chosen.profile == Selection::Custom).then_some(&chosen.overrides);
         Self {
             always_when_open: profile == Profile::Performance,
             git_fetch_interval: overrides
@@ -87,10 +88,7 @@ impl Background {
 
     pub(crate) fn report(&self, connection: &str, input: ClientActivityReportInput) {
         let now = Instant::now();
-        let millis = input
-            .ttl_ms
-            .unwrap_or(DEFAULT_LEASE)
-            .clamp(1_000.0, 120_000.0);
+        let millis = input.ttl_ms.unwrap_or(DEFAULT_LEASE).clamp(1_000.0, 120_000.0);
         let lease = Lease {
             foreground: input.visible && (input.focused || input.recently_interacted),
             low_power: input.low_power_mode == Some(BackgroundBooleanState::True),

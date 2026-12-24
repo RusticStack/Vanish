@@ -141,8 +141,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let log = RollingFile::new(folder.path().join("server.log"), 100).unwrap();
         for number in 0..60 {
-            log.append(format!("line {number:04} ........\n").as_bytes())
-                .unwrap();
+            log.append(format!("line {number:04} ........\n").as_bytes()).unwrap();
         }
         let mut names: Vec<_> = std::fs::read_dir(folder.path())
             .unwrap()
@@ -151,10 +150,7 @@ mod tests {
             .map(|entry| entry.file_name().into_string().unwrap())
             .collect();
         names.sort();
-        assert_eq!(
-            names,
-            ["server.1.log", "server.2.log", "server.3.log", "server.log"]
-        );
+        assert_eq!(names, ["server.1.log", "server.2.log", "server.3.log", "server.log"]);
         let last = std::fs::read_to_string(folder.path().join("server.log")).unwrap();
         assert!(last.ends_with("line 0059 ........\n"));
     }

@@ -21,11 +21,7 @@ pub(crate) struct SettleHost {
 
 impl SettleHost {
     async fn start(&self, script: SettleScript) -> Result<ScriptRun, Box<dyn Error + Send + Sync>> {
-        let SettleScript {
-            thread,
-            worktree,
-            may_write,
-        } = script;
+        let SettleScript { thread, worktree, may_write } = script;
         let Some(project) = self.records.project(&thread.project_id).await? else {
             return Ok(ScriptRun::NotStarted);
         };
@@ -46,11 +42,7 @@ impl SettleHost {
         let Outcome::Started(started) = outcome else {
             return Ok(ScriptRun::NotStarted);
         };
-        let (written, completion, stop) = (
-            started.command_written,
-            started.completion,
-            self.stop.clone(),
-        );
+        let (written, completion, stop) = (started.command_written, started.completion, self.stop.clone());
         Ok(ScriptRun::Started {
             written: Box::pin(written.wait()),
             completed: Box::pin(async move {

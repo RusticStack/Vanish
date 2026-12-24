@@ -60,17 +60,14 @@ impl Stopping {
                 let run = target_run(reads::runs(conn, &thread_id)?);
                 let turn = match &run {
                     None => None,
-                    Some(run) => {
-                        reads::provider_turns(conn, &thread_id)?
-                            .into_iter()
-                            .rfind(|turn| {
-                                run.active_attempt_id.is_some()
-                                    && turn.run_attempt_id == run.active_attempt_id
-                                    && (!is_active_run(run)
-                                        || turn.status
-                                            == OrchestrationV2ProviderTurnStatus::Running)
-                            })
-                    }
+                    Some(run) => reads::provider_turns(conn, &thread_id)?
+                        .into_iter()
+                        .rfind(|turn| {
+                            run.active_attempt_id.is_some()
+                                && turn.run_attempt_id == run.active_attempt_id
+                                && (!is_active_run(run)
+                                    || turn.status == OrchestrationV2ProviderTurnStatus::Running)
+                        }),
                 };
                 let mut sessions: Vec<ProviderSessionId> = Vec::new();
                 for thread in reads::provider_threads(conn, &thread_id)? {
@@ -92,12 +89,7 @@ impl Stopping {
 
     /// Whether a message that waited has started on the session meanwhile; that run is not this
     /// stop's to end. When it cannot be told, the session is kept.
-    async fn went_on(
-        &self,
-        thread_id: &ThreadId,
-        session: &ProviderSessionId,
-        through: u64,
-    ) -> bool {
+    async fn went_on(&self, thread_id: &ThreadId, session: &ProviderSessionId, through: u64) -> bool {
         let (thread_id, session) = (thread_id.clone(), session.clone());
         self.env
             .store
@@ -159,10 +151,7 @@ impl Stopping {
                     tracing::warn!(%error, thread = %thread_id, "could not end a session");
                 }
             });
-            if tokio::time::timeout(RELEASED_WITHIN, release)
-                .await
-                .is_err()
-            {
+            if tokio::time::timeout(RELEASED_WITHIN, release).await.is_err() {
                 outcome = Outcome::Releasing;
             }
         }
@@ -226,13 +215,10 @@ impl Stopping {
             reason,
             cause: cause.map(Into::into),
         };
-        let (session, task_id) = self
-            .workflow_task(&input)
-            .await
-            .map_err(|error| match error {
-                NoTask::Unknown(error) => refused(Reason::Unavailable, Some(error.to_string())),
-                NoTask::Refused(reason) => refused(reason, None),
-            })?;
+        let (session, task_id) = self.workflow_task(&input).await.map_err(|error| match error {
+            NoTask::Unknown(error) => refused(Reason::Unavailable, Some(error.to_string())),
+            NoTask::Refused(reason) => refused(reason, None),
+        })?;
         let session = self
             .sessions
             .get(&session, &input.thread_id)

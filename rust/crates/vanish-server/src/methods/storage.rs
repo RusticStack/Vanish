@@ -3,8 +3,7 @@
 use std::sync::Arc;
 
 use vanish_contracts::{
-    DatabaseReclaimError, Empty, Never, ServerSettingsError, ServerSettingsOperation,
-    StorageCleanupReport, methods as m,
+    DatabaseReclaimError, Empty, Never, ServerSettingsError, ServerSettingsOperation, StorageCleanupReport, methods as m,
 };
 
 use crate::rpc::{End, Out};

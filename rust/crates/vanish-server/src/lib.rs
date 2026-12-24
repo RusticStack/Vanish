@@ -1,8 +1,8 @@
 //! The server program: puts the other crates together into one running server.
 
+pub mod cli;
 mod awake;
 mod background;
-pub mod cli;
 mod core;
 mod database;
 mod diffs;
@@ -22,13 +22,13 @@ mod replay;
 mod repositories;
 mod routes;
 mod rpc;
+mod stopping;
 mod server;
 #[cfg(target_os = "linux")]
 mod service;
 #[cfg(windows)]
 mod session_end;
 mod signals;
-mod stopping;
 
 pub use server::{Options, Running, StartError, start};
 
