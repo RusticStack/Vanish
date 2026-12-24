@@ -1,0 +1,149 @@
+//! Turns that nobody typed, that wait for something, or that the server's end cuts off.
+#![cfg(not(feature = "ts-client"))]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+#[allow(dead_code, reason = "shared with the other tests")]
+mod common;
+#[allow(dead_code, reason = "shared with the other tests")]
+#[path = "common/peer.rs"]
+mod peer;
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use common::Folders;
+use peer::Peer;
+use serde_json::{Value, json};
+use vanish_client::ChatKey;
+use vanish_client::contracts::methods as m;
+
+fn model(id: &str) -> Value {
+    json!({ "instanceId": "devReplay", "model": id })
+}
+
+fn wait<T>(what: &str, look: impl Fn() -> Option<T>) -> T {
+    let began = Instant::now();
+    loop {
+        if let Some(found) = look() {
+            return found;
+        }
+        assert!(began.elapsed() < Duration::from_secs(90), "{what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn runs(peer: &Peer, thread: &str) -> Value {
+    let chat = peer.call::<m::GetThreadProjection>(json!({ "threadId": thread })).unwrap();
+    chat["runs"].clone()
+}
+
+fn git(folder: &Path, arguments: &[&str]) {
+    let who = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"];
+    let mut git = std::process::Command::new("git");
+    let done = git.current_dir(folder).args(who).args(arguments).output().unwrap();
+    assert!(done.status.success(), "{done:?}");
+}
+
+#[test]
+fn the_agent_waits_for_the_setup_script_of_its_worktree() {
+    let folders = Folders::new();
+    let project = folders.path("project");
+    git(&project, &["init", "-q", "-b", "main"]);
+    git(&project, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    peer.call::<m::ProjectsMutate>(json!({
+        "type": "project.create",
+        "commandId": "command:project",
+        "projectId": "project-one",
+        "title": "One",
+        "workspaceRoot": project,
+        "scripts": [{
+            "id": "prepare",
+            "name": "Prepare",
+            "command": "sleep 2; echo ready > prepared.txt",
+            "icon": "configure",
+            "runOnWorktreeCreate": true,
+        }],
+    }))
+    .unwrap();
+    peer.call::<m::LaunchThread>(json!({
+        "commandId": "command:launch",
+        "threadId": "thread-one",
+        "projectId": "project-one",
+        "title": "A chat",
+        "modelSelection": model("reply"),
+        "runtimeMode": "full-access",
+        "interactionMode": "default",
+        "workspaceStrategy": { "type": "worktree", "baseRef": "main" },
+        "initialMessage": { "text": "Good morning", "attachments": [] },
+    }))
+    .unwrap();
+    let key = ChatKey::new(peer.key.clone(), "thread-one");
+    peer.client.open_chat(key.clone());
+    peer.wait_for_answer(&key);
+
+    let input = json!({ "threadId": "thread-one" });
+    let chat = peer.call::<m::GetThreadProjection>(input).unwrap();
+    let worktree = Path::new(chat["thread"]["worktreePath"].as_str().unwrap());
+    assert!(worktree.join("prepared.txt").exists(), "the agent did not wait");
+    assert!(!project.join("prepared.txt").exists());
+    program.end();
+}
+
+#[test]
+fn a_scheduled_task_starts_a_chat() {
+    let folders = Folders::new();
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    peer.create_project(&folders.path("project"));
+    let made = peer
+        .call::<m::ScheduledTasksUpsert>(json!({
+            "title": "Nightly",
+            "prompt": "Look around.",
+            "enabled": true,
+            "schedule": { "type": "interval", "everyMs": 86_400_000 },
+            "projectId": "project-one",
+            "workspaceStrategy": { "type": "root" },
+            "modelSelection": model("reply"),
+            "runtimeMode": "full-access",
+            "interactionMode": "default",
+        }))
+        .unwrap();
+    let id = &made["task"]["id"];
+    assert!(id.is_string(), "{made}");
+    peer.call::<m::ScheduledTasksRunNow>(json!({ "id": id })).unwrap();
+    let chat = wait("the task starts no chat", || {
+        let server = peer.client.server(&peer.key)?;
+        Some(server.chats.threads.keys().next()?.to_string())
+    });
+    wait("its turn does not end", || {
+        (runs(&peer, &chat)[0]["status"] == "completed").then_some(())
+    });
+    program.end();
+}
+
+#[test]
+fn a_server_that_ends_in_a_turn_leaves_no_turn_that_runs() {
+    let folders = Folders::new();
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    peer.create_project(&folders.path("project"));
+    peer.create_chat("bench-stream");
+    peer.say("Take your time");
+    wait("the turn does not start", || {
+        (runs(&peer, "thread-one")[0]["status"] == "running").then_some(())
+    });
+    let ended = program.end();
+    assert!(ended < Duration::from_secs(8), "took {ended:?} to end");
+
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    let first = wait("the turn still counts as running", || {
+        let first = runs(&peer, "thread-one")[0].clone();
+        (first["status"] != "running").then_some(first)
+    });
+    assert_eq!(first["status"], "interrupted", "{first}");
+    assert!(first["completedAt"].is_string(), "{first}");
+    program.end();
+}

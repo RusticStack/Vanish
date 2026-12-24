@@ -145,10 +145,10 @@ fn a_message_becomes_a_turn_with_an_answer() {
     assert_only_replay(&config);
 
     peer.create_project(&project);
-    let key = peer.create_chat("command-output");
+    let key = peer.create_chat("reply");
     peer.client.open_chat(key.clone());
     peer.say("Good morning");
-    peer.wait_for_answer(&key);
+    assert_eq!(peer.wait_for_answer(&key), "You wrote: Good morning");
     program.end();
 }
 

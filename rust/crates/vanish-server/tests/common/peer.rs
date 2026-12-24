@@ -97,25 +97,28 @@ impl Peer {
         .unwrap();
     }
 
-    pub fn wait_for_answer(&self, key: &ChatKey) {
-        let answered = |chat: &ChatSnapshot| {
-            chat.data
-                .iter()
-                .flat_map(|data| data.turn_items.values())
-                .any(|item| {
-                    matches!(&**item, TurnItem::AssistantMessage(answer)
-                    if !answer.streaming)
-                })
+    /// The first finished answer.
+    pub fn wait_for_answer(&self, key: &ChatKey) -> String {
+        let answer = |chat: &ChatSnapshot| {
+            let mut items = chat.data.iter().flat_map(|data| data.turn_items.values());
+            items.find_map(|item| match &**item {
+                TurnItem::AssistantMessage(answer) if !answer.streaming => Some(answer.text.clone()),
+                _ => None,
+            })
         };
         let began = Instant::now();
-        while !self.client.chat(key).is_some_and(|chat| answered(&chat)) {
+        let answer = loop {
+            if let Some(answer) = self.client.chat(key).and_then(|chat| answer(&chat)) {
+                break answer;
+            }
             assert!(
                 began.elapsed() < Duration::from_secs(90),
                 "no answer: {:?}",
                 self.client.chat(key)
             );
             std::thread::sleep(Duration::from_millis(10));
-        }
+        };
         println!("answered after {:?}", began.elapsed());
+        answer
     }
 }
