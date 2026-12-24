@@ -25,7 +25,8 @@ const go = async (app: App, address: string, title: string) => {
   await app.waitFor("You have control", LONG);
 };
 /** The page's top left corner is the origin. */
-const click = (app: App, x: number, y: number) => app.press("label:Picture of the page", { position: { x, y } });
+const click = (app: App, x: number, y: number) =>
+  app.touch([{ id: 1, actions: [{ type: "down", target: "label:Picture of the page", position: { x, y } }, { type: "up" }] }]);
 const keys: Record<string, string> = { " ": "space" };
 const type = async (app: App, text: string) => {
   for (const letter of text) await app.keyboard.press(keys[letter] ?? letter);

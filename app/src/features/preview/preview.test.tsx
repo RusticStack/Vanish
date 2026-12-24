@@ -160,7 +160,7 @@ test("a closed panel leaves its page floating, and closing its tab ends the page
 test("links open in the browser of the app where the setting says", async () => {
   const app = await start();
   await app.press("role:button[Settings]");
-  await app.press("role:tab[Browser]");
+  await app.press("role:button[Browser]");
   await app.waitFor("Agent browser access");
   await app.screenshot(`${SHOTS}/settings.png`);
   await app.press("role:button[Add profile]");

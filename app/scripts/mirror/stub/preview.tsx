@@ -220,7 +220,7 @@ export function BrowserPageView(props: {
       focusable
       ref={(view) => void (box = view)}
       accessibilityLabel="Browser page"
-      onPressDown={() => {
+      onPress={() => {
         const { note } = untracked(state);
         if (note) update(props.tab!, { note: mark(note) });
       }}
