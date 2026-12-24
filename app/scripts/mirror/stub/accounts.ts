@@ -52,7 +52,7 @@ export interface MachinesModule {
   now(): MachineList; onChange(listener: (list: MachineList) => void): () => void; refresh(): Promise<void>; hosts(): Promise<SshHost[]>;
   probe(host: string, username: string, port: string): Promise<SshProbe>; cancelProbe(): void; addSsh(host: string, username: string, port: string, label: string): Promise<string>;
   save(alias: string, hostname: string, username: string, port: string, label: string): Promise<SavedSsh>;
-  setEnabled(id: string, enabled: boolean): Promise<void>; setPinned(id: string, pinned: boolean): Promise<void>; rename(id: string, label: string): Promise<void>; setIcon(id: string, icon: string | null): Promise<void>;
+  setEnabled(id: string, enabled: boolean): Promise<void>; setPinned(id: string, pinned: boolean): Promise<void>; rename(id: string, label: string): Promise<void>; renameThis(name: string): Promise<void>; setIcon(id: string, icon: string | null): Promise<void>;
   setWeight(id: string, weight: number): Promise<void>; setLoadBalancing(enabled: boolean): Promise<void>; retry(id: string): Promise<void>; update(id: string): Promise<void>;
   stop(id: string): Promise<void>; remove(id: string, uninstall: boolean): Promise<void>; answer(prompt: string, text: string): void; dismiss(prompt: string): void;
 }

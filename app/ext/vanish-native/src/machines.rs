@@ -77,6 +77,7 @@ pub struct Machine {
     pub label: String,
     /// `windows`, `linux` or `android`.
     pub os: String,
+    /// For this computer the name its other devices show, once its server said it.
     pub address: String,
     pub enabled: bool,
     pub pinned: bool,
@@ -418,6 +419,26 @@ fn connected(status: &ConnectionStatus) -> Standing {
     }
 }
 
+/// What a server calls its computer. The description of the server is as old as the connection.
+fn server_name(config: &ServerConfig) -> String {
+    match config.settings.environment_name.trim() {
+        "" => config.environment.label.clone(),
+        chosen => chosen.to_owned(),
+    }
+}
+
+async fn save_settings(id: String, patch: ClientServerSettingsPatch) -> Result<(), String> {
+    let input = ServerUpdateSettingsInput {
+        patch,
+        provider_instance_mutation: None,
+        sparse_result: None,
+        settings_defaults_digest: None,
+    };
+    let key = ServerKey::new(id);
+    live::command(|client| client.call::<methods::ServerUpdateSettings>(key, &input)).await?;
+    Ok(())
+}
+
 fn read(client: &Client) -> MachineList {
     let Some(all) = all() else {
         return MachineList {
@@ -443,7 +464,12 @@ fn read(client: &Client) -> MachineList {
             },
             label: machine.label.clone(),
             os: machine.os.clone(),
-            address: machine.address.clone(),
+            address: match machine.kind {
+                machines::MachineKind::Local => {
+                    config.as_deref().map_or_else(String::new, server_name)
+                }
+                _ => machine.address.clone(),
+            },
             enabled: machine.enabled,
             pinned: machine.pinned,
             phase: standing.phase,
@@ -612,24 +638,26 @@ impl Machines {
         ask(|all| all.rename(id, label)).await
     }
 
+    /// Names this computer for all the owner's devices. No name brings back its own.
+    pub async fn rename_this(name: String) -> Result<(), String> {
+        let patch = ClientServerSettingsPatch {
+            environment_name: Some(name.trim().to_owned()),
+            ..ClientServerSettingsPatch::default()
+        };
+        save_settings(LOCAL.to_owned(), patch).await
+    }
+
     /// Shows it as another kind of computer, on all the owner's devices. None: as it sees itself.
     pub async fn set_icon(id: String, icon: Option<String>) -> Result<(), String> {
-        let icon: Option<EnvironmentMachineKind> = icon
-            .map(|icon| icon.parse())
+        let icon = icon
+            .map(|icon| icon.parse::<EnvironmentMachineKind>())
             .transpose()
             .map_err(|_| "This icon is not known.".to_owned())?;
-        let input = ServerUpdateSettingsInput {
-            patch: ClientServerSettingsPatch {
-                environment_icon: Some(icon),
-                ..ClientServerSettingsPatch::default()
-            },
-            provider_instance_mutation: None,
-            sparse_result: None,
-            settings_defaults_digest: None,
+        let patch = ClientServerSettingsPatch {
+            environment_icon: Some(icon),
+            ..ClientServerSettingsPatch::default()
         };
-        let key = ServerKey::new(id);
-        live::command(|client| client.call::<methods::ServerUpdateSettings>(key, &input)).await?;
-        Ok(())
+        save_settings(id, patch).await
     }
 
     /// How much of the new work it gets, 0 to 100.

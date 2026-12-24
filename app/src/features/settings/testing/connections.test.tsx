@@ -80,6 +80,22 @@ test("a computer is shown as what its owner chose", async () => {
   await app.waitFor("Connect to this computer to change its icon.");
 });
 
+test("this computer gets a name, and its own back", async () => {
+  const app = await page("connections");
+  await app.press("role:button[More for this computer]");
+  await app.press("role:menuitem[Rename…]");
+  await app.clear("label:Name");
+  await app.type("label:Name", "Workshop");
+  await app.submit("label:Name");
+  await app.waitFor("Workshop");
+  await app.waitUntil(() => !app.shows("role:menuitem[Rename…]"));
+  await app.press("role:button[More for this computer]");
+  await app.press("role:menuitem[Rename…]");
+  await app.clear("label:Name");
+  await app.press("role:button[Rename]");
+  await app.waitFor("DESK");
+});
+
 test("removing a server asks first and says what stays", async () => {
   const app = await page("connections");
   await app.press("role:button[More for build]");

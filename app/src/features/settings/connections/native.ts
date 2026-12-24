@@ -31,7 +31,8 @@ export function nativeConnections(): ConnectionsData {
     message,
     machines,
     tailscale: () => ({ phase: list().tailscale ?? "unknown", name: list().tailscaleName ?? null }),
-    mcpUrl: () => list().mcpUrl ?? null,
+    // The server still refuses every agent it did not start itself, so its address helps nobody.
+    mcpUrl: () => null,
     loadBalancing: () => ({ enabled: list().loadBalancing, weights: Object.fromEntries(list().machines.map((item) => [item.id, item.weight])) }),
     prompts: () => list().prompts,
 
@@ -53,7 +54,7 @@ export function nativeConnections(): ConnectionsData {
     cancelProbe: () => Machines.cancelProbe(),
     setEnabled: (id, enabled) => Machines.setEnabled(id, enabled),
     setPinned: (id, pinned) => Machines.setPinned(id, pinned),
-    rename: (id, label) => Machines.rename(id, label),
+    rename: (id, label) => (untracked(machines).find((item) => item.id === id)?.kind === "local" ? Machines.renameThis(label) : Machines.rename(id, label)),
     setIcon: (id, icon) => Machines.setIcon(id, icon),
     retry: (id) => Machines.retry(id),
     update: (id) => Machines.update(id),

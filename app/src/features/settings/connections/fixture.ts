@@ -151,7 +151,7 @@ export function fixtureConnections(scenario: ConnectionsScenario = "content"): C
       if (enabled) void connect(id, ["Connecting…"]);
     },
     setPinned: async (id, pinned) => patch(id, { pinned }),
-    rename: async (id, label) => patch(id, { label }),
+    rename: async (id, label) => (id === local.id ? patch(id, { address: label || local.address }) : patch(id, { label })),
     setIcon: async (id, icon) => patch(id, { icon }),
     retry: async (id) => {
       patch(id, { retryAt: null });

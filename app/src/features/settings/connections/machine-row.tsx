@@ -166,8 +166,8 @@ export function MachineRow(props: { machine: Machine }) {
     [phaseLabel(at()), at().address, at().phase === "connected" && at().updateAvailable ? versionLabel(at().version) : null].filter(Boolean).join(" · ");
   const rename = async () => {
     const { id, label } = at();
-    const name = await prompt({ title: `Rename “${label}”`, label: "Name", value: label, confirmLabel: "Rename" });
-    if (name) void attempt("Could not rename the computer", () => data.rename(id, name));
+    const name = await prompt({ title: `Rename “${label}”`, label: "Name", value: label, emptyMeans: "Its own name", confirmLabel: "Rename" });
+    if (name !== null) void attempt("Could not rename the computer", () => data.rename(id, name));
   };
   return (
     <View class="gap-2 border-t border-border px-4 py-2.5 first:border-t-0">

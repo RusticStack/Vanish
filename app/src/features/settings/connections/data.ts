@@ -20,7 +20,7 @@ export interface Machine {
   kind: MachineKind;
   label: string;
   os: "windows" | "linux" | "android" | "unknown";
-  /** "ada@build.harbor.example:2222", or the Tailscale name. */
+  /** "ada@build.harbor.example:2222", the Tailscale name, or the name this computer has on other devices. */
   address: string;
   enabled: boolean;
   pinned: boolean;
@@ -113,6 +113,7 @@ export interface ConnectionsData {
   cancelProbe(): void;
   setEnabled(id: string, enabled: boolean): Promise<void>;
   setPinned(id: string, pinned: boolean): Promise<void>;
+  /** For this computer the name is kept by its server, for all devices; for others only here. Empty: its own name. */
   rename(id: string, label: string): Promise<void>;
   /** Null: as the computer sees itself. */
   setIcon(id: string, icon: MachineIcon | null): Promise<void>;

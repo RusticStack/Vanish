@@ -1,7 +1,7 @@
 // The computers this app works with. Nobody signs in here: this computer, the owner's others over
 // Tailscale, and servers over ssh.
 import { computed, signal, Text, View } from "nsh";
-import { confirm } from "../../shell/api";
+import { confirm, prompt } from "../../shell/api";
 import { Button, EmptyState, Icon, Menu, Select, SettingsGroup, SettingsRow, Skeleton, Switch } from "../../ui";
 import { attempt, openWebPage, Page, useCopy } from "./accounts/parts";
 import { AddServer } from "./connections/add-server";
@@ -20,6 +20,9 @@ const shares = [
 /** Pinned ones first; otherwise the order they came in. */
 const pinnedFirst = (machines: readonly Machine[]) => [...machines.filter((machine) => machine.pinned), ...machines.filter((machine) => !machine.pinned)];
 
+/** Its name is unknown until its server answered once. */
+const thisName = (machine: Machine) => machine.address || machine.label;
+
 function ThisComputer(props: { machine: Machine }) {
   const data = connectionsData();
   const { copied, copy } = useCopy();
@@ -28,6 +31,11 @@ function ThisComputer(props: { machine: Machine }) {
     const { id } = props.machine;
     if (!enabled && !(await confirm({ title: "Stop running agents on this computer?", description: "Agents and terminals running here stop, and your other devices cannot reach this computer. Projects and chats stay.", confirmLabel: "Turn off", destructive: true }))) return;
     void attempt("Could not change this computer", () => data.setEnabled(id, enabled));
+  };
+  const rename = async () => {
+    const { id, address } = props.machine;
+    const name = await prompt({ title: "Rename this computer", description: "All your devices show this name.", label: "Name", value: address, emptyMeans: "Its own name", confirmLabel: "Rename" });
+    if (name !== null) void attempt("Could not rename this computer", () => data.rename(id, name));
   };
   const words = () =>
     ({
@@ -38,9 +46,9 @@ function ThisComputer(props: { machine: Machine }) {
     })[tailscale().phase];
   return (
     <SettingsGroup title="This computer">
-      <SettingsRow title={props.machine.address} description={props.machine.enabled ? "Agents run here." : "Off. Agents run only on the computers below."}>
+      <SettingsRow title={thisName(props.machine)} description={props.machine.enabled ? "Agents run here." : "Off. Agents run only on the computers below."}>
         <Switch checked={props.machine.enabled} accessibilityLabel="Run agents on this computer" onChange={(enabled) => void toggle(enabled)} />
-        <Menu align="end" trigger={<Button size="icon-xs" variant="ghost-muted" icon="ellipsis" accessibilityLabel="More for this computer" hint="More" />} items={[iconEntry(props.machine, data)]} />
+        <Menu align="end" trigger={<Button size="icon-xs" variant="ghost-muted" icon="ellipsis" accessibilityLabel="More for this computer" hint="More" />} items={[iconEntry(props.machine, data), { label: "Rename…", icon: "pencil", disabled: props.machine.phase !== "connected", onSelect: () => void rename() }]} />
       </SettingsRow>
       <SettingsRow title="Tailscale" description={words()}>
         <If when={tailscale().phase === "missing"}>
@@ -75,7 +83,7 @@ function LoadBalancing(props: { machines: readonly Machine[] }) {
           {(machine) => (
             <View class="flex-row items-center gap-3 border-t border-border px-4 py-2">
               <Icon name={machineIcon(machine())} />
-              <Text class="min-w-0 flex-1 text-sm text-foreground truncate">{machine().kind === "local" ? machine().address : machine().label}</Text>
+              <Text class="min-w-0 flex-1 text-sm text-foreground truncate">{machine().kind === "local" ? thisName(machine()) : machine().label}</Text>
               <Select size="compact" class="w-36" accessibilityLabel={`How often new chats start on ${machine().label}`} options={shares} value={String(value().weights[machine().id] ?? 50)} onChange={(share) => void attempt("Could not save the setting", () => data.setLoadBalancing({ weights: { ...value().weights, [machine().id]: Number(share) } }))} />
             </View>
           )}
