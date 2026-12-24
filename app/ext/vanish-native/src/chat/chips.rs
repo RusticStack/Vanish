@@ -8,7 +8,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-use vanish_client::chat::Mentions;
+use vanish_client::chat::{Chip, Mentions};
 use vanish_client::pull_requests::PullRequestPlace;
 
 use super::links::{self, ChatFileLink, file_link, has_drive};
@@ -55,31 +55,15 @@ pub fn marked(text: &str, names: &Mentions) -> Option<String> {
     if found.is_empty() {
         return None;
     }
-    let mut paths: HashMap<&str, Vec<&str>> = HashMap::new();
-    for file in found.iter().filter_map(|chip| chip.file.as_ref()) {
-        let same = paths.entry(name(&file.path)).or_default();
-        if !same.contains(&&*file.path) {
-            same.push(&file.path);
-        }
-    }
     let mut out = String::with_capacity(2 * text.len());
     let mut at = 0;
-    for chip in &found {
+    for (chip, label) in found.iter().zip(labels(&found)) {
         out.push_str(&text[at..chip.from]);
         at = chip.to;
         if chip.kind == WORDS {
-            out.push_str(chip.label.unwrap_or_default());
+            out.push_str(&label);
             continue;
         }
-        let label = match &chip.file {
-            Some(file) => called(
-                file,
-                paths
-                    .get(name(&file.path))
-                    .is_some_and(|same| same.len() > 1),
-            ),
-            None => unescaped(chip.label.unwrap_or_default()),
-        };
         out.push(START);
         for (at, part) in [chip.kind, &label, &chip.target, &text[chip.from..chip.to]]
             .into_iter()
@@ -94,6 +78,49 @@ pub fn marked(text: &str, names: &Mentions) -> Option<String> {
     }
     out.push_str(&text[at..]);
     Some(out)
+}
+
+/// The text as it is read, and where the source of each chip stands in it.
+pub fn with_chips(text: &str, names: &Mentions) -> (String, Vec<Chip>) {
+    let found = find(text, names);
+    let mut out = String::with_capacity(text.len());
+    let mut chips = Vec::new();
+    let mut at = 0;
+    for (chip, label) in found.iter().zip(labels(&found)) {
+        out.push_str(&text[at..chip.from]);
+        at = chip.to;
+        if chip.kind == WORDS {
+            out.push_str(&label);
+            continue;
+        }
+        let from = out.len();
+        out.push_str(&text[chip.from..chip.to]);
+        chips.push(Chip {
+            source: from..out.len(),
+            label,
+        });
+    }
+    out.push_str(&text[at..]);
+    (out, chips)
+}
+
+fn labels(found: &[Found]) -> Vec<String> {
+    let mut paths: HashMap<&str, Vec<&str>> = HashMap::new();
+    for file in found.iter().filter_map(|chip| chip.file.as_ref()) {
+        let same = paths.entry(name(&file.path)).or_default();
+        if !same.contains(&&*file.path) {
+            same.push(&file.path);
+        }
+    }
+    let label = |chip: &Found| match &chip.file {
+        Some(file) => {
+            let same = paths.get(name(&file.path));
+            called(file, same.is_some_and(|same| same.len() > 1))
+        }
+        None if chip.kind == WORDS => chip.label.unwrap_or_default().to_owned(),
+        None => unescaped(chip.label.unwrap_or_default()),
+    };
+    found.iter().map(label).collect()
 }
 
 fn hidden(c: char) -> char {

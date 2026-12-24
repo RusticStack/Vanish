@@ -42,7 +42,8 @@ host can reach it.
 
 ## Decisions
 
-- Quitting closes tunnels and leaves the remote server running; only Stop and Remove end it.
+- Quitting closes tunnels and leaves the remote server running; only Stop and Remove end it. In a WSL
+  distribution the app stops it when it quits and nothing works there, so that WSL gives its memory back.
 - One server per account on a host (one data folder), not one per alias.
 - The server is sent from this computer; the host downloads nothing and needs no Node.
 - No pairing token or sign-in.

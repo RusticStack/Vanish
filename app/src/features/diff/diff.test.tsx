@@ -122,6 +122,13 @@ test("lines that are dragged over get one comment", async () => {
   const app = await start();
   await unfold(app, WORKER);
   await app.drag("15 >> nth=1", { y: 40 });
+  await app.waitFor("role:button[Quote]");
+  expect(app.count("label:Comment on these lines")).toBe(0);
+  // Other lines do not take the place of the ones it is about.
+  const field = "label:New comment";
+  await app.type(field, "Too many");
+  await app.drag("8 >> nth=0", { y: 40 });
+  expect(app.value(field)).toBe("Too many");
   await app.press("role:button[Quote]");
   await app.waitUntil(() => app.texts().some((text) => /^worker\.ts L\d+ to L\d+$/.test(text)));
 });

@@ -21,15 +21,15 @@ use vanish_core::dispatch::CommandSink;
 use vanish_core::effects::launches::{AccountFacts, Accounts};
 use vanish_core::effects::worker::{Execute, Worker, default_limits};
 use vanish_core::effects::{
-    Effects, Failure, Hold, Host, LaneLimits, LaunchSlot, Launches, PromptCommandResult, RepositoryFolder, TitleRequest,
-    WorkspaceFailure,
+    Effects, Failure, Hold, Host, LaneLimits, LaunchSlot, Launches, PromptCommandResult,
+    RepositoryFolder, TitleRequest, WorkspaceFailure,
 };
 use vanish_core::model::{
     AppContextNote, BoxFuture, ClaimOptions, Clock, Command, Commit, DispatchResult, DomainEvent,
-    Effect, EffectLane, EffectRequest, Error, ForkInput, OpenSession, Opened, PendingEffect, Plan, ProjectRecord,
-    ProviderAdapter, ProviderError, ProviderErrorKind, ProviderResult, ProviderSession, Records,
-    RequestAnswer, RollbackTarget, SteerInput, TerminalStatus, ThreadDisposition, TitleKind,
-    TurnInput, TurnTerminal, Update,
+    Effect, EffectLane, EffectRequest, Error, ForkInput, OpenSession, Opened, PendingEffect, Plan,
+    ProjectRecord, ProviderAdapter, ProviderError, ProviderErrorKind, ProviderResult,
+    ProviderSession, Records, RequestAnswer, RollbackTarget, SteerInput, TerminalStatus,
+    ThreadDisposition, TitleKind, TurnInput, TurnTerminal, Update,
 };
 use vanish_core::sessions::Sessions;
 use vanish_core::store::{Store, reads};
@@ -649,16 +649,9 @@ async fn serve(dir: &Path, crash: Option<String>) -> Failed<Server> {
     })
 }
 
-async fn until<F: Future<Output = bool>>(mut condition: impl FnMut() -> F) -> Outcome {
-    tokio::time::timeout(Duration::from_secs(300), async {
-        while !condition().await {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .map_err(|_| "the condition did not come true")?;
-    Ok(())
-}
+/// Looks this often without seeing anything move before it gives up. Counted in looks and not in
+/// seconds: each one reads the database, so on a busy computer they take longer too.
+const STILL: u32 = 3000;
 
 impl Server {
     /// `type status` of every effect, oldest first.
@@ -672,6 +665,21 @@ impl Server {
                 Ok(rows.collect::<Result<Vec<_>, _>>()?)
             })
             .await?)
+    }
+
+    /// Waits as long as effects or the doubles still move, however slowly.
+    async fn until<F: Future<Output = bool>>(&self, mut condition: impl FnMut() -> F) -> Outcome {
+        let (mut seen, mut still) = (None, 0);
+        while !condition().await {
+            let now = Some((self.outbox().await?, self.trace.lines().len()));
+            still = if now == seen { still + 1 } else { 0 };
+            seen = now;
+            if still == STILL {
+                return Err(format!("the condition did not come true: {seen:?}").into());
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        Ok(())
     }
 
     async fn idle(&self) -> bool {
@@ -727,7 +735,7 @@ impl Server {
     async fn settle(&self) -> Outcome {
         let effects = self.effects.clone();
         let workers = tokio::spawn(async move { effects.run().await });
-        let settled = until(async || self.idle().await).await;
+        let settled = self.until(async || self.idle().await).await;
         workers.abort();
         settled
     }
@@ -765,15 +773,16 @@ async fn a_first_message_runs_to_a_checkpoint_and_then_nothing_wakes() -> Outcom
     let server = serve(dir.path(), None).await?;
     let effects = server.effects.clone();
     let workers = tokio::spawn(async move { effects.run().await });
-    until(async || {
-        server.idle().await
-            && server
-                .run_status()
-                .await
-                .is_ok_and(|run| run == "completed")
-    })
-    .await
-    .map_err(|error| format!("{error}: {:?}", server.trace.lines()))?;
+    server
+        .until(async || {
+            server.idle().await
+                && server
+                    .run_status()
+                    .await
+                    .is_ok_and(|run| run == "completed")
+        })
+        .await
+        .map_err(|error| format!("{error}: {:?}", server.trace.lines()))?;
     assert_eq!(server.trace.count("start_turn:after"), 1);
     let checkpoints = server.checkpoints().await?;
     assert!(
@@ -829,7 +838,14 @@ async fn a_deleted_chat_that_cannot_be_cleared_holds_up_no_message() -> Outcome 
     assert!(left_over.is_err(), "{left_over:?}");
     let effects = server.effects.clone();
     let workers = tokio::spawn(async move { effects.run().await });
-    until(async || server.run_status().await.is_ok_and(|run| run == "completed")).await?;
+    server
+        .until(async || {
+            server
+                .run_status()
+                .await
+                .is_ok_and(|run| run == "completed")
+        })
+        .await?;
     assert!(!workers.is_finished());
     workers.abort();
     Ok(())
@@ -896,18 +912,27 @@ async fn a_lane_that_panics_goes_on_with_what_it_ran_and_what_waits() -> Outcome
         execute: Arc::clone(&slow) as _,
         passes: Arc::default(),
     };
-    // On a busy computer another lane could still be starting, and meet the broken clock instead.
-    let limits = |lane| LaneLimits {
-        running: usize::from(lane == EffectLane::Housekeeping) * 4,
-        ..default_limits(lane)
+    // The other lanes stand still, or one that still looks around after the start could take the
+    // panic, and nothing would end the first effect.
+    let only_this = |lane| match lane {
+        EffectLane::Housekeeping => default_limits(lane),
+        _ => LaneLimits {
+            running: 0,
+            hard_cap: 0,
+            slot_wait: Duration::ZERO,
+        },
     };
-    let running = tokio::spawn(async move { worker.run(limits).await });
-    server.enqueue("one", EffectRequest::TerminalCleanup {}).await?;
+    let running = tokio::spawn(async move { worker.run(only_this).await });
+    server
+        .enqueue("one", EffectRequest::TerminalCleanup {})
+        .await?;
     slow.first.notified().await;
     panics.store(1, Ordering::SeqCst);
     // The first holds it back: they are of one thread.
-    server.enqueue("two", EffectRequest::PreviewCleanup {}).await?;
-    until(async || server.idle().await).await?;
+    server
+        .enqueue("two", EffectRequest::PreviewCleanup {})
+        .await?;
+    server.until(async || server.idle().await).await?;
     assert_eq!(panics.load(Ordering::SeqCst), 0, "no lane panicked");
     let started = slow.started.lock().map_err(|_| "poisoned")?.clone();
     assert_eq!(started, ["one", "one", "two"]);
@@ -1156,17 +1181,18 @@ async fn after_the_turn(dir: &Path) -> Failed<Server> {
     prepare(dir).await?;
     let server = serve(dir, None).await?;
     server.step().await?;
-    until(async || {
-        server
-            .run_status()
-            .await
-            .is_ok_and(|run| run == "completed")
-            && server
-                .outbox()
+    server
+        .until(async || {
+            server
+                .run_status()
                 .await
-                .is_ok_and(|rows| rows.iter().any(|row| row == "checkpoint.capture pending"))
-    })
-    .await?;
+                .is_ok_and(|run| run == "completed")
+                && server
+                    .outbox()
+                    .await
+                    .is_ok_and(|rows| rows.iter().any(|row| row == "checkpoint.capture pending"))
+        })
+        .await?;
     Ok(server)
 }
 

@@ -1,6 +1,6 @@
 // The `Client` over vanish-client, which runs in Rust.
 import { computed } from "nsh";
-import { Alerts, Connections, Keybindings, LocalServer, Projects, Threads } from "vanish-native";
+import { Alerts, Connections, Keybindings, LocalServer, Machines, Projects, Threads } from "vanish-native";
 import type { Client } from "./client";
 import { APP_KEYBINDINGS } from "./keys/defaults";
 import { liveList, liveValue } from "./live";
@@ -30,7 +30,7 @@ export function nativeClient(): Client {
     deleteThread: ({ server, thread }) => Threads.delete(server, thread),
     sendMessage: ({ server, thread }, text) => Threads.send(server, thread, text),
     retryLocalServer: () => LocalServer.retry(),
-    stopLocalServer: () => LocalServer.stop(),
+    endServer: (server) => (server === "local" ? LocalServer.stop() : Machines.end(server)),
     quitEffects: () => LocalServer.quitEffects(),
   };
 }

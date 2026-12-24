@@ -8,6 +8,7 @@ use vanish_client::contracts::{
 };
 use vanish_client::settings::mcp::{self, WithoutSignIn};
 
+use super::mcp_icons::McpIcons;
 use super::rows::shared;
 use crate::live;
 
@@ -16,6 +17,8 @@ use crate::live;
 pub struct ChatSignIn {
     /// The name of the server.
     pub server: SharedString,
+    /// Its picture.
+    pub icon: Option<SharedString>,
     /// The conversation that waits for it.
     pub place: SharedString,
     /// The agent asked for it: it stands on a card.
@@ -31,13 +34,14 @@ pub enum ChatWithoutSignIn {
     Nothing,
 }
 
-pub fn of(item: &Item) -> Option<ChatSignIn> {
+pub fn of(item: &Item, icons: &McpIcons) -> Option<ChatSignIn> {
     let Item::SystemNotice(notice) = item else {
         return None;
     };
     let sign_in = notice.mcp_sign_in.as_ref()?;
     Some(ChatSignIn {
         server: shared(&sign_in.server),
+        icon: icons.of_server(&sign_in.server),
         place: shared(notice.provider_thread_id.as_ref()?.as_str()),
         requested: sign_in.requested.is_some(),
     })

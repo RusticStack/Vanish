@@ -18,6 +18,7 @@ indexmap = { version = "2", features = ["serde"] }
 jiff = "1.1"
 parking_lot = "0.12"
 percent-encoding = "2.3.2"
+pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 regex = "1"
 # `parity-svg`: its compact drawing cannot give an SVG that resvg, and so NSH, can show.
 merman = { version = "0.13", features = ["parity-svg", "system-timing"] }
