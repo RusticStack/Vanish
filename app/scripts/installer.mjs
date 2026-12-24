@@ -28,6 +28,25 @@ begin
       Result := 'The server of Vanish does not end. Close Vanish, choose "Stop and quit", and try again.';
 end;
 
+function AppIsOpen(): Boolean;
+begin
+  Result := False;
+  try
+    TFileStream.Create(ExpandConstant('{#SetupSetting("UninstallDisplayIcon")}'), fmOpenReadWrite).Free;
+  except
+    Result := True;
+  end;
+end;
+
+// The uninstaller closes no programs itself. An open app would stay, and start its server again.
+<event('InitializeUninstall')>
+function AskToClose(): Boolean;
+begin
+  Result := True;
+  while Result and AppIsOpen() do
+    Result := SuppressibleMsgBox('{#SetupSetting("AppName")} is still open. Close it and try again.', mbError, MB_RETRYCANCEL, IDCANCEL) = IDRETRY;
+end;
+
 // Vanish updates itself later without this installer, and Windows would go on showing the old one.
 <event('CurStepChanged')>
 procedure ForgetVersion(CurStep: TSetupStep);
