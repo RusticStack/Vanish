@@ -97,6 +97,24 @@ live("Orca is moved over, a chat that is open there as a copy, and a second time
   await later.waitFor("role:button[ada@harbor.example, Not signed in]", slow);
 });
 
+live("a project that was moved over does without an account", async () => {
+  const choose = async (app: Awaited<ReturnType<typeof providers>>, name: string) => {
+    await app.waitFor("role:combobox[Project]", slow);
+    await app.press("role:combobox[Project]");
+    await app.press(`role:option[${name}]`);
+  };
+  const app = await providers();
+  await choose(app, "lantern");
+  await app.press("role:switch[Use Codex in this project]");
+  await app.waitFor("Not in this project", slow);
+  const later = await providers();
+  await later.waitFor("role:button[Codex, Signed in]", slow);
+  await later.press("role:button[Codex, Signed in]");
+  await later.waitFor("Not used in lantern.", slow);
+  await later.press("role:button[Use in all projects]");
+  await later.waitUntil(() => !later.shows("Not used in lantern."), slow);
+});
+
 live("this computer has a name and an icon, which its server keeps", async () => {
   const more = "role:button[More for this computer]";
   const app = await settings("connections", more);
