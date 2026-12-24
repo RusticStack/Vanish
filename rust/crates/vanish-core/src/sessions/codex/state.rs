@@ -7,9 +7,10 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Weak};
 
 use serde_json::Value;
-use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TrySendError;
+use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
+use url::Url;
 use vanish_codex::{Codex, Event, EventKind, Received};
 use vanish_contracts::{
     DateTimeUtc, OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, ThreadId,
@@ -81,9 +82,20 @@ pub(super) struct State {
     pub compacted: HashSet<String>,
     /// Commands the user stopped: their end asks for no new turn.
     pub user_stopped: HashSet<String>,
+    /// Codex's own sign-ins to MCP servers by the server's name, each good for every thread.
+    pub mcp_sign_ins: HashMap<String, McpSignIn>,
     /// Names waiting for Codex to finish its resumes, by session; the latest wins.
     pub deferred_names: HashMap<u64, String>,
     finished: bool,
+}
+
+/// A sign-in Codex waits for at an address of its own.
+#[derive(Clone)]
+pub(super) struct McpSignIn {
+    pub redirect: Url,
+    pub state: String,
+    /// Whether it succeeded, once Codex says so.
+    pub end: watch::Sender<Option<bool>>,
 }
 
 impl State {
@@ -103,6 +115,7 @@ impl State {
             rate_limits: Value::Null,
             compacted: HashSet::new(),
             user_stopped: HashSet::new(),
+            mcp_sign_ins: HashMap::new(),
             deferred_names: HashMap::new(),
             finished: false,
         }

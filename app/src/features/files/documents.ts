@@ -104,6 +104,7 @@ const documents = new Kept<Document>(12, (document) => {
 function tellFailures(document: Document) {
   let told = "";
   return () => {
+    if (document.folder.startsWith(ATTACHED)) return;
     const { conflict, problem, unsaved } = untracked(document.state);
     markUnsaved(`file:${document.path}`, unsaved);
     const now = conflict ? "conflict" : (problem ?? "");
@@ -118,6 +119,10 @@ function tellFailures(document: Document) {
     });
   };
 }
+
+const ATTACHED = "attachment:";
+/** Stands in place of the folder of a file that came with a message. */
+export const attachedFolder = (id: string) => ATTACHED + id;
 
 /** An open file, while the caller is on screen. What was typed is written when it leaves. */
 export function useDocument(at: Accessor<{ server: string; folder: string; path: string } | null>): Accessor<Document | null> {

@@ -1051,7 +1051,8 @@ fn own_item_count(conn: &Connection, thread_id: &ThreadId) -> Result<u64, Error>
     )?;
     let rolled_back = count(
         conn,
-        "SELECT COUNT(*) FROM runs r JOIN items i ON i.run_id = r.id
+        // Runs outermost: few were rewound, and a long thread has thousands of items.
+        "SELECT COUNT(*) FROM runs r CROSS JOIN items i ON i.run_id = r.id
          WHERE r.thread_id = ?1 AND r.status = 'rolled_back' AND i.thread_id = ?1",
         [thread_id.as_str()],
     )?;
