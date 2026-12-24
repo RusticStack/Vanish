@@ -20,7 +20,7 @@ async function chat(title: string) {
   await app.press(`role:button[${title}]`);
   await app.waitFor(`role:header[${title}]`);
   // Nothing is sent before the chat is there.
-  await app.waitUntil(() => app.texts("label:Conversation").join("") !== "", { timeout: 15_000 });
+  await app.waitUntil(() => app.shows("No messages yet") || app.texts("label:Conversation").join("") !== "", { timeout: 15_000 });
   return app;
 }
 type App = Awaited<ReturnType<typeof chat>>;
