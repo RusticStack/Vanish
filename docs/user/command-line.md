@@ -46,7 +46,7 @@ vanish thread list
 
 ## Start with the computer
 
-The server normally starts with the app and ends when you quit. Phones, scheduled tasks and workflows need it all the time. Switch that on in **Settings → Maintenance → Background activity**, or run:
+The server normally starts with the app and ends when you quit. Phones, scheduled tasks and workflows need it all the time. Switch on **Start the server with its computer** in **Settings → Maintenance**, or run:
 
 ```sh
 vanish service install
