@@ -73,9 +73,9 @@ try {
   await server.chat("thread-harbor", "harbor", "Work in harbor", { branch: "work" });
   await server.chat("thread-wide", "wide", "Work in many files", { branch: "main" });
   await server.chat("thread-plain", "plain", "Work in a plain folder");
-  await server.chat("thread-agent", "agent", "Work with an agent", { branch: "main", model: "slow" });
+  await server.chat("thread-agent", "agent", "Work with an agent", { branch: "main", model: "bench-stream" });
   await turn("thread-agent", agent, { "src/a.ts": code("a", 33), "src/c.ts": code("c", 4) });
-  await wait(9_000);
+  await wait(12_000);
 
   // What the app writes into a file here asks for something to happen outside of it.
   const signal = `${agent}/signal.txt`;
