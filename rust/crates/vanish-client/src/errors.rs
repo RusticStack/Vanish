@@ -21,10 +21,8 @@ pub(crate) fn refusal<M: Rpc>(error: &CallError) -> Option<Refusal> {
     });
     if let Some(error) = declared {
         let value: serde_json::Value = vanish_contracts::json::from_str(error.get()).ok()?;
-        let tag = value
-            .get("_tag")
-            .and_then(|tag| tag.as_str())
-            .map(str::to_owned);
+        let named = |name| value.get(name)?.as_str().map(str::to_owned);
+        let tag = named("failure").or_else(|| named("_tag"));
         let message = vanish_contracts::json::from_str::<M::Error>(error.get())
             .ok()
             .map(|error| error.to_string())
@@ -59,7 +57,7 @@ pub enum CommandError {
     /// The command may or may not have been applied.
     #[error("{0} did not confirm the message within 60 seconds.")]
     Unconfirmed(String),
-    /// The server's typed refusal; `tag` is its error's `_tag`.
+    /// The server's typed refusal; `tag` is the reason its error gives (`failure`), else its `_tag`.
     #[error("{message}")]
     Refused {
         tag: Option<String>,

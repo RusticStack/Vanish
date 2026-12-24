@@ -285,8 +285,12 @@ test("a project with several repositories chooses which get a worktree", async (
   expect(app.enabled("role:button[Select none]")).toBe(false);
   // The project's folder has a branch of its own to start from.
   expect(app.count("label:Base branch")).toBe(0);
+  // New invented data forgets the project's repositories for a moment, which takes an open list away.
+  await app.keyboard.press("Escape");
   await sample(app, lantern({ folder: HARBOR, repository: false, branch: null }));
   await app.waitFor("Each repository starts from its own default branch");
+  await app.press("role:button[Repositories in the new worktree: No repositories]");
+  await app.waitFor("label:Base branch");
   await app.type("label:Base branch", "develop");
   await app.waitFor("Repositories start from develop where they have it");
 });
