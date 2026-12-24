@@ -16,8 +16,8 @@ export function Columns(props: { from?: boolean }) {
     <View class="min-h-8 flex-row items-center gap-4 border-b border-border px-4">
       <Text class="w-48 text-xs text-muted-foreground">Server</Text>
       <Text class="min-w-0 flex-1 text-xs text-muted-foreground">Address or command</Text>
-      {props.from ? <Text class="w-36 text-xs text-muted-foreground">From</Text> : null}
-      {props.from ? <View class="w-20" /> : null}
+      <If when={props.from}><Text class="w-36 text-xs text-muted-foreground">From</Text></If>
+      <If when={props.from}><View class="w-20" /></If>
     </View>
   );
 }

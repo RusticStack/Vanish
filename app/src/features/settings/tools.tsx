@@ -7,7 +7,7 @@ import { Button, SettingsGroup, SettingsRow, Select } from "../../ui";
 import { PageColumn } from "./page";
 import { ScopeBar } from "./ScopeBar";
 import { scope } from "./scope";
-import { AwayRow, FailedRow, LoadingRows, serversInView, serverValue } from "./servers";
+import { AwayRow, serversInView, serverValue, Unanswered } from "./servers";
 import { settingsData } from "./source";
 import { McpForm, newDraft } from "./tools/form";
 import { Columns, FoundLine, GroupLine, ServerLine } from "./tools/rows";
@@ -96,7 +96,7 @@ function ServerTools(props: { server: string; label: string }) {
         {row.server.off && !row.own ? (
           <Button size="sm" variant="outline" label="Turn on" disabled={fixed()} accessibilityLabel={`Turn ${name()} back on for agents in Vanish`} onPress={() => act(`Could not turn on ${name()}`, mcp.turnOn(props.server, name(), false))} />
         ) : null}
-        {row.own ? null : <Button size="icon-sm" variant="ghost-muted" icon="pencil" disabled={fixed()} accessibilityLabel={`Edit ${name()}`} hint="Edit" onPress={() => open("saved", name())} />}
+        <If when={!row.own}><Button size="icon-sm" variant="ghost-muted" icon="pencil" disabled={fixed()} accessibilityLabel={`Edit ${name()}`} hint="Edit" onPress={() => open("saved", name())} /></If>
         <Button size="icon-sm" variant="ghost-destructive" icon="trash-2" disabled={fixed()} accessibilityLabel={`Remove ${name()} from Vanish`} hint="Remove" onPress={() => void remove(name(), at(), row.own ? "project" : "server", !row.server.command)} />
       </>
     );
@@ -132,9 +132,9 @@ function ServerTools(props: { server: string; label: string }) {
       description={row.failure.needsSignIn ? `${row.failure.agent} needs a sign-in for it.` : `It did not start in ${row.failure.agent}.`}
     >
       <View class="flex-row items-center gap-2">
-        {row.failure.chat ? <Button size="sm" variant="ghost" label="Open chat" accessibilityLabel={`Open the chat that needs ${row.failure.name}`} onPress={() => navigate({ name: "chat", chat: { server: props.server, thread: row.failure.chat! } })} /> : null}
-        {row.failure.needsSignIn ? <Button size="sm" label="Sign in" accessibilityLabel={`Sign in to ${row.failure.name} for ${row.failure.agent}`} onPress={() => signIn.set({ server: props.server, project: project(), name: row.failure.name, chat: row.failure.chat ?? null })} /> : null}
-        {row.failure.removable ? <Button size="sm" variant="outline" icon="trash-2" label="Remove" accessibilityLabel={`Remove ${row.failure.name} from Vanish`} onPress={() => void remove(row.failure.name, project(), row.failure.origin, true)} /> : null}
+        <If when={row.failure.chat}><Button size="sm" variant="ghost" label="Open chat" accessibilityLabel={`Open the chat that needs ${row.failure.name}`} onPress={() => navigate({ name: "chat", chat: { server: props.server, thread: row.failure.chat! } })} /></If>
+        <If when={row.failure.needsSignIn}><Button size="sm" label="Sign in" accessibilityLabel={`Sign in to ${row.failure.name} for ${row.failure.agent}`} onPress={() => signIn.set({ server: props.server, project: project(), name: row.failure.name, chat: row.failure.chat ?? null })} /></If>
+        <If when={row.failure.removable}><Button size="sm" variant="outline" icon="trash-2" label="Remove" accessibilityLabel={`Remove ${row.failure.name} from Vanish`} onPress={() => void remove(row.failure.name, project(), row.failure.origin, true)} /></If>
       </View>
     </SettingsRow>
   );
@@ -174,7 +174,7 @@ function ServerTools(props: { server: string; label: string }) {
         </If>
         <If
           when={state().servers}
-          else={state().error ? <FailedRow title="Could not check your MCP servers" error={state().error!} onRetry={() => act("Could not check your MCP servers", mcp.check(props.server, project()))} /> : <LoadingRows rows={2} />}
+          else={<Unanswered title="Could not check your MCP servers" error={state().error} rows={2} onRetry={() => act("Could not check your MCP servers", mcp.check(props.server, project()))} />}
         >
           {(rows) => (
             <If when={rows().length > 0} else={<SettingsRow title="No MCP servers" description="Add one here, or from the servers your agents use below." />}>
@@ -194,7 +194,7 @@ function ServerTools(props: { server: string; label: string }) {
       >
         <If
           when={state().found}
-          else={state().foundError ? <FailedRow title="Could not read the configuration of your agents" error={state().foundError!} onRetry={() => act("Could not read the configuration of your agents", mcp.check(props.server, project()))} /> : <LoadingRows rows={2} />}
+          else={<Unanswered title="Could not read the configuration of your agents" error={state().foundError} rows={2} onRetry={() => act("Could not read the configuration of your agents", mcp.check(props.server, project()))} />}
         >
           <If
             when={found().length === 0}
