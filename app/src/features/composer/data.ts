@@ -1,6 +1,7 @@
 // What the composer reads and asks, by names of packages/contracts. A module of vanish-native
 // fills it in; `fixture.ts` does with invented data for tests and pictures.
-import type { ChatRef, DraftContext, Provider } from "../../shell/api";
+import type { ChatRef, DraftContext, DraftFile, Provider } from "../../shell/api";
+import type { DraftGroup } from "../../shell/draft-group";
 import type { WorkspaceChoice } from "../../shell/git";
 
 export type RuntimeMode = "approval-required" | "auto-accept-edits" | "auto" | "full-access";
@@ -45,7 +46,8 @@ export interface Model {
 /** A provider signed in with one account. */
 export interface ProviderInstance {
   instanceId: string;
-  driver: Provider;
+  /** Null for the replay agent, which has no mark. */
+  driver: Provider | null;
   label: string;
   /** Why its models cannot be used now: "Not signed in". */
   problem: string | null;
@@ -293,6 +295,8 @@ export interface Outgoing {
   contexts: readonly DraftContext[];
   /** Where a new chat works; null for a chat that has begun. */
   workspace: WorkspaceChoice | null;
+  /** The thread group a new chat starts in. */
+  group: DraftGroup | null;
 }
 
 /** A message put aside, with its attachments. */
@@ -387,7 +391,7 @@ export interface Composing {
   answer(request: AgentRequest, answers: Answers): Promise<void>;
   dismissQuestion(request: AgentRequest): Promise<void>;
   /** Starts the work a plan describes, here or in a new chat. */
-  implement(request: AgentRequest, newChat: boolean): Promise<void>;
+  implement(request: AgentRequest, newChat: boolean): Promise<ChatRef | null>;
   /** Puts a plan away; it stays in the chat. */
   dismissPlan(request: AgentRequest): Promise<void>;
   /** Null declines. */
@@ -413,8 +417,9 @@ export interface Composing {
 
 export type Marker = "@" | "$" | "/";
 
-/** A file of this computer, picked or pasted bytes, or a text too long for the message. */
-export type NewFile = { path: string } | { file: File } | { name: string; text: string };
+/** A file of this computer, picked or pasted bytes, a text too long for the message, or a file made
+ *  in the app. */
+export type NewFile = { path: string } | { file: File } | { name: string; text: string } | DraftFile;
 
 let open: ((target: Target) => Composing) | null = null;
 

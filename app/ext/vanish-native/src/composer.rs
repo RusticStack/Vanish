@@ -1,0 +1,1080 @@
+//! The message composer of one chat, or of a project's new chat: what it shows and what it does.
+//! The rules are in `vanish_client::composer`; here they meet the connection and TSX.
+
+mod attachments;
+mod part;
+mod state;
+mod types;
+
+use std::cell::Cell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
+
+use nsh_core::JsonValue;
+use nsh_core::prelude::*;
+use vanish_client::composer as logic;
+use vanish_client::{
+    ChatKey, Client, CommandError, Id, ServerKey, ServerSnapshot, ThreadCommand, Workspace,
+};
+
+pub use self::attachments::{files_folder, give_back, has_room};
+
+use self::attachments::folder;
+use self::part::Part;
+use self::state::{Shared, Stale, Target, keep_running, now};
+use self::types::{
+    ComposerApprovalDecision, ComposerAttachment, ComposerChat, ComposerChoice, ComposerContextUse,
+    ComposerDelivery, ComposerFile, ComposerGoal, ComposerGoalAction, ComposerGroup,
+    ComposerInteractionMode, ComposerMachine, ComposerMessage, ComposerModelSelection,
+    ComposerNotice, ComposerProvider, ComposerQueuedMessage, ComposerRequest, ComposerRuntimeMode,
+    ComposerStashed, ComposerStatus, ComposerSuggestion, ComposerSuggestionMarker, ComposerTurn,
+    ComposerWorkspaceMode,
+};
+use crate::live;
+
+const OFFLINE: &str = "Not connected to a server.";
+const NO_CHAT: &str = "Send a first message, then try again.";
+/// Files are searched when the user stops typing for this long.
+const TYPING: Duration = Duration::from_millis(120);
+
+thread_local! {
+    static STASH: Rc<Part<Vec<ComposerStashed>>> = Rc::default();
+    /// The folder was read and cleaned once.
+    static STARTED: Cell<bool> = const { Cell::new(false) };
+}
+
+pub fn register(registry: &mut Registry) {
+    registry.class::<Composer>();
+}
+
+/// Everything the composer of one target needs. All instances of a target share what the user
+/// typed, attached and chose.
+#[class]
+pub struct Composer {
+    shared: Rc<Shared>,
+    shown: Cell<bool>,
+}
+
+impl Drop for Composer {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+fn client() -> Result<Arc<Client>, String> {
+    live::client().ok_or_else(|| OFFLINE.to_owned())
+}
+
+fn told<T>(result: Result<T, CommandError>) -> Result<T, String> {
+    result.map_err(|error| logic::error_text(&error))
+}
+
+fn show_stash(stashed: &[logic::Stashed]) {
+    STASH.with(|stash| stash.set(stashed.iter().map(ComposerStashed::from).collect()));
+}
+
+/// Reads what was put aside and the files of messages that were not sent.
+fn start(client: &Client) {
+    if STARTED.with(|started| started.replace(true)) {
+        return;
+    }
+    let (Ok(folder), Ok(files)) = (folder(), files_folder()) else {
+        return;
+    };
+    let stash = logic::read_stash(client, folder.clone());
+    let kept = logic::read_kept(client, folder, files);
+    keep_running(async move {
+        match kept.await {
+            Ok(kept) => attachments::restore(kept),
+            Err(error) => eprintln!("vanish: {error}"),
+        }
+    });
+    keep_running(async move {
+        match stash.await {
+            Ok(stashed) => show_stash(&stashed),
+            Err(error) => eprintln!("vanish: {error}"),
+        }
+    });
+}
+
+impl Composer {
+    fn chat(&self) -> Result<ChatKey, String> {
+        self.shared.chat().ok_or_else(|| NO_CHAT.to_owned())
+    }
+
+    fn server(&self) -> Result<(Arc<Client>, Arc<ServerSnapshot>), String> {
+        let client = client()?;
+        let server = client.server(&self.shared.target.server);
+        server
+            .map(|server| (client, server))
+            .ok_or_else(|| OFFLINE.to_owned())
+    }
+
+    /// The chosen model as the server takes it.
+    fn wire_selection(
+        &self,
+        selection: Option<logic::Selection>,
+    ) -> Result<Option<vanish_client::contracts::ModelSelection>, String> {
+        let (_, server) = self.server()?;
+        selection
+            .map(|selection| logic::wire_selection(server.config.as_deref(), &selection))
+            .transpose()
+    }
+
+    fn made(&self, thread: &Id) -> ComposerChat {
+        ComposerChat {
+            server: self.shared.target.server.to_string(),
+            thread: thread.to_string(),
+        }
+    }
+
+    /// The folder the agent works in.
+    fn folder(&self, server: &ServerSnapshot) -> Option<String> {
+        let own = self.shared.target.thread.as_ref();
+        let thread = own.and_then(|thread| server.chats.threads.get(thread));
+        if let Some(worktree) = thread.and_then(|thread| thread.worktree_path.clone()) {
+            return Some(worktree);
+        }
+        let project = self.shared.project(server)?;
+        let project = server.chats.projects.get(&project)?;
+        Some(project.workspace_root.clone())
+    }
+
+    /// Notes that an answer is on its way, or tells that one is already.
+    fn begin(&self, request: &str, answer: Option<JsonValue>) -> Option<Id> {
+        let command = self
+            .shared
+            .local
+            .borrow_mut()
+            .answers
+            .begin(request, answer)?;
+        self.shared.reread(Stale::CHAT);
+        Some(command)
+    }
+
+    /// Sends an answer to its end. A refused one brings the request back.
+    fn answered(
+        &self,
+        request: String,
+        command: Id,
+        reply: logic::Reply<()>,
+    ) -> live::Kept<Result<(), String>> {
+        let shared = Rc::clone(&self.shared);
+        keep_running(async move {
+            let outcome = reply.await;
+            shared
+                .local
+                .borrow_mut()
+                .answers
+                .finish(&request, &command, &outcome);
+            shared.reread(Stale::CHAT);
+            told(outcome)
+        })
+    }
+
+    fn respond(
+        &self,
+        thread: &str,
+        request: String,
+        answer: logic::RequestAnswer,
+    ) -> Result<Option<live::Kept<Result<(), String>>>, String> {
+        let client = client()?;
+        let Some(command) = self.begin(&request, Some(answer.value())) else {
+            return Ok(None);
+        };
+        let chat = ChatKey::new(self.shared.target.server.clone(), thread);
+        let id: Id = request.as_str().into();
+        let reply = logic::answer_request(&client, &chat, &id, answer, &command);
+        Ok(Some(self.answered(request, command, reply)))
+    }
+
+    fn command(
+        &self,
+        command: ThreadCommand,
+    ) -> Result<vanish_client::Pending<vanish_client::Receipt>, String> {
+        Ok(client()?.thread_command(self.chat()?, command))
+    }
+
+    fn compose(&self, message: ComposerMessage) -> Result<Leaving, String> {
+        let (client, server) = self.server()?;
+        let contexts: Vec<logic::DraftContext> = serde_json::from_value(message.contexts)
+            .map_err(|_| "What is attached to the message cannot be read.".to_owned())?;
+        let selection = message.selection.map(logic::Selection::from);
+        let selection = self.wire_selection(selection)?;
+        let new_chat = match (&self.shared.target.thread, &self.shared.target.project) {
+            (Some(_), _) => None,
+            (None, Some(project)) => Some(project.clone()),
+            (None, None) => return Err("Choose a project first.".to_owned()),
+        };
+        let files = self.shared.take_for_sending(&message.attachments)?;
+        let linked = logic::linked_threads(&client.servers(), &message.text);
+        let (text, context) =
+            logic::message_text(&message.text, &contexts, &linked, !files.is_empty());
+        let chat = self.shared.chat_to_be();
+        let target = match new_chat {
+            None => logic::OutgoingTarget::Chat(chat.thread),
+            Some(project) => logic::OutgoingTarget::New {
+                thread: chat.thread,
+                project,
+                workspace: workspace(message.workspace),
+                group: message.group.map(ComposerGroup::chosen).transpose()?,
+                title: logic::title_seed(&message.text, &contexts, files.first_name().as_deref()),
+            },
+        };
+        let delivery = match message.delivery {
+            ComposerDelivery::Auto => vanish_client::Delivery::Auto,
+            ComposerDelivery::Queue => vanish_client::Delivery::Queue,
+            ComposerDelivery::Steer => vanish_client::Delivery::Steer,
+        };
+        let outgoing = logic::Outgoing {
+            target,
+            text,
+            context,
+            attachments: files.stored(),
+            selection,
+            runtime_mode: message.runtime_mode.into(),
+            interaction_mode: message.interaction_mode.into(),
+            delivery,
+            fresh_context: message.fresh_context,
+            compact_first: message.compact_first,
+        };
+        let sending = logic::send(&client, &server.key, outgoing);
+        if delivery == vanish_client::Delivery::Queue {
+            let mut local = self.shared.local.borrow_mut();
+            local.sent.push(sending.message.clone());
+        }
+        Ok(Leaving { files, sending })
+    }
+}
+
+/// A message on its way, with the files to give back when it does not arrive.
+struct Leaving {
+    files: attachments::Taken,
+    sending: logic::Sending,
+}
+
+fn workspace(choice: Option<types::ComposerWorkspace>) -> Workspace {
+    match choice {
+        None => Workspace::Root { branch: None },
+        Some(choice) => match (choice.mode, choice.worktree_path) {
+            (ComposerWorkspaceMode::Worktree, _) => Workspace::NewWorktree {
+                base_ref: choice.branch,
+                branch: None,
+                start_from_origin: Some(choice.start_from_origin),
+                repositories: choice.repositories,
+                repositories_branch: choice.repositories_branch,
+            },
+            (ComposerWorkspaceMode::Local, Some(path)) => Workspace::ExistingWorktree {
+                path,
+                branch: choice.branch,
+            },
+            (ComposerWorkspaceMode::Local, None) => Workspace::Root {
+                branch: choice.branch,
+            },
+        },
+    }
+}
+
+#[class]
+impl Composer {
+    /// The composer of a chat, or without one of the new chat of a project.
+    pub fn new(server: String, thread: Option<String>, project: Option<String>) -> Self {
+        let shared = Shared::of(Target {
+            server: ServerKey::new(server),
+            thread: thread.map(|thread| thread.as_str().into()),
+            project: project.map(|project| project.as_str().into()),
+        });
+        if let Some(client) = live::client() {
+            start(&client);
+        }
+        shared.enter();
+        Self {
+            shared,
+            shown: Cell::new(true),
+        }
+    }
+
+    /// A chat as a part of a message to another one, as picking it after @ puts it there.
+    pub fn chat_link(thread: String, title: String) -> String {
+        logic::thread_link(&thread, &title)
+    }
+
+    /// The screen goes away. What the user attached and chose stays for the next one.
+    pub fn close(&self) {
+        if self.shown.replace(false) {
+            self.shared.leave();
+        }
+    }
+
+    /// Whether anything can be sent.
+    pub fn status(&self) -> ComposerStatus {
+        self.shared.parts.status.now()
+    }
+
+    /// Hears when that changes.
+    pub fn on_status(&self, #[args(status)] listener: Callback<ComposerStatus>) -> Stop {
+        self.shared.parts.status.on_change(listener)
+    }
+
+    /// The turn a message would follow or reach.
+    pub fn turn(&self) -> ComposerTurn {
+        self.shared.parts.turn.now()
+    }
+
+    /// Hears when that changes.
+    pub fn on_turn(&self, #[args(turn)] listener: Callback<ComposerTurn>) -> Stop {
+        self.shared.parts.turn.on_change(listener)
+    }
+
+    /// What the agent waits for.
+    pub fn requests(&self) -> Vec<ComposerRequest> {
+        self.shared.parts.requests.now()
+    }
+
+    /// Hears when that changes.
+    pub fn on_requests(&self, #[args(requests)] listener: Callback<Vec<ComposerRequest>>) -> Stop {
+        self.shared.parts.requests.on_change(listener)
+    }
+
+    /// The messages that wait for the turn to end.
+    pub fn queue(&self) -> Vec<ComposerQueuedMessage> {
+        self.shared.parts.queue.now()
+    }
+
+    /// Hears when they change.
+    pub fn on_queue(&self, #[args(queue)] listener: Callback<Vec<ComposerQueuedMessage>>) -> Stop {
+        self.shared.parts.queue.on_change(listener)
+    }
+
+    /// What the agent works towards.
+    pub fn goal(&self) -> Option<ComposerGoal> {
+        self.shared.parts.goal.now()
+    }
+
+    /// Hears when that changes.
+    pub fn on_goal(&self, #[args(goal)] listener: Callback<Option<ComposerGoal>>) -> Stop {
+        self.shared.parts.goal.on_change(listener)
+    }
+
+    /// What to know before sending.
+    pub fn notices(&self) -> Vec<ComposerNotice> {
+        self.shared.parts.notices.now()
+    }
+
+    /// Hears when that changes.
+    pub fn on_notices(&self, #[args(notices)] listener: Callback<Vec<ComposerNotice>>) -> Stop {
+        self.shared.parts.notices.on_change(listener)
+    }
+
+    /// How full the agent's memory of the chat is.
+    pub fn context(&self) -> Option<ComposerContextUse> {
+        self.shared.parts.context.now()
+    }
+
+    /// Hears when that changes.
+    pub fn on_context(
+        &self,
+        #[args(context)] listener: Callback<Option<ComposerContextUse>>,
+    ) -> Stop {
+        self.shared.parts.context.on_change(listener)
+    }
+
+    /// Tokens worth summarizing before the next message.
+    pub fn compaction(&self) -> Option<f64> {
+        self.shared.parts.compaction.now()
+    }
+
+    /// Hears when that changes.
+    pub fn on_compaction(&self, #[args(tokens)] listener: Callback<Option<f64>>) -> Stop {
+        self.shared.parts.compaction.on_change(listener)
+    }
+
+    /// The accounts and their models.
+    pub fn providers(&self) -> Vec<ComposerProvider> {
+        self.shared.parts.providers.now()
+    }
+
+    /// Hears when they change.
+    pub fn on_providers(
+        &self,
+        #[args(providers)] listener: Callback<Vec<ComposerProvider>>,
+    ) -> Stop {
+        self.shared.parts.providers.on_change(listener)
+    }
+
+    /// The models with a star, as `instance/slug`.
+    pub fn favorites(&self) -> Vec<String> {
+        self.shared.parts.favorites.now()
+    }
+
+    /// Hears when they change.
+    pub fn on_favorites(&self, #[args(favorites)] listener: Callback<Vec<String>>) -> Stop {
+        self.shared.parts.favorites.on_change(listener)
+    }
+
+    /// What the next message is sent with.
+    pub fn choice(&self) -> ComposerChoice {
+        self.shared.parts.choice.now()
+    }
+
+    /// Hears when that changes.
+    pub fn on_choice(&self, #[args(choice)] listener: Callback<ComposerChoice>) -> Stop {
+        self.shared.parts.choice.on_change(listener)
+    }
+
+    /// The accounts this chat can go on with.
+    pub fn switchable(&self) -> Vec<String> {
+        self.shared.parts.switchable.now()
+    }
+
+    /// Hears when they change.
+    pub fn on_switchable(&self, #[args(instances)] listener: Callback<Vec<String>>) -> Stop {
+        self.shared.parts.switchable.on_change(listener)
+    }
+
+    /// The machines a new chat can start on.
+    pub fn machines(&self) -> Vec<ComposerMachine> {
+        self.shared.parts.machines.now()
+    }
+
+    /// Hears when they change.
+    pub fn on_machines(&self, #[args(machines)] listener: Callback<Vec<ComposerMachine>>) -> Stop {
+        self.shared.parts.machines.on_change(listener)
+    }
+
+    /// The files of the next message.
+    pub fn attachments(&self) -> Vec<ComposerAttachment> {
+        self.shared.parts.attachments.now()
+    }
+
+    /// Hears when they change.
+    pub fn on_attachments(
+        &self,
+        #[args(attachments)] listener: Callback<Vec<ComposerAttachment>>,
+    ) -> Stop {
+        self.shared.parts.attachments.on_change(listener)
+    }
+
+    /// The messages put aside, the same for all chats.
+    pub fn stashed(&self) -> Vec<ComposerStashed> {
+        STASH.with(|stash| stash.now())
+    }
+
+    /// Hears when they change.
+    pub fn on_stashed(&self, #[args(stashed)] listener: Callback<Vec<ComposerStashed>>) -> Stop {
+        STASH.with(|stash| stash.on_change(listener))
+    }
+
+    /// Marks a model, given as `instance/slug`, as a favorite, or no longer.
+    pub async fn set_favorite(this: Instance<Self>, model: String, on: bool) -> Result<(), String> {
+        let reply = this.with(|composer| {
+            let (instance, slug) = model.split_once('/').ok_or("There is no such model.")?;
+            let server = composer.shared.target.server.clone();
+            Ok::<_, String>(logic::set_favorite(&*client()?, server, instance, slug, on))
+        })?;
+        told(reply.await)
+    }
+
+    /// Another model for the next message. A chat keeps it.
+    pub async fn set_selection(
+        this: Instance<Self>,
+        selection: ComposerModelSelection,
+    ) -> Result<(), String> {
+        let started = this.with(|composer| {
+            let selection = logic::Selection::from(selection);
+            let wire = composer.wire_selection(Some(selection.clone()))?;
+            composer.shared.choose_selection(selection.clone());
+            composer.shared.reread(Stale::CHAT);
+            let (Some(chat), Some(wire)) = (composer.shared.chat(), wire) else {
+                return Ok(None);
+            };
+            let reply = logic::set_selection(&*client()?, chat, wire);
+            let shared = Rc::clone(&composer.shared);
+            Ok::<_, String>(Some(keep_running(async move {
+                let outcome = reply.await;
+                shared.finish_selection(&selection, outcome.is_ok());
+                shared.reread(Stale::CHAT);
+                told(outcome)
+            })))
+        })?;
+        match started {
+            Some(work) => work.await,
+            None => Ok(()),
+        }
+    }
+
+    /// What the agent may do without asking.
+    pub async fn set_runtime_mode(
+        this: Instance<Self>,
+        mode: ComposerRuntimeMode,
+    ) -> Result<(), String> {
+        let started = this.with(|composer| {
+            composer.shared.choose_runtime_mode(mode.into());
+            composer.shared.reread(Stale::CHAT);
+            if composer.shared.target.thread.is_none() {
+                return Ok(None);
+            }
+            let reply = composer.command(ThreadCommand::SetRuntimeMode(mode.into()))?;
+            let shared = Rc::clone(&composer.shared);
+            Ok::<_, String>(Some(keep_running(async move {
+                let outcome = reply.await;
+                shared.finish_runtime_mode(mode.into(), outcome.is_ok());
+                shared.reread(Stale::CHAT);
+                told(outcome.map(drop))
+            })))
+        })?;
+        match started {
+            Some(work) => work.await,
+            None => Ok(()),
+        }
+    }
+
+    /// Whether the agent works or only plans.
+    pub async fn set_interaction_mode(
+        this: Instance<Self>,
+        mode: ComposerInteractionMode,
+    ) -> Result<(), String> {
+        let started = this.with(|composer| {
+            composer.shared.choose_interaction_mode(mode.into());
+            composer.shared.reread(Stale::CHAT);
+            if composer.shared.target.thread.is_none() {
+                return Ok(None);
+            }
+            let reply = composer.command(ThreadCommand::SetInteractionMode(mode.into()))?;
+            let shared = Rc::clone(&composer.shared);
+            Ok::<_, String>(Some(keep_running(async move {
+                let outcome = reply.await;
+                shared.finish_interaction_mode(mode.into(), outcome.is_ok());
+                shared.reread(Stale::CHAT);
+                told(outcome.map(drop))
+            })))
+        })?;
+        match started {
+            Some(work) => work.await,
+            None => Ok(()),
+        }
+    }
+
+    /// Before the new chat goes to another machine or project: files and modes go along.
+    pub fn move_to(&self, server: String, project: Option<String>) {
+        let to = Shared::of(Target {
+            server: ServerKey::new(server),
+            thread: None,
+            project: project.map(|project| project.as_str().into()),
+        });
+        if Rc::ptr_eq(&to, &self.shared) {
+            return;
+        }
+        let choice = self.shared.parts.choice.now();
+        to.choose_runtime_mode(choice.runtime_mode.into());
+        to.choose_interaction_mode(choice.interaction_mode.into());
+        self.shared.move_files(&to);
+    }
+
+    /// What the user wrote in this chat, 0 for the newest.
+    pub fn history(&self, before: u32) -> Option<String> {
+        let chat = live::client()?.chat(&self.shared.chat()?)?;
+        logic::written_before(chat.data.as_deref()?, usize::try_from(before).ok()?)
+    }
+
+    /// Attaches files. Resolves to links for the message to those that stay where they are.
+    pub async fn attach(this: Instance<Self>, files: Vec<ComposerFile>) -> Result<String, String> {
+        let shared = this.with(|composer| Rc::clone(&composer.shared));
+        let files = files
+            .into_iter()
+            .filter_map(|file| match (file.path, file.bytes) {
+                (Some(path), _) => Some(logic::NewFile::Path(path.into())),
+                (None, Some(bytes)) => Some(logic::NewFile::Bytes {
+                    name: file.name,
+                    bytes,
+                }),
+                (None, None) => None,
+            })
+            .collect();
+        keep_running(shared.attach(files)).await
+    }
+
+    /// Removes a file from the message.
+    pub fn detach(&self, id: String) {
+        self.shared.detach(&id);
+    }
+
+    /// Uploads a file again.
+    pub fn retry_attachment(&self, id: String) {
+        self.shared.retry(&id);
+    }
+
+    /// Whether a text has a key or password of a known form in it.
+    pub fn has_key(&self, text: String) -> bool {
+        !logic::pasted_keys(&text).is_empty()
+    }
+
+    /// Keeps the keys of a text in private files and gives the text with the files' names.
+    pub async fn secure(this: Instance<Self>, text: String) -> Result<String, String> {
+        let reply = this.with(|composer| {
+            let keys = logic::pasted_keys(&text);
+            let chat = composer.shared.chat_to_be();
+            Ok::<_, String>(logic::secure_text(&*client()?, chat, text, keys))
+        })?;
+        told(reply.await)
+    }
+
+    /// The same for one value under a name.
+    pub async fn store_secret(
+        this: Instance<Self>,
+        name: String,
+        value: String,
+    ) -> Result<String, String> {
+        let reply = this.with(|composer| {
+            let chat = composer.shared.chat_to_be();
+            Ok::<_, String>(logic::keep_secret(&*client()?, chat, name, value))
+        })?;
+        told(reply.await)
+    }
+
+    /// What can follow a marker. An older question than the newest has no answers.
+    pub async fn suggest(
+        this: Instance<Self>,
+        marker: ComposerSuggestionMarker,
+        query: String,
+        at_start: bool,
+    ) -> Result<Vec<ComposerSuggestion>, String> {
+        let (shared, asked) = this.with(|composer| {
+            let mut local = composer.shared.local.borrow_mut();
+            local.asked += 1;
+            (Rc::clone(&composer.shared), local.asked)
+        });
+        if marker != ComposerSuggestionMarker::Mention {
+            return this.with(|composer| composer.suggest_commands(marker, &query, at_start));
+        }
+        let old = || shared.local.borrow().asked != asked;
+        if !query.trim().is_empty() {
+            timer(TYPING).await;
+            if old() {
+                return Ok(Vec::new());
+            }
+        }
+        let (mut found, files) = this.with(|composer| {
+            let (client, server) = composer.server()?;
+            let own = composer.shared.target.thread.as_ref();
+            let threads = logic::suggest_threads(&client.servers(), &server.key, own, &query);
+            let folder = composer.folder(&server);
+            let files = folder
+                .map(|folder| logic::find_files(&client, server.key.clone(), &folder, &query));
+            Ok::<_, String>((threads, files))
+        })?;
+        if let Some(files) = files {
+            match files.await {
+                Ok(files) => found.extend(logic::suggest_files(files)),
+                Err(error) if found.is_empty() => return Err(logic::error_text(&error)),
+                Err(_) => {}
+            }
+        }
+        if old() {
+            return Ok(Vec::new());
+        }
+        Ok(found.into_iter().map(ComposerSuggestion::from).collect())
+    }
+
+    /// Sends a message. Resolves to its chat, a new one for a new chat.
+    pub async fn send(
+        this: Instance<Self>,
+        message: ComposerMessage,
+    ) -> Result<ComposerChat, String> {
+        let work = this.with(|composer| {
+            let Leaving { files, sending } = composer.compose(message)?;
+            let made = composer.made(&sending.chat);
+            let shared = Rc::clone(&composer.shared);
+            Ok::<_, String>(keep_running(async move {
+                let outcome = sending.reply.await;
+                let mut local = shared.local.borrow_mut();
+                local.sent.retain(|message| *message != sending.message);
+                drop(local);
+                if outcome.is_ok() {
+                    shared.release(files, true);
+                    if shared.target.thread.is_none() {
+                        shared.forget_choices();
+                    }
+                } else {
+                    shared.give_back(files);
+                }
+                shared.reread(Stale::CHAT);
+                told(outcome).map(|()| made)
+            }))
+        })?;
+        work.await
+    }
+
+    /// Stops the turn.
+    pub async fn stop(this: Instance<Self>) -> Result<(), String> {
+        let work = this.with(|composer| {
+            let run: Option<Id> = composer
+                .shared
+                .parts
+                .turn
+                .now()
+                .run_id
+                .map(|run| run.as_str().into());
+            let reply = composer.command(ThreadCommand::Interrupt { run: run.clone() })?;
+            let shared = Rc::clone(&composer.shared);
+            shared.local.borrow_mut().stop = Some(logic::StopPress { run, at: now() });
+            shared.reread(Stale::CHAT);
+            Ok::<_, String>(keep_running(async move {
+                let outcome = reply.await;
+                if outcome.is_err() {
+                    shared.local.borrow_mut().stop = None;
+                    shared.reread(Stale::CHAT);
+                }
+                told(outcome.map(drop))
+            }))
+        })?;
+        work.await
+    }
+
+    /// Goes on where the agent was cut off, or with the messages that wait.
+    pub async fn resume(this: Instance<Self>) -> Result<(), String> {
+        let reply = this.with(|composer| {
+            let selection = composer.wire_selection(composer.shared.selection())?;
+            Ok::<_, String>(logic::resume(&*client()?, composer.chat()?, selection))
+        })?;
+        told(reply.await)
+    }
+
+    /// Sends a waiting message now.
+    pub async fn send_queued(this: Instance<Self>, run_id: String) -> Result<(), String> {
+        let reply = this.with(|composer| {
+            Ok::<_, String>(logic::send_queued(
+                &*client()?,
+                composer.chat()?,
+                run_id.as_str().into(),
+            ))
+        })?;
+        told(reply.await)
+    }
+
+    /// Changes the text of a waiting message.
+    pub async fn edit_queued(
+        this: Instance<Self>,
+        run_id: String,
+        text: String,
+    ) -> Result<(), String> {
+        let reply = this.with(|composer| {
+            Ok::<_, String>(logic::edit_queued(
+                &*client()?,
+                &composer.chat()?,
+                &run_id,
+                &text,
+            ))
+        })?;
+        told(reply.await)
+    }
+
+    /// Moves a waiting message in front of another one, or to the end.
+    pub async fn move_queued(
+        this: Instance<Self>,
+        run_id: String,
+        before: Option<String>,
+    ) -> Result<(), String> {
+        let command = ThreadCommand::ReorderQueued {
+            run: run_id.as_str().into(),
+            before: before.map(|before| before.as_str().into()),
+        };
+        let reply = this.with(|composer| composer.command(command))?;
+        told(reply.await.map(drop))
+    }
+
+    /// Takes a waiting message back.
+    pub async fn remove_queued(this: Instance<Self>, run_id: String) -> Result<(), String> {
+        let command = ThreadCommand::CancelQueued {
+            run: run_id.as_str().into(),
+        };
+        let reply = this.with(|composer| composer.command(command))?;
+        told(reply.await.map(drop))
+    }
+
+    /// Answers an approval. `thread` is the chat that asks: this one or a child of it.
+    pub async fn decide(
+        this: Instance<Self>,
+        thread: String,
+        request: String,
+        decision: ComposerApprovalDecision,
+        feedback: Option<String>,
+    ) -> Result<(), String> {
+        let answer = logic::RequestAnswer::Decision {
+            decision: decision.into(),
+            feedback,
+        };
+        match this.with(|composer| composer.respond(&thread, request, answer))? {
+            Some(work) => work.await,
+            None => Ok(()),
+        }
+    }
+
+    /// Answers questions, by their ids.
+    pub async fn answer(
+        this: Instance<Self>,
+        thread: String,
+        request: String,
+        answers: JsonValue,
+    ) -> Result<(), String> {
+        let answer = logic::RequestAnswer::Answers(answers);
+        match this.with(|composer| composer.respond(&thread, request, answer))? {
+            Some(work) => work.await,
+            None => Ok(()),
+        }
+    }
+
+    /// Closes questions without an answer.
+    pub async fn dismiss_question(
+        this: Instance<Self>,
+        thread: String,
+        request: String,
+    ) -> Result<(), String> {
+        let answer = logic::RequestAnswer::Dismissed;
+        match this.with(|composer| composer.respond(&thread, request, answer))? {
+            Some(work) => work.await,
+            None => Ok(()),
+        }
+    }
+
+    /// Starts the work of a plan. Resolves to the new chat, when it was to be one.
+    pub async fn implement(
+        this: Instance<Self>,
+        request: String,
+        new_chat: bool,
+    ) -> Result<Option<ComposerChat>, String> {
+        let started = this.with(|composer| {
+            let client = client()?;
+            let chat = composer.chat()?;
+            let requests = composer.shared.parts.requests.now();
+            let plan = requests.into_iter().find(|asked| asked.id == request);
+            let plan = plan
+                .and_then(|asked| asked.plan)
+                .ok_or("The plan is no longer open.")?;
+            let plan = logic::ProposedPlan {
+                title: plan.title,
+                markdown: plan.markdown,
+            };
+            let selection = composer.wire_selection(composer.shared.selection())?;
+            let Some(command) = composer.begin(&request, Some(JsonValue::Bool(new_chat))) else {
+                return Ok(None);
+            };
+            let id: Id = request.as_str().into();
+            let (made, reply) = if new_chat {
+                let (thread, reply) = logic::implement_plan_in_new_chat(&client, chat, id, plan);
+                (Some(composer.made(&thread)), reply)
+            } else {
+                (
+                    None,
+                    logic::implement_plan(&client, chat, id, plan, selection),
+                )
+            };
+            Ok::<_, String>(Some((made, composer.answered(request, command, reply))))
+        })?;
+        match started {
+            Some((made, work)) => work.await.map(|()| made),
+            None => Ok(None),
+        }
+    }
+
+    /// Puts a plan away; it stays in the chat.
+    pub fn dismiss_plan(&self, request: String) {
+        self.shared.local.borrow_mut().dismissed.insert(request);
+        self.shared.reread(Stale::CHAT);
+    }
+
+    /// Gives the agent a secret, by the names of its fields. Null declines.
+    pub async fn answer_secret(
+        this: Instance<Self>,
+        request: String,
+        values: Option<BTreeMap<String, String>>,
+    ) -> Result<(), String> {
+        let started = this.with(|composer| {
+            let client = client()?;
+            let chat = composer.chat()?;
+            let Some(command) = composer.begin(&request, None) else {
+                return Ok(None);
+            };
+            let id: Id = request.as_str().into();
+            let values = values.map(|values| values.into_iter().collect());
+            let reply = logic::answer_secret(&client, &chat, &id, values);
+            Ok::<_, String>(Some(composer.answered(request, command, reply)))
+        })?;
+        match started {
+            Some(work) => work.await,
+            None => Ok(()),
+        }
+    }
+
+    /// Lets the chat move to another machine. Without one the agent stays.
+    pub async fn answer_handoff(
+        this: Instance<Self>,
+        request: String,
+        environment_id: Option<String>,
+        project_id: Option<String>,
+    ) -> Result<(), String> {
+        let started = this.with(|composer| {
+            let client = client()?;
+            let chat = composer.chat()?;
+            let place = environment_id
+                .map(|environment| (environment, project_id.map(|id| id.as_str().into())));
+            let Some(command) = composer.begin(&request, None) else {
+                return Ok(None);
+            };
+            let id: Id = request.as_str().into();
+            let reply = logic::answer_handoff(&client, chat, &id, place);
+            Ok::<_, String>(Some(composer.answered(request, command, reply)))
+        })?;
+        match started {
+            Some(work) => work.await,
+            None => Ok(()),
+        }
+    }
+
+    /// Does what a notice offers, or puts it away.
+    pub async fn act(
+        this: Instance<Self>,
+        notice: String,
+        action: Option<String>,
+    ) -> Result<(), String> {
+        let reply = this.with(|composer| {
+            let Some(name) = action else {
+                composer.shared.local.borrow_mut().dismissed.insert(notice);
+                composer.shared.reread(Stale::CHAT);
+                return Ok(None);
+            };
+            let action = {
+                let local = composer.shared.local.borrow();
+                let mut notices = local.notices.iter().filter(|held| held.id == notice);
+                let actions = notices.next().map(|held| held.actions.clone());
+                let mut actions = actions.unwrap_or_default().into_iter();
+                actions.find(|(action, _)| action.name() == name)
+            };
+            let (action, _) = action.ok_or("That is no longer possible.")?;
+            Ok::<_, String>(Some(logic::act(&*client()?, composer.chat()?, action)))
+        })?;
+        match reply {
+            Some(reply) => told(reply.await),
+            None => Ok(()),
+        }
+    }
+
+    /// Goes on with the goal, or drops it.
+    pub async fn set_goal(this: Instance<Self>, action: ComposerGoalAction) -> Result<(), String> {
+        let step = match action {
+            ComposerGoalAction::Resume => logic::GoalStep::Resume,
+            ComposerGoalAction::Clear => logic::GoalStep::Clear,
+        };
+        let reply = this.with(|composer| {
+            Ok::<_, String>(logic::change_goal(&*client()?, composer.chat()?, step))
+        })?;
+        told(reply.await)
+    }
+
+    /// Puts a text and the files aside.
+    pub async fn stash(this: Instance<Self>, text: String) -> Result<(), String> {
+        let work = this.with(|composer| {
+            let client = client()?;
+            let folder = folder()?;
+            let files = composer.shared.take_for_stash()?;
+            let reply = logic::put_aside(&client, folder, text, files.files());
+            let shared = Rc::clone(&composer.shared);
+            Ok::<_, String>(keep_running(async move {
+                let outcome = reply.await;
+                match &outcome {
+                    Ok(stashed) => {
+                        show_stash(stashed);
+                        shared.release(files, false);
+                    }
+                    Err(_) => shared.give_back(files),
+                }
+                told(outcome.map(drop))
+            }))
+        })?;
+        work.await
+    }
+
+    /// Takes a message back: its files are here again, its text is the answer.
+    pub async fn unstash(this: Instance<Self>, id: String) -> Result<String, String> {
+        let work = this.with(|composer| {
+            let reply = logic::take_back(
+                &*client()?,
+                folder()?,
+                id.as_str().into(),
+                Some(files_folder()?),
+            );
+            let shared = Rc::clone(&composer.shared);
+            Ok::<_, String>(keep_running(async move {
+                let (taken, left) = told(reply.await)?;
+                show_stash(&left);
+                let taken = taken.ok_or("The prompt is gone.")?;
+                shared.add(taken.files);
+                Ok::<_, String>(taken.text)
+            }))
+        })?;
+        work.await
+    }
+
+    /// Deletes a message that was put aside.
+    pub async fn drop_stashed(this: Instance<Self>, id: String) -> Result<(), String> {
+        let reply = this.with(|_| {
+            Ok::<_, String>(logic::take_back(
+                &*client()?,
+                folder()?,
+                id.as_str().into(),
+                None,
+            ))
+        })?;
+        let (_, left) = told(reply.await)?;
+        show_stash(&left);
+        Ok(())
+    }
+
+    /// Opens a chat beside this one that knows what was said.
+    pub async fn start_side_chat(
+        this: Instance<Self>,
+        text: String,
+    ) -> Result<ComposerChat, String> {
+        let (made, reply) = this.with(|composer| {
+            let selection = composer.wire_selection(composer.shared.selection())?;
+            let mode = composer.shared.parts.choice.now().runtime_mode.into();
+            let (thread, reply) =
+                logic::start_side_chat(&*client()?, composer.chat()?, text, selection, mode);
+            Ok::<_, String>((composer.made(&thread), reply))
+        })?;
+        told(reply.await).map(|()| made)
+    }
+
+    /// Makes a new chat that goes on after the last answer.
+    pub async fn fork(this: Instance<Self>) -> Result<ComposerChat, String> {
+        let (made, reply) = this.with(|composer| {
+            let (thread, reply) = logic::fork(&*client()?, composer.chat()?);
+            Ok::<_, String>((composer.made(&thread), reply))
+        })?;
+        told(reply.await).map(|()| made)
+    }
+}
+
+impl Composer {
+    fn suggest_commands(
+        &self,
+        marker: ComposerSuggestionMarker,
+        query: &str,
+        at_start: bool,
+    ) -> Result<Vec<ComposerSuggestion>, String> {
+        let (client, server) = self.server()?;
+        let chat = self.shared.chat().and_then(|chat| client.chat(&chat));
+        let selection = self.shared.selection();
+        let folder = self.folder(&server);
+        let place = logic::Place {
+            chat: chat.as_ref().and_then(|chat| chat.data.as_deref()),
+            config: server.config.as_deref(),
+            selection: selection.as_ref(),
+            folder: folder.as_deref(),
+        };
+        let found = logic::suggest(place, marker.into(), query, at_start);
+        Ok(found.into_iter().map(ComposerSuggestion::from).collect())
+    }
+}

@@ -15,6 +15,7 @@ use crate::contracts::{
 use crate::{Phase, ThreadShell};
 
 use super::model::Millis;
+use super::world::Index;
 
 pub(crate) fn millis(at: Option<DateTimeUtc>) -> Option<Millis> {
     at.map(DateTimeUtc::epoch_millis)
@@ -76,8 +77,12 @@ pub(crate) struct Thread<'a> {
     pub remote_working: bool,
     /// None also while its server has groups off.
     pub group: Option<&'a ThreadGroup>,
-    /// It has a row of its own in some list.
+    /// It can have a row of its own; see `World::listed`.
     pub listed: bool,
+    /// Where the conversation went on when it moved to another server.
+    pub moved_to: Option<Index>,
+    /// No tag and no move hides it, though it may have no row of its own.
+    pub visible: bool,
 }
 
 struct Task<'a> {
@@ -133,7 +138,7 @@ impl<'a> Thread<'a> {
         let parked = holds_completion && shell.status != Status::Failed;
         let activity = shell.activity_run_status.flatten();
         let has_runtime = shell.latest_run_id.is_some() || parked || activity.is_some();
-        let runtime = has_runtime.then(|| match activity {
+        let runtime = has_runtime.then_some(match activity {
             _ if parked => Status::Idle,
             Some(ActivityStatus::Preparing) => Status::Preparing,
             Some(ActivityStatus::Starting) => Status::Starting,
@@ -175,6 +180,8 @@ impl<'a> Thread<'a> {
             remote_working: false,
             group: groups.then(|| shell.group.as_ref()?.as_ref()).flatten(),
             listed: false,
+            moved_to: None,
+            visible: false,
         }
     }
 
@@ -213,6 +220,16 @@ impl<'a> Thread<'a> {
 
     pub fn is_settled(&self) -> bool {
         self.shell.settled_override == Some(SettledOverride::Settled)
+    }
+
+    pub fn is_archived(&self) -> bool {
+        self.shell.archived_at.is_some()
+    }
+
+    /// The server is writing a title for it.
+    pub fn is_retitling(&self) -> bool {
+        let regeneration = &self.shell.title_regeneration;
+        regeneration.as_ref().is_some_and(Option::is_some)
     }
 
     pub fn is_pinned(&self) -> bool {
@@ -392,27 +409,35 @@ impl<'a> Thread<'a> {
         (!wants_a_look && !was_moved).then_some(completed + GRACE)
     }
 
-    /// Until when a message just sent counts as a turn about to start; the end of time while one
-    /// is starting.
-    fn queued_until(&self, now: Millis) -> Option<Millis> {
+    /// Whether a turn is about to start, and when time alone changes the answer. A message just
+    /// sent counts as one.
+    fn is_queued(&self, now: Millis) -> (bool, Option<Millis>) {
         const GRACE: Millis = 120_000;
         if matches!(
             self.runtime,
             Some(Status::Preparing | Status::Queued | Status::Starting)
         ) {
-            return Some(Millis::MAX);
+            return (true, None);
         }
-        let sent = millis(self.shell.latest_user_message_at)?;
-        if (now - sent).abs() > GRACE {
-            return None;
-        }
+        let Some(sent) =
+            millis(self.shell.latest_user_message_at).filter(|sent| now <= sent + GRACE)
+        else {
+            return (false, None);
+        };
         let answered = self.run.is_some_and(|run| {
             [run.requested, run.started, run.completed]
                 .into_iter()
                 .flatten()
                 .any(|at| at >= sent)
         });
-        (!answered).then_some(sent + GRACE + 1)
+        if answered {
+            (false, None)
+        } else if now < sent - GRACE {
+            // Another machine's clock is ahead.
+            (false, Some(sent - GRACE))
+        } else {
+            (true, Some(sent + GRACE + 1))
+        }
     }
 
     fn asks_more_than_a_question(&self) -> bool {
@@ -429,10 +454,8 @@ impl<'a> Thread<'a> {
         if self.asks_more_than_a_question() || self.child_request.is_some() {
             return (false, None);
         }
-        match self.queued_until(now) {
-            None => (true, None),
-            Some(until) => (false, (until != Millis::MAX).then_some(until)),
-        }
+        let (is_queued, changes_at) = self.is_queued(now);
+        (!is_queued, changes_at)
     }
 
     /// The failure that would end a snooze: None without one, `Some(None)` when it has no date.
@@ -494,11 +517,14 @@ impl<'a> Thread<'a> {
         }
     }
 
-    /// Whether it woke and nobody has looked at it since.
+    /// When it came back from a snooze, while nobody has looked at it since.
+    pub fn unseen_wake(&self, now: Millis) -> Option<Millis> {
+        self.woke_at(now)
+            .filter(|woke| self.visited().is_none_or(|seen| seen < *woke))
+    }
+
+    /// Whether the list says that it woke.
     pub fn is_woke(&self, now: Millis) -> bool {
-        !self.is_settled()
-            && self
-                .woke_at(now)
-                .is_some_and(|woke| self.visited().is_none_or(|seen| seen < woke))
+        !self.is_settled() && self.unseen_wake(now).is_some()
     }
 }

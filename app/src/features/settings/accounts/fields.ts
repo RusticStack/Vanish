@@ -61,7 +61,7 @@ export const configFields: Record<Provider, readonly ConfigField[]> = {
     { key: "apiKey", label: "API key", description: "A Gemini or Vertex AI express key. Kept in the server's secret store.", placeholder: "Optional", control: "secret", visibleWhen: { key: "authMethod", values: ["gemini-api-key", "agent-platform"] } },
     { key: "gcpProject", label: "GCP project", description: "Needed for Gemini Enterprise, and for Agent Platform without a key.", placeholder: "my-project-id", control: "text", visibleWhen: { key: "authMethod", values: ["oauth-business", "agent-platform"] } },
     { key: "gcpLocation", label: "GCP location", description: "Region for Gemini Enterprise or Agent Platform.", placeholder: "us-central1", control: "text", visibleWhen: { key: "authMethod", values: ["oauth-business", "agent-platform"] } },
-    { key: "binaryPath", label: "Program path", description: "Leave empty to choose by itself.", placeholder: "Automatic", control: "text" },
+    { key: "binaryPath", label: "Program path", description: "Leave empty to find it automatically.", placeholder: "Automatic", control: "text" },
   ],
 };
 

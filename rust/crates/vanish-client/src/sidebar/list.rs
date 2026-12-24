@@ -35,7 +35,10 @@ pub fn build(servers: &[ServerSnapshot], options: &ListOptions) -> List {
         world: &world,
         directory: &directory,
         options,
-        open: options.open.as_ref().and_then(|open| world.row_of(open)),
+        open: options
+            .open
+            .as_ref()
+            .and_then(|open| world.row_of(open, &options.hidden_servers)),
         labels: server_labels(servers),
         icons: None,
         rows: Vec::new(),
@@ -403,6 +406,7 @@ impl<'a> Builder<'a> {
         for thread in threads() {
             pull_requests::collect(thread.shell, &mut keys);
         }
+        let icon = self.icon(&group.id).or(group.icon.as_ref()).cloned();
         self.push(
             format!("group:{}:{id}", name(section)),
             RowBody::Group(GroupRow {
@@ -410,7 +414,7 @@ impl<'a> Builder<'a> {
                 collapse_key,
                 section,
                 name: group.name.clone(),
-                icon: self.icon(&group.id).cloned().or_else(|| group.icon.clone()),
+                icon,
                 members: members.iter().map(|&index| world.key(index)).collect(),
                 partial,
                 collapsed,
@@ -441,7 +445,7 @@ impl<'a> Builder<'a> {
         let (world, options) = (self.world, self.options);
         let icons = self.icons.get_or_insert_with(|| {
             let mut icons = HashMap::new();
-            for (_, thread) in world.listed() {
+            for thread in world.visible() {
                 if let Some(group) = thread.group
                     && let Some(icon) = &group.icon
                     && !options
@@ -479,10 +483,7 @@ impl<'a> Builder<'a> {
                 look,
                 section,
                 title: shell.title.clone(),
-                retitling: shell
-                    .title_regeneration
-                    .as_ref()
-                    .is_some_and(Option::is_some),
+                retitling: thread.is_retitling(),
                 project: project.map(|project| project.key.clone()),
                 project_title: project
                     .and(place)
@@ -581,5 +582,63 @@ fn subagents(thread: &Thread) -> u32 {
                 .filter(|task| matches!(task, BackgroundTask::Subagent(_)))
                 .count(),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::super::sample::{HOUR, NOW, at, home, with_projects};
+    use super::super::{GroupingMode, ProjectGrouping, projects};
+    use super::*;
+
+    #[test]
+    fn an_empty_list_says_why() {
+        let options = ListOptions {
+            now: NOW,
+            ..ListOptions::default()
+        };
+        let empty = |server: &ServerSnapshot, options: &ListOptions| {
+            build(std::slice::from_ref(server), options).empty
+        };
+        let mut waiting = home(&[]);
+        waiting.chats.status = SyncStatus::Synchronizing;
+        assert_eq!(empty(&waiting, &options), Some(Empty::Loading));
+        assert_eq!(empty(&home(&[]), &options), Some(Empty::NoProjects));
+
+        let settled = json!({
+            "projectId": "app",
+            "settledOverride": "settled",
+            "settledAt": at(-HOUR),
+        });
+        let app = [("app", json!({})), ("other", json!({}))];
+        let idle = with_projects(home(&[]), &app);
+        assert_eq!(empty(&idle, &options), Some(Empty::NoThreads));
+        let done = with_projects(home(&[("done", settled)]), &app);
+        assert_eq!(empty(&done, &options), None, "the shelf shows");
+
+        let grouping = ProjectGrouping {
+            mode: GroupingMode::Separate,
+            ..ProjectGrouping::default()
+        };
+        let servers = std::slice::from_ref(&done);
+        let entries = projects(servers, &grouping, super::super::ProjectOrder::Updated, &[]);
+        for entry in entries {
+            let scoped = ListOptions {
+                scope: [entry.key.clone()].into(),
+                grouping: grouping.clone(),
+                ..options.clone()
+            };
+            let settled = &*entry.title == "app";
+            let why = Some(Empty::NoneInScope { settled });
+            assert_eq!(empty(&done, &scoped), why, "{}", entry.title);
+        }
+
+        let hidden = ListOptions {
+            hidden_servers: [done.key.clone()].into(),
+            ..options
+        };
+        assert_eq!(empty(&done, &hidden), Some(Empty::NoneOnServers));
     }
 }

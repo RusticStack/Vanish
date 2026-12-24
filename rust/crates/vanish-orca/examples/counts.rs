@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use vanish_orca::{Continuation, Models, Provider, ScanOptions, read_history, scan, wire};
+use vanish_contracts::OrcaScan;
+use vanish_orca::{Continuation, Models, Provider, ScanOptions, read_history, scan};
 
 fn count(rows: impl IntoIterator<Item = String>) -> BTreeMap<String, usize> {
     rows.into_iter().fold(BTreeMap::new(), |mut map, row| {
@@ -49,6 +50,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         count(found.chats.iter().map(|c| {
             let how = match &c.continuation {
                 Continuation::HistoryOnly { reason } => reason.clone(),
+                Continuation::Antigravity { app_data_dir, .. } => {
+                    format!("resumable {app_data_dir}")
+                }
                 _ => "resumable".to_owned(),
             };
             format!(
@@ -78,7 +82,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
     );
 
-    let screen = wire::Scan::from(&found);
+    let screen = OrcaScan::from(&found);
     println!(
         "on the wire: {} KiB, {} KiB of them for {} chats",
         serde_json::to_vec(&screen)?.len() / 1024,
@@ -90,7 +94,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let models = Models::from_manifest(&std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../apps/server/src/provider/model-manifest.json"
+        "/../vanish-providers/model-manifest.json"
     ))?)?;
     for provider in [Provider::Antigravity, Provider::Codex, Provider::Claude] {
         let (mut named, mut leveled) = (0, 0);

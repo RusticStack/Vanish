@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::task::{Id, JoinSet};
 use tokio::time::Instant;
 
@@ -43,6 +43,9 @@ pub enum Failure {
     TimedOut(Duration),
     /// What the effect could not do, in today's words.
     Execution(String),
+    /// A delegated start whose account lost its room before the prompt went out. It waits
+    /// again inside the same attempt and never reaches the outbox.
+    NotAdmitted,
 }
 
 impl From<Error> for Failure {
@@ -70,6 +73,7 @@ impl Failure {
         match self {
             Self::RunStateMissing(message) | Self::Execution(message) => message.clone(),
             Self::TimedOut(limit) => format!("Timed out after {}s.", limit.as_secs()),
+            Self::NotAdmitted => "The turn has to wait for its account.".to_owned(),
             Self::Error(error) => describe(error),
         }
     }
@@ -132,6 +136,29 @@ pub fn starting_run(request: &EffectRequest) -> Option<&vanish_contracts::RunId>
     }
 }
 
+/// `tokio::time::timeout` that stands still while a turn start waits for its turn (a quota
+/// may take days to reset), and starts over when it goes on. `None` when the limit passed.
+async fn limited<T>(
+    limit: Duration,
+    waiting: Option<watch::Receiver<bool>>,
+    work: impl Future<Output = T>,
+) -> Option<T> {
+    let Some(mut waiting) = waiting else {
+        return tokio::time::timeout(limit, work).await.ok();
+    };
+    let mut work = std::pin::pin!(work);
+    let mut open = true;
+    loop {
+        let paused = open && *waiting.borrow_and_update();
+        tokio::select! {
+            biased;
+            output = &mut work => return Some(output),
+            changed = waiting.changed(), if open => open = changed.is_ok(),
+            () = tokio::time::sleep(limit), if !paused => return None,
+        }
+    }
+}
+
 /// The place in the turns lane of one turn start, for [`super::Launches`].
 #[derive(Clone)]
 pub struct LaunchSlot {
@@ -139,6 +166,8 @@ pub struct LaunchSlot {
     pub capacity: usize,
     key: u64,
     released: mpsc::UnboundedSender<u64>,
+    /// True while the start waits for its turn: the time limit of the attempt stands still.
+    waiting: Arc<watch::Sender<bool>>,
     /// Set for a resend after a restart, whose attempt does not count while it waits.
     resend: Option<(Store, Arc<dyn crate::model::Clock>, String)>,
 }
@@ -151,6 +180,7 @@ impl LaunchSlot {
             capacity,
             key: 0,
             released: mpsc::unbounded_channel().0,
+            waiting: Arc::new(watch::Sender::new(false)),
             resend: None,
         }
     }
@@ -161,8 +191,10 @@ impl LaunchSlot {
         let _ = self.released.send(self.key);
     }
 
-    /// Marks a resend as waiting, so that a restart does not count this attempt.
+    /// Called around every wait for a turn. The time limit does not count the wait, and a
+    /// resend that waits is marked so that a restart does not count its attempt.
     pub async fn set_resend_waiting(&self, waiting: bool) -> Result<(), Error> {
+        self.waiting.send_replace(waiting);
         let Some((store, clock, effect_id)) = self.resend.clone() else {
             return Ok(());
         };
@@ -257,6 +289,7 @@ impl Worker {
                             capacity: limits.running.min(limits.hard_cap).saturating_sub(1).max(1),
                             key,
                             released: released_tx.clone(),
+                            waiting: Arc::new(watch::Sender::new(false)),
                             resend: resend_of(&effect).then(|| {
                                 (self.store.clone(), self.clock.clone(), effect.id.clone())
                             }),
@@ -381,14 +414,16 @@ impl Worker {
         let will_retry = effect.attempt_count < MAX_ATTEMPTS;
         let kind = effect.request.effect_type();
         let limit = time_limit(kind);
-        let execution = tokio::time::timeout(
+        let waiting = slot.as_ref().map(|slot| slot.waiting.subscribe());
+        let execution = limited(
             limit,
+            waiting,
             self.execute.execute(&effect, will_retry, slot),
         );
         let outcome = tokio::select! {
             biased;
             () = self.store.effect_cancelled(&effect.id) => return,
-            outcome = execution => outcome.unwrap_or(Err(Failure::TimedOut(limit))),
+            outcome = execution => outcome.unwrap_or_else(|| Err(Failure::TimedOut(limit))),
         };
         match outcome {
             Ok(()) => self.settle_success(&effect).await,
@@ -399,10 +434,7 @@ impl Worker {
     async fn settle_success(&self, effect: &Effect) {
         let id = effect.id.clone();
         let now = self.clock.now();
-        if let Err(error) = self
-            .settle(move |tx| tx.succeed(&id, now))
-            .await
-        {
+        if let Err(error) = self.settle(move |tx| tx.succeed(&id, now)).await {
             self.recover_unsettled(effect, &describe(&error)).await;
         }
     }
@@ -464,7 +496,9 @@ impl Worker {
         let now = self.clock.now();
         let bound = effect.request.effect_type().is_process_bound();
         let message = if bound {
-            format!("Worker failed to settle a process-bound effect after execution started: {cause}")
+            format!(
+                "Worker failed to settle a process-bound effect after execution started: {cause}"
+            )
         } else {
             format!("Worker failed before settling the claimed effect: {cause}")
         };
@@ -511,8 +545,12 @@ fn resend_of(effect: &Effect) -> bool {
 }
 
 fn retry_delay(attempt: u32) -> Duration {
-    let factor = 1_u32.checked_shl(attempt.saturating_sub(1)).unwrap_or(u32::MAX);
-    Duration::from_millis(100).saturating_mul(factor).min(MAX_RETRY_DELAY)
+    let factor = 1_u32
+        .checked_shl(attempt.saturating_sub(1))
+        .unwrap_or(u32::MAX);
+    Duration::from_millis(100)
+        .saturating_mul(factor)
+        .min(MAX_RETRY_DELAY)
 }
 
 fn millis(duration: Duration) -> i64 {

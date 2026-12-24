@@ -3,6 +3,8 @@
 //! Start a [`Client`], add servers, open chats, and read snapshots when [`Options::on_changes`]
 //! says something changed. See API.md.
 
+pub mod accounts;
+pub mod adding;
 mod attention;
 mod backoff;
 mod cache;
@@ -11,27 +13,37 @@ pub mod chat;
 mod chat_sync;
 mod client;
 mod commands;
+pub mod composer;
 mod config;
 mod connection;
 mod core;
 mod errors;
 mod feed;
 pub mod files;
+pub mod git;
 mod http;
 mod mode;
 mod model;
 mod optimistic;
+pub mod panel;
+pub mod preview;
+mod rewind;
 pub mod settings;
 mod shell;
 mod shell_sync;
+pub mod sidebar;
 mod snapshot;
 pub mod terminal;
 #[cfg(test)]
 mod tests;
 mod time;
+mod transfers;
+pub mod usage;
+pub mod workflows;
 
 pub use attention::{Attention, Notification};
 pub use changes::{Appended, Changes, ChatChanges, ServerChanges, TextTarget};
+pub use chat_sync::History;
 pub use client::{Client, Feed, Options, Pending, StartError};
 pub use commands::{Attachment, Delivery, NewChat, Receipt, SendMessage, ThreadCommand, Workspace};
 pub use errors::CommandError;
@@ -43,6 +55,7 @@ pub use model::{
 };
 pub use shell::{ChatList, ProjectShell, Projects, ThreadShell, Threads};
 pub use snapshot::{ChatSnapshot, PendingMessage, ServerSnapshot};
+pub use transfers::{AssetAddress, SaveStep};
 /// The protocol's types, as this crate's snapshots use them.
 pub use vanish_contracts as contracts;
 pub use vanish_contracts::ServerConfig;

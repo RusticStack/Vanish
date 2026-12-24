@@ -3,9 +3,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use serde_json::Value;
-use vanish_contracts::{DateTimeUtc, OrchestrationV2RunStatus, RunAttemptId, RunId, ThreadId};
+use vanish_contracts::{
+    DateTimeUtc, OrchestrationV2RunStatus, ProviderDriverKind, RunAttemptId, RunId, ThreadId,
+};
 use vanish_core::model::{
-    DomainEvent, EffectCancellation, EventExt as _, Guard, PendingEffect, Records, Write,
+    DomainEvent, EffectCancellation, EventExt as _, Guard, ImportOrigin, PendingEffect, Records,
+    Write,
 };
 use vanish_core::store::{Store, reads};
 use vanish_core::testing::{Fixture, decode, diff};
@@ -68,6 +71,12 @@ fn read_all(
     conn: &vanish_db::rusqlite::Connection,
     thread_ids: &[ThreadId],
 ) -> Result<(), vanish_core::model::Error> {
+    let origin = ImportOrigin {
+        driver: ProviderDriverKind::new("codex").unwrap(),
+        native_session_id: "x".to_owned(),
+    };
+    reads::imported_chat(conn, &origin)?;
+    reads::session_was_deleted(conn, &origin)?;
     for id in thread_ids {
         reads::thread(conn, id)?;
         reads::runs(conn, id)?;
@@ -93,7 +102,7 @@ fn read_all(
         reads::latest_sequence(conn, Some(id))?;
         reads::unsettled_steer_ids(conn, id, None)?;
         reads::has_unsettled_checkpoint_capture(conn, id)?;
-        reads::import_fork_pending(conn, id)?;
+        reads::import_fork_pending(conn, id, &origin)?;
     }
     reads::recovery_thread_ids(conn)?;
     reads::projects(conn)?;

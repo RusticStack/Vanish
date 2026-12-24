@@ -113,6 +113,9 @@ impl Tx<'_> {
         if !purgeable {
             return Ok((0, true));
         }
+        for sql in rows::UNINDEX {
+            rows::execute(self.conn, sql, [id])?;
+        }
         let (mut total, mut left) = (0, BATCH);
         for sql in CONTENT {
             let removed = rows::execute(self.conn, sql, params![id, left])?;
@@ -171,8 +174,7 @@ impl Tx<'_> {
     /// Deletes events older than `before`, at most 10,000 a call; each thread and project keeps
     /// its newest one, which says where it stands. Returns how many went.
     pub fn prune_events(&mut self, before: DateTimeUtc) -> Result<usize, Error> {
-        rows::execute(
-            self.conn,
+        let mut statement = self.conn.prepare_cached(
             "DELETE FROM events WHERE seq IN (
                SELECT old.seq FROM events AS old
                WHERE old.at < ?1 AND old.seq < CASE
@@ -180,8 +182,23 @@ impl Tx<'_> {
                    (SELECT MAX(seq) FROM events WHERE thread_id = old.thread_id)
                  ELSE (SELECT MAX(seq) FROM events WHERE project_id = old.project_id)
                END
-               ORDER BY old.seq LIMIT ?2)",
-            params![before.epoch_millis(), BATCH],
-        )
+               ORDER BY old.seq LIMIT ?2)
+             RETURNING seq",
+        )?;
+        let gone = statement
+            .query_map(params![before.epoch_millis(), BATCH], |row| {
+                row.get::<_, i64>(0)
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        // A resume behind the newest event that went cannot be answered from the log.
+        if let Some(through) = gone.iter().max() {
+            rows::execute(
+                self.conn,
+                "INSERT INTO meta (key, value) VALUES ('events_pruned_through', ?1)
+                 ON CONFLICT (key) DO UPDATE SET value = max(value, excluded.value)",
+                [through],
+            )?;
+        }
+        Ok(gone.len())
     }
 }

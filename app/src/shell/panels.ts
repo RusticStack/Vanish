@@ -1,5 +1,7 @@
-// Which side panel and terminal drawer are open for each chat. Kept while the app runs.
-import { computed, signal, untracked } from "nsh";
+// Which side panel and terminal drawer are open for each chat. The tabs of the chats visited last come back
+// with the app.
+import { computed, signal, Storage, untracked } from "nsh";
+import { ChatAlone, Live } from "vanish-native";
 import { chatKey, type ChatRef } from "./client";
 import { route } from "./navigation";
 import type { IconName } from "../ui";
@@ -26,6 +28,10 @@ export interface Surface {
   resource?: string;
   /** The other chat a side chat shows. */
   chat?: ChatRef;
+  /** A tab in italics: the next one of its kind takes its place. */
+  preview?: boolean;
+  /** Where in a file to look. Each request counts, also one for the same line. */
+  place?: { line?: number; endLine?: number; column?: number; request: number };
 }
 
 export interface PanelState {
@@ -56,6 +62,9 @@ export const panel = computed(() => {
   return (key !== null && states().get(key)) || closed;
 });
 
+/** The panel as it is now. Another object means that somebody changed it. */
+export const panelNow = () => untracked(panel);
+
 function update(key: string | null, change: (state: PanelState) => PanelState) {
   if (key === null) return;
   const next = new Map(untracked(states));
@@ -64,20 +73,123 @@ function update(key: string | null, change: (state: PanelState) => PanelState) {
   next.set(key, state);
   if (next.size > LIMIT) next.delete(next.keys().next().value!);
   states.set(next);
+  save();
+}
+
+// The terminals of the last run are gone, so are the pages of its browser.
+const lasting: ReadonlySet<SurfaceKind> = new Set(["files", "file", "diff", "subagents", "thread"]);
+const KEY = "vanish.panels";
+let saving: number | null = null;
+
+const read = Storage.getItem(KEY)
+  .then((text) => {
+    const list: unknown = text ? JSON.parse(text) : [];
+    if (!Array.isArray(list)) return;
+    states.set(new Map([...(list as [string, PanelState][]), ...untracked(states)]));
+  })
+  .catch((error) => console.warn("the open panels could not be read", error));
+
+function save() {
+  if (saving !== null) return;
+  saving = setTimeout(() => {
+    saving = null;
+    const list = [...untracked(states)].flatMap(([key, state]) => {
+      const surfaces = state.surfaces.filter((surface) => lasting.has(surface.kind)).map(({ place: _, ...surface }) => surface);
+      if (surfaces.length === 0) return [];
+      const active = surfaces.some((surface) => surface.id === state.active) ? state.active : surfaces[0]!.id;
+      return [[key, { ...closed, open: state.open, surfaces, active }]];
+    });
+    void read.then(() => Storage.setItem(KEY, JSON.stringify(list))).catch((error) => console.warn("the open panels could not be saved", error));
+  }, 400);
 }
 
 const here = (change: (state: PanelState) => PanelState) => update(untracked(panelKey), change);
 
-export function openSurface(kind: SurfaceKind, options: { resource?: string; title?: string; chat?: ChatRef } = {}) {
+export interface OpenSurfaceOptions {
+  resource?: string;
+  title?: string;
+  chat?: ChatRef;
+  preview?: boolean;
+  place?: Omit<NonNullable<Surface["place"]>, "request">;
+  /** The tab whose place it takes. */
+  replaces?: string;
+}
+
+let request = 0;
+
+export function openSurface(kind: SurfaceKind, options: OpenSurfaceOptions = {}) {
   const resource = options.chat ? chatKey(options.chat) : options.resource;
   const id = resource ? `${kind}:${resource}` : kind;
-  const surface: Surface = { id, kind, title: options.title ?? surfaceKinds[kind].title, resource: options.resource, chat: options.chat };
-  here((state) => ({
-    ...state,
-    open: true,
-    active: id,
-    surfaces: state.surfaces.some((item) => item.id === id) ? state.surfaces : [...state.surfaces, surface],
-  }));
+  here((state) => {
+    const known = state.surfaces.find((item) => item.id === id);
+    const surface: Surface = {
+      id,
+      kind,
+      title: options.title ?? surfaceKinds[kind].title,
+      resource: options.resource,
+      chat: options.chat,
+      // A tab that was kept stays kept.
+      preview: options.preview === true && (!known || known.preview === true),
+      place: options.place && { ...options.place, request: ++request },
+    };
+    const gives = known ? known.id : (surface.preview && state.surfaces.find((item) => item.kind === kind && item.preview)?.id) || options.replaces;
+    const at = state.surfaces.findIndex((item) => item.id === gives);
+    const surfaces = at < 0 ? [...state.surfaces, surface] : state.surfaces.map((item, index) => (index === at ? surface : item));
+    return { ...state, open: true, active: id, surfaces: surfaces.filter((item) => item === surface || (item.id !== options.replaces && item.id !== id)) };
+  });
+}
+
+/** Makes a tab in italics one that stays. */
+export const keepSurface = (id: string) =>
+  here((state) =>
+    state.surfaces.some((item) => item.id === id && item.preview)
+      ? { ...state, surfaces: state.surfaces.map((item) => (item.id === id ? { ...item, preview: false } : item)) }
+      : state,
+  );
+
+/** Puts a tab at another place in the row. */
+export const moveSurface = (id: string, to: number) =>
+  here((state) => {
+    const surface = state.surfaces.find((item) => item.id === id);
+    if (!surface) return state;
+    const rest = state.surfaces.filter((item) => item !== surface);
+    return { ...state, surfaces: [...rest.slice(0, to), { ...surface, preview: false }, ...rest.slice(to)] };
+  });
+
+/**
+ * Gives a kind the tabs that are there: gone ones leave, new ones come last, and the panel stays closed. `instead`
+ * names what is shown after a gone tab, else its neighbor is.
+ */
+export const syncSurfaces = (kind: SurfaceKind, there: readonly { resource: string; title: string }[], instead?: ReadonlyMap<string, string>) =>
+  here((state) => {
+    const fresh = new Map(there.map((item) => [item.resource, item]));
+    const kept = state.surfaces.flatMap((surface) => {
+      if (surface.kind !== kind || surface.resource === undefined) return [surface];
+      const item = fresh.get(surface.resource);
+      fresh.delete(surface.resource);
+      if (!item) return [];
+      return [item.title === surface.title ? surface : { ...surface, title: item.title }];
+    });
+    if (fresh.size === 0 && kept.length === state.surfaces.length && kept.every((surface, at) => surface === state.surfaces[at])) return state;
+    const surfaces: readonly Surface[] = [...kept, ...[...fresh.values()].map((item) => ({ id: `${kind}:${item.resource}`, kind, ...item }))];
+    const has = (id: string | null | undefined) => surfaces.some((surface) => surface.id === id);
+    const at = state.surfaces.findIndex((surface) => surface.id === state.active);
+    const next = instead?.get(state.surfaces[at]?.resource ?? "");
+    let active = state.active;
+    if (active === null) active = state.open ? null : surfaces.at(-1)!.id;
+    else if (!has(active)) active = next && has(`${kind}:${next}`) ? `${kind}:${next}` : (surfaces[Math.min(at, surfaces.length - 1)]?.id ?? null);
+    return { ...state, surfaces, active, open: state.open && surfaces.length > 0 };
+  });
+
+/** Tabs whose files have text that is not written yet. */
+const unsaved = signal<ReadonlySet<string>>(new Set());
+export const isUnsaved = (id: string) => unsaved().has(id);
+export function markUnsaved(id: string, on: boolean) {
+  if (untracked(unsaved).has(id) === on) return;
+  const next = new Set(untracked(unsaved));
+  if (on) next.add(id);
+  else next.delete(id);
+  unsaved.set(next);
 }
 
 export function activateSurface(id: string) {
@@ -86,6 +198,9 @@ export function activateSurface(id: string) {
 
 export function closeSurface(id: string) {
   const key = untracked(panelKey);
+  const chat = untracked(panel).surfaces.find((item) => item.id === id && item.kind === "thread")?.chat;
+  // A side chat that nobody wrote in goes with its tab.
+  if (chat && !Live.fixtures()) ChatAlone.close(chat.server, chat.thread).catch((error) => console.warn("a side chat stays although its tab is closed", error));
   here((state) => {
     const at = state.surfaces.findIndex((item) => item.id === id);
     if (at < 0) return state;
@@ -96,6 +211,11 @@ export function closeSurface(id: string) {
     const active = state.active === id ? (surfaces[Math.min(at, surfaces.length - 1)]?.id ?? null) : state.active;
     return { ...state, surfaces, active };
   });
+}
+
+export function closeSurfaces(ids: readonly string[]) {
+  for (const id of ids) closeSurface(id);
+  if (untracked(panel).surfaces.length === 0) setPanelOpen(false);
 }
 
 export const canReopen = () => {

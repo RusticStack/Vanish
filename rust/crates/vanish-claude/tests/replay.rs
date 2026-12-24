@@ -61,6 +61,8 @@ struct Timeline {
     prompts: Vec<(String, bool)>,
     /// Turns the program began itself while a sent prompt was still unanswered.
     other_turns: usize,
+    /// Processes that said they had started.
+    starts: usize,
 }
 
 impl Timeline {
@@ -80,6 +82,7 @@ impl Timeline {
         match event {
             Event::PromptState { uuid, read, .. } => self.prompts.push((uuid, read)),
             Event::OtherTurn => self.other_turns += 1,
+            Event::Started => self.starts += 1,
             Event::BackgroundTask(task) => self.background.push(format!(
                 "{} {} {}",
                 task.task_type,
@@ -434,6 +437,7 @@ async fn play(
                         .await
                         .expect("send");
                 }
+                Event::Unknown { kind } if kind == "replay_done" => {}
                 Event::Unknown { kind } if kind == "replay_interrupt" => {
                     session.interrupt().await.expect("interrupt");
                 }
@@ -474,7 +478,7 @@ async fn play(
 async fn a_subagent_resumed_after_a_restart_is_the_same_subagent() {
     let claude = common::fake_worker(Duration::from_secs(60));
     let transcript = common::crate_dir()
-        .join("../../../apps/server/testkit/fixtures")
+        .join("tests/fixtures/transcripts")
         .join(UNRECORDED)
         .join("claude_transcript.ndjson");
     let mut timeline = Timeline::default();
@@ -518,7 +522,7 @@ async fn a_subagent_resumed_after_a_restart_is_the_same_subagent() {
 async fn a_background_command_is_reported_as_the_program_reports_it() {
     let claude = common::fake_worker(Duration::from_secs(60));
     let transcript = common::crate_dir()
-        .join("../../../apps/server/testkit/fixtures")
+        .join("tests/fixtures/transcripts")
         .join("claude_background_task_wake")
         .join("claude_transcript.ndjson");
     let mut timeline = Timeline::default();
@@ -537,7 +541,7 @@ async fn a_background_command_is_reported_as_the_program_reports_it() {
 
 #[tokio::test]
 async fn recorded_transcripts_give_the_adapters_items() {
-    let fixtures = common::crate_dir().join("../../../apps/server/testkit/fixtures");
+    let fixtures = common::crate_dir().join("tests/fixtures/transcripts");
     let expected_dir = common::crate_dir().join("tests/fixtures/adapter");
     let claude = common::fake_worker(Duration::from_secs(60));
     let only = std::env::var("VANISH_ONLY").unwrap_or_default();
@@ -674,7 +678,7 @@ async fn recorded_transcripts_give_the_adapters_items() {
 async fn a_prompt_is_reported_read_once() {
     let claude = common::fake_worker(Duration::from_secs(60));
     let transcript = common::crate_dir()
-        .join("../../../apps/server/testkit/fixtures")
+        .join("tests/fixtures/transcripts")
         .join("claude_background_wake_before_queued_prompt")
         .join("claude_transcript.ndjson");
     let mut timeline = Timeline::default();
@@ -708,12 +712,14 @@ async fn the_end_of_another_turn_is_announced() {
         ("multi_turn", 0),
     ] {
         let transcript = common::crate_dir()
-            .join("../../../apps/server/testkit/fixtures")
+            .join("tests/fixtures/transcripts")
             .join(name)
             .join("claude_transcript.ndjson");
         let mut timeline = Timeline::default();
         let problems = play(&claude, &transcript, &mut timeline).await;
         assert_eq!(problems, Vec::<String>::new(), "{name}");
         assert_eq!(timeline.other_turns, others, "{name}");
+        // Once for the process, though every turn opens with an init message.
+        assert_eq!(timeline.starts, 1, "{name}");
     }
 }

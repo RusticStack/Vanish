@@ -59,10 +59,6 @@ pub(crate) fn is_user_turn(item: &TurnItem) -> bool {
         && matches!(item, TurnItem::UserMessage(message) if message.created_by.as_str() == "user")
 }
 
-pub(crate) fn is_human_message(item: &TurnItem) -> bool {
-    matches!(item, TurnItem::UserMessage(message) if message.created_by.as_str() == "user")
-}
-
 /// Which rows start a turn of any kind: a turn-starting message, or the notification that woke a
 /// run.
 fn turn_starts(rows: &[Row]) -> Vec<bool> {
@@ -87,13 +83,16 @@ fn turn_starts(rows: &[Row]) -> Vec<bool> {
 fn select(rows: &[Row], max_bytes: usize, cost: impl Fn(&Row) -> usize) -> usize {
     let starts = turn_starts(rows);
     let with_turns = rows.iter().any(|row| is_user_turn(&row.item));
-    let max_items = if with_turns { MAX_TURN_ITEMS } else { MAX_ITEMS };
+    let max_items = if with_turns {
+        MAX_TURN_ITEMS
+    } else {
+        MAX_ITEMS
+    };
     let (mut taken, mut bytes, mut user_turns, mut raw_turns) = (0usize, 0usize, 0, 0);
     for (row, starts) in rows.iter().zip(starts).rev() {
         if taken > 0
             && (taken >= max_items
-                || (with_turns
-                    && (user_turns >= MAX_USER_TURNS || raw_turns >= MAX_RAW_TURNS)))
+                || (with_turns && (user_turns >= MAX_USER_TURNS || raw_turns >= MAX_RAW_TURNS)))
         {
             break;
         }
@@ -202,7 +201,12 @@ pub(crate) fn bound(
     let local = |row: &Row| row.visibility == Shown::Local || row.source_thread_id == thread_id;
     let start = select(&rows, budget, |row| {
         // A snapshot holds a local row's item twice.
-        json_length(row) + if local(row) { json_length(&row.item) } else { 0 }
+        json_length(row)
+            + if local(row) {
+                json_length(&row.item)
+            } else {
+                0
+            }
     });
     let history_cursor = match rows.get(start) {
         Some(oldest) if start > 0 => Some(
@@ -234,8 +238,7 @@ pub(crate) fn bound(
         .map(|row| row.item.clone())
         .collect();
     let dependencies = items.iter().filter(|item| {
-        dependency(item, &pending)
-            && !shown_local.contains(any_item!(item, i => i.id.as_str()))
+        dependency(item, &pending) && !shown_local.contains(any_item!(item, i => i.id.as_str()))
     });
     kept.extend(dependencies.cloned());
 
@@ -327,7 +330,11 @@ fn messages_for(
         }
     }
     let latest = value.runs.iter().reduce(|best, run| {
-        if run.ordinal > best.ordinal { run } else { best }
+        if run.ordinal > best.ordinal {
+            run
+        } else {
+            best
+        }
     });
     let mut runs: HashSet<&str> = HashSet::new();
     for run in &value.runs {

@@ -3,13 +3,14 @@
 import { computed, signal, Text, untracked, View } from "nsh";
 import { client, navigate, setSetting, type Provider } from "../../../shell/api";
 import { AddProjectDialog } from "../../../shell/projects";
-import { Button, Checkbox, Dialog, Icon, Progress, ScrollArea, SettingsRow, Spinner, type IconName } from "../../../ui";
+import { Button, Checkbox, Dialog, Icon, Progress, ProviderIcon, ScrollArea, SettingsRow, Spinner, type IconName } from "../../../ui";
 import type { Account } from "../accounts/data";
 import { attempt } from "../accounts/parts";
 import { ProgramRow } from "../accounts/program";
 import { SignInRow } from "../accounts/sign-in";
 import { accountsData } from "../accounts/source";
-import { choicesOf, planOf, reportTotals, totalsText } from "../orca/plan";
+import { programNames } from "../accounts/words";
+import { choicesOf, openChatsOf, planOf, reportTotals, totalsText } from "../orca/plan";
 import { orcaData } from "../orca/source";
 
 type Step = "agents" | "orca" | "project";
@@ -26,19 +27,24 @@ const isReady = (account: Account) => account.enabled && account.installed && ac
 
 function AgentRow(props: { server: string; account: Account }) {
   const data = accountsData();
-  const state = computed(() => (!props.account.installed ? "missing" : !props.account.enabled ? "off" : "here"));
+  const state = computed(() => (props.account.status === "checking" ? "here" : !props.account.installed ? "missing" : !props.account.enabled ? "off" : "here"));
+  // The vendor's own account goes by the program's name here; one the owner added keeps its name.
+  const title = () => (props.account.builtIn ? programNames[props.account.provider] : props.account.name);
   return (
-    <>
-      {state() === "missing" ? (
-        <ProgramRow server={props.server} account={props.account} />
-      ) : state() === "off" ? (
-        <SettingsRow title={props.account.name} description="Installed, and off until you want it.">
-          <Button size="sm" variant="outline" label="Turn on" accessibilityLabel={`Turn on ${props.account.name}`} onPress={() => void attempt("Could not turn it on", () => data.change(props.server, props.account.id, { enabled: true }))} />
-        </SettingsRow>
-      ) : (
-        <SignInRow server={props.server} account={props.account} title={props.account.name} />
-      )}
-    </>
+    <View class="flex-row border-t border-border first:border-t-0">
+      <ProviderIcon provider={props.account.provider} size="lg" class="ml-4 mt-3.5" />
+      <View class="min-w-0 flex-1">
+        {state() === "missing" ? (
+          <ProgramRow server={props.server} account={props.account} />
+        ) : state() === "off" ? (
+          <SettingsRow title={title()} description="Installed, and off until you want it.">
+            <Button size="sm" variant="outline" label="Turn on" accessibilityLabel={`Turn on ${title()}`} onPress={() => void attempt("Could not turn it on", () => data.change(props.server, props.account.id, { enabled: true }))} />
+          </SettingsRow>
+        ) : (
+          <SignInRow server={props.server} account={props.account} title={title()} />
+        )}
+      </View>
+    </View>
   );
 }
 
@@ -54,7 +60,7 @@ function Agents(props: { server: string }) {
   return (
     <ScrollArea class="max-h-96 rounded-lg border border-border bg-card">
       {phase() === "ready" ? (
-        <Each of={rows()} key={(account) => account.id}>
+        <Each of={rows()} key={(account) => `${props.server}/${account.id}`}>
           {(account) => <AgentRow server={props.server} account={account()} />}
         </Each>
       ) : phase() === "failed" ? (
@@ -83,7 +89,7 @@ function Found(props: { icon: IconName; text: string }) {
 function FromOrca(props: { copies: boolean; onCopies: (on: boolean) => void }) {
   const data = orcaData();
   const plan = computed(() => (data.scan() ? planOf(data.scan()!, new Map()) : null));
-  const open = () => (data.scan()?.chats ?? []).filter((chat) => chat.open && chat.provider !== "antigravity" && chat.historyOnly === undefined).length;
+  const open = () => (data.scan() ? openChatsOf(data.scan()!).length : 0);
   const signIns = () => (data.scan()?.accounts ?? []).filter((account) => account.needsSignIn).length;
   const stage = computed(() => (data.progress() ? "moving" : data.report() ? "done" : plan() ? "found" : "looking"));
   const result = () => (data.report() ? reportTotals(data.report()!) : null);
@@ -115,7 +121,7 @@ function FromOrca(props: { copies: boolean; onCopies: (on: boolean) => void }) {
           <If when={open() > 0}>
             <View class="gap-1.5 border-t border-border pt-3">
               <Checkbox label={open() === 1 ? "Also copy the chat that is open in Orca" : `Also copy the ${open()} chats that are open in Orca`} checked={props.copies} onChange={props.onCopies} />
-              <Text class="pl-6 text-xs text-muted-foreground">Two programs must not write one chat. A copy goes on here, and the chat in Orca stays as it is.</Text>
+              <Text class="pl-6 text-xs text-muted-foreground">A copy goes on here. The chat in Orca stays as it is.</Text>
             </View>
           </If>
         </View>
@@ -157,7 +163,7 @@ export function FirstRun() {
     const scan = untracked(() => orca.scan());
     if (!scan) return;
     const switched = new Map<string, boolean>();
-    if (untracked(copies)) for (const chat of scan.chats) if (chat.open && chat.provider !== "antigravity" && chat.historyOnly === undefined) switched.set(chat.key, true);
+    if (untracked(copies)) for (const chat of openChatsOf(scan)) switched.set(chat.key, true);
     void attempt("Could not move over from Orca", () => orca.move(choicesOf(scan, switched, planOf(scan, switched))));
   };
 

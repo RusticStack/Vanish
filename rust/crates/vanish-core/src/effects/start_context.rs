@@ -6,11 +6,11 @@ use std::collections::{HashMap, HashSet};
 use serde_json::json;
 use vanish_contracts::{
     ChatAttachment, MessageId, ModelSelection, OrchestrationV2AppThread,
-    OrchestrationV2CheckpointScope, OrchestrationV2ContextHandoff,
-    OrchestrationV2ContextTransfer, OrchestrationV2ConversationMessage,
-    OrchestrationV2ExecutionNode, OrchestrationV2ProviderSession, OrchestrationV2ProviderThread,
-    OrchestrationV2ProviderTurn, OrchestrationV2Run, OrchestrationV2RunAttempt,
-    OrchestrationV2TurnItem, RunAttemptId, RunId, ThreadId, TurnItemId,
+    OrchestrationV2CheckpointScope, OrchestrationV2ContextHandoff, OrchestrationV2ContextTransfer,
+    OrchestrationV2ConversationMessage, OrchestrationV2ExecutionNode,
+    OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn,
+    OrchestrationV2Run, OrchestrationV2RunAttempt, OrchestrationV2TurnItem, RunAttemptId, RunId,
+    ThreadId, TurnItemId,
 };
 use vanish_db::rusqlite::Connection;
 
@@ -20,10 +20,12 @@ use crate::decide::items::TurnItemExt as _;
 use crate::decide::thread_state::{context_boundary_ordinal, is_scheduled_fresh_run};
 use crate::decide::view::View;
 use crate::ids;
-use crate::model::{Error, PolicyInput, ResolveRuntimePolicy, RuntimePolicy};
+use crate::model::{Error, ProjectRecord};
 use crate::store::reads;
 
-use super::delivery::{estimate_text_tokens, is_slash_command, native_thread_id, omitted_ids, wire};
+use super::delivery::{
+    estimate_text_tokens, is_slash_command, native_thread_id, omitted_ids, wire,
+};
 
 /// Everything a start needs from the database.
 pub(super) struct Loaded {
@@ -47,7 +49,7 @@ pub(super) struct Loaded {
     /// The request of every run that has one.
     pub messages: HashMap<MessageId, OrchestrationV2ConversationMessage>,
     pub session: Option<OrchestrationV2ProviderSession>,
-    pub policy: Result<RuntimePolicy, Error>,
+    pub project: Option<ProjectRecord>,
 }
 
 pub(super) enum Load {
@@ -59,12 +61,7 @@ pub(super) enum Load {
     Ready(Box<Loaded>),
 }
 
-pub(super) fn load(
-    conn: &Connection,
-    thread_id: &ThreadId,
-    run_id: &RunId,
-    policy: &dyn ResolveRuntimePolicy,
-) -> Result<Load, Error> {
+pub(super) fn load(conn: &Connection, thread_id: &ThreadId, run_id: &RunId) -> Result<Load, Error> {
     let Some(thread) = reads::thread(conn, thread_id)? else {
         return Err(Error::ThreadNotFound {
             thread_id: thread_id.clone(),
@@ -92,7 +89,10 @@ pub(super) fn load(
         None => None,
     };
     let message = reads::message(conn, &run.user_message_id)?;
-    let scope = match root.as_ref().and_then(|root| root.checkpoint_scope_id.as_ref()) {
+    let scope = match root
+        .as_ref()
+        .and_then(|root| root.checkpoint_scope_id.as_ref())
+    {
         Some(scope_id) => reads::checkpoint_scopes(conn, thread_id)?
             .into_iter()
             .find(|scope| &scope.id == scope_id),
@@ -135,12 +135,6 @@ pub(super) fn load(
         .into_iter()
         .find(|session| Some(&session.id) == provider_thread.provider_session_id.as_ref());
     let project = reads::project(conn, &thread.project_id)?;
-    let resolved = policy.resolve(PolicyInput {
-        thread: &thread,
-        model_selection: &run.model_selection,
-        project: project.as_ref(),
-        include_workspace: true,
-    });
     Ok(Load::Ready(Box::new(Loaded {
         turns: reads::provider_turns(conn, thread_id)?,
         handoffs: reads::context_handoffs(conn, thread_id)?,
@@ -159,7 +153,7 @@ pub(super) fn load(
         fresh_prompts,
         messages,
         session,
-        policy: resolved,
+        project,
     })))
 }
 
@@ -189,9 +183,8 @@ impl Loaded {
     }
 
     pub(super) fn is_slash_run(&self, run: &OrchestrationV2Run) -> bool {
-        self.message_of(run).is_some_and(|message| {
-            wire(&message.role) == "user" && is_slash_command(&message.text)
-        })
+        self.message_of(run)
+            .is_some_and(|message| wire(&message.role) == "user" && is_slash_command(&message.text))
     }
 
     pub(super) fn delivered_attempts(&self) -> HashSet<&RunAttemptId> {
@@ -319,7 +312,8 @@ impl Loaded {
             {
                 return true;
             }
-            (any_thread || Some(&handoff.to_provider_thread_id) == self.run.provider_thread_id.as_ref())
+            (any_thread
+                || Some(&handoff.to_provider_thread_id) == self.run.provider_thread_id.as_ref())
                 && self.runs.iter().any(|source| {
                     if source.id != handoff.target_run_id {
                         return false;
@@ -328,12 +322,15 @@ impl Loaded {
                     // A settled delivery retires history of this thread: the session that took
                     // it holds it, and a fresh session starts from a full summary of the thread.
                     // That summary lacks another thread's history.
-                    let settled = handoff.delivery.as_ref().is_some_and(|delivery| {
-                        wire(&delivery.status) != "pending"
-                    }) && !handoff.from_provider_thread_ids.is_empty()
-                        && handoff.from_provider_thread_ids.iter().all(|id| {
-                            self.provider_threads.iter().any(|thread| &thread.id == id)
-                        });
+                    let settled = handoff
+                        .delivery
+                        .as_ref()
+                        .is_some_and(|delivery| wire(&delivery.status) != "pending")
+                        && !handoff.from_provider_thread_ids.is_empty()
+                        && handoff
+                            .from_provider_thread_ids
+                            .iter()
+                            .all(|id| self.provider_threads.iter().any(|thread| &thread.id == id));
                     (matches!(status.as_str(), "failed" | "interrupted" | "cancelled") && !settled)
                         || (status == "completed"
                             && handoff.delivery.is_none()
@@ -391,7 +388,9 @@ impl Loaded {
     }
 
     /// Turns that runs ended without stopping: their session cannot be reused before they stop.
-    pub(super) fn abandoned_turns(&self) -> Vec<(&OrchestrationV2ProviderTurn, &OrchestrationV2Run)> {
+    pub(super) fn abandoned_turns(
+        &self,
+    ) -> Vec<(&OrchestrationV2ProviderTurn, &OrchestrationV2Run)> {
         let mut abandoned: HashMap<&RunAttemptId, &OrchestrationV2Run> = HashMap::new();
         for previous in &self.runs {
             if previous.ordinal >= self.run.ordinal
@@ -406,14 +405,19 @@ impl Loaded {
             if let Some(active) = &previous.active_attempt_id {
                 abandoned.insert(active, previous);
             }
-            for attempt in self.attempts.iter().filter(|attempt| attempt.run_id == previous.id) {
+            for attempt in self
+                .attempts
+                .iter()
+                .filter(|attempt| attempt.run_id == previous.id)
+            {
                 abandoned.insert(&attempt.id, previous);
             }
         }
         self.turns
             .iter()
             .filter(|turn| {
-                turn.provider_thread_id == self.provider_thread.id && wire(&turn.status) == "running"
+                turn.provider_thread_id == self.provider_thread.id
+                    && wire(&turn.status) == "running"
             })
             .filter_map(|turn| {
                 let run = abandoned.get(turn.run_attempt_id.as_ref()?)?;
@@ -435,8 +439,7 @@ impl Loaded {
             .iter()
             .filter_map(|turn| turn.run_attempt_id.as_ref())
             .collect();
-        let ordinal_of =
-            |id: &RunId| self.run_by_id(id).map_or(0, |run| run.ordinal);
+        let ordinal_of = |id: &RunId| self.run_by_id(id).map_or(0, |run| run.ordinal);
         let mut started: Vec<_> = self
             .attempts
             .iter()
@@ -512,18 +515,13 @@ impl Loaded {
             return false;
         };
         // Inherited fork history is kept even when every local run was rolled back.
-        let keeps_history = self
-            .thread
-            .forked_from
-            .as_ref()
-            .is_some_and(|from| {
-                serde_json::to_value(from).is_ok_and(|from| from["type"] == json!("run"))
+        let keeps_history = self.thread.forked_from.as_ref().is_some_and(|from| {
+            serde_json::to_value(from).is_ok_and(|from| from["type"] == json!("run"))
+        }) || accepted.iter().any(|attempt| {
+            self.run_by_id(&attempt.run_id).is_some_and(|source| {
+                source.ordinal < self.run.ordinal && wire(&source.status) != "rolled_back"
             })
-            || accepted.iter().any(|attempt| {
-                self.run_by_id(&attempt.run_id).is_some_and(|source| {
-                    source.ordinal < self.run.ordinal && wire(&source.status) != "rolled_back"
-                })
-            });
+        });
         let rewound = self
             .run_by_id(&newest.run_id)
             .is_some_and(|run| wire(&run.status) == "rolled_back")
@@ -575,18 +573,14 @@ impl Loaded {
     /// may still hold input that rejects every turn.
     pub(super) fn unfinished_delivered_run(&self) -> Option<&OrchestrationV2Run> {
         let accepted = self.delivered_attempts();
-        let previous = self
-            .runs
-            .iter()
-            .filter(|source| {
-                source.provider_thread_id.as_ref() == Some(&self.provider_thread.id)
-                    && source.ordinal < self.run.ordinal
-                    && source
-                        .active_attempt_id
-                        .as_ref()
-                        .is_some_and(|id| accepted.contains(id))
-            })
-            .next_back()?;
+        let previous = self.runs.iter().rfind(|source| {
+            source.provider_thread_id.as_ref() == Some(&self.provider_thread.id)
+                && source.ordinal < self.run.ordinal
+                && source
+                    .active_attempt_id
+                    .as_ref()
+                    .is_some_and(|id| accepted.contains(id))
+        })?;
         if !matches!(
             wire(&previous.status).as_str(),
             "failed" | "interrupted" | "cancelled"
@@ -687,9 +681,10 @@ pub(super) struct Native {
 impl Native {
     pub(super) fn covers(&self, id: &TurnItemId, run_id: Option<&RunId>, ordinal: u64) -> bool {
         self.covered_items.contains(id)
-            || self.covered_runs.iter().any(|(run, through)| {
-                Some(run) == run_id && (ordinal as f64) <= *through
-            })
+            || self
+                .covered_runs
+                .iter()
+                .any(|(run, through)| Some(run) == run_id && (ordinal as f64) <= *through)
     }
 
     pub(super) fn of(loaded: &Loaded, target: &OrchestrationV2ProviderThread) -> Self {
@@ -776,21 +771,23 @@ pub(super) fn missed_history(
         .iter()
         .map(|run| Some(run.id.clone()))
         .collect();
-    Ok(history_items(conn, thread_id, Some(&run_ids), ReadMode::Switch)?
-        .into_iter()
-        .filter(|item| match item {
-            HistoryItem::Skipped { .. } => false,
-            HistoryItem::Unread {
-                id,
-                run_id,
-                ordinal,
-            } => !native.covers(id, run_id.as_ref(), *ordinal),
-            HistoryItem::Item(item) => {
-                !native.covers(item.item_id(), item.item_run_id(), item.item_ordinal())
-                    && historical_message(item).is_some()
-            }
-        })
-        .collect())
+    Ok(
+        history_items(conn, thread_id, Some(&run_ids), ReadMode::Switch)?
+            .into_iter()
+            .filter(|item| match item {
+                HistoryItem::Skipped { .. } => false,
+                HistoryItem::Unread {
+                    id,
+                    run_id,
+                    ordinal,
+                } => !native.covers(id, run_id.as_ref(), *ordinal),
+                HistoryItem::Item(item) => {
+                    !native.covers(item.item_id(), item.item_run_id(), item.item_ordinal())
+                        && historical_message(item).is_some()
+                }
+            })
+            .collect(),
+    )
 }
 
 /// The files of the user requests among some rows.
@@ -893,12 +890,11 @@ pub(super) fn previous_selection<'a>(
         loaded
             .runs
             .iter()
-            .filter(|source| {
+            .rfind(|source| {
                 source.ordinal < loaded.run.ordinal
                     && source.started_at.is_some()
                     && source.provider_thread_id.as_ref() == Some(&loaded.provider_thread.id)
             })
-            .next_back()
             .map(|run| &run.model_selection)
     })
 }

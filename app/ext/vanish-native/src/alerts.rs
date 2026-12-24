@@ -1,0 +1,72 @@
+//! What a chat tells the user while they look elsewhere: it finished, failed, asks for approval
+//! or asks a question. The server decides what is worth it; how it is shown is up to TSX.
+
+use nsh_core::prelude::*;
+use vanish_client::{Attention, Notification};
+
+use crate::live;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum AlertKind {
+    Finished,
+    Failed,
+    Approval,
+    Question,
+    /// Answered or opened elsewhere: what was shown for the chat goes.
+    Cleared,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct Alert {
+    pub server: String,
+    pub thread: String,
+    /// The thread's title.
+    pub title: String,
+    pub kind: AlertKind,
+    /// Plain text, at most a few lines; may be empty.
+    pub text: String,
+}
+
+impl From<&Notification> for Alert {
+    fn from(from: &Notification) -> Self {
+        Self {
+            server: from.server.to_string(),
+            thread: from.thread.to_string(),
+            title: from.title.clone(),
+            kind: match from.attention {
+                Attention::Finished => AlertKind::Finished,
+                Attention::Failed => AlertKind::Failed,
+                Attention::Approval => AlertKind::Approval,
+                Attention::Question => AlertKind::Question,
+                Attention::Cleared => AlertKind::Cleared,
+            },
+            text: from.text.clone(),
+        }
+    }
+}
+
+/// What chats of every server tell the user.
+#[module]
+pub struct Alerts;
+
+#[module]
+impl Alerts {
+    /// Asks the servers for alerts from now on, until stopped. Listen only while the user wants
+    /// them: without a listener nothing is sent.
+    pub fn listen(listener: Callback<Vec<Alert>>) -> Stop {
+        if let Some(client) = live::client() {
+            client.set_alerts(true);
+        }
+        let listening = live::listen(move |_, changes| {
+            if !changes.notifications.is_empty() {
+                listener.post(changes.notifications.iter().map(Alert::from).collect());
+            }
+        });
+        Stop::new(move || {
+            drop(listening);
+            if let Some(client) = live::client() {
+                client.set_alerts(false);
+            }
+        })
+    }
+}

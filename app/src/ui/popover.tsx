@@ -16,6 +16,8 @@ export function Popover(props: {
   open?: boolean;
   class?: string;
   onOpenChange?: (open: boolean) => void;
+  /** It is gone and has given the focus back. */
+  onClosed?: () => void;
 }) {
   return (
     <Base
@@ -28,6 +30,7 @@ export function Popover(props: {
       popupStartingClass={popupFrom}
       popupEndingClass="opacity-0"
       onOpenChange={(event) => props.onOpenChange?.(event.open)}
+      onClose={() => props.onClosed?.()}
     >
       {props.children}
     </Base>

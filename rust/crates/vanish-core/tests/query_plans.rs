@@ -23,10 +23,17 @@ fn record(event: TraceEvent<'_>) {
     }
 }
 
-/// Statements that are meant to walk a whole list: all projects, all threads at a purge sweep
-/// and the old events at a pruning. Newest event by `seq` stops at the first row.
-const WHOLE_LIST: [(&str, &str); 6] = [
+/// Statements that are meant to walk a whole list: all projects, all threads at a purge sweep,
+/// every thread's folder before a file restore (a user's rare command) and the old events at a
+/// pruning. Newest event by `seq` stops at the first row.
+const WHOLE_LIST: [(&str, &str); 9] = [
     ("projects", "FROM projects"),
+    ("threads", "relationshipToParent') IS 'subagent'"),
+    ("records", "WHERE kind = 'scope'"),
+    (
+        "session_threads",
+        "supportsMultipleProviderThreadsPerSession",
+    ),
     ("transfers", "t.type = 'merge_back'"),
     ("events", "events AS old"),
     ("events", "ORDER BY seq DESC LIMIT 1"),
@@ -35,7 +42,7 @@ const WHOLE_LIST: [(&str, &str); 6] = [
 ];
 
 /// Indexes that hold only unfinished work, so reading one whole costs what is open.
-const PARTIAL: [&str; 14] = [
+const PARTIAL: [&str; 16] = [
     "runs_owing",
     "runs_live",
     "items_open",
@@ -50,6 +57,9 @@ const PARTIAL: [&str; 14] = [
     "outbox_failed",
     "records_owned_open",
     "provider_sessions_live",
+    // Errors that ended a run, and chats a usage limit stopped: few, whatever the chats hold.
+    "items_failed",
+    "threads_limit_recovery",
 ];
 
 const TABLES: [&str; 13] = [
@@ -148,14 +158,13 @@ fn every_read(conn: &Connection) -> Result<(), Error> {
     reads::has_unsettled_checkpoint_capture(conn, &thread)?;
     reads::thread_attachment_ids(conn, &thread, false)?;
     reads::unpurged_thread_ids(conn)?;
-    reads::import_fork_pending(conn, &thread)?;
-    reads::imported_chat(
-        conn,
-        &ImportOrigin {
-            driver: vanish_contracts::ProviderDriverKind::new("codex").unwrap(),
-            native_session_id: "x".to_owned(),
-        },
-    )?;
+    let origin = ImportOrigin {
+        driver: vanish_contracts::ProviderDriverKind::new("codex").unwrap(),
+        native_session_id: "x".to_owned(),
+    };
+    reads::import_fork_pending(conn, &thread, &origin)?;
+    reads::imported_chat(conn, &origin)?;
+    reads::session_was_deleted(conn, &origin)?;
     for lane in [
         None,
         Some(EffectLane::Turns),
@@ -245,10 +254,12 @@ fn statements_in(source: &str) -> Vec<String> {
     found
 }
 
-/// The statements of the write path, which run inside the store's own transactions and cannot
-/// be traced from here, so they are read from its source.
-const WRITERS: [&str; 9] = [
+/// Every statement written out in the store, also those of the write path and the narrow reads,
+/// which the trace below does not run.
+const SOURCES: [&str; 11] = [
     include_str!("../src/store/apply.rs"),
+    include_str!("../src/store/attachments.rs"),
+    include_str!("../src/store/reads.rs"),
     include_str!("../src/store/commit.rs"),
     include_str!("../src/store/import.rs"),
     include_str!("../src/store/load.rs"),
@@ -259,13 +270,65 @@ const WRITERS: [&str; 9] = [
     include_str!("../src/store/rows.rs"),
 ];
 
+/// The files whose decisions have statements of their own.
+const DECISIONS: [&str; 14] = [
+    include_str!("../src/decide/delegation.rs"),
+    include_str!("../src/decide/delegation/finalize.rs"),
+    include_str!("../src/decide/fork.rs"),
+    include_str!("../src/decide/handoff/reads.rs"),
+    include_str!("../src/decide/limit_recovery.rs"),
+    include_str!("../src/decide/metadata/archive.rs"),
+    include_str!("../src/decide/metadata/cascade.rs"),
+    include_str!("../src/decide/metadata/group.rs"),
+    include_str!("../src/decide/requests.rs"),
+    include_str!("../src/decide/runs/rollback.rs"),
+    include_str!("../src/decide/settlement.rs"),
+    include_str!("../src/decide/stop/hold.rs"),
+    include_str!("../src/decide/thread_change.rs"),
+    include_str!("../src/decide/view.rs"),
+];
+
 #[tokio::test]
-async fn writes_use_indexes() {
+async fn decisions_use_indexes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("store.sqlite");
     drop(Store::open(Database::open(&path).unwrap()).await.unwrap());
     let conn = Connection::open(&path).unwrap();
-    let statements: BTreeSet<String> = WRITERS
+    let statements: BTreeSet<String> = DECISIONS
+        .iter()
+        .flat_map(|source| statements_in(source))
+        .flat_map(|sql| match sql.as_str() {
+            // The start of the statements `handoff/reads.rs` puts together, with their ends.
+            "SELECT row, id, run_id, type, ordinal FROM items" => vec![
+                format!("{sql} WHERE thread_id = ?1 ORDER BY ordinal, id"),
+                format!("{sql} WHERE thread_id = ?1 AND run_id IS NULL"),
+                format!(
+                    "{sql} WHERE run_id IN (SELECT value FROM json_each(?2)) AND +thread_id = ?1"
+                ),
+            ],
+            _ => vec![sql],
+        })
+        .collect();
+    let (walks, unprepared) = walks(&conn, &statements);
+    println!(
+        "{} statements, not prepared: {unprepared:#?}",
+        statements.len()
+    );
+    assert!(statements.len() > 30);
+    assert!(
+        walks.is_empty(),
+        "statements that walk a table:\n{}",
+        walks.join("\n")
+    );
+}
+
+#[tokio::test]
+async fn written_statements_use_indexes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.sqlite");
+    drop(Store::open(Database::open(&path).unwrap()).await.unwrap());
+    let conn = Connection::open(&path).unwrap();
+    let statements: BTreeSet<String> = SOURCES
         .iter()
         .flat_map(|source| statements_in(source))
         .collect();
@@ -275,6 +338,56 @@ async fn writes_use_indexes() {
         statements.len()
     );
     assert!(statements.len() > 40);
+    assert!(
+        walks.is_empty(),
+        "statements that walk a table:\n{}",
+        walks.join("\n")
+    );
+}
+
+/// What clients read, from the source: opening or paging a chat, a subscription and a search
+/// must cost what they show, not what the database holds.
+const CLIENT_READS: [&str; 22] = [
+    include_str!("../src/read/bounded.rs"),
+    include_str!("../src/read/cursor.rs"),
+    include_str!("../src/read/find.rs"),
+    include_str!("../src/read/items.rs"),
+    include_str!("../src/read/lists.rs"),
+    include_str!("../src/read/message_search.rs"),
+    include_str!("../src/read/mod.rs"),
+    include_str!("../src/read/projection.rs"),
+    include_str!("../src/read/rows.rs"),
+    include_str!("../src/read/search.rs"),
+    include_str!("../src/read/shell.rs"),
+    include_str!("../src/read/snapshot.rs"),
+    include_str!("../src/read/text.rs"),
+    include_str!("../src/read/timeline.rs"),
+    include_str!("../src/read/tool.rs"),
+    include_str!("../src/read/window.rs"),
+    include_str!("../src/read/wire.rs"),
+    include_str!("../src/streams/attention.rs"),
+    include_str!("../src/streams/output.rs"),
+    include_str!("../src/streams/shell.rs"),
+    include_str!("../src/streams/thread.rs"),
+    include_str!("../src/streams/unary.rs"),
+];
+
+#[tokio::test]
+async fn client_reads_use_indexes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.sqlite");
+    drop(Store::open(Database::open(&path).unwrap()).await.unwrap());
+    let conn = Connection::open(&path).unwrap();
+    let statements: BTreeSet<String> = CLIENT_READS
+        .iter()
+        .flat_map(|source| statements_in(source))
+        .collect();
+    let (walks, unprepared) = walks(&conn, &statements);
+    println!(
+        "{} statements, not prepared: {unprepared:#?}",
+        statements.len()
+    );
+    assert!(statements.len() > 20);
     assert!(
         walks.is_empty(),
         "statements that walk a table:\n{}",

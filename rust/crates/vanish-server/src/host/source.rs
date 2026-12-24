@@ -1,11 +1,12 @@
 //! What Git status, reviews and commits ask of the rest of the server.
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use tokio::runtime::Handle;
 use tokio_util::sync::CancellationToken;
+use vanish_contracts::{ProjectId, ThreadId};
 use vanish_core::model::{Error, SettingsSource as _};
 use vanish_git::branches::CreateRefInput;
 use vanish_git::broadcaster::Broadcaster;
@@ -26,12 +27,13 @@ use vanish_git::status::{
 };
 use vanish_git::{CommitDriver, DriverError, Git, GitCommandError, GitDriver};
 use vanish_github::source::SourceControl;
-use vanish_github::{GhProgram, GitHub};
+use vanish_github::GitHub;
 use vanish_workspace::lease::{Lease, Leases};
 use vanish_workspace::paths;
 use vanish_workspace::taskfolders::TaskFolders;
 
 use super::records::{Records, project_settings};
+use super::texts::Texts;
 use crate::background::Background;
 use crate::disk::Disk;
 use crate::rpc::blocking;
@@ -47,13 +49,13 @@ pub(crate) struct Source {
 
 impl Source {
     pub(crate) fn new(
+        github: GitHub,
         disk: &Disk,
         records: &Records,
         background: Arc<Background>,
         state_dir: &Path,
         secrets_dir: &Path,
     ) -> Self {
-        let github = GitHub::new(GhProgram::default());
         let control = SourceControl::new(github, disk.git.clone(), disk.driver.clone());
         let host = Arc::new(GitHost {
             records: records.clone(),
@@ -408,6 +410,7 @@ impl StatusHost for GitHost {
 pub(crate) struct Stacked<'a> {
     pub(crate) host: &'a GitHost,
     pub(crate) broadcaster: &'a Broadcaster<GitHost>,
+    pub(crate) texts: &'a Texts,
     pub(crate) cwd: String,
 }
 
@@ -476,13 +479,32 @@ impl StackedHost for Stacked<'_> {
     async fn generate_commit_message(
         &self,
         request: CommitMessageRequest<'_>,
-        _cancel: &CancellationToken,
+        cancel: &CancellationToken,
     ) -> Result<GeneratedCommitMessage, StackedError> {
-        Err(refused(
-            "GitManager.runStackedAction",
-            request.cwd,
-            "Writing commit messages is not available yet. Type a message and commit again.",
-        ))
+        let records = &self.host.records;
+        let thread = match request.thread_id.and_then(|id| ThreadId::new(id).ok()) {
+            Some(id) => records.thread(&id).await.ok().flatten(),
+            None => None,
+        };
+        let project = match (&thread, request.project_id) {
+            (Some(thread), _) => Some(thread.project_id.clone()),
+            (None, Some(id)) => ProjectId::new(id).ok(),
+            (None, None) => {
+                let root = request.cwd.to_string_lossy();
+                let projects = records.projects().await.unwrap_or_default();
+                let here = projects.into_iter().find(|project| project.workspace_root == root);
+                here.map(|project| project.project_id)
+            }
+        };
+        let chat = thread.as_ref().map(|thread| &thread.model_selection);
+        tokio::select! {
+            message = self.texts.commit_message(&request, project.as_ref(), chat) => message,
+            () = cancel.cancelled() => Err(refused(
+                "GitManager.runStackedAction",
+                request.cwd,
+                "The commit was cancelled.",
+            )),
+        }
     }
 
     async fn local_branch_names(
@@ -585,13 +607,23 @@ impl GitHost {
         }
     }
 
+    /// The pull request of a branch, as far as it is known.
+    pub(crate) async fn branch_pull_request(
+        &self,
+        cwd: &Path,
+        lookup: &ChangeRequestLookup<'_>,
+    ) -> Option<vanish_github::pull::PullRequest> {
+        self.control.branch_pull_request(cwd, lookup).await
+    }
+
+    /// The GitHub repository a folder is a clone of.
+    pub(crate) async fn repository(&self, cwd: &Path) -> Option<vanish_github::repo::Locator> {
+        self.control.repository(cwd, None).await
+    }
+
     pub(crate) async fn changed(&self, cwd: &Path) {
         self.status
             .invalidate_repository(cwd, &CancellationToken::new())
             .await;
     }
-}
-
-pub(crate) fn path(cwd: &str) -> PathBuf {
-    PathBuf::from(cwd)
 }

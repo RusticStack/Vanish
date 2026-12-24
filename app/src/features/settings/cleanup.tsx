@@ -1,5 +1,5 @@
 // Running the cleanup rules now, what the last run did, and space the database can give back.
-import { List, signal, Text, View } from "nsh";
+import { computed, List, signal, Text, View } from "nsh";
 import type { CleanupEntry, CleanupRun, DatabaseSpace } from "vanish-native";
 import { attempt, confirm } from "../../shell/api";
 import { Button, Icon, SettingsGroup, SettingsRow, type IconName, type IconTone } from "../../ui";
@@ -42,8 +42,8 @@ function EntryRow(props: { entry: CleanupEntry }) {
       <View class="min-w-0 flex-1 gap-0.5">
         <Text class="text-sm text-foreground truncate">{props.entry.name}</Text>
         <Text class="text-xs text-muted-foreground">{`${outcome().label}. ${props.entry.reason}`}</Text>
-        {props.entry.path ? <Text class="text-xs text-muted-foreground truncate">{props.entry.path}</Text> : null}
-        {props.entry.thread ? <Text class="text-xs text-muted-foreground truncate">{`Thread: ${props.entry.thread}`}</Text> : null}
+        <If when={props.entry.path}><Text class="text-xs text-muted-foreground truncate">{props.entry.path}</Text></If>
+        <If when={props.entry.thread}><Text class="text-xs text-muted-foreground truncate">{`Thread: ${props.entry.thread}`}</Text></If>
       </View>
       <Text class="text-xs text-muted-foreground">{size()}</Text>
     </View>
@@ -60,22 +60,26 @@ function LastRun(props: { server: string; run: CleanupRun }) {
           size="sm"
           icon={open() ? "chevron-down" : "chevron-right"}
           label={serversInView().length > 1 ? `Last run on ${serverName(props.server)}` : "Last run"}
+          class="aria-expanded:bg-transparent hover:bg-accent"
           expanded={open()}
           onPress={() => open.update((value) => !value)}
         />
         <Text class="min-w-0 flex-1 text-right pr-2 text-xs text-muted-foreground truncate">{countsText(props.run)}</Text>
       </View>
       <If when={open()}>
-        {props.run.entries.length === 0 ? (
+        <If
+          when={props.run.entries.length === 0}
+          else={
+            <View>
+              <List each={props.run.entries} viewport="parent" keyExtractor={(entry) => entry.key} accessibilityLabel="What the last run did">
+                {(entry) => <EntryRow entry={entry()} />}
+              </List>
+              <If when={props.run.omitted > 0}><Text class="border-t border-border px-4 py-2 text-xs text-muted-foreground">{`And ${props.run.omitted} more.`}</Text></If>
+            </View>
+          }
+        >
           <Text class="border-t border-border px-4 py-3 text-xs text-muted-foreground">Nothing needed cleanup.</Text>
-        ) : (
-          <View>
-            <List each={props.run.entries} keyExtractor={(entry) => entry.key} class="max-h-96" accessibilityLabel="What the last run did">
-              {(entry) => <EntryRow entry={entry()} />}
-            </List>
-            {props.run.omitted > 0 ? <Text class="border-t border-border px-4 py-2 text-xs text-muted-foreground">{`And ${props.run.omitted} more.`}</Text> : null}
-          </View>
-        )}
+        </If>
       </If>
     </View>
   );
@@ -103,7 +107,7 @@ function RunLine(props: { server: string }) {
 const connected = () => serversInView().filter((server) => server.connected).map((server) => server.server);
 
 export function DeleteNowRow(props: { entry: Entry }) {
-  const hasRules = useHasRules();
+  const hasRules = computed(useHasRules());
   const running = signal(false);
   const run = async () => {
     running.set(true);
@@ -164,7 +168,7 @@ function DatabaseRow(props: { server: string; space: DatabaseSpace }) {
             : `The database still holds space of deleted history. Free it on the server with: ${props.space.command}`
       }
     >
-      {props.space.canReclaim ? (
+      <If when={props.space.canReclaim}>
         <Button
           variant="outline"
           size="sm"
@@ -172,7 +176,7 @@ function DatabaseRow(props: { server: string; space: DatabaseSpace }) {
           loading={restarting() && !props.space.failure}
           onPress={() => void start()}
         />
-      ) : null}
+      </If>
     </SettingsRow>
   );
 }

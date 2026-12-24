@@ -10,6 +10,7 @@ const start = async (settings: Record<string, unknown> = {}, thread = "Refactor 
     platform: "windows",
     width: 1280,
     height: 800,
+    host: {},
     storage: { "vanish.settings": JSON.stringify({ introSeen: true, rightPanelWidth: 640, ...settings }) },
   });
   await app.waitFor("What should we build in harbor-api?");
@@ -84,9 +85,10 @@ test("what the server refuses is said, and can be tried again", async () => {
 test("no changes, and no repository", async () => {
   const app = await start();
   await app.waitFor(`label:Expand ${WORKER}`);
-  await compareWith(app, "feat/tide-alerts");
+  await compareWith(app, "feature/health-check");
   await app.waitFor("No net changes in this selection.");
-  await app.press("role:button[Seed the database with sample orchards]");
+  await app.press("role:button[Settled]");
+  await app.press("role:button[Ideas for the release notes]");
   await app.keyboard.press("ctrl+d");
   await app.waitFor("Turn diffs are unavailable because this project is not a git repository.");
 });
@@ -144,6 +146,22 @@ test("the lines between the changes open, and the whole file", async () => {
   await app.waitUntil(() => !app.shows("  /** Waits for the jobs that run and takes no new ones. */"));
 });
 
+test("the diff stays as it is while the tree comes and goes", async () => {
+  const app = await start();
+  await app.waitFor(`label:Expand ${WORKER}`);
+  await app.press("label:Copy file path >> nth=0");
+  await app.keyboard.press("ctrl+f");
+  await app.waitFor("label:Find");
+  await app.type("label:Find", "MAX_ATTEMPTS");
+  await app.waitFor("3 results");
+  await app.press("label:Show file tree");
+  await app.waitFor("label:Hide file tree");
+  expect(app.shows("3 results")).toBe(true);
+  await app.press("label:Hide file tree");
+  await app.waitFor("label:Show file tree");
+  expect(app.shows("3 results")).toBe(true);
+});
+
 test("the tree unfolds a file and brings it up", async () => {
   const app = await start();
   await app.waitFor(`label:Expand ${WORKER}`);
@@ -151,4 +169,22 @@ test("the tree unfolds a file and brings it up", async () => {
   await app.waitFor("worker.ts");
   await app.press("worker.ts");
   await app.waitFor(`label:Collapse ${WORKER}`);
+});
+
+test("another repository of the project is compared by itself", async () => {
+  const app = await start();
+  await app.waitFor("role:button[Diff scope: Changes]");
+  const web = "C:/work/harbor-api/web";
+  const files = [{ path: "a.ts", insertions: 5, deletions: 2 }];
+  await app.host.send("git", {
+    repositories: [{ server: "local", folder: web, repository: true, branch: "main", defaultBranch: "main", origin: true, upstream: true, ahead: 0, behind: 0, files, insertions: 5, deletions: 2, branches: [{ name: "main", remote: false }] }],
+    projects: [{ server: "local", project: "harbor", folder: "C:/work/harbor-api", repositories: [{ name: "web", path: web }], worktreeByDefault: false, fromOriginByDefault: true, commands: [] }],
+  });
+  await app.waitFor("role:button[Repository: harbor-api]");
+  await compareWith(app, "release/2.4");
+  await app.press("role:button[Repository: harbor-api]");
+  await app.press("role:menuitemcheckbox[web]");
+  await app.waitFor("role:button[Repository: web]");
+  // The branch it was compared with is one of the other repository.
+  await app.waitFor("label:Change comparison target. Currently main");
 });

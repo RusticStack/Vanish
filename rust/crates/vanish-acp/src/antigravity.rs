@@ -4,14 +4,15 @@
 //! `AntigravityProtocol.ts` and the version parts of `AntigravityConfig.ts`.
 
 use std::collections::{BTreeMap, HashSet};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fmt::{self, Write as _};
 use std::path::{Path, PathBuf};
 
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+use crate::ask::{ApprovalOption, Decision, Question, QuestionOption};
 use crate::error::Error;
-use crate::event::{ApprovalOption, Decision, Question, QuestionOption, StepStatus, TodoStep};
 use crate::policy::{ApprovalPolicy, Disposition, RuntimeMode, RuntimePolicy};
 use crate::process::Launch;
 
@@ -245,6 +246,29 @@ pub fn launch(
             .map(SignIn::method),
     }
 }
+
+/// The names of the MCP servers `agy` itself starts for `launch`, from the settings of its
+/// folder. Empty when there are none or they cannot be read.
+#[must_use]
+pub fn configured_mcp_servers(launch: &Launch) -> HashSet<String> {
+    let Some(home) = launch.env.get(OsStr::new("GEMINI_HOME")) else {
+        return HashSet::new();
+    };
+    let path = Path::new(home).join("config").join("mcp_config.json");
+    let config: Value = std::fs::read(path)
+        .ok()
+        .and_then(|text| serde_json::from_slice(&text).ok())
+        .unwrap_or_default();
+    let servers = config["mcpServers"].as_object().into_iter().flatten();
+    servers
+        .filter(|(_, server)| server["disabled"] != true)
+        .map(|(name, _)| name.clone())
+        .collect()
+}
+
+/// Older releases keep one Google sign-in for every profile of the computer, so two accounts
+/// would overwrite each other.
+pub const MINIMUM_VERSION: [u32; 3] = [1, 5, 30];
 
 /// The release in a version string such as `agy_acp_server_1.5.30`.
 #[must_use]
@@ -505,11 +529,28 @@ pub fn approval_options(params: &Value) -> Vec<ApprovalOption> {
     options
 }
 
+/// One step of an agent's to-do list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TodoStep {
+    pub text: String,
+    pub status: StepStatus,
+}
+
+/// Progress of a [`TodoStep`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepStatus {
+    Pending,
+    Running,
+    Completed,
+}
+
 /// `agy` reports its checklist only as `update_steps` tool calls, never as ACP plans.
 #[derive(Debug, Default)]
-pub(crate) struct UpdateSteps(HashSet<String>);
+pub struct UpdateSteps(HashSet<String>);
 
-pub(crate) enum Steps {
+#[derive(Debug)]
+pub enum Steps {
     /// Not an `update_steps` call.
     Other,
     /// Part of one, with nothing new to show.
@@ -518,7 +559,7 @@ pub(crate) enum Steps {
 }
 
 impl UpdateSteps {
-    pub(crate) fn read(&mut self, update: &Value) -> Steps {
+    pub fn read(&mut self, update: &Value) -> Steps {
         let Some(id) = update["toolCallId"].as_str() else {
             return Steps::Other;
         };

@@ -18,24 +18,27 @@ indexmap = { version = "2", features = ["serde"] }
 pulldown-cmark = { version = "0.13.6", default-features = false }
 regex = "1.13.2"
 serde = { version = "1.0.230", features = ["derive"] }
-serde_json = { version = "1.0.157", features = ["preserve_order"] }
+serde_json = { version = "1.0.157", features = ["preserve_order", "raw_value"] }
 sha2 = "0.11.0"
 thiserror = "2.0.24"
-tokio = { version = "1.55.0", features = ["fs", "macros", "rt", "sync", "time"] }
+tokio = { version = "1.55.0", features = ["fs", "io-util", "macros", "rt", "sync", "time"] }
 tokio-util = "0.7.20"
 tracing = "0.1.45"
 unicode-normalization = "0.1.26"
 unicode-segmentation = "1.14.0"
 url = "2.5.9"
 vanish-acp = { path = "../vanish-acp" }
+vanish-ansi = { path = "../vanish-ansi" }
 vanish-claude = { path = "../vanish-claude" }
 vanish-codex = { path = "../vanish-codex" }
 vanish-contracts = { path = "../vanish-contracts" }
 vanish-db = { path = "../vanish-db" }
 vanish-git = { path = "../vanish-git" }
 vanish-github = { path = "../vanish-github" }
+vanish-setup = { path = "../vanish-setup" }
 vanish-workspace = { path = "../vanish-workspace" }
 vanish-rpc = { path = "../vanish-rpc" }
+vanish-timeline = { path = "../vanish-timeline" }
 
 [dev-dependencies]
 # The query plan tests record the statements the reads run.
@@ -44,6 +47,11 @@ tempfile = "3.27.0"
 tokio = { version = "1.55.0", features = ["io-util", "macros", "rt-multi-thread", "test-util"] }
 # Integration tests use `vanish_core::testing`.
 vanish-core = { path = ".", features = ["testing"] }
+
+# The tests of the pull requests start it instead of `gh`.
+[[example]]
+name = "core_fake_gh"
+path = "../vanish-github/examples/fake_gh.rs"
 
 [lints]
 workspace = true

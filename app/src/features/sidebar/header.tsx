@@ -1,70 +1,65 @@
 // Above the list: search, which projects and servers it shows, and a new thread.
-import { computed, Scroll, signal, Text, View, type InputRef } from "nsh";
-import { client, navigate, shortcutFor } from "../../shell/api";
-import { Button, cx, focusRing, Icon, Input, Popover, ProjectIcon, SearchInput } from "../../ui";
-import { newThread } from "./actions";
+import { computed, signal, Text, untracked, View, type InputRef } from "nsh";
+import { client, shiftHeld, shortcutFor } from "../../shell/api";
+import { Button, focusKeys, Popover, SearchInput } from "../../ui";
+import { newThread, newThreadIn } from "./actions";
 import { Choice } from "./choice";
 import { sidebarData, type ProjectEntry } from "./data";
-import { addProject } from "./add-project";
-import { pinProject } from "./menus";
-import { query, recentSearches, setQuery } from "./search";
+import { addProjectAfter } from "./add-project";
+import { projectSettings } from "./menus";
+import { ProjectBadge } from "./project-badge";
+import { ProjectList, type ProjectChoice } from "./project-list";
+import { openPicked, pickBy, query, searchFocus, setQuery } from "./search";
 import { scoped, scopeTo, toggleServer, viewed } from "./state";
 
-function ProjectLine(props: { project: ProjectEntry; close: () => void }) {
-  const shown = () => viewed("scope").includes(props.project.key);
+/** Two of the projects shown, the second laid over the first. */
+function ScopeMarks() {
   return (
-    <View
-      class={cx("group min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)}
-      role="menuitem"
-      focusable
-      accessible
-      accessibilityLabel={props.project.title}
-      accessibilityState={{ checked: shown() }}
-      onPress={(event) => {
-        scopeTo(props.project.key, event.modifiers.shift);
-        if (!event.modifiers.shift) props.close();
-      }}
-    >
-      <ProjectIcon name={props.project.title} src={props.project.picture ?? undefined} size="xs" />
-      <Text class="min-w-0 flex-1 truncate text-sm text-popover-foreground">{props.project.title}</Text>
-      <View class={props.project.pinned ? "flex" : "hidden group-hover:flex"}>
-        <Button
-          size="icon-micro"
-          variant="ghost-muted"
-          icon={props.project.pinned ? "pin-off" : "pin"}
-          hint={props.project.pinned ? "Unpin project" : "Pin project"}
-          onPress={() => void pinProject(props.project.key, !props.project.pinned)}
-        />
-      </View>
-      <View class="hidden group-hover:flex">
-        <Button size="icon-micro" variant="ghost-muted" icon="settings" hint="Project settings" onPress={() => navigate({ name: "settings", page: "projects" })} />
-      </View>
-      {shown() ? <Icon name="check" size="sm" tone="foreground" /> : null}
+    <View class="flex-row items-center">
+      <Each of={scoped().slice(0, 2)} key={(project) => project.key}>
+        {(project, index) => (
+          <View class={index() > 0 ? "-ml-1 rounded bg-sidebar p-px" : ""}>
+            <ProjectBadge project={project().key} title={project().title} />
+          </View>
+        )}
+      </Each>
     </View>
   );
 }
 
 function ScopeMenu() {
   const open = signal(false);
-  const filter = signal("");
   const close = () => open.set(false);
-  const found = computed(() => {
-    const words = filter().trim().toLowerCase();
-    return sidebarData().projects().filter((project) => project.title.toLowerCase().includes(words));
-  });
+  const adding = addProjectAfter();
+  const choices = (found: ProjectEntry[], searching: boolean): ProjectChoice[] => [
+    ...(searching
+      ? []
+      : [
+          { key: "add", icon: "folder-plus" as const, label: "Add project", pick: () => { adding.ask(); close(); } },
+          { key: "all", icon: "folder" as const, label: "All projects", chosen: scoped().length === 0, pick: () => { close(); scopeTo(null); } },
+        ]),
+    ...found.map((project) => ({
+      key: project.key,
+      label: project.title,
+      project,
+      chosen: viewed("scope").includes(project.key),
+      pick: (add: boolean) => {
+        scopeTo(project.key, add);
+        if (!add) close();
+      },
+    })),
+  ];
   const servers = () => client().connections();
   const filtered = () => viewed("hiddenServers").some((key) => servers().some((server) => server.server === key));
   return (
     <View>
     <Popover
       open={open()}
-      onOpenChange={(next) => {
-        filter.set("");
-        open.set(next);
-      }}
+      onOpenChange={open.set}
       padding="none"
       align="start"
       class="w-72 p-1"
+      onClosed={adding.onClosed}
       trigger={
           <Button
             size="icon-sm"
@@ -75,21 +70,12 @@ function ScopeMenu() {
             accessibilityLabel={scoped().length > 0 ? `Shown: ${scoped().map((project) => project.title).join(", ")}` : "Filter threads"}
             hint="Filter by project"
           >
-            {scoped()[0] ? <ProjectIcon name={scoped()[0]!.title} src={scoped()[0]!.picture ?? undefined} size="xs" /> : undefined}
+            {scoped().length > 0 ? <ScopeMarks /> : undefined}
           </Button>
       }
     >
-      <Input bare size="sm" icon="search" autoFocus placeholder="Search projects…" accessibilityLabel="Search projects" value={filter()} onChange={filter.set} />
-      <View class="my-1 h-px bg-border" />
-      <Choice icon="plus" label="Add project" onPress={() => { close(); addProject(); }} />
-      <Choice icon="folder" label="All projects" chosen={scoped().length === 0} onPress={() => { close(); scopeTo(null); }} />
-      <Scroll class="max-h-80">
-        <Each of={found()} key={(project) => project.key}>
-          {(project) => <ProjectLine project={project()} close={close} />}
-        </Each>
-      </Scroll>
-      {found().length === 0 ? <Text class="px-2 py-2 text-xs text-muted-foreground">No projects found</Text> : null}
-      {servers().length > 1 ? (
+      <ProjectList choices={choices} onSettings={(project) => { close(); projectSettings(project); }} />
+      <If when={servers().length > 1}>
         <View>
           <View class="my-1 h-px bg-border" />
           <Text class="px-2 py-1 text-xs font-medium text-muted-foreground">Servers</Text>
@@ -99,9 +85,9 @@ function ScopeMenu() {
             )}
           </Each>
         </View>
-      ) : null}
+      </If>
     </Popover>
-    {filtered() ? <View class="pointer-events-none absolute right-0.5 top-0.5 size-1.5 rounded-full bg-warning" /> : null}
+    <If when={filtered()}><View class="pointer-events-none absolute right-0.5 top-0.5 size-1.5 rounded-full bg-warning" /></If>
     </View>
   );
 }
@@ -111,30 +97,34 @@ export const focusSearch = () => field?.focus();
 
 export function Header() {
   const none = () => sidebarData().projects().length === 0;
+  const searching = computed(() => query() !== "");
+  const keys = focusKeys({ up: () => pickBy(-1), down: () => pickBy(1) }, { repeat: true });
   return (
     <View class="flex-row items-center gap-1 px-2 pb-2">
+      <View class="min-w-0 flex-1" onFocusIn={() => { searchFocus.onFocusIn(); keys.onFocusIn(); }} onFocusOut={() => { searchFocus.onFocusOut(); keys.onFocusOut(); }}>
       <SearchInput
         bare
-        class="min-w-0 flex-1 hover:bg-sidebar-hover focus-within:border-ring/70 focus-within:bg-sidebar-hover"
+        class="hover:bg-sidebar-hover focus-within:border-ring/70 focus-within:bg-sidebar-hover"
         placeholder="Search"
         accessibilityLabel="Search threads"
         ref={(input) => (field = input)}
         value={query()}
         onChange={setQuery}
         onKeyDown={(key) => key === "Escape" && setQuery("")}
-        onSubmit={recentSearches.add}
-        trailing={query() ? <Button size="icon-micro" variant="ghost-muted" icon="x" accessibilityLabel="Clear thread search" onPress={() => setQuery("")} /> : undefined}
+        onSubmit={openPicked}
+        trailing={searching() ? <Button size="icon-micro" variant="ghost-muted" icon="x" accessibilityLabel="Clear thread search" onPress={() => setQuery("")} /> : undefined}
       />
+      </View>
       <ScopeMenu />
       <Button
         size="icon-sm"
         variant="ghost"
         icon="square-pen"
         accessibilityLabel="New thread"
-        hint="New thread"
+        hint="New thread, with Shift in this project"
         keys={shortcutFor("chat.new")}
         disabled={none()}
-        onPress={newThread}
+        onPress={() => (untracked(shiftHeld) ? newThread() : newThreadIn())}
       />
     </View>
   );

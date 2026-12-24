@@ -24,7 +24,8 @@ fn write_all(root: &Path, files: &Value) {
             continue;
         };
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, contents).unwrap();
+        std::fs::write(&path, contents)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
     }
 }
 
@@ -63,7 +64,10 @@ fn skills(case: &Value, root: &Path) -> Value {
 fn skills_are_those_of_the_typescript() {
     let cases: Vec<Value> = serde_json::from_str(&fixture("skills-cases.json")).unwrap();
     let recorded = fixture("skills.jsonl");
-    let recorded: Vec<Value> = recorded.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    let recorded: Vec<Value> = recorded
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
     assert_eq!(cases.len(), recorded.len());
     let mut wrong = Vec::new();
     for (case, recorded) in cases.iter().zip(recorded) {
@@ -73,7 +77,10 @@ fn skills_are_those_of_the_typescript() {
         let folder = tempfile::tempdir().unwrap();
         let root = vanish_settings::files::dunce_canonicalize(folder.path()).unwrap();
         let found = skills(case, &root);
-        let (found, expected) = (found.as_array().unwrap(), recorded["output"].as_array().unwrap());
+        let (found, expected) = (
+            found.as_array().unwrap(),
+            recorded["output"].as_array().unwrap(),
+        );
         let label = format!("{} {}", case["driver"], case["name"]);
         for skill in expected.iter().filter(|skill| !found.contains(skill)) {
             wrong.push(format!("{label} misses {skill}"));

@@ -39,16 +39,18 @@ const items = (options: readonly Option[]) =>
 function Row(props: { option: Option | undefined; label: string }) {
   return (
     <View class="min-w-0 flex-1 flex-row items-center gap-2">
-      {props.option?.icon ? <Icon name={props.option.icon} /> : null}
+      <If when={props.option?.icon}>{(icon) => <Icon name={icon()} />}</If>
       <View class="min-w-0 flex-1">
         <Text class="text-sm text-popover-foreground truncate">
           {props.label}
         </Text>
-        {props.option?.description ? (
-          <Text class="text-xs text-muted-foreground truncate">
-            {props.option.description}
-          </Text>
-        ) : null}
+        <If when={props.option?.description}>
+          {(description) => (
+            <Text class="text-xs text-muted-foreground truncate">
+              {description()}
+            </Text>
+          )}
+        </If>
       </View>
       <Icon name="check" size="sm" tone="foreground" class="opacity-0 group-selected:opacity-100" />
     </View>
@@ -80,7 +82,7 @@ export function Select(props: SelectProps) {
       )}
       trigger={
         <View class="h-full flex-1 flex-row items-center gap-2">
-          {chosen()?.icon ? <Icon name={chosen()!.icon!} size="sm" /> : null}
+          <If when={chosen()?.icon}>{(icon) => <Icon name={icon()} size="sm" />}</If>
           <Text class={cx("truncate", "min-w-0 flex-1", chosen() ? "text-foreground" : "text-muted-foreground")}>
             {chosen()?.label ?? props.placeholder ?? ""}
           </Text>

@@ -2,8 +2,11 @@
 
 use std::collections::HashMap;
 
-use crate::contracts::{OrchestrationV2ThreadHandoff as Handoff, ProjectIconOverride, ThreadGroup};
-use crate::{ChatKey, ServerSnapshot};
+use crate::contracts::{
+    OrchestrationV2AppThreadLineageRelationshipToParent as Relationship,
+    OrchestrationV2ThreadHandoff as Handoff, ProjectIconOverride, ThreadGroup,
+};
+use crate::{ChatKey, ServerSnapshot, ThreadShell};
 
 use super::collate;
 use super::model::Millis;
@@ -16,7 +19,7 @@ use super::world::World;
 pub struct Menu {
     pub count: u32,
     pub pinned: u32,
-    /// Settled and not snoozed: "Un-settle" is for these, "Settle" for the others.
+    /// "Un-settle" is for these, "Settle" for the others. A snoozed thread can be among them.
     pub settled: u32,
     pub snoozed: u32,
     /// All of them can be snoozed now.
@@ -72,16 +75,13 @@ pub fn menu(servers: &[ServerSnapshot], chats: &[ChatKey], now: Millis) -> Optio
     });
     Some(Menu {
         count: count(&|_| true),
-        pinned: count(&Thread::is_pinned),
-        settled: count(&|thread| thread.is_settled() && !thread.is_snoozed(now)),
+        pinned: count(&|thread| thread.is_pinned()),
+        settled: count(&|thread| thread.is_settled()),
         snoozed: count(&|thread| thread.is_snoozed(now)),
         can_snooze: threads.iter().all(|thread| thread.can_snooze(now).0),
         running: count(&|thread| !thread.can_archive()),
         can_mark_unread: count(&|thread| thread.can_mark_unread() && thread.can_archive()),
-        retitling: count(&|thread| {
-            let regeneration = &thread.shell.title_regeneration;
-            regeneration.as_ref().is_some_and(Option::is_some)
-        }),
+        retitling: count(&|thread| thread.is_retitling()),
         grouped: count(&|thread| thread.group.is_some()),
         groups: has_groups.then(|| {
             joinable_groups(&world)
@@ -107,14 +107,7 @@ fn single(servers: &[ServerSnapshot], thread: &Thread) -> Single {
     let server = &servers[thread.server];
     let project = server.chats.projects.get(shell.project_id.as_str());
     let root = project.map(|project| project.workspace_root.as_str());
-    let scratch_root = server
-        .config
-        .as_ref()
-        .and_then(|config| config.scratch_workspace_root.as_deref())
-        .map(normalize_path);
-    let is_scratch = scratch_root.is_some_and(|scratch| {
-        !scratch.is_empty() && root.is_some_and(|root| normalize_path(root) == scratch)
-    });
+    let is_scratch = root.is_some_and(|root| is_scratch(server, root));
     Single {
         title: shell.title.clone(),
         branch: shell.branch.clone(),
@@ -127,6 +120,25 @@ fn single(servers: &[ServerSnapshot], thread: &Thread) -> Single {
                 .as_ref()
                 .is_some_and(|path| !path.is_empty()),
     }
+}
+
+/// Whether a folder is the one for threads without a project.
+#[must_use]
+pub fn is_scratch(server: &ServerSnapshot, folder: &str) -> bool {
+    let config = server.config.as_ref();
+    config
+        .and_then(|config| config.scratch_workspace_root.as_deref())
+        .map(normalize_path)
+        .is_some_and(|scratch| !scratch.is_empty() && normalize_path(folder) == scratch)
+}
+
+/// Whether a thread can be given another folder: it is no agent of another one, not archived, and
+/// not moving to another server.
+#[must_use]
+pub fn can_change_folder(shell: &ThreadShell) -> bool {
+    shell.lineage.relationship_to_parent != Some(Relationship::Subagent)
+        && shell.archived_at.is_none()
+        && matches!(shell.handoff, None | Some(Handoff::Failed(_)))
 }
 
 /// Whether a thread can move to another project: it lists on its own and is not moving to
@@ -142,7 +154,7 @@ pub(crate) fn can_change_project(thread: &Thread) -> bool {
 pub(crate) fn joinable_groups<'a>(world: &World<'a>) -> Vec<&'a ThreadGroup> {
     let mut places: HashMap<&str, usize> = HashMap::new();
     let mut groups: Vec<(&ThreadGroup, bool)> = Vec::new();
-    for (_, thread) in world.listed() {
+    for (_, thread) in world.listed(|_| true) {
         let Some(group) = thread.group else { continue };
         let place = *places.entry(&group.id).or_insert_with(|| {
             groups.push((group, false));

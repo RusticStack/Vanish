@@ -6,8 +6,9 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
@@ -71,7 +72,7 @@ impl ClaudeApp for App {
 /// What the fake SDK found different from the recording: it says so in a message of a type
 /// nobody knows, which the bridge logs.
 #[derive(Clone, Default)]
-struct Mismatches(Arc<Mutex<Vec<String>>>);
+struct Mismatches(Arc<Mutex<Vec<String>>>, Arc<AtomicUsize>);
 
 struct Text(String);
 
@@ -94,6 +95,10 @@ impl tracing::Subscriber for Mismatches {
         let mut text = Text(String::new());
         event.record(&mut text);
         let warns = *event.metadata().level() <= tracing::Level::WARN;
+        // The fake also says how far it has played.
+        if text.0.contains("type replay_") {
+            self.1.fetch_add(1, Ordering::Relaxed);
+        }
         // Prompts carry ids of our own.
         if (warns || text.0.contains("mismatch")) && !text.0.contains("mismatch: prompt") {
             self.0.lock().unwrap().push(text.0);
@@ -111,11 +116,9 @@ fn claude_dir() -> PathBuf {
     crate_dir().join("../vanish-claude")
 }
 
+/// The recorded transcripts, unchanged.
 fn transcripts() -> PathBuf {
-    std::env::var_os("VANISH_FIXTURES").map_or_else(
-        || crate_dir().join("../../../apps/server/testkit/fixtures"),
-        PathBuf::from,
-    )
+    claude_dir().join("tests/fixtures/transcripts")
 }
 
 fn worker() -> vanish_claude::Claude {
@@ -133,25 +136,12 @@ fn worker() -> vanish_claude::Claude {
     })
 }
 
-fn adapter(
-    env: &Env,
-    claude: &vanish_claude::Claude,
-    name: &str,
-    segment: usize,
-    uuids: VecDeque<String>,
-) -> ClaudeAdapter {
-    let transcript = transcripts().join(name).join("claude_transcript.ndjson");
+/// The bridge's settings, for an account nobody has.
+fn config(claude: &vanish_claude::Claude) -> ClaudeConfig {
     let mut variables: BTreeMap<String, String> = std::env::vars().collect();
     // No test may look into the real account of whoever runs it.
-    let account = if name.ends_with("unavailable") {
-        "/vanish-test-auto-off"
-    } else {
-        "/vanish-test-no-account"
-    };
-    variables.insert("CLAUDE_CONFIG_DIR".into(), account.into());
-    variables.insert("VANISH_REPLAY".into(), transcript.display().to_string());
-    variables.insert("VANISH_SEGMENT".into(), segment.to_string());
-    let config = ClaudeConfig {
+    variables.insert("CLAUDE_CONFIG_DIR".into(), "/vanish-test-no-account".into());
+    ClaudeConfig {
         instance_id: ProviderInstanceId::new("claudeAgent").unwrap(),
         claude: claude.clone(),
         account: vanish_claude::Account {
@@ -161,16 +151,47 @@ fn adapter(
         executable: "claude".into(),
         settings: Map::new(),
         attachments_dir: crate_dir(),
+        additional_directories: Vec::new(),
+        permission_mode: None,
         extra_args: Vec::new(),
         plugins: Vec::new(),
         append_system_prompt: None,
         subagent_prompt_cache_ttl: None,
         resume_compaction: false,
-    };
+    }
+}
+
+fn adapter(
+    env: &Env,
+    claude: &vanish_claude::Claude,
+    name: &str,
+    segment: usize,
+    uuids: VecDeque<String>,
+) -> ClaudeAdapter {
+    let transcript = transcripts().join(name).join("claude_transcript.ndjson");
+    let mut config = config(claude);
+    let variables = config.account.base_env.get_or_insert_default();
+    if name.ends_with("unavailable") {
+        variables.insert("CLAUDE_CONFIG_DIR".into(), "/vanish-test-auto-off".into());
+    }
+    variables.insert("VANISH_REPLAY".into(), transcript.display().to_string());
+    variables.insert("VANISH_SEGMENT".into(), segment.to_string());
     let app = App {
         uuids: Mutex::new(uuids),
     };
     ClaudeAdapter::new(env.clone(), config, Arc::new(app)).unwrap()
+}
+
+async fn env(dir: &std::path::Path) -> Env {
+    let clock = Arc::new(FixedClock(DateTimeUtc::parse(AT).unwrap()));
+    Env {
+        store: empty_store(dir, "replay").await.unwrap(),
+        ids: Arc::new(RandomIds::new(clock.clone())),
+        clock,
+        settings: Arc::new(FixedSettings(Arc::new(
+            serde_json::from_value::<ServerSettings>(json!({})).unwrap(),
+        ))),
+    }
 }
 
 /// The policy each scenario runs under (`testkit/fixtures/shared.ts`).
@@ -227,6 +248,9 @@ struct Seen {
     continuations: usize,
     run_ordinal: u64,
     problems: Vec<String>,
+    /// Marks the fake has sent, and how many the step just taken ends with.
+    marks: Arc<AtomicUsize>,
+    due: usize,
 }
 
 impl Seen {
@@ -335,20 +359,28 @@ fn message(n: u64, text: &str, continuation: bool) -> TurnMessage {
 /// Takes updates until the turn ended and nothing more comes, or nothing comes for `quiet`
 /// while the script wants something from us.
 async fn drain(run: &mut Run, seen: &mut Seen, answers: &mut VecDeque<Value>, waits: bool) {
+    let mut last = Instant::now();
     loop {
-        let quiet = if seen.active && !waits {
-            Duration::from_secs(10)
-        } else {
-            // The host waits half a second for a finished subagent's transcript.
-            Duration::from_millis(1500)
-        };
-        let Ok(update) = tokio::time::timeout(quiet, run.updates.recv()).await else {
+        let next = tokio::time::timeout(Duration::from_millis(50), run.updates.recv()).await;
+        let Ok(update) = next else {
+            let quiet = if seen.active && !waits {
+                Duration::from_secs(60)
+            } else if seen.marks.load(Ordering::Relaxed) >= seen.due {
+                // Everything was played; this is for what is still on its way here.
+                Duration::from_millis(500)
+            } else {
+                Duration::from_secs(3)
+            };
+            if last.elapsed() < quiet {
+                continue;
+            }
             if seen.active && !waits {
                 seen.problems.push("the turn did not end".to_owned());
                 seen.active = false;
             }
             return;
         };
+        last = Instant::now();
         let Some(update) = update else {
             seen.problems.push("the updates ended".to_owned());
             return;
@@ -409,7 +441,13 @@ async fn continuations(
     }
 }
 
-async fn play(env: &Env, claude: &vanish_claude::Claude, name: &str, cwd: &str) -> Seen {
+async fn play(
+    env: &Env,
+    claude: &vanish_claude::Claude,
+    name: &str,
+    cwd: &str,
+    marks: Arc<AtomicUsize>,
+) -> Seen {
     let text = std::fs::read_to_string(transcripts().join(name).join("claude_transcript.ndjson"))
         .expect("transcript");
     let entries: Vec<Value> = text
@@ -435,7 +473,10 @@ async fn play(env: &Env, claude: &vanish_claude::Claude, name: &str, cwd: &str) 
     }
 
     let policy = policy(name, cwd);
-    let mut seen = Seen::default();
+    let mut seen = Seen {
+        marks,
+        ..Seen::default()
+    };
     for (index, (options, steps)) in segments.iter().enumerate() {
         let model = options["model"].as_str().unwrap_or_default();
         let uuids = steps
@@ -468,9 +509,11 @@ async fn play(env: &Env, claude: &vanish_claude::Claude, name: &str, cwd: &str) 
             session: opened.session,
             updates: opened.updates,
         };
-        let mut steps = steps.iter().peekable();
-        while let Some(step) = steps.next() {
-            let waits = steps.peek().is_some_and(|next| {
+        // Each step is one mark, and the end of the query another.
+        let base = seen.marks.load(Ordering::Relaxed);
+        let mut steps = steps.iter().enumerate().peekable();
+        while let Some((at, step)) = steps.next() {
+            let waits = steps.peek().is_some_and(|(_, next)| {
                 next["type"] == "query.interrupt" || next["message"]["priority"] == "next"
             });
             let prompt = match &step["message"]["message"]["content"] {
@@ -505,6 +548,7 @@ async fn play(env: &Env, claude: &vanish_claude::Claude, name: &str, cwd: &str) 
                     .push(format!("{:?}: {}", error.kind, error.message));
                 seen.active = false;
             }
+            seen.due = base + at + 2;
             drain(&mut run, &mut seen, &mut answers, waits).await;
         }
         continuations(&mut run, &mut seen, &mut answers, model, &policy).await;
@@ -672,23 +716,241 @@ fn sorted(value: Value) -> Value {
     }
 }
 
+/// A chat brought over from elsewhere has the program's conversation but no session of ours. Its
+/// first message continues that conversation in the account's folder, or a copy of it.
 #[tokio::test]
-async fn recorded_transcripts_give_the_adapters_records() {
-    let expected_dir = claude_dir().join("tests/fixtures/adapter");
+async fn an_imported_chat_resumes_the_programs_conversation() {
+    const NATIVE: &str = "0b7b1f0e-5d0c-4f57-9a55-2c1d3e4f5a6b";
+    const ACCOUNT: &str = "/vanish-test-imported-account";
     let claude = worker();
     let dir = tempfile::tempdir().unwrap();
-    let clock = Arc::new(FixedClock(DateTimeUtc::parse(AT).unwrap()));
-    let env = Env {
-        store: empty_store(dir.path(), "replay").await.unwrap(),
-        ids: Arc::new(RandomIds::new(clock.clone())),
-        clock,
-        settings: Arc::new(FixedSettings(Arc::new(
-            serde_json::from_value::<ServerSettings>(json!({})).unwrap(),
-        ))),
-    };
+    let env = env(dir.path()).await;
     let cwd = dir.path().display().to_string();
+    let policy = policy("simple", &cwd);
+    for copy in [false, true] {
+        let mut config = config(&claude);
+        config.account.config_dir = Some(ACCOUNT.into());
+        let adapter = ClaudeAdapter::new(env.clone(), config, Arc::new(App::default())).unwrap();
+        let request = |session: &str, thread: Option<OrchestrationV2ProviderThread>| {
+            let imported = thread.is_some();
+            vanish_core::model::OpenSession {
+                thread_id: serde_json::from_value(json!(THREAD)).unwrap(),
+                provider_session_id: serde_json::from_value(json!(session)).unwrap(),
+                model_selection: serde_json::from_value(selection("claude-sonnet-4-6")).unwrap(),
+                runtime_policy: serde_json::from_value(policy.clone()).unwrap(),
+                title: None,
+                provider_thread: thread.map(Box::new),
+                resume_from_session: None,
+                initial_native_thread_id: (!imported).then(|| NATIVE.to_owned()),
+                imported_native_session: imported,
+                fork_native_session: imported && copy,
+                restart_continuation_run_id: None,
+            }
+        };
+        // The record an import writes: the program's id, and no provider session.
+        let first = adapter.open(request("session-a", None)).await.unwrap();
+        first.session.close().await.unwrap();
+        let opened = adapter
+            .open(request("session-b", Some(*first.provider_thread)))
+            .await
+            .unwrap();
+        let mut seen = Seen {
+            provider_thread: Some(*opened.provider_thread),
+            ..Seen::default()
+        };
+        let mut run = Run {
+            session: opened.session,
+            updates: opened.updates,
+        };
+        let input = turn_input(&mut seen, "claude-sonnet-4-6", &policy, "started-as", false);
+        run.session.start_turn(input).await.unwrap();
+        drain(&mut run, &mut seen, &mut VecDeque::new(), false).await;
+        run.session.close().await.unwrap();
+        assert_eq!(seen.problems, Vec::<String>::new());
+
+        let said = seen
+            .items
+            .iter()
+            .find_map(|(_, item)| {
+                (item["type"] == "assistant_message").then(|| item["text"].as_str())?
+            })
+            .expect("the program's answer");
+        let started: Value = serde_json::from_str(said).unwrap();
+        let stored = seen
+            .provider_thread
+            .and_then(|thread| thread.native_thread_ref)
+            .and_then(|native| native.native_id)
+            .unwrap();
+        assert_eq!(started["resume"], NATIVE);
+        assert_eq!(started["cwd"], cwd.as_str());
+        assert_eq!(started["configDir"], ACCOUNT);
+        // `/clear` keeps the task list.
+        assert_eq!(started["taskList"], THREAD);
+        if copy {
+            assert_eq!(started["forkSession"], true);
+            assert_ne!(stored, NATIVE);
+            assert_eq!(started["sessionId"], stored.as_str());
+        } else {
+            assert_eq!(started["forkSession"], Value::Null);
+            assert_eq!(stored, NATIVE);
+        }
+    }
+}
+
+/// What differs between the records of one recording and the adapter's own.
+async fn check(
+    env: &Env,
+    claude: &vanish_claude::Claude,
+    name: &str,
+    cwd: &str,
+    mismatches: &Mismatches,
+) -> Vec<String> {
+    let played = tokio::time::timeout(
+        Duration::from_secs(600),
+        play(env, claude, name, cwd, mismatches.1.clone()),
+    );
+    let mut seen = played.await.unwrap_or_else(|_| Seen {
+        problems: vec!["the scenario did not finish".to_owned()],
+        ..Seen::default()
+    });
+    seen.problems.extend(mismatches.0.lock().unwrap().drain(..));
+    let expected: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            claude_dir()
+                .join("tests/fixtures/adapter")
+                .join(format!("{name}.json")),
+        )
+        .expect("recorded adapter output"),
+    )
+    .expect("json");
+    let mut want_main = Vec::new();
+    let mut want_children = Vec::new();
+    let mut want_runs = Vec::new();
+    for thread in expected["threads"].as_array().unwrap() {
+        let items: Vec<Value> = thread["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| !ORCHESTRATION.contains(&i["type"].as_str().unwrap_or_default()))
+            .map(comparable)
+            .collect();
+        if thread["subagent"] == true {
+            want_children.push(json!(items).to_string());
+        } else {
+            want_main.extend(items);
+            // Rolling a turn back is the orchestrator's doing.
+            want_runs.extend(
+                thread["runs"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(|r| if r == "rolled_back" { "completed" } else { r }.to_owned()),
+            );
+        }
+    }
+
+    let mut threads: BTreeMap<String, Vec<(u64, Value)>> = BTreeMap::new();
+    for (_, item) in &seen.items {
+        let thread = item["threadId"].as_str().unwrap_or_default().to_owned();
+        threads
+            .entry(thread)
+            .or_default()
+            .push((item["ordinal"].as_u64().unwrap_or_default(), item.clone()));
+    }
+    let mut got_main = Vec::new();
+    let mut got_children = Vec::new();
+    for (thread, mut items) in threads {
+        items.sort_by_key(|(ordinal, _)| *ordinal);
+        let items: Vec<Value> = items
+            .iter()
+            .map(|(_, i)| i)
+            .filter(|i| !ORCHESTRATION.contains(&i["type"].as_str().unwrap_or_default()))
+            .map(comparable)
+            .collect();
+        if thread == THREAD {
+            got_main = items;
+        } else {
+            got_children.push(json!(items).to_string());
+        }
+    }
+    want_children.sort();
+    got_children.sort();
+
+    let mut report = seen.problems;
+    if seen.runs != want_runs {
+        report.push(format!("runs: {:?} want {want_runs:?}", seen.runs));
+    }
+    let most = got_main.len().max(want_main.len());
+    for at in 0..most {
+        if got_main.get(at) != want_main.get(at) {
+            report.push(format!(
+                "item {at} of {}/{}:\n  got  {}\n  want {}",
+                got_main.len(),
+                want_main.len(),
+                short(got_main.get(at)),
+                short(want_main.get(at))
+            ));
+            break;
+        }
+    }
+    if std::env::var_os("VANISH_DUMP").is_some() {
+        for (label, list) in [("got", &got_main), ("want", &want_main)] {
+            for item in list {
+                eprintln!(
+                    "{label} {}",
+                    short(Some(item)).chars().take(160).collect::<String>()
+                );
+            }
+        }
+    }
+    for (got, want) in got_main
+        .iter()
+        .zip(&want_main)
+        .filter(|(a, b)| a != b)
+        .take(1)
+    {
+        let empty = Map::new();
+        let (got, want) = (
+            got.as_object().unwrap_or(&empty),
+            want.as_object().unwrap_or(&empty),
+        );
+        for key in got.keys().chain(want.keys()) {
+            if got.get(key) != want.get(key) {
+                let (got, want) = (short(got.get(key)), short(want.get(key)));
+                let at = got
+                    .chars()
+                    .zip(want.chars())
+                    .take_while(|(a, b)| a == b)
+                    .count();
+                let from = |text: &str| {
+                    text.chars()
+                        .skip(at.saturating_sub(40))
+                        .take(160)
+                        .collect::<String>()
+                };
+                report.push(format!("  {key}: {:?} want {:?}", from(&got), from(&want)));
+            }
+        }
+    }
+    if got_children != want_children {
+        let all = |list: &[String]| short(Some(&json!(list)));
+        report.push(format!(
+            "children:\n  got  {}\n  want {}",
+            all(&got_children),
+            all(&want_children)
+        ));
+    }
+    report
+}
+
+/// Recordings played at the same time: each mostly waits.
+const AT_ONCE: usize = 12;
+
+#[test]
+fn recorded_transcripts_give_the_adapters_records() {
     let only = std::env::var("VANISH_ONLY").unwrap_or_default();
-    let mut names: Vec<String> = std::fs::read_dir(transcripts())
+    let names: VecDeque<String> = std::fs::read_dir(transcripts())
         .expect("fixtures")
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
         .filter(|n| {
@@ -700,155 +962,46 @@ async fn recorded_transcripts_give_the_adapters_records() {
                 && only.split(',').any(|part| n.contains(part))
         })
         .collect();
-    names.sort();
-
-    let mismatches = Mismatches::default();
-    let _logs = tracing::subscriber::set_default(mismatches.clone());
-    let mut failures = BTreeMap::new();
-    for name in &names {
-        eprintln!("playing {name}");
-        let played = tokio::time::timeout(Duration::from_secs(60), play(&env, &claude, name, &cwd));
-        let mut seen = played.await.unwrap_or_else(|_| Seen {
-            problems: vec!["the scenario did not finish".to_owned()],
-            ..Seen::default()
-        });
-        seen.problems.extend(mismatches.0.lock().unwrap().drain(..));
-        let expected: Value = serde_json::from_str(
-            &std::fs::read_to_string(expected_dir.join(format!("{name}.json")))
-                .expect("recorded adapter output"),
-        )
-        .expect("json");
-        let mut want_main = Vec::new();
-        let mut want_children = Vec::new();
-        let mut want_runs = Vec::new();
-        for thread in expected["threads"].as_array().unwrap() {
-            let items: Vec<Value> = thread["items"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .filter(|i| !ORCHESTRATION.contains(&i["type"].as_str().unwrap_or_default()))
-                .map(comparable)
-                .collect();
-            if thread["subagent"] == true {
-                want_children.push(json!(items).to_string());
-            } else {
-                want_main.extend(items);
-                // Rolling a turn back is the orchestrator's doing.
-                want_runs.extend(
-                    thread["runs"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .filter_map(Value::as_str)
-                        .map(|r| if r == "rolled_back" { "completed" } else { r }.to_owned()),
-                );
-            }
+    let total = names.len();
+    let names = Mutex::new(names);
+    let failures = Mutex::new(BTreeMap::new());
+    // A thread each, so that what the bridge logs is told apart by the recording it played.
+    std::thread::scope(|scope| {
+        for _ in 0..AT_ONCE {
+            scope.spawn(|| {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap();
+                runtime.block_on(async {
+                    let claude = worker();
+                    let dir = tempfile::tempdir().unwrap();
+                    let env = env(dir.path()).await;
+                    let cwd = dir.path().display().to_string();
+                    let mismatches = Mismatches::default();
+                    let _logs = tracing::subscriber::set_default(mismatches.clone());
+                    loop {
+                        let Some(name) = names.lock().unwrap().pop_front() else {
+                            break;
+                        };
+                        let report = check(&env, &claude, &name, &cwd, &mismatches).await;
+                        if !report.is_empty() {
+                            failures.lock().unwrap().insert(name, report);
+                        }
+                    }
+                });
+            });
         }
-
-        let mut threads: BTreeMap<String, Vec<(u64, Value)>> = BTreeMap::new();
-        for (_, item) in &seen.items {
-            let thread = item["threadId"].as_str().unwrap_or_default().to_owned();
-            threads
-                .entry(thread)
-                .or_default()
-                .push((item["ordinal"].as_u64().unwrap_or_default(), item.clone()));
-        }
-        let mut got_main = Vec::new();
-        let mut got_children = Vec::new();
-        for (thread, mut items) in threads {
-            items.sort_by_key(|(ordinal, _)| *ordinal);
-            let items: Vec<Value> = items
-                .iter()
-                .map(|(_, i)| i)
-                .filter(|i| !ORCHESTRATION.contains(&i["type"].as_str().unwrap_or_default()))
-                .map(comparable)
-                .collect();
-            if thread == THREAD {
-                got_main = items;
-            } else {
-                got_children.push(json!(items).to_string());
-            }
-        }
-        want_children.sort();
-        got_children.sort();
-
-        let mut report = seen.problems;
-        if seen.runs != want_runs {
-            report.push(format!("runs: {:?} want {want_runs:?}", seen.runs));
-        }
-        let most = got_main.len().max(want_main.len());
-        for at in 0..most {
-            if got_main.get(at) != want_main.get(at) {
-                report.push(format!(
-                    "item {at} of {}/{}:\n  got  {}\n  want {}",
-                    got_main.len(),
-                    want_main.len(),
-                    short(got_main.get(at)),
-                    short(want_main.get(at))
-                ));
-                break;
-            }
-        }
-        if std::env::var_os("VANISH_DUMP").is_some() {
-            for (label, list) in [("got", &got_main), ("want", &want_main)] {
-                for item in list {
-                    eprintln!(
-                        "{label} {}",
-                        short(Some(item)).chars().take(160).collect::<String>()
-                    );
-                }
-            }
-        }
-        for (got, want) in got_main
-            .iter()
-            .zip(&want_main)
-            .filter(|(a, b)| a != b)
-            .take(1)
-        {
-            let empty = Map::new();
-            let (got, want) = (
-                got.as_object().unwrap_or(&empty),
-                want.as_object().unwrap_or(&empty),
-            );
-            for key in got.keys().chain(want.keys()) {
-                if got.get(key) != want.get(key) {
-                    let (got, want) = (short(got.get(key)), short(want.get(key)));
-                    let at = got
-                        .chars()
-                        .zip(want.chars())
-                        .take_while(|(a, b)| a == b)
-                        .count();
-                    let from = |text: &str| {
-                        text.chars()
-                            .skip(at.saturating_sub(40))
-                            .take(160)
-                            .collect::<String>()
-                    };
-                    report.push(format!("  {key}: {:?} want {:?}", from(&got), from(&want)));
-                }
-            }
-        }
-        if got_children != want_children {
-            let all = |list: &[String]| short(Some(&json!(list)));
-            report.push(format!(
-                "children:\n  got  {}\n  want {}",
-                all(&got_children),
-                all(&want_children)
-            ));
-        }
-        if !report.is_empty() {
-            failures.insert(name.clone(), report);
-        }
-    }
+    });
+    let failures = failures.into_inner().unwrap();
     let text: String = failures
         .iter()
         .map(|(name, report)| format!("== {name}\n{}\n", report.join("\n")))
         .collect();
     assert!(
         failures.is_empty(),
-        "{} of {} differ\n{text}",
-        failures.len(),
-        names.len()
+        "{} of {total} differ\n{text}",
+        failures.len()
     );
 }
 

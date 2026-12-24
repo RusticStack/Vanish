@@ -1,10 +1,11 @@
-//! The shell row of a thread (\`ProjectionStore.ts\`, \`threadShellFromProjection\`), derived from
+//! The shell row of a thread (`ProjectionStore.ts`, `threadShellFromProjection`), derived from
 //! narrow indexed reads so that a long chat costs what a short one does.
 
 use serde_json::{Map, Value, json};
 use vanish_contracts::{
-    DateTimeUtc, OrchestrationV2Actor, OrchestrationV2AppThread, OrchestrationV2ConversationMessage,
-    OrchestrationV2CreationSource, OrchestrationV2ExecutionNode, OrchestrationV2NotificationSource,
+    DateTimeUtc, OrchestrationV2Actor, OrchestrationV2AppThread,
+    OrchestrationV2ConversationMessage, OrchestrationV2CreationSource,
+    OrchestrationV2ExecutionNode, OrchestrationV2NotificationSource,
     OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, OrchestrationV2Run,
     OrchestrationV2RuntimeRequest, OrchestrationV2Subagent, OrchestrationV2ThreadShell,
     OrchestrationV2TurnItem as TurnItem, ThreadId,
@@ -15,8 +16,8 @@ use super::tool;
 use crate::model::Error;
 use crate::store::{decode, many, one};
 
-/// The first row \`keep\` accepts, decoding no further than that.
-fn first<T: serde::de::DeserializeOwned>(
+/// The first row `keep` accepts, decoding no further than that.
+pub(crate) fn first<T: serde::de::DeserializeOwned>(
     conn: &Connection,
     table: &'static str,
     sql: &str,
@@ -26,7 +27,10 @@ fn first<T: serde::de::DeserializeOwned>(
     let mut statement = conn.prepare_cached(sql)?;
     let mut rows = statement.query(params)?;
     while let Some(row) = rows.next()? {
-        let body = row.get_ref(0)?.as_str().map_err(vanish_db::rusqlite::Error::from)?;
+        let body = row
+            .get_ref(0)?
+            .as_str()
+            .map_err(vanish_db::rusqlite::Error::from)?;
         let value: T = decode(table, body)?;
         if keep(&value)? {
             return Ok(Some(value));
@@ -36,12 +40,14 @@ fn first<T: serde::de::DeserializeOwned>(
 }
 
 fn count(conn: &Connection, sql: &str, params: impl Params) -> Result<u64, Error> {
-    let found: i64 = conn.prepare_cached(sql)?.query_row(params, |row| row.get(0))?;
+    let found: i64 = conn
+        .prepare_cached(sql)?
+        .query_row(params, |row| row.get(0))?;
     Ok(u64::try_from(found).unwrap_or(0))
 }
 
-/// \`/compact\` sent by the server itself while the thread was idle.
-fn is_idle_compaction(message: &OrchestrationV2ConversationMessage) -> bool {
+/// `/compact` sent by the server itself while the thread was idle.
+pub(crate) fn is_idle_compaction(message: &OrchestrationV2ConversationMessage) -> bool {
     message.role.as_str() == "user"
         && message.text.trim().eq_ignore_ascii_case("/compact")
         && message.attachments.is_empty()
@@ -181,15 +187,19 @@ fn failure_summary(
                 _ => None,
             })
             .max_by(|a, b| {
-                (a.updated_at, a.ordinal, a.id.as_str()).cmp(&(b.updated_at, b.ordinal, b.id.as_str()))
+                (a.updated_at, a.ordinal, a.id.as_str()).cmp(&(
+                    b.updated_at,
+                    b.ordinal,
+                    b.id.as_str(),
+                ))
             }),
         None => None,
     };
     let failure = item.map(|item| item.failure);
     // A session error that says something else is newer than the failure.
-    let current = failure.as_ref().filter(|failure| {
-        session_error.is_none_or(|error| error == failure.message)
-    });
+    let current = failure
+        .as_ref()
+        .filter(|failure| session_error.is_none_or(|error| error == failure.message));
     Ok(Failure {
         last_error: session_error
             .map(str::to_owned)
@@ -203,7 +213,10 @@ fn failure_summary(
 }
 
 /// The newest session of the thread's own provider instance.
-fn session_error(conn: &Connection, thread: &OrchestrationV2AppThread) -> Result<Option<String>, Error> {
+fn session_error(
+    conn: &Connection,
+    thread: &OrchestrationV2AppThread,
+) -> Result<Option<String>, Error> {
     let session = first(
         conn,
         "provider session",
@@ -349,7 +362,10 @@ fn runless_work(
         .into_iter()
         .filter(|node| {
             node.kind.as_str() == "root_turn"
-                && matches!(node.status.as_str(), "pending" | "starting" | "running" | "waiting")
+                && matches!(
+                    node.status.as_str(),
+                    "pending" | "starting" | "running" | "waiting"
+                )
         })
         .max_by(|a, b| (a.started_at, a.id.as_str()).cmp(&(b.started_at, b.id.as_str()))))
 }
@@ -361,15 +377,26 @@ fn waiting_card(
     open: &[TurnItem],
     authored: Option<DateTimeUtc>,
 ) -> Result<Option<Value>, Error> {
-    let mut best: Option<(DateTimeUtc, Value)> = None;
+    // The last changed; a secret before a link, then the higher id.
+    let mut best: Option<((DateTimeUtc, bool, &str), Value)> = None;
     for item in open {
         let (id, node, run, status, started, updated) = match item {
-            TurnItem::SecretRequest(i) => {
-                (&i.id, &i.node_id, &i.run_id, i.status, i.started_at, i.updated_at)
-            }
-            TurnItem::LinkRequest(i) => {
-                (&i.id, &i.node_id, &i.run_id, i.status, i.started_at, i.updated_at)
-            }
+            TurnItem::SecretRequest(i) => (
+                &i.id,
+                &i.node_id,
+                &i.run_id,
+                i.status,
+                i.started_at,
+                i.updated_at,
+            ),
+            TurnItem::LinkRequest(i) => (
+                &i.id,
+                &i.node_id,
+                &i.run_id,
+                i.status,
+                i.started_at,
+                i.updated_at,
+            ),
             _ => continue,
         };
         if status.as_str() != "waiting" || node.is_none() {
@@ -402,7 +429,12 @@ fn waiting_card(
                 moved_on.is_none() && authored.is_none_or(|authored| authored <= asked)
             }
         };
-        if asks && best.as_ref().is_none_or(|(newest, _)| updated > *newest) {
+        let order = (
+            updated,
+            matches!(item, TurnItem::SecretRequest(_)),
+            id.as_str(),
+        );
+        if asks && best.as_ref().is_none_or(|(newest, _)| order > *newest) {
             let summary = json!({
                 "id": id,
                 "kind": "user_input",
@@ -410,7 +442,7 @@ fn waiting_card(
                 "blocking": true,
                 "userOnly": true,
             });
-            best = Some((updated, summary));
+            best = Some((order, summary));
         }
     }
     Ok(best.map(|(_, summary)| summary))
@@ -524,8 +556,12 @@ fn pending_items(
             continue;
         }
         let Some(run_id) = &task.run_id else { continue };
-        let run: Option<OrchestrationV2Run> =
-            one(conn, "run", "SELECT body FROM runs WHERE id = ?1", [run_id.as_str()])?;
+        let run: Option<OrchestrationV2Run> = one(
+            conn,
+            "run",
+            "SELECT body FROM runs WHERE id = ?1",
+            [run_id.as_str()],
+        )?;
         let owed = run.is_some_and(|run| {
             run.status.as_str() != "rolled_back"
                 && run.delegated_completion.is_some_and(|cohort| {
@@ -630,7 +666,10 @@ fn watch_tasks(pull_requests: &[Value]) -> Vec<Map<String, Value>> {
             }
             let number = link.get("number").and_then(Value::as_u64)?;
             let host = link.get("host").and_then(Value::as_str)?.to_lowercase();
-            let repository = link.get("repository").and_then(Value::as_str)?.to_lowercase();
+            let repository = link
+                .get("repository")
+                .and_then(Value::as_str)?
+                .to_lowercase();
             let quiet = watch.get("checksPending") == Some(&Value::Bool(false))
                 && watch.get("until").and_then(Value::as_str) != Some("merged")
                 && link
@@ -657,7 +696,7 @@ fn watch_tasks(pull_requests: &[Value]) -> Vec<Map<String, Value>> {
 }
 
 /// What a thread's background work looks like once its run has ended
-/// (\`orchestrationV2PendingBackgroundWork.ts\`).
+/// (`orchestrationV2PendingBackgroundWork.ts`).
 #[expect(clippy::too_many_lines, reason = "one derivation, in the order of the original")]
 fn background_work(
     conn: &Connection,
@@ -670,7 +709,10 @@ fn background_work(
     let status = latest_run.map(|run| run.status.as_str());
     if status == Some("rolled_back") {
         return Ok(Work {
-            pending: watch_tasks(pull_requests).into_iter().map(Value::Object).collect(),
+            pending: watch_tasks(pull_requests)
+                .into_iter()
+                .map(Value::Object)
+                .collect(),
             running_subagents: 0,
         });
     }
@@ -708,14 +750,21 @@ fn background_work(
             let Ok(Value::Object(mut value)) = serde_json::to_value(task) else {
                 continue;
             };
-            let Some(id) = value.get("taskId").and_then(Value::as_str).map(str::to_owned) else {
+            let Some(id) = value
+                .get("taskId")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+            else {
                 continue;
             };
             if id.is_empty() {
                 continue;
             }
             let subagent = value.get("kind").and_then(Value::as_str) == Some("subagent");
-            let child = value.get("childThreadId").and_then(Value::as_str).map(str::to_owned);
+            let child = value
+                .get("childThreadId")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
             if subagent {
                 let entry = agents.entry(id.clone()).or_insert_with(|| child.clone());
                 if entry.is_none() {
@@ -728,7 +777,9 @@ fn background_work(
                     && !existing.value.contains_key("childThreadId")
                     && let Some(child) = child
                 {
-                    existing.value.insert("childThreadId".to_owned(), child.into());
+                    existing
+                        .value
+                        .insert("childThreadId".to_owned(), child.into());
                 }
                 continue;
             }
@@ -764,7 +815,10 @@ fn background_work(
             continue;
         };
         let subagent = matches!(pending.item, TurnItem::Subagent(_));
-        let child = item.get("childThreadId").and_then(Value::as_str).map(str::to_owned);
+        let child = item
+            .get("childThreadId")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         let remote = remote_key(&item);
         if subagent && !pending.owed {
             let key = child.clone().or_else(|| remote.clone());
@@ -781,7 +835,9 @@ fn background_work(
             {
                 match child {
                     Some(child) => {
-                        existing.value.insert("childThreadId".to_owned(), child.into());
+                        existing
+                            .value
+                            .insert("childThreadId".to_owned(), child.into());
                     }
                     None => existing.remote = remote,
                 }
@@ -838,7 +894,10 @@ fn background_work(
     let mut running_subagents = 0;
     let mut seen = std::collections::HashSet::new();
     for child in agents.values() {
-        if child.as_ref().is_none_or(|child| seen.insert(child.clone())) {
+        if child
+            .as_ref()
+            .is_none_or(|child| seen.insert(child.clone()))
+        {
             running_subagents += 1;
         }
     }
@@ -857,12 +916,19 @@ fn background_work(
     }
     if status.is_none() {
         return Ok(Work {
-            pending: watch_tasks(pull_requests).into_iter().map(Value::Object).collect(),
+            pending: watch_tasks(pull_requests)
+                .into_iter()
+                .map(Value::Object)
+                .collect(),
             running_subagents,
         });
     }
     for task in watch_tasks(pull_requests) {
-        let Some(id) = task.get("taskId").and_then(Value::as_str).map(str::to_owned) else {
+        let Some(id) = task
+            .get("taskId")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+        else {
             continue;
         };
         if !tasks.contains_key(&id) {
@@ -919,15 +985,16 @@ fn blocked_on_thread_wait(active: Option<&OrchestrationV2Run>, open: &[TurnItem]
                 | TurnItem::WebSearch(_)
                 | TurnItem::Compaction(_)
         );
-        if run != Some(&active.id) || !executes || !matches!(status.as_str(), "running" | "waiting") {
+        if run != Some(&active.id) || !executes || !matches!(status.as_str(), "running" | "waiting")
+        {
             continue;
         }
         match item {
             // App owned rows track the child, including the one a blocking delegate waits for.
             TurnItem::Subagent(task) if task.origin.as_str() == "app_owned" => {}
             TurnItem::DynamicTool(call) => {
-                let waiting = match tool::t3_tool(call.tool_name.as_deref()) {
-                    Some("t3_thread_wait") => true,
+                let waiting = match tool::vanish_tool(call.tool_name.as_deref()) {
+                    Some("vanish_thread_wait") => true,
                     Some("delegate_task") => {
                         call.input.get("mode").and_then(Value::as_str) == Some("wait")
                     }
@@ -1011,7 +1078,10 @@ fn inherited_count(
         return Ok(marker + inherited_count(conn, &source, seen)?);
     };
     // Runless history exists only in a thread imported from before runs.
-    let mut inherited = if source.history_origin.is_some_and(|o| o.as_str() == "v1_import") {
+    let mut inherited = if source
+        .history_origin
+        .is_some_and(|o| o.as_str() == "v1_import")
+    {
         count(
             conn,
             "SELECT COUNT(*) FROM items WHERE thread_id = ?1 AND run_id IS NULL",
@@ -1025,13 +1095,18 @@ fn inherited_count(
         conn,
         "run",
         "SELECT body FROM runs WHERE thread_id = ?1 AND ordinal <= ?2 ORDER BY ordinal",
-        params![source.id.as_str(), i64::try_from(cut.ordinal).unwrap_or(i64::MAX)],
+        params![
+            source.id.as_str(),
+            i64::try_from(cut.ordinal).unwrap_or(i64::MAX)
+        ],
     )?;
     for run in runs {
         let member = match &membership {
             Some(members) => members.iter().any(|id| id == run.id.as_str()),
-            None => !(run.status.as_str() == "rolled_back"
-                && run.completed_at.is_some_and(|at| at < thread.created_at)),
+            None => {
+                !(run.status.as_str() == "rolled_back"
+                    && run.completed_at.is_some_and(|at| at < thread.created_at))
+            }
         };
         if !member {
             continue;
@@ -1078,9 +1153,7 @@ pub(crate) fn fork_runs(conn: &Connection, fork: &ThreadId) -> Result<Option<Vec
         .next()
         .transpose()?
         .flatten();
-    stored
-        .map(|text| decode("thread", &text))
-        .transpose()
+    stored.map(|text| decode("thread", &text)).transpose()
 }
 
 /// The thread's pull request links, standing in for one stored before there was a list.
@@ -1099,10 +1172,13 @@ pub(crate) fn pull_requests(thread: &OrchestrationV2AppThread) -> Result<Vec<Val
         return Ok(Vec::new());
     };
     let linked = serde_json::to_value(linked).map_err(encode)?;
-    let url = linked.get("url").and_then(Value::as_str).unwrap_or_default();
-    let host = url
-        .split_once("://")
-        .map_or("unknown", |(_, rest)| rest.split(['/', '?', '#']).next().unwrap_or("unknown"));
+    let url = linked
+        .get("url")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let host = url.split_once("://").map_or("unknown", |(_, rest)| {
+        rest.split(['/', '?', '#']).next().unwrap_or("unknown")
+    });
     let repository = linked
         .get("repository")
         .and_then(Value::as_str)
@@ -1119,7 +1195,11 @@ pub(crate) fn pull_requests(thread: &OrchestrationV2AppThread) -> Result<Vec<Val
     })])
 }
 
-fn put<T: serde::Serialize>(row: &mut Map<String, Value>, key: &str, value: &T) -> Result<(), Error> {
+fn put<T: serde::Serialize>(
+    row: &mut Map<String, Value>,
+    key: &str,
+    value: &T,
+) -> Result<(), Error> {
     let value = serde_json::to_value(value).map_err(|error| Error::StoredRecord {
         table: "shell",
         cause: error.to_string(),
@@ -1128,11 +1208,19 @@ fn put<T: serde::Serialize>(row: &mut Map<String, Value>, key: &str, value: &T) 
     Ok(())
 }
 
-/// The shell row of \`thread\`.
+/// How many items a thread has itself, and shows with those before a fork.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Items {
+    pub(crate) own: u64,
+    pub(crate) visible: u64,
+}
+
+/// The shell row of `thread`. The items are counted when they are not `known`.
 #[expect(clippy::too_many_lines, reason = "one field after another, in contract order")]
 pub(crate) fn derive(
     conn: &Connection,
     thread: &OrchestrationV2AppThread,
+    known: Option<Items>,
 ) -> Result<OrchestrationV2ThreadShell, Error> {
     let presented = presented_run(conn, &thread.id)?;
     let executed = latest_executed_run(conn, &thread.id)?;
@@ -1169,7 +1257,11 @@ pub(crate) fn derive(
     let (activity_status, activity_started) = match activity {
         Some(run) => (
             Some(run.status.as_str()),
-            Some(run.work_started_at.or(run.started_at).unwrap_or(run.requested_at)),
+            Some(
+                run.work_started_at
+                    .or(run.started_at)
+                    .unwrap_or(run.requested_at),
+            ),
         ),
         None => match runless_work(conn, thread)? {
             Some(node) => (
@@ -1193,7 +1285,14 @@ pub(crate) fn derive(
     )?;
     let (latest_user, authored) = latest_user_messages(conn, &thread.id)?;
     let links = pull_requests(thread)?;
-    let work = background_work(conn, thread, latest.as_ref(), active.is_some(), &open, &links)?;
+    let work = background_work(
+        conn,
+        thread,
+        latest.as_ref(),
+        active.is_some(),
+        &open,
+        &links,
+    )?;
     let subagent_pending = work
         .pending
         .iter()
@@ -1222,15 +1321,26 @@ pub(crate) fn derive(
             history.push(provider.provider_instance_id.clone());
         }
     }
-    let goal = thread.active_provider_thread_id.as_ref().and_then(|active| {
-        providers
-            .iter()
-            .find(|provider| &provider.id == active)
-            .and_then(|provider| provider.goal.clone())
-    });
+    let goal = thread
+        .active_provider_thread_id
+        .as_ref()
+        .and_then(|active| {
+            providers
+                .iter()
+                .find(|provider| &provider.id == active)
+                .and_then(|provider| provider.goal.clone())
+        });
 
-    let items = own_item_count(conn, &thread.id)?;
-    let visible = items + inherited_count(conn, thread, &mut Vec::new())?;
+    let items = match known {
+        Some(items) => items,
+        None => {
+            let own = own_item_count(conn, &thread.id)?;
+            Items {
+                own,
+                visible: own + inherited_count(conn, thread, &mut Vec::new())?,
+            }
+        }
+    };
 
     let mut row = Map::new();
     let stored = serde_json::to_value(thread).map_err(|error| Error::StoredRecord {
@@ -1246,7 +1356,10 @@ pub(crate) fn derive(
     };
     let or_null = |row: &mut Map<String, Value>, keys: &[&str]| {
         for &key in keys {
-            row.insert(key.to_owned(), stored.get(key).cloned().unwrap_or(Value::Null));
+            row.insert(
+                key.to_owned(),
+                stored.get(key).cloned().unwrap_or(Value::Null),
+            );
         }
     };
     copy(
@@ -1301,7 +1414,10 @@ pub(crate) fn derive(
         ],
     );
     put(&mut row, "pullRequests", &links)?;
-    if stored.get("activeOrderKey").is_some_and(|key| !key.is_null()) {
+    if stored
+        .get("activeOrderKey")
+        .is_some_and(|key| !key.is_null())
+    {
         or_null(&mut row, &["activeOrderAt"]);
     }
     if stored.get("group").is_some_and(|group| !group.is_null()) {
@@ -1379,8 +1495,8 @@ pub(crate) fn derive(
     put(&mut row, "pendingBackgroundTasks", &work.pending)?;
     put(&mut row, "providerInstanceHistory", &history)?;
     put(&mut row, "goal", &goal)?;
-    put(&mut row, "itemCount", &items)?;
-    put(&mut row, "visibleItemCount", &visible)?;
+    put(&mut row, "itemCount", &items.own)?;
+    put(&mut row, "visibleItemCount", &items.visible)?;
     serde_json::from_value(Value::Object(row)).map_err(|error| Error::StoredRecord {
         table: "shell",
         cause: error.to_string(),

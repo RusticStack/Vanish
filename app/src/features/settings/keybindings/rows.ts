@@ -1,5 +1,5 @@
 // The rows of the keybindings page: every command with its shortcuts, where they come from, and which clash.
-import { DEFAULT_KEYBINDINGS } from "../../../shell/api";
+import { APP_KEYBINDINGS, DEFAULT_KEYBINDINGS } from "../../../shell/api";
 import type { KeyRule } from "../../../shell/api";
 import { sameWhen } from "./when";
 
@@ -25,8 +25,8 @@ export interface KeyGroup {
   rows: readonly KeyRow[];
 }
 
-const appPrefixes = ["zoom", "settings"];
-const isApp = (command: string) => appPrefixes.includes(command.split(".")[0]!);
+const fixed = new Set(APP_KEYBINDINGS.map((rule) => rule.command));
+const isApp = (command: string) => fixed.has(command);
 
 const defaults: readonly KeyRule[] = DEFAULT_KEYBINDINGS.map((rule) => ({ ...rule, when: sameWhen(rule.when) }));
 
@@ -67,11 +67,17 @@ export function commandLabel(command: string): string {
 
 /** The same chord always reads the same: here `mod` is Control. */
 export function chord(keys: string): string {
+  const known = chords.get(keys);
+  if (known !== undefined) return known;
   const parts = keys.toLowerCase().split("+");
   const key = parts.pop()!;
   const held = new Set(parts.map((part) => (part === "mod" ? "ctrl" : part)));
-  return [...["ctrl", "alt", "shift", "cmd"].filter((name) => held.has(name)), key].join("+");
+  const read = [...["ctrl", "alt", "shift", "cmd"].filter((name) => held.has(name)), key].join("+");
+  chords.set(keys, read);
+  return read;
 }
+// Every rule is compared with every other one.
+const chords = new Map<string, string>();
 
 const always = (when: string) => when === "" || when === "true";
 const together = (a: string, b: string) => a !== "false" && b !== "false" && (always(a) || always(b) || a === b);
@@ -81,7 +87,7 @@ export function clashes(rows: readonly KeyRow[], keys: string, when: string, exc
   if (keys === "") return [];
   const wanted = chord(keys);
   const at = sameWhen(when);
-  const labels = rows.filter((row) => row.id !== except && row.keys !== "" && chord(row.keys) === wanted && together(sameWhen(row.when), at)).map((row) => row.label);
+  const labels = rows.filter((row) => row.id !== except && row.keys !== "" && chord(row.keys) === wanted && together(row.when, at)).map((row) => row.label);
   return [...new Set(labels)].sort();
 }
 
@@ -113,9 +119,9 @@ const order = (command: string) => {
   return usage >= 0 ? `usage.${usage}` : command.replace(/\d+$/, (digits) => digits.padStart(3, "0"));
 };
 
-/** `rules` is the list in force, later rules first in line; null while no server told its own. */
+/** `rules` is the server's list, later rules first in line; null while no server told its own. */
 export function keyRows(rules: readonly KeyRule[] | null): KeyRow[] {
-  const all = (rules ?? defaults).map((rule) => ({ ...rule, when: sameWhen(rule.when) })).filter((rule) => known.has(rule.command) || rule.command.startsWith("script."));
+  const all = (rules ? [...defaults.filter((rule) => isApp(rule.command)), ...rules] : defaults).map((rule) => ({ ...rule, when: sameWhen(rule.when) })).filter((rule) => known.has(rule.command) || rule.command.startsWith("script."));
   const rows = new Map<string, KeyRow>();
   for (const rule of all) {
     const original = originalOf(rule, all);

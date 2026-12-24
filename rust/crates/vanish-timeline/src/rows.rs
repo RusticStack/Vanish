@@ -18,7 +18,7 @@ use crate::message::{self, IdleCompaction};
 use crate::row::*;
 use crate::text::wire;
 use crate::tool::activity;
-use crate::tool::{output, t3};
+use crate::tool::{output, own};
 use crate::work::{self, Action, Paths, Work};
 use crate::{FoldRef, subagent, summary, time};
 
@@ -205,7 +205,7 @@ fn without_delegation_rows(entries: Vec<Entry>) -> Vec<Entry> {
             let delegation = !work.entry.failed
                 && matches!(v.status, Status::Running | Status::Completed)
                 && v.tool_name.as_deref().is_some_and(|name| {
-                    t3::definition(name, &serde_json::Value::Null)
+                    own::definition(name, &serde_json::Value::Null)
                         .is_some_and(|definition| definition.summary == "delegate")
                 });
             if !delegation {
@@ -729,8 +729,24 @@ fn working_row(
             started_at: started_at.or(chat.started_at),
             agents: agents.cloned(),
             compacting,
+            preparing: false,
+            background_setup: None,
         }),
     )
+}
+
+/// The last line the agent wrote or thought in its current response.
+pub(crate) fn newest_words(entries: &[Entry]) -> Option<Text> {
+    let from = folds::last_response_boundary(entries).map_or(0, |at| at + 1);
+    entries[from..].iter().rev().find_map(|entry| {
+        let text = match entry.item() {
+            TurnItem::AssistantMessage(message) => &message.text,
+            TurnItem::Reasoning(thought) => &thought.text,
+            _ => return None,
+        };
+        let line = crate::thought::live_thought_line(text);
+        (!line.is_empty()).then(|| line.into())
+    })
 }
 
 pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
@@ -1051,6 +1067,7 @@ pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
                 history,
                 RowKind::TurnFold(Box::new(TurnFoldRow {
                     fold_id: fold.id.as_str().into(),
+                    created_at: fold.created_at,
                     label: fold.label.as_str().into(),
                     expanded,
                     running_agents: agent_state.running_by_run.get(&fold.id).copied(),
@@ -1412,6 +1429,7 @@ pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
         && !chat.setup_owns_slot
         && (failed.is_some() || !has_activity && pending.is_empty())
     {
+        let preview = zen.then(|| newest_words(input)).flatten();
         match failed {
             Some((group_id, visible)) => {
                 let works: Vec<&Work> = visible.iter().filter_map(|&i| entries[i].work()).collect();
@@ -1421,6 +1439,7 @@ pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
                     None,
                     RowKind::Thinking(ThinkingRow {
                         label: None,
+                        preview,
                         group_id: Some(Arc::clone(group_id)),
                         expanded: open,
                     }),
@@ -1442,6 +1461,7 @@ pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
                     None,
                     RowKind::Thinking(ThinkingRow {
                         label,
+                        preview,
                         group_id: None,
                         expanded: false,
                     }),
@@ -1545,6 +1565,7 @@ fn toggle_row(
             run_id: run.map(Into::into),
             hidden_count: works.len(),
             expanded,
+            created_at: works.first().map_or(0, |work| work.entry.created_at),
             summary,
             summary_kind: summary::kind(works),
             icon: icon.cloned(),

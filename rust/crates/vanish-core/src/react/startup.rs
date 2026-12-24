@@ -50,8 +50,8 @@ pub(super) const QUEUED_THREADS: &str = "SELECT DISTINCT run.thread_id, ''
        AND thread.archived_at IS NULL AND thread.deleted_at IS NULL
        AND NOT EXISTS (SELECT 1 FROM runs AS active WHERE active.thread_id = run.thread_id
          AND active.status IN ('preparing', 'starting', 'running', 'waiting'))";
-pub(super) const PENDING_QUESTIONS: &str =
-    "SELECT thread_id, id FROM records WHERE kind = 'request' AND status = 'pending'";
+pub(super) const PENDING_QUESTIONS: &str = "SELECT thread_id, id
+     FROM records INDEXED BY records_asking WHERE kind = 'request' AND status = 'pending'";
 pub(super) const QUESTION_WAKES: &str =
     "SELECT thread_id, json_extract(body, '$.userMessageId') FROM runs INDEXED BY runs_live
      WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')

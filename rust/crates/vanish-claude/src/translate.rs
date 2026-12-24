@@ -126,6 +126,8 @@ pub(crate) struct Translator {
     session_id: Option<String>,
     /// Claude did not enter auto mode and the user has not been told why.
     auto_refused: bool,
+    /// An init message has arrived.
+    started: bool,
     /// Subagents whose effort only their transcript can tell: (task id, whether it ended).
     pub(crate) effort_wanted: VecDeque<(String, bool)>,
     /// Tasks resumed by `SendMessage` that an earlier process launched; their frames come
@@ -261,6 +263,7 @@ impl Translator {
             launches: VecDeque::new(),
             session_id: None,
             auto_refused: false,
+            started: false,
             effort_wanted: VecDeque::new(),
             launch_wanted: VecDeque::new(),
             waiting: None,
@@ -1036,6 +1039,9 @@ impl Translator {
             // Claude says at init whether it runs in auto mode.
             "init" => {
                 self.session_id = owned(message, "session_id");
+                if !std::mem::replace(&mut self.started, true) {
+                    out.events.push_back(Event::Started);
+                }
                 if self.wants_auto && message["permissionMode"] != "auto" {
                     self.wants_auto = false;
                     self.auto_refused = true;
@@ -1146,6 +1152,9 @@ impl Translator {
                         .map_or(0, |ms| ms.max(0.0) as u64),
                     failure: retry_failure(message),
                 });
+            }
+            "notification" if message["key"] == "stop-hook-block-cap" => {
+                out.events.push_back(Event::StopHookGaveUp);
             }
             subtype if IGNORED_SYSTEM.contains(&subtype) => {}
             subtype => out.events.push_back(Event::Unknown {

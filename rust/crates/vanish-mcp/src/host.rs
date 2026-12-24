@@ -1,0 +1,123 @@
+//! What the tools need of the server besides its services: accounts, Git, GitHub and secrets.
+
+use std::sync::Arc;
+
+use vanish_contracts::{
+    EnvironmentId, ExecutionEnvironmentDescriptor, HostPressure, HostResourcesSnapshot, ProjectId,
+    ProviderDriverKind, ProviderInstanceId, ServerProvider, ThreadId, TurnItemId,
+};
+use vanish_core::dispatch::launch::LaunchHost;
+use vanish_core::model::BoxFuture;
+use vanish_github::pull::{PullRef, PullRequest};
+
+/// How new the accounts' states must be.
+#[derive(Debug, Clone, Copy)]
+pub enum Fresh<'a> {
+    /// What the server knows now.
+    Known,
+    /// These are looked at again first.
+    Of(&'a [ProviderInstanceId]),
+    /// All of them, with their lists of models.
+    All,
+}
+
+/// How a program reaches a server without an address: it starts `<program> mcp-bridge`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Bridge {
+    pub program: String,
+    pub socket: String,
+}
+
+/// Where a secret the user gave was put.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Saved {
+    File(String),
+    /// The file of each field.
+    Files(indexmap::IndexMap<String, String>),
+}
+
+/// Why a secret could not be kept or read. Its text is for the agent and holds no secret.
+#[derive(Debug, Clone, thiserror::Error)]
+#[error("{0}")]
+pub struct SecretError(pub String);
+
+/// The server's side. Every method reads or does what the user could by hand.
+pub trait Host: Send + Sync + 'static {
+    /// The id of this computer in links.
+    fn environment_id(&self) -> EnvironmentId;
+
+    /// The accounts with their models; those `folder` adds by its own configuration included.
+    fn providers<'a>(
+        &'a self,
+        folder: Option<&'a str>,
+        fresh: Fresh<'a>,
+    ) -> BoxFuture<'a, Vec<ServerProvider>>;
+
+    /// The program behind an account; `None` when no chat can run on it.
+    fn driver(&self, instance: &ProviderInstanceId) -> Option<ProviderDriverKind>;
+
+    /// What a new worktree needs: Git, the task folders and the project's setup script.
+    fn worktrees(&self) -> Arc<dyn LaunchHost>;
+
+    /// The files of the checkout at `path` changed: its state is read again.
+    fn checkout_changed(&self, path: &str);
+
+    /// How this server is reached from the computer it runs on, such as `http://127.0.0.1:3773`.
+    fn origin(&self) -> Option<String>;
+
+    /// Set when the server listens on a Unix socket only, as on a computer reached over SSH.
+    fn bridge(&self) -> Option<Bridge> {
+        None
+    }
+
+    /// An environment variable of the user: of this process, else of their login shell.
+    fn variable(&self, name: &str) -> Option<String>;
+
+    /// This server's id, name, version and platform.
+    fn environment(&self) -> BoxFuture<'_, ExecutionEnvironmentDescriptor>;
+
+    /// The load of this computer, read now.
+    fn machine(&self) -> BoxFuture<'_, (HostResourcesSnapshot, HostPressure)>;
+
+    /// A pull request as GitHub has it now, not from memory.
+    fn pull_request<'a>(
+        &'a self,
+        pull: &'a PullRef,
+    ) -> BoxFuture<'a, Result<PullRequest, vanish_github::Error>>;
+
+    /// Reads these pull requests again soon and stores what changed in the chats that link them.
+    fn refresh_pull_requests(&self, pulls: Vec<PullRef>);
+
+    /// The name an answered secret request was saved under.
+    fn saved_secret<'a>(
+        &'a self,
+        thread: &'a ThreadId,
+        item: &'a TurnItemId,
+    ) -> BoxFuture<'a, Option<String>>;
+
+    /// Takes a saved secret by the name [`saved_secret`](Self::saved_secret) gave. It is good for
+    /// one use, by a chat of the project it was asked for in.
+    fn take_secret<'a>(
+        &'a self,
+        project: &'a ProjectId,
+        name: &'a str,
+    ) -> BoxFuture<'a, Result<String, SecretError>>;
+
+    /// Writes an answered secret request to files only the user can read.
+    fn secret_to_file<'a>(
+        &'a self,
+        thread: &'a ThreadId,
+        item: &'a TurnItemId,
+    ) -> BoxFuture<'a, Result<Saved, SecretError>>;
+
+    /// Writes a secret the user already pasted into the chat to a file, whose path is returned.
+    fn pasted_secret<'a>(
+        &'a self,
+        thread: &'a ThreadId,
+        namespace: &'a str,
+        key: &'a str,
+        value: &'a str,
+    ) -> BoxFuture<'a, Result<String, SecretError>>;
+}
+
+pub type SharedHost = Arc<dyn Host>;

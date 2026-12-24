@@ -46,7 +46,9 @@ pub(crate) fn set(env: &mut Env, name: &str, value: Option<String>) {
 #[must_use]
 pub fn home(env: &Env) -> PathBuf {
     let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    get(env, name).filter(|home| !home.trim().is_empty()).map_or_else(PathBuf::new, PathBuf::from)
+    get(env, name)
+        .filter(|home| !home.trim().is_empty())
+        .map_or_else(PathBuf::new, PathBuf::from)
 }
 
 /// Expands a leading `~`; a program started by us gets no shell to do it.
@@ -108,9 +110,15 @@ pub fn add_vendor_folders(env: &mut Env) {
     let normal = |folder: &Path| {
         let text = folder.to_string_lossy();
         let text = text.trim_end_matches(['/', '\\']);
-        if cfg!(windows) { text.to_lowercase() } else { text.to_owned() }
+        if cfg!(windows) {
+            text.to_lowercase()
+        } else {
+            text.to_owned()
+        }
     };
-    let present: Vec<String> = std::env::split_paths(&path).map(|folder| normal(&folder)).collect();
+    let present: Vec<String> = std::env::split_paths(&path)
+        .map(|folder| normal(&folder))
+        .collect();
     let separator = if cfg!(windows) { ";" } else { ":" };
     let mut extended = path;
     for folder in vendor_folders(env) {
@@ -152,7 +160,10 @@ mod tests {
 
     #[test]
     fn own_variables_win_and_homes_are_expanded() {
-        let env = for_instance(&base(), &[text("CODEX_HOME", "~/work"), text("PATH", "/own")]);
+        let env = for_instance(
+            &base(),
+            &[text("CODEX_HOME", "~/work"), text("PATH", "/own")],
+        );
         assert_eq!(
             PathBuf::from(&env["CODEX_HOME"]),
             Path::new("/home/user").join("work")

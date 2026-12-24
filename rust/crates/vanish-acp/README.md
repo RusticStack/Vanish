@@ -16,10 +16,15 @@ agent Vanish keeps. Nothing here reads a vendor's token files or calls a vendor'
 - `SignIn`: a Google account, a Gemini API key, or Agent Platform (key and/or project). A key
   reaches `agy` only through its environment; it is not logged, printed or written.
 - `Login`, `logout`: `agy acp --login` (link out, code in) and the ACP `logout` request.
-- `Session`: new or resumed session, prompts, cancel, approvals, questions, model and mode,
-  confined `fs/read_text_file`, and a bounded stream of provider-neutral `event::Event`s.
-  Models and usage are only what ACP reports. `clientInfo` is `vanish`.
+- `SessionInfo`: models, options, modes and commands as the session reports them, and nothing else.
+- What an agent's messages mean: `ToolState` (one tool call from its updates, cut to size),
+  `UpdateSteps` (its checklist), `Form`, `question` and `approval_options` (what it asks),
+  `RuntimePolicy` with `permission_disposition` (what needs no question), `read_text_file`
+  (confined to the session's folders), `display_text`. The bridge in `vanish-core`
+  (`sessions/acp`) turns them into turns and items.
 - `prompt_blocks`: text and attachments as ACP content blocks.
+- `configured_mcp_servers`: the MCP servers a profile's `mcp_config.json` makes `agy` start by
+  itself, so that nobody starts them twice. Servers of its plugins are not looked up.
 
 ## What needs which `agy`
 
@@ -34,32 +39,19 @@ Only documented interfaces are used. Older releases lack them:
 
 ## Not ported
 
-What a user notices:
-
-- Usage limits: no Antigravity allowance or reset time is shown.
-- Subagents: their work cannot be followed; no subagent cards or transcripts.
-- Late replies: text `agy` sends after a turn ended still arrives, but starts no new turn and is
-  not attached to the finished one.
-
-Also not ported:
-
 - Install and download of `agy`; the caller passes the executable's path.
 - Gemini Enterprise as its own sign-in choice, and the fake `SSH_CONNECTION` and `BROWSER`
   helper (`agy` may open a browser on the server).
 - ACP `authenticate` for a Google account: a signed-out `agy` surfaces as
   `Error::AuthRequired`.
-- Anything read from `agy`'s logs, databases or local server: turn outcome diagnosis, MCP
-  readiness, edit hunk placement, workspace check on resume.
-- Client terminals and file writes (`agy` is told there are none), prompt steering, read repair
-  of subagent reads beyond completing a served `client_view_file`.
-- Orchestration: starting a fresh session when resume fails, restarting after a stop.
-
-Events that arrive between turns are passed on. A failed turn fails every open tool call.
+- Anything read from `agy`'s logs, databases or local server: allowance and reset times, the work
+  of running subagents, why a turn ended, MCP readiness, where in a file an edit is.
+- Client terminals and file writes: `agy` is told there are none.
 
 ## Replaces
 
 `apps/server/src/provider/acp/Antigravity{AcpSupport,ClientFiles,Protocol}.ts`,
-`orchestration-v2/Adapters/AntigravityAdapter.ts` (provider side), the login and URL checks of
+the login and URL checks of
 `Drivers/AntigravityDriver.ts` and `antigravityAuthSupport.ts`, and the parts of
 `packages/provider-acp` and `packages/effect-acp` those use.
 
@@ -69,6 +61,5 @@ Events that arrive between turns are passed on. A failed turn fails every open t
   case in `cases.json`; `generate.ts` says how to write it again.
 - `tests/replay.rs`: the test binary plays the agent. `acp_*.ndjson` are recorded transcripts
   from `apps/server/testkit/fixtures`. No recording of `agy` exists, so `antigravity_*.ndjson`
-  are derived from the TypeScript tests' frames, and their expected events are written by hand.
-
-`event.rs` and `patch.rs` are copies of `vanish-codex`'s and belong in a shared crate.
+  are derived from the TypeScript tests' frames.
+- Turns are tested in `vanish-core` (`tests/acp_replay.rs`).

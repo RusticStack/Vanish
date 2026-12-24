@@ -1,21 +1,24 @@
 // The window: sidebar, main area, right panel, and what floats over them.
 import { effect, reduceMotion, signal, untracked, View, windowSize, UrlScheme } from "nsh";
-import { Application, focusedWindow, titleBar } from "nsh/desktop";
+import { Application, titleBar } from "nsh/desktop";
+import { TurnOpening } from "../features/diff";
+import { FilesOverlays } from "../features/files";
 import { SshPrompts } from "../features/settings/connections/ssh-prompts";
 import { FirstRun } from "../features/settings/first-run/first-run";
 import { Sheet, Split, SplitPanel, Toaster } from "../ui";
 import { Intro, QuickIntro } from "./brand/Intro";
-import { client } from "./client";
 import { DialogHost } from "./dialogs";
+import { GitHost } from "./git";
 import { useShortcuts } from "./keys/engine";
 import { heldKeys, useHeldKeys } from "./keys/held";
 import { parseLink } from "./links";
 import { MainColumn } from "./MainColumn";
-import { currentChat, navigate } from "./navigation";
+import { navigate } from "./navigation";
 import { focusMain, useNotifications } from "./notify";
 import { closePalette, Palette } from "./Palette";
 import { panel, setPanelOpen } from "./panels";
 import { ThreadsHost } from "./projects";
+import { QuitDialog, useQuit } from "./quit";
 import { RightPanel } from "./RightPanel";
 import { useSession } from "./session";
 import { loadSettings, setSetting, setting, settingsLoaded } from "./settings";
@@ -45,14 +48,6 @@ function useLinks() {
   Application.on("reopen", () => focusMain());
 }
 
-/** A chat on screen in the focused window counts as read. */
-function useReadMarks() {
-  effect(() => {
-    const chat = currentChat();
-    if (chat && focusedWindow()) untracked(() => client().markRead(chat));
-  });
-}
-
 function StartAnimation() {
   const show = signal<"first" | "still" | "quick" | null>(null);
   let decided = false;
@@ -71,8 +66,12 @@ function StartAnimation() {
   const done = () => show.set(null);
   return (
     <>
-      {show() === "first" || show() === "still" ? <Intro still={show() === "still"} onDone={done} /> : null}
-      {show() === "quick" ? <QuickIntro onDone={done} /> : null}
+      <If when={show() === "first" || show() === "still"}>
+        <Intro still={show() === "still"} onDone={done} />
+      </If>
+      <If when={show() === "quick"}>
+        <QuickIntro onDone={done} />
+      </If>
       <If when={setting("firstRunPending") && show() !== "first" && show() !== "still"}>
         <FirstRun />
       </If>
@@ -89,8 +88,8 @@ export function Shell() {
   useAppearance();
   useNotifications();
   useLinks();
-  useReadMarks();
   useSession();
+  useQuit();
 
   const narrow = () => windowSize().width < NARROW;
   const beside = () => panel().open && !narrow();
@@ -122,7 +121,9 @@ export function Shell() {
           visible={beside()}
           onResize={(event) => setSetting("rightPanelWidth", event.size)}
         >
-          {beside() ? <RightPanel /> : null}
+          <If when={beside()}>
+            <RightPanel />
+          </If>
         </SplitPanel>
       </Split>
       <Sheet open={panel().open && narrow()} onOpenChange={setPanelOpen} title="Right panel" bare>
@@ -133,8 +134,12 @@ export function Shell() {
         </View>
       </Sheet>
       <Palette />
+      <GitHost />
       <ThreadsHost />
       <DialogHost />
+      <QuitDialog />
+      <FilesOverlays />
+      <TurnOpening />
       <Toaster />
       <StartAnimation />
       <SshPrompts />

@@ -11,7 +11,7 @@ use vanish_contracts::{
 };
 
 use super::SampleUsage;
-use super::config::{T3_DIRECT_SERVER, T3_SERVER};
+use super::config::{VANISH_DIRECT_SERVER, VANISH_SERVER};
 use super::items::str_of;
 use super::state::{Job, State};
 use super::turns::{Finish, Phase};
@@ -411,7 +411,7 @@ impl State {
         }
         let thread = session.thread_id.clone();
         self.report_startup_phase(token);
-        if name == T3_SERVER || name == T3_DIRECT_SERVER {
+        if name == VANISH_SERVER || name == VANISH_DIRECT_SERVER {
             return;
         }
         let failure = match status {

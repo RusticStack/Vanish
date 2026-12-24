@@ -1,7 +1,7 @@
 //! What effects need from the parts of the server outside this crate. The server implements
 //! it; tests use a double.
 
-use vanish_contracts::{OrchestrationV2AppThread, ProviderInstanceId, ThreadId, ModelSelection};
+use vanish_contracts::{ModelSelection, OrchestrationV2AppThread, ProviderInstanceId, ThreadId};
 
 use crate::model::{AppContextNote, BoxFuture, Error, ProjectRecord};
 use vanish_contracts::{ChatAttachment, ProjectId};
@@ -115,7 +115,8 @@ pub trait Host: Send + Sync + 'static {
     ) -> BoxFuture<'a, Result<(), Error>>;
 
     /// Closes the thread's terminals and releases its device claims.
-    fn cleanup_terminals<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, Result<(), Error>>;
+    fn cleanup_terminals<'a>(&'a self, thread_id: &'a ThreadId)
+    -> BoxFuture<'a, Result<(), Error>>;
 
     fn cleanup_previews<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, Result<(), Error>>;
 

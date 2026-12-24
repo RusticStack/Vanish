@@ -5,7 +5,8 @@ use tokio::sync::OwnedMutexGuard;
 use vanish_contracts::{
     CommandId, OrchestrationV2Command as Client,
     OrchestrationV2CommandMessageDispatchDispatchMode as DispatchMode,
-    OrchestrationV2ThreadForkSourcePoint as SourcePoint, RunId, ThreadId,
+    OrchestrationV2RunStatus as RunStatus, OrchestrationV2ThreadForkSourcePoint as SourcePoint,
+    RunId, ThreadId,
 };
 
 use super::context::{self, Transient};
@@ -13,10 +14,27 @@ use super::locks::KeyedGuard;
 use super::{Dispatcher, StartQueued};
 use crate::decide::{self, Decision, View, items::TurnItemExt, metadata, policy};
 use crate::model::{
-    Command, Commit, CommandReceipt, DispatchOptions, DispatchResult, DomainEvent, Error,
-    EventExt, ReceiptStatus, Rejection, ServerCommand,
+    Command, CommandReceipt, Commit, DispatchOptions, DispatchResult, DomainEvent, Error, EventExt,
+    ReceiptStatus, Rejection, ServerCommand,
 };
 use crate::store::reads;
+use vanish_setup::WorkspaceRetry;
+
+/// What a command carries that is only known to whoever sends it.
+#[derive(Default)]
+pub(super) struct Waiting {
+    /// The run a stop before the last restart left to interrupt.
+    pub restart_stop: Option<RunId>,
+    /// The thread was stopped while this workspace retry waited.
+    pub retry_stopped: bool,
+}
+
+fn is_active(status: &RunStatus) -> bool {
+    matches!(
+        status,
+        RunStatus::Preparing | RunStatus::Starting | RunStatus::Running | RunStatus::Waiting
+    )
+}
 
 /// The locks one command holds until it has committed.
 #[derive(Default)]
@@ -58,10 +76,94 @@ impl Dispatcher {
         options: DispatchOptions,
     ) -> Result<DispatchResult, Error> {
         self.await_source_capture(&command).await?;
+        self.ensure_launch_worktree(&command).await?;
         let locked = self.lock(&command).await?;
-        let result = self.dispatch_locked(command, options, None).await;
+        let result = self
+            .dispatch_locked(command, options, Waiting::default())
+            .await;
         drop(locked);
         result
+    }
+
+    /// A `prepared-run.retry` that a Stop of the thread can still call off.
+    pub(super) async fn dispatch_retry(
+        &self,
+        command: Command,
+        retry: &WorkspaceRetry,
+    ) -> Result<DispatchResult, Error> {
+        let locked = self.lock(&command).await?;
+        // Stop revokes retries under this lock, so the answer cannot change from here.
+        let waiting = Waiting {
+            retry_stopped: retry.is_stopped(),
+            ..Waiting::default()
+        };
+        let result = self
+            .dispatch_locked(command, DispatchOptions::default(), waiting)
+            .await;
+        drop(locked);
+        result
+    }
+
+    /// A launch without a message prepares its worktree with no run to queue behind. A message
+    /// waits for it, outside the thread lock the bind needs, rather than start in the checkout.
+    async fn ensure_launch_worktree(&self, command: &Command) -> Result<(), Error> {
+        let Some(Client::MessageDispatch(message)) = client(command) else {
+            return Ok(());
+        };
+        let Some(setups) = self.state.setups.get() else {
+            return Ok(());
+        };
+        if !matches!(
+            message.dispatch_mode,
+            DispatchMode::StartImmediately(_) | DispatchMode::QueueAfterActive(_)
+        ) {
+            return Ok(());
+        }
+        let thread_id = &message.thread_id;
+        if setups.workspace_is_held(thread_id) && !self.has_worktree_or_run(thread_id).await? {
+            setups.workspace_released(thread_id).await;
+        }
+        let Some(failure) = setups.workspace_failure(thread_id) else {
+            return Ok(());
+        };
+        let id = thread_id.clone();
+        let bound = self
+            .env
+            .store
+            .read(move |conn| {
+                Ok(View::new(conn)
+                    .thread(&id)?
+                    .is_some_and(|thread| thread.worktree_path.is_some()))
+            })
+            .await?;
+        if bound {
+            return Ok(());
+        }
+        Err(Error::CommandRejected {
+            command_id: message.command_id.clone(),
+            command_type: command.type_name(),
+            cause: Some(format!(
+                "This thread's worktree could not be created, so it will not run in the project's own checkout. Launch a new thread to try again. {failure}"
+            )),
+        })
+    }
+
+    async fn has_worktree_or_run(&self, thread_id: &ThreadId) -> Result<bool, Error> {
+        let thread_id = thread_id.clone();
+        self.env
+            .store
+            .read(move |conn| {
+                let view = View::new(conn);
+                let bound = view
+                    .thread(&thread_id)?
+                    .is_some_and(|thread| thread.worktree_path.is_some());
+                Ok(bound
+                    || view
+                        .live_runs(&thread_id)?
+                        .iter()
+                        .any(|run| is_active(&run.status)))
+            })
+            .await
     }
 
     /// The latest stable run is the one with a checkpoint: a just completed run is waited for,
@@ -138,7 +240,7 @@ impl Dispatcher {
                         // A deleted source keeps its files only for its live forks.
                         locked.deletion = Some(self.state.deletion.clone().lock_owned().await);
                     }
-                    let source = self.state.threads.lock(fork.source_thread_id.as_str()).await;
+                    let source = self.lock_thread(&fork.source_thread_id).await;
                     locked.keys.push(source);
                 }
             }
@@ -151,20 +253,20 @@ impl Dispatcher {
             || matches!(client(command), Some(Client::ThreadMetadataUpdate(update))
                 if update.continuation.is_some());
         if message {
-            locked.keys.push(self.state.intake.lock(thread_id.as_str()).await);
+            locked
+                .keys
+                .push(self.state.intake.lock(thread_id.as_str()).await);
         }
         // Follow-up intake and Stop serialize on the parent before they take the child's lock.
         if (message || matches!(client(command), Some(Client::RuntimeRequestRespond(_))))
             && let Some(parent) = self.subagent_parent(&thread_id).await?
         {
-            locked.keys.push(self.state.threads.lock(parent.as_str()).await);
+            locked.keys.push(self.lock_thread(&parent).await);
         }
-        locked.keys.push(self.state.threads.lock(thread_id.as_str()).await);
+        locked.keys.push(self.lock_thread(&thread_id).await);
         let cascades = matches!(
             client(command),
-            Some(
-                Client::ThreadDelete(_) | Client::ThreadArchive(_) | Client::ThreadUnarchive(_)
-            )
+            Some(Client::ThreadDelete(_) | Client::ThreadArchive(_) | Client::ThreadUnarchive(_))
         );
         if cascades {
             let command = command.clone();
@@ -174,7 +276,7 @@ impl Dispatcher {
                 .read(move |conn| metadata::cascade(&View::new(conn), &command))
                 .await?;
             for id in ids {
-                locked.keys.push(self.state.threads.lock(id.as_str()).await);
+                locked.keys.push(self.lock_thread(&id).await);
             }
         }
         Ok(locked)
@@ -196,7 +298,10 @@ impl Dispatcher {
             .await
     }
 
-    async fn receipt(&self, command_id: &CommandId) -> Result<Option<CommandReceipt>, Error> {
+    pub(super) async fn receipt(
+        &self,
+        command_id: &CommandId,
+    ) -> Result<Option<CommandReceipt>, Error> {
         let command_id = command_id.clone();
         self.env
             .store
@@ -209,7 +314,7 @@ impl Dispatcher {
         &self,
         command: Command,
         options: DispatchOptions,
-        pending_restart_stop: Option<RunId>,
+        waiting: Waiting,
     ) -> Result<DispatchResult, Error> {
         if let Some(receipt) = self.receipt(command.command_id()).await? {
             return self.replay(&command, receipt).await;
@@ -217,9 +322,7 @@ impl Dispatcher {
         // Checked again under the lock: the user may have raised the modes since the preflight.
         self.refuse_above_mode_limit(&command, &options).await?;
         self.start_queue_ahead_of(&command).await?;
-        let written = self
-            .write(command.clone(), options, pending_restart_stop)
-            .await;
+        let written = self.write(command.clone(), options, waiting).await;
         let result = match written {
             Ok(Written::Seen(receipt)) => return self.replay(&command, receipt).await,
             Ok(Written::Accepted(result)) => result,
@@ -242,9 +345,9 @@ impl Dispatcher {
             .env
             .store
             .read(move |conn| {
-                Ok(View::new(conn).thread(&thread_id)?.map(|thread| {
-                    (thread.runtime_mode.clone(), thread.interaction_mode.clone())
-                }))
+                Ok(View::new(conn)
+                    .thread(&thread_id)?
+                    .map(|thread| (thread.runtime_mode, thread.interaction_mode)))
             })
             .await?;
         match thread {
@@ -297,18 +400,24 @@ impl Dispatcher {
         &self,
         command: Command,
         options: DispatchOptions,
-        pending_restart_stop: Option<RunId>,
+        waiting: Waiting,
     ) -> Result<Written, Error> {
         let facts = self.facts().await;
         let env = self.env.clone();
+        // A side chat waits for its source's worktree.
+        let held = match client(&command) {
+            Some(Client::ThreadFork(fork)) => self.workspace_is_held(&fork.source_thread_id),
+            _ => self.workspace_is_held(command.thread_id()),
+        };
         let transient = Transient {
-            pending_restart_stop,
+            pending_restart_stop: waiting.restart_stop,
+            worktree_setup_held: held,
+            workspace_retry_stopped: waiting.retry_stopped,
             deferred_start: self
                 .rewinds()
                 .get(command.thread_id())
                 .filter(|rewind| rewind.selected)
                 .map(|rewind| rewind.run_id.clone()),
-            ..Transient::default()
         };
         self.env
             .store
@@ -449,9 +558,7 @@ impl Dispatcher {
                 return Err(Error::Dispatch {
                     command_id: command.command_id().clone(),
                     command_type: command.type_name(),
-                    cause: Some(
-                        "Conflicting receipt is not a thread command receipt.".to_owned(),
-                    ),
+                    cause: Some("Conflicting receipt is not a thread command receipt.".to_owned()),
                 });
             }
         }
@@ -474,8 +581,20 @@ impl Dispatcher {
     /// What a committed command sets going, still under its locks.
     async fn after_commit(&self, command: &Command, result: &DispatchResult) -> Result<(), Error> {
         let thread_id = command.thread_id();
+        // Before the thread lock is released: a Stop revokes waiting retries, and a move drops
+        // the launch failure of the workspace it left.
         if matches!(client(command), Some(Client::ThreadStop(_))) {
             self.rewinds().remove(thread_id);
+            if let Some(setups) = self.state.setups.get() {
+                setups.stop_workspace_retries(thread_id);
+            }
+        }
+        if matches!(
+            server(command),
+            Some(ServerCommand::ThreadWorkspaceMove { .. })
+        ) && let Some(setups) = self.state.setups.get()
+        {
+            setups.clear_workspace_failure(thread_id);
         }
         for event in &result.stored_events {
             if let DomainEvent::TurnItemUpdated(event) = &event.event
@@ -525,10 +644,10 @@ impl Dispatcher {
         let follows_up = matches!(client(command), Some(Client::MessageDispatch(message))
             if message.steer_follow_up_of_run_id.is_some())
             || matches!(server(command), Some(ServerCommand::ThreadHandoffUpdate { expected, handoff, .. })
-                if expected.as_deref() == Some("pending")
-                    && handoff.as_deref().is_none_or(|handoff| {
-                        decide::handoff::state_name(Some(handoff)) == Some("failed")
-                    }));
+            if expected.as_deref() == Some("pending")
+                && handoff.as_deref().is_none_or(|handoff| {
+                    decide::handoff::state_name(Some(handoff)) == Some("failed")
+                }));
         if follows_up {
             let why = StartQueued {
                 latest_run_ended: true,
@@ -586,7 +705,12 @@ impl Dispatcher {
     }
 
     async fn offer_completions(&self, parent_thread_id: &ThreadId) -> Result<(), Error> {
-        match self.state.completions.get().and_then(std::sync::Weak::upgrade) {
+        match self
+            .state
+            .completions
+            .get()
+            .and_then(std::sync::Weak::upgrade)
+        {
             Some(completions) => completions.offer(parent_thread_id).await,
             None => Ok(()),
         }

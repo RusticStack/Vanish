@@ -29,7 +29,7 @@ pub const EXPOSURE_HEADER: &str = "x-vanish-tool-exposure";
 pub const DIRECT_HEADER: &str = "x-vanish-direct-tools";
 pub const PROXY_EXPOSURE: &str = "deferred-proxy";
 
-const SESSION_HEADER: &str = "mcp-session-id";
+pub const SESSION_HEADER: &str = "mcp-session-id";
 const VERSION_HEADER: &str = "mcp-protocol-version";
 /// The version with sessions, which every client falls back to.
 const VERSION: &str = "2025-06-18";
@@ -99,11 +99,6 @@ impl Active {
         if let Some(call) = calls.get(key) {
             call.send_replace(true);
         }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn count(&self) -> usize {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).len()
     }
 }
 
@@ -376,10 +371,7 @@ impl Mcp {
             return empty(StatusCode::ACCEPTED);
         };
         if let Some(why) = message.mismatch(&head.headers) {
-            return json_response(
-                StatusCode::BAD_REQUEST,
-                &failure(&id, HEADER_MISMATCH, why),
-            );
+            return json_response(StatusCode::BAD_REQUEST, &failure(&id, HEADER_MISMATCH, why));
         }
         self.answer(origin, message, &id).await
     }
@@ -466,10 +458,7 @@ impl Mcp {
             }
         };
         let (sender, mut answer) = oneshot::channel();
-        let caller = Caller {
-            origin,
-            cancel,
-        };
+        let caller = Caller { origin, cancel };
         let call_id = id.clone();
         tokio::spawn(async move {
             let outcome = self.call(&caller, &name, arguments).await;

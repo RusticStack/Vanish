@@ -499,7 +499,7 @@ function create(target: Target): FixtureComposing {
       for (const file of added) {
         made += 1;
         const name = "path" in file ? file.path.split(/[\\/]/).pop()! : "file" in file ? file.file.name : file.name;
-        const size = "path" in file ? 24_600 : "file" in file ? file.file.size : file.text.length;
+        const size = "path" in file ? 24_600 : "file" in file ? file.file.size : "bytes" in file ? file.bytes.length : file.text.length;
         const image = /\.(png|jpe?g|gif|webp)$/i.test(name);
         set.attachments.update((list) => [
           ...list,
@@ -533,7 +533,7 @@ function create(target: Target): FixtureComposing {
           found.push({ id: name, kind: "skill", label: name, detail, badge: scope, insert: `$${name}`, action: null, disabled: null });
       } else {
         for (const [name, detail, action] of commands.filter(([name, , action]) => has(name) && (atStart || action === "model" || action === "secret")))
-          found.push({ id: name, kind: action ? "app" : "command", label: name, detail, badge: null, insert: name, action, disabled: null });
+          found.push({ id: name, kind: action ? "app" : "command", label: name, detail, badge: null, insert: action && action !== "side" ? "" : name, action, disabled: null });
       }
       return found;
     },
@@ -592,7 +592,10 @@ function create(target: Target): FixtureComposing {
     decide: (request, decision: ApprovalDecision, feedback) => respond("decide", request, { decision, feedback }),
     answer: (request, answers: Answers) => respond("answer", request, answers),
     dismissQuestion: (request) => respond("dismissQuestion", request, null),
-    implement: (request, newChat) => respond("implement", request, { newChat }),
+    implement: async (request, newChat) => {
+      await respond("implement", request, { newChat });
+      return newChat ? { server: target.server, thread: "docs" } : null;
+    },
     dismissPlan: (request) => respond("dismissPlan", request, null),
     answerSecret: (request, values) => respond("answerSecret", request, values === null ? null : Object.keys(values)),
     answerHandoff: (request, place) => respond("answerHandoff", request, place),

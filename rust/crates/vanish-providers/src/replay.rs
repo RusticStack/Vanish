@@ -1,8 +1,6 @@
 //! The "Replay (dev)" account: recorded turns played by the server itself, for work on the
 //! interface. Replaces the status part of `DevReplayDriver.ts`.
 
-use std::sync::{Mutex, PoisonError};
-
 use vanish_contracts::{
     ModelCapabilities, ServerProvider, ServerProviderAuthStatus as Auth, ServerProviderModel,
     ServerProviderState as State,
@@ -18,19 +16,19 @@ pub struct Scene {
     pub name: String,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct ReplayAccount {
-    scenes: Mutex<Vec<Scene>>,
+    scenes: Vec<Scene>,
 }
 
 impl ReplayAccount {
-    pub(crate) fn show(&self, scenes: Vec<Scene>) {
-        *self.scenes.lock().unwrap_or_else(PoisonError::into_inner) = scenes;
+    pub(crate) fn new(scenes: Vec<Scene>) -> Self {
+        Self { scenes }
     }
 
     pub(crate) fn describe(&self, mut provider: ServerProvider, status: State) -> ServerProvider {
-        let scenes = self.scenes.lock().unwrap_or_else(PoisonError::into_inner);
-        provider.models = scenes
+        provider.models = self
+            .scenes
             .iter()
             .map(|scene| ServerProviderModel {
                 capabilities: Some(ModelCapabilities {

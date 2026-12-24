@@ -48,8 +48,11 @@ impl Drop for Resuming {
 impl Process {
     pub(super) async fn start(shared: &Arc<Shared>) -> Result<Arc<Self>, vanish_codex::Error> {
         let (codex, events) = shared.host.connect(&shared.config.launch).await?;
-        // T3's server asks only when a person has to answer.
-        codex.always_ask(&[super::config::T3_SERVER, super::config::T3_DIRECT_SERVER]);
+        // Vanish's server asks only when a person has to answer.
+        codex.always_ask(&[
+            super::config::VANISH_SERVER,
+            super::config::VANISH_DIRECT_SERVER,
+        ]);
         let (jobs, inbox) = mpsc::channel(JOBS);
         let process = Arc::new(Self {
             codex: Mutex::new(Some(codex.clone())),

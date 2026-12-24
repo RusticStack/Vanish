@@ -1,7 +1,10 @@
 // What the user wrote, and what other chats and automations wrote in the user's place.
-import { Scroll, signal, Text, View } from "nsh";
-import type { ChatFile, ChatPrompt } from "vanish-native";
-import { Button, cx, Icon, tooltip, type IconName } from "../../ui";
+import { computed, Scroll, signal, Text, View } from "nsh";
+import type { ChatPrompt } from "vanish-native";
+import { editSchedule, schedules } from "../../shell/schedules";
+import { Button, cx, Icon, tooltip } from "../../ui";
+import { Files } from "./attachments";
+import { Contexts } from "./chips";
 import { openChat } from "./links";
 import { Markdown } from "./markdown";
 import { CopyButton, onHover, TextButton, Time } from "./parts";
@@ -10,44 +13,31 @@ import type { ChatView } from "./view";
 /** Longer messages are cut to half of this until they are unfolded. */
 const LONG = 352;
 
-const fileIcons: Record<ChatFile["kind"], IconName> = { image: "image", video: "play", audio: "play", file: "paperclip" };
+/** That a message goes to another model than the one before it. */
+export const ModelSwitch = (props: { words: string | null | undefined }) => (
+  <If when={props.words}>{(words) => <Text class="select-none text-xs text-muted-foreground">{words()}</Text>}</If>
+);
 
-function File(props: { file: ChatFile }) {
+/** That the agent begins anew with a message, without what was said before. */
+export function NewSession() {
   return (
-    <View class="w-64 flex-row items-center gap-3 rounded-2xl bg-message-surface py-2 pl-2 pr-3" tooltip={tooltip(`${props.file.name}\n${props.file.size}`)}>
-      <View class="size-9 items-center justify-center rounded-lg bg-background/60">
-        <Icon name={fileIcons[props.file.kind]} />
-      </View>
-      <View class="min-w-0 flex-1">
-        <Text class="truncate text-sm font-medium text-foreground">{props.file.name}</Text>
-        <Text class="truncate text-xs text-muted-foreground">{props.file.size}</Text>
-      </View>
+    <View class="w-full select-none flex-row items-center gap-1.5 py-1">
+      <Icon name="eraser" class="mx-1" />
+      <Text class="text-sm text-muted-foreground">New session</Text>
     </View>
   );
 }
 
-function Files(props: { view: ChatView; prompt: ChatPrompt }) {
-  const all = props.view.kept(`files:${props.prompt.id}`, false);
-  const shown = () => (all() || props.prompt.files.length <= 4 ? props.prompt.files : props.prompt.files.slice(0, 3));
+function Actions(props: { view: ChatView; prompt: ChatPrompt; beside: boolean }) {
   return (
-    <View class="items-end gap-1">
-      <Each of={shown()} key={(file) => file.id}>
-        {(file) => <File file={file()} />}
-      </Each>
-      {props.prompt.files.length > 4 ? (
-        <Button variant="ghost-muted" size="xs" label={all() ? "Show less" : `Show ${props.prompt.files.length - 3} more`} expanded={all()} onPress={() => all.set(!all())} />
-      ) : null}
-    </View>
-  );
-}
-
-function Actions(props: { view: ChatView; prompt: ChatPrompt }) {
-  return (
-    <View class="min-h-6 flex-row items-center justify-end gap-2 pr-1">
+    <View class={cx("min-h-6 flex-row items-center justify-end gap-2", props.beside ? "min-w-0 flex-1 flex-wrap" : "pr-1")}>
       <View class={cx("select-none flex-row items-center gap-2", onHover)}>
+        <If when={props.view.chat ? props.prompt.task : null}>
+          {(task) => <TextButton class="text-xs" label="Open automation" onPress={() => editSchedule(props.view.chat!.server, task())} />}
+        </If>
         <Time time={props.prompt.time} />
         <View class="flex-row gap-0.5">
-          {props.prompt.rewindTo != null ? (
+          <If when={props.prompt.rewindTo != null}>
             <Button
               variant="ghost-muted"
               size="icon-xs"
@@ -55,13 +45,13 @@ function Actions(props: { view: ChatView; prompt: ChatPrompt }) {
               accessibilityLabel="Edit from here"
               hint="Edit from here"
               disabled={props.view.state().working}
-              onPress={() => props.view.rewinding.set({ turn: props.prompt.rewindTo!, text: props.prompt.text })}
+              onPress={() => props.view.rewinding.set({ message: props.prompt.id, turn: props.prompt.rewindTo! })}
             />
-          ) : null}
-          {props.prompt.text ? <CopyButton text={() => props.prompt.text} label="Copy message" /> : null}
+          </If>
+          <If when={props.prompt.text}>{(text) => <CopyButton text={() => text()} label="Copy message" />}</If>
         </View>
       </View>
-      {props.prompt.modelSwitch ? <Text class="select-none text-xs text-muted-foreground">{props.prompt.modelSwitch}</Text> : null}
+      <ModelSwitch words={props.prompt.modelSwitch} />
     </View>
   );
 }
@@ -71,9 +61,9 @@ function Delivery(props: { prompt: ChatPrompt }) {
     <If when={props.prompt.delivery}>
       {(delivery) => (
         <View class="select-none flex-row items-center gap-1 pr-1" tooltip={delivery().hint ? tooltip(delivery().hint) : undefined}>
-          {delivery().steer ? <Icon name="redo-2" size="xs" /> : null}
-          {delivery().steer ? <Text class="text-xs text-muted-foreground">{delivery().note ? "Steer ·" : "Steer"}</Text> : null}
-          {delivery().note ? <Text class={cx("text-xs", delivery().failed ? "text-destructive-foreground" : "text-muted-foreground")}>{delivery().note}</Text> : null}
+          <If when={delivery().steer}><Icon name="redo-2" size="xs" /></If>
+          <If when={delivery().steer}><Text class="text-xs text-muted-foreground">{delivery().note ? "Steer ·" : "Steer"}</Text></If>
+          <If when={delivery().note}>{(note) => <Text class={cx("text-xs", delivery().failed ? "text-destructive-foreground" : "text-muted-foreground")}>{note()}</Text>}</If>
         </View>
       )}
     </If>
@@ -96,11 +86,11 @@ function Bubble(props: { view: ChatView; prompt: ChatPrompt }) {
         style={{ maxHeight: cut() ? LONG / 2 : undefined }}
       >
         <View class="shrink-0" onLayout={(event) => full.set(event.bounds.size.height)}>
-          <Markdown view={props.view} text={props.prompt.text} voice="user" item={props.prompt.id} />
+          <Markdown view={props.view} text={props.prompt.text} voice="user" item={props.prompt.id} contexts={props.prompt.contexts} />
         </View>
-        {cut() ? <View class="pointer-events-none absolute inset-x-0 bottom-0 h-7 bg-gradient-to-t from-message-surface to-message-surface/0" /> : null}
+        <If when={cut()}><View class="pointer-events-none absolute inset-x-0 bottom-0 h-7 bg-gradient-to-t from-message-surface to-message-surface/0" /></If>
       </View>
-      {long() ? (
+      <If when={long()}>
         <Button
           variant="ghost-muted"
           size="xs"
@@ -112,9 +102,27 @@ function Bubble(props: { view: ChatView; prompt: ChatPrompt }) {
             open().set(!open()());
           }}
         />
-      ) : null}
+      </If>
     </View>
   );
+}
+
+/** The files of a message, and what else came with it and is not named in its text. */
+function Attached(props: { view: ChatView; prompt: ChatPrompt }) {
+  const loose = computed(() => props.prompt.contexts.filter((context) => context.loose));
+  return (
+    <>
+      <If when={props.prompt.files.length > 0}><Files view={props.view} prompt={props.prompt} /></If>
+      <If when={loose().length > 0}><Contexts view={props.view} contexts={loose()} /></If>
+    </>
+  );
+}
+
+/** What the scheduled task is called now. */
+function TaskTitle(props: { view: ChatView; prompt: ChatPrompt }) {
+  const all = schedules(() => props.view.chat!.server);
+  const title = () => all()?.tasks.find((task) => task.id === props.prompt.task)?.title;
+  return <Text class="min-w-0 flex-1 truncate text-sm text-foreground">{title() || props.prompt.summary}</Text>;
 }
 
 /** A message of another chat or of an automation: one line that opens. */
@@ -134,19 +142,20 @@ function Relayed(props: { view: ChatView; prompt: ChatPrompt }) {
         }}
       >
         <Icon name={props.prompt.author === "automation" ? "calendar-clock" : "messages-square"} />
-        {props.prompt.sender ? (
-          <TextButton class="max-w-[50%]" label={title()} hint={`Open thread ${title()}`} onPress={() => openChat(props.view, props.prompt.sender!.thread, props.prompt.sender!.title, false)} />
-        ) : (
-          <Text class="shrink-0 text-sm text-muted-foreground">{title()}</Text>
-        )}
-        <Text class="min-w-0 flex-1 truncate text-sm text-foreground">{props.prompt.summary}</Text>
+        <If when={props.prompt.sender} else={<Text class="shrink-0 text-sm text-muted-foreground">{title()}</Text>}>
+          {(sender) => <TextButton class="max-w-[50%]" label={title()} hint={`Open thread ${title()}`} onPress={() => openChat(props.view, sender(), false)} />}
+        </If>
+        <If when={props.view.chat && props.prompt.task} else={<Text class="min-w-0 flex-1 truncate text-sm text-foreground">{props.prompt.summary}</Text>}>
+          <TaskTitle view={props.view} prompt={props.prompt} />
+        </If>
         <Icon name="chevron-down" size="sm" class={cx("transition-transform duration-200 motion-reduce:transition-none", open()() && "rotate-180")} />
       </View>
-      {open()() ? (
-        <Scroll class="max-h-96" contentClass="px-3 pb-3">
-          <Markdown view={props.view} text={props.prompt.text} voice="user" />
+      <If when={open()()}>
+        <Scroll class="max-h-96" contentClass="gap-2 px-3 pb-3">
+          <Attached view={props.view} prompt={props.prompt} />
+          <Markdown view={props.view} text={props.prompt.text} voice="user" item={props.prompt.id} contexts={props.prompt.contexts} />
         </Scroll>
-      ) : null}
+      </If>
     </View>
   );
 }
@@ -155,19 +164,29 @@ const names: Record<ChatPrompt["author"], string> = { you: "You", agent: "Agent"
 
 export function Prompt(props: { view: ChatView; prompt: ChatPrompt }) {
   const relayed = () => props.prompt.author === "agent" || props.prompt.author === "automation";
+  // Between two messages of the user, the line would push them apart.
+  const beside = () => props.prompt.groupedWithNext && props.view.wide();
   return (
     <View class="group w-full items-end gap-1" role="group" accessibilityLabel={names[props.prompt.author]}>
-      {props.prompt.fresh ? (
-        <View class="w-full select-none flex-row items-center gap-1.5 py-1">
-          <Icon name="eraser" class="mx-1" />
-          <Text class="text-sm text-muted-foreground">New session</Text>
-        </View>
-      ) : null}
-      {props.prompt.author === "vanish" ? <Text class="select-none pr-1 text-2xs text-muted-foreground/70">Sent by Vanish</Text> : null}
+      <If when={props.prompt.fresh}><NewSession /></If>
+      <If when={props.prompt.author === "vanish"}><Text class="select-none pr-1 text-2xs text-muted-foreground/70">Sent by Vanish</Text></If>
       <Delivery prompt={props.prompt} />
-      {props.prompt.files.length > 0 ? <Files view={props.view} prompt={props.prompt} /> : null}
-      {relayed() ? <Relayed view={props.view} prompt={props.prompt} /> : props.prompt.text ? <Bubble view={props.view} prompt={props.prompt} /> : null}
-      <Actions view={props.view} prompt={props.prompt} />
+      <If when={!relayed()}><Attached view={props.view} prompt={props.prompt} /></If>
+      <View class={cx("w-full", beside() ? "flex-row-reverse items-center gap-2" : "items-end gap-1")}>
+        <If
+          when={relayed()}
+          else={
+            <If when={props.prompt.text}>
+              <Bubble view={props.view} prompt={props.prompt} />
+            </If>
+          }
+        >
+          <Relayed view={props.view} prompt={props.prompt} />
+        </If>
+        <If when={!relayed() || props.view.kept(`message:${props.prompt.id}`, false)()} else={<ModelSwitch words={props.prompt.modelSwitch} />}>
+          <Actions view={props.view} prompt={props.prompt} beside={beside()} />
+        </If>
+      </View>
     </View>
   );
 }

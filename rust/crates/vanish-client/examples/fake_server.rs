@@ -1,10 +1,11 @@
 //! A Vanish server with invented threads, to try and measure a client without agents or a
 //! database. Prints its address, and answers until it is killed.
 //!
-//! `cargo run --release --example fake_server -- [threads] [streaming chats] [port]`
+//! `cargo run --release --example fake_server -- [threads] [streaming chats] [port] [projects]`
 //!
 //! It keeps names, pins, settled marks and deletions, refuses the name "refuse me", and lets
-//! the last answer of the first chats grow by 30 pieces a second.
+//! the last answer of the first chats grow by 30 pieces a second. Their rows in the list change
+//! once a second, as those of a real server do.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::{Arc, Mutex};
@@ -44,7 +45,7 @@ struct State {
 
 struct Fake {
     config: Value,
-    project: Value,
+    projects: Vec<Value>,
     projection: Value,
     state: Mutex<State>,
     shell: broadcast::Sender<Value>,
@@ -56,8 +57,19 @@ fn thread_id(index: usize) -> String {
 }
 
 impl Fake {
-    fn new(threads: usize, streaming: usize) -> Self {
+    fn new(threads: usize, streaming: usize, projects: usize) -> Self {
         let project = fixture(include_str!("../tests/fixtures/project-shell.json"));
+        let projects: Vec<Value> = (0..projects)
+            .map(|index| {
+                let mut project = project.clone();
+                if index > 0 {
+                    project["id"] = format!("project-{index}").into();
+                    project["title"] = format!("project-{index}").into();
+                    project["workspaceRoot"] = format!("/fixture/{index}").into();
+                }
+                project
+            })
+            .collect();
         let row = fixture(include_str!("../tests/fixtures/thread-shell.json"));
         let threads = (0..threads)
             .map(|index| {
@@ -65,7 +77,7 @@ impl Fake {
                 let updated = NOW - i64::try_from(index).unwrap() * 60_000;
                 row["id"] = thread_id(index).into();
                 row["title"] = format!("{} {index}", TITLES[index % TITLES.len()]).into();
-                row["projectId"] = project["id"].clone();
+                row["projectId"] = projects[index % projects.len()]["id"].clone();
                 row["updatedAt"] = time(updated);
                 row["status"] = if index < streaming {
                     "running"
@@ -78,7 +90,7 @@ impl Fake {
             .collect();
         Self {
             config: fixture(include_str!("../tests/fixtures/server-config.json")),
-            project,
+            projects,
             projection: fixture(include_str!("../tests/fixtures/thread-projection.json")),
             state: Mutex::new(State {
                 sequence: 100,
@@ -94,7 +106,7 @@ impl Fake {
         let state = self.state.lock().unwrap();
         json!({ "kind": "snapshot", "snapshot": {
             "schemaVersion": 2, "snapshotSequence": state.sequence,
-            "projects": [self.project], "threads": state.threads, "archivedThreads": [],
+            "projects": self.projects, "threads": state.threads, "archivedThreads": [],
         }})
     }
 
@@ -166,6 +178,19 @@ impl Fake {
             let _ = self.chats.send((thread_id(index), item));
         }
     }
+
+    /// Tells the list that the streaming chats go on.
+    fn touch(&self, second: i64) {
+        let mut state = self.state.lock().unwrap();
+        for index in 0..state.answers.len() {
+            state.sequence += 1;
+            state.threads[index]["updatedAt"] = time(NOW + second * 1000);
+            let _ = self.shell.send(json!({
+                "kind": "thread.updated", "sequence": state.sequence, "location": "active",
+                "thread": state.threads[index],
+            }));
+        }
+    }
 }
 
 fn last_answer(chat: &mut Value) -> &mut Value {
@@ -233,16 +258,20 @@ async fn main() {
     let threads = numbers.next().unwrap_or(200);
     let streaming = numbers.next().unwrap_or(0).min(threads);
     let port = u16::try_from(numbers.next().unwrap_or(0)).unwrap();
-    let fake = Arc::new(Fake::new(threads, streaming));
+    let projects = numbers.next().unwrap_or(1).max(1);
+    let fake = Arc::new(Fake::new(threads, streaming, projects));
     let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
     println!("ws://{}", listener.local_addr().unwrap());
     if streaming > 0 {
         let fake = fake.clone();
         tokio::spawn(async move {
             let mut beat = tokio::time::interval(Duration::from_millis(33));
-            loop {
+            for count in 1.. {
                 beat.tick().await;
                 fake.write("some words ");
+                if count % 30 == 0 {
+                    fake.touch(count / 30);
+                }
             }
         });
     }

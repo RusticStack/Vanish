@@ -17,6 +17,7 @@ use vanish_contracts::{
     VcsRefreshStatusInput, VcsRemoveWorktreeInput, VcsStatusInput, VcsStatusSubscriptionInput,
     VcsSwitchRefInput, methods as m,
 };
+use vanish_core::model::SettingsSource as _;
 use vanish_git::branches::{CreateRefInput, CreateRefResult, SwitchRefInput, SwitchRefResult};
 use vanish_git::refs::ListRefsResult;
 use vanish_git::review::{BranchCommitsResult, FileContents, PreviewResult};
@@ -46,6 +47,8 @@ pub(super) enum Failure {
     Manager(Box<wire::GitManagerError>),
     #[error("{0}")]
     Provider(Box<SourceControlProviderError>),
+    #[error("Text generation failed in {}: {}", .0.operation, .0.detail)]
+    Text(Box<wire::TextGenerationError>),
 }
 
 impl From<GitCommandError> for Failure {
@@ -89,6 +92,15 @@ fn stacked_error(cwd: &str, error: StackedError) -> Failure {
         StackedError::Driver(error) if error.command_error().is_some() => {
             command_error(OPERATION, cwd, &error).into()
         }
+        StackedError::Host(error) => match error.downcast::<vanish_textgen::Error>() {
+            Ok(error) => Failure::Text(Box::new(wire::TextGenerationError {
+                tag: Default::default(),
+                operation: error.operation.name().to_owned(),
+                detail: error.detail,
+                cause: None,
+            })),
+            Err(error) => manager_error(OPERATION, cwd.to_owned(), error.to_string()),
+        },
         other => manager_error(OPERATION, cwd.to_owned(), other.to_string()),
     }
 }
@@ -146,7 +158,11 @@ pub(super) async fn report_activity(
     connection: Arc<Connection>,
     input: ClientActivityReportInput,
 ) -> Result<(), Never> {
-    connection.server.background.report(&connection.id, input);
+    let server = &connection.server;
+    server.background.report(&connection.id, input);
+    if server.background.somebody_looks(&server.records.settings.settings()) {
+        server.core.pulls.somebody_looks();
+    }
     Ok(())
 }
 
@@ -554,6 +570,7 @@ pub(super) async fn run_stacked(
         let host = Stacked {
             host: &source.host,
             broadcaster: &source.broadcaster,
+            texts: &server.texts,
             cwd: cwd.clone(),
         };
         let publish = move |event: &vanish_git::stacked::ActionEvent| {

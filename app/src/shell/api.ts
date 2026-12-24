@@ -1,23 +1,28 @@
 // What features may use of the shell. Features never import each other.
 export * from "./client";
-export { DEFAULT_KEYBINDINGS } from "./keys/defaults";
+export { APP_KEYBINDINGS, DEFAULT_KEYBINDINGS } from "./keys/defaults";
 export { command, listedCommands, registerCommands, runCommand, type Command } from "./commands";
 export { confirm, prompt } from "./dialogs";
 export { diffColors, DiffStat, shortCount } from "./DiffStat";
 export * from "./contexts";
 export { draft, moveDraft, setDraft, unsentChats, type UnsentChat } from "./drafts";
 export { PullRequestBadge } from "./PullRequestBadge";
+export { chatFolder, type ChatFolderState } from "./folder";
+export { copyReference } from "./copy";
+export { remembered } from "./stored";
 export { focusWithin, keyContext, provideKeyContext, type KeyContext } from "./keys/context";
 export { shortcutFor } from "./keys/engine";
-export { modHeld } from "./keys/held";
-export { canGoBack, canGoForward, currentChat, goBack, goForward, navigate, replace, route, settingsPages, type Route, type SettingsPage } from "./navigation";
-export { notify } from "./notify";
-export { activateSurface, closeSurface, openSurface, setPanelOpen, setTerminalOpen, type Surface, type SurfaceKind } from "./panels";
+export { modHeld, shiftHeld } from "./keys/held";
+export { canGoBack, canGoForward, currentChat, goBack, goForward, hasSettingsPage, navigate, replace, route, settingsPages, type Route, type SettingsPage } from "./navigation";
+export { activateSurface, closeSurface, keepSurface, markUnsaved, openSurface, panel, panelKey, setPanelOpen, setTerminalOpen, syncSurfaces, type OpenSurfaceOptions, type Surface, type SurfaceKind } from "./panels";
+export { browserProfileName, browserProfiles, DEFAULT_PROFILE, firstBrowserProfile, INCOGNITO_PROFILE } from "./browser-profiles";
+export { fitPageSize, PageSizeFields, pageSizeOf, pageSizeOption, pageSizeOptions, turnedPage, type Box } from "./browser-sizes";
 export { Placeholder } from "./Placeholder";
 export { attempt, liveList, liveText, liveValue, type LiveList } from "./live";
-export { registerRegion, type Region } from "./regions";
+export { chatInFront } from "./front";
+export { focusRegion, registerRegion, type Region } from "./regions";
 export { clockTime, timeAgo } from "./time";
-export { codeFont, promptFont, terminalFont, type TextFont } from "./appearance";
+export { chatWidths, codeFont, promptFont, terminalFont, type TextFont } from "./appearance";
 export { settingsDetails, settingsLabel, settingsNav } from "./settings-nav";
 export { deviceDefaults, setSetting, setting, ZOOM, type DeviceSettings } from "./settings";
 
@@ -37,4 +42,6 @@ export interface ChatProps {
   projectId: string | null;
   /** It stands in the right panel, beside the main chat. */
   embedded?: boolean;
+  /** The keyboard is in it or in its composer, so shortcuts mean this chat. Only for one in the panel. */
+  focused?: boolean;
 }

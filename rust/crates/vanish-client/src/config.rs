@@ -4,11 +4,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use vanish_contracts as contracts;
-use vanish_contracts::{ExecutionEnvironmentDescriptor, ServerConfigStreamEvent as Event};
+use vanish_contracts::{
+    DateTimeUtc, ExecutionEnvironmentDescriptor, ServerConfigStreamEvent as Event,
+};
 use vanish_rpc::Json;
 
 use crate::core::Core;
-use crate::{Failure, FailureReason, ServerConfig, ServerKey, ServerTarget};
+use crate::{Failure, FailureReason, ServerConfig, ServerKey, ServerTarget, time};
 
 /// Plain events only: the compact forms save little on a private network.
 pub(crate) fn subscription_input() -> serde_json::Value {
@@ -31,6 +33,7 @@ pub(crate) fn first(
     core: &Rc<Core>,
     key: &ServerKey,
     target: &ServerTarget,
+    asked: DateTimeUtc,
     events: &[Json],
 ) -> Result<ExecutionEnvironmentDescriptor, Failure> {
     let label = &target.label;
@@ -57,14 +60,34 @@ pub(crate) fn first(
         return Err(Failure::new(
             FailureReason::Configuration,
             format!(
-                "This address now runs a different T3 Code install ({}, not {expected}). \
+                "This address now runs a different Vanish server ({}, not {expected}). \
                  Remove this connection and add it again.",
                 environment.environment_id.as_str()
             ),
         ));
     }
+    let read_at = events.iter().find_map(|event| match event {
+        Event::Snapshot(snapshot) => snapshot.config.server_time.as_deref()?.parse().ok(),
+        _ => None,
+    });
+    let ahead = read_at.map_or(0, |at| ahead(at, asked, time::now()));
+    core.with(|state| {
+        if let Some((server, changes)) = state.server(key)
+            && server.clock_ahead != ahead
+        {
+            server.clock_ahead = ahead;
+            changes.config = true;
+        }
+    });
     store(core, key, events);
     Ok(environment)
+}
+
+/// How far a clock is ahead that was read between a question and its answer. The least that explains
+/// it: a clock that agrees is not moved by the time the answer took.
+fn ahead(read_at: DateTimeUtc, asked: DateTimeUtc, answered: DateTimeUtc) -> i64 {
+    let [read_at, asked, answered] = [read_at, asked, answered].map(|at| at.epoch_millis());
+    read_at - read_at.clamp(asked, answered.max(asked))
 }
 
 /// Applies later events of a session.
@@ -161,4 +184,18 @@ pub(crate) fn resume_identity(config: &ServerConfig) -> (String, Option<i64>) {
         environment.server_version.clone(),
         environment.database_migration,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DateTimeUtc, ahead};
+
+    #[test]
+    fn a_clock_is_only_ahead_by_what_the_answer_cannot_explain() {
+        let at = |millis| DateTimeUtc::from_epoch_millis(millis).unwrap();
+        let ahead = |read_at| ahead(at(read_at), at(1_000), at(1_400));
+        assert_eq!(ahead(1_200), 0);
+        assert_eq!(ahead(61_400), 60_000);
+        assert_eq!(ahead(400), -600);
+    }
 }

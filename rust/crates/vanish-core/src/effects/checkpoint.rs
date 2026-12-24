@@ -90,7 +90,9 @@ impl Folders {
     }
 
     fn captures(&self, cwd: &str) -> u64 {
-        locked(&self.outcomes).get(cwd).map_or(0, |outcome| outcome.0)
+        locked(&self.outcomes)
+            .get(cwd)
+            .map_or(0, |outcome| outcome.0)
     }
 
     fn note_capture(&self, cwd: &str, timed_out: bool) {
@@ -154,7 +156,7 @@ fn submodule_paths(text: &str) -> HashSet<String> {
 }
 
 /// For each scope, the folders below it that other scopes own.
-pub(super) async fn nested_paths(
+pub async fn nested_paths(
     scopes: &[&OrchestrationV2CheckpointScope],
 ) -> HashMap<CheckpointScopeId, Vec<String>> {
     let mut resolved = Vec::with_capacity(scopes.len());
@@ -288,17 +290,9 @@ impl Effects {
         let mut prepare = None;
         let mut keep = |job| prepare = Some(job);
         let captured = if baseline {
-            tokio::time::timeout(
-                BASELINE_BUDGET,
-                self.inner.checkpoints.capture(input, None),
-            )
-            .await
+            tokio::time::timeout(BASELINE_BUDGET, self.inner.checkpoints.capture(input, None)).await
         } else {
-            Ok(self
-                .inner
-                .checkpoints
-                .capture(input, Some(&mut keep))
-                .await)
+            Ok(self.inner.checkpoints.capture(input, Some(&mut keep)).await)
         };
         match captured {
             Ok(Ok(range)) => {
@@ -338,7 +332,8 @@ impl Effects {
         let folder = cwd.clone();
         let task = tokio::spawn(async move {
             let _permit = permit;
-            match tokio::time::timeout(PREPARE_LIMIT, inner.checkpoints.prepare_objects(job)).await {
+            match tokio::time::timeout(PREPARE_LIMIT, inner.checkpoints.prepare_objects(job)).await
+            {
                 Ok(Ok(())) => {
                     locked(&inner.folders.timeouts).remove(&folder);
                 }
@@ -379,7 +374,9 @@ impl Effects {
         root: &OrchestrationV2CheckpointScope,
         folder: RepositoryFolder,
     ) -> Result<OrchestrationV2CheckpointScope, Error> {
-        let path = folder.repository_path.unwrap_or_else(|| folder.path.clone());
+        let path = folder
+            .repository_path
+            .unwrap_or_else(|| folder.path.clone());
         let id = self.inner.env.ids.allocate(IdRequest::CheckpointScope {
             thread_id: &root.thread_id,
             name: &format!("repository:{path}"),
@@ -454,9 +451,11 @@ impl Effects {
                     }
                 });
             }
-            if tokio::time::timeout(BASELINE_BUDGET, async { while tasks.join_next().await.is_some() {} })
-                .await
-                .is_err()
+            if tokio::time::timeout(BASELINE_BUDGET, async {
+                while tasks.join_next().await.is_some() {}
+            })
+            .await
+            .is_err()
             {
                 tracing::warn!("Repository baselines ran out of time; the rest start without one");
             }
@@ -530,7 +529,10 @@ impl Effects {
         let folders = &self.inner.folders;
         let _lock = folders.lock(&scope.cwd).await;
         // Usually the state the last run ended with, so most turns start without asking git.
-        if folders.known(&scope.id).is_some_and(|state| state.ordinal == ordinal) {
+        if folders
+            .known(&scope.id)
+            .is_some_and(|state| state.ordinal == ordinal)
+        {
             return Ok(());
         }
         let cwd = Path::new(&scope.cwd);
@@ -555,7 +557,12 @@ impl Effects {
         Ok(())
     }
 
-    fn note_repository(&self, scope_id: &CheckpointScopeId, ordinal: u64, clean_head: Option<String>) {
+    fn note_repository(
+        &self,
+        scope_id: &CheckpointScopeId,
+        ordinal: u64,
+        clean_head: Option<String>,
+    ) {
         let state = RepositoryState {
             ordinal,
             clean_head,
@@ -576,8 +583,8 @@ impl Effects {
         files: Vec<Value>,
         captured_at: DateTimeUtc,
     ) -> Result<OrchestrationV2Checkpoint, Error> {
-        let parent = (run_id.is_some() && ordinal > 0)
-            .then(|| self.checkpoint_id(&scope.id, ordinal - 1));
+        let parent =
+            (run_id.is_some() && ordinal > 0).then(|| self.checkpoint_id(&scope.id, ordinal - 1));
         record(json!({
             "id": self.checkpoint_id(&scope.id, ordinal),
             "threadId": scope.thread_id,
@@ -627,7 +634,16 @@ impl Effects {
         } else {
             repository
         };
-        self.checkpoint(scope, node_id, None, ordinal, None, status, Vec::new(), captured_at)
+        self.checkpoint(
+            scope,
+            node_id,
+            None,
+            ordinal,
+            None,
+            status,
+            Vec::new(),
+            captured_at,
+        )
     }
 
     /// Captures one scope and lists what the turn changed. The second value says that the files
@@ -635,7 +651,9 @@ impl Effects {
     async fn shoot(&self, shot: Shot<'_>) -> Result<(OrchestrationV2Checkpoint, bool), Error> {
         let scope = shot.scope;
         let folders = &self.inner.folders;
-        let before = shot.captures_before.unwrap_or_else(|| folders.captures(&scope.cwd));
+        let before = shot
+            .captures_before
+            .unwrap_or_else(|| folders.captures(&scope.cwd));
         let _lock = folders.lock(&scope.cwd).await;
         let checkpoint = |status: &str, files: Vec<Value>| {
             self.checkpoint(
@@ -796,7 +814,10 @@ impl Effects {
         captured_at: DateTimeUtc,
         exclude_paths: Vec<String>,
     ) -> Result<Option<RepositoryCapture>, Error> {
-        let recorded = context.recorded.iter().find(|scope| scope.id == prepared.id);
+        let recorded = context
+            .recorded
+            .iter()
+            .find(|scope| scope.id == prepared.id);
         // A recorded scope keeps the run that first used it; only a renamed folder rewrites it.
         let changed = recorded.is_none_or(|recorded| {
             recorded.cwd != prepared.cwd || recorded.label != prepared.label
@@ -839,7 +860,12 @@ impl Effects {
                 .await
                 .unwrap_or(false);
         }
-        if !unchanged && !checkpoints.has_ref(&cwd, &baseline_ref).await.unwrap_or(false) {
+        if !unchanged
+            && !checkpoints
+                .has_ref(&cwd, &baseline_ref)
+                .await
+                .unwrap_or(false)
+        {
             match (&known, &clean_at_start) {
                 // The turn started on a clean folder; its snapshot was left until needed.
                 (Some(state), Some(head)) => {
@@ -919,7 +945,8 @@ impl Effects {
         let ids = Arc::clone(&self.inner.env.ids);
         let incomplete = || {
             Failure::Execution(
-                "The persisted checkpoint capture target is incomplete or was discarded.".to_owned(),
+                "The persisted checkpoint capture target is incomplete or was discarded."
+                    .to_owned(),
             )
         };
         let context = self
@@ -1139,6 +1166,7 @@ impl Effects {
     ) -> Result<(), Error> {
         let context = Arc::clone(context);
         let ids = Arc::clone(&self.inner.env.ids);
+        self.inner.sessions.barrier(&context.thread.id).await;
         self.inner
             .env
             .store
@@ -1167,18 +1195,20 @@ impl Effects {
                 } else {
                     None
                 };
-                let stop = stop.filter(|item| matches!(item, OrchestrationV2TurnItem::RunInterruptRequest(_)));
-                let settled = if stop.is_none() { "completed" } else { "interrupted" };
+                let stop = stop
+                    .filter(|item| matches!(item, OrchestrationV2TurnItem::RunInterruptRequest(_)));
+                let settled = if stop.is_none() {
+                    "completed"
+                } else {
+                    "interrupted"
+                };
                 let settles = waiting || stop.is_some();
                 let driver = context.provider_thread.driver.clone();
                 let instance = run.provider_instance_id.clone();
                 let meta = |run_id: Option<&RunId>, node_id: &NodeId, with_driver: bool| {
                     let id = ids.allocate(IdRequest::Event);
-                    let mut meta = EventMeta::new(
-                        record(Value::from(id))?,
-                        thread_id.clone(),
-                        captured_at,
-                    );
+                    let mut meta =
+                        EventMeta::new(record(Value::from(id))?, thread_id.clone(), captured_at);
                     meta.run_id = run_id.cloned();
                     meta.node_id = Some(node_id.clone());
                     meta.driver = with_driver.then(|| driver.clone());
@@ -1285,8 +1315,10 @@ impl Effects {
                             .event(EventBody::NodeUpdated(Box::new(node))),
                     );
                 }
-                let command_id: CommandId =
-                    record(Value::from(format!("command:effect:checkpoint.capture:{}", run.id)))?;
+                let command_id: CommandId = record(Value::from(format!(
+                    "command:effect:checkpoint.capture:{}",
+                    run.id
+                )))?;
                 tx.commit(Commit {
                     command_id,
                     thread_id: thread_id.clone(),

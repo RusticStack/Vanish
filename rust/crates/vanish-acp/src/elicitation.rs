@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use crate::event::{Question, QuestionOption};
+use crate::ask::{Question, QuestionOption};
 
 /// Answers by question id: a string, a list of strings, a boolean or a number.
 pub type Answers = BTreeMap<String, Value>;

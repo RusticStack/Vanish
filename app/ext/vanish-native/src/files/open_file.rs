@@ -1,0 +1,698 @@
+//! A file that is open in the viewer or the editor.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use nsh_core::prelude::*;
+use vanish_client::ServerKey;
+use vanish_client::contracts::{ProjectReadFileInput, ProjectWriteFileInput, methods};
+use vanish_client::files::document::{Document, Read, Refusal, SAVE_AFTER, Write};
+use vanish_client::files::notebook::{self, Notebook};
+use vanish_client::files::table::Table;
+use vanish_client::files::viewer::{self, Viewer};
+use vanish_client::files::wire::{self, Failure};
+use vanish_client::files::{paths, picture, text};
+
+use super::touched::{self, Touch};
+use super::{invented, shared, small};
+use crate::ask::ask;
+use crate::live::Listening;
+use crate::work::{Listeners, Work};
+
+/// A text up to this size is loaded without a question. The server's read gives its first 1 MB;
+/// the editor needs about seven times the size of what it shows.
+const LOADED: u64 = 20 * 1024 * 1024;
+/// Larger ones are not loaded at all.
+const LOADABLE: u64 = 100 * 1024 * 1024;
+/// The largest TIFF that is made into an image the app can draw.
+const TIFF: u64 = 50 * 1024 * 1024;
+/// A file that comes back on screen is read again when it is older than this.
+const OLD: Duration = Duration::from_secs(10);
+
+/// What shows a file, by its name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum FileKind {
+    Text,
+    Markdown,
+    Table,
+    Notebook,
+    Html,
+    Diagram,
+    Image,
+    Video,
+    Audio,
+    Archive,
+    Database,
+    Font,
+    Other,
+}
+
+impl From<Viewer> for FileKind {
+    fn from(viewer: Viewer) -> Self {
+        match viewer {
+            Viewer::Text => Self::Text,
+            Viewer::Markdown => Self::Markdown,
+            Viewer::Table => Self::Table,
+            Viewer::Notebook => Self::Notebook,
+            Viewer::Html => Self::Html,
+            Viewer::Diagram => Self::Diagram,
+            Viewer::Image => Self::Image,
+            Viewer::Video => Self::Video,
+            Viewer::Audio => Self::Audio,
+            Viewer::Archive => Self::Archive,
+            Viewer::Database => Self::Database,
+            Viewer::Font => Self::Font,
+            Viewer::Other => Self::Other,
+        }
+    }
+}
+
+/// What there is of a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum FilePhase {
+    Loading,
+    Text,
+    Image,
+    /// It is a folder.
+    Folder,
+    /// Nothing here shows it.
+    #[prop(rename = "none")]
+    Unknown,
+    Failed,
+}
+
+/// The size of a table.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct TableSize {
+    pub columns: Vec<String>,
+    pub rows: u32,
+    /// Not every row or column is shown.
+    pub cut: bool,
+}
+
+/// What a notebook is.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct NotebookSize {
+    /// The language of its code.
+    pub language: String,
+    pub cells: u32,
+}
+
+/// What a cell of a notebook holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum NotebookCellKind {
+    Markdown,
+    Code,
+    Raw,
+}
+
+impl From<notebook::CellKind> for NotebookCellKind {
+    fn from(kind: notebook::CellKind) -> Self {
+        match kind {
+            notebook::CellKind::Markdown => Self::Markdown,
+            notebook::CellKind::Code => Self::Code,
+            notebook::CellKind::Raw => Self::Raw,
+        }
+    }
+}
+
+/// What a cell printed: a text, or where to load a picture.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct NotebookOutput {
+    pub text: Option<String>,
+    pub image: Option<String>,
+}
+
+/// A cell of a notebook.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct NotebookCell {
+    pub kind: NotebookCellKind,
+    pub source: String,
+    pub outputs: Vec<NotebookOutput>,
+}
+
+impl From<&notebook::Cell> for NotebookCell {
+    fn from(cell: &notebook::Cell) -> Self {
+        let output = |output: &notebook::Output| match output {
+            notebook::Output::Text(text) => NotebookOutput {
+                text: Some(text.clone()),
+                image: None,
+            },
+            notebook::Output::Picture(address) => NotebookOutput {
+                text: None,
+                image: Some(address.clone()),
+            },
+        };
+        Self {
+            kind: cell.kind.into(),
+            source: cell.source.clone(),
+            outputs: cell.outputs.iter().map(output).collect(),
+        }
+    }
+}
+
+/// How an open file stands.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct FileState {
+    pub phase: FilePhase,
+    pub kind: FileKind,
+    /// The whole path.
+    pub path: SharedString,
+    pub bytes: f64,
+    pub lines: u32,
+    /// Why it could not be loaded.
+    pub message: Option<SharedString>,
+    /// Another number whenever a text came from outside: the editor starts over with it.
+    pub generation: u32,
+    /// Only the start of the file is here.
+    pub partial: bool,
+    /// The rest is loaded when `loadAll` asks for it.
+    pub offered: bool,
+    pub editable: bool,
+    pub read_only: bool,
+    pub unsaved: bool,
+    pub saving: bool,
+    /// Somebody else changed the file: the user has to choose.
+    pub conflict: bool,
+    /// Why the last write failed.
+    pub problem: Option<SharedString>,
+    /// Where an image is loaded from.
+    pub url: Option<SharedString>,
+    pub table: Option<TableSize>,
+    /// Missing for a notebook that cannot be read: it shows as text.
+    pub notebook: Option<NotebookSize>,
+}
+
+/// Lines for a quote, with the name of their language for Markdown.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct TextQuote {
+    pub text: String,
+    pub language: String,
+}
+
+/// Lines from 0, both ends included.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, JsObject)]
+pub struct LineSpan {
+    pub first: u32,
+    pub last: u32,
+}
+
+enum Found {
+    Text(Read),
+    Image(String),
+    Folder,
+    Unknown,
+    Failed(String),
+}
+
+struct Shared {
+    server: ServerKey,
+    folder: String,
+    path: String,
+    viewer: Viewer,
+    phase: Cell<FilePhase>,
+    message: RefCell<Option<String>>,
+    url: RefCell<Option<String>>,
+    /// Counts the images.
+    images: Cell<u32>,
+    document: RefCell<Document>,
+    lines: Cell<usize>,
+    /// The text the rows were found in, and the rows.
+    table: RefCell<Option<(String, Table)>>,
+    notebook: RefCell<Option<Notebook>>,
+    /// Loaded whole although it is large, or on the way.
+    asked_for: Cell<bool>,
+    /// A large file is here to its end.
+    whole: Cell<bool>,
+    loads: Cell<u64>,
+    edits: Cell<u64>,
+    on_screen: Cell<bool>,
+    stale: Cell<bool>,
+    read_at: Cell<Option<Instant>>,
+    told: RefCell<Option<FileState>>,
+    touched: RefCell<Option<Listening>>,
+    work: Rc<Work>,
+    listeners: Rc<Listeners>,
+}
+
+/// A file of a folder on a server. What is typed is written after a short rest.
+#[class]
+pub struct OpenFile(Rc<Shared>);
+
+impl Drop for OpenFile {
+    fn drop(&mut self) {
+        self.0.work.end();
+        self.0.touched.take();
+    }
+}
+
+#[class]
+impl OpenFile {
+    /// A path is relative to the folder, or absolute.
+    pub fn new(server: String, folder: String, path: String) -> Self {
+        Self(Rc::new(Shared {
+            server: ServerKey::new(server),
+            folder,
+            viewer: viewer::of(&path),
+            path,
+            phase: Cell::new(FilePhase::Loading),
+            message: RefCell::default(),
+            url: RefCell::default(),
+            images: Cell::new(0),
+            document: RefCell::default(),
+            lines: Cell::new(0),
+            table: RefCell::default(),
+            notebook: RefCell::default(),
+            asked_for: Cell::new(false),
+            whole: Cell::new(false),
+            loads: Cell::new(0),
+            edits: Cell::new(0),
+            on_screen: Cell::new(false),
+            stale: Cell::new(false),
+            read_at: Cell::new(None),
+            told: RefCell::default(),
+            touched: RefCell::default(),
+            work: Rc::default(),
+            listeners: Rc::default(),
+        }))
+    }
+
+    /// How it stands.
+    pub fn state(&self) -> FileState {
+        self.0.state()
+    }
+
+    /// The text to show.
+    pub fn text(&self) -> String {
+        self.0.document.borrow().text().to_owned()
+    }
+
+    /// Hears that the state changed.
+    pub fn on_change(&self, listener: Callback<()>) -> Stop {
+        self.0.listeners.add(listener)
+    }
+
+    /// Loads it and works for as long as it is used. Call it once and do not wait for it.
+    pub async fn run(this: Instance<Self>) {
+        let work = this.with(|file| {
+            file.0.load();
+            file.0.listen();
+            file.0.work.clone()
+        });
+        drop(this);
+        work.run().await;
+    }
+
+    /// The cells of a row of a table, from 0 below the names of the columns.
+    pub fn cells(&self, row: u32) -> Vec<String> {
+        let table = self.0.table.borrow();
+        table
+            .as_ref()
+            .map(|(text, table)| table.cells(text, row as usize))
+            .unwrap_or_default()
+    }
+
+    /// A cell of a notebook, from 0.
+    pub fn notebook_cell(&self, index: u32) -> Option<NotebookCell> {
+        let notebook = self.0.notebook.borrow();
+        notebook
+            .as_ref()?
+            .cells
+            .get(index as usize)
+            .map(NotebookCell::from)
+    }
+
+    /// The text without its front matter, for reading.
+    pub fn markdown(&self) -> String {
+        text::without_front_matter(self.0.document.borrow().text()).to_owned()
+    }
+
+    /// Ticks the box of one task, counted from 0 over the document.
+    pub fn toggle_task(&self, index: u32, checked: bool) {
+        let next = text::toggle_task(self.0.document.borrow().text(), index as usize, checked);
+        if let Some(next) = next {
+            self.0.document.borrow_mut().replace(next);
+            self.0.edited();
+        }
+    }
+
+    /// Lines to quote, from 0.
+    pub fn quote(&self, first: u32, last: u32) -> TextQuote {
+        TextQuote {
+            text: text::lines(
+                self.0.document.borrow().text(),
+                first as usize,
+                last as usize,
+            )
+            .to_owned(),
+            language: text::language(&self.0.path),
+        }
+    }
+
+    /// Where lines that were quoted are now, the nearest first. Null: they are gone.
+    pub fn relocate(&self, quoted: String, first: u32, last: u32) -> Option<LineSpan> {
+        let document = self.0.document.borrow();
+        let (first, last) =
+            text::relocate(document.text(), &quoted, first as usize, last as usize)?;
+        Some(LineSpan {
+            first: small(first),
+            last: small(last),
+        })
+    }
+
+    /// Takes the text of the editor.
+    pub fn edit(&self, text: String) {
+        self.0.document.borrow_mut().edit(text);
+        self.0.edited();
+    }
+
+    /// Writes what is not on disk yet.
+    pub fn save(&self) {
+        self.0.save();
+    }
+
+    /// Writes over the file that somebody else changed.
+    pub fn overwrite(&self) {
+        let write = self.0.document.borrow_mut().overwrite();
+        self.0.send(write);
+    }
+
+    /// Drops what is not on disk and shows what is.
+    pub fn discard(&self) {
+        self.0.document.borrow_mut().discard();
+        self.0.load();
+        self.0.post();
+    }
+
+    /// Loads the rest of a large file.
+    pub fn load_all(&self) {
+        self.0.asked_for.set(true);
+        self.0.load();
+        self.0.post();
+    }
+
+    /// Reads it again, unless there is something to save.
+    pub fn refresh(&self) {
+        self.0.load();
+    }
+
+    /// Says whether it is on screen: only then it follows what happens in the folder.
+    pub fn watch(&self, on: bool) {
+        self.0.on_screen.set(on);
+        let old = self.0.read_at.get().is_some_and(|at| at.elapsed() >= OLD);
+        if on && (self.0.stale.take() || old) {
+            self.0.load();
+        }
+    }
+}
+
+impl Shared {
+    fn state(&self) -> FileState {
+        let document = self.document.borrow();
+        let shows_text = self.phase.get() == FilePhase::Text;
+        let disk = document.disk();
+        let partial = shows_text && disk.truncated && !self.whole.get();
+        FileState {
+            phase: self.phase.get(),
+            kind: if self.phase.get() == FilePhase::Unknown && self.viewer.reads_text() {
+                FileKind::Other
+            } else {
+                self.viewer.into()
+            },
+            path: shared(paths::within(&self.folder, &self.path)),
+            #[expect(clippy::cast_precision_loss, reason = "no file has that many bytes")]
+            bytes: disk.bytes as f64,
+            lines: small(self.lines.get()),
+            message: self.message.borrow().as_ref().map(shared),
+            generation: document.generation() + self.images.get(),
+            partial,
+            offered: partial && !self.asked_for.get() && (LOADED..LOADABLE).contains(&disk.bytes),
+            editable: shows_text && document.editable(),
+            read_only: shows_text && !document.editable(),
+            unsaved: document.unsaved(),
+            saving: document.saving(),
+            conflict: document.conflict(),
+            problem: document.failure().map(shared),
+            url: self.url.borrow().as_ref().map(shared),
+            table: self.table.borrow().as_ref().map(|(_, table)| TableSize {
+                columns: table.columns().to_vec(),
+                rows: small(table.len()),
+                cut: table.cut(),
+            }),
+            notebook: self
+                .notebook
+                .borrow()
+                .as_ref()
+                .map(|notebook| NotebookSize {
+                    language: notebook.language.clone(),
+                    cells: small(notebook.cells.len()),
+                }),
+        }
+    }
+
+    /// Tells TSX when there is something to tell: typing alone changes nothing here.
+    fn post(&self) {
+        let state = self.state();
+        if self.told.borrow().as_ref() != Some(&state) {
+            self.told.replace(Some(state));
+            self.listeners.post();
+        }
+    }
+
+    fn listen(self: &Rc<Self>) {
+        let me = Rc::downgrade(self);
+        let heard = touched::listen(self.server.clone(), self.folder.clone(), move |touch| {
+            let Some(me) = me.upgrade() else { return };
+            if touch == Touch::Connected && me.document.borrow().unsaved() {
+                me.save();
+            } else if touch == Touch::Connected
+                && me.read_at.get().is_none()
+                && me.phase.get() == FilePhase::Loading
+            {
+                // Its first read is under way.
+            } else if me.on_screen.get() {
+                me.load();
+            } else {
+                me.stale.set(true);
+            }
+        });
+        self.touched.replace(Some(heard));
+    }
+
+    fn load(self: &Rc<Self>) {
+        if self.document.borrow().unsaved() {
+            return;
+        }
+        let load = self.loads.get() + 1;
+        self.loads.set(load);
+        let me = self.clone();
+        self.work.start(async move {
+            let found = me.find().await;
+            if me.loads.get() == load {
+                me.take(found, load).await;
+            }
+        });
+    }
+
+    /// Where the image is loaded from.
+    async fn picture(&self) -> Result<String, String> {
+        let name = self.path.to_lowercase();
+        if !name.ends_with(".tif") && !name.ends_with(".tiff") {
+            return super::address(&self.server, &self.folder, &self.path).await;
+        }
+        let bytes = super::bytes_up_to(&self.server, &self.folder, &self.path, TIFF).await?;
+        let bytes = bytes.ok_or("This file is too large to preview.")?;
+        let work = blocking(move || {
+            picture::from_tiff(&bytes).map(|png| super::as_url("image/png", &png))
+        });
+        work.await.map_err(|error| error.to_string())?
+    }
+
+    async fn find(&self) -> Found {
+        if self.viewer == Viewer::Image {
+            return match self.picture().await {
+                Ok(url) => Found::Image(url),
+                Err(why) => Found::Failed(why),
+            };
+        }
+        if !self.viewer.reads_text() {
+            return Found::Unknown;
+        }
+        let input = ProjectReadFileInput {
+            cwd: self.folder.clone(),
+            relative_path: self.path.clone(),
+            allow_missing: Some(true),
+        };
+        match ask::<methods::ProjectsReadFile>(&self.server, &input).await {
+            Ok(answer) => match wire::read(answer) {
+                Some(read) => Found::Text(read),
+                None => Found::Failed(format!("'{}' does not exist.", self.path)),
+            },
+            Err(why) => match wire::failure(&why) {
+                Failure::NotAFile => Found::Folder,
+                Failure::Binary => Found::Unknown,
+                _ => Found::Failed(why),
+            },
+        }
+    }
+
+    async fn take(self: &Rc<Self>, found: Found, load: u64) {
+        let read = match found {
+            Found::Text(read) => read,
+            Found::Failed(why) => {
+                // What is on screen is worth more than the reason why it could not be read again.
+                let again = matches!(self.phase.get(), FilePhase::Text | FilePhase::Image);
+                if !again || why.ends_with("does not exist.") {
+                    self.message.replace(Some(why));
+                    self.phase.set(FilePhase::Failed);
+                }
+                return self.post();
+            }
+            Found::Image(url) => {
+                self.url.replace(Some(url));
+                self.images.set(self.images.get() + 1);
+                self.phase.set(FilePhase::Image);
+                return self.loaded();
+            }
+            Found::Folder => {
+                self.phase.set(FilePhase::Folder);
+                return self.loaded();
+            }
+            Found::Unknown => {
+                self.phase.set(FilePhase::Unknown);
+                return self.loaded();
+            }
+        };
+        let large = read.truncated.then_some(read.bytes);
+        if large.is_some() && self.whole.get() {
+            let document = self.document.borrow();
+            if document.disk().bytes == read.bytes && document.starts_with(&read.text) {
+                drop(document);
+                return self.loaded();
+            }
+        } else {
+            self.whole.set(false);
+            self.show(read).await;
+        }
+        let wanted = |bytes| bytes < LOADED || (self.asked_for.get() && bytes < LOADABLE);
+        if large.is_some_and(wanted) {
+            // A failure leaves the start of the file on screen, which the strip above it says.
+            if let Ok(bytes) = self.bytes().await
+                && self.loads.get() == load
+                && let Ok(Some((text, size))) = blocking(move || {
+                    let size = bytes.len() as u64;
+                    text::decode(bytes).map(|text| (text, size))
+                })
+                .await
+            {
+                self.whole.set(true);
+                self.show(Read {
+                    text,
+                    bytes: size,
+                    truncated: true,
+                    read_only: true,
+                })
+                .await;
+            }
+        }
+    }
+
+    /// The whole file as it is on disk.
+    async fn bytes(&self) -> Result<Vec<u8>, String> {
+        if crate::Live::fixtures() {
+            return invented::bytes(&self.folder, &self.path)
+                .ok_or_else(|| "There is no such file.".to_owned());
+        }
+        let url = super::address(&self.server, &self.folder, &self.path).await?;
+        let response = fetch(url).await?;
+        if !response.ok() {
+            return Err(format!("The server answered {}.", response.status()));
+        }
+        Ok(response.body)
+    }
+
+    async fn show(&self, read: Read) {
+        let text = read.text.clone();
+        self.document.borrow_mut().read(read);
+        self.phase.set(FilePhase::Text);
+        self.message.take();
+        self.lines.set(text::count(&text));
+        if self.viewer == Viewer::Table {
+            let tabs = self.path.to_lowercase().ends_with(".tsv");
+            let table = blocking(move || {
+                let table = Table::read(&text, tabs);
+                (text, table)
+            });
+            self.table.replace(table.await.ok());
+        } else if self.viewer == Viewer::Notebook {
+            let notebook = blocking(move || notebook::parse(&text));
+            self.notebook.replace(notebook.await.ok().flatten());
+        }
+        self.loaded();
+    }
+
+    fn loaded(&self) {
+        self.read_at.set(Some(Instant::now()));
+        self.post();
+    }
+
+    /// The text on screen changed: writes it when nothing more is typed.
+    fn edited(self: &Rc<Self>) {
+        let edit = self.edits.get() + 1;
+        self.edits.set(edit);
+        self.lines.set(text::count(self.document.borrow().text()));
+        self.post();
+        let me = self.clone();
+        self.work.start(async move {
+            timer(Duration::from_millis(SAVE_AFTER)).await;
+            if me.edits.get() == edit {
+                me.save();
+            }
+        });
+    }
+
+    fn save(self: &Rc<Self>) {
+        let write = self.document.borrow_mut().save();
+        self.send(write);
+    }
+
+    fn send(self: &Rc<Self>, write: Option<Write>) {
+        let Some(write) = write else { return };
+        self.post();
+        let me = self.clone();
+        self.work.start(async move {
+            let input = ProjectWriteFileInput {
+                cwd: me.folder.clone(),
+                relative_path: me.path.clone(),
+                contents: write.text,
+                if_revisions: write.replaces,
+            };
+            let answer = ask::<methods::ProjectsWriteFile>(&me.server, &input).await;
+            let more = match answer {
+                Ok(_) => me.document.borrow_mut().saved(),
+                Err(why) => {
+                    let refusal = match wire::failure(&why) {
+                        Failure::ChangedOnDisk => Refusal::ChangedOnDisk,
+                        Failure::Unknown => Refusal::Unknown(why),
+                        _ => Refusal::Failed(why),
+                    };
+                    me.document.borrow_mut().refused(refusal);
+                    false
+                }
+            };
+            if me.viewer == Viewer::Table && !more {
+                let text = me.document.borrow().text().to_owned();
+                let table = Table::read(&text, me.path.to_lowercase().ends_with(".tsv"));
+                me.table.replace(Some((text, table)));
+            } else if me.viewer == Viewer::Notebook && !more {
+                me.notebook
+                    .replace(notebook::parse(me.document.borrow().text()));
+            }
+            me.post();
+            if more {
+                me.save();
+            }
+        });
+    }
+}

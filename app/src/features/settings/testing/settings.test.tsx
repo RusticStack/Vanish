@@ -1,0 +1,149 @@
+import { expect, test, type App } from "nsh/test";
+import { page } from "./scenario";
+
+async function choose(app: App, box: string, option: string) {
+  await app.press(`role:combobox[${box}]`);
+  await app.press(`role:option[${option}]`);
+}
+
+const server = (settings: unknown, more = {}) => ({ server: "local", settings, away: false, ...more });
+
+test("the search finds a setting by its other words, opens its page and points it out", async () => {
+  const app = await page("general");
+  await app.keyboard.press("/");
+  await app.type("label:Search settings", "caffeinate");
+  await app.waitFor("role:button[Keep awake while agents work, Maintenance]");
+  await app.submit("label:Search settings");
+  await app.waitFor("role:switch[Keep awake while agents work]");
+  await app.type("label:Search settings", "no such thing");
+  await app.waitFor("No settings found");
+  await app.press("label:Clear settings search");
+  await app.waitFor("role:button[Appearance]");
+});
+
+test("a setting of this device applies at once, shows that it was changed and goes back", async () => {
+  const app = await page("general");
+  await app.waitFor("role:switch[Delete confirmation]");
+  expect(app.shows("label:Reset Delete confirmation")).toBe(false);
+  await app.press("role:switch[Delete confirmation]");
+  await app.waitFor("label:Reset Delete confirmation");
+  await app.press("label:Reset Delete confirmation");
+  await app.waitUntil(() => !app.shows("label:Reset Delete confirmation"));
+});
+
+test("restoring the defaults names what it resets and asks first", async () => {
+  const app = await page("general");
+  await app.press("role:switch[Delete confirmation]");
+  await app.press("role:switch[Archive confirmation]");
+  await app.press("role:button[Restore device defaults]");
+  await app.waitFor("This resets on this device: Archive confirmation, Delete confirmation. Settings of your servers stay.");
+  await app.press("role:button[Restore defaults]");
+  await app.waitUntil(() => !app.shows("label:Reset Delete confirmation") && !app.shows("label:Reset Archive confirmation"));
+});
+
+test("a project shows where a value comes from, sets its own and gives it back", async () => {
+  const app = await page("threads", { settings: { servers: [server({ sidebarAutoSettleOnMerge: false })] } });
+  await app.waitFor("label:Reset Auto-settle merged threads");
+  await choose(app, "Project", "harbor-api");
+  await app.waitFor("role:button[Auto-settle merged threads: Inherited. Show where the value comes from]");
+  await app.press("role:switch[Auto-settle merged threads]");
+  await app.press("role:button[Auto-settle merged threads: Set for this project. Show where the value comes from]");
+  await app.waitFor("Where the value comes from");
+  await app.waitFor("All projects");
+  await app.keyboard.press("escape");
+  await app.press("label:Reset Auto-settle merged threads");
+  await app.waitFor("role:button[Auto-settle merged threads: Inherited. Show where the value comes from]");
+});
+
+test("all projects show which of them differ, and one can be reset from there", async () => {
+  const app = await page("threads");
+  await choose(app, "Project", "orchard");
+  await app.press("role:switch[Auto-settle merged threads]");
+  await choose(app, "Project", "All projects");
+  await app.press("role:button[Auto-settle merged threads: 1 projects set it themselves. Show them]");
+  await app.press("label:Reset it in orchard");
+  await app.waitUntil(() => !app.shows("1 project differs"));
+});
+
+test("a change waits for a server that is away and is kept", async () => {
+  const app = await page("maintenance", { settings: { servers: [server({}, { away: true })] } });
+  await app.press("role:switch[Keep awake while agents work]");
+  await app.waitFor("Not saved yet: This computer is away. It is saved when the connection is back.");
+  await app.press("role:button[Undo]");
+  await app.waitUntil(() => !app.shows("Not saved yet: This computer is away. It is saved when the connection is back."));
+});
+
+test("a refused change says why, stays and can be tried again or undone", async () => {
+  const app = await page("maintenance", { settings: { servers: [server({}, { refuses: "The settings file is read-only." })] } });
+  await app.press("role:switch[Keep awake while agents work]");
+  await app.waitFor("Not saved: The settings file is read-only.");
+  await app.press("role:button[Try again]");
+  await app.waitFor("Not saved: The settings file is read-only.");
+  await app.press("role:button[Undo]");
+  await app.waitUntil(() => !app.shows("Not saved: The settings file is read-only."));
+});
+
+test("servers that differ are shown as mixed and one change makes them the same", async () => {
+  const app = await page("maintenance", { settings: { servers: [server({}), { server: "Workshop", settings: { keepAwakeWhileAgentsWork: false }, away: false }] } });
+  await app.waitFor("The servers differ. A change goes to all of them.");
+  await app.press("role:switch[Keep awake while agents work]");
+  await app.waitUntil(() => !app.shows("The servers differ. A change goes to all of them."));
+});
+
+test("GitHub: not installed, not signed in, then signed in", async () => {
+  const off = { installed: false, signedIn: "unknown" as const };
+  const out = { installed: true, version: "2.83.1", signedIn: "no" as const };
+  const app = await page("source-control", { settings: { github: [off, out, "The server did not answer.", { ...out, signedIn: "yes", account: "octocat" }] } });
+  await app.waitFor("The GitHub CLI is not installed");
+  await app.press("role:button[Check again]");
+  await app.waitFor("Not signed in to GitHub");
+  await app.press("role:button[Check again]");
+  await app.waitFor("Could not check again: The server did not answer.");
+  await app.press("role:button[Check again]");
+  await app.waitFor("Signed in as octocat");
+});
+
+test("background activity: a profile, rules of one's own, and back", async () => {
+  const app = await page("maintenance");
+  await choose(app, "Background activity", "Advanced");
+  await app.waitFor("role:dialog[Background activity]");
+  await app.press("role:dialog[Background activity] >> role:switch[Pause while on battery]");
+  await app.press("role:button[Done]");
+  await app.waitFor("Your own rules, based on Balanced.");
+  await app.press("label:Reset Background activity");
+  await app.waitUntil(() => !app.shows("Your own rules, based on Balanced."));
+});
+
+test("cleaning up shows what the last run did, and needs a rule", async () => {
+  const none = { storageCleanup: { worktreeOnDelete: false, browserArtifactsAfterDays: null, logsAfterDays: null } };
+  const app = await page("maintenance", { settings: { servers: [server(none)] } });
+  await app.waitFor("Turn on a cleanup rule to use this.");
+  await app.press("role:switch[Delete old rotated logs]");
+  await app.press("role:button[Last run]");
+  await app.waitFor("Removed. The thread was inactive for 30 days.");
+  await app.press("role:button[Delete now]");
+  await app.waitFor("0 removed, 1 kept");
+});
+
+// The recorder hears keys only with --target windows, so this one changes shortcuts through the menu.
+test("keybindings: a command loses its keys, says so, and gets the default back", async () => {
+  const app = await page("keybindings");
+  await app.type("label:Search keybindings", "diff toggle");
+  await app.press("role:button[More for Diff: Toggle Ctrl+D]");
+  await app.press("role:menuitem[Unassign]");
+  await app.waitUntil(() => !app.shows("role:button[Shortcut of Diff: Toggle: Ctrl+D. Change it]"));
+  // Opened within a moment of the change, the menu still has its old lines.
+  await app.wait(300);
+  await app.press("role:button[More for Diff: Toggle]");
+  await app.press("role:menuitem[Reset to default]");
+  await app.waitFor("role:button[Shortcut of Diff: Toggle: Ctrl+D. Change it]");
+});
+
+test("keybindings: a refused change says why and leaves the shortcut", async () => {
+  const app = await page("keybindings", { settings: { keybindingsFail: "keybindings.json cannot be read." } });
+  await app.type("label:Search keybindings", "diff toggle");
+  await app.press("role:button[More for Diff: Toggle Ctrl+D]");
+  await app.press("role:menuitem[Unassign]");
+  await app.waitFor("keybindings.json cannot be read.");
+  await app.waitFor("role:button[Shortcut of Diff: Toggle: Ctrl+D. Change it]");
+});

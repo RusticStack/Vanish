@@ -18,14 +18,16 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use tokio::time::Instant;
-use vanish_git::driver::GitDriver;
 use vanish_contracts::{
     DateTimeUtc, OrchestrationV2ContextHandoff, OrchestrationV2ProviderFailureClass,
-    OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn,
-    OrchestrationV2ProviderTurnStatus, OrchestrationV2RunStatus, OrchestrationV2SubagentOrigin,
-    OrchestrationV2TurnItem, ProviderDriverKind, ProviderInstanceId, ProviderSessionId,
-    ProviderTurnId, ThreadId, TurnItemId,
+    OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn, OrchestrationV2ProviderTurnStatus,
+    OrchestrationV2RunStatus, OrchestrationV2SubagentOrigin, OrchestrationV2TurnItem,
+    ProviderDriverKind, ProviderInstanceId, ProviderSessionId, ProviderTurnId, ThreadId,
+    TurnItemId,
 };
+use vanish_git::driver::GitDriver;
+
+use serde_json::Value;
 
 use self::finalize::{Ending, Ref};
 use self::route::{Identity, Routing, can_run_in_background};
@@ -34,9 +36,11 @@ use self::track::{OpenSubagents, Tracked};
 use super::batch::{Batcher, Lane, Priority, is_snapshot};
 use super::bridge::{self, Failure};
 use super::ingest::Ingest;
+use crate::effects::Launches;
+use crate::effects::launches::{Observation, TimedRetries};
 use crate::model::{
-    Error, IngestInput, ProviderSession, ProviderThreadOwner, RunCurrent, TerminalStatus,
-    ThreadDisposition, TurnInput, TurnTerminal, Update,
+    DomainEvent, Error, IngestInput, ProviderSession, ProviderThreadOwner, RunCurrent, StoredEvent,
+    TerminalStatus, ThreadDisposition, TurnInput, TurnTerminal, Update,
 };
 use crate::store::{ItemPlacement, Store, Tx, reads};
 
@@ -45,6 +49,21 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(1);
 const INTERRUPT_TIMEOUT: Duration = Duration::from_secs(15);
 const RETRY_FIRST: Duration = Duration::from_secs(1);
 const RETRY_MAX: Duration = Duration::from_secs(30);
+/// The rate limit flag and retried model of an update that reports an error item.
+fn error_item(update: &Update) -> Option<(Option<bool>, Option<&str>)> {
+    match update {
+        Update::TurnItemUpdated {
+            turn_item,
+            rate_limited,
+            retry_model,
+            ..
+        } if matches!(turn_item.as_ref(), OrchestrationV2TurnItem::Error(_)) => {
+            Some((*rate_limited, retry_model.as_deref()))
+        }
+        _ => None,
+    }
+}
+
 const NO_TERMINAL: &str = "Provider event stream ended without a root terminal.";
 
 /// What runs are written with.
@@ -54,6 +73,7 @@ pub(super) struct Deps {
     pub ingest: Ingest,
     pub batcher: Arc<Batcher>,
     pub git: Arc<OnceLock<GitDriver>>,
+    pub launches: Arc<OnceLock<Arc<Launches>>>,
 }
 
 /// What a run is told to do with its turn.
@@ -95,6 +115,9 @@ pub(super) struct Run {
     session: Arc<dyn ProviderSession>,
     session_id: ProviderSessionId,
     instance_id: ProviderInstanceId,
+    /// The model of the turn, for reports to the launch queue.
+    model: String,
+    timed_retries: TimedRetries,
     reference: Ref,
     run_ordinal: u64,
     /// The provider turn id a turn that never started fails under.
@@ -142,8 +165,8 @@ impl Run {
         let mode = settings
             .project_settings_overrides
             .get(&project_id)
-            .and_then(|overrides| overrides.response_streaming_mode.clone())
-            .unwrap_or_else(|| settings.response_streaming_mode.clone());
+            .and_then(|overrides| overrides.response_streaming_mode)
+            .unwrap_or(settings.response_streaming_mode);
         let (run_id, attempt_id, ordinal, provider_thread_id) = (
             turn.run_id.clone(),
             turn.attempt_id.clone(),
@@ -243,6 +266,8 @@ impl Run {
                 worktree_path: loaded.worktree_path,
             },
             instance_id: turn.model_selection.instance_id.clone(),
+            model: turn.model_selection.model.clone(),
+            timed_retries: TimedRetries::default(),
             run_ordinal: turn.run_ordinal,
             provider_thread: turn.provider_thread.clone(),
             routing,
@@ -332,7 +357,7 @@ impl Run {
         }
         let delivered = self.filter.filter(update, now);
         let started = root_turn
-            .filter(|turn| !is_ended(turn.status.clone()) && !self.ownership_checked)
+            .filter(|turn| !is_ended(turn.status) && !self.ownership_checked)
             .map(|turn| turn.id.clone());
         let mut flow = Flow::Continue;
         let mut stored = 0;
@@ -350,6 +375,7 @@ impl Run {
         }
         self.follow(update, stored);
         if let Update::TurnTerminal(terminal) = update {
+            self.finish_launch(terminal.status == TerminalStatus::Completed);
             self.finalize(terminal).await?;
         }
         self.tracked
@@ -371,7 +397,7 @@ impl Run {
                     if stored > 0 {
                         self.tracked.root_work = *pending_background_work == Some(true)
                             || !provider_thread.pending_background_tasks.is_empty();
-                        self.provider_thread = Box::new(provider_thread.as_ref().clone());
+                        *self.provider_thread = provider_thread.as_ref().clone();
                     }
                 } else if *pending_background_work == Some(true) {
                     self.tracked.child_work.insert(provider_thread.id.clone());
@@ -515,7 +541,7 @@ impl Run {
     /// Whether the snapshot can share the commit of other runs. Tool starts and ends, and the
     /// end of work an earlier run left, go alone so that they keep their order.
     fn can_batch(&self, update: &Update) -> bool {
-        if self.terminal.is_some() || !is_snapshot(update) {
+        if self.terminal.is_some() || !is_snapshot(update) || error_item(update).is_some() {
             return false;
         }
         match update {
@@ -551,12 +577,59 @@ impl Run {
             .deps
             .ingest_input(input)
             .await
-            .map_err(|error| lost(&error))?
-            .len();
-        if owner_checked && stored == 0 {
+            .map_err(|error| lost(&error))?;
+        self.report_errors(update, &stored);
+        if owner_checked && stored.is_empty() {
             self.owner_lost = true;
         }
-        Ok(stored)
+        Ok(stored.len())
+    }
+
+    /// Tells the launch queue about the errors the turn stored: they may be an account's limit.
+    fn report_errors(&mut self, update: &Update, stored: &[StoredEvent]) {
+        let Some(launches) = self.deps.launches.get() else {
+            return;
+        };
+        let (rate_limited, retry_model, model_cooldown) = match update {
+            Update::TurnTerminal(terminal) => {
+                (terminal.rate_limited, None, terminal.model_cooldown.clone())
+            }
+            _ => match error_item(update) {
+                Some((rate_limited, retry_model)) => (rate_limited, retry_model, None),
+                None => return,
+            },
+        };
+        let model = retry_model.unwrap_or(&self.model);
+        for stored in stored {
+            let DomainEvent::TurnItemUpdated(event) = &stored.event else {
+                continue;
+            };
+            let OrchestrationV2TurnItem::Error(item) = &event.payload else {
+                continue;
+            };
+            let mut model_cooldown = model_cooldown.clone();
+            if let Some(Value::Object(cooldown)) = &mut model_cooldown {
+                cooldown.insert("model".to_owned(), Value::String(self.model.clone()));
+            }
+            launches.observe(
+                &self.instance_id,
+                Observation {
+                    item,
+                    model,
+                    rate_limited: rate_limited == Some(true),
+                    model_cooldown,
+                    // No session can tell yet whether its sign-in is still the account's.
+                    login_is_current: None,
+                },
+                &mut self.timed_retries,
+            );
+        }
+    }
+
+    fn finish_launch(&self, succeeded: bool) {
+        if let Some(launches) = self.deps.launches.get() {
+            launches.finish(&self.reference.attempt_id, succeeded);
+        }
     }
 
     /// Stores the first turn and rechecks the run in the same transaction: a Stop either saw
@@ -656,11 +729,12 @@ impl Run {
     /// Settles the run after its updates can no longer be taken. Storage failures are retried
     /// until the run has its terminal write.
     pub async fn fail(mut self, cause: Lost) {
+        self.finish_launch(false);
         // What was queued goes first; a failure of it is why we are here.
         let _ = self.lane.drain().await;
         let now = self.deps.ingest.clock.now();
         let abandoned = |mut turn: Box<OrchestrationV2ProviderTurn>| {
-            if !is_ended(turn.status.clone()) {
+            if !is_ended(turn.status) {
                 turn.status = OrchestrationV2ProviderTurnStatus::Interrupted;
                 turn.completed_at = Some(now);
             }
@@ -682,7 +756,7 @@ impl Run {
             ending.abandoned_turn = self
                 .latest_root_turn
                 .clone()
-                .filter(|turn| !is_ended(turn.status.clone()))
+                .filter(|turn| !is_ended(turn.status))
                 .map(abandoned);
             match write_ending(&self.deps, Arc::new(ending)).await {
                 Ok(()) => {
@@ -734,7 +808,9 @@ impl Run {
             .terminal
             .as_ref()
             .is_some_and(|terminal| terminal.prompt_dropped == Some(true))
-            || snapshot.as_ref().is_some_and(|turn| turn.prompt_dropped.is_some());
+            || snapshot
+                .as_ref()
+                .is_some_and(|turn| turn.prompt_dropped.is_some());
         let turn_id = self
             .routing
             .root_provider_turn_id
@@ -805,7 +881,11 @@ impl Run {
         }
         let turn_id = self.unstarted_turn_id.clone();
         let terminal = self.terminal_of(TerminalStatus::Failed, turn_id);
-        let ending = self.ending(failed_start(terminal, message, self.latest_item_ordinal + 1));
+        let ending = self.ending(failed_start(
+            terminal,
+            message,
+            self.latest_item_ordinal + 1,
+        ));
         write_ending(&self.deps, Arc::new(ending)).await
     }
 
@@ -929,7 +1009,7 @@ fn lost(error: &Error) -> Lost {
     let message = if matches!(error, Error::Provider(_)) {
         detail
     } else {
-        "The T3 Code server could not complete this database request. Retry once; if it still \
+        "The Vanish server could not complete this database request. Retry once; if it still \
          fails, check the server logs for the database error."
             .to_owned()
     };

@@ -4,6 +4,9 @@
 
 export type MachineKind = "local" | "tailscale" | "ssh";
 
+/** What a computer is shown as. The names are the server's. */
+export type MachineIcon = "server" | "cloud" | "linux" | "desktop" | "laptop" | "mac-mini" | "mac-studio";
+
 /** What went wrong on the way, in the order it was tried. */
 export interface Diagnosis {
   headline: string;
@@ -17,7 +20,7 @@ export interface Machine {
   kind: MachineKind;
   label: string;
   os: "windows" | "linux" | "android" | "unknown";
-  /** "ada@build.harbor.example:2222", or the Tailscale name. */
+  /** "ada@build.harbor.example:2222", the Tailscale name, or the name this computer has on other devices. */
   address: string;
   enabled: boolean;
   pinned: boolean;
@@ -34,6 +37,10 @@ export interface Machine {
   managed: boolean;
   /** For computers where Vanish was not found: what to do there. */
   hint: string | null;
+  /** What the owner chose. Kept by the computer itself, so every device shows the same. */
+  icon: MachineIcon | null;
+  /** What its server takes it for; null while it cannot say. */
+  seenAs: MachineIcon | null;
 }
 
 /** A name from ~/.ssh/config or known_hosts. */
@@ -69,10 +76,13 @@ export interface SshPrompt {
   prompt: string;
   /** False for a question whose answer may be read, such as a one-time code. */
   masked: boolean;
+  /** 2 or more: ssh did not take the answer before. */
+  attempt: number;
 }
 
 export interface TailscaleState {
-  phase: "on" | "off" | "missing";
+  /** "unknown" until it answered for the first time. */
+  phase: "unknown" | "on" | "off" | "missing";
   /** This computer's name in the tailnet. */
   name: string | null;
 }
@@ -103,7 +113,10 @@ export interface ConnectionsData {
   cancelProbe(): void;
   setEnabled(id: string, enabled: boolean): Promise<void>;
   setPinned(id: string, pinned: boolean): Promise<void>;
+  /** For this computer the name is kept by its server, for all devices; for others only here. Empty: its own name. */
   rename(id: string, label: string): Promise<void>;
+  /** Null: as the computer sees itself. */
+  setIcon(id: string, icon: MachineIcon | null): Promise<void>;
   retry(id: string): Promise<void>;
   update(id: string): Promise<void>;
   /** Stops the server there, and the agents it runs. */

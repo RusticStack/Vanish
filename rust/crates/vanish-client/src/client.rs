@@ -5,27 +5,30 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::rc::Rc;
-use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot, watch};
-use vanish_contracts::Rpc;
+use vanish_contracts::{AssetResource, Rpc};
 
 use crate::cache;
-use crate::chat_sync::{self, ChatEntry};
+use crate::chat_sync::{self, ChatEntry, History};
 use crate::commands::{self, Receipt, SendMessage, ThreadCommand};
 use crate::core::{Control, Core, Server, Settings, Shared, Task};
 use crate::errors::CommandError;
 use crate::feed::{self, FeedEvent};
 use crate::mode::Mode;
+use crate::rewind;
 use crate::shell::ShellStore;
 use crate::snapshot::{ChatSnapshot, ServerSnapshot};
 use crate::terminal::{self, Printer};
+use crate::transfers::{self, AssetAddress, SaveStep};
 use crate::{
     Changes, ChatKey, ConnectionStatus, Id, ServerKey, ServerTarget, Wake, attention, connection,
     shell_sync,
@@ -108,6 +111,11 @@ impl<T> Feed<T> {
     /// The next value waiting, if any.
     pub fn try_next(&mut self) -> Option<FeedEvent<T>> {
         self.values.try_recv().ok()
+    }
+
+    /// Whether nothing waits and nothing more will come.
+    pub fn is_over(&self) -> bool {
+        self.values.is_closed() && self.values.is_empty()
     }
 
     /// Waits for the next value; `None` once the feed is over.
@@ -229,7 +237,10 @@ impl Client {
         }
     }
 
-    fn answer<T, F>(&self, work: impl FnOnce(Rc<Core>) -> F + Send + 'static) -> Pending<T>
+    pub(crate) fn answer<T, F>(
+        &self,
+        work: impl FnOnce(Rc<Core>) -> F + Send + 'static,
+    ) -> Pending<T>
     where
         T: Send + 'static,
         F: Future<Output = Result<T, CommandError>> + 'static,
@@ -252,6 +263,27 @@ impl Client {
     /// Connects to a server and keeps it connected. A server with this key is replaced.
     pub fn add_server(&self, target: ServerTarget) {
         self.run(move |core| add_server(core, target));
+    }
+
+    /// The server is now at another address: connects there and keeps everything it has. A
+    /// server added with an empty address waits for this.
+    pub fn move_server(&self, key: ServerKey, url: String) {
+        self.run(move |core| {
+            core.with(|state| {
+                let Some(server) = state.servers.get_mut(&key) else {
+                    return;
+                };
+                if server.target.url == url {
+                    signal(server, Control::Retry);
+                    return;
+                }
+                server.target = Rc::new(ServerTarget {
+                    url,
+                    ..(*server.target).clone()
+                });
+                signal(server, Control::Moved);
+            });
+        });
     }
 
     /// Disconnects and forgets a server, its cache included.
@@ -295,6 +327,16 @@ impl Client {
         });
     }
 
+    /// Whether the app shows alerts while it is in front too. Without this they come only while
+    /// nobody looks ([`Mode::Minimized`], [`Mode::Background`]). Asked for in front, they start
+    /// from now: what happened before is in the lists.
+    pub fn set_alerts(&self, wanted: bool) {
+        self.run(move |core| {
+            core.alerts.set(wanted);
+            follow_attention(core);
+        });
+    }
+
     /// Says how much to follow: everything, only the lists and notifications (minimised window),
     /// or one quiet connection for notifications (phone in the background). Coming back to
     /// [`Mode::Foreground`] catches up from where each list and chat stopped.
@@ -312,9 +354,9 @@ impl Client {
         self.run(move |core| close_chat(core, key));
     }
 
-    /// Loads the page of history before the oldest row held.
-    pub fn load_earlier(&self, key: ChatKey) {
-        self.run(move |core| chat_sync::load_earlier(core, &key));
+    /// Loads history before the oldest row held. Its rows appear together when all are here.
+    pub fn load_earlier(&self, key: ChatKey, until: History) {
+        self.run(move |core| chat_sync::load_earlier(core, &key, until));
     }
 
     /// Every server, in key order.
@@ -362,6 +404,24 @@ impl Client {
         self.answer(move |core| commands::thread_command(core, chat, command))
     }
 
+    /// Goes back to the checkpoint after `turn` turns, and is done when the server has. Gives the
+    /// repositories whose files it could not bring back.
+    pub fn rewind(&self, chat: ChatKey, turn: u64, command: ThreadCommand) -> Pending<Vec<String>> {
+        self.answer(move |core| async move {
+            // How it went stands only in the chat: it stays loaded, whoever leaves it meanwhile.
+            let held = core.with(|state| {
+                let (entry, _) = state.chat(&chat)?;
+                entry.readers += 1;
+                Some(())
+            });
+            let done = rewind::rewind(core.clone(), chat.clone(), turn, command).await;
+            if held.is_some() {
+                close_chat(&core, chat);
+            }
+            done
+        })
+    }
+
     /// Any request of the protocol.
     pub fn call<M: Rpc>(&self, server: ServerKey, input: &M::Input) -> Pending<M::Output>
     where
@@ -378,17 +438,82 @@ impl Client {
         })
     }
 
+    /// Where a view can read a picture or file of the server.
+    pub fn asset_address(
+        &self,
+        server: ServerKey,
+        resource: AssetResource,
+    ) -> Pending<AssetAddress> {
+        self.answer(move |core| transfers::address(core, server, resource))
+    }
+
+    /// Saves a picture or file of the server to this computer, over whatever has that name.
+    /// Dropping the feed before its last step leaves nothing behind.
+    pub fn save_asset(
+        &self,
+        server: ServerKey,
+        resource: AssetResource,
+        to: PathBuf,
+    ) -> Feed<SaveStep> {
+        self.transfer(move |core, id, out| transfers::save(core, server, id, resource, to, out))
+    }
+
+    /// Unlike a subscription it is not stopped from outside: it notices when nobody listens and
+    /// then cleans up.
+    pub(crate) fn transfer<T, F>(
+        &self,
+        work: impl FnOnce(Rc<Core>, u64, mpsc::Sender<FeedEvent<T>>) -> F + Send + 'static,
+    ) -> Feed<T>
+    where
+        T: Send + 'static,
+        F: Future<Output = ()> + 'static,
+    {
+        let id = self.feeds.fetch_add(1, Ordering::Relaxed) + 1;
+        let (out, values) = mpsc::channel(feed::BUFFER);
+        self.run(move |core| {
+            tokio::task::spawn_local(work(core.clone(), id, out));
+        });
+        Feed {
+            id,
+            values,
+            jobs: self.jobs(),
+        }
+    }
+
     /// Any subscription of the protocol, kept up across reconnects.
     pub fn watch<M: Rpc + 'static>(&self, server: ServerKey, input: &M::Input) -> Feed<M::Output>
     where
         M::Output: DeserializeOwned + Send + 'static,
     {
+        self.feed(server, input, feed::run::<M>)
+    }
+
+    /// A stream of the protocol that changes something, such as a Git action. It is sent once:
+    /// after a lost connection it fails and is never asked for again. Dropping it stops it.
+    pub fn perform<M: Rpc + 'static>(&self, server: ServerKey, input: &M::Input) -> Feed<M::Output>
+    where
+        M::Output: DeserializeOwned + Send + 'static,
+    {
+        self.feed(server, input, feed::once::<M>)
+    }
+
+    fn feed<I: Serialize, T, F>(
+        &self,
+        server: ServerKey,
+        input: &I,
+        work: impl FnOnce(Rc<Core>, ServerKey, u64, Value, mpsc::Sender<FeedEvent<T>>) -> F
+        + Send
+        + 'static,
+    ) -> Feed<T>
+    where
+        T: Send + 'static,
+        F: Future<Output = ()> + 'static,
+    {
         let id = self.feeds.fetch_add(1, Ordering::Relaxed) + 1;
         let (out, values) = mpsc::channel(feed::BUFFER);
         match serde_json::to_value(input) {
             Ok(input) => self.run(move |core| {
-                let task =
-                    Task::spawn(feed::run::<M>(core.clone(), server.clone(), id, input, out));
+                let task = Task::spawn(work(core.clone(), server.clone(), id, input, out));
                 core.with(|state| state.feeds.insert(id, (server, task)));
             }),
             Err(error) => {
@@ -435,6 +560,7 @@ fn add_server(core: &Rc<Core>, target: ServerTarget) {
                 target: target.clone(),
                 connection: ConnectionStatus::default(),
                 config: None,
+                clock_ahead: 0,
                 shell: ShellStore::default(),
                 session: watch::Sender::new(None),
                 control,
@@ -548,6 +674,12 @@ fn close_chat(core: &Rc<Core>, key: ChatKey) {
     });
 }
 
+fn follow_attention(core: &Core) {
+    let wanted = core.alerts.get() || core.mode.borrow().notifies();
+    core.attention
+        .send_if_modified(|now| std::mem::replace(now, wanted) != wanted);
+}
+
 fn set_mode(core: &Rc<Core>, mode: Mode) {
     let old = core.mode.borrow().clone();
     if old == mode {
@@ -560,7 +692,7 @@ fn set_mode(core: &Rc<Core>, mode: Mode) {
             if old.quiet() != mode.quiet() {
                 server.session.send_replace(None);
             }
-            if old.is_foreground() && server.shell.held {
+            if old.is_foreground() && !core.alerts.get() && server.shell.held {
                 // What was on screen needs no notification.
                 server.attention_cursor = server
                     .attention_cursor
@@ -569,6 +701,7 @@ fn set_mode(core: &Rc<Core>, mode: Mode) {
         }
     });
     core.mode.send_replace(mode);
+    follow_attention(core);
     if old.is_foreground() {
         let core = core.clone();
         tokio::task::spawn_local(async move { save_all(&core).await });

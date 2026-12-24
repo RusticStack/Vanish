@@ -53,6 +53,10 @@ pub enum Event {
     /// The result that follows ends a turn something else began; a sent prompt is still to be
     /// answered.
     OtherTurn,
+    /// The process's first init message, after its `SessionStart` hooks.
+    Started,
+    /// The `Stop` hooks blocked too often, so the turn ends without their last check.
+    StopHookGaveUp,
     PromptState {
         uuid: String,
         read: bool,

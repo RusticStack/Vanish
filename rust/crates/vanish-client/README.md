@@ -11,6 +11,11 @@ Vanish servers and every piece of their state, kept once. Plain Rust, no UI. API
   older history, release after five minutes), server config and settings.
 - Thread commands with the original's optimistic list changes and rollbacks, sending messages
   (new chat, attachments, delivery modes), any request (`call`) and subscription (`watch`).
+- The sidebar's logic (`src/sidebar`): rows, sections, order, groups, project folders, menus,
+  drags, snooze times, hover cards and search, as pure functions over the snapshots.
+- What the file and diff panels show (`src/files`): the tree, text not yet saved and its conflicts,
+  patches with their folds and gaps, comments that follow their lines, tables, archives, SQLite,
+  notebooks and Mermaid diagrams, as pure functions over what the server or a file gave.
 - A disk cache of list, config, opened chats and the notification position, so they show before
   the connection is up.
 - Modes: `Foreground`, `Minimized` (lists and notifications only) and `Background` (one quiet
@@ -51,6 +56,9 @@ and `platform/{persistence,orchestrationCache,shellCacheEncoding,threadCacheEnco
 (`tests/fixtures`). `cargo test --features ts-server --test ts_server` starts that server from this
 repository on a temporary folder with only `Replay (dev)` (set `VANISH_RECORD` to renew the
 fixtures). The feature also adds `ServerTarget::bearer`, which the TypeScript server demands.
+`--test sidebar` compares the sidebar with the web app's own modules on random servers. It is skipped
+without Node or the web app; `VANISH_TS_SERVER` says where the TypeScript server lies, and
+`VANISH_SIDEBAR_CASES` and `VANISH_SIDEBAR_SEED` choose the cases.
 Measurements: `cargo test --release -- --ignored measure --nocapture`.
 
 ## Measured

@@ -3,12 +3,14 @@
 use std::fmt::Display;
 use std::future::Future;
 use std::marker::PhantomData;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::task::JoinHandle;
 use vanish_contracts::{Method, Rpc, json};
+use vanish_core::streams::CoreStreams;
+use vanish_preview::ProfileReporter;
 use vanish_rpc::{Exit, Pacing, Request, SendError, Service, Sink};
 
 use crate::methods;
@@ -19,6 +21,8 @@ pub(crate) struct Connection {
     pub(crate) server: Arc<Server>,
     /// Tells the windows that look at one terminal apart.
     pub(crate) id: String,
+    /// Set once this window told which browser profiles it has.
+    pub(crate) profiles: OnceLock<ProfileReporter>,
 }
 
 impl Drop for Connection {
@@ -31,14 +35,20 @@ impl Service for Connection {
     fn pacing(&self, tag: &str) -> Pacing {
         match Method::from_name(tag) {
             Some(Method::TerminalAttach | Method::TerminalObserve) => Pacing::Bytes,
-            Some(
-                Method::SubscribeServerConfig | Method::SubscribeShell | Method::SubscribeThread,
-            ) => Pacing::Pipelined,
-            _ => Pacing::Standard,
+            Some(Method::SubscribeServerConfig) => Pacing::Pipelined,
+            _ => self.server.core.streams.pacing(tag),
         }
     }
 
     async fn call(self: Arc<Self>, request: Request, sink: Sink) -> Exit {
+        if CoreStreams::METHODS.iter().any(|tag| *tag == request.tag) {
+            let streams = Arc::clone(&self.server.core.streams);
+            if request.tag == Method::SubscribeShell.name() {
+                self.server.repositories.look();
+            }
+            // Boxed, so that the other requests do not carry its state around.
+            return Box::pin(streams.call(request, sink)).await;
+        }
         match Method::from_name(&request.tag) {
             Some(method) => methods::call(self, method, request, sink).await,
             None => Exit::unknown_tag(&request.tag),

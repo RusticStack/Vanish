@@ -1,13 +1,19 @@
 //! A chat of the client in the shape the timeline takes.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
-use vanish_client::chat::{ChatData, Records, Row, Thread};
+use indexmap::IndexMap;
+use serde::Deserialize as _;
+use serde_json::Value;
+use vanish_client::chat::{
+    ChatData, Checkpoint, CheckpointScope, ContextHandoff, ExecutionNode, Plan, ProviderSession,
+    ProviderThread, ProviderTurn, Records, Row, Run, RunAttempt, RuntimeRequest, Thread,
+};
 use vanish_client::contracts::{
     self as contracts, OrchestrationV2ProjectedTurnItem as ProjectedItem,
     OrchestrationV2TurnItem as Item, WorktreeSetupSnapshot,
 };
-use vanish_client::{ChatKey, ChatSnapshot, Client, PendingMessage};
+use vanish_client::{ChatKey, ChatSnapshot, Client, Id, PendingMessage};
 use vanish_timeline::{ChatContext, ClientState, SubagentRequest};
 
 use super::rows::wire;
@@ -50,22 +56,54 @@ pub fn text(item: &Item) -> Option<&str> {
     }
 }
 
-pub fn context(data: &ChatData, has_more_history: bool) -> ChatContext {
-    ChatContext {
-        thread: Some(Thread::clone(&data.thread)),
-        runs: values(&data.runs),
-        attempts: values(&data.attempts),
-        nodes: values(&data.nodes),
-        plans: values(&data.plans),
-        checkpoints: values(&data.checkpoints),
-        runtime_requests: values(&data.runtime_requests),
-        provider_threads: values(&data.provider_threads),
-        provider_sessions: values(&data.provider_sessions),
-        provider_turns: values(&data.provider_turns),
-        context_handoffs: values(&data.context_handoffs),
-        checkpoint_scopes: values(&data.checkpoint_scopes),
-        has_more_history,
-    }
+macro_rules! seen {
+    ($($table:ident: $record:ty,)+) => {
+        /// Which tables of a chat the timeline has. The client changes a table in place, or in a new
+        /// one while a reader holds it; a `Weak` makes it always a new one, without a copy.
+        #[derive(Default)]
+        pub struct Seen {
+            thread: Weak<Thread>,
+            $($table: Weak<IndexMap<Id, Arc<$record>>>,)+
+            has_more_history: bool,
+        }
+
+        impl Seen {
+            /// Whether the timeline has to hear of the context again.
+            pub fn differs(&self, data: &ChatData, has_more_history: bool) -> bool {
+                self.has_more_history != has_more_history
+                    || self.thread.as_ptr() != Arc::as_ptr(&data.thread)
+                    $(|| self.$table.as_ptr() != Arc::as_ptr(&data.$table))+
+            }
+
+            /// Copies the tables that differ into the context.
+            pub fn update(&mut self, context: &mut ChatContext, data: &ChatData, has_more_history: bool) {
+                context.has_more_history = has_more_history;
+                self.has_more_history = has_more_history;
+                if self.thread.as_ptr() != Arc::as_ptr(&data.thread) {
+                    context.thread = Some(Thread::clone(&data.thread));
+                    self.thread = Arc::downgrade(&data.thread);
+                }
+                $(if self.$table.as_ptr() != Arc::as_ptr(&data.$table) {
+                    context.$table = values(&data.$table);
+                    self.$table = Arc::downgrade(&data.$table);
+                })+
+            }
+        }
+    };
+}
+
+seen! {
+    runs: Run,
+    attempts: RunAttempt,
+    nodes: ExecutionNode,
+    plans: Plan,
+    checkpoints: Checkpoint,
+    runtime_requests: RuntimeRequest,
+    provider_threads: ProviderThread,
+    provider_sessions: ProviderSession,
+    provider_turns: ProviderTurn,
+    context_handoffs: ContextHandoff,
+    checkpoint_scopes: CheckpointScope,
 }
 
 /// What this client knows and the server's record of the chat does not say.
@@ -79,7 +117,10 @@ pub fn client_state(
     let provider = data.and_then(|data| {
         let config = server.as_ref()?.config.as_ref()?;
         let instance = &data.thread.model_selection.instance_id;
-        config.providers.iter().find(|provider| provider.instance_id == *instance)
+        config
+            .providers
+            .iter()
+            .find(|provider| provider.instance_id == *instance)
     });
     let children = data.into_iter().flat_map(|data| data.subagents.values());
     let subagent_requests = children.filter_map(|agent| {
@@ -97,7 +138,8 @@ pub fn client_state(
         sending: oldest.is_some(),
         compacting: false,
         send_started_at: oldest.map(|message| message.created_at.epoch_millis()),
-        can_rollback: provider.and_then(|provider| provider.supports_conversation_rollback) != Some(false),
+        can_rollback: provider.and_then(|provider| provider.supports_conversation_rollback)
+            != Some(false),
         subagent_requests: subagent_requests.collect(),
         history_gaps: Vec::new(),
         worktree_setup: setup,
@@ -116,7 +158,12 @@ fn pending(chat: &ChatKey, message: &PendingMessage) -> Option<ProjectedItem> {
     let attachments = message.attachments.iter().filter(|file| {
         serde_json::from_value::<contracts::ChatAttachment>((*file).clone()).is_ok()
     });
-    let item = serde_json::json!({
+    // One that cannot be read must not hide the message.
+    let context = message
+        .context
+        .as_ref()
+        .filter(|context| contracts::OrchestrationMessageContext::deserialize(&***context).is_ok());
+    let mut item = serde_json::json!({
         "type": "user_message",
         "id": &*message.message_id,
         "threadId": &*chat.thread,
@@ -139,6 +186,9 @@ fn pending(chat: &ChatKey, message: &PendingMessage) -> Option<ProjectedItem> {
         "text": message.text,
         "attachments": attachments.collect::<Vec<_>>(),
     });
+    if let Some(context) = context {
+        item["context"] = Value::clone(context);
+    }
     serde_json::from_value(serde_json::json!({
         "position": 0,
         "visibility": "local",
@@ -155,7 +205,13 @@ pub fn workspace(client: &Client, chat: &ChatKey, thread: &Thread) -> (Option<St
         return (None, cfg!(windows));
     };
     let project = server.chats.projects.get(thread.project_id.as_str());
-    let root = thread.worktree_path.clone().or_else(|| Some(project?.workspace_root.clone()));
-    let windows = server.config.as_ref().map(|config| wire(&config.environment.platform.os) == "windows");
+    let root = thread
+        .worktree_path
+        .clone()
+        .or_else(|| Some(project?.workspace_root.clone()));
+    let windows = server
+        .config
+        .as_ref()
+        .map(|config| wire(&config.environment.platform.os) == "windows");
     (root, windows.unwrap_or(cfg!(windows)))
 }

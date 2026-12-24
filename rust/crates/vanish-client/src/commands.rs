@@ -32,7 +32,7 @@ pub struct Receipt {
 }
 
 /// A command on one thread.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ThreadCommand {
     Archive,
     Unarchive,
@@ -69,6 +69,14 @@ pub enum ThreadCommand {
     Rename {
         title: String,
     },
+    /// Moves the thread to another branch, and with a path to another worktree. `None` is the
+    /// project's own folder.
+    SetWorkspace {
+        branch: Option<String>,
+        worktree_path: Option<String>,
+    },
+    /// Asks the server to write a new title.
+    RegenerateTitle,
     SetModelSelection(ModelSelection),
     SetRuntimeMode(RuntimeMode),
     SetInteractionMode(ProviderInteractionMode),
@@ -138,6 +146,13 @@ impl ThreadCommand {
             Self::ReorderActive { order_key } => ShellEdit::ReorderActive(order_key.clone()),
             Self::MarkUnread => ShellEdit::MarkUnread,
             Self::Rename { title } => ShellEdit::Rename(title.clone()),
+            Self::SetWorkspace {
+                branch,
+                worktree_path,
+            } => ShellEdit::Workspace {
+                branch: branch.clone(),
+                worktree_path: worktree_path.clone(),
+            },
             Self::SetModelSelection(selection) => ShellEdit::ModelSelection(selection.clone()),
             Self::SetGroup(group) => ShellEdit::Group(group.clone()),
             _ => return None,
@@ -197,6 +212,14 @@ impl ThreadCommand {
             }
             Self::MarkUnread => ("thread.mark-unread", json!({})),
             Self::Rename { title } => ("thread.metadata.update", json!({ "title": title })),
+            Self::SetWorkspace {
+                branch,
+                worktree_path,
+            } => (
+                "thread.metadata.update",
+                json!({ "branch": branch, "worktreePath": worktree_path }),
+            ),
+            Self::RegenerateTitle => ("thread.metadata.update", json!({ "regenerateTitle": true })),
             Self::SetModelSelection(selection) => (
                 "thread.model-selection.set",
                 json!({ "modelSelection": selection }),
@@ -282,6 +305,11 @@ pub enum Workspace {
         base_ref: Option<String>,
         branch: Option<String>,
         start_from_origin: Option<bool>,
+        /// Of a project with several: the folders that get a worktree. None leaves it to the
+        /// server.
+        repositories: Option<Vec<String>>,
+        /// Without a base: where a repository of the project starts if it has this branch.
+        repositories_branch: Option<String>,
     },
 }
 
@@ -296,6 +324,8 @@ pub struct NewChat {
     pub runtime_mode: RuntimeMode,
     pub interaction_mode: ProviderInteractionMode,
     pub workspace: Workspace,
+    /// The thread group it starts in.
+    pub group: Option<ThreadGroup>,
 }
 
 /// What happens to a message while the chat is working.
@@ -405,7 +435,7 @@ fn receipt(answer: &Json) -> Result<Receipt, CommandError> {
     .map_err(|error| CommandError::Unreadable(error.to_string()))
 }
 
-fn new_command_id() -> Result<String, CommandError> {
+pub(crate) fn new_command_id() -> Result<String, CommandError> {
     crate::time::uuid().map_err(|error| CommandError::Unreadable(error.to_string()))
 }
 
@@ -454,7 +484,18 @@ fn running_run(core: &Core, chat: &ChatKey) -> Option<Id> {
 pub(crate) async fn thread_command(
     core: Rc<Core>,
     chat: ChatKey,
+    command: ThreadCommand,
+) -> Result<Receipt, CommandError> {
+    let id = new_command_id()?;
+    thread_command_as(core, chat, command, &id).await
+}
+
+/// `id` is what the server's later word on the command names.
+pub(crate) async fn thread_command_as(
+    core: Rc<Core>,
+    chat: ChatKey,
     mut command: ThreadCommand,
+    id: &str,
 ) -> Result<Receipt, CommandError> {
     if let ThreadCommand::Interrupt { run: run @ None } = &mut command {
         *run = running_run(&core, &chat);
@@ -469,7 +510,7 @@ pub(crate) async fn thread_command(
         let lane = lane(&core, &chat).ok_or(CommandError::Stopped)?;
         let _turn = lane.lock().await;
         let session = current_session(&core, &chat.server)?;
-        let wire = command.wire(&chat.thread, &new_command_id()?);
+        let wire = command.wire(&chat.thread, id);
         let answer = request::<methods::DispatchCommand>(
             &core,
             &chat.server,
@@ -655,16 +696,24 @@ fn launch_wire(
             base_ref,
             branch,
             start_from_origin,
+            repositories,
+            repositories_branch,
         } => {
             let mut fields = json!({ "type": "worktree" });
             if let Some(base) = base_ref {
                 fields["baseRef"] = json!(base);
+            } else if let Some(base) = repositories_branch {
+                fields["plainProjectBaseRef"] = json!(base);
             }
             if let Some(branch) = branch {
                 fields["branch"] = json!(branch);
             }
             if let Some(start) = start_from_origin {
                 fields["startFromOrigin"] = json!(start);
+            }
+            if let Some(repositories) = repositories {
+                let folders = repositories.iter().map(|path| json!({ "path": path }));
+                fields["repositories"] = folders.collect();
             }
             fields
         }
@@ -677,7 +726,7 @@ fn launch_wire(
     if let Some(context) = &message.context {
         initial["context"] = context.clone();
     }
-    json!({
+    let mut launch = json!({
         "commandId": command_id,
         "creationSource": creation_source,
         "threadId": &*message.thread,
@@ -689,7 +738,11 @@ fn launch_wire(
         "interactionMode": chat.interaction_mode,
         "workspaceStrategy": workspace,
         "initialMessage": initial,
-    })
+    });
+    if let Some(group) = &chat.group {
+        launch["group"] = json!(group);
+    }
+    launch
 }
 
 pub(crate) async fn send_message(
@@ -714,6 +767,7 @@ pub(crate) async fn send_message(
         message_id: message_id.clone(),
         text: message.text.clone(),
         attachments: Arc::new(shown),
+        context: message.context.clone().map(Arc::new),
         created_at: crate::time::now(),
     };
     add_pending(&core, &chat, pending, message.new_chat.is_some());
@@ -821,6 +875,7 @@ mod tests {
             ThreadCommand::Rename {
                 title: "t".to_owned(),
             },
+            ThreadCommand::RegenerateTitle,
             ThreadCommand::SetModelSelection(selection.clone()),
             ThreadCommand::SetRuntimeMode(RuntimeMode::FullAccess),
             ThreadCommand::SetInteractionMode(ProviderInteractionMode::Plan),
@@ -880,7 +935,7 @@ mod tests {
             message.delivery = delivery;
             decodes(dispatch_wire(&message, "c", "m", Vec::new(), "web"));
         }
-        let chat = NewChat {
+        let mut chat = NewChat {
             project: "p".into(),
             title: "t".to_owned(),
             generate_title: true,
@@ -891,9 +946,28 @@ mod tests {
                 base_ref: Some("main".to_owned()),
                 branch: None,
                 start_from_origin: Some(true),
+                repositories: Some(vec!["/work/api".to_owned()]),
+                repositories_branch: Some("release".to_owned()),
             },
+            group: Some(ThreadGroup {
+                id: "g".to_owned(),
+                name: "Release".to_owned(),
+                icon: None,
+            }),
         };
         let launch = launch_wire(&message, &chat, "c", "m", Vec::new(), "web");
+        assert!(launch["workspaceStrategy"]["plainProjectBaseRef"].is_null());
+        if let Err(error) = serde_json::from_value::<Launch>(launch) {
+            panic!("{error}");
+        }
+        if let Workspace::NewWorktree { base_ref, .. } = &mut chat.workspace {
+            *base_ref = None;
+        }
+        let launch = launch_wire(&message, &chat, "c", "m", Vec::new(), "web");
+        assert_eq!(
+            launch["workspaceStrategy"]["plainProjectBaseRef"],
+            "release"
+        );
         if let Err(error) = serde_json::from_value::<Launch>(launch) {
             panic!("{error}");
         }

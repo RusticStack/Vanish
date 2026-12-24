@@ -1,95 +1,56 @@
-// What the thread panel shows. Rust picks the limits that apply to the chat and works out
-// their pace; this file only names it.
-import type { ChatRef } from "../../shell/api";
-import type { ProviderName } from "../../ui";
-import { fixturePanel } from "./fixture";
+// What the thread panel shows. Rust works it out; tests and pictures bring invented data.
+import { cleanup, computed, effect, linkedSignal, signal, untracked, type Accessor } from "nsh";
+import { DevServers, Live, ThreadPanelFeed, type DevServer, type ThreadPanelState } from "vanish-native";
+import { chatKey, type ChatRef } from "../../shell/api";
+import { fixturePanel, fixtureServers } from "./fixture";
 
-export interface Editor {
-  id: string;
-  label: string;
-}
+export type { DevServer, LimitTone, PanelContext, PanelLimit, PanelLimits, PanelScript, PanelScriptIcon, ThreadPanelState } from "vanish-native";
 
-export interface Script {
-  id: string;
-  name: string;
-  command: string;
-  /** Runs by itself after a worktree was made. */
-  onWorktree: boolean;
-}
-
-export type Tone = "error" | "warning" | null;
-
-export interface Limit {
-  id: string;
-  /** Such as "5h" or "Weekly". */
-  label: string;
-  account: string | null;
-  /** What the row and its bar show: used or left, as the user chose. */
-  shown: number;
-  left: number;
-  tone: Tone;
-  /** Where the bar would be on an even pace; null when that is not known. */
-  tick: number | null;
-  pace: "ahead" | "on" | "under" | null;
-  timeLeft: number | null;
-  resetsAt: number | null;
-}
-
-/** The limits of one provider's account, or of a pool of them. */
-export interface LimitGroup {
-  key: string;
-  provider: ProviderName | null;
-  label: string;
-  account: string | null;
-  accounts: number;
-  weekly: boolean;
-  /** What the folded line says. */
-  summary: Limit[];
-  more: number;
-  limits: Limit[];
-}
-
-export interface Usage {
-  showUsed: boolean;
-  groups: LimitGroup[];
-  /** Why there are none, when the provider said so. */
-  unavailable: string | null;
-}
-
-export interface ContextWindow {
-  used: number;
-  max: number | null;
-  percent: number | null;
-  compactAt: number | null;
-  input: number | null;
-  cached: number | null;
-  output: number | null;
-}
-
-export interface Panel {
+/** A chat, or without one a new chat of the project. */
+export interface Beside {
+  chat: ChatRef | null;
   server: string;
-  thisMachine: boolean;
-  /** What is wrong with the connection, in words; null while it is up. */
-  trouble: string | null;
-  /** The folder the chat works in; null for a chat without one. */
-  folder: string | null;
-  editors: Editor[];
-  /** Why no editor can be opened there, if so. */
-  noEditors: string | null;
-  scripts: Script[];
-  usage: Usage | null;
-  context: ContextWindow | null;
+  projectId: string | null;
 }
 
-export interface PanelData {
-  panel(chat: ChatRef): Panel | null;
-  /** Each rejects with what the server said. */
-  openIn(chat: ChatRef, editor: string): Promise<void>;
-  runScript(chat: ChatRef, script: string): Promise<void>;
-  saveScript(chat: ChatRef, script: { id: string | null; name: string; command: string; onWorktree: boolean }): Promise<void>;
-  deleteScript(chat: ChatRef, script: string): Promise<void>;
+/** Gives the state of the panel and follows what it stands beside; null while that is not known. */
+export type FollowPanel = (beside: Beside) => Accessor<ThreadPanelState | null>;
+
+const besideKey = ({ chat, server, projectId }: Beside) => (chat ? chatKey(chat) : `${server}/new/${projectId}`);
+
+// The pace of a limit changes with the time alone.
+const MINUTE = 60_000;
+
+const livePanel: FollowPanel = (beside) => {
+  const key = computed(() => besideKey(beside));
+  const feed = computed(() => (key(), untracked(() => new ThreadPanelFeed(beside.server, beside.chat?.thread, beside.projectId))));
+  const state = linkedSignal<ThreadPanelState | null>(() => feed().now());
+  effect(() => {
+    const followed = feed();
+    const stop = followed.onChange(state.set);
+    const timer = setInterval(() => followed.refresh(), MINUTE);
+    cleanup(() => {
+      clearInterval(timer);
+      stop();
+      followed.dispose();
+    });
+  });
+  return state;
+};
+
+export const followPanel: FollowPanel = (beside) => (Live.fixtures() ? fixturePanel(beside) : livePanel(beside));
+
+/** The servers that run because of a chat, while the caller lives. */
+export function followServers(chat: ChatRef): Accessor<DevServer[]> {
+  if (Live.fixtures()) return fixtureServers(chat);
+  const feed = new DevServers(chat.server, chat.thread);
+  const servers = signal(feed.now());
+  const stop = feed.onChange(servers.set);
+  cleanup(() => {
+    stop();
+    feed.dispose();
+  });
+  return servers;
 }
 
-// The invented data stands in until the binding is there.
-let data: PanelData | null = null;
-export const panelData = () => (data ??= fixturePanel());
+export const stopServer = (server: string, target: DevServer) => (Live.fixtures() || target.pid == null ? Promise.resolve() : DevServers.stop(server, target.pid, target.port));

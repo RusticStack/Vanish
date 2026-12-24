@@ -68,6 +68,10 @@ pub struct Excerpt {
     /// The user wrote it, not the agent.
     pub from_user: bool,
     pub parts: Vec<Part>,
+    /// What find in the chat starts with.
+    pub find: String,
+    /// The message; older servers do not name it.
+    pub message: Option<String>,
 }
 
 /// A thread that can be found.
@@ -91,14 +95,7 @@ pub fn search(
         return Vec::new();
     };
     let query = ThreadQuery::new(&words, exact);
-    let options = ListOptions {
-        working_open: true,
-        snoozed_open: true,
-        settled_open: true,
-        settled_shown: usize::MAX,
-        drafts: Vec::new(),
-        ..options.clone()
-    };
+    let options = everything(options);
     let world = World::new(servers);
     let directory = Directory::new(servers, &options.hidden_servers, &options.grouping);
     let scope = directory.scope(&options.scope, &options.grouping);
@@ -112,7 +109,10 @@ pub fn search(
     let found = rank_messages(&world, &candidates, messages.found);
     let lead = (messages.query.trim() == typed.trim())
         .then(|| {
-            let open = options.open.as_ref().and_then(|open| world.row_of(open));
+            let open = options
+                .open
+                .as_ref()
+                .and_then(|open| world.row_of(open, &options.hidden_servers));
             found.iter().find(|(at, found)| {
                 let candidate = &candidates[*at];
                 found.quality.unwrap_or(1.0) >= MESSAGE_WORDS
@@ -149,35 +149,88 @@ pub fn search(
     rows.into_iter()
         .map(|at| {
             let candidate = &candidates[at];
-            let thread = &world.threads[candidate.index];
-            let place = directory.place(thread);
-            let project = place
-                .and_then(|place| directory.group_at(place))
-                .map(|group| &directory.groups[group])
-                .filter(|project| !project.scratch);
             let excerpt = found
                 .iter()
                 .find(|(found, _)| *found == at && for_messages.contains(&at))
                 .map(|(_, found)| Excerpt {
                     from_user: found.source == Source::User,
                     parts: excerpt::parts(&found.snippet, messages.query),
+                    find: excerpt::sought(
+                        &found.snippet,
+                        messages.query,
+                        found
+                            .quality
+                            .is_none_or(|quality| quality >= MESSAGE_PHRASE),
+                    ),
+                    message: found.message_id.as_ref().map(|id| id.as_str().to_owned()),
                 });
             Hit {
-                chat: world.key(candidate.index),
-                title: thread.shell.title.clone(),
-                project: project.map(|project| project.key.clone()),
-                project_title: project
-                    .and(place)
-                    .and_then(|place| directory.title_at(place))
-                    .cloned(),
-                server_label: labels[thread.server].clone(),
-                settled: candidate.settled,
-                time: thread.activity(),
                 pull_request: found_pull_request(&world, candidate, &query, typed),
                 excerpt,
+                ..hit(&world, &directory, &labels, candidate)
             }
         })
         .collect()
+}
+
+/// The threads with the latest activity, newest first, over the projects and servers the list
+/// shows.
+#[must_use]
+pub fn recent(servers: &[ServerSnapshot], options: &ListOptions, most: usize) -> Vec<Hit> {
+    let options = everything(options);
+    let world = World::new(servers);
+    let directory = Directory::new(servers, &options.hidden_servers, &options.grouping);
+    let scope = directory.scope(&options.scope, &options.grouping);
+    let sections = Sections::new(&world, &directory, scope.as_ref(), &options);
+    let mut candidates = candidates(&world, &directory, &sections, options.now);
+    candidates.sort_by_key(|at| std::cmp::Reverse(world.threads[at.index].activity()));
+    let labels = server_labels(servers);
+    candidates
+        .iter()
+        .take(most)
+        .map(|candidate| hit(&world, &directory, &labels, candidate))
+        .collect()
+}
+
+/// The same choices with every section open to its end.
+fn everything(options: &ListOptions) -> ListOptions {
+    ListOptions {
+        working_open: true,
+        snoozed_open: true,
+        settled_open: true,
+        settled_shown: usize::MAX,
+        drafts: Vec::new(),
+        ..options.clone()
+    }
+}
+
+/// A thread as it is listed, without what a query found in it.
+fn hit(
+    world: &World,
+    directory: &Directory,
+    labels: &[Option<Arc<str>>],
+    candidate: &Candidate,
+) -> Hit {
+    let thread = &world.threads[candidate.index];
+    let place = directory.place(thread);
+    let project = place
+        .and_then(|place| directory.group_at(place))
+        .map(|group| &directory.groups[group])
+        .filter(|project| !project.scratch);
+    Hit {
+        chat: world.key(candidate.index),
+        title: thread.shell.title.clone(),
+        project: project.map(|project| project.key.clone()),
+        project_title: project
+            .and(place)
+            .and_then(|place| directory.title_at(place))
+            .cloned(),
+        server_label: labels[thread.server].clone(),
+        settled: candidate.settled,
+        time: thread.activity(),
+        pull_request: None,
+        excerpt: None,
+    }
 }
 
 fn candidates<'a>(

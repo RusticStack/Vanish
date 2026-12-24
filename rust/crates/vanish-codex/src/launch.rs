@@ -27,6 +27,9 @@ pub struct Launch {
     pub cwd: PathBuf,
     /// Variables added to the inherited environment.
     pub env: Vec<(String, String)>,
+    /// Nothing is inherited: `env` is the whole environment. What this process was started with
+    /// can name another `CODEX_HOME`.
+    pub clear_env: bool,
     /// The installed CLI version, needed only with `--strict-config`.
     pub version: Option<String>,
     /// Config settings (`key=value`) this app requires. They follow the user's arguments.
@@ -43,6 +46,7 @@ impl fmt::Debug for Launch {
             .field("launch_args", &self.launch_args)
             .field("cwd", &self.cwd)
             .field("env", &names)
+            .field("clear_env", &self.clear_env)
             .field("version", &self.version)
             .field("overrides", &self.overrides)
             .finish()
@@ -57,6 +61,7 @@ impl Launch {
             launch_args: String::new(),
             cwd: cwd.into(),
             env: Vec::new(),
+            clear_env: false,
             version: None,
             overrides: Vec::new(),
         }
@@ -68,16 +73,43 @@ impl Launch {
             .rev()
             .find(|(key, _)| key == name)
             .map(|(_, value)| value.into())
-            .or_else(|| std::env::var_os(name))
+            .or_else(|| std::env::var_os(name).filter(|_| !self.clear_env))
     }
 
-    /// The arguments after the program name.
-    pub fn arguments(&self) -> Vec<String> {
+    /// The program, found on the `PATH` it is started with.
+    #[must_use]
+    pub fn executable(&self) -> PathBuf {
+        resolve(&self.binary, self.variable("PATH").as_deref())
+    }
+
+    /// The user's extra arguments, split.
+    #[must_use]
+    pub fn user_arguments(&self) -> Vec<String> {
         let override_args = self
             .variable(LAUNCH_ARGS_ENV)
             .and_then(|value| value.into_string().ok())
             .filter(|value| !value.trim().is_empty());
-        let tokens = tokenize(override_args.as_deref().unwrap_or(&self.launch_args));
+        tokenize(override_args.as_deref().unwrap_or(&self.launch_args))
+    }
+
+    /// Changes to the inherited environment, in order; `None` removes the variable.
+    #[must_use]
+    pub fn environment(&self) -> Vec<(OsString, Option<OsString>)> {
+        let mut changes: Vec<(OsString, Option<OsString>)> = self
+            .env
+            .iter()
+            .map(|(name, value)| (name.into(), Some(value.into())))
+            .collect();
+        changes.push((ORIGINATOR_ENV.into(), None));
+        if let Some(home) = &self.home {
+            changes.push(("CODEX_HOME".into(), Some(expand_home(home).into())));
+        }
+        changes
+    }
+
+    /// The arguments of `codex app-server` after the program name.
+    pub fn arguments(&self) -> Vec<String> {
+        let tokens = self.user_arguments();
         let set_unload_delay = !tokens.iter().any(|token| token == "--strict-config")
             || self
                 .version
@@ -101,19 +133,22 @@ impl Launch {
     /// Another command of the same program for the same account, such as `--version`. Its
     /// standard streams are piped and it is killed when dropped.
     pub fn program<I: IntoIterator<Item = S>, S: AsRef<OsStr>>(&self, arguments: I) -> Command {
-        let program = resolve(&self.binary, self.variable("PATH").as_deref());
-        let mut command = Command::new(program);
+        let mut command = Command::new(self.executable());
         command
             .args(arguments)
             .current_dir(&self.cwd)
-            .envs(self.env.iter().map(|(key, value)| (key, value)))
-            .env_remove(ORIGINATOR_ENV)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        if let Some(home) = &self.home {
-            command.env("CODEX_HOME", expand_home(home));
+        if self.clear_env {
+            command.env_clear();
+        }
+        for (name, value) in self.environment() {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            };
         }
         hide_window(&mut command);
         command
@@ -164,7 +199,8 @@ fn expand_home(path: &Path) -> PathBuf {
 }
 
 /// Whether a release version is at least `minimum`. A prerelease sorts below its release.
-pub(crate) fn at_least(version: &str, minimum: (u64, u64, u64)) -> bool {
+#[must_use]
+pub fn at_least(version: &str, minimum: (u64, u64, u64)) -> bool {
     let (release, prerelease) = match version.split_once('-') {
         Some((release, _)) => (release, true),
         None => (version, false),
@@ -235,6 +271,29 @@ mod tests {
             tokenize(r#"-c model="gpt 5" --x '' a\ b "q\"q\n" C:\dir"#),
             ["-c", "model=gpt 5", "--x", "", "a b", "q\"q\\n", "C:\\dir"]
         );
+    }
+
+    #[tokio::test]
+    async fn a_whole_environment_lets_nothing_else_in() {
+        let mut launch = Launch::new(".");
+        let (program, arguments): (_, &[&str]) = if cfg!(windows) {
+            ("cmd.exe", &["/c", "set"])
+        } else {
+            ("env", &[])
+        };
+        launch.binary = program.to_owned();
+        launch.env = ["PATH", "SystemRoot"]
+            .into_iter()
+            .filter_map(|name| Some((name.to_owned(), std::env::var(name).ok()?)))
+            .collect();
+        // Cargo sets it for every test.
+        for (clear_env, inherits) in [(false, true), (true, false)] {
+            launch.clear_env = clear_env;
+            let output = launch.program(arguments).output().await.unwrap();
+            let shown = String::from_utf8_lossy(&output.stdout).into_owned();
+            assert!(output.status.success(), "{output:?}");
+            assert_eq!(shown.contains("CARGO_MANIFEST_DIR"), inherits, "{shown}");
+        }
     }
 
     #[test]

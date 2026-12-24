@@ -39,6 +39,7 @@ fn raw(value: &Value) -> Json {
 enum Push {
     Attention(Value),
     Thread(Value),
+    Viewer(preview::ToViewer),
 }
 
 struct Fake {
@@ -134,6 +135,9 @@ impl Service for Fake {
             .push((request.tag.clone(), payload.clone()));
         if request.tag == "server.probe" {
             return Exit::success(&json!({}));
+        }
+        if let Some(exit) = transfers::answer(&request.tag) {
+            return exit;
         }
         let mut pushes = self.push.subscribe();
         let first = match request.tag.as_str() {
@@ -244,6 +248,9 @@ fn host(fake: &Arc<Fake>) -> Host {
             let (stream, _) = listener.accept().await.unwrap();
             let fake = fake.clone();
             tokio::spawn(async move {
+                if transfers::is_plain(&stream).await {
+                    return transfers::serve(stream).await;
+                }
                 let stream = Counted {
                     stream,
                     fake: fake.clone(),
@@ -252,6 +259,9 @@ fn host(fake: &Arc<Fake>) -> Host {
                 else {
                     return;
                 };
+                if request.target.starts_with(preview::PATH) {
+                    return preview::serve(&request.target, socket, &fake).await;
+                }
                 assert!(
                     request.header("x-vanish-app").is_some(),
                     "every client names itself"
@@ -404,6 +414,27 @@ fn without_a_network_nothing_runs() {
     until("the network is back", || fake.active() == [ATTENTION]);
 }
 
+#[test]
+fn alerts_can_come_while_the_app_is_in_front() {
+    let fake = Arc::new(Fake::small());
+    let host = host(&fake);
+    let client = Client::start(Options::default()).unwrap();
+    client.add_server(target(host.address));
+    until("the list", || fake.active() == [SHELL, CONFIG]);
+    client.set_alerts(true);
+    until("the alerts", || {
+        fake.active().iter().any(|open| open == ATTENTION)
+    });
+    fake.push.send(attention(101)).unwrap();
+    let mut notices = Vec::new();
+    until("the alert", || {
+        notices.extend(client.take_changes().notifications);
+        !notices.is_empty()
+    });
+    client.set_alerts(false);
+    until("no more alerts", || fake.active() == [SHELL, CONFIG]);
+}
+
 /// A port that hangs up on everyone, counting them.
 fn refusing() -> (SocketAddr, Arc<AtomicUsize>) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -508,4 +539,36 @@ fn coming_back_catches_up_once() {
     assert_eq!(asked.iter().filter(|(tag, _)| tag == CONFIG).count(), 1);
 }
 
+#[test]
+fn a_server_that_moves_keeps_its_list_and_connects_at_the_new_address() {
+    let fake = Arc::new(Fake::small());
+    let first = host(&fake);
+    let client = Client::start(Options::default()).unwrap();
+    client.add_server(ServerTarget::new(server_key(), "Fake PC", ""));
+    settle();
+    assert_eq!(phase(&client), Some(Phase::Available), "no address yet");
+
+    client.move_server(server_key(), format!("ws://{}", first.address));
+    let live = || {
+        phase(&client) == Some(Phase::Connected)
+            && client.server(&server_key()).unwrap().chats.status == SyncStatus::Live
+    };
+    until("the list", live);
+    fake.take_requests();
+
+    let second = host(&fake);
+    drop(first);
+    client.move_server(server_key(), format!("ws://{}", second.address));
+    until("the old connection to end", || {
+        phase(&client) != Some(Phase::Connected)
+    });
+    assert_eq!(client.server(&server_key()).unwrap().chats.threads.len(), 3);
+    until("the list again", live);
+    let asked = fake.take_requests();
+    let list = asked.iter().find(|(tag, _)| tag == SHELL).unwrap();
+    assert_eq!(list.1["afterSequence"], 100, "from where it was");
+}
+
 mod measure;
+mod preview;
+mod transfers;

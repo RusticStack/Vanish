@@ -1,21 +1,7 @@
 // A comparison kept in Rust, as signals.
 import { cleanup, computed, effect, signal, untracked, type Accessor } from "nsh";
-import { ChatFolder, Comparison, type ChatFolderState, type ComparisonInput, type ComparisonState } from "vanish-native";
-import type { ChatRef } from "../../shell/api";
-
-/** Where a chat works: its folder, branch and turns. Follows the chat. */
-export function chatFolder(chat: Accessor<ChatRef | null>, project: Accessor<string | null>, server: Accessor<string>): Accessor<ChatFolderState | null> {
-  const state = signal<ChatFolderState | null>(null);
-  const target = computed(() => JSON.stringify([server(), chat()?.thread ?? null, project()]));
-  effect(() => {
-    const [on, thread, of] = JSON.parse(target()) as [string, string | null, string | null];
-    const folder = new ChatFolder(on, thread, of);
-    state.set(folder.now());
-    folder.onChange(() => state.set(folder.now()));
-    cleanup(() => folder.dispose());
-  });
-  return state;
-}
+import { focusedWindow } from "nsh/desktop";
+import { Comparison, type ComparisonInput, type ComparisonState } from "vanish-native";
 
 export interface Shown {
   key: string;
@@ -41,7 +27,6 @@ function take(key: string, input: ComparisonInput): Shown {
     shown = { key, rust, state, offset: 0 };
   }
   held.set(key, shown);
-  shown.rust.watch(true);
   return shown;
 }
 
@@ -56,18 +41,23 @@ function rest(shown: Shown) {
 
 /** The comparison `input` asks for, another one whenever that changes. */
 export function comparing(input: Accessor<ComparisonInput | null>): Accessor<Shown | null> {
-  const shown = signal<Shown | null>(null);
   // How it starts is no part of what it is.
   const key = computed(() => {
     const of = input();
     return of ? JSON.stringify({ ...of, open: undefined, hideTests: undefined }) : "";
   });
-  effect(() => {
+  const shown = computed(() => {
     const now = key();
-    const of = untracked(input);
-    if (!now || !of) return shown.set(null);
-    const next = take(now, of);
-    shown.set(next);
+    return untracked(() => (now && input() ? take(now, input()!) : null));
+  });
+  effect(() => {
+    const next = shown();
+    if (!next) return;
+    next.rust.watch(true);
+    // Coming back to the window reads again what is old by now.
+    effect(() => {
+      if (focusedWindow()) next.rust.watch(true);
+    });
     cleanup(() => rest(next));
   });
   return shown;

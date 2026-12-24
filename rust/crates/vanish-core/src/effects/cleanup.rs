@@ -24,7 +24,10 @@ impl Effects {
         handoff_run_id: Option<&RunId>,
     ) -> Result<(), Failure> {
         let Some(run_id) = handoff_run_id else {
-            self.inner.sessions.detach(session_id, thread_id, detail).await?;
+            self.inner
+                .sessions
+                .detach(session_id, thread_id, detail)
+                .await?;
             return Ok(());
         };
         let id = run_id.clone();
@@ -37,7 +40,12 @@ impl Effects {
         if run.is_none_or(|run| wire(&run.status) != "starting") {
             return Ok(());
         }
-        if let Err(error) = self.inner.sessions.detach(session_id, thread_id, detail).await {
+        if let Err(error) = self
+            .inner
+            .sessions
+            .detach(session_id, thread_id, detail)
+            .await
+        {
             tracing::warn!(%run_id, %error, "Provider account handoff could not release the source thread");
             self.fail_start(thread_id, run_id, NOT_RELEASED).await?;
         }
@@ -60,7 +68,11 @@ impl Effects {
             .read(reads::unpurged_thread_ids)
             .await?;
         for thread_id in threads {
-            self.inner.env.store.purge_deleted_thread(&thread_id).await?;
+            self.inner
+                .env
+                .store
+                .purge_deleted_thread(&thread_id)
+                .await?;
         }
         Ok(())
     }

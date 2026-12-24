@@ -10,15 +10,17 @@ use url::Url;
 use vanish_codex::protocol::{Account as Login, GetAccountResponse, SkillMetadata};
 use vanish_codex::{AccountUsage, Codex, Error, HomeError, HomeLayout, Launch};
 use vanish_contracts::{
-    CodexSettings, CustomModelSetting, ProviderOptionDescriptor, RuntimeMode, ServerProvider,
-    ServerProviderAuth, ServerProviderAuthStatus as Auth, ServerProviderModel,
-    ServerProviderSetup, ServerProviderSkill, ServerProviderSlashCommand,
-    ServerProviderSlashCommandInput, ServerProviderState as State, ServerProviderUsageLimits,
+    CodexSettings, CodexSettingsSetupMode, CustomModelSetting, ProviderOptionDescriptor,
+    RuntimeMode, ServerProvider, ServerProviderAuth, ServerProviderAuthStatus as Auth,
+    ServerProviderModel, ServerProviderRuntimePaths, ServerProviderSetup, ServerProviderSkill,
+    ServerProviderSlashCommand, ServerProviderSlashCommandInput, ServerProviderState as State,
+    ServerProviderUsageLimits,
 };
 
 use crate::env::{self, Env};
 use crate::instances::Instance;
 use crate::models::{self, codex_family, codex_update_required, with_custom_models};
+use crate::plan::{self, Plan};
 use crate::snapshot::{self, Presentation, now};
 use crate::{process, regex, usage};
 
@@ -27,11 +29,16 @@ const CHECK_LIMIT: Duration = Duration::from_secs(20);
 const MARGIN: Duration = Duration::from_millis(250);
 const CONFIG_LIMIT: Duration = Duration::from_secs(3);
 const VERSION_LIMIT: Duration = Duration::from_secs(4);
+const PLAN_FAILED: &str =
+    "Could not check Codex right now. Retry, or reconnect in provider settings.";
 /// Long enough for a burst of requests; Windows cannot replace a program that is running.
 const KEPT_FOR: Duration = Duration::from_secs(30);
 
 // The whole output, so that another program's banner cannot supply a version.
-regex!(CLI_VERSION, r"^(?:codex-cli[ \t]+)?v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)[ \t]*(?:\r?\n)?$");
+regex!(
+    CLI_VERSION,
+    r"^(?:codex-cli[ \t]+)?v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)[ \t]*(?:\r?\n)?$"
+);
 
 /// One Codex account of the settings.
 #[derive(Debug)]
@@ -41,6 +48,8 @@ pub struct CodexAccount {
     launch: Launch,
     layout: HomeLayout,
     setup: ServerProviderSetup,
+    /// Set for an account that signs in to Vanish with ChatGPT instead of to Codex.
+    plan: Option<Plan>,
     process: Kept,
 }
 
@@ -117,8 +126,15 @@ fn base_url(config: &Value) -> Result<Option<&str>, ()> {
     if provider == "openai" {
         return Ok(own.as_str().filter(|url| !url.is_empty()));
     }
-    let entry = config["model_providers"].get(provider).filter(|entry| entry.is_object()).ok_or(())?;
-    if text(&entry["base_url"]) { Ok(entry["base_url"].as_str()) } else { Err(()) }
+    let entry = config["model_providers"]
+        .get(provider)
+        .filter(|entry| entry.is_object())
+        .ok_or(())?;
+    if text(&entry["base_url"]) {
+        Ok(entry["base_url"].as_str())
+    } else {
+        Err(())
+    }
 }
 
 fn is_openai(config: &Value) -> bool {
@@ -170,12 +186,18 @@ fn signed_in_as(account: &Login, usage: Option<&AccountUsage>) -> ServerProvider
         Login::ApiKey => ("apiKey", Some("OpenAI API Key"), None),
         Login::AmazonBedrock { .. } => ("amazonBedrock", Some("Amazon Bedrock"), None),
         Login::Gcp => ("gcp", Some("Google Cloud Vertex AI"), None),
-        Login::Chatgpt { email, plan_type, .. } => {
+        Login::Chatgpt {
+            email, plan_type, ..
+        } => {
             let newer = usage
                 .and_then(|usage| usage.plan_type.as_deref())
                 .filter(|plan| *plan != "unknown")
                 .and_then(plan_label);
-            ("chatgpt", newer.or_else(|| plan_label(plan_type.as_str())), email.clone())
+            (
+                "chatgpt",
+                newer.or_else(|| plan_label(plan_type.as_str())),
+                email.clone(),
+            )
         }
         Login::Unknown => return snapshot::auth(Auth::Authenticated),
     };
@@ -218,9 +240,9 @@ fn runtime_modes(allowed: &[String]) -> Option<Vec<RuntimeMode>> {
 
 fn skill(skill: SkillMetadata) -> ServerProviderSkill {
     let text = |text: Option<String>| text.filter(|text| !text.is_empty());
-    let (display_name, short) = skill
-        .interface
-        .map_or((None, None), |shown| (shown.display_name, shown.short_description));
+    let (display_name, short) = skill.interface.map_or((None, None), |shown| {
+        (shown.display_name, shown.short_description)
+    });
     ServerProviderSkill {
         name: skill.name,
         description: text(Some(skill.description)),
@@ -238,7 +260,9 @@ fn slash_commands() -> Vec<ServerProviderSlashCommand> {
     let command = |name: &str, description: &str, hint: &str| ServerProviderSlashCommand {
         name: name.to_owned(),
         description: Some(description.to_owned()),
-        input: Some(ServerProviderSlashCommandInput { hint: hint.to_owned() }),
+        input: Some(ServerProviderSlashCommandInput {
+            hint: hint.to_owned(),
+        }),
     };
     vec![
         snapshot::compact_command(),
@@ -264,7 +288,10 @@ fn with_own_models(
     let borrowed = listed.iter().find_map(|model| model.capabilities.clone());
     let mut models = with_custom_models(listed, own, borrowed.as_ref());
     for model in models.iter_mut().filter(|model| model.is_custom) {
-        let Some(options) = model.capabilities.as_mut().and_then(|c| c.option_descriptors.as_mut())
+        let Some(options) = model
+            .capabilities
+            .as_mut()
+            .and_then(|c| c.option_descriptors.as_mut())
         else {
             continue;
         };
@@ -272,10 +299,20 @@ fn with_own_models(
             !matches!(option, ProviderOptionDescriptor::Select(select) if select.id == "cyberAccessProgram")
         });
         for option in options {
-            let ProviderOptionDescriptor::Select(select) = option else { continue };
-            let Some(tier) = service_tier.filter(|_| select.id == "serviceTier") else { continue };
+            let ProviderOptionDescriptor::Select(select) = option else {
+                continue;
+            };
+            let Some(tier) = service_tier.filter(|_| select.id == "serviceTier") else {
+                continue;
+            };
             let wanted = |id: &str| id == tier || (tier == "fast" && id == "priority");
-            let Some(tier) = select.options.iter().map(|o| &o.id).find(|id| wanted(id)).cloned() else {
+            let Some(tier) = select
+                .options
+                .iter()
+                .map(|o| &o.id)
+                .find(|id| wanted(id))
+                .cloned()
+            else {
                 continue;
             };
             for choice in &mut select.options {
@@ -288,7 +325,10 @@ fn with_own_models(
 }
 
 /// Waits for an answer until `limit`; `None` when it is late.
-async fn in_time<T>(limit: Instant, answer: impl Future<Output = Result<T, Error>>) -> Result<Option<T>, Error> {
+async fn in_time<T>(
+    limit: Instant,
+    answer: impl Future<Output = Result<T, Error>>,
+) -> Result<Option<T>, Error> {
     timeout_at(limit, answer).await.ok().transpose()
 }
 
@@ -300,6 +340,7 @@ impl CodexAccount {
         settings: &CodexSettings,
         base: &Env,
         folder: &Path,
+        plans: &Path,
     ) -> Result<Self, HomeError> {
         let variables = instance.config.environment.as_deref().unwrap_or_default();
         let mut env = env::for_instance(base, variables);
@@ -309,15 +350,35 @@ impl CodexAccount {
             .filter(|home| !home.trim().is_empty())
             .or_else(|| env::get(&env, "CODEX_HOME"))
             .unwrap_or_default();
-        let layout = HomeLayout::new(home, &settings.shadow_home_path, &user);
+        let id = instance.id.as_str();
+        let managed = settings.setup_mode == Some(CodexSettingsSetupMode::Managed);
+        // Two ids can differ in case only, which Windows folders do not.
+        let own = managed.then(|| {
+            plans.join(format!(
+                "{}-{}",
+                id.to_lowercase(),
+                &crate::short_hash(id.as_bytes())[..8]
+            ))
+        });
+        let shadow = match &own {
+            // Such an account keeps nothing of its own in the folder that others use.
+            Some(own) if settings.shadow_home_path.trim().is_empty() && id != "codex" => {
+                own.join("codex").to_string_lossy().into_owned()
+            }
+            _ => settings.shadow_home_path.clone(),
+        };
+        let layout = HomeLayout::new(home, &shadow, &user);
         if instance.enabled {
             layout.materialize()?;
         }
         let binary = settings.binary_path.trim();
         let mut launch = Launch {
-            binary: env::expand_home(binary, &user).to_string_lossy().into_owned(),
+            binary: env::expand_home(binary, &user)
+                .to_string_lossy()
+                .into_owned(),
             launch_args: settings.launch_args.clone(),
             env: env.clone().into_iter().collect(),
+            clear_env: true,
             ..Launch::new(folder)
         };
         layout.apply(&mut launch);
@@ -332,6 +393,9 @@ impl CodexAccount {
             env,
             launch,
             layout,
+            plan: own
+                .filter(|_| instance.enabled)
+                .map(|own| Plan::open(&own.join("chatgpt"))),
             process: Kept::default(),
         })
     }
@@ -339,7 +403,10 @@ impl CodexAccount {
     /// How to start `codex` for this account in a folder.
     #[must_use]
     pub fn launch(&self, folder: &Path) -> Launch {
-        Launch { cwd: folder.to_owned(), ..self.launch.clone() }
+        Launch {
+            cwd: folder.to_owned(),
+            ..self.launch.clone()
+        }
     }
 
     pub(crate) fn environment(&self) -> &Env {
@@ -347,12 +414,36 @@ impl CodexAccount {
     }
 
     pub(crate) fn program_name(&self) -> &str {
-        if self.launch.binary.is_empty() { "codex" } else { &self.launch.binary }
+        if self.launch.binary.is_empty() {
+            "codex"
+        } else {
+            &self.launch.binary
+        }
+    }
+
+    pub(crate) fn plan(&self) -> Option<&Plan> {
+        self.plan.as_ref()
+    }
+
+    /// How to start `codex` for work of this account, as [`Self::launch`], with the token of a
+    /// ChatGPT sign-in where the account has one. Start it right away: the token does not last.
+    ///
+    /// # Errors
+    ///
+    /// When the user has to sign in first.
+    pub async fn ready(&self, folder: &Path) -> Result<Launch, Error> {
+        let launch = self.launch(folder);
+        match &self.plan {
+            Some(plan) => Ok(plan.ready(launch).await?.launch),
+            None => Ok(launch),
+        }
     }
 
     fn probe_launch(&self) -> Launch {
         let mut launch = self.launch.clone();
-        launch.env = env::for_probe(&launch.env.into_iter().collect()).into_iter().collect();
+        launch.env = env::for_probe(&launch.env.into_iter().collect())
+            .into_iter()
+            .collect();
         launch
     }
 
@@ -362,10 +453,21 @@ impl CodexAccount {
         self.layout.continuation_key()
     }
 
+    /// Without a shadow home, whose layout makes both folders.
+    pub(crate) fn own_folder(&self) -> Option<PathBuf> {
+        let settings = &self.settings;
+        let alone =
+            !settings.home_path.trim().is_empty() && settings.shadow_home_path.trim().is_empty();
+        (alone && self.plan.is_none()).then(|| self.sign_in_folder())
+    }
+
     /// The folder whose sign-in the account uses.
     #[must_use]
     pub fn sign_in_folder(&self) -> PathBuf {
-        self.launch.home.clone().unwrap_or_else(|| self.layout.shared_home().to_owned())
+        self.launch
+            .home
+            .clone()
+            .unwrap_or_else(|| self.layout.shared_home().to_owned())
     }
 
     /// Ends the process that answers questions about the account, before the program is
@@ -391,7 +493,9 @@ impl CodexAccount {
     /// What is shown before the first check.
     pub(crate) fn pending(&self, provider: ServerProvider) -> ServerProvider {
         with_shipped_models(ServerProvider {
-            message: Some("Codex provider status has not been checked in this session yet.".to_owned()),
+            message: Some(
+                "Codex provider status has not been checked in this session yet.".to_owned(),
+            ),
             ..self.blank(provider)
         })
     }
@@ -407,7 +511,10 @@ impl CodexAccount {
     }
 
     async fn ask(&self, limit: Instant) -> Result<Report, Error> {
-        let launch = self.probe_launch();
+        let mut launch = self.probe_launch();
+        if let Some(plan) = &self.plan {
+            launch = plan.ready(launch).await?.launch;
+        }
         let codex = self.process.get(&launch, true).await?;
         let account = codex.account().await?;
         let version = codex.version().map(str::to_owned);
@@ -431,11 +538,23 @@ impl CodexAccount {
             async {
                 // The shared list must not take over the config of some project.
                 let config = in_time(short, codex.read_config(None)).await.ok().flatten();
-                let native = config.as_ref().is_some_and(|c| spends_plan(&account, &c.raw));
-                let usage = if native { Some(read_usage(&codex, limit).await) } else { None };
+                let native = config
+                    .as_ref()
+                    .is_some_and(|c| spends_plan(&account, &c.raw));
+                let usage = if native {
+                    Some(read_usage(&codex, limit).await)
+                } else {
+                    None
+                };
                 Ok((config.map(|config| config.raw), native, usage))
             },
-            async { Ok(in_time(short, codex.allowed_sandbox_modes()).await.ok().flatten().flatten()) },
+            async {
+                Ok(in_time(short, codex.allowed_sandbox_modes())
+                    .await
+                    .ok()
+                    .flatten()
+                    .flatten())
+            },
         )?;
         Ok(Report {
             version,
@@ -449,8 +568,63 @@ impl CodexAccount {
         })
     }
 
+    /// Checks an account that spends a ChatGPT plan.
+    async fn check_plan(&self, plan: &Plan, provider: ServerProvider) -> ServerProvider {
+        let mut provider = self.blank(provider);
+        plan::without_unshared(&mut provider);
+        provider.models = Vec::new();
+        provider.runtime_paths = Some(ServerProviderRuntimePaths {
+            home_path: self.layout.shared_home().to_string_lossy().into_owned(),
+            shadow_home_path: self
+                .launch
+                .home
+                .as_deref()
+                .filter(|home| *home != self.layout.shared_home())
+                .map(|home| home.to_string_lossy().into_owned()),
+        });
+        provider.status = State::Warning;
+        provider.installed = process::locate(self.program_name(), &self.env).is_some();
+        if !provider.installed {
+            provider.auth = snapshot::auth(Auth::Unauthenticated);
+            provider.message = Some("Set up Codex to get started.".to_owned());
+            return provider;
+        }
+        provider.version = self.cli_version().await;
+        if !plan.describe(&mut provider) {
+            return provider;
+        }
+        let limit = Instant::now() + CHECK_LIMIT;
+        match timeout_at(limit, self.ask(limit - MARGIN)).await {
+            Ok(Ok(report)) => {
+                provider.status = State::Ready;
+                provider.version = report.version.or(provider.version);
+                provider.skills = report.skills;
+                provider.supported_runtime_modes = report.modes;
+                provider.models = with_own_models(
+                    report.models.unwrap_or_default(),
+                    &self.settings.custom_models,
+                    None,
+                );
+            }
+            Ok(Err(error)) => {
+                tracing::warn!(%error, "codex could not use a ChatGPT connection");
+                provider.message = Some(PLAN_FAILED.to_owned());
+            }
+            Err(_) => {
+                self.release().await;
+                provider.message = Some(PLAN_FAILED.to_owned());
+            }
+        }
+        let mut provider = with_shipped_models(provider);
+        plan::without_unshared(&mut provider);
+        provider
+    }
+
     /// Asks the program how the account is doing.
     pub(crate) async fn check(&self, provider: ServerProvider) -> ServerProvider {
+        if let Some(plan) = &self.plan {
+            return self.check_plan(plan, provider).await;
+        }
         let limit = Instant::now() + CHECK_LIMIT;
         let mut provider = self.blank(provider);
         let report = match timeout_at(limit, self.ask(limit - MARGIN)).await {
@@ -458,7 +632,11 @@ impl CodexAccount {
             Ok(Err(error)) => {
                 provider.status = State::Error;
                 provider.installed = !matches!(error, Error::Spawn { .. });
-                provider.version = if provider.installed { self.cli_version().await } else { None };
+                provider.version = if provider.installed {
+                    self.cli_version().await
+                } else {
+                    None
+                };
                 provider.message = Some(self.failure(&error));
                 return with_shipped_models(provider);
             }
@@ -501,13 +679,17 @@ impl CodexAccount {
         if report.models.is_none() {
             provider.status = State::Warning;
             if provider.message.is_none() {
-                provider.message = Some("Codex did not return its model catalog in time.".to_owned());
+                provider.message =
+                    Some("Codex did not return its model catalog in time.".to_owned());
             }
         }
         provider.models = with_own_models(
             report.models.unwrap_or_default(),
             &self.settings.custom_models,
-            report.config.as_ref().and_then(|config| config["service_tier"].as_str()),
+            report
+                .config
+                .as_ref()
+                .and_then(|config| config["service_tier"].as_str()),
         );
         with_shipped_models(provider)
     }
@@ -557,6 +739,9 @@ impl CodexAccount {
         &self,
     ) -> Option<(ServerProviderUsageLimits, Option<ServerProviderAuth>)> {
         let checked_at = now();
+        if self.plan.is_some() {
+            return Some((plan::limits(&checked_at), None));
+        }
         let limit = Instant::now() + CHECK_LIMIT;
         let failed = |message: String| {
             usage::unavailable(checked_at.clone(), usage::ProbeFailed, Some(message))
@@ -571,9 +756,17 @@ impl CodexAccount {
             if signed_out(&account) {
                 return Ok(None);
             }
-            let who = |usage| account.account.as_ref().map(|account| signed_in_as(account, usage));
+            let who = |usage| {
+                account
+                    .account
+                    .as_ref()
+                    .map(|account| signed_in_as(account, usage))
+            };
             let Ok(Some(config)) = config else {
-                return Ok(Some((failed("Codex did not answer the config request.".to_owned()), who(None))));
+                return Ok(Some((
+                    failed("Codex did not answer the config request.".to_owned()),
+                    who(None),
+                )));
             };
             if !spends_plan(&account, &config.raw) {
                 let limits = usage::unavailable(checked_at.clone(), usage::Unsupported, None);
@@ -590,14 +783,23 @@ impl CodexAccount {
                 self.release().await;
                 Some((failed(usage_failure(&error)), None))
             }
-            Err(_) => Some((failed("Codex did not answer the usage request.".to_owned()), None)),
+            Err(_) => Some((
+                failed("Codex did not answer the usage request.".to_owned()),
+                None,
+            )),
         }
     }
 
     /// The skills Codex finds in a folder, read from disk again.
     pub(crate) async fn skills(&self, folder: &str) -> Result<Vec<ServerProviderSkill>, Error> {
         let launch = self.probe_launch();
-        let read = async |fresh| self.process.get(&launch, fresh).await?.reload_skills(folder).await;
+        let read = async |fresh| {
+            self.process
+                .get(&launch, fresh)
+                .await?
+                .reload_skills(folder)
+                .await
+        };
         let work = async {
             match read(false).await {
                 // The process may have ended meanwhile.
@@ -605,15 +807,21 @@ impl CodexAccount {
                 skills => skills,
             }
         };
-        let skills = tokio::time::timeout(CHECK_LIMIT, work).await.map_err(|_| Error::Timeout {
-            method: "skills/list".to_owned(),
-        })??;
+        let skills = tokio::time::timeout(CHECK_LIMIT, work)
+            .await
+            .map_err(|_| Error::Timeout {
+                method: "skills/list".to_owned(),
+            })??;
         Ok(skills.into_iter().map(skill).collect())
     }
 
     /// Spends one credit that resets a usage limit; only ever on the user's command.
     pub(crate) async fn consume_reset_credit(&self, key: &str) -> Result<String, Error> {
-        self.process.get(&self.probe_launch(), false).await?.consume_reset_credit(key).await
+        self.process
+            .get(&self.probe_launch(), false)
+            .await?
+            .consume_reset_credit(key)
+            .await
     }
 }
 
@@ -635,13 +843,18 @@ async fn read_usage(codex: &Codex, limit: Instant) -> Result<AccountUsage, Strin
 fn listed_model(model: &vanish_codex::Model) -> Option<ServerProviderModel> {
     serde_json::to_value(model)
         .and_then(serde_json::from_value)
-        .inspect_err(|error| tracing::warn!(%error, slug = model.slug, "a model of Codex was left out"))
+        .inspect_err(
+            |error| tracing::warn!(%error, slug = model.slug, "a model of Codex was left out"),
+        )
         .ok()
 }
 
 fn with_shipped_models(mut provider: ServerProvider) -> ServerProvider {
-    let missing =
-        codex_update_required(&provider.models, provider.version.as_deref(), snapshot::clock());
+    let missing = codex_update_required(
+        &provider.models,
+        provider.version.as_deref(),
+        snapshot::clock(),
+    );
     provider.update_required_models = (!missing.is_empty()).then_some(missing);
     if let Some(catalog) = models::catalog("codex") {
         catalog.apply(&mut provider.models, codex_family);

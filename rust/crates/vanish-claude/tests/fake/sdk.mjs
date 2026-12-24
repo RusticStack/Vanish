@@ -14,16 +14,21 @@ async function* replay(input, options) {
   const opens = entries.flatMap((entry, i) => (entry.frame?.type === "query.open" ? [i] : []));
   const at = opens[Number(env.VANISH_SEGMENT)];
   for (const [key, want] of Object.entries(entries[at].frame.options)) {
-    if (!isDeepStrictEqual(options[key], want)) {
-      yield marker(`mismatch: option ${key} is ${JSON.stringify(options[key])}`);
+    // The worker hands settings over as a file.
+    const got =
+      key === "settings" && typeof options[key] === "string"
+        ? JSON.parse(readFileSync(options[key], "utf8"))
+        : options[key];
+    if (!isDeepStrictEqual(got, want)) {
+      yield marker(`mismatch: option ${key} is ${JSON.stringify(got)}`);
     }
   }
   let permission;
   for (const entry of entries.slice(at + 1)) {
     const { frame } = entry;
-    if (entry.type === "runtime_exit") return;
+    if (entry.type === "runtime_exit") break;
     if (entry.type === "expect_outbound") {
-      if (frame.type === "query.open") return;
+      if (frame.type === "query.open") break;
       // The adapter finding the subagent's earlier thread among its own records.
       if (frame.type === "subagent.lookup") continue;
       if (frame.type === "prompt.offer") {
@@ -51,6 +56,8 @@ async function* replay(input, options) {
       yield frame;
     }
   }
+  // Tells a test that nothing more follows, so it need not wait to find out.
+  yield marker("replay_done");
 }
 
 // Each prompt is a command; see tests/host.rs.
@@ -58,10 +65,18 @@ async function* scripted(input, options) {
   for (;;) {
     const { value, done } = await input.next();
     if (done) return;
-    const [command, ...rest] = value.message.content.split(" ");
+    const { content } = value.message;
+    const [command, ...rest] = (typeof content === "string" ? content : content.at(-1).text).split(" ");
     const argument = rest.join(" ");
     if (command === "env") {
       yield result(options.env[argument] ?? "<unset>");
+    } else if (command === "started-as") {
+      // How this query was asked to begin.
+      const { sessionId, resume, forkSession, cwd } = options;
+      yield result(JSON.stringify({ sessionId, resume, forkSession, cwd, configDir: options.env.CLAUDE_CONFIG_DIR, taskList: options.env.CLAUDE_CODE_TASK_LIST_ID }));
+    } else if (command === "settings") {
+      // Where the settings were handed over, and what is there.
+      yield result(JSON.stringify([options.settings, readFileSync(options.settings, "utf8")]));
     } else if (command === "pid") {
       yield result(String(process.pid));
     } else if (command === "crash") {

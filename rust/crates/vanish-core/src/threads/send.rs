@@ -9,19 +9,21 @@ use vanish_contracts::{
     OrchestrationV2CommandMessageDispatchDispatchModeRestartActive as RestartActive,
     OrchestrationV2CommandMessageDispatchDispatchModeStartImmediately as StartImmediately,
     OrchestrationV2CommandMessageDispatchDispatchModeSteerActive as SteerActive,
-    OrchestrationV2ConversationMessage, OrchestrationV2CreationSource, OrchestrationV2ProviderTurn,
-    OrchestrationV2ProviderTurnStatus, OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus,
-    OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus, OrchestrationV2TurnItemUserMessage,
+    OrchestrationV2CommandQueuedMessagePromoteToSteer, OrchestrationV2ConversationMessage,
+    OrchestrationV2CreationSource, OrchestrationV2ProviderTurn, OrchestrationV2ProviderTurnStatus,
+    OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus, OrchestrationV2TurnItem,
+    OrchestrationV2TurnItemStatus, OrchestrationV2TurnItemUserMessage,
     OrchestrationV2UserMessageInputIntent as InputIntent, RunId, ScheduledTaskId, ThreadId, lit,
 };
 use vanish_db::rusqlite::Connection;
 
-use super::{ThreadError, Threads, live};
+use super::{ThreadError, Threads, instance_enabled, live};
 use crate::decide::View;
 use crate::decide::runs::output_request_problem;
 use crate::decide::thread_state::is_compaction_command;
 use crate::ids;
 use crate::model::{DispatchResult, DomainEvent, Error};
+use crate::store::reads;
 
 /// How a message reaches a chat that may be working.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,7 +94,10 @@ struct Target {
 }
 
 /// The newest running run whose provider turn is running.
-fn steerable_run(view: &View<'_>, thread_id: &ThreadId) -> Result<Option<RunId>, Error> {
+fn steerable_run(
+    view: &View<'_>,
+    thread_id: &ThreadId,
+) -> Result<Option<OrchestrationV2Run>, Error> {
     let mut runs = view.live_runs(thread_id)?;
     runs.retain(|run| run.status == RunStatus::Running);
     runs.sort_by_key(|run| std::cmp::Reverse(run.ordinal));
@@ -100,16 +105,44 @@ fn steerable_run(view: &View<'_>, thread_id: &ThreadId) -> Result<Option<RunId>,
         return Ok(None);
     }
     let turns: Vec<OrchestrationV2ProviderTurn> = view.open_records(thread_id, "provider_turn")?;
-    Ok(runs
-        .into_iter()
-        .find(|run| {
-            run.active_attempt_id.is_some()
-                && turns.iter().any(|turn| {
-                    turn.run_attempt_id == run.active_attempt_id
-                        && turn.status == OrchestrationV2ProviderTurnStatus::Running
-                })
+    Ok(runs.into_iter().find(|run| {
+        run.active_attempt_id.is_some()
+            && turns.iter().any(|turn| {
+                turn.run_attempt_id == run.active_attempt_id
+                    && turn.status == OrchestrationV2ProviderTurnStatus::Running
+            })
+    }))
+}
+
+/// The newest running turn a queued message may join by itself. Only a first look: the
+/// dispatcher decides again.
+fn joinable_run(
+    conn: &Connection,
+    thread_id: &ThreadId,
+) -> Result<Option<OrchestrationV2Run>, Error> {
+    let view = View::new(conn);
+    let Some(run) = steerable_run(&view, thread_id)? else {
+        return Ok(None);
+    };
+    if !reads::pending_runtime_requests(conn, thread_id)?.is_empty() {
+        return Ok(None);
+    }
+    let thread = match &run.provider_thread_id {
+        Some(id) => reads::provider_thread(conn, id)?,
+        None => None,
+    };
+    let session = match thread.and_then(|thread| thread.provider_session_id) {
+        Some(id) => reads::provider_sessions(conn, thread_id)?
+            .into_iter()
+            .find(|session| session.id == id),
+        None => None,
+    };
+    Ok(session
+        .is_some_and(|session| {
+            let turns = &session.capabilities.turns;
+            turns.supports_active_steering && turns.active_steering_interrupts_tools != Some(true)
         })
-        .map(|run| run.id))
+        .then_some(run))
 }
 
 fn sent_records(
@@ -161,7 +194,7 @@ impl Threads {
                 let steerable = if mode == SendMode::Queue {
                     None
                 } else {
-                    steerable_run(&View::new(conn), &id)?
+                    steerable_run(&View::new(conn), &id)?.map(|run| run.id)
                 };
                 Ok(Ok(Target { thread, steerable }))
             })
@@ -228,6 +261,49 @@ impl Threads {
             });
         }
         self.deliver(input, mode, dispatch_mode).await
+    }
+
+    /// Moves a queued message into the running turn, as a scheduled task does. `false` when no
+    /// turn takes it as it is; it then stays queued.
+    pub async fn steer_queued(
+        &self,
+        thread_id: &ThreadId,
+        command_id: CommandId,
+        queued_run_id: &RunId,
+    ) -> Result<bool, ThreadError> {
+        let id = thread_id.clone();
+        let found = self
+            .env
+            .store
+            .read(move |conn| {
+                Ok(match joinable_run(conn, &id)? {
+                    Some(run) => reads::thread(conn, &id)?.map(|thread| (run, thread.project_id)),
+                    None => None,
+                })
+            })
+            .await?;
+        let Some((run, project_id)) = found else {
+            return Ok(false);
+        };
+        if !instance_enabled(
+            &self.env.settings.settings(),
+            Some(&project_id),
+            &run.provider_instance_id,
+        ) {
+            return Ok(false);
+        }
+        self.dispatch(OrchestrationV2Command::QueuedMessagePromoteToSteer(
+            OrchestrationV2CommandQueuedMessagePromoteToSteer {
+                r#type: lit::QueuedMessagePromoteToSteer,
+                command_id,
+                thread_id: thread_id.clone(),
+                queued_run_id: queued_run_id.clone(),
+                target_run_id: run.id,
+                unattended: Some(true),
+            },
+        ))
+        .await?;
+        Ok(true)
     }
 
     async fn deliver(

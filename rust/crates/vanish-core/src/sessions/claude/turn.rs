@@ -26,13 +26,13 @@ use crate::ids;
 use crate::model::{IdRequest, IdSource, SteerStatus, TerminalStatus, Update};
 use crate::sessions::bridge::{
     ErrorItem, Failure, ItemPositions, Position, TextBuffer, TextItem, TextKind, TurnScope,
-    item_update, provider_failure, strong_ref, terminal, turn_item, weak_ref,
+    provider_failure, strong_ref, terminal, turn_item, weak_ref,
 };
 
 /// How often streamed text is written.
 const TEXT_INTERVAL: Duration = Duration::from_millis(50);
 const STOP_HOOK: &str = "Stop hook asked Claude to continue";
-const BYPASS_DOWNGRADE: &str = "T3 could not confirm Claude bypass permissions here, so Full access is running with approval checks.";
+const BYPASS_DOWNGRADE: &str = "Vanish could not confirm Claude bypass permissions here, so Full access is running with approval checks.";
 
 /// What a turn is started with.
 pub(super) struct TurnStart<'a> {
@@ -961,9 +961,5 @@ impl Turn {
         }
         out.push(self.record_update());
         Box::new(end)
-    }
-
-    pub(super) fn item(&self, item: OrchestrationV2TurnItem) -> Update {
-        item_update(&self.scope.driver, item)
     }
 }

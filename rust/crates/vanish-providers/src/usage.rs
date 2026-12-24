@@ -6,20 +6,26 @@ use std::collections::HashMap;
 use serde::Deserialize;
 use serde_json::Value;
 use vanish_contracts::{
-    DateTimeUtc, HttpQuotaAccountWindowsItemKind as Kind, ServerProviderResetCredits,
-    ServerProviderUsageLimits, ServerProviderUsageLimitsUnavailable,
+    DateTimeUtc, HttpQuotaAccountWindowsItemKind as Kind, ServerProvider,
+    ServerProviderResetCredits, ServerProviderUsageLimits, ServerProviderUsageLimitsUnavailable,
     ServerProviderUsageLimitsUnavailableReason, ServerProviderUsageWindow,
 };
 
 use crate::version::alphabetical;
 
-pub(crate) use vanish_contracts::ServerProviderUsageLimitsUnavailableReason::{ProbeFailed, Unsupported};
+pub(crate) use vanish_contracts::ServerProviderUsageLimitsUnavailableReason::{
+    ProbeFailed, Unsupported,
+};
 
 const SESSION_MINS: u64 = 5 * 60;
 const WEEK_MINS: u64 = 7 * 24 * 60;
 
 fn clamp(percent: f64) -> f64 {
-    if percent.is_finite() { percent.clamp(0.0, 100.0) } else { 0.0 }
+    if percent.is_finite() {
+        percent.clamp(0.0, 100.0)
+    } else {
+        0.0
+    }
 }
 
 fn sort(windows: &mut [ServerProviderUsageWindow]) {
@@ -75,16 +81,24 @@ pub(crate) fn codex_window(window: &vanish_codex::UsageWindow) -> ServerProvider
         label: window.label.clone(),
         used_percent: clamp(window.used_percent),
         resets_at: window.resets_at.clone(),
-        window_duration_mins: window.window_duration_mins.and_then(|mins| u64::try_from(mins).ok()),
+        window_duration_mins: window
+            .window_duration_mins
+            .and_then(|mins| u64::try_from(mins).ok()),
     }
 }
 
-pub(crate) fn codex(checked_at: String, usage: &vanish_codex::AccountUsage) -> ServerProviderUsageLimits {
+pub(crate) fn codex(
+    checked_at: String,
+    usage: &vanish_codex::AccountUsage,
+) -> ServerProviderUsageLimits {
     ServerProviderUsageLimits {
-        reset_credits: usage.reset_credits.as_ref().map(|credits| ServerProviderResetCredits {
-            available_count: u64::try_from(credits.available_count).unwrap_or(0),
-            next_expires_at: credits.next_expires_at.clone(),
-        }),
+        reset_credits: usage
+            .reset_credits
+            .as_ref()
+            .map(|credits| ServerProviderResetCredits {
+                available_count: u64::try_from(credits.available_count).unwrap_or(0),
+                next_expires_at: credits.next_expires_at.clone(),
+            }),
         ..limits(checked_at, usage.windows.iter().map(codex_window).collect())
     }
 }
@@ -103,7 +117,10 @@ struct Budget {
     limit: Money,
 }
 
-#[expect(clippy::cast_precision_loss, reason = "amounts of money are far below 2^53")]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "amounts of money are far below 2^53"
+)]
 fn spent(rate_limits: &Value) -> Option<f64> {
     let share = |used: Option<f64>, limit: Option<f64>| {
         let (used, limit) = (used?, limit?);
@@ -126,8 +143,16 @@ fn spent(rate_limits: &Value) -> Option<f64> {
     if extra["is_enabled"] != true {
         return None;
     }
-    share(extra["used_credits"].as_f64(), extra["monthly_limit"].as_f64())
-        .or_else(|| extra["utilization"].as_f64().filter(|percent| *percent >= 0.0).map(clamp))
+    share(
+        extra["used_credits"].as_f64(),
+        extra["monthly_limit"].as_f64(),
+    )
+    .or_else(|| {
+        extra["utilization"]
+            .as_f64()
+            .filter(|percent| *percent >= 0.0)
+            .map(clamp)
+    })
 }
 
 fn iso(value: &Value) -> Option<String> {
@@ -140,7 +165,11 @@ pub(crate) fn claude(checked_at: String, answer: &Value) -> ServerProviderUsageL
     let rate_limits = &answer["rate_limits"];
     let available = answer["rate_limits_available"] == true;
     if !available || !rate_limits.is_object() {
-        return unavailable(checked_at, if available { ProbeFailed } else { Unsupported }, None);
+        return unavailable(
+            checked_at,
+            if available { ProbeFailed } else { Unsupported },
+            None,
+        );
     }
     let mut windows = Vec::new();
     for (id, kind, label, mins) in [
@@ -160,9 +189,10 @@ pub(crate) fn claude(checked_at: String, answer: &Value) -> ServerProviderUsageL
         }
     }
     for entry in rate_limits["model_scoped"].as_array().into_iter().flatten() {
-        let (Some(name), Some(percent)) =
-            (entry["display_name"].as_str(), entry["utilization"].as_f64())
-        else {
+        let (Some(name), Some(percent)) = (
+            entry["display_name"].as_str(),
+            entry["utilization"].as_f64(),
+        ) else {
             continue;
         };
         windows.push(scoped(name, percent, iso(&entry["resets_at"])));
@@ -178,10 +208,44 @@ pub(crate) fn claude(checked_at: String, answer: &Value) -> ServerProviderUsageL
         });
     }
     let extra = &rate_limits["extra_usage"];
-    let nothing_to_spend = extra["is_enabled"] == true && extra["monthly_limit"].as_f64() == Some(0.0);
+    let nothing_to_spend =
+        extra["is_enabled"] == true && extra["monthly_limit"].as_f64() == Some(0.0);
     ServerProviderUsageLimits {
         zero_spend_cap: nothing_to_spend.then_some(true),
         ..limits(checked_at, windows)
+    }
+}
+
+/// The window a session of Claude Code reported. A limit of one model has no name of its own there:
+/// it is the one the last full reading listed.
+pub(crate) fn claude_event(
+    limit: &vanish_claude::event::RateLimit,
+    shown: Option<&ServerProviderUsageLimits>,
+) -> Option<ServerProviderUsageWindow> {
+    let percent = limit.utilization? * 100.0;
+    let resets_at = limit
+        .resets_at
+        .and_then(|seconds| DateTimeUtc::from_epoch_millis(seconds.checked_mul(1000)?).ok())
+        .map(|at| at.to_string());
+    let window = |kind, label: &str, mins| ServerProviderUsageWindow {
+        id: limit.window.clone().unwrap_or_default(),
+        kind,
+        label: label.to_owned(),
+        used_percent: clamp(percent),
+        resets_at: resets_at.clone(),
+        window_duration_mins: Some(mins),
+    };
+    match limit.window.as_deref()? {
+        "five_hour" => Some(window(Kind::Session, "Session", SESSION_MINS)),
+        "seven_day" => Some(window(Kind::Weekly, "Weekly", WEEK_MINS)),
+        "seven_day_overage_included" => {
+            let model = shown?
+                .windows
+                .iter()
+                .find(|window| window.id.starts_with("seven_day_"))?;
+            Some(scoped(&model.label, percent, resets_at))
+        }
+        _ => None,
     }
 }
 
@@ -217,9 +281,32 @@ fn scoped(name: &str, percent: f64, resets_at: Option<String>) -> ServerProvider
 pub(crate) struct Live {
     /// When a session last changed a window.
     changed: HashMap<String, String>,
+    /// What the program last answered when it was asked.
+    full: Option<ServerProviderUsageLimits>,
+    /// What sessions said later, the last word on each window.
+    streamed: Vec<ServerProviderUsageLimits>,
+    /// When it was last read who is signed in.
+    pub(crate) login_checked_at: Option<String>,
 }
 
 impl Live {
+    /// When the sign-in was read, and each reading of the limits with whether it is only a part.
+    pub(crate) fn facts(
+        &self,
+        shown: &ServerProvider,
+    ) -> (Option<String>, Vec<(ServerProviderUsageLimits, bool)>) {
+        let full = match &self.full {
+            Some(full) => Some((full.clone(), false)),
+            // Kept from an earlier run, which mixed what was asked with what was streamed.
+            None => shown.usage_limits.clone().map(|limits| (limits, true)),
+        };
+        let streamed = self.streamed.iter().map(|limits| (limits.clone(), true));
+        (
+            self.login_checked_at.clone(),
+            full.into_iter().chain(streamed).collect(),
+        )
+    }
+
     /// Takes over what a session reports. `None` when that changes nothing.
     pub(crate) fn report(
         &mut self,
@@ -227,7 +314,10 @@ impl Live {
         windows: Vec<ServerProviderUsageWindow>,
         now: &str,
     ) -> Option<ServerProviderUsageLimits> {
-        if shown.and_then(|shown| shown.unavailable.as_ref()).is_some_and(|u| u.reason == Unsupported) {
+        if shown
+            .and_then(|shown| shown.unavailable.as_ref())
+            .is_some_and(|u| u.reason == Unsupported)
+        {
             return None;
         }
         let mut merged = shown.map(|shown| shown.windows.clone()).unwrap_or_default();
@@ -237,13 +327,18 @@ impl Live {
             let known = merged.iter_mut().find(|known| known.id == window.id);
             if let Some(known) = &known {
                 window.resets_at = window.resets_at.or_else(|| known.resets_at.clone());
-                window.window_duration_mins = window.window_duration_mins.or(known.window_duration_mins);
+                window.window_duration_mins =
+                    window.window_duration_mins.or(known.window_duration_mins);
             }
             // The same limits come again with every token count.
             if known.as_deref() == Some(&window) {
                 continue;
             }
             self.changed.insert(window.id.clone(), now.to_owned());
+            self.streamed
+                .retain(|earlier| earlier.windows.iter().all(|known| known.id != window.id));
+            self.streamed
+                .push(limits(now.to_owned(), vec![window.clone()]));
             changed = true;
             match known {
                 Some(known) => *known = window,
@@ -258,7 +353,10 @@ impl Live {
             reset_credits: shown.and_then(|shown| shown.reset_credits.clone()),
             unavailable: match shown {
                 Some(shown) => shown.unavailable.clone(),
-                None => Some(ServerProviderUsageLimitsUnavailable { reason: ProbeFailed, message: None }),
+                None => Some(ServerProviderUsageLimitsUnavailable {
+                    reason: ProbeFailed,
+                    message: None,
+                }),
             },
             ..limits(now.to_owned(), merged)
         })
@@ -271,6 +369,16 @@ impl Live {
         shown: Option<ServerProviderUsageLimits>,
         checked: Option<ServerProviderUsageLimits>,
     ) -> Option<ServerProviderUsageLimits> {
+        if let Some(checked) = &checked
+            && checked
+                .unavailable
+                .as_ref()
+                .is_none_or(|unavailable| unavailable.reason != ProbeFailed)
+        {
+            self.streamed
+                .retain(|later| later.checked_at > checked.checked_at);
+            self.full = Some(checked.clone());
+        }
         let (Some(shown), Some(mut checked)) = (shown, checked.clone()) else {
             return checked;
         };
@@ -282,10 +390,20 @@ impl Live {
             Some(_) => return Some(checked),
             None => {}
         }
-        let newer = |id: &str| self.changed.get(id).is_some_and(|at| *at > checked.checked_at);
-        let newer: Vec<_> = shown.windows.into_iter().filter(|window| newer(&window.id)).collect();
+        let newer = |id: &str| {
+            self.changed
+                .get(id)
+                .is_some_and(|at| *at > checked.checked_at)
+        };
+        let newer: Vec<_> = shown
+            .windows
+            .into_iter()
+            .filter(|window| newer(&window.id))
+            .collect();
         if !newer.is_empty() {
-            checked.windows.retain(|window| !newer.iter().any(|newer| newer.id == window.id));
+            checked
+                .windows
+                .retain(|window| !newer.iter().any(|newer| newer.id == window.id));
             checked.windows.extend(newer);
             sort(&mut checked.windows);
             checked.checked_at = checked.checked_at.max(shown.checked_at);
@@ -314,16 +432,60 @@ mod tests {
     #[test]
     fn a_report_during_a_check_outlives_its_answer() {
         let mut live = Live::default();
-        let shown = limits("2026-01-01T00:00:00.000Z".to_owned(), vec![window("a", 1.0), window("b", 1.0)]);
-        assert!(live.report(Some(&shown), vec![window("a", 1.0)], "2026-01-01T00:00:05.000Z").is_none());
+        let shown = limits(
+            "2026-01-01T00:00:00.000Z".to_owned(),
+            vec![window("a", 1.0), window("b", 1.0)],
+        );
+        assert!(
+            live.report(
+                Some(&shown),
+                vec![window("a", 1.0)],
+                "2026-01-01T00:00:05.000Z"
+            )
+            .is_none()
+        );
         let shown = live
-            .report(Some(&shown), vec![window("a", 9.0)], "2026-01-01T00:00:05.000Z")
+            .report(
+                Some(&shown),
+                vec![window("a", 9.0)],
+                "2026-01-01T00:00:05.000Z",
+            )
             .unwrap();
-        let checked = limits("2026-01-01T00:00:04.000Z".to_owned(), vec![window("a", 5.0), window("b", 5.0)]);
+        let checked = limits(
+            "2026-01-01T00:00:04.000Z".to_owned(),
+            vec![window("a", 5.0), window("b", 5.0)],
+        );
         let settled = live.settle(Some(shown.clone()), Some(checked)).unwrap();
         assert_eq!(settled.windows, [window("a", 9.0), window("b", 5.0)]);
         let failed = unavailable("2026-01-01T00:00:06.000Z".to_owned(), ProbeFailed, None);
-        assert_eq!(live.settle(Some(shown.clone()), Some(failed)), Some(shown));
+        assert_eq!(
+            live.settle(Some(shown.clone()), Some(failed)),
+            Some(shown.clone())
+        );
+
+        // A delegated turn may start again after a full answer, not after what a session streamed.
+        let provider = ServerProvider {
+            usage_limits: Some(settled),
+            ..crate::snapshot::blank(
+                &vanish_contracts::ProviderInstanceId::new("codex").unwrap(),
+                &vanish_contracts::ProviderDriverKind::new("codex").unwrap(),
+                "Codex",
+                String::new(),
+            )
+        };
+        let read = |live: &Live| {
+            let (_, readings) = live.facts(&provider);
+            readings
+                .into_iter()
+                .map(|(limits, partial)| (limits.windows, partial))
+                .collect::<Vec<_>>()
+        };
+        let full = (vec![window("a", 5.0), window("b", 5.0)], false);
+        assert_eq!(read(&live), [full, (vec![window("a", 9.0)], true)]);
+        assert_eq!(
+            read(&Live::default()),
+            [(vec![window("a", 9.0), window("b", 5.0)], true)]
+        );
     }
 
     #[test]
