@@ -200,28 +200,4 @@ export interface ThreadsModule {
 
 /** The threads of every server. A key is `server/thread`. */
 
-
-
-export interface SettingsScope { server?: string | null; project?: string | null }
-export type ValueSource = "builtIn" | "server" | "projectFile" | "project";
-export type SaveStage = "saved" | "saving" | "waiting" | "failed";
-export interface ProjectAt { server: string; project: string }
-export interface Setting { value: unknown; source: ValueSource; mixed: boolean; serverOnly: boolean; save: SaveStage; error?: string | null; projects: ProjectAt[] }
-export interface Layer { source: ValueSource; value: unknown }
-export interface SampleServer { server: string; settings: unknown; away: boolean; refuses?: string | null }
-export interface ServerSettingsModule {
-  now(scope: SettingsScope, path: string): Setting | null;
-  onChange(scope: SettingsScope, path: string, listener: (setting: Setting | null) => void): () => void;
-  layers(scope: SettingsScope, path: string): Layer[];
-  follow(): void;
-  set(scope: SettingsScope, path: string, value: unknown): void;
-  reset(scope: SettingsScope, path: string): void;
-  retry(scope: SettingsScope, path: string): void;
-  discard(scope: SettingsScope, path: string): void;
-  sample(servers: SampleServer[]): void;
-}
-
 export interface TextChange { at: number; text: string }
-
-export interface InstalledFont { family: string; monospace: boolean }
-export interface FontsModule { installed(): Promise<InstalledFont[]> }

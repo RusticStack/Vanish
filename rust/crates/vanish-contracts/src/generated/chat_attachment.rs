@@ -10,7 +10,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SnapShotSource {
     pub kind: lit::SnapShot,
@@ -49,7 +49,7 @@ ElementTree(Box<SnapShotAccessibilityElementTree>) = Some("element-tree"),
 check custom::accessibility;
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SnapShotAccessibilityFlatText {
     pub format: lit::FlatText,
@@ -58,7 +58,7 @@ pub struct SnapShotAccessibilityFlatText {
     pub truncated: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SnapShotAccessibilityElementTree {
     pub format: lit::ElementTree,
@@ -68,7 +68,7 @@ pub struct SnapShotAccessibilityElementTree {
     pub root: SnapShotAccessibilityNode,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SnapShotAccessibilityElementTreeImageSize {
     #[serde(deserialize_with = "de_u64")]
@@ -77,7 +77,7 @@ pub struct SnapShotAccessibilityElementTreeImageSize {
     pub height: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SnapShotAccessibilityNode {
     #[serde(deserialize_with = "de_string_4")]
@@ -118,7 +118,7 @@ pub struct SnapShotAccessibilityNode {
     pub children: Vec<SnapShotAccessibilityNode>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SnapShotAccessibilityNodeBounds {
     #[serde(deserialize_with = "de_u64_2")]
@@ -131,7 +131,7 @@ pub struct SnapShotAccessibilityNodeBounds {
     pub height: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SnapShotAccessibilityNodeState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -170,7 +170,7 @@ File(ChatFileAttachment) = Some("file"),
 other Unknown(ChatUnknownAttachment);
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatImageAttachment {
     pub r#type: lit::Image,
@@ -186,7 +186,7 @@ pub struct ChatImageAttachment {
     pub source: Option<SnapShotSource>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatUnknownAttachment {
     #[serde(deserialize_with = "de_string_7")]
@@ -201,7 +201,7 @@ pub struct ChatUnknownAttachment {
     pub size_bytes: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentChatFileAttachment {
     pub r#type: lit::File,
@@ -217,14 +217,14 @@ pub struct AgentChatFileAttachment {
     pub source: Option<PastedTextAttachmentSource>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PastedTextAttachmentSource {
     #[serde(rename = "_tag")]
     pub tag: lit::PastedText,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PersistChatAttachmentsError {
     #[serde(rename = "_tag")]
@@ -238,7 +238,7 @@ pub struct PersistChatAttachmentsError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PersistChatAttachmentsInput {
     pub thread_id: ThreadId,
@@ -246,7 +246,7 @@ pub struct PersistChatAttachmentsInput {
     pub attachments: Vec<UploadChatImageAttachment>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct UploadChatImageAttachment {
     #[serde(
@@ -268,7 +268,7 @@ pub struct UploadChatImageAttachment {
     pub source: Option<SnapShotSource>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PersistChatAttachmentsResult {
     pub attachments: Vec<ChatAttachment>,

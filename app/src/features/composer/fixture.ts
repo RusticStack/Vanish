@@ -155,7 +155,7 @@ const LONG_COMMAND = Array.from(
 const PATCH = `diff --git a/src/limits.ts b/src/limits.ts
 --- a/src/limits.ts
 +++ b/src/limits.ts
-@@ -1,9 +1,14 @@
+@@ -1,10 +1,13 @@
  import { store } from "./store";
  
 -const LIMIT = 100;
