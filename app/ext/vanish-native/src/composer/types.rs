@@ -29,10 +29,13 @@ fn all<A, B: From<A>>(items: Vec<A>) -> Vec<B> {
 /// What the agent may do without asking.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
 pub enum ComposerRuntimeMode {
+    #[prop(rename = "approval-required")]
     ApprovalRequired,
+    #[prop(rename = "auto-accept-edits")]
     AutoAcceptEdits,
     Auto,
     #[default]
+    #[prop(rename = "full-access")]
     FullAccess,
 }
 
