@@ -200,7 +200,7 @@ async fn receive(
 ) -> Result<(), CommandError> {
     let asset = create(core, key, resource).await?;
     let target = target(core, key)?;
-    let mut answer = check(crate::http::open(&target, &asset.relative_url).await).await?;
+    let mut answer = check(crate::http::open(&target, &asset.relative_url, &[]).await).await?;
     let total = answer.body().size_hint().exact();
 
     let mut name = to.file_name().unwrap_or_default().to_owned();

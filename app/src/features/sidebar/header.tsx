@@ -46,7 +46,8 @@ function ProjectLine(props: { project: ProjectEntry; close: () => void }) {
   );
 }
 
-function ScopeMenu() {
+/** Which projects and servers the list shows. */
+export function ScopeMenu() {
   const open = signal(false);
   const filter = signal("");
   const close = () => open.set(false);

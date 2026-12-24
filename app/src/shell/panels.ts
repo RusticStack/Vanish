@@ -4,6 +4,7 @@ import { computed, signal, Storage, untracked } from "nsh";
 import { chatKey, type ChatRef } from "./client";
 import { route } from "./navigation";
 import type { IconName } from "../ui";
+import { onPhone } from "../ui/form";
 
 export const surfaceKinds = {
   preview: { title: "Browser", icon: "globe", key: "b" },
@@ -84,7 +85,9 @@ const read = Storage.getItem(KEY)
   .then((text) => {
     const list: unknown = text ? JSON.parse(text) : [];
     if (!Array.isArray(list)) return;
-    states.set(new Map([...(list as [string, PanelState][]), ...untracked(states)]));
+    // On a phone a panel is a page of its own, and a chat opens as itself.
+    const stored = (list as [string, PanelState][]).map(([key, state]): [string, PanelState] => [key, onPhone() ? { ...state, open: false } : state]);
+    states.set(new Map([...stored, ...untracked(states)]));
   })
   .catch((error) => console.warn("the open panels could not be read", error));
 
@@ -203,6 +206,11 @@ export function reopenSurface() {
     openSurface(entry!.surface.kind, entry!.surface);
     return;
   }
+}
+
+/** Closes the panel of a chat that is not on screen any more. */
+export function closePanel(key: string) {
+  if (untracked(states).get(key)?.open) update(key, (state) => ({ ...state, open: false, maximized: false }));
 }
 
 /** Shows the empty panel's list, or the surface that was open. */

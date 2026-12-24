@@ -4,7 +4,7 @@ import { signal, untracked } from "nsh";
 import { chatKey, client, confirm, currentChat, findThread, navigate, setting, type ChatRef } from "../../shell/api";
 import { askAboutWorktree } from "../../shell/git";
 import { openPalette } from "../../shell/Palette";
-import { toast } from "../../ui";
+import { onPhone, toast } from "../../ui";
 import { sidebarData, type Action, type Verb } from "./data";
 import { rowsWillMove } from "./motion";
 import { clearSelection, scoped } from "./state";
@@ -75,7 +75,9 @@ export async function act(chats: ChatRef[], action: Action) {
   const done = sidebarData().run(chats, action);
   clearSelection();
   if (leaves) {
-    if (next) navigate({ name: "chat", chat: next });
+    // On a phone the list is what a chat was opened from.
+    if (onPhone()) navigate({ name: "home" });
+    else if (next) navigate({ name: "chat", chat: next });
     else newThread();
   }
   const past = undoable[action.verb];
@@ -122,5 +124,9 @@ export function newThread() {
   const member = only.length === 1 ? only[0]!.members[0] : null;
   if (member) return navigate({ name: "draft", server: member.server, projectId: member.id });
   if (from) return navigate({ name: "draft", server: from.server, projectId: from.projectId ?? null });
+  if (onPhone()) {
+    const first = untracked(() => client().projects()[0]);
+    return navigate({ name: "draft", server: first?.server ?? untracked(() => client().connections()[0]?.server) ?? "local", projectId: first?.id ?? null });
+  }
   navigate({ name: "home" });
 }

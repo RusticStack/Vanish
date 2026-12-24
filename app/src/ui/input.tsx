@@ -2,16 +2,14 @@ import { Text, View, type InputRef, type JSX } from "nsh";
 import { Input as Base } from "nsh/base";
 import { cx } from "./cx";
 import { trackEditable } from "./focus";
+import { onPhone } from "./form";
 import { Icon, type IconName } from "./icon";
 
 export type InputSize = "sm" | "compact" | "default" | "lg";
 
-const boxes: Record<InputSize, string> = {
-  sm: "min-h-7 px-2 rounded-lg",
-  compact: "min-h-7 px-2 rounded-md",
-  default: "min-h-8 px-2.5 rounded-lg",
-  lg: "min-h-9 px-3 rounded-lg",
-};
+const boxes: Record<InputSize, string> = onPhone()
+  ? { sm: "min-h-12 px-3.5 rounded-xl", compact: "min-h-11 px-3 rounded-lg", default: "min-h-12 px-3.5 rounded-xl", lg: "min-h-12 px-3.5 rounded-xl" }
+  : { sm: "min-h-7 px-2 rounded-lg", compact: "min-h-7 px-2 rounded-md", default: "min-h-8 px-2.5 rounded-lg", lg: "min-h-9 px-3 rounded-lg" };
 
 export interface InputProps {
   value?: string;
@@ -60,8 +58,9 @@ export function Input(props: InputProps) {
         ref={props.ref}
         class={cx(
           "min-w-0 flex-1 font-sans text-foreground placeholder:text-muted-foreground",
-          props.size === "compact" ? "text-xs" : "text-sm",
+          onPhone() ? "text-base" : props.size === "compact" ? "text-xs" : "text-sm",
           props.multiline && "max-h-64 min-h-16 py-1.5",
+          onPhone() && !props.multiline && "self-stretch",
         )}
         value={props.value}
         defaultValue={props.defaultValue}

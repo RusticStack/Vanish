@@ -78,6 +78,16 @@ function useShelfPush() {
 }
 
 export function Sidebar() {
+  return (
+    <View class="min-h-0 flex-1">
+      <Header />
+      <ThreadList />
+    </View>
+  );
+}
+
+/** The threads, or what a search for them finds. */
+export function ThreadList() {
   let list: ListRef | null = null;
   const push = useShelfPush();
   useOptions();
@@ -85,7 +95,6 @@ export function Sidebar() {
   registerRegion("sidebar", () => (list ? list.focus() : focusSearch()));
   return (
     <View class="min-h-0 flex-1">
-      <Header />
       <RecentSearches />
       <If when={query().trim() === ""} else={<SearchResults />}>
         <View class="min-h-0 flex-1">

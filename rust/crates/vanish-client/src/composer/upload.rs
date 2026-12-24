@@ -13,14 +13,13 @@ use hyper::body::{Body, Frame, SizeHint};
 use hyper::{Request, StatusCode};
 use hyper_util::rt::TokioIo;
 use serde_json::json;
-use tokio::net::TcpStream;
 use tokio::sync::{Semaphore, mpsc, oneshot, watch};
 use vanish_contracts::{ChatAttachment, methods};
 
 use super::files::{FileKind, Prepared};
 use super::wire::{Reply, call, run};
 use crate::core::Core;
-use crate::{Client, CommandError, ServerKey};
+use crate::{Client, CommandError, ServerKey, ServerTarget};
 
 const AT_ONCE: usize = 3;
 const CHUNK: usize = 128 * 1024;
@@ -121,13 +120,15 @@ impl Body for FileBody {
 }
 
 async fn post(
-    authority: &str,
-    target: &str,
+    server: &ServerTarget,
+    path: &str,
     mime: &str,
     body: FileBody,
 ) -> Result<StatusCode, CommandError> {
     let failed = |_| told("Upload failed");
-    let stream = TcpStream::connect(authority)
+    let authority =
+        crate::http::authority(&server.url).ok_or_else(|| told("Upload could not start"))?;
+    let stream = crate::reach::connect(authority, server.reach)
         .await
         .map_err(|_| told("Upload could not start"))?;
     let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
@@ -136,7 +137,7 @@ async fn post(
     let driver = tokio::task::spawn_local(connection);
     // Also when the upload is stopped half way.
     let _driver = AbortOnDrop(driver.abort_handle());
-    let request = Request::post(target)
+    let request = Request::post(path)
         .header("host", authority)
         .header("content-type", mime)
         .body(body)
@@ -185,12 +186,11 @@ async fn upload_now(
     });
     let place = call::<methods::AttachmentsCreateUploadUrl>(core, server, &about, false).await?;
     stored.replace(Some(place.attachment_id.clone()));
-    let url = core.with(|state| Some(state.servers.get(server)?.target.url.clone()));
-    let url = url.ok_or(CommandError::Stopped)?;
-    let authority = crate::http::authority(&url).ok_or_else(|| told("Upload could not start"))?;
+    let target = core.with(|state| Some(state.servers.get(server)?.target.clone()));
+    let target = target.ok_or(CommandError::Stopped)?;
     let (body, sent) = FileBody::open(prepared.path.clone(), prepared.size);
     let status = tokio::select! {
-        status = post(authority, &place.relative_url, &prepared.mime, body) => status?,
+        status = post(&target, &place.relative_url, &prepared.mime, body) => status?,
         () = watch_progress(sent, prepared.size, progress) => return Err(told("Upload timed out")),
     };
     if !status.is_success() {

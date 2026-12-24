@@ -1,16 +1,23 @@
 import { type JSX } from "nsh";
 import { HoverCard as Base } from "nsh/base";
 import { cx, popupFrom, popupSurface, popupTransition } from "./cx";
+import { onPhone } from "./form";
 
-/** Details that open beside what the pointer rests on. Everything in it is reachable another way. */
-export function HoverCard(props: {
+interface HoverCardProps {
   trigger: JSX.Element;
   children: JSX.Element;
   placement?: "top" | "bottom" | "left" | "right";
   align?: "start" | "center" | "end";
   disabled?: boolean;
   class?: string;
-}) {
+}
+
+/** Details that open beside what the pointer rests on; a finger rests on nothing. Everything in it is reachable another way. */
+export function HoverCard(props: HoverCardProps) {
+  return onPhone() ? props.trigger : <Card {...props} />;
+}
+
+function Card(props: HoverCardProps) {
   return (
     <Base
       trigger={props.trigger}

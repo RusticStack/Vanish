@@ -2,6 +2,7 @@ import { cleanup, effect, reduceMotion, Scroll, signal, Text, untracked, View, t
 import { Button as Press, Tab, Tabs as Base } from "nsh/base";
 import { Button } from "./button";
 import { cx, focusRing } from "./cx";
+import { onPhone, phone } from "./form";
 import { Icon, type IconName } from "./icon";
 import { ContextMenu, type MenuEntry } from "./menu";
 import { tooltip } from "./tooltip";
@@ -45,8 +46,8 @@ export function Tabs(props: {
               "flex-row items-center justify-center gap-1.5 disabled:opacity-64",
               focusRing,
               segmented()
-                ? "min-h-6 rounded-md px-2.5 text-xs text-muted-foreground hover:text-foreground selected:bg-input/72 selected:text-foreground"
-                : "min-h-8 border-b-2 border-transparent px-2.5 text-sm text-muted-foreground hover:text-foreground selected:border-primary selected:text-foreground",
+                ? cx("rounded-md text-muted-foreground hover:text-foreground selected:bg-input/72 selected:text-foreground", onPhone() ? "min-h-10 px-3.5 text-sm" : "min-h-6 px-2.5 text-xs")
+                : cx("border-b-2 border-transparent text-sm text-muted-foreground hover:text-foreground selected:border-primary selected:text-foreground", onPhone() ? "min-h-12 px-3.5" : "min-h-8 px-2.5"),
             )}
             onPress={() => props.onChange(tab().value)}
           >
@@ -132,6 +133,7 @@ export function DocumentTabs(props: {
                   ref={(view: ViewRef) => void views.set(id, view)}
                   class={cx(
                     "group min-h-7 flex-row items-center rounded-md data-dragging:opacity-50 data-drag-over:bg-primary/15",
+                    phone("min-h-11"),
                     on() ? "bg-accent" : "hover:bg-accent",
                   )}
                   tooltip={tooltip(tab().label)}
@@ -145,7 +147,7 @@ export function DocumentTabs(props: {
                   <Tab
                     selected={on()}
                     accessibilityLabel={tab().unsaved ? `${tab().label}, not saved yet` : tab().label}
-                    class={cx("min-h-7 flex-row items-center gap-1.5 rounded-md pl-2 pr-1", focusRing)}
+                    class={cx("min-h-7 flex-row items-center gap-1.5 rounded-md pl-2 pr-1", phone("min-h-11 pl-3"), focusRing)}
                     onPress={() => {
                       const now = performance.now();
                       props.onActivate(tab().id);
@@ -160,7 +162,7 @@ export function DocumentTabs(props: {
                   </Tab>
                   <Press
                     accessibilityLabel={`Close ${tab().label}`}
-                    class={cx("mr-0.5 size-5 items-center justify-center rounded-sm hover:bg-accent", focusRing)}
+                    class={cx("mr-0.5 size-5 items-center justify-center rounded-sm hover:bg-accent", phone("size-9"), focusRing)}
                     onPress={() => props.onClose(tab().id)}
                   >
                     <View class={cx("size-1.5 rounded-full bg-foreground group-hover:hidden", !tab().unsaved && "hidden")} />

@@ -4,6 +4,8 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use crate::Reach;
+
 /// A thread, message, item or project id.
 pub type Id = Arc<str>;
 
@@ -56,6 +58,8 @@ pub struct ServerTarget {
     pub this_machine: bool,
     /// Refuse a host that is a different server than the one saved.
     pub environment_id: Option<String>,
+    /// Where its address may lead.
+    pub reach: Reach,
     #[cfg(feature = "ts-server")]
     pub bearer: Option<String>,
 }
@@ -68,6 +72,7 @@ impl ServerTarget {
             url: url.into(),
             this_machine: false,
             environment_id: None,
+            reach: Reach::default(),
             #[cfg(feature = "ts-server")]
             bearer: None,
         }

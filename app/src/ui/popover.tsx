@@ -1,12 +1,13 @@
-import { type JSX } from "nsh";
+import { signal, type JSX } from "nsh";
 import { Popover as Base } from "nsh/base";
 import { cx, popupFrom, popupSurface, popupTransition } from "./cx";
+import { onPhone } from "./form";
+import { BottomSheet } from "./sheet";
 
 const widths = { auto: "", sm: "w-64", md: "w-80", lg: "w-96" };
 const paddings = { default: "p-4", compact: "px-3 py-2", none: "" };
 
-/** Content that floats beside its trigger until a press outside or Escape. */
-export function Popover(props: {
+export interface PopoverProps {
   trigger: JSX.Element;
   children: JSX.Element;
   width?: keyof typeof widths;
@@ -18,7 +19,35 @@ export function Popover(props: {
   onOpenChange?: (open: boolean) => void;
   /** It is gone and has given the focus back. */
   onClosed?: () => void;
-}) {
+  /** What a phone's sheet is called for screen readers. */
+  title?: string;
+}
+
+/** Content that floats beside its trigger until a press outside or Escape; on a phone a sheet at the bottom. */
+export function Popover(props: PopoverProps) {
+  return onPhone() ? <PhonePopover {...props} /> : <Floating {...props} />;
+}
+
+function PhonePopover(props: PopoverProps) {
+  const own = signal(false);
+  const change = (open: boolean) => {
+    own.set(open);
+    props.onOpenChange?.(open);
+  };
+  return (
+    <>
+      {/* It only hears the press on the trigger; the sheet is what opens. */}
+      <Base trigger={props.trigger} open={false} onOpenChange={(event) => event.open && change(true)}>
+        {null}
+      </Base>
+      <BottomSheet open={props.open ?? own()} onOpenChange={change} onClosed={props.onClosed} title={props.title ?? "Options"} padding={props.padding === "none" ? undefined : "px-4"}>
+        {props.children}
+      </BottomSheet>
+    </>
+  );
+}
+
+function Floating(props: PopoverProps) {
   return (
     <Base
       trigger={props.trigger}

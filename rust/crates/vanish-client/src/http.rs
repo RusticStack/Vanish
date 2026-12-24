@@ -4,9 +4,7 @@ use bytes::Bytes;
 use http_body_util::{BodyExt, Empty, Limited};
 use hyper::Request;
 use hyper::body::Incoming;
-use hyper::http::request::Builder;
 use hyper_util::rt::TokioIo;
-use tokio::net::TcpStream;
 
 use crate::ServerTarget;
 
@@ -78,9 +76,22 @@ impl Answer {
     }
 }
 
-/// Every request has a connection of its own: they are few, and long ones must not wait.
-async fn send(authority: &str, request: Builder) -> Result<Answer, HttpError> {
-    let stream = TcpStream::connect(authority).await?;
+/// Asks the server itself. Every request has a connection of its own: they are few, and long
+/// ones must not wait.
+pub(crate) async fn open(
+    server: &ServerTarget,
+    path: &str,
+    headers: &[(String, String)],
+) -> Result<Answer, HttpError> {
+    let authority = authority(&server.url).ok_or(HttpError::Address)?;
+    let (name, value) = crate::connection::APP_HEADER;
+    let mut request = Request::get(path)
+        .header("host", authority)
+        .header(name, value);
+    for (name, value) in headers.iter().chain(&server.credential_headers()) {
+        request = request.header(name, value);
+    }
+    let stream = crate::reach::connect(authority, server.reach).await?;
     let (mut sender, connection) =
         hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
     let driver = Driver(tokio::task::spawn_local(connection));
@@ -93,16 +104,13 @@ async fn send(authority: &str, request: Builder) -> Result<Answer, HttpError> {
     })
 }
 
+/// The whole answer, asked for with `headers` beside what every request carries.
 pub(crate) async fn get(
-    authority: &str,
-    target: &str,
+    server: &ServerTarget,
+    path: &str,
     headers: &[(String, String)],
 ) -> Result<Bytes, HttpError> {
-    let mut request = Request::get(target).header("host", authority);
-    for (name, value) in headers {
-        request = request.header(name, value);
-    }
-    let mut answer = send(authority, request).await?;
+    let mut answer = open(server, path, headers).await?;
     if !answer.status().is_success() {
         return Err(HttpError::Status(answer.status().as_u16()));
     }
@@ -111,19 +119,6 @@ pub(crate) async fn get(
         .await
         .map(|body| body.to_bytes())
         .map_err(|_| HttpError::Body)
-}
-
-/// Asks the server itself, with what every request to it carries.
-pub(crate) async fn open(server: &ServerTarget, path: &str) -> Result<Answer, HttpError> {
-    let authority = authority(&server.url).ok_or(HttpError::Address)?;
-    let (name, value) = crate::connection::APP_HEADER;
-    let mut request = Request::get(path)
-        .header("host", authority)
-        .header(name, value);
-    for (name, value) in server.credential_headers() {
-        request = request.header(name, value);
-    }
-    send(authority, request).await
 }
 
 #[cfg(test)]

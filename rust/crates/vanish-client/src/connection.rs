@@ -3,6 +3,7 @@
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
+use tokio::net::TcpStream;
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 use vanish_contracts as contracts;
@@ -15,6 +16,7 @@ use crate::backoff;
 use crate::config;
 use crate::core::{Control, Core, Session};
 use crate::mode::{Mode, Quiet};
+use crate::reach::{self, Reach, Trouble};
 use crate::{
     ConnectionStatus, Failure, FailureReason, Phase, ServerKey, ServerTarget, Stage, Wake,
 };
@@ -517,6 +519,26 @@ fn timed_out(label: &str) -> Failure {
     )
 }
 
+async fn open(url: &str, reach: Reach) -> std::io::Result<TcpStream> {
+    let authority = crate::http::authority(url).unwrap_or_default();
+    let stream = reach::connect(authority, reach).await?;
+    stream.set_nodelay(true)?;
+    Ok(stream)
+}
+
+fn no_way(target: &ServerTarget, error: std::io::Error) -> Failure {
+    if target.reach == Reach::Anywhere {
+        return connect_failure(&target.label, &error.into());
+    }
+    let trouble = reach::trouble(&error);
+    let reason = match trouble {
+        // Asking again cannot help: only another address can.
+        Trouble::NotTailnet => FailureReason::Configuration,
+        _ => FailureReason::Network,
+    };
+    Failure::new(reason, trouble.to_string())
+}
+
 fn connect_failure(label: &str, error: &ConnectError) -> Failure {
     let no_socket = format!("{label} could not establish a WebSocket connection.");
     match error {
@@ -583,7 +605,12 @@ async fn establish(
     })?;
     let mut headers = vec![(APP_HEADER.0.to_owned(), APP_HEADER.1.to_owned())];
     headers.extend(target.credential_headers());
-    let client = Client::connect(
+    let stream = tokio::time::timeout(OPEN_TIMEOUT, open(&url, target.reach))
+        .await
+        .map_err(|_| timed_out(label))?
+        .map_err(|error| no_way(target, error))?;
+    let client = Client::connect_over(
+        stream,
         &url,
         ClientOptions {
             headers,

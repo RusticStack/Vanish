@@ -141,7 +141,7 @@ pub fn update(text: &str) {
 }
 
 /// A notification about a thread; pressing it opens `link`. `tag` names the thread.
-pub fn notice(tag: &str, title: &str, text: &str, link: &str) {
+pub fn notice(tag: &str, title: &str, text: &str, link: &str, sound: bool) {
     let done = call(|env, app, class| {
         let strings = [tag, title, text, link].map(|s| string(env, s));
         let [tag, title, text, link] = strings;
@@ -149,13 +149,14 @@ pub fn notice(tag: &str, title: &str, text: &str, link: &str) {
         env.call_static_method(
             class,
             "notice",
-            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V",
             &[
                 app.context.as_obj().into(),
                 JValue::from(&tag),
                 JValue::from(&title),
                 JValue::from(&text),
                 JValue::from(&link),
+                JValue::from(sound),
             ],
         )?;
         Ok(())
@@ -188,6 +189,7 @@ extern "system" fn Java_dev_rusticstack_vanish_KeepAliveService_nativeStart<'a>(
     init(&mut env, &context);
     let mut host = lock();
     host.network = network != 0;
+    host.kept = true;
     host.shown.clear();
     host.start();
     host.say();
