@@ -6,7 +6,7 @@ import { askedToFind } from "../../shell/find";
 import { askAboutWorktree } from "../../shell/git";
 import { openPalette } from "../../shell/Palette";
 import { discardMessage, openUnsent, startNewChat } from "../../shell/unsent";
-import { onPhone, toast } from "../../ui";
+import { onePage, toast } from "../../ui";
 import { sidebarData, type Action, type ProjectEntry, type SearchHit, type Verb } from "./data";
 import { rowsWillMove } from "./motion";
 import { clearSelection, scoped } from "./state";
@@ -71,7 +71,7 @@ export async function carryOut(chats: readonly ChatRef[], verb: Verb | null, sen
   const done = send(step);
   if (leaves) {
     // On a phone the list is what a chat was opened from.
-    if (onPhone()) navigate({ name: "home" });
+    if (onePage()) navigate({ name: "home" });
     else if (next) navigate({ name: "chat", chat: next });
     else newThread();
   }
@@ -166,6 +166,6 @@ export function newThread() {
   const here = projectInUse();
   if (here) return startThread(here.server, here.projectId);
   // The first screen of a phone is the list itself, not a new chat.
-  if (onPhone()) return startThread(untracked(() => client().connections()[0]?.server) ?? "local", null);
+  if (onePage()) return startThread(untracked(() => client().connections()[0]?.server) ?? "local", null);
   navigate({ name: "home" });
 }

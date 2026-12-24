@@ -2,7 +2,7 @@
 import { List, signal, Text, untracked, View, type InputRef, type ListRef } from "nsh";
 import { Button as Press } from "nsh/base";
 import { timeAgo } from "../../shell/api";
-import { Button, cx, focusKeys, Icon, Kbd, SearchInput, Select, Skeleton, Spinner } from "../../ui";
+import { Button, cx, focusKeys, Icon, Kbd, onPhone, SearchInput, Select, Skeleton, Spinner } from "../../ui";
 import type { RunList, WorkflowRow, WorkflowTone } from "./data";
 import { refusals, scope, sending } from "./state";
 import { clock, counted } from "./words";
@@ -67,9 +67,13 @@ function Row(props: { row: WorkflowRow; now: number; current: boolean; onPick: (
     if (props.row.answered != null || pending() !== null) return phases.quiet;
     return phases[stalled() ? "input" : props.row.tone];
   };
+  const title = () => (
+    <Text class={cx("min-w-0 flex-1 truncate", onPhone() ? "text-base" : "text-sm", props.row.answered != null ? "text-muted-foreground line-through" : "text-foreground")}>{props.row.title}</Text>
+  );
+  const age = () => <Text class="shrink-0 text-xs tabular-nums text-muted-foreground">{timeAgo(props.row.since, props.now)}</Text>;
   return (
     <Press
-      class={cx("h-8 w-full flex-row items-center gap-2 border-l-2 pl-2.5 pr-3 outline-none", props.current ? "border-primary bg-accent" : "border-transparent hover:bg-accent/50")}
+      class={cx("w-full flex-row items-center border-l-2 outline-none", onPhone() ? "h-16 gap-3 pl-4.5 pr-5" : "h-8 gap-2 pl-2.5 pr-3", props.current && !onPhone() ? "border-primary bg-accent" : "border-transparent hover:bg-accent/50")}
       selected={props.current}
       accessibilityLabel={`${props.row.title}, ${phase()}, ${timeAgo(props.row.since, props.now)}`}
       onPress={props.onPick}
@@ -77,17 +81,32 @@ function Row(props: { row: WorkflowRow; now: number; current: boolean; onPick: (
       <If
         when={props.row.answered != null}
         else={
-          <If when={pending() !== null} else={<Icon name={marks[props.row.item]} size="sm" />}>
+          <If when={pending() !== null} else={<Icon name={marks[props.row.item]} size={onPhone() ? "md" : "sm"} />}>
             <Spinner size="sm" />
           </If>
         }
       >
         <Icon name="check" size="sm" tone="success" />
       </If>
-      <Text class={cx("min-w-0 flex-1 truncate text-sm", props.row.answered != null ? "text-muted-foreground line-through" : "text-foreground")}>{props.row.title}</Text>
-      <Track row={props.row} />
-      <Text class={cx("w-28 shrink-0 truncate text-xs", tint())}>{phase()}</Text>
-      <Text class="w-16 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{timeAgo(props.row.since, props.now)}</Text>
+      {onPhone() ? (
+        <View class="min-w-0 flex-1 gap-1">
+          <View class="flex-row items-center gap-3">
+            {title()}
+            {age()}
+          </View>
+          <View class="flex-row items-center gap-2">
+            <Text class={cx("min-w-0 flex-1 truncate text-sm", tint())}>{phase()}</Text>
+            <Track row={props.row} />
+          </View>
+        </View>
+      ) : (
+        <>
+          {title()}
+          <Track row={props.row} />
+          <Text class={cx("w-28 shrink-0 truncate text-xs", tint())}>{phase()}</Text>
+          <View class="w-16 shrink-0 items-end">{age()}</View>
+        </>
+      )}
     </Press>
   );
 }
@@ -189,7 +208,7 @@ export function ListPane(props: {
           each={keys()}
           class="min-h-0 flex-1"
           contentClass="py-1"
-          estimatedItemSize={32}
+          estimatedItemSize={onPhone() ? 64 : 32}
           role="list"
           accessibilityLabel={all() ? "Runs" : "Questions"}
           testID="workflow-list"

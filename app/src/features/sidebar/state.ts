@@ -183,6 +183,13 @@ export function selectTo(key: string) {
   selected.set(new Set(a < 0 ? [key] : threads.slice(Math.min(a, b), Math.max(a, b) + 1)));
 }
 
+/** One row of the selection: the menu of it is the menu of all. */
+export const firstSelected = () => {
+  const data = sidebarData();
+  const key = data.keys().find((item) => selected().has(item));
+  return key ? data.row(key).thread : null;
+};
+
 /** In the order of the list. */
 export function selectedChats(): ChatRef[] {
   const keys = untracked(selected);

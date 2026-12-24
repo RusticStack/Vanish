@@ -5,7 +5,7 @@ import { client } from "../../shell/api";
 import { FamilySections } from "../../shell/family";
 import { chooseEditor, editorsOf, openInEditor, preferredEditor } from "../../shell/files";
 import { GitSection, workspaceChoice, WorkspacePicker } from "../../shell/git";
-import { ContextMenu, cx, EditorIcon, Icon, onPhone, type MenuEntry } from "../../ui";
+import { ContextMenu, cx, EditorIcon, Icon, onePage, onPhone, type MenuEntry } from "../../ui";
 import { Automations } from "./automations";
 import { Blocks } from "./blocks";
 import { followPanel, type Beside, type ThreadPanelState } from "./data";
@@ -96,10 +96,10 @@ export function ThreadPanel(props: Beside) {
         <ContextMenu
           items={choices()}
           trigger={
-            <View class={cx("max-h-full", onPhone() ? "w-full" : "w-70 rounded-2xl border border-border bg-card")} accessibilityLabel="Thread details" role="group">
+            <View class={cx("max-h-full", onePage() ? "w-full" : "w-70 rounded-2xl border border-border bg-card")} accessibilityLabel="Thread details" role="group">
               <Scroll class="min-h-0 shrink" contentClass="p-2">
                 <Blocks render={content(panel)} />
-                <If when={nothing()}><Text class="px-2 py-1 text-xs text-muted-foreground">Right-click to choose what to show</Text></If>
+                <If when={nothing()}><Text class="px-2 py-1 text-xs text-muted-foreground">{onPhone() ? "Touch and hold to choose what to show" : "Right-click to choose what to show"}</Text></If>
               </Scroll>
             </View>
           }

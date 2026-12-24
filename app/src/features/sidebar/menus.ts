@@ -13,7 +13,7 @@ import { askGroup } from "./group-dialog";
 import { rowsWillMove } from "./motion";
 import { askMove } from "./move-dialog";
 import { askSnooze } from "./snooze-dialog";
-import { chosen, renaming, toggleGroup } from "./state";
+import { chosen, renaming, toggleGroup, toggleSelected } from "./state";
 
 export async function copy(text: string, what: string) {
   const written = await Clipboard.writeText(text).catch(() => "failed" as const);
@@ -138,6 +138,8 @@ export function threadEntries(row: ThreadRow): MenuEntry[] {
       : { label: times(settled ? "Un-settle" : "Settle", state.count), icon: settled ? "undo-2" : "circle-check", keys: many ? undefined : shortcutFor("thread.settle"), onSelect: () => void act(chats, { verb: settled ? "unsettle" : "settle" }) },
     state.canMarkUnread > 0 && { label: times("Mark unread", state.count), icon: "mail-open", onSelect: () => void act(chats, { verb: "markUnread" }) },
     "separator",
+    // With a mouse this is a click with Ctrl or Shift.
+    !many && onPhone() && { label: "Select", icon: "list-checks", onSelect: () => toggleSelected(rowKey(chat)) },
     !many && { label: "Rename…", icon: "pencil", keys: shortcutFor("thread.rename"), onSelect: () => void rename(chat, row.title) },
     { label: state.retitling > 0 ? "Regenerating…" : times("Regenerate title", state.count), icon: "sparkles", disabled: state.retitling > 0, onSelect: () => void act(chats, { verb: "retitle" }) },
     state.groups != null && { label: state.grouped > 0 ? "Move to group" : "Add to group", icon: "folder-input", items: groupItems(chats, state) },
