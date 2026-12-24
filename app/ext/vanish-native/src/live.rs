@@ -14,6 +14,7 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
+use nsh_core::element::CallbackArgs;
 use nsh_core::prelude::*;
 use tokio::sync::{Notify, oneshot};
 use vanish_client::contracts::Rpc;
@@ -111,7 +112,7 @@ pub async fn run() {
 /// `Callback::post` alone does not keep that order. What a module function posts that TSX called
 /// without waiting for a result comes in front of what a later call of the same turn posted. So
 /// nothing is posted from inside such a call: a task of its own hands everything over.
-pub(crate) fn tell<T: Ret + 'static>(listener: &Callback<T>, value: T) {
+pub(crate) fn tell<T: CallbackArgs + 'static>(listener: &Callback<T>, value: T) {
     let listener = listener.clone();
     #[expect(clippy::disallowed_methods, reason = "the one place that may")]
     let say = move || listener.post(value);
