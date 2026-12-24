@@ -1,7 +1,6 @@
 //! The whole core over one database, as the server puts it together: commands, effects, sessions
 //! and reactions. The test plays the agent: it gets each turn and says how it goes on.
 
-use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
@@ -12,8 +11,8 @@ use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinSet};
 use vanish_contracts::{
     DateTimeUtc, MessageId, OrchestrationV2AppThread, OrchestrationV2ProviderCapabilities,
-    OrchestrationV2ProviderThread, OrchestrationV2Run, ProviderDriverKind, ProviderInstanceId,
-    ProviderTurnId, ServerSettings, ThreadId,
+    OrchestrationV2ProviderThread, ProviderDriverKind, ProviderInstanceId, ProviderTurnId,
+    ServerSettings, ThreadId,
 };
 use vanish_core::decide::policy::LiveRuntimePolicy;
 use vanish_core::dispatch::{CommandSink as _, Completions, Dispatcher};
@@ -25,11 +24,11 @@ use vanish_core::model::{
     AppContextNote, BoxFuture, Clock, Command, DispatchResult, Error, ForkInput, OpenSession,
     Opened, ProjectCommand, ProjectRecord, ProviderAdapter, ProviderError, ProviderErrorKind,
     ProviderResult, ProviderSession, RequestAnswer, RollbackTarget, SettingsSource, SteerInput,
-    StoredEvent, TerminalStatus, TurnInput, Update,
+    TerminalStatus, TurnInput, Update,
 };
 use vanish_core::react::Reactors;
 use vanish_core::sessions::Sessions;
-use vanish_core::store::{Store, reads};
+use vanish_core::store::Store;
 use vanish_core::streams::Live;
 use vanish_core::testing::{Fixture, decode};
 use vanish_core::{Env, ids, recovery};
@@ -1065,8 +1064,6 @@ impl Server {
                 runs: bodies("SELECT body FROM runs ORDER BY thread_id, ordinal")?,
                 messages: bodies("SELECT body FROM messages ORDER BY row")?,
                 items: bodies("SELECT body FROM items ORDER BY thread_id, ordinal")?,
-                subagents: bodies("SELECT body FROM subagents ORDER BY rowid")?,
-                requests: bodies("SELECT body FROM records WHERE kind = 'request' ORDER BY rowid")?,
             })
         })
         .await
@@ -1109,38 +1106,6 @@ impl Server {
     pub fn calls(&self) -> Vec<Call> {
         self.disk.calls.lock().expect("calls").clone()
     }
-
-    pub async fn thread(&self, id: &ThreadId) -> OrchestrationV2AppThread {
-        let id = id.clone();
-        self.read(move |conn| reads::thread(conn, &id))
-            .await
-            .expect("thread")
-    }
-
-    pub async fn runs(&self, id: &ThreadId) -> Vec<OrchestrationV2Run> {
-        let id = id.clone();
-        self.read(move |conn| reads::runs(conn, &id)).await
-    }
-
-    /// The events stored for a thread, by type.
-    pub async fn events(&self, id: &ThreadId) -> Vec<StoredEvent> {
-        let id = id.clone();
-        self.read(move |conn| {
-            let mut statement =
-                conn.prepare("SELECT DISTINCT command_id FROM events WHERE thread_id = ?1")?;
-            let commands = statement
-                .query_map([id.as_str()], |row| row.get::<_, Option<String>>(0))?
-                .collect::<Result<BTreeSet<_>, _>>()?;
-            let mut events = Vec::new();
-            for command in commands.into_iter().flatten() {
-                if let Ok(command) = vanish_contracts::CommandId::new(command) {
-                    events.extend(reads::events_by_command(conn, &command)?);
-                }
-            }
-            Ok(events)
-        })
-        .await
-    }
 }
 
 /// The records as stored, in JSON.
@@ -1149,8 +1114,6 @@ pub struct Stored {
     pub runs: Vec<Value>,
     pub messages: Vec<Value>,
     pub items: Vec<Value>,
-    pub subagents: Vec<Value>,
-    pub requests: Vec<Value>,
 }
 
 impl Stored {
