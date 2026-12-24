@@ -8,7 +8,7 @@ import { ask } from "../asked";
 import { bytesText } from "../bytes";
 import { Unanswered } from "../servers";
 import { settingsData } from "../source";
-import { Heads, Line, None, type Col } from "./table";
+import { Heads, Line, None, Wide, type Col } from "./table";
 import { percent, spanText } from "./words";
 
 const periods = [5, 15, 30, 60].map((minutes) => ({ value: String(minutes), label: minutes === 60 ? "1 h" : `${minutes} min` }));
@@ -110,26 +110,28 @@ export function History(props: { server: string }) {
             >
               <None>Nothing was measured in this time yet.</None>
             </If>
-            <Heads cols={cols} />
-            <If when={shown().rows.length === 0}><None>No process was measured in this time.</None></If>
-            <Each of={shown().rows} key={(row) => row.key}>
-              {(row) => (
-                <Line
-                  cols={cols}
-                  label={row().name}
-                  cells={[
-                    <Text class="text-xs font-medium text-foreground truncate" tooltip={tooltip(row().command)}>{row().name}</Text>,
-                    () => row().kind,
-                    () => spanText(row().cpuSeconds * 1000),
-                    () => percent(row().peakCpu),
-                    () => bytesText(row().peakMemory),
-                    () => bytesText(row().read),
-                    () => bytesText(row().write),
-                    () => String(row().pid),
-                  ]}
-                />
-              )}
-            </Each>
+            <Wide>
+              <Heads cols={cols} />
+              <If when={shown().rows.length === 0}><None>No process was measured in this time.</None></If>
+              <Each of={shown().rows} key={(row) => row.key}>
+                {(row) => (
+                  <Line
+                    cols={cols}
+                    label={row().name}
+                    cells={[
+                      <Text class="text-xs font-medium text-foreground truncate" tooltip={tooltip(row().command)}>{row().name}</Text>,
+                      () => row().kind,
+                      () => spanText(row().cpuSeconds * 1000),
+                      () => percent(row().peakCpu),
+                      () => bytesText(row().peakMemory),
+                      () => bytesText(row().read),
+                      () => bytesText(row().write),
+                      () => String(row().pid),
+                    ]}
+                  />
+                )}
+              </Each>
+            </Wide>
           </View>
         )}
       </If>
