@@ -23,7 +23,9 @@ in the port decisions).
 - Every request: exactly one `Host`, naming the listener; no `Origin` but the server's own; and the
   header `x-vanish-app` (any value). Clients, and the MCP settings written for agents, must send it.
   Only GET and HEAD below `/api/assets/` go without the header, because image and video views
-  cannot add one; the signature in that address, which `vanish-workspace` checks, stands in for it.
+  cannot add one; the signature in that address, which `vanish-workspace` checks, stands in for it. So
+  does POST to `/api/hooks/<id>/<secret>`: whoever calls a webhook knows nothing of the header. The
+  app compares the secret and slows down who tries wrong ones.
 
 Refusals are 403 with `{ "code", "message" }`, the message in plain words.
 

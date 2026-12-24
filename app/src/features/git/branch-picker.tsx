@@ -5,7 +5,7 @@ import { Button as Press } from "nsh/base";
 import { Branches, Checkout, Git, Workspace, type Branch, type GitPlace, type PickedBranch } from "vanish-native";
 import { liveList, registerCommands, shortcutFor, type ChatProps } from "../../shell/api";
 import { instanceState } from "../../shell/instance";
-import { Button, ContextMenu, cx, focusKeys, focusRing, Icon, PanelRow, Popover, SearchInput, Spinner, Switch, toast, tooltip } from "../../ui";
+import { Button, ContextMenu, cx, focusKeys, focusRing, Icon, onPhone, PanelRow, phone, Popover, SearchInput, Spinner, Switch, toast, tooltip } from "../../ui";
 import { copy } from "./copy";
 import { errorText, follow, placeFor } from "./data";
 import { setWorkspaceChoice, workspaceChoice } from "./workspace";
@@ -17,7 +17,7 @@ export interface GitPickerProps extends ChatProps {
   onClose?: () => void;
 }
 
-const ROW = 28;
+const ROW = onPhone() ? 48 : 28;
 const TALLEST = 224;
 /** The last line, after the branches. No branch can have this name. */
 const CREATE = "..create";
@@ -116,7 +116,7 @@ export function BranchPopup(props: BranchPopupProps) {
                 items={[{ label: "Copy branch name", icon: "copy", onSelect: () => void copy(label(), "branch name") }]}
                 trigger={
                   <Press
-                    class={cx("h-7 flex-row items-center gap-2 rounded-md px-2 disabled:opacity-64", index() === at() && "bg-accent", focusRing)}
+                    class={cx("h-7 flex-row items-center gap-2 rounded-md px-2 disabled:opacity-64", phone("h-12"), index() === at() && "bg-accent", focusRing)}
                     focusable={false}
                     selected={props.base ? branch()?.name === props.chosen : branch()?.badge === "current"}
                     disabled={branch()?.held ?? false}

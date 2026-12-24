@@ -1220,14 +1220,18 @@ impl Context<'_> {
     }
 
     fn event(&self, event: &timeline::EventRow) -> ChatRowBody {
-        if !event.subagents.is_empty() {
+        // One that failed or waits stands by itself, without a list.
+        let alone = event.subagents.is_empty().then_some(&event.source);
+        let agents: Vec<ChatAgent> = event
+            .subagents
+            .iter()
+            .chain(alone)
+            .filter_map(|source| self.agent(&source.item))
+            .collect();
+        if !agents.is_empty() {
             let disclosure = event.agent_disclosure.as_ref();
             return ChatRowBody::Agents(ChatAgents {
-                agents: event
-                    .subagents
-                    .iter()
-                    .filter_map(|source| self.agent(&source.item))
-                    .collect(),
+                agents,
                 group: disclosure.map(|more| shared(&more.group_id)),
                 hidden: disclosure.map_or(0.0, |more| number(more.count as i64)),
                 open: disclosure.is_some_and(|more| more.expanded),

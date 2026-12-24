@@ -12,7 +12,7 @@ pub fn is_absolute(path: &str) -> bool {
             && matches!(bytes[2], b'/' | b'\\'))
 }
 
-fn is_windows(path: &str) -> bool {
+pub(super) fn is_windows(path: &str) -> bool {
     path.contains('\\') || path.as_bytes().get(1) == Some(&b':')
 }
 

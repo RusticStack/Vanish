@@ -386,6 +386,7 @@ literal!(
     "OrchestrationWorkflowFileError"
 );
 literal!(OrcaError, "OrcaError");
+literal!(QuitEffectsError, "QuitEffectsError");
 literal!(OrchestratorMcpFailure, "OrchestratorMcpFailure");
 literal!(Output, "output");
 literal!(PastedText, "pasted-text");

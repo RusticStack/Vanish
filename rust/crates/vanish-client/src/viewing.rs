@@ -179,7 +179,7 @@ async fn upgrade(
     let authority = http::authority(&target.url).ok_or(HandshakeError::Invalid(
         "the server's address is not understood",
     ))?;
-    let stream = TcpStream::connect(authority).await?;
+    let stream = crate::reach::connect(authority, target.reach).await?;
     stream.set_nodelay(true)?;
     let (name, value) = crate::connection::APP_HEADER;
     let mut headers = target.credential_headers();

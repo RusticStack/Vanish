@@ -889,7 +889,9 @@ impl Call<'_> {
         thread: &Thread,
         items: &[OrchestratorMcpThreadTimelineItem],
     ) -> Result<(), Failure> {
-        let own = self.thread_id();
+        let Some(own) = self.own_id() else {
+            return Ok(());
+        };
         if thread.lineage.parent_thread_id.as_ref() != Some(own)
             || !vanish_core::decide::thread_state::is_subagent_lineage(&thread.lineage)
         {

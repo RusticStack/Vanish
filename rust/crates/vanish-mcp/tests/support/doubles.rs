@@ -202,7 +202,8 @@ impl vanish_http::App for Door {
     }
 
     async fn route(&self, request: Request<Incoming>) -> Response<Body> {
-        if request.uri().path() == "/mcp" {
+        let path = request.uri().path();
+        if path == "/mcp" || path.starts_with(vanish_mcp::RELAY) {
             return self.0.clone().handle(request).await;
         }
         empty(StatusCode::NOT_FOUND)
@@ -684,7 +685,7 @@ impl Host for Double {
         _: Option<&'a str>,
         _: Fresh<'a>,
     ) -> BoxFuture<'a, Vec<ServerProvider>> {
-        ready(serde_json::from_str(include_str!("../record/providers.json")).unwrap())
+        ready(serde_json::from_str(include_str!("../fixtures/providers.json")).unwrap())
     }
 
     fn driver(&self, instance: &ProviderInstanceId) -> Option<ProviderDriverKind> {

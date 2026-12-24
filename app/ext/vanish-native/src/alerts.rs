@@ -10,6 +10,8 @@ use crate::live;
 pub enum AlertKind {
     Finished,
     Failed,
+    /// Failed because the account's usage limit is reached.
+    Limited,
     Approval,
     Question,
     /// Answered or opened elsewhere: what was shown for the chat goes.
@@ -36,6 +38,7 @@ impl From<&Notification> for Alert {
             kind: match from.attention {
                 Attention::Finished => AlertKind::Finished,
                 Attention::Failed => AlertKind::Failed,
+                Attention::Limited => AlertKind::Limited,
                 Attention::Approval => AlertKind::Approval,
                 Attention::Question => AlertKind::Question,
                 Attention::Cleared => AlertKind::Cleared,

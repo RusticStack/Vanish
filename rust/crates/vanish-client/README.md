@@ -76,6 +76,22 @@ loopback, 2026-12-23:
 | CPU at 200 streamed pieces per second | 3.8 % of one core, 1,007 notices in 20 s |
 | Idle CPU over 5 s | 0.016 s (one clock tick) |
 
+The sidebar, release, on the fast cores while other builds kept the whole processor busy, 2026-12-24.
+Medians of 300 runs, the lowest and highest of three rounds
+(`cargo test --release -p vanish-client --test sidebar -- --ignored measure --nocapture`):
+
+| 2,000 threads in 60 projects on one server | |
+| --- | --- |
+| `build`, shelves closed, 203 rows | 0.32 to 0.44 ms |
+| `build`, by project in folders, 229 rows | 0.46 to 0.48 ms |
+| `build`, shelves open with 100 settled, 384 rows | 0.60 to 0.84 ms |
+| `build`, every thread listed, 1,883 rows | 5.5 to 7.0 ms |
+| Compare two lists of 203 / 1,883 rows | 0.008 / 0.1 ms |
+| `search`, four queries | 5.8 to 8.1 ms |
+
+On the slow cores the same program took three to seven times as long for a list with closed or open
+shelves (2.1 to 5.5 ms), and 14 to 36 ms for a search.
+
 Against the TypeScript server (debug build): a usable list 2.7 to 7 s after the first connect to a
 server just started, about 200 ms after that; a cached chat was live again 1.7 s after its server
 came back.

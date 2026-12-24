@@ -24,7 +24,7 @@ use crate::types::{Cancel, ContentCursor, ContentMatch, ContentMatches, ContentQ
 const PER_FILE: usize = 100;
 const LINE_BYTES: usize = 512;
 const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
-/// A page's time, once it has found something: the original's.
+/// A page's time, once it has found something.
 const PAGE_BUDGET: Duration = Duration::from_millis(250);
 /// The time of a page while the files are not yet known, and the most any page takes,
 /// however slow the disk.

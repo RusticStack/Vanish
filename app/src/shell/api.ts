@@ -14,7 +14,7 @@ export { focusWithin, keyContext, provideKeyContext, type KeyContext } from "./k
 export { shortcutFor } from "./keys/engine";
 export { modHeld, shiftHeld } from "./keys/held";
 export { canGoBack, canGoForward, currentChat, goBack, goForward, hasSettingsPage, navigate, replace, route, settingsPages, type Route, type SettingsPage } from "./navigation";
-export { activateSurface, closeSurface, keepSurface, markUnsaved, openSurface, panel, panelKey, setPanelOpen, setTerminalOpen, syncSurfaces, type OpenSurfaceOptions, type Surface, type SurfaceKind } from "./panels";
+export { activateSurface, closeSurface, keepSurface, markUnsaved, openSurface, panel, panelKey, providePageActions, setPanelOpen, setTerminalOpen, syncSurfaces, type OpenSurfaceOptions, type Surface, type SurfaceKind } from "./panels";
 export { browserProfileName, browserProfiles, DEFAULT_PROFILE, firstBrowserProfile, INCOGNITO_PROFILE } from "./browser-profiles";
 export { drag } from "./drag";
 export { chatHomes, endFloat, float, floatFromPanel, FloatingFrame, floating, homeKey, reveal, showInPanel, type ChatHome } from "./floating";

@@ -35,8 +35,10 @@ fn main() -> ExitCode {
         .build()
         .unwrap();
     if let Ok(device) = std::env::var("VANISH_TEST_DEVICE") {
-        runtime.block_on(live::run(&device));
-        return ExitCode::SUCCESS;
+        // Its future is too large for the 1 MB of a main thread on Windows.
+        let live = std::thread::Builder::new().stack_size(16 << 20);
+        let live = live.spawn(move || runtime.block_on(live::run(&device))).unwrap();
+        return if live.join().is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
     }
     macro_rules! tests {
         ($($name:ident),* $(,)?) => {{

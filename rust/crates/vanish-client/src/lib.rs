@@ -29,6 +29,8 @@ mod optimistic;
 pub mod panel;
 mod pictures;
 pub mod preview;
+pub mod pull_requests;
+mod reach;
 mod rewind;
 pub mod settings;
 mod shell;
@@ -56,6 +58,7 @@ pub use model::{
     ChatKey, ConnectionStatus, Failure, FailureReason, Id, Phase, ServerKey, ServerTarget, Stage,
     SyncStatus, Wake,
 };
+pub use reach::{Found, Reach, Trouble, is_tailnet};
 pub use shell::{ChatList, ProjectShell, Projects, ThreadShell, Threads};
 pub use snapshot::{ChatSnapshot, PendingMessage, ServerSnapshot};
 pub use transfers::{AssetAddress, SaveStep};

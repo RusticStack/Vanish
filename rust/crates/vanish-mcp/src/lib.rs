@@ -8,9 +8,9 @@ mod arguments;
 pub mod bridge;
 mod caller;
 pub mod catalog;
-mod chains;
 pub mod error;
 pub mod exposure;
+mod gateway;
 pub mod host;
 mod ids;
 mod links;
@@ -30,14 +30,17 @@ use std::sync::Arc;
 use serde_json::{Map, Value};
 use vanish_assets::Assets;
 use vanish_contracts::{
-    OrchestrationV2AppThreadLineageRelationshipToParent as Relationship, ProjectId, ThreadId,
+    OrchestrationV2AppThreadLineageRelationshipToParent as Relationship,
+    OrchestratorMcpFailureCode as Code, ProjectId, ThreadId,
 };
 use vanish_core::dispatch::launch::Launches;
 use vanish_core::model::ProjectRecord;
+use vanish_core::sessions::Sessions;
 use vanish_core::store::reads;
 use vanish_core::threads::Threads;
 use vanish_github::clone::CloneTracker;
 use vanish_github::source::SourceControl;
+use vanish_http::secrets::SecretStore;
 use vanish_projects::{Projects, Workspaces};
 use vanish_settings::settings::Settings;
 use vanish_workflows::tasks::ScheduledTasks;
@@ -47,14 +50,16 @@ use caller::Call;
 use catalog::{Audience, Catalog, When};
 use error::{Failure, ToolError};
 use exposure::{TOOL_CALL, TOOL_SEARCH};
+use gateway::Gateway;
+pub use gateway::relay::PREFIX as RELAY;
 use host::{Host, HostAnswer};
 use protocol::{Active, Cancel};
-use token::{Origin, Tokens};
+use token::{Asker, Tokens};
 
 /// Who a call comes from, and whether they still wait for the answer.
 #[derive(Clone)]
 pub struct Caller {
-    pub origin: Origin,
+    pub asker: Asker,
     pub cancel: Cancel,
 }
 
@@ -76,6 +81,9 @@ pub struct Services {
     pub workspaces: Workspaces,
     pub assets: Assets,
     pub settings: Arc<Settings>,
+    /// Where the sign-ins to the user's MCP servers are kept.
+    pub secrets: SecretStore,
+    pub sessions: Arc<Sessions>,
     pub source: SourceControl,
     pub clones: CloneTracker,
     pub host: Arc<dyn Host>,
@@ -93,6 +101,8 @@ pub struct Mcp {
     workspaces: Workspaces,
     assets: Assets,
     settings: Arc<Settings>,
+    sessions: Arc<Sessions>,
+    gateway: Gateway,
     source: SourceControl,
     clones: CloneTracker,
     host: Arc<dyn Host>,
@@ -137,6 +147,8 @@ impl Mcp {
             workspaces: services.workspaces,
             assets: services.assets,
             settings: services.settings,
+            sessions: services.sessions,
+            gateway: Gateway::new(services.secrets),
             source: services.source,
             clones: services.clones,
             host: services.host,
@@ -152,8 +164,16 @@ impl Mcp {
         &self.tokens
     }
 
-    async fn audience(&self, origin: &Origin) -> Audience {
+    async fn audience(&self, asker: &Asker) -> Audience {
         let settings = self.threads.env().settings.settings();
+        let everyone = Audience {
+            thread_groups: settings.thread_groups_enabled,
+            workflows: settings.workflows_enabled,
+            ..Audience::default()
+        };
+        let Some(origin) = asker.chat() else {
+            return everyone;
+        };
         let driver = self.host.driver(&origin.instance_id);
         let id: ThreadId = origin.thread_id.clone();
         let shell = self
@@ -163,6 +183,7 @@ impl Mcp {
             .read(move |conn| vanish_core::read::thread_shell(conn, &id));
         let shell = shell.await.ok().flatten();
         Audience {
+            chat: true,
             background_wait: driver
                 .is_some_and(|driver| matches!(driver.as_str(), "claudeAgent" | "antigravity")),
             subagent: shell.as_ref().is_some_and(|shell| {
@@ -174,8 +195,7 @@ impl Mcp {
             devices: shell.is_some_and(|shell| {
                 tools::devices_for(&*self.host, &settings, &shell.project_id).is_some()
             }),
-            thread_groups: settings.thread_groups_enabled,
-            workflows: settings.workflows_enabled,
+            ..everyone
         }
     }
 
@@ -215,13 +235,23 @@ impl Mcp {
         tool: &catalog::Tool,
         arguments: Map<String, Value>,
     ) -> Result<Answer, ToolError> {
+        if tool.needs_chat() && caller.asker.chat().is_none() {
+            return Err(Failure::new(
+                Code::ThreadCredentialRequired,
+                format!(
+                    "`{}` acts as the calling thread, so it needs an agent running inside Vanish. This MCP client is not running inside a Vanish thread.",
+                    tool.name
+                ),
+            )
+            .into());
+        }
         let arguments = arguments::check(tool, arguments)?;
         if tool.name == TOOL_SEARCH {
             let query = arguments
                 .get("query")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
-            let audience = self.audience(&caller.origin).await;
+            let audience = self.audience(&caller.asker).await;
             return Ok(Answer::Value(exposure::search(
                 &self.catalog,
                 audience,
