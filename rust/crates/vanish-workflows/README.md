@@ -1,7 +1,6 @@
 # vanish-workflows
 
-Workflows, scheduled tasks and webhook triggers. Replaces `apps/server/src/workflows/`,
-`scheduledTasks/` and `scheduling/`.
+Workflows, scheduled tasks and webhook triggers.
 
 ## Use
 
@@ -29,16 +28,17 @@ that runs a command. TypeScript workflow files are reported as not loaded.
 - A run and each step is a row before the next thing happens. A finished step never runs again; a
   command cut off by a restart runs again, an agent step asks the host for the same turn by key.
 - A run goes by the loaded file of its name and version, else by the copy it started with.
-- Schedules follow `Schedule.ts` on the server's clock, including its daylight-saving behavior.
+- Schedules go by the server's clock. A time that a clock change skips runs that much later, and one
+  that happens twice runs once.
 - A task's webhook delivery is stored in a queue before it is answered.
 - Nothing switches accounts. A turn's model is what the step or task names.
 
-## Different from the TypeScript server
+## Decisions
 
-- Workflows are YAML. Gone: the `store`, `runs()`, built-in issue and pull request actions, issue
-  and pull request triggers, `workflows.about` (only the dropped pages used it), policy limits.
+- There is no store and no query over other runs, there are no built-in actions and triggers for
+  issues and pull requests, no `workflows.about` and no policy limits.
 - No run is ever `retired`: each keeps its file.
-- Every accepted task delivery survives a restart, not only coalesced ones.
+- Every accepted task delivery survives a restart.
 - JSON integers beyond 64 bits lose digits in webhook placeholders.
 
 ## Not tested
@@ -51,6 +51,6 @@ that runs a command. TypeScript workflow files are reported as not loaded.
 
 ## Tests
 
-`tests/original.rs` compares with what the TypeScript code did, recorded by
-`tests/fixtures/record.mjs`. `tests/workflows.rs` and `tests/tasks.rs` use a real database, real
-commands, a stand-in core and a settable clock.
+`tests/original.rs` compares schedules, templates, filters and signatures with recorded results.
+`tests/workflows.rs` and `tests/tasks.rs` use a real database, real commands, a stand-in core and a
+settable clock.
