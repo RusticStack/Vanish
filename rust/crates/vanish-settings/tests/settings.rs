@@ -130,7 +130,10 @@ fn an_unreadable_file_is_kept_and_refuses_changes() {
     store.reload().unwrap();
     assert!(failure.has_changed().unwrap());
     let told = failure.borrow_and_update().clone().unwrap();
-    assert!(told.contains("expected") && !told.contains("sk-typed"), "{told}");
+    assert!(
+        told.contains("expected") && !told.contains("sk-typed"),
+        "{told}"
+    );
     // A repair is told also when the settings stay what they were.
     std::fs::write(store.path(), "{}").unwrap();
     store.reload().unwrap();

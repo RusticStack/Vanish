@@ -1,12 +1,12 @@
 //! What a server's cleanup did.
 
 use nsh_core::prelude::*;
+use vanish_client::FeedEvent;
 use vanish_client::contracts::{
     DateTimeUtc, Empty, StorageCleanupReport, StorageCleanupReportEntryKind as ReportKind,
     StorageCleanupReportEntryOutcome as ReportOutcome, methods,
 };
 use vanish_client::settings::storage;
-use vanish_client::FeedEvent;
 
 use super::area::{self, Area, At};
 use crate::live;
