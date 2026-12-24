@@ -23,7 +23,7 @@ pub struct McpSession {
     pub browser_tools: bool,
     /// The session holds the `device` capability.
     pub device_tools: bool,
-    /// The server offers `t3_widget_set`.
+    /// The server offers `vanish_widget_set`.
     pub home_widgets: bool,
     /// Variables the device shim needs; `PATH` is put in front of the process's own.
     pub device_environment: BTreeMap<String, Redacted<String>>,
