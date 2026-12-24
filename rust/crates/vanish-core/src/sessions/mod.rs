@@ -10,7 +10,9 @@ pub mod claude;
 pub mod codex;
 mod ingest;
 pub mod instructions;
+mod machine;
 pub mod mcp;
+mod media;
 pub mod notification;
 pub(crate) mod orphans;
 pub mod presentation;
@@ -39,13 +41,14 @@ use vanish_claude as _;
 use vanish_codex as _;
 
 pub use self::batch::Viewed;
+pub use self::machine::Machine;
 
 use self::batch::Batcher;
 use self::ingest::Ingest;
 use self::pump::{Close, Command, Pump};
 use self::release::Reason;
 use self::run::{Deps, Run};
-use self::shared::{Entry, Key, Shared};
+use self::shared::{Account, Entry, Key, Shared};
 use crate::Env;
 use crate::effects::Launches;
 #[cfg(doc)]
@@ -57,6 +60,9 @@ use crate::model::{
 };
 use crate::store::reads;
 use crate::streams::Live;
+
+/// Names the thread in the environment of its agent's processes, for the search for local servers.
+const THREAD_ENV: &str = "T3CODE_THREAD_ID";
 
 /// What [`Sessions::open`] gives back.
 #[derive(Clone)]
@@ -143,6 +149,11 @@ impl Sessions {
     /// Where runs report how delegated starts went and which errors their accounts answered with.
     pub fn use_launches(&self, launches: Arc<Launches>) {
         let _ = self.shared.deps.launches.set(launches);
+    }
+
+    /// Who answers for the computer: servers agents left running, and the network.
+    pub fn use_machine(&self, machine: Arc<dyn Machine>) {
+        let _ = self.shared.machine.set(machine);
     }
 
     /// Tells which threads a client has open: their updates are written first, and their token
@@ -354,6 +365,7 @@ impl Sessions {
         let key = key(&request.provider_session_id, &request.thread_id);
         let _lock = self.shared.lock(key.clone()).await;
         let _opening = self.shared.opening(key.clone(), instance_id.clone());
+        self.drop_dead_connection(&key).await;
         if let Some(open) = self
             .reusable(&key, instance_id, adapter.driver(), &request)
             .await?
@@ -413,10 +425,17 @@ impl Sessions {
             }
         }
         let (commands, receiver) = mpsc::unbounded_channel();
+        // Asked after the opening, so that it is the sign-in the process has read.
+        let account = Account {
+            login: adapter.login(),
+            adapter: Arc::clone(&adapter),
+        };
+        let login = account.login.clone();
         self.shared.registry().sessions.insert(
             key.clone(),
             Entry {
                 session: Arc::clone(&session),
+                account,
                 commands,
                 instance_id: instance_id.clone(),
                 driver: adapter.driver().clone(),
@@ -424,6 +443,8 @@ impl Sessions {
                 record: provider_session.clone(),
                 provider_thread: provider_thread.clone(),
                 holds: Arc::new(()),
+                internet_address: (self.shared.machine.get())
+                    .and_then(|machine| machine.internet_address()),
             },
         );
         self.shared.attach(&key);
@@ -432,6 +453,7 @@ impl Sessions {
             key,
             instance_id.clone(),
             Arc::clone(&session),
+            login,
             updates,
             receiver,
         );
@@ -441,6 +463,37 @@ impl Sessions {
             provider_thread,
             provider_session,
         })
+    }
+
+    /// After a network change an agent waits minutes for an answer on its dead connection. An idle
+    /// session is closed instead, so that the turn that comes now opens a new one; one that has to
+    /// stay open waits this once.
+    async fn drop_dead_connection(&self, key: &Key) {
+        let Some(machine) = self.shared.machine.get() else {
+            return;
+        };
+        let last = (self.shared.registry().sessions.get(key)).map(|entry| entry.internet_address);
+        let (Some(last), Some(now)) = (last, machine.internet_address()) else {
+            return;
+        };
+        if last.is_some_and(|last| !machine::connections_died(machine.as_ref(), last, now)) {
+            return;
+        }
+        let commands = {
+            let mut registry = self.shared.registry();
+            let Some(entry) = registry.sessions.get_mut(key) else {
+                return;
+            };
+            entry.internet_address = Some(now);
+            (last.is_some() && entry.session.releases_on_network_change())
+                .then(|| entry.commands.clone())
+        };
+        if let Some(commands) = commands {
+            let (reply, closed) = oneshot::channel();
+            if commands.send(Command::Disconnected(reply)).is_ok() {
+                let _ = closed.await;
+            }
+        }
     }
 
     /// The open session of the key when it still fits `request`; else it is closed first.
@@ -611,10 +664,18 @@ impl Sessions {
         &self,
         session_id: &ProviderSessionId,
         thread_id: &ThreadId,
-    ) -> Option<(Arc<dyn ProviderSession>, mpsc::UnboundedSender<Command>)> {
+    ) -> Option<(
+        Arc<dyn ProviderSession>,
+        mpsc::UnboundedSender<Command>,
+        Account,
+    )> {
         let registry = self.shared.registry();
         let entry = registry.sessions.get(&key(session_id, thread_id))?;
-        Some((Arc::clone(&entry.session), entry.commands.clone()))
+        Some((
+            Arc::clone(&entry.session),
+            entry.commands.clone(),
+            entry.account.clone(),
+        ))
     }
 
     /// Starts a turn on an open session and ingests its updates from then on. The run, attempt
@@ -630,13 +691,14 @@ impl Sessions {
         turn: TurnInput,
         inline_handoffs: Vec<OrchestrationV2ContextHandoff>,
     ) -> Result<(), Error> {
-        let (session, commands) = self
+        let (session, commands, account) = self
             .handle(session_id, &turn.app_thread.id)
             .ok_or_else(closed)?;
         let Some(run) = Run::open(
             self.shared.deps.clone(),
             self.shared.env.settings.settings(),
             Arc::clone(&session),
+            account,
             session_id.clone(),
             &turn,
             inline_handoffs,
@@ -688,7 +750,7 @@ impl Sessions {
         turn: &TurnInput,
         error: &ProviderError,
     ) -> Result<(), Error> {
-        if let Some((_, commands)) = self.handle(session_id, &turn.app_thread.id)
+        if let Some((_, commands, _)) = self.handle(session_id, &turn.app_thread.id)
             && let Some(run) = take(&commands, turn.run_id.clone()).await
         {
             return run.fail_start(&error.message).await;
@@ -754,7 +816,7 @@ impl Sessions {
     ) -> Result<(), Error> {
         let key = key(session_id, thread_id);
         let _lock = self.shared.lock(key.clone()).await;
-        let Some((_, commands)) = self.handle(session_id, thread_id) else {
+        let Some((_, commands, _)) = self.handle(session_id, thread_id) else {
             return Ok(());
         };
         let close = Close {

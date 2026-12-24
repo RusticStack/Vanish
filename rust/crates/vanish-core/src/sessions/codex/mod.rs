@@ -38,6 +38,7 @@ use vanish_contracts::{
 use crate::Env;
 use crate::model::{BoxFuture, OpenSession, Opened, ProviderAdapter, ProviderResult};
 
+use super::THREAD_ENV;
 use super::mcp::McpSessions;
 
 use process::Process;
@@ -45,8 +46,6 @@ use process::Process;
 /// Today's driver kind.
 const DRIVER: &str = "codex";
 
-/// The environment variable that names a command's thread, for port discovery.
-const THREAD_ENV: &str = "T3CODE_THREAD_ID";
 /// Marks what belongs to an MCP server's process group.
 const MCP_SERVER_ENV: &str = "T3CODE_MCP_SERVER";
 
