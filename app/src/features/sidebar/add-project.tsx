@@ -1,8 +1,8 @@
 // Adding a project: a folder of a server, a clone of a repository, or a new folder.
 import { List, signal, Text, untracked, View } from "nsh";
 import { client, navigate, registerCommands } from "../../shell/api";
-import { Button, cx, Dialog, Field, focusRing, Icon, Input, phone, Select, Spinner, Tabs, toast } from "../../ui";
-import { adding, type NewProjectListing } from "./add-data";
+import { Button, cx, Dialog, Field, focusRing, Icon, Input, onPhone, phone, Select, Spinner, Tabs, toast } from "../../ui";
+import { adding, chooseFolder, type NewProjectListing } from "./add-data";
 import { whenCloned } from "./clones";
 import { ElsewhereDialog, startElsewhere } from "./elsewhere";
 
@@ -129,6 +129,23 @@ function Form(props: AddProjectProps) {
   };
   void look();
 
+  // The dialog of the system shows the folders of this computer only.
+  const isHere = () => !onPhone() && servers().length > 0 && server() === adding().here();
+  const choosing = signal(false);
+  const choose = async () => {
+    if (untracked(choosing)) return;
+    choosing.set(true);
+    try {
+      const folder = await chooseFolder();
+      // With a separator at its end the list shows what is in it.
+      if (folder) go(/[\\/]$/.test(folder) ? folder : folder + (folder.includes("\\") ? "\\" : "/"));
+    } catch (error) {
+      problem.set(reason(error));
+    } finally {
+      choosing.set(false);
+    }
+  };
+
   const root = () => adding().newProjectsFolder(server());
   const ready = () => {
     if (!server()) return false;
@@ -198,7 +215,12 @@ function Form(props: AddProjectProps) {
         }
       >
         <Field label={way() === "folder" ? "Folder" : "Goes in"} error={problem() ?? undefined}>
-          <Input accessibilityLabel={way() === "folder" ? "Folder" : "Goes in"} autoFocus={way() === "folder"} value={path()} onChange={(value) => go(value, false)} onSubmit={() => void submit()} />
+          <View class="flex-row items-center gap-2">
+            <Input class="min-w-0 flex-1" accessibilityLabel={way() === "folder" ? "Folder" : "Goes in"} autoFocus={way() === "folder"} value={path()} onChange={(value) => go(value, false)} onSubmit={() => void submit()} />
+            <If when={isHere()}>
+              <Button variant="outline" label="Browse…" disabled={busy() || choosing()} onPress={() => void choose()} />
+            </If>
+          </View>
         </Field>
         <Folders listing={listing()} failed={problem() !== null} onGo={go} onRetry={() => void look()} />
       </If>
