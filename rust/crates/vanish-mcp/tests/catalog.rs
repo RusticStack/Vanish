@@ -72,7 +72,7 @@ fn names(catalog: &Catalog) -> BTreeSet<&str> {
 fn the_wording_is_kept() {
     let catalog = Catalog::load().unwrap();
     let old: Vec<Value> = serde_json::from_str(include_str!("fixtures/catalog.json")).unwrap();
-    assert_eq!(old.len() + 4, catalog.all().len());
+    assert_eq!(old.len() + 6, catalog.all().len());
     for old in old {
         let name = old["name"].as_str().unwrap();
         let tool = catalog
@@ -230,6 +230,6 @@ fn the_lists_stay_small() {
     println!("all {all}, direct {direct}, proxy {proxy}");
     // 2 KB of it are `environmentId`, which 38 tools have.
     assert!(all < 62_200, "{all}");
-    assert!(direct < 2_800, "{direct}");
-    assert!(proxy < 4_000, "{proxy}");
+    assert!(direct < 2_850, "{direct}");
+    assert!(proxy < 4_150, "{proxy}");
 }

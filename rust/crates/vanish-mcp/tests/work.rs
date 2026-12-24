@@ -202,7 +202,7 @@ async fn a_workflow_is_started_once_and_answered() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_page_is_stored_with_pictures_for_wide_and_narrow_rows() {
-    let world = World::of("threads", &json!({})).await;
+    let world = World::of("read", &json!({})).await;
     let stored = |id: &Value, kind: &str| {
         let name = format!("{}.{kind}", id.as_str().unwrap());
         std::fs::read(world.root.join("state/attachments").join(name)).unwrap()
