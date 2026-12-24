@@ -6,6 +6,7 @@ pub(crate) mod attachments;
 mod commit;
 mod import;
 mod load;
+pub mod moved;
 pub mod outbox;
 mod positions;
 mod project;
@@ -25,8 +26,8 @@ use vanish_db::rusqlite::Transaction;
 use crate::model::{EffectLane, EffectStatus, Error, Publication, Records};
 
 pub use positions::ItemPlacement;
-pub use schema::SCHEMA;
 pub(crate) use rows::{decode, many, one};
+pub use schema::SCHEMA;
 
 /// Publications a subscriber may fall behind by before it resumes from the database.
 const PUBLICATIONS_BUFFERED: usize = 1024;
@@ -161,6 +162,18 @@ impl Store {
         Ok(())
     }
 
+    /// Resolves once everything a thread had waiting now is done or given up.
+    pub async fn thread_effects_settled(&self, thread_id: &ThreadId) -> Result<(), Error> {
+        let thread_id = thread_id.clone();
+        let open = self
+            .read(move |conn| reads::open_effect_ids(conn, &thread_id))
+            .await?;
+        for effect_id in open {
+            self.effect_settled(&effect_id).await?;
+        }
+        Ok(())
+    }
+
     /// Resolves once the thread's interrupted turns have been resumed or declined.
     pub async fn restart_continuations_settled(&self, thread_id: &ThreadId) -> Result<(), Error> {
         let thread_id = thread_id.clone();
@@ -210,6 +223,11 @@ impl Tx<'_> {
     #[must_use]
     pub fn conn(&self) -> &Connection {
         self.conn
+    }
+
+    /// Says that attention rows were written.
+    pub(crate) fn publish_attention(&mut self) {
+        self.signals.publication.attention = true;
     }
 
     fn wake(&mut self, lane: EffectLane) {

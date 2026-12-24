@@ -14,6 +14,7 @@ use vanish_rpc::{CallError, Json};
 use crate::core::{Core, Session};
 use crate::errors::CommandError;
 use crate::optimistic::ShellEdit;
+use crate::pull_requests::PullRequestPlace;
 use crate::shell_sync::session_after;
 use crate::snapshot::PendingMessage;
 use crate::{ChatKey, Id, ServerKey};
@@ -120,6 +121,13 @@ pub enum ThreadCommand {
     },
     RetryWorkspace {
         run: Id,
+    },
+    LinkPullRequest(PullRequestPlace),
+    UnlinkPullRequest(PullRequestPlace),
+    /// Lets the chat's agent hear what happens to a linked pull request, or not any more.
+    WatchPullRequest {
+        place: PullRequestPlace,
+        watching: bool,
     },
 }
 
@@ -284,12 +292,28 @@ impl ThreadCommand {
                 json!({ "runId": &**run, "beforeRunId": before.as_deref() }),
             ),
             Self::RetryWorkspace { run } => ("prepared-run.retry", json!({ "runId": &**run })),
+            Self::LinkPullRequest(place) => {
+                let mut fields = place_fields(place);
+                fields["url"] = place.address().into();
+                fields["source"] = "manual".into();
+                ("thread.pull-request.link", fields)
+            }
+            Self::UnlinkPullRequest(place) => ("thread.pull-request.unlink", place_fields(place)),
+            Self::WatchPullRequest { place, watching } => {
+                let mut fields = place_fields(place);
+                fields["watching"] = (*watching).into();
+                ("thread.pull-request.watch", fields)
+            }
         };
         command["type"] = kind.into();
         command["commandId"] = command_id.into();
         command["threadId"] = thread.into();
         command
     }
+}
+
+fn place_fields(place: &PullRequestPlace) -> Value {
+    json!({ "host": place.host, "repository": place.repository, "number": place.number })
 }
 
 /// Where a new chat works.
@@ -844,6 +868,7 @@ mod tests {
         let selection: ModelSelection =
             serde_json::from_value(json!({ "instanceId": "devReplay", "model": "showcase" }))
                 .unwrap();
+        let place = PullRequestPlace::at("https://github.com/acme/harbor/pull/42").unwrap();
         let commands = [
             ThreadCommand::Archive,
             ThreadCommand::Unarchive,
@@ -915,6 +940,12 @@ mod tests {
                 before: None,
             },
             ThreadCommand::RetryWorkspace { run: id.clone() },
+            ThreadCommand::LinkPullRequest(place.clone()),
+            ThreadCommand::UnlinkPullRequest(place.clone()),
+            ThreadCommand::WatchPullRequest {
+                place,
+                watching: false,
+            },
         ];
         for command in commands {
             decodes(command.wire("thread", "command"));

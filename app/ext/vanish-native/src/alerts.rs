@@ -2,7 +2,7 @@
 //! or asks a question. The server decides what is worth it; how it is shown is up to TSX.
 
 use nsh_core::prelude::*;
-use vanish_client::{Attention, Notification};
+use vanish_client::{Attention, Client, Notification, sidebar};
 
 use crate::live;
 
@@ -10,6 +10,8 @@ use crate::live;
 pub enum AlertKind {
     Finished,
     Failed,
+    /// Failed because the account's usage limit is reached.
+    Limited,
     Approval,
     Question,
     /// Answered or opened elsewhere: what was shown for the chat goes.
@@ -25,6 +27,8 @@ pub struct Alert {
     pub kind: AlertKind,
     /// Plain text, at most a few lines; may be empty.
     pub text: String,
+    /// The server the chat is on, when `server` only passes this on and cannot open the chat.
+    pub origin: Option<String>,
 }
 
 impl From<&Notification> for Alert {
@@ -36,13 +40,23 @@ impl From<&Notification> for Alert {
             kind: match from.attention {
                 Attention::Finished => AlertKind::Finished,
                 Attention::Failed => AlertKind::Failed,
+                Attention::Limited => AlertKind::Limited,
                 Attention::Approval => AlertKind::Approval,
                 Attention::Question => AlertKind::Question,
                 Attention::Cleared => AlertKind::Cleared,
             },
             text: from.text.clone(),
+            origin: from.origin.clone(),
         }
     }
+}
+
+/// A chat the user put out of sight stays quiet.
+fn is_told(client: &Client, from: &Notification) -> bool {
+    from.attention == Attention::Cleared
+        || !client
+            .server(&from.server)
+            .is_some_and(|server| sidebar::is_hidden(&server, &from.thread))
 }
 
 /// What chats of every server tell the user.
@@ -57,12 +71,14 @@ impl Alerts {
         if let Some(client) = live::client() {
             client.set_alerts(true);
         }
-        let listening = live::listen(move |_, changes| {
-            if !changes.notifications.is_empty() {
-                live::tell(
-                    &listener,
-                    changes.notifications.iter().map(Alert::from).collect(),
-                );
+        let listening = live::listen(move |client, changes| {
+            let told = changes.notifications.iter();
+            let told: Vec<Alert> = told
+                .filter(|from| is_told(client, from))
+                .map(Alert::from)
+                .collect();
+            if !told.is_empty() {
+                live::tell(&listener, told);
             }
         });
         Stop::new(move || {

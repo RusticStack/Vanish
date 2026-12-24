@@ -14,6 +14,7 @@ mod kept;
 mod links;
 mod machines;
 mod models;
+mod next;
 mod notices;
 mod picture;
 mod queue;
@@ -43,8 +44,9 @@ pub use files::{
 };
 pub use goal::{Goal, goal, token_text};
 pub use history::written_before;
-pub use kept::{Kept, read_kept, write_kept};
+pub use kept::{Kept, Unsent, read_kept, write_kept};
 pub use links::file_link;
+pub(crate) use links::without_context_links;
 pub use machines::{Machine, machines};
 pub use models::{
     Driver, Model, ModelOption, OptionChoice, OptionKind, OptionRole, OptionValue,
@@ -55,6 +57,7 @@ pub use models::{
 pub(crate) use models::{
     REASONING_IDS, continues, find_model, last_begun, provider, provider_label, workspace,
 };
+pub use next::NextChats;
 pub use notices::{Action, Detail, Notice, Tone, blocked, notices};
 pub use queue::{QueuedMessage, SendNow, queue, send_now};
 pub use records::{

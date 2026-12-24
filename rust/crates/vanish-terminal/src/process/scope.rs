@@ -1,6 +1,6 @@
 //! Linux: each agent and terminal in its own systemd scope under one memory-limited slice, so a
-//! runaway one is stopped before the server and sshd are. Mirrors `process/agentScope.ts`.
-//! Without a systemd user manager, commands only get their OOM score raised.
+//! runaway one is stopped before the server and sshd are. Without a systemd user manager, commands
+//! only get their OOM score raised.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};

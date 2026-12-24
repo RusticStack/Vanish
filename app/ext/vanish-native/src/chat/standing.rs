@@ -6,7 +6,9 @@ use vanish_client::chat::ChatData;
 use vanish_client::contracts::{
     OrchestrationV2RunStatus as RunStatus, OrchestrationV2TurnItem as Item,
     OrchestrationV2TurnItemStatus, PullRequestMergeability, PullRequestState,
+    ThreadPullRequestLink,
 };
+use vanish_client::pull_requests::PullRequestPlace;
 use vanish_client::sidebar::snooze::INDEFINITE;
 use vanish_client::{ServerSnapshot, ThreadShell};
 use vanish_timeline::{BackgroundKind, BackgroundTask, Timeline, command_text};
@@ -176,9 +178,8 @@ fn named(task: &BackgroundTask) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
-fn watched(thread: &ThreadShell, address: &str) -> Option<ChatWatched> {
-    let links = thread.pull_requests.as_deref()?;
-    let link = links.iter().find(|link| link.url == address)?;
+/// A linked pull request, once the server has asked GitHub.
+pub(super) fn watched(link: &ThreadPullRequestLink) -> Option<ChatWatched> {
     let now = link.snapshot.as_ref()?;
     let is_open = now.state == PullRequestState::Open;
     #[expect(clippy::cast_precision_loss, reason = "counts of lines")]
@@ -246,7 +247,7 @@ fn task(timeline: &Timeline, around: Around, task: &BackgroundTask) -> ChatTask 
     let watcher = task.source_thread_id.as_deref().unwrap_or(around.thread);
     let pull = task.link.as_deref().and_then(|address| {
         let own = threads?.get(watcher)?;
-        watched(own, address)
+        watched(PullRequestPlace::at(address)?.linked(own)?)
     });
     let of_item = agent.and_then(|agent| agent.child_thread_id.as_ref());
     let child = task

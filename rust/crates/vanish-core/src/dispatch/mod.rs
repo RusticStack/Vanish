@@ -15,7 +15,7 @@ mod restore;
 
 use std::collections::HashMap;
 use std::sync::atomic::AtomicU64;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use vanish_contracts::{RunId, ThreadId};
 use vanish_setup::WorktreeSetups;
@@ -34,12 +34,6 @@ use crate::sessions::Sessions;
 /// Where effects and reactions send their commands.
 pub trait CommandSink: Send + Sync {
     fn dispatch(&self, command: Command) -> BoxFuture<'_, Result<DispatchResult, Error>>;
-}
-
-/// The reaction that wakes a parent with its finished tasks. It holds the dispatcher, so the
-/// dispatcher only borrows it back.
-pub trait Completions: Send + Sync {
-    fn offer<'a>(&'a self, parent_thread_id: &'a ThreadId) -> BoxFuture<'a, Result<(), Error>>;
 }
 
 /// Why the queue of a thread is asked to start its next run.
@@ -73,7 +67,6 @@ struct State {
     projects: tokio::sync::Mutex<()>,
     rewinds: Mutex<HashMap<ThreadId, Rewind>>,
     rewind_tokens: AtomicU64,
-    completions: OnceLock<Weak<dyn Completions>>,
     host: OnceLock<Arc<dyn PolicyHost>>,
     /// The workspaces being set up, once launches exist.
     setups: OnceLock<WorktreeSetups>,
@@ -96,11 +89,6 @@ impl Dispatcher {
             sessions,
             state: Arc::default(),
         }
-    }
-
-    /// The reactions, once they exist. A second call changes nothing.
-    pub fn use_completions(&self, completions: Weak<dyn Completions>) {
-        let _ = self.state.completions.set(completions);
     }
 
     /// Set by [`launch::Launches::new`].

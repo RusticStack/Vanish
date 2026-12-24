@@ -14,6 +14,7 @@ import { Media } from "./images";
 import { openLink, placeOf } from "./links";
 import { asCsv, asHtml, asMarkdown, asPre, asText } from "./table";
 import { once, type ChatView } from "./view";
+import { openWeb } from "./web";
 
 /** Who wrote it: people's text is shown closer to how it was typed. */
 export type Voice = "agent" | "user" | "thought";
@@ -28,15 +29,20 @@ const parts: TextViewClasses = {
   heading6: "text-sm text-muted-foreground",
   strong: "font-bold",
   link: "text-info-foreground no-underline",
-  code: "rounded-sm bg-foreground/10 font-mono text-[12px] text-foreground",
+  code: "rounded-sm bg-foreground/10 px-[5px] py-0.5 font-mono text-[12px] text-foreground",
   blockquote: "border-l-2 border-foreground/35 pl-3",
   list: "gap-1",
-  listMarker: "text-foreground/70 tabular-nums",
+  listMarker: "text-foreground/90 tabular-nums",
   rule: "border-border",
+  // The copy button is below the table.
+  table: "flex-col-reverse",
+  // The cells of the first and last column end where the text around the table does, and so do the lines.
+  tableScroll: "-mx-3",
   tableGrid: "border-0",
+  tableRow: "mx-3 border-b border-border/60",
   tableHead: "bg-transparent",
-  tableCell: "border-0 border-b border-border px-3 py-1.5 text-sm",
-  tableHeaderCell: "text-sm font-semibold text-foreground",
+  tableCell: "border-0 px-3 py-[7.7px] text-sm leading-relaxed",
+  tableHeaderCell: "py-[9.3px] text-sm font-semibold text-foreground/90",
   alert: "rounded-none border-l-2 bg-transparent py-0 pl-3",
   alertNote: "border-info/70",
   alertTip: "border-success/70",
@@ -65,7 +71,7 @@ function TableActions(props: { table: TextViewTable }) {
   };
   const text = (as: (table: TextViewTable) => string) => () => void copy(Clipboard.writeText(as(props.table)));
   return (
-    <View class="absolute right-0 top-0 z-10 select-none rounded-md bg-background opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
+    <View class="select-none items-end pt-[3px]">
       <Menu
         align="end"
         trigger={<Button variant="ghost-muted" size="icon-xs" icon={copied() ? "check" : "copy"} accessibilityLabel={copied() ? "Copied" : "Copy table"} hint={copied() ? "Copied" : "Copy table"} />}
@@ -133,6 +139,8 @@ const menu = (view: ChatView) => {
   const reveal = revealLabelOf(view.chat);
   return [
   { id: "openLink", label: "Open link" },
+  { id: "here", label: "Open in Vanish", linkSchemes: ["http", "https"] },
+  { id: "outside", label: "Open in your browser", linkSchemes: ["http", "https"] },
   { id: "panel", label: "Open in side panel", linkSchemes: ["path", "file"] },
   { id: "editor", label: "Open in editor", linkSchemes: ["path", "file"] },
   { id: "save", label: "Save a copy…", linkSchemes: ["path", "file"] },
@@ -185,6 +193,7 @@ export function Markdown(props: {
     void shown?.revealRange(anchor);
   };
   const chosen = async (id: string, url: string | null | undefined) => {
+    if (url && (id === "here" || id === "outside")) return openWeb(url, id);
     const file = url ? ChatLinks.fileLink(url) : null;
     if (!file) return;
     if (id === "panel") void openFile(props.view.chat, file.path, { ...placeOf(file), in: "panel" });
@@ -203,8 +212,8 @@ export function Markdown(props: {
       options={options()}
       extensions={extensions}
       renderCustom={(node) => <Chip view={props.view} node={node} contexts={props.contexts} />}
-      class={cx("w-full gap-2.5 text-sm leading-relaxed", props.voice === "thought" ? "text-muted-foreground" : "text-foreground", props.class)}
-      classes={{ ...parts, table: "group" }}
+      class={cx("w-full gap-2.5 text-sm leading-relaxed", props.voice === "thought" ? "text-muted-foreground" : props.voice === "agent" ? "text-foreground/90" : "text-foreground", props.class)}
+      classes={parts}
       codeBlockLanguageLabel={false}
       renderCodeBlock={(block) => (
         <Code

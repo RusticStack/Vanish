@@ -33,6 +33,7 @@ use vanish_git::GitDriver;
 use vanish_github::pull::{Detail, PullRef, PullRequest};
 use vanish_http::{Body, Run, Tailscale, empty};
 use vanish_mcp::Mcp;
+use vanish_mcp::elsewhere::Others;
 use vanish_mcp::host::{
     Browser, BrowserAnswer, Fresh, Host, PagePicture, PageShot, PictureError, Saved, SecretError,
 };
@@ -129,6 +130,9 @@ pub struct Double {
     pub browses: AtomicBool,
     /// The pages it drew.
     pub drawn: Mutex<Vec<PageShot>>,
+    /// Its name among several computers.
+    pub place: OnceLock<EnvironmentId>,
+    pub others: OnceLock<Arc<dyn Others>>,
 }
 
 impl Double {
@@ -151,6 +155,8 @@ impl Double {
             failures: watch::Sender::default(),
             browses: AtomicBool::default(),
             drawn: Mutex::default(),
+            place: OnceLock::new(),
+            others: OnceLock::new(),
         }
     }
 
@@ -689,7 +695,12 @@ impl Host for Double {
     }
 
     fn environment_id(&self) -> EnvironmentId {
-        EnvironmentId::new("environment:recorded").unwrap()
+        let place = self.place.get().cloned();
+        place.unwrap_or_else(|| EnvironmentId::new("environment:recorded").unwrap())
+    }
+
+    fn others(&self) -> Option<&dyn Others> {
+        self.others.get().map(|others| &**others)
     }
 
     fn providers<'a>(
@@ -716,6 +727,8 @@ impl Host for Double {
             failures: watch::Sender::default(),
             browses: AtomicBool::default(),
             drawn: Mutex::default(),
+            place: self.place.clone(),
+            others: OnceLock::new(),
         })
     }
 

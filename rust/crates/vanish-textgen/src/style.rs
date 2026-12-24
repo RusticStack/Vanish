@@ -1,4 +1,4 @@
-//! How the user wants commit messages written: `GitManager.resolveStylePolicy`.
+//! How the user wants commit messages written.
 
 use std::path::Path;
 

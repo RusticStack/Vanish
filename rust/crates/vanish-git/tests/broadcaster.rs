@@ -1,4 +1,4 @@
-//! The broadcaster's behavior on real repositories, after `VcsStatusBroadcaster.test.ts`.
+//! The broadcaster's behavior on real repositories.
 
 #![allow(
     clippy::unwrap_used,

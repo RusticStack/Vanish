@@ -8,6 +8,7 @@ mod pages;
 mod projects;
 mod pulls;
 mod read;
+mod remote;
 mod search;
 mod secrets;
 mod tasks;
@@ -29,6 +30,7 @@ use crate::caller::Call;
 use crate::error::{Failure, ToolError};
 pub(crate) use browser::browser_for;
 pub(crate) use pulls::Watches;
+pub(crate) use remote::target;
 
 /// Which chat prepared an upload that is not sent yet. Only that chat may discard it.
 #[derive(Default)]
@@ -154,6 +156,8 @@ impl Call<'_> {
             "vanish_thread_group" => self.group_thread(self.input(input)?).await,
             "vanish_thread_configure" => self.configure_thread(self.input(input)?).await,
             "vanish_thread_transfer" => self.transfer_thread(self.input(input)?).await,
+            "vanish_thread_handoff" => self.propose_move(self.input(input)?).await,
+            "vanish_environment_links" => self.list_computers().await,
             "vanish_pending_request" => self.pending_request(self.input(input)?).await,
             "vanish_queue" => self.queue(self.input(input)?).await,
             "request_secret" => self.request_secret(self.input(input)?).await,

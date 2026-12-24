@@ -90,6 +90,8 @@ test("find and replace keep the field while typing", async () => {
   await app.press("label:Replace all");
   await app.waitUntil(() => text(app, "worker.ts").includes("limitMs"));
   expect(text(app, "worker.ts")).not.toContain("timeoutMs");
+  // The field gets the keyboard back one frame after the press.
+  await app.wait(50);
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("label:Find"));
 });
@@ -117,12 +119,10 @@ test("a file that came with a message opens beside the chat, to read and to save
   // The agent knows no path for it, so its lines take no comments.
   await app.press("id:file-text >> 2");
   expect(app.shows("label:Comment on lines L2")).toBe(false);
-  await app.press("label:Copy contents");
   // The press gives the panel the keyboard one frame later.
-  while (!app.shows("label:Find")) {
-    await app.keyboard.press("ctrl+f");
-    await app.wait(20);
-  }
+  await app.wait(50);
+  await app.keyboard.press("ctrl+f");
+  await app.waitFor("label:Find");
 });
 
 test("Markdown reads rendered and switches back to its source", async () => {

@@ -1,7 +1,7 @@
 // Where a link in a message leads.
 import type { AuxClickEvent, PressEvent } from "nsh";
-import { ChatLinks, type ChatFileLink } from "vanish-native";
-import { openFavorite, openFile } from "../../shell/files";
+import { ChatLinks, ChatPulls, type ChatFileLink } from "vanish-native";
+import { openDiff, openFavorite, openFile } from "../../shell/files";
 import { parseLink } from "../../shell/links";
 import { client, navigate, openSurface, setting, type ChatRef } from "../../shell/api";
 import type { MenuEntry } from "../../ui";
@@ -11,12 +11,22 @@ import { openWeb, safe } from "./web";
 
 export const placeOf = (file: ChatFileLink | null) => ({ line: file?.line ?? undefined, endLine: file?.endLine ?? undefined, column: file?.column ?? undefined });
 
+const commit = /^https:[^?#]*\/commit\/[0-9a-f]{7,40}\b/i;
+
+/** A commit of the chat's own repository as its change, any other on the web. */
+async function openCommit(view: ChatView, url: string) {
+  const sha = view.chat && (await ChatPulls.commit(view.chat.server, view.chat.thread, url).catch(() => null));
+  if (sha) openDiff(view.chat, { scope: { kind: "commit", sha } });
+  else await openWeb(url);
+}
+
 /** `editor` opens a file in the preferred editor, as Ctrl does, and a picture of the web in the browser. */
 export function openLink(view: ChatView, url: string, editor = false) {
   if (url.startsWith("#")) return;
   if (safe.test(url)) {
     const asset = assetAt(url, "");
     if (!editor && isWebPage.test(url) && (isPicture.test(url) || asset.media === "video")) view.gallery.set({ images: [asset], at: 0 });
+    else if (!editor && commit.test(url)) void openCommit(view, url);
     else void openWeb(url);
     return;
   }

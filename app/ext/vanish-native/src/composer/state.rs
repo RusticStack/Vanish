@@ -106,8 +106,6 @@ pub struct Local {
     pub notices: Vec<logic::Notice>,
     /// Child chats that wait for an approval, open while they do.
     children: Vec<Child>,
-    /// The id a new chat will get. Its secrets are kept under it before it exists.
-    pub next_chat: Option<Id>,
     /// Reads again when something changes by time alone.
     timer: Option<(i64, Kept<()>)>,
     /// The newest question for suggestions.
@@ -115,6 +113,30 @@ pub struct Local {
     /// Screens that show this composer, and what is followed for them.
     screens: usize,
     listening: Vec<Listening>,
+}
+
+impl Local {
+    /// What is to be there after a restart.
+    pub fn unsent(&self, files: Vec<logic::Prepared>) -> logic::Unsent {
+        logic::Unsent {
+            files,
+            selection: self.selection.get(),
+            runtime_mode: self.runtime_mode.get(),
+            interaction_mode: self.interaction_mode.get(),
+        }
+    }
+
+    /// Chooses what was chosen before the restart, except where the user chose since.
+    pub fn choose_again(&mut self, unsent: &logic::Unsent) {
+        fn again<T: Clone + PartialEq>(choices: &mut Choices<T>, before: Option<&T>) {
+            if let (None, Some(before)) = (choices.get(), before) {
+                choices.choose(before.clone());
+            }
+        }
+        again(&mut self.selection, unsent.selection.as_ref());
+        again(&mut self.runtime_mode, unsent.runtime_mode.as_ref());
+        again(&mut self.interaction_mode, unsent.interaction_mode.as_ref());
+    }
 }
 
 struct Child {
@@ -175,6 +197,30 @@ impl Stale {
 
 thread_local! {
     static KEPT: RefCell<HashMap<Target, Rc<Shared>>> = RefCell::default();
+    /// The ids of new chats, read at the first question.
+    static NEXT: RefCell<Option<logic::NextChats>> = const { RefCell::new(None) };
+}
+
+fn next_chats<T>(ask: impl FnOnce(&mut logic::NextChats) -> T) -> T {
+    NEXT.with_borrow_mut(|next| {
+        ask(next.get_or_insert_with(|| {
+            // Invented data leaves no files.
+            let folder = live::client().and_then(|_| super::folder().ok());
+            logic::NextChats::open(folder.map(|folder| folder.join("new-chats.json")))
+        }))
+    })
+}
+
+/// The id that the next new chat of a project gets.
+pub fn next_chat(server: &ServerKey, project: Option<&Id>) -> Id {
+    let known = live::client().and_then(|client| client.server(server));
+    next_chats(|next| {
+        next.id(server, project, |id| {
+            known
+                .as_ref()
+                .is_some_and(|server| server.chats.threads.contains_key(id))
+        })
+    })
 }
 
 pub fn now() -> i64 {
@@ -234,12 +280,7 @@ impl Shared {
     pub fn chat_to_be(&self) -> ChatKey {
         self.chat().unwrap_or_else(|| ChatKey {
             server: self.target.server.clone(),
-            thread: self
-                .local
-                .borrow_mut()
-                .next_chat
-                .get_or_insert_with(vanish_client::new_id)
-                .clone(),
+            thread: next_chat(&self.target.server, self.target.project.as_ref()),
         })
     }
 
@@ -685,14 +726,17 @@ impl Shared {
 
     pub fn choose_selection(&self, selection: logic::Selection) {
         self.local.borrow_mut().selection.choose(selection);
+        self.keep();
     }
 
     pub fn choose_runtime_mode(&self, mode: RuntimeMode) {
         self.local.borrow_mut().runtime_mode.choose(mode);
+        self.keep();
     }
 
     pub fn choose_interaction_mode(&self, mode: ProviderInteractionMode) {
         self.local.borrow_mut().interaction_mode.choose(mode);
+        self.keep();
     }
 
     pub fn finish_selection(&self, selection: &logic::Selection, taken: bool) {
@@ -712,10 +756,12 @@ impl Shared {
 
     /// The next new chat starts with the defaults again.
     pub fn forget_choices(&self) {
+        next_chats(|next| next.renew(&self.target.server, self.target.project.as_ref()));
         let mut local = self.local.borrow_mut();
         local.selection = Choices::default();
         local.runtime_mode = Choices::default();
         local.interaction_mode = Choices::default();
-        local.next_chat = None;
+        drop(local);
+        self.keep();
     }
 }

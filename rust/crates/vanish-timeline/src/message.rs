@@ -1,6 +1,4 @@
-//! How a user message is shown (`client-runtime/userMessage`), answered
-//! questions (`work-log/userInput`, `shared/questionAnswers`) and the
-//! compaction command (`shared/claudeCompaction`).
+//! How a user message, answered questions and the compaction command are shown.
 
 use serde_json::Value;
 use vanish_contracts::{

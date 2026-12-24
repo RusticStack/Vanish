@@ -37,6 +37,10 @@ pub struct PanelScript {
     pub icon: PanelScriptIcon,
     /// Runs by itself after a worktree was made.
     pub on_worktree: bool,
+    /// Its shell ends when the chat settles.
+    pub stop_on_settle: bool,
+    /// What the browser opens once it runs.
+    pub preview: Option<String>,
 }
 
 /// How fast a limit is used, measured by the time that has passed.
@@ -233,10 +237,9 @@ fn read(client: &Client, beside: &Beside) -> ThreadPanelState {
         _ => &[],
     };
     let account = config.and_then(|config| {
-        config
-            .providers
-            .iter()
-            .find(|account| thread.is_some_and(|thread| account.instance_id == thread.provider_instance_id))
+        config.providers.iter().find(|account| {
+            thread.is_some_and(|thread| account.instance_id == thread.provider_instance_id)
+        })
     });
     ThreadPanelState {
         this_machine: server.this_machine,
@@ -259,6 +262,10 @@ fn read(client: &Client, beside: &Beside) -> ThreadPanelState {
                     Icon::Debug => PanelScriptIcon::Debug,
                 },
                 on_worktree: script.run_on_worktree_create,
+                stop_on_settle: script.stop_on_settle == Some(true),
+                preview: (script.auto_open_preview == Some(true))
+                    .then(|| script.preview_url.clone())
+                    .flatten(),
             })
             .collect(),
         primary: scripts::primary(list).map(|script| script.id.clone()),

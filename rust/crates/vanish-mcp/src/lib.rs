@@ -8,6 +8,7 @@ mod arguments;
 pub mod bridge;
 mod caller;
 pub mod catalog;
+pub mod elsewhere;
 pub mod error;
 pub mod exposure;
 mod failures;
@@ -267,7 +268,7 @@ impl Mcp {
             )
             .into());
         }
-        let arguments = arguments::check(tool, arguments)?;
+        let mut arguments = arguments::check(tool, arguments)?;
         if tool.name == TOOL_SEARCH {
             let query = arguments
                 .get("query")
@@ -285,6 +286,10 @@ impl Mcp {
             caller,
             tool,
         };
+        let here = self.host.environment_id();
+        if let Some(there) = tools::target(&here, tool, &mut arguments)? {
+            return call.run_there(&there, arguments).await.map(Answer::Value);
+        }
         if tool.when == Some(When::Browser) {
             return call.browse(arguments).await.map(Answer::Browser);
         }

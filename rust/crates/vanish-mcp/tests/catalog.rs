@@ -1,5 +1,5 @@
-//! The texts models read: the tools are the TypeScript server's in name and wording, every tool a
-//! text names exists, and the lists keep their size.
+//! The texts models read: the tools keep their recorded names and wording
+//! (`fixtures/catalog.json`), every tool a text names exists, and the lists keep their size.
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::collections::BTreeSet;
@@ -14,17 +14,14 @@ use vanish_core::sessions::presentation::VANISH_TOOLS;
 use vanish_mcp::catalog::{Audience, Catalog, When};
 use vanish_mcp::exposure::{Exposure, TOOL_CALL, TOOL_SEARCH, list};
 
-/// The tools whose text says less than it did, for what this server does not have: another
-/// machine, the store of workflows, and the origins only other machines set.
-const SHORTER: [(&str, &[&str]); 9] = [
-    ("delegate_task", &["target"]),
+/// The tools whose text says less than it did, for what this server does not have: the store of
+/// workflows and the origins only other machines set.
+const SHORTER: [(&str, &[&str]); 6] = [
     ("create_threads", &["threads"]),
     ("vanish_thread_launch", &["delegatedFrom", "workflowRun"]),
     ("vanish_thread_group", &["description"]),
     ("vanish_workflow", &["description", "key", "action"]),
-    ("vanish_project_clone", &["description"]),
     ("vanish_environment_read", &["description"]),
-    ("orchestrator_capabilities", &[]),
     // Every tab is a tab of this server.
     ("vanish_preview_list", &["description"]),
 ];
@@ -100,7 +97,7 @@ fn the_wording_is_kept() {
             .as_object()
             .unwrap_or(&empty);
         for (key, was) in before {
-            if key != "environmentId" && !shorter.contains(&key.as_str()) {
+            if !shorter.contains(&key.as_str()) {
                 assert_eq!(
                     plain(was.clone()),
                     now["inputSchema"]["properties"][key],
@@ -231,7 +228,8 @@ fn the_lists_stay_small() {
         bytes(Exposure::Proxy),
     );
     println!("all {all}, direct {direct}, proxy {proxy}");
-    assert!(all < 60_800, "{all}");
+    // 2 KB of it are `environmentId`, which 38 tools have.
+    assert!(all < 62_200, "{all}");
     assert!(direct < 2_800, "{direct}");
     assert!(proxy < 4_000, "{proxy}");
 }

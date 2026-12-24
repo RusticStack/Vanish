@@ -1,9 +1,9 @@
 //! Short texts a model writes in one go: chat titles, commit messages and branch names.
 //!
-//! Each request runs the vendor's own program once (`claude -p`, `codex exec`, `agy acp`) with
-//! the user's account, without tools and without touching the project. The prompts, limits and
-//! timeouts are those of the TypeScript server, since every run costs the user's allowance. A
-//! failure is an [`Error`]; the caller falls back to its plain text.
+//! Each request runs the vendor's own program once (`claude -p`, `codex exec`, `agy acp`) with the
+//! user's account, without tools and without touching the project. Every run costs the user's
+//! allowance: change prompts, limits and timeouts with care. A failure is an [`Error`]; the caller
+//! falls back to its plain text.
 
 mod accounts;
 mod antigravity;

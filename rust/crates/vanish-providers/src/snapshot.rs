@@ -1,6 +1,4 @@
 //! What the app shows about an account, and how a new check is merged with what was known.
-//! Replaces `snapshotProbe.ts`, `unavailableProviderSnapshot.ts`, `providerStatusCache.ts` and the
-//! merging in `ProviderRegistry.ts`.
 
 use std::cmp::Ordering;
 use std::collections::HashSet;

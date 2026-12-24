@@ -6,17 +6,20 @@ use std::collections::{HashMap, HashSet};
 use tokio::sync::broadcast::error::RecvError;
 use unicode_segmentation::UnicodeSegmentation as _;
 use vanish_contracts::{
-    DateTimeUtc, OrchestrationV2Run as Run, OrchestrationV2RuntimeRequest as RuntimeRequest,
-    OrchestrationV2TurnItem as TurnItem, ThreadId,
+    DateTimeUtc, EnvironmentId, OrchestrationV2Run as Run,
+    OrchestrationV2RuntimeRequest as RuntimeRequest, OrchestrationV2TurnItem as TurnItem,
+    PeersPassOnInput, ThreadId,
 };
 use vanish_db::rusqlite::{Connection, OptionalExtension as _, params};
 use vanish_rpc::Json;
 
 use super::feed::{Outlet, Stop, json};
+use crate::decide::thread_state::is_delegated_app_thread;
 use crate::model::{
     ATTENTION_KEEP_DAYS, ATTENTION_KEEP_ROWS, ATTENTION_QUEUE, ATTENTION_TEXT_LIMIT,
     AttentionInput, AttentionItem, AttentionKind, DomainEvent, Error, EventExt as _, StoredEvent,
 };
+use crate::read::{is_unattended, thread_shell};
 use crate::store::{Store, decode, reads};
 
 /// A run that ended longer ago than this and is written again is not news.
@@ -27,6 +30,7 @@ fn kind_text(kind: AttentionKind) -> &'static str {
     match kind {
         AttentionKind::Finished => "finished",
         AttentionKind::Failed => "failed",
+        AttentionKind::Limited => "limited",
         AttentionKind::Approval => "approval",
         AttentionKind::Question => "question",
         AttentionKind::Cleared => "cleared",
@@ -37,6 +41,7 @@ fn kind_of(text: &str) -> Option<AttentionKind> {
     Some(match text {
         "finished" => AttentionKind::Finished,
         "failed" => AttentionKind::Failed,
+        "limited" => AttentionKind::Limited,
         "approval" => AttentionKind::Approval,
         "question" => AttentionKind::Question,
         "cleared" => AttentionKind::Cleared,
@@ -92,14 +97,9 @@ enum Note {
     Gone { thread_id: ThreadId },
 }
 
+/// Also for a chat on another computer.
 fn is_subagent(conn: &Connection, thread_id: &ThreadId) -> Result<bool, Error> {
-    Ok(reads::thread(conn, thread_id)?.is_some_and(|thread| {
-        thread
-            .lineage
-            .relationship_to_parent
-            .as_ref()
-            .is_some_and(|relation| relation.as_str() == "subagent")
-    }))
+    Ok(reads::thread(conn, thread_id)?.is_some_and(|thread| is_delegated_app_thread(&thread)))
 }
 
 /// The last thing the assistant said in a run.
@@ -126,22 +126,45 @@ fn item_of(conn: &Connection, sql: &str, key: &str) -> Result<Option<TurnItem>, 
     body.map(|body| decode("turn item", &body)).transpose()
 }
 
-fn failure(conn: &Connection, run: &Run) -> Result<String, Error> {
+fn failure(conn: &Connection, run: &Run) -> Result<(AttentionKind, String), Error> {
     let found = item_of(
         conn,
         "SELECT body FROM items WHERE run_id = ?1 AND type = 'error' ORDER BY ordinal DESC LIMIT 1",
         run.id.as_str(),
     )?;
     Ok(match found {
-        Some(TurnItem::Error(item)) => item.failure.message,
-        _ => "The run failed.".to_owned(),
+        Some(TurnItem::Error(item)) => {
+            let limited = item.failure.class.as_str() == "usage_limit";
+            let kind = if limited {
+                AttentionKind::Limited
+            } else {
+                AttentionKind::Failed
+            };
+            (kind, item.failure.message)
+        }
+        _ => (AttentionKind::Failed, "The run failed.".to_owned()),
     })
 }
 
+/// Whether nobody waits for the end of this run (`ThreadNotificationCoordinator.logic.ts`).
+fn is_unasked(conn: &Connection, run: &Run) -> Result<bool, Error> {
+    let Some(shell) = thread_shell(conn, &run.thread_id)? else {
+        return Ok(true);
+    };
+    let time = |at: Option<Option<DateTimeUtc>>| at.flatten().map(DateTimeUtc::epoch_millis);
+    let ended = run.completed_at.map(DateTimeUtc::epoch_millis);
+    let snoozed = time(shell.snoozed_until).is_some_and(|until| Some(until) > ended)
+        && time(shell.snoozed_at).is_none_or(|since| ended.is_none_or(|ended| since <= ended));
+    if snoozed || shell.archived_at.is_some() || shell.active_run_id.is_some() {
+        return Ok(true);
+    }
+    is_unattended(conn, run, &shell)
+}
+
 fn run_note(conn: &Connection, run: &Run, now: i64) -> Result<Option<Note>, Error> {
-    let kind = match run.status.as_str() {
-        "completed" => AttentionKind::Finished,
-        "failed" => AttentionKind::Failed,
+    let completed = match run.status.as_str() {
+        "completed" => true,
+        "failed" => false,
         _ => return Ok(None),
     };
     let stale = run
@@ -151,8 +174,11 @@ fn run_note(conn: &Connection, run: &Run, now: i64) -> Result<Option<Note>, Erro
     if stale || run.delegated_task_id.is_some() || is_subagent(conn, &run.thread_id)? {
         return Ok(None);
     }
-    let text = if kind == AttentionKind::Finished {
-        last_answer(conn, run)?
+    if completed && is_unasked(conn, run)? {
+        return Ok(None);
+    }
+    let (kind, text) = if completed {
+        (AttentionKind::Finished, last_answer(conn, run)?)
     } else {
         failure(conn, run)?
     };
@@ -267,8 +293,16 @@ fn note(conn: &Connection, event: &DomainEvent, now: i64) -> Result<Option<Note>
     })
 }
 
+/// The server whose items are passed on.
+struct From<'a> {
+    id: &'a str,
+    label: &'a str,
+}
+
 struct Writer<'a> {
     conn: &'a Connection,
+    /// `None` for what happened on this one.
+    from: Option<From<'a>>,
     /// The sequence of the newest row.
     last: i64,
     now: i64,
@@ -290,8 +324,9 @@ impl Writer<'_> {
         let written = self
             .conn
             .prepare_cached(
-                "INSERT OR IGNORE INTO attention (seq, thread_id, kind, ref_id, title, text, at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT OR IGNORE INTO attention
+                   (seq, thread_id, kind, ref_id, title, text, at, origin, origin_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             )?
             .execute(params![
                 seq,
@@ -300,7 +335,9 @@ impl Writer<'_> {
                 ref_id,
                 title,
                 text,
-                self.now
+                self.now,
+                self.from.as_ref().map(|from| from.label),
+                self.from.as_ref().map(|from| from.id),
             ])?;
         if written > 0 {
             self.last = seq;
@@ -444,6 +481,7 @@ pub fn record(conn: &Connection, events: &[StoredEvent], now: DateTimeUtc) -> Re
             Some(writer) => writer,
             none => none.insert(Writer {
                 conn,
+                from: None,
                 last: newest(conn)?,
                 now,
                 wrote: false,
@@ -458,6 +496,83 @@ pub fn record(conn: &Connection, events: &[StoredEvent], now: DateTimeUtc) -> Re
     Ok(wrote)
 }
 
+/// Keeps what another server says for the clients that do not reach it. What it said before is
+/// kept once. Returns whether a row was written.
+fn pass(conn: &Connection, input: &PeersPassOnInput, now: i64) -> Result<bool, Error> {
+    let id = input.environment_id.as_str();
+    // One past what every cursor has seen.
+    let next = i64::try_from(reads::latest_sequence(conn, None)?).unwrap_or(i64::MAX);
+    let next = next.saturating_add(1);
+    let mut writer = Writer {
+        conn,
+        from: Some(From {
+            id,
+            label: &input.label,
+        }),
+        last: newest(conn)?,
+        now,
+        wrote: false,
+    };
+    if input.is_whole {
+        let open = input
+            .items
+            .iter()
+            .map(|item| format!("{id}:{}", item.sequence));
+        let open = serde_json::Value::from(open.collect::<Vec<_>>()).to_string();
+        writer.clear(
+            next,
+            "a.origin_id = ?1 AND a.kind IN ('approval', 'question')
+               AND a.ref_id NOT IN (SELECT value FROM json_each(?2))",
+            [id, &open],
+        )?;
+    }
+    for item in &input.items {
+        match (kind_of(&item.attention), item.clears) {
+            (Some(AttentionKind::Cleared), Some(cleared)) => {
+                writer.clear(
+                    next,
+                    "a.origin_id = ?1 AND a.ref_id = ?2",
+                    [id, &format!("{id}:{cleared}")],
+                )?;
+            }
+            (Some(kind), None) => writer.insert(
+                next,
+                item.thread_id.as_str(),
+                kind,
+                &format!("{id}:{}", item.sequence),
+                &plain(&item.title),
+                &plain(&item.text),
+            )?,
+            _ => {}
+        }
+    }
+    if writer.wrote {
+        drop_old(conn, now)?;
+    }
+    Ok(writer.wrote)
+}
+
+impl Store {
+    /// Tells what needs the user on another server to this one's clients, under its name.
+    ///
+    /// # Errors
+    ///
+    /// When the database refuses.
+    pub async fn pass_attention(
+        &self,
+        input: PeersPassOnInput,
+        now: DateTimeUtc,
+    ) -> Result<(), Error> {
+        self.transact(move |tx| {
+            if pass(tx.conn(), &input, now.epoch_millis())? {
+                tx.publish_attention();
+            }
+            Ok(())
+        })
+        .await
+    }
+}
+
 struct Row {
     seq: u64,
     thread_id: String,
@@ -465,6 +580,8 @@ struct Row {
     ref_id: String,
     title: String,
     text: String,
+    origin: Option<String>,
+    origin_id: Option<String>,
 }
 
 impl Row {
@@ -476,7 +593,8 @@ impl Row {
             title: self.title,
             attention,
             text: self.text,
-            origin: None,
+            origin: self.origin,
+            origin_id: self.origin_id.and_then(|id| EnvironmentId::new(id).ok()),
             clears: (attention == AttentionKind::Cleared)
                 .then(|| self.ref_id.parse().ok())
                 .flatten(),
@@ -486,7 +604,8 @@ impl Row {
 
 fn rows(conn: &Connection, filter: &str, after: i64, limit: usize) -> Result<Vec<Row>, Error> {
     let sql = format!(
-        "SELECT a.seq, a.thread_id, a.kind, a.ref_id, a.title, a.text FROM attention a
+        "SELECT a.seq, a.thread_id, a.kind, a.ref_id, a.title, a.text, a.origin, a.origin_id
+         FROM attention a
          WHERE a.seq > ?1 {filter} ORDER BY a.seq LIMIT ?2"
     );
     let found = conn
@@ -501,6 +620,8 @@ fn rows(conn: &Connection, filter: &str, after: i64, limit: usize) -> Result<Vec
                     ref_id: row.get(3)?,
                     title: row.get(4)?,
                     text: row.get(5)?,
+                    origin: row.get(6)?,
+                    origin_id: row.get(7)?,
                 })
             },
         )?

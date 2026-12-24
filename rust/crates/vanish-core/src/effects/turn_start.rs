@@ -1038,12 +1038,12 @@ impl Effects {
             self.load_failed(start, background_work()).await?;
             return Ok(None);
         }
-        if uncertain || (lacks_kept && !unprompted) || rejected {
+        // A session that is still open for a broken conversation would go on in it.
+        if uncertain || (lacks_kept && !unprompted) || rejected || broken {
             return self.fresh_session(start).await;
         }
-        let initial = native.filter(|_| !broken);
         let resumed = self
-            .open(start, Self::open_request(start, Some(stored), initial))
+            .open(start, Self::open_request(start, Some(stored), native))
             .await;
         let session = match resumed {
             Ok(session) => session,

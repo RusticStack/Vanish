@@ -2,6 +2,8 @@
 //! [`Host`]. Everything of Orca's and of the vendors' is only read; databases are read from
 //! private copies. No login file, key or token file is opened.
 //!
+//! `scan_programs` does the same for who has only Claude Code and Codex, without Orca.
+//!
 //! Tested against Orca 1.4.320. See the README for what to check after Orca updates.
 
 mod antigravity;
@@ -22,7 +24,7 @@ pub use apply::{
 };
 pub use models::Models;
 pub use orca::{TESTED_ORCA_VERSION, clean_environment};
-pub use scan::{ScanOptions, scan};
+pub use scan::{ScanOptions, scan, scan_programs};
 pub use transcript::{History, Message, Role, read_history};
 pub use types::*;
 pub use wire::MAX_TITLE;

@@ -17,7 +17,7 @@
      "status": "completed",
      "title": null,
      "type": "command_execution",
-     "input": "vp run --filter @t3tools/web typecheck 2>&1 | tail -30",
+     "input": "vp run --filter @acmetools/web typecheck 2>&1 | tail -30",
      "output": "~/apps/web$ tsgo --noEmit cache disabled"
     },
     {

@@ -5,6 +5,7 @@ use std::sync::{Arc, Weak};
 
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
+use tokio::sync::mpsc;
 use vanish_contracts::{
     EnvironmentId, ExecutionEnvironmentDescriptor, HostPressure, HostResourcesSnapshot,
     McpStartupFailure, ProjectId,
@@ -16,6 +17,7 @@ use vanish_core::model::BoxFuture;
 use vanish_core::pulls::PullRequests;
 use vanish_core::sessions::Sessions;
 use vanish_github::pull::{PullRef, PullRequest};
+use vanish_mcp::elsewhere::Others;
 use vanish_mcp::host::{
     AgentConfig, Bridge, Browser, BrowserAnswer, ConfigFormat, Fresh, Host, Saved, SecretError,
 };
@@ -24,9 +26,11 @@ use vanish_preview::{Preview, ToolCaller, ToolContent};
 use vanish_providers::registry::Providers;
 use vanish_workspace::attachments::thread_segment;
 
+use super::elsewhere::OtherComputers;
 use super::secret_requests::{self, SecretRequests};
 use super::source::Source;
 use crate::environment::Environment;
+use crate::mcp_starts;
 use crate::methods::machine::Machine;
 
 pub(crate) struct ToolHost {
@@ -39,12 +43,14 @@ pub(crate) struct ToolHost {
     pub(crate) machine: Arc<Machine>,
     pub(crate) secrets: Arc<SecretRequests>,
     pub(crate) preview: Preview,
+    pub(crate) starts: mpsc::UnboundedSender<mcp_starts::Event>,
     /// As it was at the start; only the name can change.
     pub(crate) descriptor: ExecutionEnvironmentDescriptor,
     /// Not there when the server listens on a socket file only.
     pub(crate) origin: Option<String>,
     pub(crate) bridge: Option<Bridge>,
     pub(crate) runtime: Handle,
+    pub(crate) others: OtherComputers,
 }
 
 fn told(error: &SecretRequestError) -> SecretError {
@@ -85,6 +91,10 @@ impl Browser for ToolHost {
 impl Host for ToolHost {
     fn browser(&self) -> Option<&dyn Browser> {
         Some(self)
+    }
+
+    fn others(&self) -> Option<&dyn Others> {
+        Some(&self.others)
     }
 
     fn environment_id(&self) -> EnvironmentId {
@@ -139,7 +149,9 @@ impl Host for ToolHost {
     fn checkout_changed(&self, path: &str) {
         let (source, path) = (Arc::downgrade(&self.source), path.to_owned());
         self.runtime.spawn(async move {
-            let Some(source) = Weak::upgrade(&source) else { return };
+            let Some(source) = Weak::upgrade(&source) else {
+                return;
+            };
             if let Err(error) = source.broadcaster.refresh_status(&path, true).await {
                 tracing::debug!(%error, path, "could not read a changed checkout");
             }
@@ -152,6 +164,13 @@ impl Host for ToolHost {
 
     fn bridge(&self) -> Option<Bridge> {
         self.bridge.clone()
+    }
+
+    fn mcp_server_signed_in(&self, server: &str) {
+        // Nobody listens any more while the server ends.
+        let _ = self
+            .starts
+            .send(mcp_starts::Event::SignedIn(server.to_owned()));
     }
 
     /// Those of the login shell are this process's own, see `login`.
@@ -178,7 +197,12 @@ impl Host for ToolHost {
             let snapshot = self.providers.snapshot(account.id());
             let known = configs.iter().any(|own| own.path == path);
             if let Some(snapshot) = snapshot.filter(|_| !known) {
-                configs.push(AgentConfig { agent, driver: snapshot.driver, path, format });
+                configs.push(AgentConfig {
+                    agent,
+                    driver: snapshot.driver,
+                    path,
+                    format,
+                });
             }
         }
         (configs, self.environment.home.clone())
@@ -250,7 +274,10 @@ impl Host for ToolHost {
         value: &'a str,
     ) -> BoxFuture<'a, Result<String, SecretError>> {
         Box::pin(async move {
-            let saved = self.secrets.save_pasted(thread, namespace, key, value.to_owned()).await;
+            let saved = self
+                .secrets
+                .save_pasted(thread, namespace, key, value.to_owned())
+                .await;
             saved.map_err(|error| told(&error))
         })
     }

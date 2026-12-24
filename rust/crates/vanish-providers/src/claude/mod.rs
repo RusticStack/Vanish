@@ -1,5 +1,5 @@
 //! One Claude account: its folder, how it is doing, its models, commands and skills. Everything is
-//! asked of the user's own `claude`. Replaces `ClaudeProvider.ts` and `ClaudeDriver.ts`.
+//! asked of the user's own `claude`.
 
 pub(crate) mod launch;
 mod signed_in;

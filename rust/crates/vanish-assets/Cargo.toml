@@ -26,6 +26,7 @@ tracing = "0.1.45"
 uuid = { version = "1.30.0", features = ["v4"] }
 vanish-contracts = { path = "../vanish-contracts" }
 vanish-http = { path = "../vanish-http" }
+vanish-office = { path = "../vanish-office" }
 vanish-workspace = { path = "../vanish-workspace" }
 
 [dev-dependencies]

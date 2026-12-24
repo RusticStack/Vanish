@@ -1,10 +1,12 @@
 // Sending: every way a message leaves the field, and what happens when it does not arrive.
 import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
-import { toast } from "../../ui";
-import { attempt, clearContexts, draft, draftContexts, draftKey, navigate, openSurface, putContext, runCommand, setDraft, type DraftContext } from "../../shell/api";
+import { onPhone, toast } from "../../ui";
+import { attempt, clearContexts, currentChat, draft, draftContexts, draftKey, navigate, openSurface, putContext, runCommand, sameChat, setDraft, type DraftContext } from "../../shell/api";
 import { draftGroup, setDraftGroup } from "../../shell/draft-group";
 import { approveWorktreeCommands, clearWorkspaceChoice, workspaceChoice } from "../../shell/git";
+import { nextNewChat } from "../../shell/new-chat";
 import type { AgentRequest, Composing, Outgoing, Target } from "./data";
+import { sendLater } from "./later";
 import { deliveryFor, tooLong } from "./logic";
 import type { QuestionFlow } from "./question";
 import { answerOnce, appendDraft, type ComposerState } from "./state";
@@ -74,9 +76,15 @@ export function outbox(options: {
   };
 
   const goOn = (intent: Intent, chat: { server: string; thread: string }) => {
+    const open = { label: "Open", onPress: () => navigate({ name: "chat", chat }) };
+    if (intent === "background" && target.chat) {
+      // Sent later, from wherever the user is by now.
+      if (!sameChat(untracked(currentChat), chat)) toast({ type: "success", title: "Message sent", actions: [open] });
+      return;
+    }
     // Somebody who went on to another chat meanwhile stays there.
     if (intent === "background" || (target.chat === null && !shown)) {
-      toast({ type: "success", title: "Started in background", actions: [{ label: "Open", onPress: () => navigate({ name: "chat", chat }) }] });
+      toast({ type: "success", title: "Started in background", actions: [open] });
     } else if (target.chat === null) navigate({ name: "chat", chat });
     if (!shown) return;
     if (intent === "new") navigate({ name: "draft", server: target.server, projectId: target.projectId });
@@ -122,11 +130,15 @@ export function outbox(options: {
     });
     try {
       const chat = await data.send(message);
-      if (target.chat === null) {
-        clearWorkspaceChoice(target.server, target.projectId);
-        setDraftGroup(key, null);
-      }
-      goOn(intent, chat);
+      // At once: the panels beside the unsent chat are those of the sent one.
+      batch(() => {
+        if (target.chat === null) {
+          clearWorkspaceChoice(target.server, target.projectId);
+          setDraftGroup(key, null);
+          nextNewChat(target);
+        }
+        goOn(intent, chat);
+      });
     } catch (error) {
       if (message.freshContext) state.fresh.set(true);
       giveBack(text, contexts, error);
@@ -203,6 +215,8 @@ export function outbox(options: {
       }
       const text = draft(key).trim();
       if (!data.connected()) {
+        // A phone is away often, and is put back into the pocket after sending.
+        if (onPhone() && hasContent() && tooLong(text.length) === null) return sendLater(key, target);
         toast({ type: "warning", title: "Not connected: message not sent", description: "Your text is kept. Send it again once the server is back." });
         return;
       }

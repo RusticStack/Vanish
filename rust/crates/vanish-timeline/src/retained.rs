@@ -1,5 +1,4 @@
-//! Which replies a folded turn keeps visible besides its last one
-//! (`shared/turnFoldReplies`).
+//! Which replies a folded turn keeps visible besides its last one.
 
 use std::collections::HashSet;
 

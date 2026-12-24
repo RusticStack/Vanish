@@ -1,8 +1,13 @@
 //! The server program: puts the other crates together into one running server.
+#![allow(
+    clippy::result_large_err,
+    reason = "the errors are those of the contracts, made once for a failed request"
+)]
 
-pub mod cli;
 mod awake;
 mod background;
+pub mod cli;
+mod clock;
 mod core;
 mod database;
 mod diffs;
@@ -16,17 +21,19 @@ mod lifecycle;
 #[cfg(unix)]
 mod login;
 mod logs;
+mod mcp_starts;
 mod methods;
+mod ports;
 mod preview;
 mod replay;
 mod repositories;
 mod routes;
 mod rpc;
-mod stopping;
 mod server;
 #[cfg(windows)]
 mod session_end;
 mod signals;
+mod stopping;
 mod wrong_tokens;
 
 pub use server::{Options, Running, StartError, start};

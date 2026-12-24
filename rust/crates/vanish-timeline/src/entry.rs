@@ -1,5 +1,4 @@
-//! What each turn item contributes to the chat (`session-logic`'s timeline
-//! entries): a message, a line of work, a card, or nothing.
+//! What each turn item contributes to the chat: a message, a line of work, a card, or nothing.
 
 use std::sync::Arc;
 

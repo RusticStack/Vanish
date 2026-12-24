@@ -102,9 +102,14 @@ const DIFFERENT: &[(&str, &[usize], &str, &str)] = &[
     ("read", &[68], "$", "the same"),
 ];
 
+/// How the recorded server spoke of the user's other computers, and how this one does.
+const COMPUTERS: (&str, &str) = (
+    "belong to one environment: for a thread on a linked one,",
+    "belong to one computer: for a thread on another one,",
+);
+
 /// Said by a server that is linked to others or has clients with rights of their own.
-const LEFT_OUT: [&str; 4] = [
-    " Thread ids belong to one environment: for a thread on a linked one, find it with `vanish_environment_links` and pass its `environmentId` to a tool that takes one.",
+const LEFT_OUT: [&str; 3] = [
     " For linked calls, this limit is also capped by the link's approved access.",
     " or a full-access client",
     "Accepted arguments: environmentId, ",
@@ -152,6 +157,7 @@ impl Plain {
         if text.contains("<root>") {
             text = text.replace('\\', "/");
         }
+        text = text.replace(COMPUTERS.0, COMPUTERS.1);
         for left_out in LEFT_OUT {
             let kept = left_out.strip_suffix("environmentId, ").unwrap_or_default();
             text = text.replace(left_out, kept);

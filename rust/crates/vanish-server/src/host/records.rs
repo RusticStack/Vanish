@@ -61,6 +61,14 @@ pub(crate) fn project_settings<'a>(
     settings.project_settings_overrides.get(project)
 }
 
+pub(crate) fn submodule_mode(setting: WorktreeSubmodules) -> SubmoduleMode {
+    match setting {
+        WorktreeSubmodules::Recursive => SubmoduleMode::Recursive,
+        WorktreeSubmodules::TopLevel => SubmoduleMode::TopLevel,
+        WorktreeSubmodules::None => SubmoduleMode::None,
+    }
+}
+
 impl Records {
     pub(crate) async fn projects(&self) -> Result<Vec<ProjectRecord>, Error> {
         let projects = self.store.read(reads::projects).await?;
@@ -73,7 +81,10 @@ impl Records {
     /// A project that is not deleted.
     pub(crate) async fn project(&self, id: &ProjectId) -> Result<Option<ProjectRecord>, Error> {
         let id = id.clone();
-        let project = self.store.read(move |conn| reads::project(conn, &id)).await?;
+        let project = self
+            .store
+            .read(move |conn| reads::project(conn, &id))
+            .await?;
         Ok(project.filter(|project| project.deleted_at.is_none()))
     }
 
@@ -83,7 +94,10 @@ impl Records {
         id: &ThreadId,
     ) -> Result<Option<OrchestrationV2AppThread>, Error> {
         let id = id.clone();
-        let thread = self.store.read(move |conn| reads::thread(conn, &id)).await?;
+        let thread = self
+            .store
+            .read(move |conn| reads::thread(conn, &id))
+            .await?;
         Ok(thread.filter(|thread| thread.deleted_at.is_none()))
     }
 
@@ -128,11 +142,7 @@ impl Records {
             .and_then(|own| own.worktree_submodules);
         CreateWorktreeOptions {
             worktrees_directory: settings.worktrees_directory.clone(),
-            submodules: own.or(settings.worktree_submodules).map(|mode| match mode {
-                WorktreeSubmodules::Recursive => SubmoduleMode::Recursive,
-                WorktreeSubmodules::TopLevel => SubmoduleMode::TopLevel,
-                WorktreeSubmodules::None => SubmoduleMode::None,
-            }),
+            submodules: own.or(settings.worktree_submodules).map(submodule_mode),
             ..CreateWorktreeOptions::default()
         }
     }

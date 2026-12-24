@@ -2,7 +2,9 @@
 
 use nsh_core::prelude::*;
 use vanish_client::ChatKey;
-use vanish_client::contracts::{OrchestrationV2SearchThreadInput, methods};
+use vanish_client::contracts::{
+    OrchestrationV2SearchThreadInput, OrchestrationV2TurnItem as Item, methods,
+};
 use vanish_timeline::{Role, RowKind, Timeline};
 
 use super::rows::{entry_id, shared};
@@ -134,8 +136,8 @@ pub async fn search(
     })
 }
 
-/// The same for a sample, in what its messages say.
-pub fn search_rows(
+/// The same for a sample, in what its messages say, shown or not.
+pub fn search_messages(
     timeline: &Timeline,
     query: &str,
     from: Option<&(String, u64)>,
@@ -143,12 +145,15 @@ pub fn search_rows(
 ) -> ChatHit {
     let query = query.to_lowercase();
     let mut hits: Vec<(String, u64)> = Vec::new();
-    for row in timeline.rows() {
-        if let RowKind::Message(message) = &row.kind {
-            let count = message.text().to_lowercase().matches(&query).count() as u64;
-            let id = entry_id(&message.source);
-            hits.extend((0..count).map(|occurrence| (id.to_owned(), occurrence)));
-        }
+    for source in timeline.items() {
+        let text = match &source.item {
+            Item::UserMessage(message) => &message.text,
+            Item::AssistantMessage(message) => &message.text,
+            _ => continue,
+        };
+        let count = text.to_lowercase().matches(&query).count() as u64;
+        let id = entry_id(source);
+        hits.extend((0..count).map(|occurrence| (id.to_owned(), occurrence)));
     }
     let count = i64::try_from(hits.len()).unwrap_or(i64::MAX);
     if count == 0 {

@@ -1,8 +1,7 @@
-//! The accounts of the settings, how each is doing, and who hears about it. Replaces
-//! `ProviderRegistry.ts`, `ProviderInstanceRegistry.ts` and `managedProvider.ts`.
+//! The accounts of the settings, how each is doing, and who hears about it.
 //!
-//! Nothing runs by itself: an account is checked when it appears, when the user asks, and after
-//! something about it changed.
+//! Nothing runs by itself: an account is checked when it appears, when the user asks, after
+//! something about it changed, and when the server's clock says so.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -18,7 +17,8 @@ use vanish_contracts::{
     ProviderInstanceId, ProviderSetupError, RuntimeMode, ServerProvider, ServerProviderAuth,
     ServerProviderAuthStatus as Auth, ServerProviderContinuation, ServerProviderSkill,
     ServerProviderState as State, ServerProviderUpdateState, ServerProviderUpdateStatus,
-    ServerProviderUsageLimits, ServerProviderUsageWindow, ServerProviderVersionAdvisoryStatus,
+    ServerProviderUsageLimits, ServerProviderUsageLimitsUnavailableReason as UsageMissing,
+    ServerProviderUsageWindow, ServerProviderVersionAdvisoryStatus,
     ServerProviderWorkspaceSnapshot, ServerSettings,
 };
 
@@ -29,7 +29,7 @@ use crate::codex::CodexAccount;
 use crate::env::Env;
 use crate::install::Installs;
 use crate::instances::{self, Driver, DriverSettings, Instance};
-use crate::maintenance::Maintenance;
+use crate::maintenance::{Maintenance, Want};
 use crate::replay::{ReplayAccount, Scene};
 use crate::snapshot::{self, blank, now};
 use crate::usage::Live;
@@ -39,6 +39,8 @@ use crate::{compat, confine};
 const FOLDER_KEPT_MILLIS: i64 = 5 * 60 * 1000;
 /// How long a caller waits for the answer whether there is a newer version.
 const ADVISORY_LIMIT: Duration = Duration::from_secs(25);
+/// How long a failed check of an account that was fine waits to be repeated before it is shown.
+const REPEAT_AFTER: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 30 });
 
 /// What the accounts need from the server around them.
 #[derive(Debug, Clone)]
@@ -405,6 +407,8 @@ struct Shown {
     accounts: IndexMap<ProviderInstanceId, Arc<Account>>,
     providers: Vec<ServerProvider>,
     updates: HashMap<ProviderInstanceId, Update>,
+    /// The MCP servers that did not start in the accounts' agents.
+    mcp_failures: HashMap<ProviderInstanceId, Vec<McpStartupFailure>>,
     /// Folders being read: the account, the folder, and a channel that closes at the end.
     scans: Vec<(Arc<Account>, String, watch::Receiver<()>)>,
     checks_for_updates: bool,
@@ -591,6 +595,17 @@ impl Providers {
             .provider(id)
             .and_then(|provider| provider.supported_runtime_modes.clone())
             .unwrap_or_default()
+    }
+
+    /// Shows the MCP servers that did not start in the agents of the accounts.
+    pub fn show_mcp_failures(&self, failures: HashMap<ProviderInstanceId, Vec<McpStartupFailure>>) {
+        self.change(|shown| {
+            for provider in &mut shown.providers {
+                provider.mcp_startup_failures = failures.get(&provider.instance_id).cloned();
+            }
+            shown.mcp_failures = failures;
+            Vec::new()
+        });
     }
 
     pub(crate) fn program(&self, driver: Driver) -> Option<&Arc<RwLock<()>>> {
@@ -847,7 +862,7 @@ impl Providers {
         if !checked && self.shown().checks_for_updates {
             for account in self.accounts() {
                 let providers = self.clone();
-                tokio::spawn(async move { providers.advise(&account, false).await });
+                tokio::spawn(async move { providers.advise(&account, Want::Show).await });
             }
         }
         changes
@@ -961,6 +976,68 @@ impl Providers {
         }
     }
 
+    /// Checks the accounts whose state can have changed without Vanish. For a timer.
+    pub async fn check_on_time(&self) {
+        let mut checks = tokio::task::JoinSet::new();
+        for account in self.accounts() {
+            let can_change = account.enabled()
+                && match (&account.kind, self.snapshot(account.id())) {
+                    (Kind::Replay(_), _) => false,
+                    // Its program tells of changes while it runs, so only trouble is looked at.
+                    (Kind::Codex(_), Some(provider)) => {
+                        let lacks_usage = provider
+                            .usage_limits
+                            .as_ref()
+                            .and_then(|limits| limits.unavailable.as_ref())
+                            .is_some_and(|unavailable| {
+                                unavailable.reason == UsageMissing::ProbeFailed
+                            });
+                        provider.auth.status != Auth::Unauthenticated
+                            && (provider.status != State::Ready || lacks_usage)
+                    }
+                    _ => true,
+                };
+            if can_change {
+                let providers = self.clone();
+                checks.spawn(async move { providers.check_patiently(&account).await });
+            }
+        }
+        while let Some(done) = checks.join_next().await {
+            if let Err(error) = done {
+                tracing::error!(%error, "a provider check failed");
+            }
+        }
+    }
+
+    /// As [`Self::check`], but one failure of an account that was fine is not shown.
+    async fn check_patiently(&self, account: &Arc<Account>) {
+        for is_last in [false, true] {
+            let mut repeat = false;
+            let was_fine = self
+                .snapshot(account.id())
+                .is_some_and(|provider| provider.status == State::Ready);
+            account
+                .check
+                .run(async {
+                    let next = account.ask(false).await;
+                    account.checked.store(true, Ordering::Release);
+                    repeat = !is_last
+                        && was_fine
+                        && next.status == State::Error
+                        && next.auth.status != Auth::Unauthenticated;
+                    if !repeat {
+                        self.put(account, next);
+                    }
+                })
+                .await;
+            if !repeat {
+                break;
+            }
+            tokio::time::sleep(REPEAT_AFTER).await;
+        }
+        self.advise(account, Want::Show).await;
+    }
+
     pub(crate) async fn check(&self, account: &Arc<Account>, fresh: bool) {
         account
             .check
@@ -970,11 +1047,19 @@ impl Providers {
                 self.put(account, next);
             })
             .await;
-        self.advise(account, false).await;
+        // A fresh check is one that somebody asked for.
+        let want = if fresh { Want::Compare } else { Want::Show };
+        self.advise(account, want).await;
+    }
+
+    /// The program of an account that Vanish could update, by its path.
+    pub(crate) async fn installation(&self, account: &Account) -> Option<String> {
+        let path = self.0.maintenance.plan(account).await.path?;
+        Some(path.to_string_lossy().into_owned())
     }
 
     /// Looks whether there is a newer version, when the user allows it.
-    pub(crate) async fn advise(&self, account: &Arc<Account>, fresh: bool) {
+    pub(crate) async fn advise(&self, account: &Arc<Account>, want: Want) {
         let Some(provider) = self
             .snapshot(account.id())
             .filter(|provider| provider.enabled && provider.installed)
@@ -982,10 +1067,7 @@ impl Providers {
             return;
         };
         let allowed = self.shown().checks_for_updates;
-        let work = self
-            .0
-            .maintenance
-            .advise(account, &provider, allowed, fresh);
+        let work = self.0.maintenance.advise(account, &provider, allowed, want);
         let Ok(advisory) = tokio::time::timeout(ADVISORY_LIMIT, work).await else {
             return;
         };
@@ -1535,6 +1617,7 @@ impl Shown {
             .updates
             .get(&provider.instance_id)
             .map(|update| update.state.clone());
+        provider.mcp_startup_failures = self.mcp_failures.get(&provider.instance_id).cloned();
         match self
             .providers
             .iter_mut()
