@@ -261,12 +261,18 @@ fn agent_groups(
     scopes: &vanish_terminal::process::AgentScopes,
 ) -> Option<vanish_machine::AgentGroups> {
     let groups = scopes.control_groups()?;
-    let agents = groups.agents.into_iter().map(|group| vanish_machine::AgentGroup {
-        control_group: group.path,
-        thread_id: group.thread_id,
-        agent: group.agent,
-    });
-    Some(vanish_machine::AgentGroups { slice: groups.slice, agents: agents.collect() })
+    let agents = groups
+        .agents
+        .into_iter()
+        .map(|group| vanish_machine::AgentGroup {
+            control_group: group.path,
+            thread_id: group.thread_id,
+            agent: group.agent,
+        });
+    Some(vanish_machine::AgentGroups {
+        slice: groups.slice,
+        agents: agents.collect(),
+    })
 }
 
 struct Door(Arc<Server>);

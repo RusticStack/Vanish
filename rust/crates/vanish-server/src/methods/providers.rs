@@ -157,7 +157,13 @@ impl ChatHost for Chats {
             name: program.name.to_owned(),
             shared: program.thread_id.is_none(),
             thread_id: program.thread_id.map(|id| id.as_str().to_owned()),
-            env: Some(program.path.map(|path| ("PATH".to_owned(), path)).into_iter().collect()),
+            env: Some(
+                program
+                    .path
+                    .map(|path| ("PATH".to_owned(), path))
+                    .into_iter()
+                    .collect(),
+            ),
             ..Default::default()
         };
         Box::pin(async move {
