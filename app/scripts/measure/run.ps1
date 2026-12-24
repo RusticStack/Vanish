@@ -18,6 +18,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $culture = [Globalization.CultureInfo]::InvariantCulture
 $log = "$Work\logs\vanish.log"
+$presentmon = (Get-Command presentmon.exe -ErrorAction SilentlyContinue).Source
 New-Item -ItemType Directory -Force "$Work\home", "$Work\logs" | Out-Null
 
 function Load { (Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average }
@@ -36,6 +37,9 @@ function Start-App($chat) {
   Get-ChildItem "$Work\logs" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
   $env:LOCALAPPDATA = "$Work\home"
   $env:APPDATA = "$Work\home"
+  # Nothing of this computer's own programs, and not its Tailscale.
+  $env:ProgramFiles = ${env:ProgramFiles(x86)} = $env:ProgramW6432 = "$Work\home\programs"
+  $env:PATH = "$env:SystemRoot\System32"
   $env:VANISH_HOME = "$Work\home\vanish"
   $env:VANISH_LOG_DIR = "$Work\logs"
   $env:VANISH_SERVER = "ws://127.0.0.1:$Port"
@@ -109,7 +113,7 @@ try {
     if ($Scenario -eq 'message') {
       $csv = "$Work\present.csv"
       Remove-Item $csv -ErrorAction SilentlyContinue
-      $pm = Start-Process presentmon.exe -ArgumentList '--process_id', $app.Id, '--output_file', $csv, '--date_time', '--session_name', 'VanishMeasure', '--stop_existing_session', '--no_console_stats', '--terminate_on_proc_exit' -PassThru -WindowStyle Hidden
+      $pm = Start-Process $presentmon -ArgumentList '--process_id', $app.Id, '--output_file', $csv, '--date_time', '--session_name', 'VanishMeasure', '--stop_existing_session', '--no_console_stats', '--terminate_on_proc_exit' -PassThru -WindowStyle Hidden
     }
     $before = Sample $app.Id
     $clock = [Diagnostics.Stopwatch]::StartNew()

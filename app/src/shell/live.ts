@@ -16,7 +16,10 @@ export interface LiveList<R> {
   find(key: string): R | undefined;
 }
 
-/** A value kept in Rust. */
+/**
+ * A value kept in Rust. It follows for as long as the component or effect that makes it: what the
+ * whole app reads is made while its module loads, never at the first use.
+ */
 export function liveValue<T>(source: { now(): T; onChange: Listen<T> }): Accessor<T> {
   const value = signal(source.now());
   source.onChange(value.set);
@@ -42,7 +45,7 @@ interface Held<R> {
   gone: boolean;
 }
 
-/** A list kept in Rust: its keys here, its rows as they are asked for. */
+/** A list kept in Rust: its keys here, its rows as they are asked for. It lives as long as a `liveValue`. */
 export function liveList<R>(source: { keys(): string[]; row(key: string): R | null; onChange: Listen<ListChange> }): LiveList<R> {
   const keys = signal<readonly string[]>(source.keys());
   const rows = new Map<string, Held<R>>();
