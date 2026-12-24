@@ -38,7 +38,8 @@ export function ListRow(props: ListRowProps) {
       testID={props.testID}
       onPress={() => props.onPress?.()}
     >
-      {props.leading ?? (props.icon ? <Icon name={props.icon} tone={sidebar() ? "sidebar-muted" : "muted"} /> : null)}
+      {props.leading}
+      <If when={props.leading ? undefined : props.icon}>{(icon) => <Icon name={icon()} tone={sidebar() ? "sidebar-muted" : "muted"} />}</If>
       <View class="min-w-0 flex-1">
         <Text class="text-sm truncate">
           {props.title}

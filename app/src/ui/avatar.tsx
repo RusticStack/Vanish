@@ -43,11 +43,9 @@ export function ProjectIcon(props: { name: string; src?: string | ImageAsset; ic
       when={props.src}
       else={
         <View class={cx("shrink-0 items-center justify-center rounded", sizes[size()], hue(), props.class)} accessibilityElementsHidden>
-          {props.icon ? (
-            <Icon name={props.icon} size="xs" tone="foreground" />
-          ) : (
-            <Text class={cx("font-semibold text-foreground", letters[size()])}>{monogram(props.name)}</Text>
-          )}
+          <If when={props.icon} else={<Text class={cx("font-semibold text-foreground", letters[size()])}>{monogram(props.name)}</Text>}>
+            {(icon) => <Icon name={icon()} size="xs" tone="foreground" />}
+          </If>
         </View>
       }
     >

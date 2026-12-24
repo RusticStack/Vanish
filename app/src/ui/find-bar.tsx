@@ -84,7 +84,7 @@ export function FindBar(props: {
         <Button variant="ghost" size="icon-xs" icon="arrow-down" accessibilityLabel="Next match" hint="Next match" keys="enter" onPress={() => props.onNext()} />
         <Button variant="ghost" size="icon-xs" icon="x" accessibilityLabel="Close search" hint="Close" keys="escape" onPress={() => props.onClose()} />
       </View>
-      {props.replacement === undefined ? null : (
+      <If when={props.replacement !== undefined}>
         <View class="flex-row items-center gap-1">
           <Input
             size="compact"
@@ -97,7 +97,7 @@ export function FindBar(props: {
           <Button variant="ghost" size="xs" icon="replace" label="Replace" onPress={() => props.onReplace?.()} />
           <Button variant="ghost" size="xs" icon="replace-all" label="All" accessibilityLabel="Replace all" onPress={() => props.onReplaceAll?.()} />
         </View>
-      )}
+      </If>
     </View>
   );
 }
