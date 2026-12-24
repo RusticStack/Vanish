@@ -147,17 +147,13 @@ fn joinable_run(
         .then_some(run))
 }
 
-fn sent_records(
-    conn: &Connection,
-    message_id: &MessageId,
-) -> Result<
-    (
-        Option<OrchestrationV2ConversationMessage>,
-        Option<OrchestrationV2Run>,
-        Option<Box<OrchestrationV2TurnItemUserMessage>>,
-    ),
-    Error,
-> {
+type SentRecords = (
+    Option<OrchestrationV2ConversationMessage>,
+    Option<OrchestrationV2Run>,
+    Option<Box<OrchestrationV2TurnItemUserMessage>>,
+);
+
+fn sent_records(conn: &Connection, message_id: &MessageId) -> Result<SentRecords, Error> {
     let view = View::new(conn);
     let message = view.message(message_id)?;
     let run = match message
