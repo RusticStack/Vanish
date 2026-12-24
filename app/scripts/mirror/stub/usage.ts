@@ -27,7 +27,7 @@ export interface UsageReport {
 export interface UsageLimitWindow { id: string; kind: UsageLimitKind; label: string; usedPercent: number; resetsAt?: number | null; minutes?: number | null }
 export interface UsagePage { label: string; url: string }
 export interface UsageLimitAccount {
-  key: string; driver?: string | null; name: string; plan?: string | null; color?: string | null; servers: string[]; server?: string | null; instance?: string | null;
+  key: string; driver: string; name: string; plan?: string | null; color?: string | null; servers: string[]; server: string; instance: string;
   checkedAt: number; windows: UsageLimitWindow[]; problem?: string | null; needsAccess: boolean; resets: number; resetsExpireAt?: number | null; page?: UsagePage | null;
 }
 export interface UsageLimits { standing: UsageStanding; servers: UsageServer[]; busy: boolean; accounts: UsageLimitAccount[]; notes: string[] }

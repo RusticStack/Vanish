@@ -110,6 +110,35 @@ fn secrets_are_kept_apart_and_never_sent_to_clients() {
 }
 
 #[test]
+fn an_older_file_that_names_what_is_gone_still_loads() {
+    let (_folder, store) = store();
+    std::fs::write(
+        store.path(),
+        r#"{"addProjectBaseDirectory": "~/code",
+            "secretProviders": {"work": {"kind": "one_password", "label": "Work"}},
+            "usageLimitSources": {"work": {"kind": "http", "url": "https://a.example/quota"}},
+            "providerInstances": {
+                "codex": {"driver": "codex", "environment": [{"name": "TOKEN", "value": "",
+                    "sensitive": true, "secret": {"provider": "work", "reference": "op://a/b"}}]},
+                "agy": {"driver": "antigravity",
+                    "config": {"apiKey": {"provider": "work", "reference": "op://a/c"}}}},
+            "sourceControlHosts": {"github": {"tokens": {
+                "github.com": {"provider": "work", "reference": "op://a/d"}}}}}"#,
+    )
+    .unwrap();
+    let settings = json_of(&store.get().unwrap());
+    assert_eq!(*store.file_failure().borrow(), None);
+    assert_eq!(settings["addProjectBaseDirectory"], "~/code");
+    let accounts = &settings["providerInstances"];
+    assert_eq!(accounts["codex"]["environment"][0]["value"], "");
+    assert_eq!(accounts["agy"]["config"]["apiKey"], "");
+    store
+        .update(&change(json!({"addProjectBaseDirectory": "x"})))
+        .unwrap();
+    assert!(!file(&store).to_string().contains("work"));
+}
+
+#[test]
 fn an_unreadable_file_is_kept_and_refuses_changes() {
     let (_folder, store) = store();
     std::fs::write(store.path(), "{ broken").unwrap();

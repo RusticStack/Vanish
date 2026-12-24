@@ -6,13 +6,13 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use vanish_contracts::{
-    DateTimeUtc, HttpQuotaAccountWindowsItemKind as LimitKind, ModelCapabilities, ModelSelection,
-    OrchestrationV2RunStatus as RunStatus, OrchestrationV2ThreadHistoryOrigin as HistoryOrigin,
-    ProviderInstanceId, ProviderInteractionMode, ProviderOptionDescriptor, ProviderOptionSelection,
+    DateTimeUtc, ModelCapabilities, ModelSelection, OrchestrationV2RunStatus as RunStatus,
+    OrchestrationV2ThreadHistoryOrigin as HistoryOrigin, ProviderInstanceId,
+    ProviderInteractionMode, ProviderOptionDescriptor, ProviderOptionSelection,
     ProviderOptionSelectionValue, ProviderOptionSelections, RuntimeMode,
     SelectProviderOptionDescriptorRole as Role, ServerProvider, ServerProviderAuthStatus as Auth,
     ServerProviderAvailability as Availability, ServerProviderModel, ServerProviderState as State,
-    ServerProviderWorkspaceSnapshot,
+    ServerProviderWorkspaceSnapshot, UsageLimitWindowKind as LimitKind,
 };
 
 use super::turn::{active_run, session};

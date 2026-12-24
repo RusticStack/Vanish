@@ -30,11 +30,6 @@ pub struct Slot<'a> {
     pub sensitive: bool,
 }
 
-pub(crate) fn is_reference(value: &Value) -> bool {
-    value.get("provider").is_some_and(Value::is_string)
-        && value.get("reference").is_some_and(Value::is_string)
-}
-
 fn host_key(host: &str) -> String {
     host.trim().to_lowercase()
 }
@@ -89,21 +84,6 @@ fn field_groups(
                     }
                 }
             }
-            ("usageLimitSources", Value::Object(sources)) => {
-                for (id, source) in sources {
-                    if let Some(source) = source.as_object_mut() {
-                        visit(source, &["managementKey"], &|field, host| match host {
-                            None => format!("usage-limit-source-{}", enc(id)),
-                            Some(_) => format!(
-                                "usage-limit-source-{}-{}{}",
-                                enc(id),
-                                enc(field),
-                                suffix(host)
-                            ),
-                        });
-                    }
-                }
-            }
             ("textGenerators", Value::Object(generators)) => {
                 for (id, generator) in generators {
                     if let Some(generator) = generator.as_object_mut() {
@@ -140,16 +120,13 @@ fn field_groups(
 }
 
 /// Replaces each secret with what `map` answers: the text to keep, and whether it stands for a
-/// stored value. Fields naming a provider's secret are left alone.
+/// stored value.
 pub fn map_secrets(settings: &mut Value, mut map: impl FnMut(&Slot<'_>) -> (String, bool)) {
     field_groups(settings, |fields, secret_fields, name| {
         for field in secret_fields {
             let Some(value) = fields.get_mut(*field) else {
                 continue;
             };
-            if is_reference(value) {
-                continue;
-            }
             let mut apply = |host: Option<&str>, text: &str| {
                 let (text, redacted) = map(&Slot {
                     name: name(field, host),
@@ -167,15 +144,9 @@ pub fn map_secrets(settings: &mut Value, mut map: impl FnMut(&Slot<'_>) -> (Stri
                     let mut next = Map::new();
                     for (host, entry) in std::mem::take(hosts) {
                         let host = host_key(&host);
-                        match entry {
-                            Value::String(text) => {
-                                let text = apply(Some(&host), &text);
-                                next.insert(host, text.into());
-                            }
-                            entry if is_reference(&entry) => {
-                                next.insert(host, entry);
-                            }
-                            _ => {}
+                        if let Value::String(text) = entry {
+                            let text = apply(Some(&host), &text);
+                            next.insert(host, text.into());
                         }
                     }
                     *hosts = next;
@@ -190,9 +161,6 @@ pub fn map_secrets(settings: &mut Value, mut map: impl FnMut(&Slot<'_>) -> (Stri
             let Some(variable) = variable.as_object_mut() else {
                 continue;
             };
-            let reference = variable
-                .get("value")
-                .is_some_and(|value| !value.is_string());
             let redacted = variable.remove("valueRedacted") == Some(Value::Bool(true));
             let name = variable
                 .get("name")
@@ -209,15 +177,12 @@ pub fn map_secrets(settings: &mut Value, mut map: impl FnMut(&Slot<'_>) -> (Stri
                     .get("value")
                     .and_then(Value::as_str)
                     .unwrap_or_default(),
-                redacted: !reference && redacted,
+                redacted,
                 sensitive: variable.get("sensitive") == Some(&Value::Bool(true)),
             });
-            // A reference is not itself secret and stays as it is.
-            if !reference {
-                variable.insert("value".into(), text.into());
-                if redacted {
-                    variable.insert("valueRedacted".into(), true.into());
-                }
+            variable.insert("value".into(), text.into());
+            if redacted {
+                variable.insert("valueRedacted".into(), true.into());
             }
         }
     });
@@ -235,31 +200,6 @@ fn for_environment(settings: &mut Value, mut visit: impl FnMut(&str, &mut Vec<Va
             visit(id, variables);
         }
     }
-}
-
-/// Replaces what every secret field holds, literal or reference. Environment variables are not
-/// visited.
-fn map_values(settings: &mut Value, mut map: impl FnMut(&mut Value, &str)) {
-    field_groups(settings, |fields, secret_fields, name| {
-        for field in secret_fields {
-            let Some(value) = fields.get_mut(*field) else {
-                continue;
-            };
-            match value {
-                Value::Object(hosts)
-                    if !(hosts.contains_key("provider") && hosts.contains_key("reference")) =>
-                {
-                    for (host, entry) in hosts {
-                        if entry.is_string() || is_reference(entry) {
-                            map(entry, &name(field, Some(&host_key(host))));
-                        }
-                    }
-                }
-                value if value.is_string() || is_reference(value) => map(value, &name(field, None)),
-                _ => {}
-            }
-        }
-    });
 }
 
 /// What a client may be sent: no secret, only whether one is stored.
@@ -337,43 +277,6 @@ pub fn move_inline(settings: &Value, store: &SecretStore) -> Value {
     next
 }
 
-/// Unsets every reference to a secret provider that `current` has and `next` dropped.
-#[must_use]
-pub fn without_removed_provider_references(current: &Value, next: &Value) -> Value {
-    let providers = |value: &Value| {
-        value
-            .get("secretProviders")
-            .and_then(Value::as_object)
-            .cloned()
-    };
-    let kept = providers(next).unwrap_or_default();
-    let removed: HashSet<String> = providers(current)
-        .unwrap_or_default()
-        .keys()
-        .filter(|id| !kept.contains_key(*id))
-        .cloned()
-        .collect();
-    let mut next = next.clone();
-    if removed.is_empty() {
-        return next;
-    }
-    let is_removed = |value: &Value| {
-        is_reference(value)
-            && value["provider"]
-                .as_str()
-                .is_some_and(|provider| removed.contains(provider))
-    };
-    map_values(&mut next, |value, _| {
-        if is_removed(value) {
-            *value = "".into();
-        }
-    });
-    for_environment(&mut next, |_, variables| {
-        variables.retain(|variable| !is_removed(&variable["value"]));
-    });
-    next
-}
-
 /// Clears a kept secret whose address changed: a saved secret goes only where it was saved for.
 #[must_use]
 pub fn without_redirected(current: &Value, next: &Value) -> Value {
@@ -387,24 +290,21 @@ pub fn without_redirected(current: &Value, next: &Value) -> Value {
         None => url.clone(),
     };
     let rebind = |entry: &mut Value, previous: &Value, secret: &str, url: &str| {
-        let kept = entry[secret] == REDACTED
-            || (is_reference(&entry[secret])
-                && is_reference(&previous[secret])
-                && entry[secret]["provider"] == previous[secret]["provider"]
-                && entry[secret]["reference"] == previous[secret]["reference"]);
+        let kept = entry[secret] == REDACTED;
         if previous.is_object() && kept && destination(&previous[url]) != destination(&entry[url]) {
             entry[secret] = "".into();
         }
     };
     let mut next = next.clone();
-    for (section, secret, url) in [
-        ("usageLimitSources", "managementKey", "url"),
-        ("textGenerators", "apiKey", "baseUrl"),
-    ] {
-        let entries = next.get_mut(section).and_then(Value::as_object_mut);
-        for (id, entry) in entries.into_iter().flatten() {
-            rebind(entry, &current[section][id], secret, url);
-        }
+    let generators = next.get_mut("textGenerators");
+    let generators = generators.and_then(Value::as_object_mut);
+    for (id, generator) in generators.into_iter().flatten() {
+        rebind(
+            generator,
+            &current["textGenerators"][id],
+            "apiKey",
+            "baseUrl",
+        );
     }
     let hosts = next
         .get_mut("simlockDeviceHosts")
@@ -417,27 +317,6 @@ pub fn without_redirected(current: &Value, next: &Value) -> Value {
             rebind(host, previous, "agentToken", "gatewayUrl");
         }
     }
-    next
-}
-
-/// A client sends the stored marker back for a reference it was shown as saved; keep the
-/// reference.
-#[must_use]
-pub fn with_echoed_references(current: &Value, next: &Value) -> Value {
-    let mut references = HashMap::new();
-    map_values(&mut current.clone(), |value, name| {
-        if is_reference(value) {
-            references.insert(name.to_owned(), value.clone());
-        }
-    });
-    let mut next = next.clone();
-    map_values(&mut next, |value, name| {
-        if *value == REDACTED
-            && let Some(reference) = references.get(name)
-        {
-            *value = reference.clone();
-        }
-    });
     next
 }
 
@@ -487,7 +366,7 @@ pub fn plan(current: &Value, next: &Value) -> (Value, Vec<Change>) {
     let mut kept = HashSet::new();
     let mut written = HashSet::new();
     let mut inline_writes = HashMap::new();
-    let mut settings = with_echoed_references(current, next);
+    let mut settings = next.clone();
     map_secrets(&mut settings, |slot| {
         let name = slot.name.clone();
         if !slot.sensitive {

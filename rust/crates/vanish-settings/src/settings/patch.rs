@@ -524,9 +524,7 @@ pub fn apply(current: &Value, patch: &Value) -> Value {
         "backgroundActivityProfile",
         "backgroundActivity",
         "worktreeCleanup",
-        "usageLimitSources",
         "textGenerators",
-        "secretProviders",
         "sourceControlHosts",
         "usagePriceOverrides",
         "usageModelAliases",
@@ -573,7 +571,6 @@ pub fn apply(current: &Value, patch: &Value) -> Value {
         "providerInstances",
         "defaultSidebarRowLayout",
         "defaultModelSelection",
-        "fallbackModelSelection",
         "defaultProjectScripts",
         "disabledSkills",
         "sourceControlWriterModelSelection",
@@ -601,13 +598,7 @@ pub fn apply(current: &Value, patch: &Value) -> Value {
         next["projectSettingsOverrides"] =
             merge_project_overrides(&current["projectSettingsOverrides"], projects);
     }
-    for key in [
-        "usageLimitSources",
-        "secretProviders",
-        "usagePriceOverrides",
-        "usageModelAliases",
-        "mcpServers",
-    ] {
+    for key in ["usagePriceOverrides", "usageModelAliases", "mcpServers"] {
         if let Some(entries) = special.get(key) {
             next[key] = merge_entries(current.get(key), entries);
         }

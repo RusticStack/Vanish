@@ -10,11 +10,10 @@ use base64::Engine;
 use sha2::{Digest, Sha256};
 use vanish_contracts::{
     ModelSelection, ProviderDriverKind, ProviderInstanceId, ProviderOptionSelectionValue,
-    ProviderUsageAccess, SecretReference, ServerSettings,
-    ServerSettingsFullWireUsageHistoryRetentionDays as Retention, UsageAccessRequest,
-    UsageLimitSourceSnapshot, UsagePricing, UsageProviderKind, UsageReadError,
-    UsageReadErrorReason, UsageResolution, UsageSource, UsageSourceFingerprint, UsageSourceStatus,
-    UsageSummary, UsageSummaryInput, lit,
+    ProviderUsageAccess, ServerSettings,
+    ServerSettingsFullWireUsageHistoryRetentionDays as Retention, UsageAccessRequest, UsagePricing,
+    UsageProviderKind, UsageReadError, UsageReadErrorReason, UsageResolution, UsageSource,
+    UsageSourceFingerprint, UsageSourceStatus, UsageSummary, UsageSummaryInput, lit,
 };
 
 use crate::aggregate::{Aggregator, Prices, View, Window, canonical_filter, resolve_aliases};
@@ -23,7 +22,7 @@ use crate::rates::{RATE_SOURCES, Rates};
 use crate::reader::{self, Format, Parsed};
 use crate::records::{self, Record, Speed, name};
 use crate::sources::{self, ANTIGRAVITY, CLAUDE, CODEX, Places};
-use crate::{antigravity, limit_sources, pricing, sample, time};
+use crate::{antigravity, pricing, sample, time};
 
 /// Version of the summary's shape, `USAGE_CONTRACT_VERSION` of the contracts.
 pub const CONTRACT_VERSION: u32 = 6;
@@ -50,11 +49,6 @@ pub trait Host: Send + Sync + 'static {
     /// With the reason, when the stored threads cannot be read.
     fn codex_turns(&self, _native_turn_ids: &[String]) -> Result<Vec<CodexTurn>, String> {
         Ok(Vec::new())
-    }
-
-    /// The value a secret reference of the settings points to.
-    fn secret(&self, _reference: &SecretReference) -> Option<String> {
-        None
     }
 }
 
@@ -345,22 +339,6 @@ impl Usage {
             rates.snapshot().pricing
         })
         .await
-    }
-
-    /// Reads the user's quota sources once.
-    ///
-    /// # Errors
-    ///
-    /// When the settings cannot be read.
-    pub async fn limit_sources(&self) -> Result<Vec<UsageLimitSourceSnapshot>, UsageReadError> {
-        let host = Arc::clone(&self.inner.host);
-        blocking(move || {
-            let settings = read_settings(host.as_ref())?;
-            Ok(limit_sources::read(&settings, |reference| {
-                host.secret(reference)
-            }))
-        })
-        .await?
     }
 
     /// Records the usage of one `thread/sample` request.

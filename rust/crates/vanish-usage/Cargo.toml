@@ -23,7 +23,6 @@ thiserror = "2.0.24"
 tokio = { version = "1.55.0", features = ["rt", "sync", "time"] }
 tracing = "0.1.45"
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
-url = "2.5.9"
 vanish-codex = { path = "../vanish-codex" }
 vanish-contracts = { path = "../vanish-contracts" }
 vanish-db = { path = "../vanish-db" }

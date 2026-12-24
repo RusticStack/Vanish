@@ -7,9 +7,10 @@ use serde::Deserialize;
 use serde_json::Value;
 use tokio::sync::watch;
 use vanish_contracts::{
-    DateTimeUtc, HttpQuotaAccountWindowsItemKind as Kind, ServerProvider, ServerProviderAuth,
-    ServerProviderResetCredits, ServerProviderUsageLimits, ServerProviderUsageLimitsUnavailable,
+    DateTimeUtc, ServerProvider, ServerProviderAuth, ServerProviderResetCredits,
+    ServerProviderUsageLimits, ServerProviderUsageLimitsUnavailable,
     ServerProviderUsageLimitsUnavailableReason, ServerProviderUsageWindow,
+    UsageLimitWindowKind as Kind,
 };
 
 use crate::version::alphabetical;
