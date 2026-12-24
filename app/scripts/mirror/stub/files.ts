@@ -1,5 +1,6 @@
 // Stand-in of src/files/diff.rs: a comparison of the invented project.
 import { invented, type InventedFile } from "./invented";
+export * from "./explorer";
 export type ComparisonKind = "branch" | "workingTree" | "commit" | "turn" | "toolCall";
 export interface ComparisonInput { server: string; folder: string; thread?: string | null; kind: ComparisonKind; base?: string | null; commit?: string | null; turn?: number | null; item?: string | null; repository?: string | null; ignoreWhitespace: boolean; open: boolean; hideTests: boolean }
 export type ComparisonPhase = "loading" | "ready" | "failed" | "raw";

@@ -1,5 +1,6 @@
 // Written by scripts/icon.mjs. Do not edit.
 import icon_a_large_small from "./icons/a-large-small.svg";
+import icon_activity from "./icons/activity.svg";
 import icon_alarm_clock from "./icons/alarm-clock.svg";
 import icon_alarm_clock_filled from "./icons/alarm-clock-filled.svg";
 import icon_alarm_clock_off from "./icons/alarm-clock-off.svg";
@@ -42,6 +43,7 @@ import icon_circle_minus from "./icons/circle-minus.svg";
 import icon_circle_question_mark from "./icons/circle-question-mark.svg";
 import icon_circle_stop from "./icons/circle-stop.svg";
 import icon_circle_x from "./icons/circle-x.svg";
+import icon_clipboard from "./icons/clipboard.svg";
 import icon_clock from "./icons/clock.svg";
 import icon_cloud_download from "./icons/cloud-download.svg";
 import icon_cloud_upload from "./icons/cloud-upload.svg";
@@ -51,6 +53,7 @@ import icon_columns_2 from "./icons/columns-2.svg";
 import icon_copy from "./icons/copy.svg";
 import icon_corner_left_up from "./icons/corner-left-up.svg";
 import icon_corner_up_right from "./icons/corner-up-right.svg";
+import icon_cpu from "./icons/cpu.svg";
 import icon_database from "./icons/database.svg";
 import icon_download from "./icons/download.svg";
 import icon_ellipsis from "./icons/ellipsis.svg";
@@ -90,6 +93,7 @@ import icon_hard_drive from "./icons/hard-drive.svg";
 import icon_hash from "./icons/hash.svg";
 import icon_house from "./icons/house.svg";
 import icon_image from "./icons/image.svg";
+import icon_inbox from "./icons/inbox.svg";
 import icon_infinity from "./icons/infinity.svg";
 import icon_info from "./icons/info.svg";
 import icon_key_round from "./icons/key-round.svg";
@@ -108,6 +112,7 @@ import icon_log_out from "./icons/log-out.svg";
 import icon_mail_open from "./icons/mail-open.svg";
 import icon_maximize from "./icons/maximize.svg";
 import icon_maximize_2 from "./icons/maximize-2.svg";
+import icon_memory_stick from "./icons/memory-stick.svg";
 import icon_message_circle from "./icons/message-circle.svg";
 import icon_message_square from "./icons/message-square.svg";
 import icon_message_square_plus from "./icons/message-square-plus.svg";
@@ -118,6 +123,7 @@ import icon_minus from "./icons/minus.svg";
 import icon_monitor from "./icons/monitor.svg";
 import icon_monitor_up from "./icons/monitor-up.svg";
 import icon_music from "./icons/music.svg";
+import icon_package from "./icons/package.svg";
 import icon_palette from "./icons/palette.svg";
 import icon_panel_bottom from "./icons/panel-bottom.svg";
 import icon_panel_left from "./icons/panel-left.svg";
@@ -165,6 +171,8 @@ import icon_square_dot from "./icons/square-dot.svg";
 import icon_square_minus from "./icons/square-minus.svg";
 import icon_square_pen from "./icons/square-pen.svg";
 import icon_square_plus from "./icons/square-plus.svg";
+import icon_square_split_horizontal from "./icons/square-split-horizontal.svg";
+import icon_square_split_vertical from "./icons/square-split-vertical.svg";
 import icon_square_terminal from "./icons/square-terminal.svg";
 import icon_star from "./icons/star.svg";
 import icon_star_filled from "./icons/star-filled.svg";
@@ -191,6 +199,7 @@ import icon_zap from "./icons/zap.svg";
 
 export const icons = {
   "a-large-small": icon_a_large_small,
+  "activity": icon_activity,
   "alarm-clock": icon_alarm_clock,
   "alarm-clock-filled": icon_alarm_clock_filled,
   "alarm-clock-off": icon_alarm_clock_off,
@@ -233,6 +242,7 @@ export const icons = {
   "circle-question-mark": icon_circle_question_mark,
   "circle-stop": icon_circle_stop,
   "circle-x": icon_circle_x,
+  "clipboard": icon_clipboard,
   "clock": icon_clock,
   "cloud-download": icon_cloud_download,
   "cloud-upload": icon_cloud_upload,
@@ -242,6 +252,7 @@ export const icons = {
   "copy": icon_copy,
   "corner-left-up": icon_corner_left_up,
   "corner-up-right": icon_corner_up_right,
+  "cpu": icon_cpu,
   "database": icon_database,
   "download": icon_download,
   "ellipsis": icon_ellipsis,
@@ -281,6 +292,7 @@ export const icons = {
   "hash": icon_hash,
   "house": icon_house,
   "image": icon_image,
+  "inbox": icon_inbox,
   "infinity": icon_infinity,
   "info": icon_info,
   "key-round": icon_key_round,
@@ -299,6 +311,7 @@ export const icons = {
   "mail-open": icon_mail_open,
   "maximize": icon_maximize,
   "maximize-2": icon_maximize_2,
+  "memory-stick": icon_memory_stick,
   "message-circle": icon_message_circle,
   "message-square": icon_message_square,
   "message-square-plus": icon_message_square_plus,
@@ -309,6 +322,7 @@ export const icons = {
   "monitor": icon_monitor,
   "monitor-up": icon_monitor_up,
   "music": icon_music,
+  "package": icon_package,
   "palette": icon_palette,
   "panel-bottom": icon_panel_bottom,
   "panel-left": icon_panel_left,
@@ -356,6 +370,8 @@ export const icons = {
   "square-minus": icon_square_minus,
   "square-pen": icon_square_pen,
   "square-plus": icon_square_plus,
+  "square-split-horizontal": icon_square_split_horizontal,
+  "square-split-vertical": icon_square_split_vertical,
   "square-terminal": icon_square_terminal,
   "star": icon_star,
   "star-filled": icon_star_filled,

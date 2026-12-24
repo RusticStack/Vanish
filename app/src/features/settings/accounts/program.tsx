@@ -31,7 +31,7 @@ export function ProgramRow(props: { server: string; account: Account }) {
       description={installText(state(), props.account.version)}
       below={installing() ? <Progress accessibilityLabel={`Installing ${name()}`} value={share()} /> : undefined}
     >
-      <View class="flex-row flex-wrap items-center gap-2">
+      <View class="max-w-full flex-row flex-wrap items-center gap-2">
         {installing() ? (
           <Button size="sm" variant="outline" label="Cancel" accessibilityLabel="Cancel installation" onPress={() => void attempt("Could not cancel the installation", () => data.cancelInstall(props.server, provider()))} />
         ) : installed() ? (

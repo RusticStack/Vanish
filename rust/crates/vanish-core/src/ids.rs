@@ -61,7 +61,7 @@ fn random_bytes() -> [u8; 16] {
     bytes
 }
 
-fn uuid_v4() -> String {
+pub(crate) fn uuid_v4() -> String {
     let mut bytes = random_bytes();
     bytes[6] = 0x40 | (bytes[6] & 0x0f);
     bytes[8] = 0x80 | (bytes[8] & 0x3f);
@@ -88,6 +88,20 @@ fn encode_part(part: &str, out: &mut String) {
             let _ = write!(out, "%{byte:02X}");
         }
     }
+}
+
+pub(crate) fn encoded(part: &str) -> String {
+    let mut encoded = String::new();
+    encode_part(part, &mut encoded);
+    encoded
+}
+
+/// A native id of one provider instance: two accounts can know the same native session.
+pub(crate) fn instance_scoped(instance: &ProviderInstanceId, native_id: &str) -> String {
+    format!(
+        "provider-instance:{}:{native_id}",
+        encoded(instance.as_str())
+    )
 }
 
 /// `joinId`: the prefix and the encoded parts, separated by colons.
