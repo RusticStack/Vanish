@@ -17,13 +17,13 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use tokio::sync::mpsc::Receiver;
-use vanish_acp::event::{Decision, Event};
 use vanish_acp::{
-    ApiKey, Error, Home, Login, Profile, RuntimeMode, Session, SessionOptions, SignIn, Timeouts,
-    launch, logout,
+    Agent, ApiKey, Error, Form, Home, Incoming, Login, Profile, SessionOptions, SignIn,
+    answered_option, launch, logout, read_text_file,
 };
 
+/// Generous: the tests run beside builds.
+const LIMIT: Duration = Duration::from_secs(120);
 const SCRIPT: &str = "VANISH_FAKE_AGENT";
 const WORKSPACE: &str = "VANISH_FAKE_WORKSPACE";
 const KEY: &str = "test-key-must-stay-private";
@@ -43,13 +43,11 @@ fn main() {
         )*};
     }
     run!(
-        recorded_elicitation,
-        recorded_titled_multiselect,
-        antigravity_turns,
-        a_resumed_session_skips_replayed_history,
+        recorded_forms,
+        an_agent_over_pipes,
+        a_resumed_session_keeps_its_settings,
         a_signed_out_agy_says_so,
-        an_unfinished_cancel_stops_the_process,
-        a_silent_agent_is_stopped,
+        an_agent_that_does_not_answer_is_given_up,
         sign_in_passes_link_and_code,
         an_api_key_authenticates_through_the_environment,
         a_refused_api_key_is_not_repeated,
@@ -287,65 +285,50 @@ impl Fake {
     }
 }
 
-struct Events(Receiver<Event>, String);
+/// The next message; the fake agent answers at once.
+async fn next(agent: &mut Agent) -> Incoming {
+    tokio::time::timeout(LIMIT, agent.receive())
+        .await
+        .expect("no message")
+}
 
-impl Events {
-    async fn next(&mut self) -> Value {
-        let event = tokio::time::timeout(Duration::from_secs(20), self.0.recv())
-            .await
-            .expect("no event")
-            .expect("the session ended");
-        assert_eq!(event.thread_id.as_deref(), Some(self.1.as_str()));
-        let mut event = serde_json::to_value(event).unwrap();
-        event.as_object_mut().unwrap().remove("threadId");
-        event
-    }
-
-    /// Events up to and including the first of `kind`.
-    async fn through(&mut self, kind: &str) -> Vec<Value> {
-        let mut events = Vec::new();
-        loop {
-            let event = self.next().await;
-            let done = event["type"] == kind;
-            events.push(event);
-            if done {
-                return events;
+/// The id and parameters of the next message, which must be this request.
+async fn asked(agent: &mut Agent, expected: &str) -> (Value, Value) {
+    loop {
+        match next(agent).await {
+            Incoming::Request { id, method, params } => {
+                assert_eq!(method, expected);
+                return (id, params);
             }
+            Incoming::Notification { .. } => {}
+            other => panic!("expected {expected}, got {other:?}"),
         }
     }
 }
 
-async fn start(options: SessionOptions) -> (Session, Events) {
-    let (session, events) = Session::start(options).await.unwrap();
-    let id = session.id().to_owned();
-    (session, Events(events, id))
+async fn answered(agent: &mut Agent, request: i64) -> Result<Value, i64> {
+    loop {
+        match next(agent).await {
+            Incoming::Response { id, result } => {
+                assert_eq!(id, request);
+                return result.map_err(|error| error.code);
+            }
+            Incoming::Notification { .. } => {}
+            other => panic!("expected an answer, got {other:?}"),
+        }
+    }
 }
 
-fn text(prompt: &str) -> Vec<Value> {
-    vec![json!({"type": "text", "text": prompt})]
-}
-
-/// The questions and responses the TypeScript code makes of a form of `cases.json`.
-fn typescript_form(name: &str) -> Value {
-    let read = |file: &str| -> Value {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures")
-            .join(file);
-        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
-    };
-    let cases = read("cases.json");
-    let index = cases["forms"]
-        .as_array()
+fn prompt(agent: &mut Agent, session: &str, text: &str) -> i64 {
+    let blocks = [json!({"type": "text", "text": text})];
+    agent
+        .request("session/prompt", json!({"sessionId": session, "prompt": blocks}))
         .unwrap()
-        .iter()
-        .position(|case| case["name"] == name)
-        .unwrap();
-    read("expected.json")["forms"][index].clone()
 }
 
-async fn recorded_form(script: &str, form: &str, answers: Value, reply: &str) {
+async fn recorded_form(script: &str, answers: Value) {
     let fake = Fake::new(script);
-    let prompt = std::fs::read_to_string(&fake.script)
+    let text = std::fs::read_to_string(&fake.script)
         .unwrap()
         .lines()
         .map(|line| serde_json::from_str::<Value>(line).unwrap())
@@ -354,223 +337,103 @@ async fn recorded_form(script: &str, form: &str, answers: Value, reply: &str) {
         .as_str()
         .unwrap()
         .to_owned();
-    let (session, mut events) = start(fake.options()).await;
-    session.prompt(text(&prompt)).await.unwrap();
-    let asked = events.through("questions_asked").await;
-    let request = asked.last().unwrap()["requestId"].as_str().unwrap();
-    assert_eq!(
-        asked.last().unwrap()["questions"],
-        typescript_form(form)["questions"]
-    );
-    session
-        .answer_questions(request, Some(serde_json::from_value(answers).unwrap()))
-        .await
-        .unwrap();
-    let rest = events.through("turn_ended").await;
-    assert_eq!(
-        rest,
-        [
-            json!({"type": "request_resolved", "requestId": request}),
-            json!({"type": "text_delta", "itemId": "1:assistant:1", "delta": reply}),
-            json!({"type": "text", "itemId": "1:assistant:1", "text": reply, "phase": "final_answer"}),
-            json!({"type": "turn_ended", "status": "completed"}),
-        ]
-    );
-    session.close().await;
+    let (mut agent, info) = Agent::start(&fake.options()).await.unwrap();
+    let turn = prompt(&mut agent, &info.session_id, &text);
+    let (id, params) = asked(&mut agent, "elicitation/create").await;
+    let message = params["message"].as_str().unwrap();
+    let form = Form::parse_antigravity(&params["requestedSchema"], message).unwrap();
+    let response = form.respond(&serde_json::from_value(answers).unwrap());
+    agent.respond(&id, response).unwrap();
+    let end = answered(&mut agent, turn).await.unwrap();
+    assert_eq!(end["stopReason"], "end_turn");
+    agent.stop().await;
     fake.check();
 }
 
-async fn recorded_elicitation() {
+async fn recorded_forms() {
     recorded_form(
         "acp_elicitation.ndjson",
-        "recorded_elicitation",
         json!({"schema_vs_ui_flexibility": "Strict schemas (Recommended)"}),
-        "plan questions fixture complete",
     )
     .await;
-}
-
-async fn recorded_titled_multiselect() {
     recorded_form(
         "acp_titled_multiselect.ndjson",
-        "recorded_multiselect",
         json!({"fixture_areas": ["ui", "schemas"]}),
-        "titled multi-select fixture complete",
     )
     .await;
 }
 
-async fn antigravity_turns() {
+async fn an_agent_over_pipes() {
     let fake = Fake::new("antigravity_turns.ndjson");
     let mut options = fake.options();
     options.system_prompt_append = Some("Be brief.".into());
-    let (session, mut events) = start(options).await;
-    assert_eq!(session.id(), SESSION);
-    let info = session.info().await.unwrap();
+    let (mut agent, mut info) = Agent::start(&options).await.unwrap();
+    assert_eq!(info.session_id, SESSION);
+    assert_eq!(info.version(), Some([1, 5, 30]));
+    assert!(!info.can_fork());
     assert_eq!(info.current_model(), Some("gemini-a"));
     assert_eq!(info.models().len(), 2);
-    let unknown = session.set_config_option("model", "gemini-z").await;
-    assert_eq!(
-        unknown.unwrap_err().to_string(),
-        "Antigravity model 'gemini-z' is unavailable for this Google account. Select an available model."
-    );
-    session
-        .set_config_option("model", "gemini-b")
-        .await
+    for (option, value) in [("model", "gemini-b"), ("mode", "default")] {
+        let params = json!({"sessionId": SESSION, "configId": option, "value": value});
+        let request = agent.request("session/set_config_option", params).unwrap();
+        info.config_options = answered(&mut agent, request).await.unwrap()["configOptions"].clone();
+    }
+    assert_eq!(info.current_model(), Some("gemini-b"));
+    assert_eq!(info.current_mode().1, Some("default"));
+
+    let chosen = |id: &str| json!({"outcome": {"outcome": "selected", "optionId": id}});
+    let turn = prompt(&mut agent, SESSION, "run the checks");
+    let (id, _) = asked(&mut agent, "session/request_permission").await;
+    agent.respond(&id, chosen("once")).unwrap();
+    for _ in 0..2 {
+        let (id, params) = asked(&mut agent, "fs/read_text_file").await;
+        match read_text_file(params, fake.workspace(), Vec::new()).await {
+            Ok(content) => agent.respond(&id, content).unwrap(),
+            Err((code, message)) => agent.respond_error(&id, code, &message).unwrap(),
+        }
+    }
+    let (id, _) = asked(&mut agent, "terminal/create").await;
+    agent.respond_error(&id, -32601, "Method not found").unwrap();
+    let (id, params) = asked(&mut agent, "session/request_permission").await;
+    let option = answered_option(&params, &json!("Needs review")).unwrap();
+    agent.respond(&id, chosen(&option)).unwrap();
+    let end = answered(&mut agent, turn).await.unwrap();
+    assert_eq!(end["usage"]["totalTokens"], 30);
+
+    let turn = prompt(&mut agent, SESSION, "wait for me");
+    let (id, _) = asked(&mut agent, "session/request_permission").await;
+    let cancelled = json!({"outcome": {"outcome": "cancelled"}});
+    agent.respond(&id, cancelled).unwrap();
+    agent
+        .notify("session/cancel", json!({"sessionId": SESSION}))
         .unwrap();
+    let end = answered(&mut agent, turn).await.unwrap();
+    assert_eq!(end["stopReason"], "cancelled");
 
-    session.prompt(text("run the checks")).await.unwrap();
-    assert!(session.prompt(text("too soon")).await.is_err());
-    let mut seen = events.through("approval_requested").await;
-    let approval = seen.last().unwrap().clone();
-    let request = approval["requestId"].as_str().unwrap().to_owned();
-    assert_eq!(approval["prompt"], "cat probe.txt");
-    assert_eq!(approval["kind"], "command");
-    session
-        .answer_approval(&request, Decision::Accept)
-        .await
-        .unwrap();
-    assert!(
-        session
-            .answer_approval(&request, Decision::Accept)
-            .await
-            .is_err()
-    );
-    seen.extend(events.through("questions_asked").await);
-    let question = seen.last().unwrap().clone();
-    let request = question["requestId"].as_str().unwrap().to_owned();
-    assert_eq!(question["questions"][0]["question"], "Which label?");
-    let answers = [("interaction_1".to_owned(), json!("Needs review"))].into();
-    session
-        .answer_questions(&request, Some(answers))
-        .await
-        .unwrap();
-    seen.extend(events.through("turn_ended").await);
-    let summary: Vec<String> = seen.iter().map(describe).collect();
-    assert_eq!(
-        summary,
-        [
-            "turn_started",
-            "reasoning_delta 1:reasoning:1 Thinking.",
-            "reasoning 1:reasoning:1 Thinking.",
-            "text_delta 1:assistant:2 Running it.",
-            "todo_list Run checks=running Report=pending",
-            "text 1:assistant:2 Running it.",
-            "tool_started cmd-1 running command",
-            "approval_requested",
-            "request_resolved",
-            "tool_finished cmd-1 completed command",
-            "tool_started read-1 running other",
-            "tool_finished read-1 completed other",
-            "questions_asked",
-            "request_resolved",
-            "text_delta 1:assistant:3 All ",
-            "text_delta 1:assistant:3 good.",
-            "usage 1200",
-            "text 1:assistant:3 All good. final_answer",
-            "usage 1200",
-            "turn_ended completed",
-        ]
-    );
-    let command = seen.iter().find(|e| e["type"] == "tool_finished").unwrap();
-    assert_eq!(
-        command["tool"],
-        json!({"kind": "command", "command": "cat probe.txt", "cwd": "/workspace",
-               "output": "after\n", "exitCode": 0})
-    );
-    assert_eq!(
-        seen[seen.len() - 2],
-        json!({"type": "usage", "usedTokens": 1200, "maxTokens": 100_000, "inputTokens": 15,
-               "cachedInputTokens": 5, "outputTokens": 20, "reasoningOutputTokens": 3})
-    );
+    let turn = prompt(&mut agent, SESSION, "one more");
+    assert_eq!(answered(&mut agent, turn).await, Err(-32000));
 
-    session.prompt(text("wait for me")).await.unwrap();
-    events.through("approval_requested").await;
-    session.interrupt().await.unwrap();
-    let ended: Vec<String> = events
-        .through("turn_ended")
-        .await
-        .iter()
-        .map(describe)
-        .collect();
-    assert_eq!(
-        ended,
-        [
-            "request_resolved",
-            "tool_finished cmd-2 interrupted command",
-            "turn_ended interrupted",
-        ]
-    );
-
-    session.prompt(text("one more")).await.unwrap();
-    let failed = events.through("turn_ended").await;
-    assert_eq!(
-        failed.last().unwrap()["failure"],
-        json!({"message": "Authentication required", "code": "-32000", "class": "permission_error"})
-    );
-
-    session.prompt(text("and crash")).await.unwrap();
-    let crashed = events.through("turn_ended").await;
-    let end = crashed.last().unwrap();
-    assert_eq!(end["status"], "failed");
-    assert_eq!(end["failure"]["class"], "transport_error");
-    assert_eq!(
-        end["failure"]["message"],
-        "Antigravity's process exited with code 7."
-    );
-    assert!(session.prompt(text("gone")).await.is_err());
+    prompt(&mut agent, SESSION, "and crash");
+    loop {
+        match next(&mut agent).await {
+            Incoming::Notification { .. } => {}
+            Incoming::Closed(reason) => {
+                assert_eq!(reason, None);
+                break;
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    // Its output ends a moment before the program does.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(agent.stop().await, Some(7));
     fake.check();
 }
 
-/// One line that names what an event says.
-fn describe(event: &Value) -> String {
-    let field = |key: &str| event[key].as_str().unwrap_or_default().to_owned();
-    let kind = field("type");
-    match kind.as_str() {
-        "text_delta" | "reasoning_delta" => {
-            format!("{kind} {} {}", field("itemId"), field("delta"))
-        }
-        "text" | "reasoning" => {
-            let phase = field("phase");
-            let line = format!("{kind} {} {}", field("itemId"), field("text"));
-            if phase.is_empty() {
-                line
-            } else {
-                format!("{line} {phase}")
-            }
-        }
-        "tool_started" | "tool_finished" => format!(
-            "{kind} {} {} {}",
-            field("itemId"),
-            field("status"),
-            event["tool"]["kind"].as_str().unwrap_or_default()
-        ),
-        "todo_list" => {
-            let steps: Vec<String> = event["steps"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|step| {
-                    format!(
-                        "{}={}",
-                        step["text"].as_str().unwrap(),
-                        step["status"].as_str().unwrap()
-                    )
-                })
-                .collect();
-            format!("{kind} {}", steps.join(" "))
-        }
-        "usage" => format!("{kind} {}", event["usedTokens"]),
-        "turn_ended" => format!("{kind} {}", field("status")),
-        _ => kind,
-    }
-}
-
-async fn a_resumed_session_skips_replayed_history() {
+async fn a_resumed_session_keeps_its_settings() {
     let fake = Fake::new("antigravity_resume.ndjson");
     let mut options = fake.options();
     options.resume = Some(SESSION.into());
-    options.policy.runtime_mode = RuntimeMode::ApprovalRequired;
     options.mcp_servers = vec![
         json!({"type": "http", "name": "t3-code", "url": "http://127.0.0.1:1/mcp", "headers": []}),
     ];
@@ -578,73 +441,31 @@ async fn a_resumed_session_skips_replayed_history() {
         server: "t3-code".into(),
         tools: ["link_pull_request".to_owned()].into(),
     });
-    let (session, mut events) = start(options).await;
-    assert_eq!(
-        session.info().await.unwrap().current_model(),
-        Some("gemini-b")
-    );
-    session.prompt(text("again")).await.unwrap();
-    let seen = events.through("turn_ended").await;
-    let summary: Vec<String> = seen.iter().map(describe).collect();
-    assert_eq!(
-        summary,
-        [
-            "turn_started",
-            "text_delta 1:assistant:1 Back.",
-            "text 1:assistant:1 Back.",
-            "turn_ended failed",
-        ]
-    );
-    assert_eq!(seen[3]["failure"]["code"], "max_tokens");
-    session.close().await;
+    let (mut agent, info) = Agent::start(&options).await.unwrap();
+    assert_eq!(info.session_id, SESSION);
+    // Reported before the session was there.
+    assert_eq!(info.current_model(), Some("gemini-b"));
+    let turn = prompt(&mut agent, SESSION, "again");
+    let end = answered(&mut agent, turn).await.unwrap();
+    assert_eq!(end["stopReason"], "max_tokens");
+    agent.stop().await;
     fake.check();
 }
 
 async fn a_signed_out_agy_says_so() {
     let fake = Fake::new("antigravity_signed_out.ndjson");
-    let error = Session::start(fake.options()).await.unwrap_err();
+    let error = Agent::start(&fake.options()).await.unwrap_err();
     assert!(matches!(error, Error::AuthRequired(_)), "{error}");
     fake.check();
 }
 
-async fn hung(script: &str, timeouts: Timeouts, cancel: bool) -> String {
-    let fake = Fake::new(script);
+async fn an_agent_that_does_not_answer_is_given_up() {
+    let fake = Fake::new("antigravity_silent.ndjson");
     let mut options = fake.options();
-    options.timeouts = timeouts;
-    let (session, mut events) = start(options).await;
-    session.prompt(text("hang")).await.unwrap();
-    events.through("turn_started").await;
-    if cancel {
-        session.interrupt().await.unwrap();
-    }
-    let seen = events.through("turn_ended").await;
+    options.startup = Duration::from_secs(2);
+    let error = Agent::start(&options).await.unwrap_err();
+    assert!(matches!(error, Error::Timeout("session/new")), "{error}");
     fake.check();
-    seen.last().unwrap()["failure"]["message"]
-        .as_str()
-        .unwrap()
-        .to_owned()
-}
-
-async fn an_unfinished_cancel_stops_the_process() {
-    let timeouts = Timeouts {
-        cancel: Duration::from_millis(500),
-        ..Timeouts::default()
-    };
-    assert_eq!(
-        hung("antigravity_stuck.ndjson", timeouts, true).await,
-        "The ACP agent did not finish cancellation. Its process was stopped."
-    );
-}
-
-async fn a_silent_agent_is_stopped() {
-    let timeouts = Timeouts {
-        inactivity: Duration::from_millis(500),
-        ..Timeouts::default()
-    };
-    assert_eq!(
-        hung("antigravity_silent.ndjson", timeouts, false).await,
-        "Antigravity sent nothing for 1 minute, so Vanish stopped the turn and restarted the agent. Send a message to continue."
-    );
 }
 
 async fn sign_in_passes_link_and_code() {
@@ -705,14 +526,14 @@ async fn an_api_key_authenticates_through_the_environment() {
     let options = api_key_options(&fake);
     let error = Login::start(&options.launch).await.unwrap_err();
     assert!(matches!(error, Error::Invalid(_)), "{error}");
-    let (session, _events) = Session::start(options).await.unwrap();
+    let (agent, _) = Agent::start(&options).await.unwrap();
+    agent.stop().await;
     fake.check();
-    drop(session);
 }
 
 async fn a_refused_api_key_is_not_repeated() {
     let fake = Fake::new("antigravity_api_key_refused.ndjson");
-    let error = Session::start(api_key_options(&fake)).await.unwrap_err();
+    let error = Agent::start(&api_key_options(&fake)).await.unwrap_err();
     let printed = format!("{error} {error:?}");
     assert!(printed.contains("did not accept the sign-in"), "{printed}");
     assert!(!printed.contains(KEY), "{printed}");

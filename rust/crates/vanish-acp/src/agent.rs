@@ -219,7 +219,7 @@ pub(crate) async fn handshake(
         writer,
         incoming,
         held: VecDeque::new(),
-        limit: options.timeouts.startup,
+        limit: options.startup,
     };
     let agent = startup
         .call("initialize", initialize_params(&options.client))
