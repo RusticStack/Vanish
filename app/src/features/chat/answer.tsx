@@ -1,7 +1,7 @@
 // What the agent says.
 import { Text, View } from "nsh";
 import type { ChatAnswer, ChatAnswerMeta, ChatSent } from "vanish-native";
-import { attempt, draft, draftKey, navigate, setDraft, type ChatRef } from "../../shell/api";
+import { attempt, currentChat, draft, draftKey, navigate, sameChat, setDraft, type ChatRef } from "../../shell/api";
 import { Button, cx } from "../../ui";
 import { Markdown } from "./markdown";
 import { CopyButton, onHover, Time } from "./parts";
@@ -22,7 +22,9 @@ export function Meta(props: { view: ChatView; meta: ChatAnswerMeta; always?: boo
   const fork = async (run: string) => {
     let made = "";
     const done = attempt("Failed to fork this response", props.view.feed.fork(run, false).then((thread) => (made = thread)));
-    if ((await done) && made && props.view.chat) navigate({ name: "chat", chat: { server: props.view.chat.server, thread: made } });
+    if (!(await done) || !made || !props.view.chat) return;
+    // Whoever went elsewhere meanwhile stays there.
+    if (props.view.embedded || sameChat(once(currentChat), props.view.chat)) navigate({ name: "chat", chat: { server: props.view.chat.server, thread: made } });
   };
   return (
     <View class={cx("min-h-6 select-none flex-row items-center gap-2", !props.always && onHover)}>

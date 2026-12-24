@@ -33,6 +33,7 @@ export interface ChatDelivery {
   hint: string;
 }
 export interface ChatPrompt {
+  task?: string | null;
   id: string;
   author: ChatAuthor;
   sender?: ChatLink | null;
@@ -351,6 +352,7 @@ export interface ChatQuestion {
   question: string;
   options: (string)[];
   answer?: string | null;
+  files: ChatFile[];
 }
 export interface ChatQuestions {
   questions: (ChatQuestion)[];
@@ -434,11 +436,15 @@ export interface ChatLone {
   parent?: string | null;
   provider?: Provider | null;
   model: string;
+  effort?: string | null;
+  hasWork: boolean;
   state: ChatAgentState;
   needs?: string | null;
   startedAt?: number | null;
   endedAt?: number | null;
 }
+export interface ChatChildStep { label: string; calls?: string | null; text?: string | null }
+export interface ChatChild { id: string; role: string; prompt: string; cut: boolean; steps?: ChatChildStep[] | null }
 export interface ChatHit {
   total: number;
   index: number;
@@ -753,11 +759,12 @@ export class ChatOutput {
 
 /** A subagent that takes no messages: two of the fixture's agents. */
 export class ChatAlone {
+  static async work(_server: string, _thread: string): Promise<ChatChild[]> { return []; }
   constructor(_server: string, private thread: string) {}
   now(): ChatLone | null {
     const started = Date.now() - 900_000;
-    if (this.thread === "agent-review") return { parent: "queue", provider: "claude", model: "Opus 5.6", state: "completed", needs: null, startedAt: started, endedAt: started + 180_000 };
-    if (this.thread === "agent-reader") return { parent: "queue", provider: "claude", model: "Haiku 5.5", state: "running", needs: null, startedAt: Date.now() - 240_000, endedAt: null };
+    if (this.thread === "agent-review") return { parent: "queue", provider: "claude", model: "Opus 5.6", effort: "High", hasWork: false, state: "completed", needs: null, startedAt: started, endedAt: started + 180_000 };
+    if (this.thread === "agent-reader") return { parent: "queue", provider: "claude", model: "Haiku 5.5", hasWork: true, state: "running", needs: null, startedAt: Date.now() - 240_000, endedAt: null };
     return null;
   }
   onChange(_listener: Listen<ChatLone | null>) { return () => {}; }
@@ -800,7 +807,7 @@ function events(): ChatRow[] {
     { kind: "live", data: { group: "g1", label: "Running bun test", spoken: "Running bun test", icon: "terminal", failed: false, active: true, open: false, thought: "The test waits for a port that the last run still holds." } },
     { kind: "thinking", data: { label: null, group: null, open: false } },
     { kind: "work", data: { grouped: false, thoughts: false, lines: [
-      { ...base({ id: "w1", startedAt: "2026-12-23T09:41:00Z" }, "Asked: Which database?", "message-circle", { kind: "question", data: { questions: [{ question: "Which database should the tests use?", options: ["SQLite", "Postgres"], answer: "SQLite" }] } }), answer: "SQLite" },
+      { ...base({ id: "w1", startedAt: "2026-12-23T09:41:00Z" }, "Asked: Which database?", "message-circle", { kind: "question", data: { questions: [{ files: [], question: "Which database should the tests use?", options: ["SQLite", "Postgres"], answer: "SQLite" }] } }), answer: "SQLite" },
       { ...base({ id: "w2", startedAt: "2026-12-23T09:41:00Z" }, "Command approval declined", "x", null), look: "notice" },
       { ...base({ id: "w3", startedAt: "2026-12-23T09:41:00Z" }, "The model is busy, trying again in 20 s", "circle-alert", null), look: "warning" },
       { ...base({ id: "w4", startedAt: "2026-12-23T09:41:00Z" }, "Sent a message to", "message-square", null), chats: [{ thread: "flaky", title: "Fix the flaky upload test" }] },

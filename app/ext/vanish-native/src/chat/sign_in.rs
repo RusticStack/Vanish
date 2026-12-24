@@ -4,7 +4,7 @@ use nsh_core::prelude::*;
 use vanish_client::ChatKey;
 use vanish_client::contracts::{
     OrchestrationV2TurnItem as Item, ProviderMcpSignInCompleteInput, ProviderMcpSignInStartInput,
-    methods,
+    ProviderThreadId, ThreadId, methods,
 };
 use vanish_client::settings::mcp::{self, WithoutSignIn};
 
@@ -46,8 +46,8 @@ pub fn of(item: &Item) -> Option<ChatSignIn> {
 /// Gives the page to approve it on, or none when the sign-in is done already.
 pub async fn start(chat: ChatKey, name: &str, place: &str) -> Result<Option<String>, String> {
     let input = ProviderMcpSignInStartInput {
-        thread_id: (&*chat.thread).into(),
-        provider_thread_id: place.into(),
+        thread_id: ThreadId::new(&*chat.thread).map_err(|error| error.to_string())?,
+        provider_thread_id: ProviderThreadId::new(place).map_err(|error| error.to_string())?,
         server: name.to_owned(),
     };
     let call = live::command(|client| {
@@ -62,8 +62,8 @@ pub async fn finish(chat: ChatKey, name: &str, place: &str, address: String) -> 
         return Err(error.to_owned());
     }
     let input = ProviderMcpSignInCompleteInput {
-        thread_id: (&*chat.thread).into(),
-        provider_thread_id: place.into(),
+        thread_id: ThreadId::new(&*chat.thread).map_err(|error| error.to_string())?,
+        provider_thread_id: ProviderThreadId::new(place).map_err(|error| error.to_string())?,
         server: name.to_owned(),
         callback_url: address,
     };

@@ -180,6 +180,8 @@ pub struct ChatPrompt {
     pub author: ChatAuthor,
     /// The chat an agent's message came from.
     pub sender: Option<ChatLink>,
+    /// The scheduled task that sent it.
+    pub task: Option<SharedString>,
     /// Markdown; empty when it is only files.
     pub text: SharedString,
     /// The first line, for a message that is shown folded.
@@ -835,6 +837,7 @@ impl Context<'_> {
                 timeline::Author::Automation => ChatAuthor::Automation,
             },
             sender: None,
+            task: None,
             text: shared(text),
             summary: shared(
                 text.lines()
@@ -859,6 +862,10 @@ impl Context<'_> {
         prompt.files = item.attachments.iter().filter_map(file).collect();
         prompt.contexts = contexts(item.context.as_ref(), text, self.server_of);
         prompt.fresh = item.fresh_context == Some(true);
+        prompt.task = item
+            .scheduled_task_id
+            .as_ref()
+            .map(|id| shared(id.as_str()));
         prompt.sender = match (&item.sender_thread_id, &item.linked_sender) {
             (Some(thread), _) => Some(self.chat(thread.as_str())),
             (None, Some(sender)) => Some(ChatLink {
@@ -952,11 +959,16 @@ impl Context<'_> {
         let answer = entry.question.as_ref().map(|card| {
             let answers: Vec<&str> = card.answers.iter().map(|answer| &*answer.answer).collect();
             let answers = answers.join(" · ");
-            shared(if answers.trim().is_empty() {
-                "None selected"
+            if answers.replace(" · ", "").trim().is_empty() {
+                let names = attached(&entry.source.item).join(", ");
+                shared(if names.is_empty() {
+                    "None selected"
+                } else {
+                    &names
+                })
             } else {
-                &answers
-            })
+                shared(answers)
+            }
         });
         let question = entry
             .question
@@ -1448,7 +1460,22 @@ fn setup_row(snapshot: &contracts::WorktreeSetupSnapshot, embedded: bool) -> Cha
     }
 }
 
-fn file(attachment: &impl Serialize) -> Option<ChatFile> {
+/// The names of the files that answer a question.
+fn attached(item: &Item) -> Vec<&str> {
+    use contracts::UserInputAttachmentAnswerPayloadAttachmentsByQuestionIdValueItem as Answer;
+    let Item::UserInputRequest(request) = item else {
+        return Vec::new();
+    };
+    let answer = request.question_answer.iter();
+    let files = answer.flat_map(|answer| answer.attachments_by_question_id.values().flatten());
+    let name = |file| match file {
+        Answer::Image(file) => &*file.name,
+        Answer::File(file) => &*file.name,
+    };
+    files.map(name).collect()
+}
+
+pub(super) fn file(attachment: &impl Serialize) -> Option<ChatFile> {
     let value = serde_json::to_value(attachment).ok()?;
     let text = |key: &str| value.get(key).and_then(Value::as_str).unwrap_or_default();
     let mime = text("mimeType");

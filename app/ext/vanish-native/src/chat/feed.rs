@@ -1076,8 +1076,8 @@ impl ChatFeed {
     pub fn quote(&self, address: String) -> Option<ChatQuote> {
         let chat = self.shared.open.borrow().chat.clone();
         let server_of = |environment: &str| {
-            let own = &chat.as_ref()?.server;
-            about::server_of(&live::client()?, own, environment)
+            let client = live::client()?;
+            about::server_of(&client, &chat.as_ref()?.server, environment)
         };
         quotes::from_address(&address, &server_of)
     }

@@ -33,7 +33,7 @@ pub struct Names {
 fn folder(server: &ServerSnapshot, snapshot: &ChatSnapshot) -> Option<String> {
     let thread = server.chats.threads.get(&snapshot.key.thread)?;
     thread.worktree_path.clone().or_else(|| {
-        let project = server.chats.projects.get(&thread.project_id)?;
+        let project = server.chats.projects.get(thread.project_id.as_str())?;
         Some(project.workspace_root.clone())
     })
 }

@@ -58,6 +58,12 @@ pub fn switch_label(
     Some(format!("{} → {}", side(from, before), side(to, after)))
 }
 
+/// How hard a model is asked to think, in words.
+#[must_use]
+pub fn effort_name(providers: &[ServerProvider], selection: &ModelSelection) -> Option<String> {
+    effort(providers, selection).map(|effort| effort.label)
+}
+
 struct Effort {
     value: String,
     label: String,

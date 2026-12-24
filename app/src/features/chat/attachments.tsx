@@ -4,7 +4,8 @@ import type { ChatFile, ChatPrompt } from "vanish-native";
 import { attempt } from "../../shell/api";
 import { Button, ContextMenu, cx, fileIcon, Icon, tooltip } from "../../ui";
 import { loading, mediaMenu, openOutside, save, type Asset } from "./assets";
-import { Playable, show } from "./images";
+import { Picture, Playable, show } from "./images";
+import { TextButton } from "./parts";
 import { once, type ChatView } from "./view";
 
 const assetOf = (file: ChatFile): Asset => ({ kind: "attachment", at: file.id, name: file.name, media: file.kind === "video" || file.kind === "audio" ? file.kind : undefined });
@@ -79,6 +80,27 @@ const about = (file: ChatFile) => {
   return `${ending ? ending.toUpperCase() : "File"} · ${file.size}`;
 };
 
+/** The files of an answered question, small. */
+export function AnswerFiles(props: { view: ChatView; files: readonly ChatFile[] }) {
+  const pictures = () => props.files.filter((file) => file.kind === "image");
+  return (
+    <View class="flex-row flex-wrap items-center gap-2 pl-3">
+      <Each of={props.files} key={(file) => file.id}>
+        {(file) => (
+          <If when={file().kind === "image"} else={<TextButton class="max-w-60" tone="foreground" label={file().name} hint={about(file())} onPress={() => openFileOf(props.view, file())} />}>
+            <Picture view={props.view} asset={assetOf(file())} beside={pictures().map(assetOf)} class="max-h-20 max-w-32 rounded-sm" />
+          </If>
+        )}
+      </Each>
+    </View>
+  );
+}
+
+function openFileOf(view: ChatView, file: ChatFile) {
+  if (file.kind === "file") void attempt(`Could not open ${file.name}`, openOutside(view, assetOf(file)));
+  else show(view, assetOf(file));
+}
+
 function Card(props: { view: ChatView; file: ChatFile }) {
   const busy = signal(false);
   const download = async () => {
@@ -87,17 +109,13 @@ function Card(props: { view: ChatView; file: ChatFile }) {
     await attempt(`Could not download ${props.file.name}`, save(props.view, assetOf(props.file)));
     busy.set(false);
   };
-  const open = () => {
-    if (props.file.kind === "audio") show(props.view, assetOf(props.file));
-    else void attempt(`Could not open ${props.file.name}`, openOutside(props.view, assetOf(props.file)));
-  };
   return (
     <View class="w-64 flex-row items-center gap-3 rounded-2xl bg-message-surface py-2 pl-2 pr-1" tooltip={tooltip(props.file.name)}>
       <View
         role="button"
         class="group min-w-0 flex-1 flex-row items-center gap-3 rounded-lg focus-visible:ring-2 focus-visible:ring-ring"
         accessibilityLabel={`${props.file.kind === "audio" ? "Play" : "Preview"} ${props.file.name}`}
-        onPress={open}
+        onPress={() => openFileOf(props.view, props.file)}
       >
         <View class="size-9 items-center justify-center rounded-lg bg-background/60">
           <Icon name={props.file.kind === "audio" ? "play" : fileIcon(props.file.name)} />

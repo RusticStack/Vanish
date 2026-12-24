@@ -1,6 +1,7 @@
 // What the user wrote, and what other chats and automations wrote in the user's place.
 import { computed, Scroll, signal, Text, View } from "nsh";
 import type { ChatPrompt } from "vanish-native";
+import { editSchedule, schedules } from "../../shell/schedules";
 import { Button, cx, Icon, tooltip } from "../../ui";
 import { Files } from "./attachments";
 import { Contexts } from "./chips";
@@ -16,6 +17,9 @@ function Actions(props: { view: ChatView; prompt: ChatPrompt; beside: boolean })
   return (
     <View class={cx("min-h-6 flex-row items-center justify-end gap-2", props.beside ? "min-w-0 flex-1 flex-wrap" : "pr-1")}>
       <View class={cx("select-none flex-row items-center gap-2", onHover)}>
+        <If when={props.view.chat ? props.prompt.task : null}>
+          {(task) => <TextButton class="text-xs" label="Open automation" onPress={() => editSchedule(props.view.chat!.server, task())} />}
+        </If>
         <Time time={props.prompt.time} />
         <View class="flex-row gap-0.5">
           <If when={props.prompt.rewindTo != null}>
@@ -88,6 +92,13 @@ function Bubble(props: { view: ChatView; prompt: ChatPrompt }) {
   );
 }
 
+/** What the scheduled task is called now. */
+function TaskTitle(props: { view: ChatView; prompt: ChatPrompt }) {
+  const all = schedules(() => props.view.chat!.server);
+  const title = () => all()?.tasks.find((task) => task.id === props.prompt.task)?.title;
+  return <Text class="min-w-0 flex-1 truncate text-sm text-foreground">{title() || props.prompt.summary}</Text>;
+}
+
 /** A message of another chat or of an automation: one line that opens. */
 function Relayed(props: { view: ChatView; prompt: ChatPrompt }) {
   const open = () => props.view.kept(`message:${props.prompt.id}`, false);
@@ -108,7 +119,9 @@ function Relayed(props: { view: ChatView; prompt: ChatPrompt }) {
         <If when={props.prompt.sender} else={<Text class="shrink-0 text-sm text-muted-foreground">{title()}</Text>}>
           {(sender) => <TextButton class="max-w-[50%]" label={title()} hint={`Open thread ${title()}`} onPress={() => openChat(props.view, sender(), false)} />}
         </If>
-        <Text class="min-w-0 flex-1 truncate text-sm text-foreground">{props.prompt.summary}</Text>
+        <If when={props.view.chat && props.prompt.task} else={<Text class="min-w-0 flex-1 truncate text-sm text-foreground">{props.prompt.summary}</Text>}>
+          <TaskTitle view={props.view} prompt={props.prompt} />
+        </If>
         <Icon name="chevron-down" size="sm" class={cx("transition-transform duration-200 motion-reduce:transition-none", open()() && "rotate-180")} />
       </View>
       <If when={open()()}>
@@ -150,7 +163,9 @@ export function Prompt(props: { view: ChatView; prompt: ChatPrompt }) {
         >
           <Relayed view={props.view} prompt={props.prompt} />
         </If>
-        <Actions view={props.view} prompt={props.prompt} beside={beside()} />
+        <If when={!relayed() || props.view.kept(`message:${props.prompt.id}`, false)()}>
+          <Actions view={props.view} prompt={props.prompt} beside={beside()} />
+        </If>
       </View>
     </View>
   );

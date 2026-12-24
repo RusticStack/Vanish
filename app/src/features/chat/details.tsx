@@ -6,6 +6,7 @@ import { fileMenu, openDiff, openFile } from "../../shell/files";
 import { codeFont, liveValue, setting } from "../../shell/api";
 import { Button, ContextMenu, cx, Icon, type IconName } from "../../ui";
 import type { Asset } from "./assets";
+import { AnswerFiles } from "./attachments";
 import { Picture } from "./images";
 import { openWeb } from "./links";
 import { Markdown } from "./markdown";
@@ -384,7 +385,7 @@ function Tool(props: { view: ChatView; line: string; tool: ChatTool }) {
   );
 }
 
-function Questions(props: { asked: ChatQuestions }) {
+function Questions(props: { view: ChatView; asked: ChatQuestions }) {
   return (
     <View class="mt-1 gap-2">
       <Each of={props.asked.questions} key={(_, at) => at}>
@@ -392,6 +393,7 @@ function Questions(props: { asked: ChatQuestions }) {
           <View class="gap-1">
             <Text class="text-sm text-muted-foreground">{asked().question}</Text>
             <Text class="pl-3 text-sm text-foreground/80">{asked().answer ?? asked().options.map((option) => `• ${option}`).join("\n")}</Text>
+            <If when={asked().files.length > 0}><AnswerFiles view={props.view} files={asked().files} /></If>
           </View>
         )}
       </Each>
@@ -441,7 +443,7 @@ export function Detail(props: { view: ChatView; line: string; detail: ChatDetail
       }
       case "question": {
         const asked = data(now);
-        return <Questions asked={asked()} />;
+        return <Questions view={props.view} asked={asked()} />;
       }
       case "thought": {
         const thought = data(now);

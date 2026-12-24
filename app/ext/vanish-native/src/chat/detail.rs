@@ -12,7 +12,7 @@ use vanish_client::contracts::{
 };
 use vanish_timeline::{Timeline, WorkEntry};
 
-use super::rows::{number, shared, wire};
+use super::rows::{ChatFile, file, number, shared, wire};
 
 /// The most characters of one text that go to the screen; the rest is said to be left out.
 const MOST_TEXT: usize = 64 * 1024;
@@ -229,6 +229,8 @@ pub struct ChatQuestion {
     pub question: SharedString,
     pub options: Vec<SharedString>,
     pub answer: Option<SharedString>,
+    /// Files the user gave as the answer, or with it.
+    pub files: Vec<ChatFile>,
 }
 
 /// Questions the agent asked at once.
@@ -388,6 +390,11 @@ pub fn of(timeline: &Timeline, entry: &WorkEntry, item: &Item) -> ChatDetail {
                     answer
                 }))
             };
+            let files = |question: &str| {
+                let answer = request.question_answer.as_ref();
+                let files = answer.and_then(|all| all.attachments_by_question_id.get(question));
+                files.into_iter().flatten().filter_map(file).collect()
+            };
             ChatDetail::Question(ChatQuestions {
                 questions: request
                     .questions
@@ -400,6 +407,7 @@ pub fn of(timeline: &Timeline, entry: &WorkEntry, item: &Item) -> ChatDetail {
                             .map(|option| shared(&option.label))
                             .collect(),
                         answer: answer(&question.question),
+                        files: files(&question.id),
                     })
                     .collect(),
             })
