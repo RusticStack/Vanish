@@ -29,4 +29,6 @@ vanish-core = { path = "../vanish-core" }
 vanish-settings = { path = "../vanish-settings" }
 
 [dev-dependencies]
+vanish-core = { path = "../vanish-core", features = ["testing"] }
+vanish-db = { path = "../vanish-db" }
 tokio = { version = "1.55.0", features = ["rt-multi-thread"] }

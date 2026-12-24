@@ -9,7 +9,7 @@ use tokio::process::Command;
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
 use vanish_contracts::{
-    ProviderDriverKind, ProviderInstallState, ProviderInstallStatePhase as Phase, ProviderInstallStateSource,
+    ProviderInstallState, ProviderInstallStatePhase as Phase, ProviderInstallStateSource,
     ProviderInstanceId, ProviderSetupError,
 };
 
