@@ -2,6 +2,7 @@
 //!
 //! A terminal is a grid. Text goes to the platform in runs as long as possible, but only what the
 //! font draws exactly as wide as its cells may share a run; anything else is placed by itself.
+//! Lines and blocks are drawn without a font.
 
 use std::collections::HashMap;
 
@@ -12,6 +13,8 @@ use nsh_core::prelude::*;
 use vanish_client::terminal::{
     Cursor, CursorShape, Frame, FrameRow, LinkHit, Look, Rgb, Size, Theme, Underline,
 };
+
+use super::shapes::{self, Part};
 
 /// Space around the grid.
 const PAD: f32 = 8.0;
@@ -46,6 +49,13 @@ pub struct Place {
     pub boundary: usize,
 }
 
+/// How far a text goes. NSH rounds every width up to a whole point (NSH-ISSUES.md), so it is
+/// measured many times in a row.
+#[allow(clippy::cast_precision_loss)]
+fn advance(font: &str, text: &str, times: usize) -> f32 {
+    measure_text(font, &text.repeat(times)).0 / times as f32
+}
+
 fn variant(bold: bool, italic: bool) -> usize {
     usize::from(bold) + 2 * usize::from(italic)
 }
@@ -64,9 +74,9 @@ impl Metrics {
             .join(", ");
         let fonts = ["", "bold ", "italic ", "italic bold "]
             .map(|style| format!("{style}{size}px {families}"));
-        let cell = measure_text(&fonts[0], "0000000000").0 / 10.0;
+        let cell = advance(&fonts[0], "0", 1000);
         let even = std::array::from_fn(|index| {
-            let drawn = measure_text(&fonts[index], "0iW@l.M_").0 / 8.0;
+            let drawn = advance(&fonts[index], "0iW@l.M_", 32) / 8.0;
             (drawn - cell).abs() <= cell * 0.01
         });
         let text = text_metrics(&fonts[0], "0");
@@ -225,7 +235,7 @@ impl Widths {
         if self.0.len() >= MOST_WIDTHS {
             self.0.clear();
         }
-        let width = measure_text(&metrics.fonts[font], text).0;
+        let width = advance(&metrics.fonts[font], text, 32);
         self.0.insert(key, width);
         width
     }
@@ -246,6 +256,12 @@ struct Piece {
     font: usize,
     /// Its width, when that is not the width of its cells.
     width: Option<f32>,
+    /// Drawn without the font.
+    shape: Option<char>,
+}
+
+fn shape(text: &str) -> Option<char> {
+    text.chars().next().filter(|c| shapes::is_shape(*c))
 }
 
 /// Cuts a row into pieces, as few as the font allows.
@@ -265,6 +281,7 @@ fn pieces(
         Some(last)
             if last.width.is_none()
                 && piece.width.is_none()
+                && (last.shape, piece.shape) == (None, None)
                 && metrics.even[piece.font]
                 && (last.color, last.font) == (piece.color, piece.font)
                 && blanks(
@@ -292,8 +309,9 @@ fn pieces(
             color: run.look.foreground,
             font,
             width: None,
+            shape: shape(text),
         };
-        if text.is_ascii() && metrics.even[font] {
+        if piece.shape.is_some() || (text.is_ascii() && metrics.even[font]) {
             add(piece);
         } else if text.is_ascii() {
             // A proportional font: every letter in the middle of its cell.
@@ -361,7 +379,68 @@ impl Pen {
         self.with(|painter| painter.fill_rect(Points(x), Points(y), Points(width), Points(height)));
     }
 
+    fn shape(&mut self, metrics: &Metrics, c: char, column: u16, color: Hsla, row: usize) {
+        let pixel = metrics.pixel;
+        let left = metrics.snap(metrics.left(column));
+        let top = metrics.top(row);
+        #[allow(clippy::cast_possible_truncation)]
+        let pixels = |points: f32| (points / pixel).round() as i32;
+        let cell = shapes::Cell {
+            width: pixels(metrics.left(column + 1)) - pixels(left),
+            height: pixels(metrics.line),
+            light: pixels(metrics.size / 14.0).max(1),
+        };
+        #[allow(clippy::cast_precision_loss)]
+        let points = |pixels: i32| pixels as f32 * pixel;
+        let at = |(x, y): (f32, f32)| (Points(left + x * pixel), Points(top + y * pixel));
+        shapes::draw(c, cell, |part| match part {
+            Part::Rect {
+                left: from,
+                top: over,
+                right,
+                bottom,
+            } => self.rect(
+                color,
+                left + points(from),
+                top + points(over),
+                points(right - from),
+                points(bottom - over),
+            ),
+            Part::Shade(much) => {
+                let (width, height) = (points(cell.width), points(cell.height));
+                self.rect(color.opacity(much), left, top, width, height);
+            }
+            Part::Bent(line) => self.with(|painter| {
+                let [from, around, to] = line.map(at);
+                painter
+                    .stroke_color(color)
+                    .line_width(Points(points(cell.light)))
+                    .begin_path()
+                    .move_to(from.0, from.1)
+                    .quadratic_curve_to(point(around.0, around.1), point(to.0, to.1))
+                    .stroke()
+            }),
+            Part::Triangle(corners) => {
+                self.color(color);
+                self.with(|painter| {
+                    let [a, b, c] = corners.map(at);
+                    painter
+                        .begin_path()
+                        .move_to(a.0, a.1)
+                        .line_to(b.0, b.1)
+                        .line_to(c.0, c.1)
+                        .close_path()
+                        .fill()
+                });
+            }
+        });
+    }
+
     fn text(&mut self, metrics: &Metrics, piece: &Piece, color: Hsla, text: &str, row: usize) {
+        if let Some(c) = piece.shape {
+            self.shape(metrics, c, piece.column, color, row);
+            return;
+        }
         self.color(color);
         if self.font != Some(piece.font) {
             self.font = Some(piece.font);
@@ -467,7 +546,8 @@ fn under_cursor(row: &FrameRow, cursor: Cursor, metrics: &Metrics) -> Option<Pie
         end,
         color: run.look.foreground,
         font,
-        width: (!even).then(|| measure_text(&metrics.fonts[font], &row.text[start..end]).0),
+        width: (!even).then(|| advance(&metrics.fonts[font], &row.text[start..end], 32)),
+        shape: shape(text),
     })
 }
 
@@ -498,6 +578,7 @@ fn cursor(pen: &mut Pen, scene: &Scene<'_>) {
             color: 0,
             font: 0,
             width: None,
+            shape: None,
         };
         let foreground = rgb(scene.colors.theme.foreground).into();
         pen.text(metrics, &piece, foreground, text, row);
@@ -652,7 +733,10 @@ mod tests {
     #[test]
     fn what_the_font_draws_a_cell_wide_is_drawn_at_once() {
         let all = |text: &str| vec![(text.to_owned(), 0, true)];
-        assert_eq!(cut("│ é ok", &metrics(), 7.0), all("│ é ok"));
+        assert_eq!(cut("a é ok", &metrics(), 7.0), all("a é ok"));
+        let lines = ["│", "─", "é ok"].map(str::to_owned);
+        let drawn = cut("│─é ok", &metrics(), 7.0);
+        assert!(drawn.into_iter().map(|(text, ..)| text).eq(lines));
         let split = cut("ab→cd", &metrics(), 9.0);
         let expected = [("ab", 0, true), ("→", 2, false), ("cd", 3, true)];
         assert_eq!(

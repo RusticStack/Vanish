@@ -15,8 +15,8 @@ use vanish_client::files::wire::{self, Failure};
 use vanish_client::files::{paths, picture, text};
 
 use super::touched::{self, Touch};
-use super::{invented, shared, small};
-use crate::ask::ask;
+use super::{Wanted, shared, small};
+use crate::ask::try_ask;
 use crate::live::Listening;
 use crate::work::{Listeners, Work};
 
@@ -27,6 +27,8 @@ const LOADED: u64 = 20 * 1024 * 1024;
 const LOADABLE: u64 = 100 * 1024 * 1024;
 /// The largest TIFF that is made into an image the app can draw.
 const TIFF: u64 = 50 * 1024 * 1024;
+const UNREADABLE: &str =
+    "The file could not be accessed or read. It may be missing or inaccessible.";
 /// A file that comes back on screen is read again when it is older than this.
 const OLD: Duration = Duration::from_secs(10);
 
@@ -233,7 +235,7 @@ struct Shared {
     told: RefCell<Option<FileState>>,
     touched: RefCell<Option<Listening>>,
     work: Rc<Work>,
-    listeners: Rc<Listeners>,
+    listeners: Listeners,
 }
 
 /// A file of a folder on a server. What is typed is written after a short rest.
@@ -274,7 +276,7 @@ impl OpenFile {
             told: RefCell::default(),
             touched: RefCell::default(),
             work: Rc::default(),
-            listeners: Rc::default(),
+            listeners: Listeners::default(),
         }))
     }
 
@@ -289,8 +291,8 @@ impl OpenFile {
     }
 
     /// Hears that the state changed.
-    pub fn on_change(&self, listener: Callback<()>) -> Stop {
-        self.0.listeners.add(listener)
+    pub fn on_change(&self, listener: Callback<()>) {
+        self.0.listeners.add(listener);
     }
 
     /// Loads it and works for as long as it is used. Call it once and do not wait for it.
@@ -499,7 +501,7 @@ impl Shared {
     async fn picture(&self) -> Result<String, String> {
         let name = self.path.to_lowercase();
         if !name.ends_with(".tif") && !name.ends_with(".tiff") {
-            return super::address(&self.server, &self.folder, &self.path).await;
+            return super::address(&self.server, &self.folder, &self.path, Wanted::View).await;
         }
         let bytes = super::bytes_up_to(&self.server, &self.folder, &self.path, TIFF).await?;
         let bytes = bytes.ok_or("This file is too large to preview.")?;
@@ -524,15 +526,17 @@ impl Shared {
             relative_path: self.path.clone(),
             allow_missing: Some(true),
         };
-        match ask::<methods::ProjectsReadFile>(&self.server, &input).await {
+        match try_ask::<methods::ProjectsReadFile>(&self.server, &input).await {
             Ok(answer) => match wire::read(answer) {
                 Some(read) => Found::Text(read),
                 None => Found::Failed(format!("'{}' does not exist.", self.path)),
             },
-            Err(why) => match wire::failure(&why) {
+            Err(error) => match wire::failure(&error) {
                 Failure::NotAFile => Found::Folder,
                 Failure::Binary => Found::Unknown,
-                _ => Found::Failed(why),
+                Failure::Failed(_) => Found::Failed(UNREADABLE.to_owned()),
+                Failure::Other(why) => Found::Failed(why),
+                Failure::ChangedOnDisk | Failure::Unknown => Found::Failed(error.to_string()),
             },
         }
     }
@@ -578,7 +582,8 @@ impl Shared {
         let wanted = |bytes| bytes < LOADED || (self.asked_for.get() && bytes < LOADABLE);
         if large.is_some_and(wanted) {
             // A failure leaves the start of the file on screen, which the strip above it says.
-            if let Ok(bytes) = self.bytes().await
+            let read = super::bytes_up_to(&self.server, &self.folder, &self.path, LOADABLE);
+            if let Ok(Some(bytes)) = read.await
                 && self.loads.get() == load
                 && let Ok(Some((text, size))) = blocking(move || {
                     let size = bytes.len() as u64;
@@ -596,20 +601,6 @@ impl Shared {
                 .await;
             }
         }
-    }
-
-    /// The whole file as it is on disk.
-    async fn bytes(&self) -> Result<Vec<u8>, String> {
-        if crate::Live::fixtures() {
-            return invented::bytes(&self.folder, &self.path)
-                .ok_or_else(|| "There is no such file.".to_owned());
-        }
-        let url = super::address(&self.server, &self.folder, &self.path).await?;
-        let response = fetch(url).await?;
-        if !response.ok() {
-            return Err(format!("The server answered {}.", response.status()));
-        }
-        Ok(response.body)
     }
 
     async fn show(&self, read: Read) {
@@ -668,14 +659,14 @@ impl Shared {
                 contents: write.text,
                 if_revisions: write.replaces,
             };
-            let answer = ask::<methods::ProjectsWriteFile>(&me.server, &input).await;
+            let answer = try_ask::<methods::ProjectsWriteFile>(&me.server, &input).await;
             let more = match answer {
                 Ok(_) => me.document.borrow_mut().saved(),
-                Err(why) => {
-                    let refusal = match wire::failure(&why) {
+                Err(error) => {
+                    let refusal = match wire::failure(&error) {
                         Failure::ChangedOnDisk => Refusal::ChangedOnDisk,
-                        Failure::Unknown => Refusal::Unknown(why),
-                        _ => Refusal::Failed(why),
+                        Failure::Unknown => Refusal::Unknown(error.to_string()),
+                        _ => Refusal::Failed(error.to_string()),
                     };
                     me.document.borrow_mut().refused(refusal);
                     false
