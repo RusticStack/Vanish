@@ -180,7 +180,7 @@ export function SettingRow(props: { entry: Entry; bound?: Bound; description?: s
       note={
         <>
           {props.note}
-          {entry.server ? <SaveNote bound={bound} path={entry.server} /> : null}
+          <If when={entry.server}><SaveNote bound={bound} path={entry.server!} /></If>
         </>
       }
       below={wide ? <Control entry={entry} bound={bound} /> : props.below}

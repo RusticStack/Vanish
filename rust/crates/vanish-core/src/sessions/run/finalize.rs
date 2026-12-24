@@ -7,9 +7,9 @@ use vanish_contracts::{
     OrchestrationV2ExecutionNode, OrchestrationV2ExecutionNodeStatus,
     OrchestrationV2ProviderThread, OrchestrationV2ProviderThreadStatus,
     OrchestrationV2ProviderTurn, OrchestrationV2Run, OrchestrationV2RunAttemptStatus,
-    OrchestrationV2RunStatus, OrchestrationV2TurnItem,
-    OrchestrationV2TurnItemRunInterruptRequest, OrchestrationV2TurnItemStatus,
-    OrchestrationV2TurnItemSystemNoticeLevel, ProviderThreadId, RunId, ThreadId, TurnItemId,
+    OrchestrationV2RunStatus, OrchestrationV2TurnItem, OrchestrationV2TurnItemRunInterruptRequest,
+    OrchestrationV2TurnItemStatus, OrchestrationV2TurnItemSystemNoticeLevel, ProviderThreadId,
+    RunId, ThreadId, TurnItemId,
 };
 
 use super::route::item_status;
@@ -130,8 +130,14 @@ impl Events<'_> {
                 Ok(())
             }
             Ended::Node(node) => {
-                let (thread, id, run) = (node.thread_id.clone(), node.id.clone(), node.run_id.clone());
-                self.scoped(&thread, Some(&id), run.as_ref(), EventBody::NodeUpdated(node))
+                let (thread, id, run) =
+                    (node.thread_id.clone(), node.id.clone(), node.run_id.clone());
+                self.scoped(
+                    &thread,
+                    Some(&id),
+                    run.as_ref(),
+                    EventBody::NodeUpdated(node),
+                )
             }
             Ended::Item(item) => {
                 let (thread, run, node) = bridge::item_scope(&item);
@@ -363,7 +369,10 @@ pub(super) fn finalize(
         && !stop_requested(tx, &run.run_id)?
     {
         let branch = thread.as_ref().and_then(|thread| thread.branch.as_deref());
-        if thread.as_ref().is_some_and(|thread| thread.worktree_path.is_some()) {
+        if thread
+            .as_ref()
+            .is_some_and(|thread| thread.worktree_path.is_some())
+        {
             handoff = handoff_tool(tx, run, branch, &terminal)?;
         }
         terminal.status = TerminalStatus::Completed;
@@ -614,9 +623,7 @@ pub(super) fn end_lost(
             for node_id in open
                 .nodes
                 .values()
-                .filter(|node| {
-                    node.id == subagent.id || Some(&node.thread_id) == child.as_ref()
-                })
+                .filter(|node| node.id == subagent.id || Some(&node.thread_id) == child.as_ref())
                 .map(|node| &node.id)
                 .chain([&subagent.id])
             {

@@ -546,6 +546,15 @@ impl Projects {
         }
     }
 
+    /// The stored project at the folder, however it is spelled: the one in use, else one that was
+    /// deleted.
+    ///
+    /// # Errors
+    /// When the folder is missing or the store cannot be read.
+    pub async fn held_at(&self, folder: &str) -> Result<Option<ProjectRecord>, ProjectError> {
+        self.record_at(folder, true).await
+    }
+
     /// Where to look for the files of `cwd`'s workspace. A thread's removed managed worktree
     /// reads its project, which the next turn makes the worktree from; anything else, or a
     /// failure, is `cwd`.

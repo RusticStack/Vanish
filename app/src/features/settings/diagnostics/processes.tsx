@@ -73,9 +73,9 @@ export function Processes(props: { server: string }) {
                 { label: "Server PID", value: () => String(now().serverPid) },
               ]}
             />
-            {now().error ? <Text class="border-b border-border px-4 py-2 text-xs text-warning-foreground">{now().error}</Text> : null}
+            <If when={now().error}><Text class="border-b border-border px-4 py-2 text-xs text-warning-foreground">{now().error}</Text></If>
             <Heads cols={cols} />
-            {rows().length === 0 ? <None>No processes.</None> : null}
+            <If when={rows().length === 0}><None>No processes.</None></If>
             <List each={rows()} viewport="parent" keyExtractor={(row) => row.key} accessibilityLabel="Processes">
               {(row) => (
                 <View class="min-h-9 flex-row items-center gap-3 border-t border-border px-4 hover:bg-muted" role="group" accessibilityLabel={`${row().name}, ${row().kind}`}>

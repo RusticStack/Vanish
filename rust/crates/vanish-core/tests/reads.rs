@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::Value;
-use vanish_contracts::{DateTimeUtc, ProjectId, ThreadId};
+use vanish_contracts::{DateTimeUtc, ThreadId};
 use vanish_core::read;
 use vanish_core::testing::{Fixture, decode, diff};
 
@@ -145,6 +145,18 @@ async fn recorded_reads() {
                     let actual = read::search_thread(conn, &input)?;
                     if let Some(difference) = compare(&expected["result"], Some(&actual)) {
                         found.push(("find", difference));
+                    }
+                }
+                let search = &reads["search"];
+                if !search.is_null() && search["result"].get("failed").is_none() {
+                    checked.push("search");
+                    let query = search["query"].as_str().unwrap();
+                    let actual = read::search_threads(conn, query, 20, None)?;
+                    if actual.matches.is_empty() {
+                        checked.push("search without hits");
+                    }
+                    if let Some(difference) = compare(&search["result"], Some(&actual)) {
+                        found.push(("search", difference));
                     }
                 }
                 checked.push("snapshot list");

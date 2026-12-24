@@ -59,10 +59,6 @@ pub(crate) fn is_user_turn(item: &TurnItem) -> bool {
         && matches!(item, TurnItem::UserMessage(message) if message.created_by.as_str() == "user")
 }
 
-pub(crate) fn is_human_message(item: &TurnItem) -> bool {
-    matches!(item, TurnItem::UserMessage(message) if message.created_by.as_str() == "user")
-}
-
 /// Which rows start a turn of any kind: a turn-starting message, or the notification that woke a
 /// run.
 fn turn_starts(rows: &[Row]) -> Vec<bool> {

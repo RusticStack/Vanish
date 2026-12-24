@@ -6,6 +6,7 @@ pub(crate) mod chats;
 pub(crate) mod cleanup;
 pub(crate) mod core;
 pub(crate) mod git;
+pub(crate) mod orca;
 pub(crate) mod projects;
 pub(crate) mod records;
 pub(crate) mod secret_requests;

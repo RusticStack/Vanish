@@ -1,5 +1,5 @@
 // Search over every setting: each word has to occur, titles count most.
-import { settingsLabel } from "../../shell/api";
+import { hasSettingsPage, settingsLabel } from "../../shell/api";
 import { catalogue } from "./catalogue";
 import { places, type Place } from "./catalogue/pages";
 
@@ -17,7 +17,7 @@ function entries(): Entry[] {
   const rows: Place[] = catalogue.flatMap(({ page, sections }) =>
     sections.flatMap((section) => section.entries.map(({ id, title, terms }) => ({ page, id, title, terms: `${terms ?? ""} ${section.title}` }))),
   );
-  return [...rows, ...places].map((place) => {
+  return [...rows, ...places.filter((place) => hasSettingsPage(place.page))].map((place) => {
     const title = plain(place.title);
     return { place, title, all: `${title} ${plain(settingsLabel(place.page))} ${plain(place.terms ?? "")}` };
   });

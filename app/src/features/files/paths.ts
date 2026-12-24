@@ -42,6 +42,15 @@ export function linkedFrom(document: string, link: string): string | null {
   return parts.join("/");
 }
 
+/** The line a link names: "a.ts:12", "a.ts:12:4", "a.ts#L12-L20". */
+export function placeIn(url: string): { link: string; place: { line?: number; endLine?: number; column?: number } } {
+  const hash = /^(.*)#L(\d+)(?:C\d+)?(?:-L?(\d+))?$/i.exec(url);
+  if (hash) return { link: hash[1]!, place: { line: Number(hash[2]), endLine: hash[3] ? Number(hash[3]) : undefined } };
+  const colon = /^(.*[^:\\/]):(\d+)(?::(\d+))?$/.exec(url);
+  if (colon) return { link: colon[1]!, place: { line: Number(colon[2]), column: colon[3] ? Number(colon[3]) : undefined } };
+  return { link: url, place: {} };
+}
+
 /** "480 bytes", "4.8 KB", "12 MB". */
 export function sizeText(bytes: number) {
   if (bytes < 1000) return `${bytes} ${bytes === 1 ? "byte" : "bytes"}`;

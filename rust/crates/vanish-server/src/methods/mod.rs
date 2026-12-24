@@ -9,6 +9,7 @@ mod files;
 mod folders;
 mod git;
 pub(crate) mod machine;
+mod orca;
 mod orchestration;
 mod projects;
 pub(crate) mod providers;
@@ -243,6 +244,8 @@ pub(crate) fn call(
         Method::ProviderInstallSubscribe => {
             many!(ProviderInstallSubscribe, providers::install_states)
         }
+        Method::OrcaScan => one!(OrcaScan, orca::scan),
+        Method::OrcaImport => many!(OrcaImport, orca::import),
         _ => Box::pin(std::future::ready(not_available(method))),
     }
 }
