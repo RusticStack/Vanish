@@ -66,8 +66,7 @@ agent in this process. Each of its `SCENES` is a model; every message plays the 
 
 Proof of both: `tests/acp_replay.rs` gives the bridge what the TypeScript adapter was given in
 100 recorded tests and compares every update, request and answer. Its lists `LEFT_OUT`, `UNTIL`
-and `ANY_ORDER` name what is not compared and why. `tests/acp_record` made the recording: a vitest
-config that puts `hooks.ts` into the adapter's own tests, and `scenarios.ts` with more of them.
+and `ANY_ORDER` name what is not compared and why.
 
 ## What is missing
 
@@ -141,7 +140,7 @@ step also when the one before failed.
 
 Proof: `tests/recovery.rs` builds 86 states and recovers each in five ways (430 cases); the
 TypeScript recovery did the same for `tests/fixtures/recovery.jsonl.gz`
-(`tests/recovery_record/README.md`). Differences from the original: a damaged thread does not
+(`tests/fixtures/README.md`). Differences from the original: a damaged thread does not
 stop the recovery, and the last step (outbox and resends) is one transaction. With 2,000 threads
 of 21 turns (341 MB), 20 of them at work, a debug build on a busy PC took 0.9 s to stop, 0.7 s to
 recover from a crash and 0.05 s to start after a planned stop (the ignored test in the same file).

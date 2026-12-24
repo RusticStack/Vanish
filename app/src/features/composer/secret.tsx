@@ -76,7 +76,7 @@ export function SecretCard(props: RequestCardProps) {
       </Each>
       <View class="flex-row items-center gap-1.5">
         <Icon name="shield-check" size="sm" tone="success" />
-        <Text class="text-xs text-muted-foreground">
+        <Text class="min-w-0 flex-1 text-xs text-muted-foreground">
           {secret().toFile ? "Kept out of the chat, in a private file on the server." : "Stored on the server, never shown to the agent."}
         </Text>
       </View>

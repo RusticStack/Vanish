@@ -29,17 +29,16 @@ impl Commands for Dispatcher {
     }
 }
 
+/// Makes the new entry of a project from the one it has.
+pub type OverrideChange = Box<dyn FnOnce(Option<&Value>) -> Value + Send>;
+
 /// One project's entry in `projectSettingsOverrides`. Every call blocks, and an error is a text
 /// for the log.
 pub trait ProjectSettings: Send + Sync {
     /// `Settings::get`, then the project's entry as JSON.
     fn overrides(&self, project: &ProjectId) -> Result<Option<Value>, String>;
     /// `Settings::update_project_overrides`.
-    fn change_overrides(
-        &self,
-        project: &ProjectId,
-        change: Box<dyn FnOnce(Option<&Value>) -> Value + Send>,
-    ) -> Result<(), String>;
+    fn change_overrides(&self, project: &ProjectId, change: OverrideChange) -> Result<(), String>;
     /// `Settings::update` with `null` for the project.
     fn remove_overrides(&self, project: &ProjectId) -> Result<(), String>;
 }
