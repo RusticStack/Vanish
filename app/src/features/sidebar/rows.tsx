@@ -3,6 +3,7 @@ import { signal, Text, View } from "nsh";
 import { clearContexts, navigate, setDraft } from "../../shell/api";
 import { Button, ContextMenu, cx, focusRing, Icon, ProjectIcon } from "../../ui";
 import { sidebarData, type DraftRow, type FolderRow, type GroupRow, type MoreRow, type ShelfRow } from "./data";
+import { DropLine, folderDrag, rowDrag } from "./drag";
 import { draftIn, findEntry, folderEntries, groupEntries } from "./menus";
 import { showMoreSettled, toggleGroup, toggleProjectFolder, toggleProjectRest, toggleShelf } from "./state";
 import { StatusMark, statusWords } from "./status";
@@ -10,11 +11,11 @@ import { ThreadLine } from "./thread-row";
 
 const press = "rounded-md hover:bg-sidebar-hover";
 
-function Group(props: { row: GroupRow }) {
+function Group(props: { id: string; row: GroupRow }) {
   const icon = () => props.row.icon;
   return (
     <ContextMenu
-      items={groupEntries(props.row)}
+      items={groupEntries(props.id, props.row)}
       trigger={
         <View
           class={cx("min-h-9 flex-row items-center gap-1.5 px-2.5", press, focusRing, props.row.collapsed && props.row.active && "bg-sidebar-active")}
@@ -25,13 +26,15 @@ function Group(props: { row: GroupRow }) {
           accessibilityValue={{ text: [`${props.row.members.length} threads`, statusWords(props.row.status)].filter(Boolean).join(", ") }}
           accessibilityState={{ expanded: !props.row.collapsed }}
           onPress={() => toggleGroup(props.row.collapseKey)}
+          {...rowDrag(() => props.id)}
         >
           <Icon name={props.row.collapsed ? "chevron-right" : "chevron-down"} size="xs" tone="sidebar-muted" />
           {icon()?.kind === "emoji" ? <Text class="text-sm">{icon()!.value}</Text> : <Icon name="folder" size="sm" tone="sidebar-muted" />}
           <Text class="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground">{props.row.name}</Text>
-          {props.row.wakesAt !== null ? <Icon name="alarm-clock" size="xs" tone="sidebar-muted" /> : null}
+          {props.row.wakesAt != null ? <Icon name="alarm-clock" size="xs" tone="sidebar-muted" /> : null}
           {props.row.collapsed ? <StatusMark status={props.row.status} iconOnly /> : null}
           <Text class="text-xs tabular-nums text-sidebar-muted-foreground">{`${props.row.members.length}${props.row.partial ? "+" : ""}`}</Text>
+          <DropLine id={props.id} />
         </View>
       }
     />
@@ -41,7 +44,7 @@ function Group(props: { row: GroupRow }) {
 const dots = { attention: "bg-warning", failed: "bg-destructive", working: "bg-info", unread: "bg-success" };
 const dotWords = { attention: "Needs you", failed: "Failed", working: "Working", unread: "Done" };
 
-function Folder(props: { row: FolderRow }) {
+function Folder(props: { id: string; row: FolderRow }) {
   const project = () => findEntry(props.row.project);
   return (
     <ContextMenu
@@ -56,8 +59,9 @@ function Folder(props: { row: FolderRow }) {
           accessibilityValue={{ text: props.row.dot ? dotWords[props.row.dot] : "" }}
           accessibilityState={{ expanded: !props.row.collapsed }}
           onPress={() => toggleProjectFolder(props.row.project)}
+          {...folderDrag(() => props.id)}
         >
-          <ProjectIcon name={props.row.title} src={project()?.picture ?? undefined} size="xs" />
+          <ProjectIcon name={props.row.title} size="xs" />
           <Text class="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground">{props.row.title}</Text>
           {props.row.pinned ? <Icon name="pin" size="xs" tone="sidebar-muted" /> : null}
           {props.row.dot ? <View class={cx("size-1.5 rounded-full", dots[props.row.dot])} /> : null}
@@ -66,6 +70,7 @@ function Folder(props: { row: FolderRow }) {
             <Button size="icon-micro" variant="ghost-muted" icon="plus" hint={`New thread in ${props.row.title}`} onPress={() => project() && draftIn(project()!)} />
           </View>
           <Icon name={props.row.collapsed ? "chevron-right" : "chevron-down"} size="xs" tone="sidebar-muted" />
+          <DropLine id={props.id} />
         </View>
       }
     />
@@ -111,11 +116,12 @@ function More(props: { row: MoreRow }) {
 }
 
 function Draft(props: { row: DraftRow }) {
+  const title = () => findEntry(props.row.project)?.title;
   const discard = () => {
     setDraft(props.row.draft, "");
     clearContexts(props.row.draft);
   };
-  const open = () => navigate({ name: "draft", server: props.row.server, projectId: props.row.projectId });
+  const open = () => navigate({ name: "draft", server: props.row.server, projectId: props.row.projectId ?? null });
   return (
     <ContextMenu
       items={[{ label: "Discard draft", icon: "trash-2", destructive: true, onSelect: discard }]}
@@ -131,8 +137,8 @@ function Draft(props: { row: DraftRow }) {
         >
           <View class="min-h-5 flex-row items-center gap-1.5">
             <Icon name="pencil" size="xs" tone="warning" />
-            {props.row.projectTitle ? <ProjectIcon name={props.row.projectTitle} size="xs" /> : null}
-            <Text class="min-w-0 flex-1 truncate text-xs text-sidebar-muted-foreground">{props.row.projectTitle ?? "No project"}</Text>
+            {title() ? <ProjectIcon name={title()!} size="xs" /> : null}
+            <Text class="min-w-0 flex-1 truncate text-xs text-sidebar-muted-foreground">{title() ?? "No project"}</Text>
             <View class="hidden group-hover:flex">
               <Button size="icon-micro" variant="ghost-muted" icon="x" hint="Discard draft" onPress={discard} />
             </View>
@@ -150,8 +156,8 @@ export function RowView(props: { id: string }) {
   return (
     <>
       <If when={row().thread}>{(thread) => <ThreadLine id={props.id} row={thread()} jump={row().jump ?? null} />}</If>
-      <If when={row().group}>{(group) => <Group row={group()} />}</If>
-      <If when={row().folder}>{(folder) => <Folder row={folder()} />}</If>
+      <If when={row().group}>{(group) => <Group id={props.id} row={group()} />}</If>
+      <If when={row().folder}>{(folder) => <Folder id={props.id} row={folder()} />}</If>
       <If when={row().shelf}>{(shelf) => <Shelf row={shelf()} />}</If>
       <If when={row().more}>{(more) => <More row={more()} />}</If>
       <If when={row().draft}>{(draft) => <Draft row={draft()} />}</If>

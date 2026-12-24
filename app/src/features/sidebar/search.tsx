@@ -1,5 +1,5 @@
 // Search over titles and messages. Rust ranks and cuts the excerpts; this shows them.
-import { List, signal, Storage, Text, untracked, View } from "nsh";
+import { computed, effect, List, signal, Storage, Text, untracked, View } from "nsh";
 import { Button, cx, focusRing, Icon, ProjectIcon, Spinner } from "../../ui";
 import { openThread } from "./actions";
 import { ago } from "./clock";
@@ -50,28 +50,31 @@ function Hit(props: { hit: SearchHit }) {
       <View class="min-h-5 flex-row items-center gap-1.5">
         {props.hit.projectTitle ? <ProjectIcon name={props.hit.projectTitle} size="xs" /> : <Icon name="message-square" size="sm" tone="sidebar-muted" />}
         <Text class={cx("min-w-0 flex-1 truncate text-sm", props.hit.settled ? "text-sidebar-muted-foreground" : "text-sidebar-foreground")}>{props.hit.title}</Text>
-        {props.hit.pullRequest !== null ? <Text class="text-xs text-sidebar-muted-foreground">{`#${props.hit.pullRequest}`}</Text> : null}
-        <Text class="text-xs tabular-nums text-sidebar-muted-foreground">{props.hit.time === null ? "" : ago(props.hit.time, Date.now())}</Text>
+        {props.hit.pullRequest != null ? <Text class="text-xs text-sidebar-muted-foreground">{`#${props.hit.pullRequest}`}</Text> : null}
+        <Text class="text-xs tabular-nums text-sidebar-muted-foreground">{props.hit.time == null ? "" : ago(props.hit.time, Date.now())}</Text>
       </View>
-      <If when={props.hit.excerpt}>
-        {(excerpt) => (
-          <Text class="truncate text-xs text-sidebar-muted-foreground">
-            {excerpt().before}
-            <Text class="font-semibold text-sidebar-foreground">{excerpt().match}</Text>
-            {excerpt().after}
-          </Text>
-        )}
+      <If when={props.hit.excerpt.length > 0}>
+        <Text class="truncate text-xs text-sidebar-muted-foreground">
+          <Each of={props.hit.excerpt} key={(_, index) => index}>
+            {(part) => <Text class={part().hit ? "font-semibold text-sidebar-foreground" : ""}>{part().text}</Text>}
+          </Each>
+        </Text>
       </If>
     </View>
   );
 }
 
 export function SearchResults() {
-  const result = () => sidebarData().search(text());
+  const hits = computed(() => sidebarData().search(text()));
+  const messages = () => sidebarData().messages();
+  effect(() => {
+    const words = text();
+    untracked(() => sidebarData().lookUp(words));
+  });
   return (
     <View class="min-h-0 flex-1">
       <List
-        each={result().hits}
+        each={hits()}
         keyExtractor={(hit) => `${hit.server}/${hit.thread}`}
         estimatedItemSize={52}
         class="min-h-0 flex-1"
@@ -79,19 +82,19 @@ export function SearchResults() {
         accessibilityLabel="Search results"
         empty={() => (
           <View class="px-4 py-3">
-            {result().searching ? null : <Text class="text-xs text-sidebar-muted-foreground">No threads found</Text>}
+            {messages() === "searching" ? null : <Text class="text-xs text-sidebar-muted-foreground">No threads found</Text>}
           </View>
         )}
       >
         {(hit) => <Hit hit={hit()} />}
       </List>
-      {result().searching ? (
+      {messages() === "searching" ? (
         <View class="flex-row items-center gap-2 px-4 py-2">
           <Spinner size="xs" tone="sidebar-muted" label="Searching" />
           <Text class="text-xs text-sidebar-muted-foreground">Searching thread messages…</Text>
         </View>
       ) : null}
-      {result().failed ? <Text class="px-4 py-2 text-xs text-destructive-foreground">Couldn't search thread messages</Text> : null}
+      {messages() === "failed" ? <Text class="px-4 py-2 text-xs text-destructive-foreground">Couldn't search thread messages</Text> : null}
     </View>
   );
 }

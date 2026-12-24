@@ -9,9 +9,9 @@ const HOUR = 60 * MINUTE;
 const ago = (time: number) => Date.now() - time;
 
 const projects: ProjectEntry[] = [
-  { key: "harbor", title: "harbor-api", pinned: true, icon: null, picture: null, members: [{ server: "local", id: "harbor", path: "C:/work/harbor-api" }, { server: "studio", id: "harbor", path: "/home/dev/harbor-api" }] },
-  { key: "lantern", title: "paper-lantern", pinned: false, icon: null, picture: null, members: [{ server: "local", id: "lantern", path: "C:/work/paper-lantern" }] },
-  { key: "orchard", title: "orchard", pinned: false, icon: null, picture: null, members: [{ server: "studio", id: "orchard", path: "/home/dev/orchard" }] },
+  { key: "harbor", title: "harbor-api", pinned: true, icon: null, members: [{ server: "local", id: "harbor", path: "C:/work/harbor-api" }, { server: "studio", id: "harbor", path: "/home/dev/harbor-api" }] },
+  { key: "lantern", title: "paper-lantern", pinned: false, icon: null, members: [{ server: "local", id: "lantern", path: "C:/work/paper-lantern" }] },
+  { key: "orchard", title: "orchard", pinned: false, icon: null, members: [{ server: "studio", id: "orchard", path: "/home/dev/orchard" }] },
 ];
 
 const pull = (number: number, state: "draft" | "open" | "merged" | "closed", checks: "passing" | "failing" | "pending" | null = null) => ({
@@ -37,7 +37,7 @@ function thread(id: string, title: string, rest: Partial<ThreadRow> = {}): Row {
 const members: ChatRef[] = [{ server: "local", thread: "g1" }, { server: "local", thread: "g2" }];
 
 const cards: [string, Row][] = [
-  ["draft:1", { kind: "draft", draft: { draft: "new/local/harbor", server: "local", projectId: "harbor", project: "harbor", projectTitle: "harbor-api", preview: "Look at why the nightly backup is twice as large since Tuesday", open: false } }],
+  ["draft:1", { kind: "draft", draft: { draft: "new/local/harbor", server: "local", projectId: "harbor", project: "harbor", preview: "Look at why the nightly backup is twice as large since Tuesday", open: false } }],
   ["divider", { kind: "divider" }],
   ["local/pin", thread("pin", "Refactor the event queue", { section: "pinned", pinned: true, inWorktree: true, pullRequest: pull(42, "open", "passing"), pullRequests: 3 })],
   ["local/run", thread("run", "Fix the flaky upload test", { status: "working", statusSince: ago(4 * MINUTE), providers: ["codex", "claude"], subagents: 2, pullRequest: pull(41, "draft", "failing"), pullRequests: 1 })],
@@ -92,7 +92,7 @@ export function sampleSidebar(): SidebarData {
       const open = options()?.open;
       return row.thread && open?.server === row.thread.server && open.thread === row.thread.thread ? { ...row, thread: { ...row.thread, open: true } } : row;
     },
-    summary: () => ({ empty: null, older: "none" }),
+    summary: () => ({ empty: null }),
     projects: () => projects,
     setOptions: options.set,
     menu: (chats) => ({ ...state, count: chats.length, pinned: chats.filter((chat) => chat.thread === "pin").length }),

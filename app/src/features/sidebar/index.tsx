@@ -44,29 +44,14 @@ function Nothing() {
   );
 }
 
-function Older() {
-  const older = () => sidebarData().summary().older;
-  return (
-    <>
-      {older() === "loading" ? <Text class="px-4 py-2 text-xs text-sidebar-muted-foreground">Loading</Text> : null}
-      {older() === "failed" ? (
-        <View class="flex-row items-center gap-2 px-4 py-2">
-          <Text class="min-w-0 flex-1 text-xs text-sidebar-muted-foreground">Could not load older threads.</Text>
-          <Button variant="ghost" size="xs" label="Retry" onPress={() => sidebarData().loadOlder()} />
-        </View>
-      ) : null}
-    </>
-  );
-}
-
 /** The way back from the last settle, snooze, unpin or archive. */
 function UndoNotice() {
   return (
     <If when={lastUndo()}>
       {(last) => (
         <View class="min-h-7 flex-row items-center gap-1 px-4" accessible accessibilityLiveRegion="polite">
-          <Text class="text-xs text-sidebar-muted-foreground">{`${last().words},`}</Text>
-          <Button variant="link" size="xs" label="undo" onPress={undo} />
+          <Text class="text-xs text-sidebar-muted-foreground">{`${last()},`}</Text>
+          <Button variant="link" size="xs" label="undo" onPress={() => void undo()} />
         </View>
       )}
     </If>
@@ -113,8 +98,6 @@ export function Sidebar() {
           onContentSizeChange={push.onContentSizeChange}
           accessibilityLabel="Threads"
           empty={() => <Nothing />}
-          footer={() => <Older />}
-          onLoadMore={() => sidebarData().loadOlder()}
         >
           {(key) => <RowView id={key()} />}
         </List>

@@ -233,6 +233,13 @@ impl<T: JsValue + Clone + PartialEq + Default + 'static> LiveValue<T> {
         part.held.borrow().clone().unwrap_or_default()
     }
 
+    /// Reads the value again because something besides the client's state changed.
+    pub fn refresh(&self) {
+        if let (Some(client), true) = (client(), self.0.held.borrow().is_some()) {
+            self.0.reread(&client);
+        }
+    }
+
     /// Calls `listener` with each later value until the returned function is called.
     pub fn on_change(&self, listener: Callback<T>) -> Stop {
         // Later values are compared with this one.
@@ -247,11 +254,8 @@ impl<T: JsValue + Clone + PartialEq + Default + 'static> LiveValue<T> {
     }
 }
 
-impl<T: JsValue + Clone + PartialEq + 'static> Part for Value<T> {
-    fn changed(&self, client: &Client, changes: &Changes) {
-        if !(self.touches)(changes) {
-            return;
-        }
+impl<T: JsValue + Clone + PartialEq + 'static> Value<T> {
+    fn reread(&self, client: &Client) {
         if self.listeners.is_empty() {
             self.stale.set(true);
             return;
@@ -262,6 +266,14 @@ impl<T: JsValue + Clone + PartialEq + 'static> Part for Value<T> {
         }
         self.listeners.post(&value);
         self.held.replace(Some(value));
+    }
+}
+
+impl<T: JsValue + Clone + PartialEq + 'static> Part for Value<T> {
+    fn changed(&self, client: &Client, changes: &Changes) {
+        if (self.touches)(changes) {
+            self.reread(client);
+        }
     }
 }
 

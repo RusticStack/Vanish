@@ -7,7 +7,7 @@ import { act, openThread } from "./actions";
 import { ago, MINUTE, until, useClock } from "./clock";
 import type { ThreadRow } from "./data";
 import { ThreadDetails } from "./details";
-import { dropEdge, rowDrag } from "./drag";
+import { DropLine, rowDrag } from "./drag";
 import { jumpHints } from "./keys";
 import { findEntry, snoozeEntries, threadEntries } from "./menus";
 import { clearSelection, isSelected, renaming, selectionSize, selectTo, toggleSelected } from "./state";
@@ -26,7 +26,7 @@ function Title(props: { id: string; row: ThreadRow; class?: string }) {
     if (untracked(renaming) !== props.id) return;
     renaming.set(null);
     const title = text.trim();
-    if (save && title && title !== props.row.title) void act([chatOf(props.row)], { do: "rename", title });
+    if (save && title && title !== props.row.title) void act([chatOf(props.row)], { verb: "rename", title });
   };
   return (
     <If
@@ -56,8 +56,8 @@ function Title(props: { id: string; row: ThreadRow; class?: string }) {
 function Time(props: { row: ThreadRow }) {
   const now = useClock(MINUTE);
   const text = () => {
-    if (props.row.wakesAt !== null && props.row.section === "snoozed") return until(props.row.wakesAt, now());
-    return props.row.time === null ? "" : ago(props.row.time, now());
+    if (props.row.wakesAt != null && props.row.section === "snoozed") return until(props.row.wakesAt, now());
+    return props.row.time == null ? "" : ago(props.row.time, now());
   };
   return (
     <View class="shrink-0 flex-row items-center gap-1">
@@ -69,7 +69,7 @@ function Time(props: { row: ThreadRow }) {
 
 /** Settle, snooze and wake, in the place of the time while the pointer is on the row. */
 function Actions(props: { row: ThreadRow }) {
-  const run = (action: "settle" | "unsettle" | "wake") => void act([chatOf(props.row)], { do: action });
+  const run = (verb: "settle" | "unsettle" | "wake") => void act([chatOf(props.row)], { verb });
   return (
     <View class="shrink-0 flex-row items-center gap-0.5">
       {props.row.section === "snoozed" ? (
@@ -114,7 +114,7 @@ function Mark(props: { row: ThreadRow; class?: string }) {
   const project = () => findEntry(props.row.project);
   return (
     <If when={props.row.projectTitle} else={<Icon name="message-square" size="sm" tone="sidebar-muted" class={props.class} />}>
-      <ProjectIcon name={props.row.projectTitle!} src={project()?.picture ?? undefined} size="xs" class={props.class} />
+      <ProjectIcon name={props.row.projectTitle!} size="xs" class={props.class} />
     </If>
   );
 }
@@ -251,8 +251,7 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
                 <View class={cx("absolute left-3 top-0 w-px bg-sidebar-border", props.row.lastInGroup ? "h-1/2" : "h-full")} />
               ) : null}
               {props.row.look === "card" ? <Card id={props.id} row={props.row} jump={props.jump} /> : <Line id={props.id} row={props.row} jump={props.jump} />}
-              {dropEdge(props.id) === "before" ? <View class="absolute -top-0.5 left-1 right-1 h-0.5 rounded-full bg-primary" /> : null}
-              {dropEdge(props.id) === "after" ? <View class="absolute -bottom-0.5 left-1 right-1 h-0.5 rounded-full bg-primary" /> : null}
+              <DropLine id={props.id} />
             </View>
           }
         >

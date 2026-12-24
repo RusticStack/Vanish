@@ -34,7 +34,7 @@ function Line(props: { project: ProjectEntry; chosen: boolean; onPress: () => vo
       accessibilityState={{ checked: props.chosen }}
       onPress={() => props.onPress()}
     >
-      <ProjectIcon name={props.project.title} src={props.project.picture ?? undefined} size="xs" />
+      <ProjectIcon name={props.project.title} size="xs" />
       <Text class="min-w-0 flex-1 truncate text-sm text-popover-foreground">{props.project.title}</Text>
       {props.project.pinned ? <Icon name="pin" size="xs" /> : null}
       {props.chosen ? <Icon name="check" size="sm" tone="foreground" /> : null}

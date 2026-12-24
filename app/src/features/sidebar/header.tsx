@@ -25,7 +25,7 @@ function ProjectLine(props: { project: ProjectEntry; close: () => void }) {
         if (!event.modifiers.shift) props.close();
       }}
     >
-      <ProjectIcon name={props.project.title} src={props.project.picture ?? undefined} size="xs" />
+      <ProjectIcon name={props.project.title} size="xs" />
       <Text class="min-w-0 flex-1 truncate text-sm text-popover-foreground">{props.project.title}</Text>
       <View class={props.project.pinned ? "flex" : "hidden group-hover:flex"}>
         <Button
@@ -75,7 +75,7 @@ function ScopeMenu() {
             accessibilityLabel={scoped().length > 0 ? `Shown: ${scoped().map((project) => project.title).join(", ")}` : "Filter threads"}
             hint="Filter by project"
           >
-            {scoped()[0] ? <ProjectIcon name={scoped()[0]!.title} src={scoped()[0]!.picture ?? undefined} size="xs" /> : undefined}
+            {scoped()[0] ? <ProjectIcon name={scoped()[0]!.title} size="xs" /> : undefined}
           </Button>
       }
     >

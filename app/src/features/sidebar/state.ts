@@ -113,6 +113,10 @@ export function useOptions() {
     const value = setting("sidebarProjectSortOrder");
     return value === "manual" ? "manual" : value === "created_at" ? "created" : "updated";
   };
+  const grouping = () => {
+    const value = setting("sidebarProjectGroupingMode");
+    return value === "repository_path" ? "repositoryPath" : value;
+  };
   effect(() => {
     const options: Options = {
       open: currentChat(),
@@ -131,6 +135,7 @@ export function useOptions() {
       collapsedProjects: viewed("collapsedProjects"),
       expandedProjects: [...expandedProjects()],
       workingShelf: setting("sidebarWorkingShelfEnabled"),
+      grouping: grouping(),
       drafts: unsentChats().map(draftOf),
     };
     untracked(() => sidebarData().setOptions(options));

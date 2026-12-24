@@ -4,8 +4,8 @@ import { navigate, type ChatRef } from "../../shell/api";
 import { Button, Calendar, Dialog, Field, Input, Popover, Select, Tabs } from "../../ui";
 import { act } from "./actions";
 
-const asked = signal<readonly ChatRef[] | null>(null);
-export const askSnooze = (chats: readonly ChatRef[]) => asked.set(chats);
+const asked = signal<ChatRef[] | null>(null);
+export const askSnooze = (chats: ChatRef[]) => asked.set(chats);
 
 const two = (number: number) => String(number).padStart(2, "0");
 const dayOf = (date: Date) => `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
@@ -39,7 +39,7 @@ const sayDay = (day: string) => {
   return `${months[month! - 1]} ${date}, ${year}`;
 };
 
-function Form(props: { chats: readonly ChatRef[] }) {
+function Form(props: { chats: ChatRef[] }) {
   const start = new Date(Date.now() + 3_600_000);
   const mode = signal<"date" | "duration">("date");
   const day = signal(dayOf(start));
@@ -56,7 +56,7 @@ function Form(props: { chats: readonly ChatRef[] }) {
     if (until === null) return problem.set(mode() === "date" ? "Choose a valid date and time in the future." : "Enter a positive duration.");
     const chats = untracked(() => props.chats);
     close();
-    void act(chats, { do: "snooze", until });
+    void act(chats, { verb: "snooze", until });
   };
   return (
     <Dialog

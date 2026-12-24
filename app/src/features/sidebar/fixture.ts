@@ -1,7 +1,9 @@
 // The sidebar over the invented threads, for tests and pictures. Real lists come from Rust.
 import { signal } from "nsh";
 import { chatKey, client, type ChatRef, type Thread } from "../../shell/api";
-import type { Options, PullRequestLink, Row, RowStatus, Section, SidebarData, ThreadRow } from "./data";
+import type { Action, Options, PullRequestLink, Row, RowStatus, Section, SidebarData, ThreadRow, Verb } from "./data";
+
+const inverse: Partial<Record<Verb, Verb>> = { settle: "unsettle", snooze: "wake", unpin: "pin", archive: "unarchive" };
 
 /** Every invented thread. */
 function threads(): Thread[] {
@@ -84,13 +86,26 @@ export function fixtureSidebar(): SidebarData {
   };
   const keys = () => [...rows().keys()];
   const find = (chat: ChatRef) => threads().find((thread) => keyOf(thread) === chatKey(chat));
+  let back: { chats: ChatRef[]; action: Action } | null = null;
   const each = async (chats: readonly ChatRef[], change: (chat: ChatRef) => Promise<void>) => void (await Promise.all(chats.map(change)));
+  const run = async (chats: ChatRef[], action: Action) => {
+    const verb = inverse[action.verb];
+    if (verb) back = { chats, action: { verb } };
+    const wake = () => snoozed.update((map) => new Map([...map].filter(([key]) => !chats.some((chat) => chatKey(chat) === key))));
+    if (action.verb === "pin" || action.verb === "unpin") await each(chats, (chat) => client().setThreadPinned(chat, action.verb === "pin"));
+    else if (action.verb === "settle" || action.verb === "unsettle") await each(chats, (chat) => client().setThreadSettled(chat, action.verb === "settle"));
+    else if (action.verb === "rename") await each(chats, (chat) => client().renameThread(chat, action.title ?? ""));
+    else if (action.verb === "delete") await each(chats, (chat) => client().deleteThread(chat));
+    else if (action.verb === "snooze") snoozed.update((map) => new Map([...map, ...chats.map((chat) => [chatKey(chat), action.until ?? 0] as const)]));
+    else if (action.verb === "wake") wake();
+    else if (action.verb === "archive") archived.update((set) => new Set([...set, ...chats.map(chatKey)]));
+    else if (action.verb === "unarchive") archived.update((set) => new Set([...set].filter((key) => !chats.some((chat) => chatKey(chat) === key))));
+  };
   return {
     keys,
     row: (key) => rows().get(key) ?? { kind: "divider" },
     summary: () => ({
       empty: rows().size > 0 ? null : client().projects().length === 0 ? "noProjects" : (options()?.scope.length ?? 0) > 0 ? "noneInScope" : "noThreads",
-      older: "none",
     }),
     projects: () =>
       client().projects().map((project) => ({
@@ -99,7 +114,6 @@ export function fixtureSidebar(): SidebarData {
         members: [{ server: project.server, id: project.id, path: project.path }],
         pinned: pinned().has(project.id),
         icon: null,
-        picture: null,
       })),
     setOptions: options.set,
     menu: (chats) => {
@@ -147,17 +161,7 @@ export function fixtureSidebar(): SidebarData {
       { id: "hour", label: "In 1 hour", when: "", until: Date.now() + 3_600_000 },
       { id: "tomorrow", label: "Tomorrow", when: "9:00 AM", until: Date.now() + 20 * 3_600_000 },
     ],
-    run: async (chats, action) => {
-      const wake = () => snoozed.update((map) => new Map([...map].filter(([key]) => !chats.some((chat) => chatKey(chat) === key))));
-      if (action.do === "pin" || action.do === "unpin") await each(chats, (chat) => client().setThreadPinned(chat, action.do === "pin"));
-      else if (action.do === "settle" || action.do === "unsettle") await each(chats, (chat) => client().setThreadSettled(chat, action.do === "settle"));
-      else if (action.do === "rename") await each(chats, (chat) => client().renameThread(chat, action.title));
-      else if (action.do === "delete") await each(chats, (chat) => client().deleteThread(chat));
-      else if (action.do === "snooze") snoozed.update((map) => new Map([...map, ...chats.map((chat) => [chatKey(chat), action.until] as const)]));
-      else if (action.do === "wake") wake();
-      else if (action.do === "archive") archived.update((set) => new Set([...set, ...chats.map(chatKey)]));
-      else if (action.do === "unarchive") archived.update((set) => new Set([...set].filter((key) => !chats.some((chat) => chatKey(chat) === key))));
-    },
+    run,
     next: (parked) => {
       const gone = new Set(parked.map(chatKey));
       const list = keys().filter((key) => rows().get(key)?.thread?.look === "card");
@@ -168,17 +172,22 @@ export function fixtureSidebar(): SidebarData {
     },
     dropTarget: () => null,
     drop: async () => {},
-    loadOlder: () => {},
+    dropProject: () => null,
+    canSnoozeGroup: () => false,
+    runGroup: async () => {},
+    renameGroup: async () => {},
+    undo: async () => {
+      const last = back;
+      back = null;
+      if (last) await run(last.chats, last.action);
+    },
+    lookUp: () => {},
+    messages: () => "idle",
     search: (query) => {
       const words = query.trim().toLowerCase();
-      return {
-        query,
-        searching: false,
-        failed: false,
-        hits: present()
-          .filter((thread) => thread.title.toLowerCase().includes(words))
-          .map((thread) => ({ server: thread.server, thread: thread.id, title: thread.title, project: projectKey(thread), projectTitle: title(thread), settled: thread.settled, time: thread.updatedAt, pullRequest: null, excerpt: null })),
-      };
+      return present()
+        .filter((thread) => thread.title.toLowerCase().includes(words))
+        .map((thread) => ({ server: thread.server, thread: thread.id, title: thread.title, project: projectKey(thread), projectTitle: title(thread), settled: thread.settled, time: thread.updatedAt, pullRequest: null, excerpt: [] }));
     },
     setProjectPinned: async (key, on) => {
       const id = key.slice(key.indexOf("/") + 1);
