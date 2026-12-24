@@ -93,7 +93,12 @@ impl Core {
         }
     }
 
-    pub(crate) fn effects(&self, disk: &Disk, host: Arc<dyn Host>, policy: Arc<dyn PolicyHost>) -> Effects {
+    pub(crate) fn effects(
+        &self,
+        disk: &Disk,
+        host: Arc<dyn Host>,
+        policy: Arc<dyn PolicyHost>,
+    ) -> Effects {
         self.dispatcher.use_policy_host(Arc::clone(&policy));
         let settings = Arc::clone(&self.env.settings);
         Effects::new(
