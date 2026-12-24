@@ -66,9 +66,9 @@ pub enum Saved {
 #[error("{0}")]
 pub struct SecretError(pub String);
 
-/// What a browser tool answers, in the parts of an MCP result.
+/// What a tool of the browser or of the devices answers, in the parts of an MCP result.
 #[derive(Debug, Clone, PartialEq)]
-pub struct BrowserAnswer {
+pub struct HostAnswer {
     pub content: Vec<Value>,
     pub structured: Option<Value>,
     pub is_error: bool,
@@ -110,7 +110,17 @@ pub trait Browser: Send + Sync {
         origin: &'a Origin,
         tool: &'a str,
         input: Value,
-    ) -> BoxFuture<'a, BrowserAnswer>;
+    ) -> BoxFuture<'a, HostAnswer>;
+}
+
+/// The Android devices agents share with the user (`device_*`).
+pub trait Devices: Send + Sync {
+    fn call<'a>(
+        &'a self,
+        origin: &'a Origin,
+        tool: &'a str,
+        input: Value,
+    ) -> BoxFuture<'a, HostAnswer>;
 }
 
 /// The server's side. Every method reads or does what the user could by hand.
@@ -144,6 +154,11 @@ pub trait Host: Send + Sync + 'static {
 
     /// `None`: agents are offered no browser.
     fn browser(&self) -> Option<&dyn Browser> {
+        None
+    }
+
+    /// `None`: agents are offered no devices.
+    fn devices(&self) -> Option<&dyn Devices> {
         None
     }
 

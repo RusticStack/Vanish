@@ -49,10 +49,22 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.`;
 
+const bsd = (holder) => `Copyright (c) ${holder}
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.`;
+
 /** The license of a crate that holds no text of its own. */
 function standard({ name, authors, license }) {
   if (/Apache-2\.0/.test(license)) return apache;
-  if (/MIT/.test(license)) return mit(authors.map((author) => author.replace(/ <.*>$/, "")).join(", ") || `the authors of ${name}`);
+  const holder = authors.map((author) => author.replace(/ <.*>$/, "")).join(", ") || `the authors of ${name}`;
+  if (/MIT/.test(license)) return mit(holder);
+  if (license === "BSD-2-Clause") return bsd(holder);
   throw new Error(`${name} holds no text of its license (${license})`);
 }
 
@@ -74,6 +86,8 @@ add("app", { name: "@pierre/trees", version: "1.0.0", license: "Apache-2.0", url
 const embedded = (folder) => notice(join(app, "../rust/crates/vanish-preview/src", folder));
 add("server", { name: "Playwright", version: "1.64.1", license: "Apache-2.0", url: "https://github.com/microsoft/playwright", text: embedded("playwright") });
 add("server", { name: "react-grab", version: "0.1.44", license: "MIT", url: "https://github.com/aidenybai/react-grab", text: embedded("react-grab") });
+// What runs on a phone while its screen is shown.
+add("server", { name: "scrcpy", version: "5.2", license: "Apache-2.0", url: "https://github.com/Genymobile/scrcpy", text: notice(join(app, "../rust/crates/vanish-device/src/scrcpy")) });
 add("app", { name: "Native Shell", version: "", license: "Apache-2.0", url: "https://github.com/longbridge/nsh", text: apache });
 add("app", { name: "DirectX Shader Compiler", version: "", license: "See the notice", url: "https://github.com/microsoft/DirectXShaderCompiler", text: readdirSync(join(nsh, "runtime/windows")).filter((name) => name.startsWith("dxcompiler.LICENSE")).sort().map((name) => readFileSync(join(nsh, "runtime/windows", name), "utf8").replaceAll("\r\n", "\n").trim()).join("\n\n----\n\n") });
 

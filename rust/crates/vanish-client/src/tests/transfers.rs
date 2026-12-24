@@ -36,6 +36,7 @@ pub(super) async fn is_plain(stream: &TcpStream) -> bool {
         "GET /api/assets/",
         "GET /api/update/",
         "GET /api/preview-stream/down",
+        "GET /api/device-stream/scree",
         "POST /api/",
     ]
     .iter()
@@ -51,6 +52,9 @@ pub(super) async fn serve(mut stream: TcpStream) {
     assert!(head.contains("x-vanish-app: "), "every client names itself");
     if head.contains(" /api/preview-stream/") {
         return preview::serve_files(stream, &head).await;
+    }
+    if head.contains(" /api/device-stream/") {
+        return device::serve_still(stream, &head).await;
     }
     if head.starts_with("POST ") {
         let mut body = vec![0; REPORT.len()];

@@ -293,6 +293,24 @@ test("a new chat goes on in the mode of the open one", async () => {
   await app.waitFor("label:Mode: plan");
 });
 
+test("beside a wide panel the footer gives way, and what it lost is in one menu", async () => {
+  const app = await start({ storage: { "vanish.settings": JSON.stringify({ introSeen: true, sidebarOpen: false, rightPanelWidth: 620 }) } });
+  await app.waitFor(message);
+  await app.keyboard.press("ctrl+b");
+  await openChat(app, "Fix the flaky upload test");
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("ctrl+alt+b");
+  await app.setViewport(982, 700);
+  await app.type(message, "Look again");
+  await app.waitFor("id:more");
+  const row = ["label:Attach", "id:more", "id:model", "id:stop", "id:send"].map((control) => app.layout(control)!);
+  for (const [index, box] of row.entries()) if (index > 0) expect(box.x >= row[index - 1]!.x + row[index - 1]!.width).toBe(true);
+  await app.press("id:more");
+  await app.press("role:radio[Supervised]");
+  await app.waitUntil(() => !app.shows("role:radio[Supervised]"));
+  expect(app.shows("id:permissions")).toBe(false);
+});
+
 test("without a connection nothing is sent and the text stays", async () => {
   const app = await start();
   await openChat(app, "Refactor the event queue");
@@ -556,13 +574,18 @@ test("the shell's shortcuts work from the field, and Control and B makes a selec
   expect(text(app)).toBe("still selected");
 });
 
-test("a reply quotes the answer, and the next key goes on below it", async () => {
+test("a reply takes the answer along, and the next key goes into the message", async () => {
   const app = await start();
   await openChat(app, "Refactor the event queue");
   await app.press("label:Reply to this response >> nth=1");
-  await app.waitUntil(() => text(app)!.startsWith("> One test expected"));
-  await app.keyboard.press("x");
-  expect(text(app)!.endsWith("\n\nx")).toBe(true);
+  await app.waitFor("label:Remove One test expected the old upper limit of 101. That was the bug y");
+  for (const key of ["o", "k"]) await app.keyboard.press(key);
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sentOf(app, "send").length === 1);
+  const [message] = sentOf(app, "send");
+  expect(message.text).toBe("ok");
+  expect(message.contexts.map((context: { kind: string }) => context.kind)).toEqual(["response"]);
+  await app.waitFor("label:Remove One test expected the old upper limit of 101. That was the bug y", { state: "gone" });
 });
 
 test("of a chat and its side chat, the one used last has the shortcuts", async () => {

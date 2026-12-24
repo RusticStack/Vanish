@@ -20,24 +20,26 @@ const ASK_WITHIN: Duration = Duration::from_secs(10);
 /// block IPv4.
 const NEXT_ADDRESS_AFTER: Duration = Duration::from_millis(250);
 
-const LOCAL_V4: [([u8; 4], u32); 9] = [
+const LOCAL_V4: [([u8; 4], u32); 10] = [
     ([0, 0, 0, 0], 8),
     ([10, 0, 0, 0], 8),
     ([100, 64, 0, 0], 10),
     ([127, 0, 0, 0], 8),
     ([169, 254, 0, 0], 16),
     ([172, 16, 0, 0], 12),
+    ([192, 0, 0, 0], 24),
     ([192, 168, 0, 0], 16),
     ([198, 18, 0, 0], 15),
     ([224, 0, 0, 0], 3),
 ];
 /// Those that carry an IPv4 address too: a translator may route them without a check.
-const LOCAL_V6: [([u16; 3], u32); 6] = [
+const LOCAL_V6: [([u16; 3], u32); 7] = [
     ([0, 0, 0], 96),
     ([0x64, 0xff9b, 1], 48),
     ([0x2001, 0, 0], 32),
     ([0xfc00, 0, 0], 7),
     ([0xfe80, 0, 0], 10),
+    ([0xfec0, 0, 0], 10),
     ([0xff00, 0, 0], 8),
 ];
 const NAT64: ([u16; 3], u32) = ([0x64, 0xff9b, 0], 96);
@@ -84,8 +86,8 @@ fn is_local(address: IpAddr) -> bool {
     }
 }
 
-/// Whether an address belongs to this computer, which can have public ones: a packet to an own
-/// address leaves from that address. Nothing is sent.
+/// Whether an address belongs to this computer or, with IPv6, to its network: a packet to an own
+/// address leaves from that address, one to the network from an address beside it. Nothing is sent.
 fn is_own(address: IpAddr) -> bool {
     let any: SocketAddr = match address {
         IpAddr::V4(_) => (Ipv4Addr::UNSPECIFIED, 0).into(),
@@ -96,7 +98,16 @@ fn is_own(address: IpAddr) -> bool {
             socket.connect((address, 9))?;
             socket.local_addr()
         })
-        .is_ok_and(|from| from.ip() == address)
+        .is_ok_and(|from| match (from.ip(), address) {
+            (IpAddr::V6(from), IpAddr::V6(address)) => are_neighbors(from, address),
+            (from, address) => from == address,
+        })
+}
+
+/// Every device at home has a public IPv6 address. A provider gives a home up to a /56, which its
+/// router divides among the networks there.
+fn are_neighbors(one: Ipv6Addr, other: Ipv6Addr) -> bool {
+    (u128::from(one) ^ u128::from(other)) >> (128 - 56) == 0
 }
 
 /// What a page may reach.
@@ -267,6 +278,7 @@ mod tests {
             "169.254.169.254",
             "172.16.0.1",
             "172.31.255.255",
+            "192.0.0.192",
             "192.168.1.1",
             "198.19.0.1",
             "224.0.0.1",
@@ -285,6 +297,7 @@ mod tests {
             "fc00::1",
             "fd7a:115c:a1e0::1",
             "fe80::1",
+            "fec0::1",
             "ff02::1",
         ] {
             assert!(is_local(address.parse().unwrap()), "{address}");
@@ -311,6 +324,11 @@ mod tests {
         assert!(is_own(Ipv4Addr::LOCALHOST.into()));
         // Reserved for documentation: nobody has it.
         assert!(!is_own(Ipv4Addr::new(192, 0, 2, 1).into()));
+        let beside = |other: &str| {
+            are_neighbors("2001:db8:1:200::7".parse().unwrap(), other.parse().unwrap())
+        };
+        assert!(beside("2001:db8:1:200::1") && beside("2001:db8:1:2ff::1"));
+        assert!(!beside("2001:db8:1:300::1"));
     }
 
     /// Asks a proxy for a host as the browser does and gives its code.

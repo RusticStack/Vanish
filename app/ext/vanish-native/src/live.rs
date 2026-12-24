@@ -867,6 +867,8 @@ mod tests {
             }
         };
         tokio::select! {
+            // The caller looks after its cancelled work had its turn.
+            biased;
             () = work() => {}
             () = caller => {}
         }

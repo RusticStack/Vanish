@@ -32,6 +32,12 @@ async function pickModel(app: App, model: string) {
   await app.waitFor(`role:button[${model}]`);
 }
 
+/** With full access the agent does not ask. */
+async function supervised(app: App) {
+  await app.press("role:button[Permissions: Full access]");
+  await app.press("role:radio[Supervised]");
+}
+
 async function send(app: App, text: string, key = "enter") {
   await app.type(message, text);
   await app.keyboard.press(key);
@@ -40,8 +46,7 @@ async function send(app: App, text: string, key = "enter") {
 real("a first message makes the chat and is answered; the choices stay with the chat", async () => {
   const app = await start();
   await newChat(app, REPLY);
-  await app.press("role:button[Permissions: Full access]");
-  await app.press("role:radio[Supervised]");
+  await supervised(app);
   const hello = `Hello at ${Date.now()}`;
   await send(app, hello);
   await app.waitFor(`role:header[${hello}]`);
@@ -74,10 +79,10 @@ real("a chat without a project begins, and the next one begins without one too",
 
 real("waiting messages are edited, moved, removed and sent in order", async () => {
   const app = await start();
-  // It runs until its question is answered.
-  await newChat(app, "Write approval");
+  // It runs for minutes.
+  await newChat(app, "Long stream");
   await send(app, "Take your time");
-  await app.waitFor(allow);
+  await app.waitFor(stop);
   for (const text of ["queued one", "queued two", "queued three"]) {
     await send(app, text);
     await app.waitFor(queued(text));
@@ -91,12 +96,15 @@ real("waiting messages are edited, moved, removed and sent in order", async () =
   await app.type(message, ", edited");
   await app.keyboard.press("enter");
   await app.waitFor(queued("queued one, edited"));
-  await app.press(allow);
-  await app.waitUntil(() => !app.shows(queued("queued one, edited")));
-  expect(app.shows(queued("queued three"))).toBe(true);
-  await app.waitFor(allow);
-  await app.press(allow);
+  await app.press(`${queued("queued three")} >> role:button[Move up]`);
+  await app.press(stop);
+  await app.press("role:button[Resume]");
   await app.waitUntil(() => !app.shows(queued("queued three")));
+  await app.waitFor(stop);
+  expect(app.shows(queued("queued one, edited"))).toBe(true);
+  await app.press(`${queued("queued one, edited")} >> role:button[Send now]`);
+  await app.waitUntil(() => !app.shows(queued("queued one, edited")));
+  await app.waitFor("queued one, edited");
 });
 
 real("Stop ends the turn, and a message steers a running one", async () => {
@@ -118,8 +126,9 @@ real("Stop ends the turn, and a message steers a running one", async () => {
 real("an approval is answered with one key, and what was typed stays", async () => {
   const app = await start();
   await newChat(app, "Write approval");
+  await supervised(app);
   await send(app, "Write the file");
-  await app.waitFor("Write probe file");
+  await app.waitFor(allow);
   await app.type(message, "and then");
   // For a moment after the last key a digit answers nothing.
   await app.wait(1_600);
@@ -137,7 +146,7 @@ real("a question is answered and the agent goes on", async () => {
   await app.wait(1_600);
   await app.press("UI flexibility");
   await app.waitFor("plan questions fixture complete");
-  await app.waitUntil(() => !app.shows("Should this fixture prefer strict schemas or UI flexibility?") && !app.shows(stop));
+  await app.waitUntil(() => !app.shows("id:request") && !app.shows(stop));
 });
 
 real("files, threads and commands come from the server", async () => {
@@ -160,7 +169,6 @@ real("a file goes up, is still there in another run and arrives with the message
   await first.type(message, "Read this log");
   await first.waitUntil(() => JSON.stringify(first.storage()).includes("Read this log"));
   const app = await start({ storage: first.storage() });
-  await app.keyboard.press("mod+n");
   await app.waitFor(logFile);
   expect(app.value(message)).toBe("Read this log");
   await app.keyboard.press("enter");
@@ -191,6 +199,6 @@ real("a side chat answers beside its chat", async () => {
   await send(app, "/side What did I ask?");
   await app.waitUntil(() => app.count(message) === 2);
   await app.waitFor("What did I ask?");
-  // The answer of the replay agent, in both chats.
-  await app.waitUntil(() => app.count("with bold words") === 2);
+  // The replay agent repeats what it was sent: here the conversation so far.
+  await app.waitUntil(() => app.texts().some((text) => text.startsWith("You wrote: Context handoff")));
 });

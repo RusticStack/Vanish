@@ -72,6 +72,9 @@ pub(crate) async fn answer(server: Arc<Server>, request: Request<Incoming>) -> R
     if path.starts_with(crate::updates::PATH) {
         return crate::updates::answer(&server, request).await;
     }
+    if path.starts_with(vanish_device_wire::PATH) {
+        return crate::device::answer(server, request).await;
+    }
     if path.starts_with(crate::ports::PATH) {
         return crate::ports::answer(server, request).await;
     }

@@ -336,3 +336,31 @@ test("a new thread leaves the one being written in the list, and each opens agai
   await app.press("role:button[Draft: Draw the map]");
   await app.waitFor("map.png");
 });
+
+test("a project goes to a computer that does not have it, with the files Git ignores", async () => {
+  const app = await open("../../fixtures/two-servers.tsx", { platform: "windows", width: 1100, height: 900, storage: settled });
+  await app.type("label:Message", "Draw the map");
+  await app.press("role:button[Run on: This computer]");
+  await app.press("role:menuitemcheckbox[Workshop (project not there)]");
+  await app.press("role:button[Add it there]");
+  await app.waitFor("text:https://github.com/acme/harbor-api.git");
+  await app.press("role:tab[SSH]");
+  await app.waitFor("text:git@github.com:acme/harbor-api.git");
+  // The usual ones are chosen; what is too large cannot be.
+  await app.waitFor("+ 3 files");
+  await app.press("role:checkbox[coverage.json, 1.25 KB]");
+  await app.waitFor("+ 4 files");
+  expect(app.accessibility("role:checkbox[fixtures/tides-2026.sqlite, Over 1 MB]")?.disabled).toBe(true);
+  // What was chosen stays while the list is narrowed.
+  await app.type("label:Search ignored files", "logs");
+  await app.waitFor("role:checkbox[coverage.json, 1.25 KB]", { state: "gone" });
+  await app.press("role:button[Copy all of them]");
+  await app.waitFor("+ 5 files");
+  await app.clear("label:Folder on Workshop");
+  await app.press("role:button[Clone to Workshop]");
+  await app.waitFor("Choose a folder on the other computer.");
+  await app.type("label:Folder on Workshop", "~/harbor-api");
+  await app.press("role:button[Clone to Workshop]");
+  await app.waitFor("role:button[Run on: Workshop]");
+  expect(app.value("label:Message")).toBe("Draw the map");
+});
