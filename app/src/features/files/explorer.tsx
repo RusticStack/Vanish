@@ -88,7 +88,6 @@ export function FileExplorer(props: {
     const editors = editorEntries(props.at.server, whole, folder ? undefined : {});
     const mention = `@${folder ? `${path}/` : path}`;
     const key = draftKey({ chat: props.at.chat, server: props.at.server, projectId: props.at.projectId });
-    const editors = editorEntries(props.at.server, whole, folder ? undefined : {});
     return [
       !folder && { label: "Open in new tab", icon: "file-text", onSelect: () => props.onOpen(path, { preview: false, focus: true }) },
       !folder &&
