@@ -39,7 +39,17 @@ test("projects from Orca make the last step needless", async () => {
   expect(app.shows("role:dialog[Add your first project]")).toBe(false);
 });
 
-test("without Orca there is no step for it", async () => {
+test("without Orca the step offers the chats of the programs", async () => {
+  const app = await start({ firstRun: true, orca: "programs", projects: false });
+  await app.waitFor("Step 1 of 3");
+  await app.press("role:button[Continue]");
+  await app.waitFor("role:dialog[Take over your chats]");
+  await app.press("role:button[Move over]");
+  await app.press("role:button[Continue]");
+  await app.waitUntil(() => settings(app).firstRunPending === false);
+});
+
+test("without Orca and without chats there is no step for it", async () => {
   const app = await start({ firstRun: true, orca: "absent", projects: false });
   await app.waitFor("Step 1 of 2");
   await app.press("role:button[Continue]");

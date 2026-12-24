@@ -11,6 +11,7 @@ function scanOf(found: OrcaFinding): OrcaScan {
   const known = new Set(Machines.now().machines.map((machine) => machine.address));
   const servers = found.servers.map(({ configHost, user, ...server }) => ({ ...server, ...(configHost ? { configHost } : {}), ...(user ? { user } : {}) }));
   return {
+    from: "orca",
     accounts: found.accounts.map(({ organization, ...account }) => ({ ...account, ...(organization ? { organization } : {}) })),
     servers,
     projects: found.projects,

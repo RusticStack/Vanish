@@ -1,5 +1,6 @@
-// Moving over from Orca. Shapes follow vanish-orca (`wire.rs`, `apply.rs`): what a scan found, what
-// the owner chose, and what became of each item. No path of a login file and no secret is in here.
+// Moving over from Orca, and without it from Claude Code and Codex themselves. Shapes follow
+// vanish-orca (`wire.rs`, `apply.rs`): what a scan found, what the owner chose, and what became of
+// each item. No path of a login file and no secret is in here.
 import type { Provider } from "../../../shell/api";
 
 export interface OrcaAccount {
@@ -49,6 +50,8 @@ export interface OrcaChat {
 }
 
 export interface OrcaScan {
+  /** "programs": Orca is not here, and these are chats Claude Code and Codex keep in their own folders. */
+  from: "orca" | "programs";
   accounts: readonly OrcaAccount[];
   servers: readonly OrcaServer[];
   projects: readonly OrcaProject[];
@@ -76,7 +79,7 @@ export interface OrcaReport {
 }
 
 export interface OrcaData {
-  /** "absent": Orca is not on this computer. */
+  /** "absent": there is no Orca on this computer and no chat of Claude Code or Codex. */
   phase(): "unknown" | "looking" | "absent" | "found" | "failed";
   message(): string | null;
   scan(): OrcaScan | null;
@@ -84,7 +87,7 @@ export interface OrcaData {
   progress(): { done: number; total: number } | null;
   report(): OrcaReport | null;
 
-  /** Reads what Orca has. Forgets the last report. */
+  /** Reads what is there. Forgets the last report. */
   look(): Promise<void>;
   /** Moves what was chosen. What is in Vanish already is not added twice; its chats are brought up to date. */
   move(choices: OrcaChoices): Promise<void>;

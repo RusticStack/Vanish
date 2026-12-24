@@ -16,10 +16,11 @@ import { orcaData } from "../orca/source";
 type Step = "agents" | "orca" | "project";
 
 const providers: readonly Provider[] = ["claude", "codex", "antigravity"];
-const titles: Record<Step, string> = { agents: "Set up your agents", orca: "Move over from Orca", project: "Add your first project" };
-const descriptions: Record<Step, string> = {
+const titles: Record<Step | "programs", string> = { agents: "Set up your agents", orca: "Move over from Orca", programs: "Take over your chats", project: "Add your first project" };
+const descriptions: Record<Step | "programs", string> = {
   agents: "Each agent is its vendor's own program and signs in by itself. One is enough to start.",
   orca: "Orca is on this computer. Vanish can take over what you have there. It only reads, and nothing in Orca changes.",
+  programs: "Vanish can go on with chats you had with Claude Code and Codex on this computer.",
   project: "A project is a folder your agents work in.",
 };
 
@@ -90,6 +91,7 @@ function FromOrca(props: { copies: boolean; onCopies: (on: boolean) => void }) {
   const data = orcaData();
   const plan = computed(() => (data.scan() ? planOf(data.scan()!, new Map()) : null));
   const open = () => (data.scan() ? openChatsOf(data.scan()!).length : 0);
+  const place = () => (data.scan()?.from === "programs" ? "another program" : "Orca");
   const signIns = () => (data.scan()?.accounts ?? []).filter((account) => account.needsSignIn).length;
   const stage = computed(() => (data.progress() ? "moving" : data.report() ? "done" : plan() ? "found" : "looking"));
   const result = () => (data.report() ? reportTotals(data.report()!) : null);
@@ -98,7 +100,7 @@ function FromOrca(props: { copies: boolean; onCopies: (on: boolean) => void }) {
       {stage() === "looking" ? (
         <View class="flex-row items-center gap-2">
           <Spinner size="sm" />
-          <Text class="text-sm text-muted-foreground">Looking at Orca's projects and chats…</Text>
+          <Text class="text-sm text-muted-foreground">Looking for projects and chats…</Text>
         </View>
       ) : stage() === "moving" ? (
         <View class="gap-2">
@@ -114,14 +116,14 @@ function FromOrca(props: { copies: boolean; onCopies: (on: boolean) => void }) {
         </>
       ) : (
         <View class="gap-3 rounded-lg border border-border bg-card p-4">
-          <Found icon="folder-input" text={`${totalsText(plan()?.totals ?? { accounts: 0, servers: 0, projects: 0, chats: 0 })} can be taken over.`} />
+          <Found icon="folder-input" text={`${totalsText(plan()?.totals ?? { accounts: 0, servers: 0, projects: 0, chats: 0 })} ${data.scan()?.from === "programs" ? "of the last 30 days " : ""}can be taken over.`} />
           <If when={signIns() > 0}>
             <Found icon="user-round" text={`${signIns() === 1 ? "1 account needs" : `${signIns()} accounts need`} one sign-in in Vanish. The others work at once.`} />
           </If>
           <If when={open() > 0}>
             <View class="gap-1.5 border-t border-border pt-3">
-              <Checkbox label={open() === 1 ? "Also copy the chat that is open in Orca" : `Also copy the ${open()} chats that are open in Orca`} checked={props.copies} onChange={props.onCopies} />
-              <Text class="pl-6 text-xs text-muted-foreground">A copy goes on here. The chat in Orca stays as it is.</Text>
+              <Checkbox label={open() === 1 ? `Also copy the chat that is open in ${place()}` : `Also copy the ${open()} chats that are open in ${place()}`} checked={props.copies} onChange={props.onCopies} />
+              <Text class="pl-6 text-xs text-muted-foreground">{`A copy goes on here. The chat in ${place()} stays as it is.`}</Text>
             </View>
           </If>
         </View>
@@ -149,6 +151,7 @@ export function FirstRun() {
     return list;
   });
   const step = computed<Step | null>(() => steps().find((item) => !passed().includes(item)) ?? null);
+  const words = (at: Step) => (at === "orca" && orca.scan()?.from === "programs" ? "programs" : at);
   const ready = computed(() => accounts.accounts(server()).some(isReady));
   const moved = computed(() => orca.report() !== null);
   const moving = computed(() => orca.progress() !== null);
@@ -164,7 +167,7 @@ export function FirstRun() {
     if (!scan) return;
     const switched = new Map<string, boolean>();
     if (untracked(copies)) for (const chat of openChatsOf(scan)) switched.set(chat.key, true);
-    void attempt("Could not move over from Orca", () => orca.move(choicesOf(scan, switched, planOf(scan, switched))));
+    void attempt("Could not move everything over", () => orca.move(choicesOf(scan, switched, planOf(scan, switched))));
   };
 
   return (
@@ -174,8 +177,8 @@ export function FirstRun() {
           open
           size="xl"
           dismissible={false}
-          title={titles[at()]}
-          description={descriptions[at()]}
+          title={titles[words(at())]}
+          description={descriptions[words(at())]}
           onOpenChange={() => {}}
           footer={
             <View class="min-w-0 flex-1 flex-row items-center gap-2">
