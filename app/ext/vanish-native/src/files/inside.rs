@@ -66,7 +66,9 @@ fn day(changed: Changed) -> Option<SharedString> {
         Changed::Day { year, month, day } => format!("{year:04}-{month:02}-{day:02}"),
         Changed::At(seconds) => {
             let time = Timestamp::from_second(seconds).ok()?;
-            time.to_zoned_datetime(TimeZone::system()).date().to_string()
+            time.to_zoned_datetime(TimeZone::system())
+                .date()
+                .to_string()
         }
     };
     Some(shared(text))
