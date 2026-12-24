@@ -1,5 +1,5 @@
 import { cleanup, linkedSignal, Overlay, signal, untracked, View, type JSX, type ViewRef } from "nsh";
-import { cx, popupSurface } from "./cx";
+import { cx, popupFrom, popupSurface, popupTransition } from "./cx";
 import { menusOpened } from "./menu";
 
 const OPEN_AFTER = 600;
@@ -21,32 +21,44 @@ export function HoverCard(props: {
 }) {
   const anchor = signal<ViewRef | null>(null);
   // An opened menu and `disabled` close it at once.
-  const state = linkedSignal<"closed" | "open" | "closing">(() => (menusOpened(), props.disabled, "closed"));
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const state = linkedSignal<"closed" | "entering" | "open" | "closing">(() => (menusOpened(), props.disabled, "closed"));
+  const now = () => untracked(state);
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const stop = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  };
   const after = (delay: number, then: () => void) => {
-    clearTimeout(timer);
-    timer = setTimeout(then, delay);
+    stop();
+    timer = setTimeout(() => {
+      timer = null;
+      then();
+    }, delay);
+  };
+  const open = () => {
+    state.set("entering");
+    requestAnimationFrame(() => now() === "entering" && state.set("open"));
   };
   const close = () => {
-    if (untracked(state) !== "open") return;
+    if (now() === "closed") return;
     state.set("closing");
     after(EXIT, () => state.set("closed"));
   };
-  const enter = () => {
-    if (untracked(state) !== "closed") {
-      clearTimeout(timer);
-      return state.set("open");
-    }
+  // Moves and not `onMouseEnter`: what slides under a resting pointer is not asked about.
+  const move = () => {
+    if (now() === "closing") state.set("open");
+    if (now() !== "closed") return stop();
+    if (timer !== null || props.disabled) return;
     const menus = untracked(menusOpened);
-    after(OPEN_AFTER, () => !props.disabled && menus === untracked(menusOpened) && state.set("open"));
+    after(OPEN_AFTER, () => !props.disabled && menus === untracked(menusOpened) && open());
   };
   const leave = () => {
-    if (untracked(state) === "open") after(CLOSE_AFTER, close);
-    else if (untracked(state) === "closed") clearTimeout(timer);
+    if (now() === "closed") stop();
+    else if (now() !== "closing") after(CLOSE_AFTER, close);
   };
-  cleanup(() => clearTimeout(timer));
+  cleanup(stop);
   return (
-    <View ref={anchor.set} onMouseEnter={enter} onMouseLeave={leave}>
+    <View ref={anchor.set} onMouseMove={move} onMouseLeave={leave}>
       {props.trigger}
       <If when={state() !== "closed"}>
         <Overlay
@@ -57,8 +69,8 @@ export function HoverCard(props: {
           margin={8}
           closing={state() === "closing"}
           onCancel={close}
-          class={cx(popupSurface, "max-w-80 p-3 transition duration-150 motion-reduce:transition-none starting:opacity-0 starting:translate-y-1", state() === "closing" && "opacity-0", props.class)}
-          onMouseEnter={() => untracked(state) === "open" && clearTimeout(timer)}
+          class={cx(popupSurface, popupTransition, "max-w-80 p-3", state() === "entering" && popupFrom, state() === "closing" && "opacity-0", props.class)}
+          onMouseMove={() => now() !== "closing" && stop()}
           onMouseLeave={leave}
         >
           {props.children}

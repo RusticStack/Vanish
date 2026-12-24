@@ -20,6 +20,9 @@ const chatOf = (row: ThreadRow): ChatRef => ({ server: row.server, thread: row.t
 /** The row whose snooze menu is open. Its actions stay while the pointer is in the menu. */
 const snoozing = signal<string | null>(null);
 
+/** The row that was pressed. Its details stay away until the pointer leaves it, also when it moves in the list meanwhile. */
+const quiet = signal<string | null>(null);
+
 /** What a row is called after its title: its state and project. */
 function words(row: ThreadRow) {
   return [statusWords(row.status), row.projectTitle, row.pinned ? "Pinned" : null].filter(Boolean).join(", ");
@@ -253,8 +256,6 @@ const insets = { card: "px-2.5 py-2", slim: "min-h-9 px-2.5 py-1", folder: "min-
 
 export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | null }): JSX.Element {
   const chat = () => chatOf(props.row);
-  // A press closes the card; it comes back once the pointer left the row and returned.
-  const pressed = signal(false);
   // Actions are made for the row under the pointer only: made for every row, they cost a third of the list.
   const pointed = signal(false);
   const press = (modifiers: { control: boolean; shift: boolean }, clicks: number) => {
@@ -269,7 +270,7 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
       items={threadEntries(props.row)}
       trigger={
         <HoverCard
-          disabled={pressed() || renaming() !== null || snoozing() !== null || dragging() || selectionSize() > 0}
+          disabled={quiet() === props.id || renaming() !== null || snoozing() !== null || dragging() || selectionSize() > 0}
           trigger={
             <View
               class={cx(
@@ -285,11 +286,11 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
               accessibilityLabel={props.row.title}
               accessibilityValue={{ text: words(props.row) }}
               accessibilityState={{ selected: isSelected(props.id), current: props.row.open ? "page" : undefined }}
-              onPressDown={() => pressed.set(true)}
+              onPressDown={() => quiet.set(props.id)}
               onMouseEnter={() => pointed.set(true)}
               onMouseLeave={() => {
                 pointed.set(false);
-                pressed.set(false);
+                quiet.set(null);
               }}
               onPress={(event) => press(event.modifiers, event.clickCount)}
               onKeyDown={(event) => {
