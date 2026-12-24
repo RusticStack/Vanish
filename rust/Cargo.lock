@@ -1983,6 +1983,7 @@ dependencies = [
  "unicode-normalization",
  "unicode-segmentation",
  "vanish-acp",
+ "vanish-ansi",
  "vanish-claude",
  "vanish-codex",
  "vanish-contracts",
