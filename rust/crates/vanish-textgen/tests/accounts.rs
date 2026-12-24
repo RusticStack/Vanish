@@ -66,6 +66,7 @@ async fn an_account_opens_as_its_own_program() {
         cache: path("cache"),
         profiles: path("profiles"),
         plans: path("plans"),
+        only_in: None,
         replay: None,
         only_in: Some(folder.path().to_owned()),
     };
