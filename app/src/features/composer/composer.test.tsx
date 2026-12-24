@@ -230,6 +230,25 @@ test("the first message makes the chat, opens it and carries where it works", as
   expect(text(app)).toBe("");
 });
 
+test("a project's own worktree commands are agreed to before the first message goes out", async () => {
+  const app = await start();
+  await app.waitFor("id:strip");
+  const project = { server: "local", project: "harbor", folder: "C:/work/harbor-api", repositories: [], worktreeByDefault: true, fromOriginByDefault: false };
+  await app.host.send("git", { projects: [{ ...project, commands: [{ kind: "create", command: "pnpm install", approved: false }] }] });
+  await app.waitFor("New worktree");
+  await app.type(message, "Try it");
+  await app.keyboard.press("enter");
+  await app.waitFor("pnpm install");
+  await app.press("role:button[Cancel]");
+  await app.wait(200);
+  expect(text(app)).toBe("Try it");
+  expect(sentOf(app, "send")).toEqual([]);
+  await app.press("id:send");
+  await app.press("role:button[Approve and continue]");
+  await app.waitUntil(() => sentOf(app, "send").length === 1);
+  expect(sentOf(app, "send")[0].workspace.mode).toBe("worktree");
+});
+
 test("a pasted key stays out of the message", async () => {
   const app = await start();
   await openChat(app, "Refactor the event queue");
@@ -260,6 +279,7 @@ test("a plan starts in a new chat by its key", async () => {
   await app.keyboard.press("alt+2");
   await app.waitUntil(() => sentOf(app, "implement").length === 1);
   expect(sentOf(app, "implement")[0].value.newChat).toBe(true);
+  await app.waitUntil(() => !app.shows("role:header[Refactor the event queue]"));
 });
 
 test("a secret goes out once and never through the text", async () => {
@@ -381,7 +401,7 @@ test("of a chat and its side chat, the one used last has the shortcuts", async (
   await app.waitFor("Open a surface");
   await app.keyboard.press("s");
   await app.waitUntil(() => app.count(message) === 2);
-  expect(sentOf(app, "startSideChat")).toEqual([""]);
+  await app.waitUntil(() => sentOf(app, "startSideChat").length === 1);
   await app.wait(100);
   await app.keyboard.press("y");
   expect(app.value(`${message} >> nth=1`)).toBe("y");

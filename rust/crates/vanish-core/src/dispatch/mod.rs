@@ -138,6 +138,14 @@ impl Dispatcher {
         }
     }
 
+    /// Until it is dropped only one command changes the thread. What its session reported before is
+    /// stored first, so that the command decides on it.
+    async fn lock_thread(&self, thread_id: &ThreadId) -> locks::KeyedGuard {
+        let guard = self.state.threads.lock(thread_id.as_str()).await;
+        self.sessions.barrier(thread_id).await;
+        guard
+    }
+
     fn rewinds(&self) -> MutexGuard<'_, HashMap<ThreadId, Rewind>> {
         self.state
             .rewinds

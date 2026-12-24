@@ -15,9 +15,11 @@ async function* run(input, options) {
         session: resume,
         folder: cwd,
         home: env.CLAUDE_CONFIG_DIR ?? null,
+        profile: env.USERPROFILE ?? env.HOME,
+        executable: options.pathToClaudeCodeExecutable,
         orca: Object.keys(env).filter((name) => /^ORCA_/i.test(name)),
       };
-      appendFileSync(env.FAKE_LOG, `${JSON.stringify(entry)}\n`);
+      appendFileSync(globalThis.fakeLog, `${JSON.stringify(entry)}\n`);
       yield { type: "system", subtype: "init", session_id, cwd, model: options.model, tools: [], uuid: randomUUID() };
     }
     const { content } = prompt.message;

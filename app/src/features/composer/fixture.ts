@@ -592,7 +592,10 @@ function create(target: Target): FixtureComposing {
     decide: (request, decision: ApprovalDecision, feedback) => respond("decide", request, { decision, feedback }),
     answer: (request, answers: Answers) => respond("answer", request, answers),
     dismissQuestion: (request) => respond("dismissQuestion", request, null),
-    implement: (request, newChat) => respond("implement", request, { newChat }),
+    implement: async (request, newChat) => {
+      await respond("implement", request, { newChat });
+      return newChat ? { server: target.server, thread: "docs" } : null;
+    },
     dismissPlan: (request) => respond("dismissPlan", request, null),
     answerSecret: (request, values) => respond("answerSecret", request, values === null ? null : Object.keys(values)),
     answerHandoff: (request, place) => respond("answerHandoff", request, place),

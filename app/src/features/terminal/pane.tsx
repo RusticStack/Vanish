@@ -187,18 +187,19 @@ export function Pane(props: {
               accessibilityLabel={props.label}
               onState={state.set}
               onLink={(link) => void open(link)}
-              onSelection={selected.set}
+              onSelection={(event) => selected.set(event.selected)}
               onFind={found.set}
               onFindRequest={openFind}
+              onFailure={(event) => toast({ type: "error", title: event.title, description: event.message })}
             />
           </View>
         }
       />
-      {slow() && starting() ? (
+      <If when={slow() && starting()}>
         <View class="pointer-events-none absolute inset-0 items-center justify-center">
           <Text class="text-sm text-muted-foreground">{state().status === "connecting" ? "Connecting…" : "Starting the shell…"}</Text>
         </View>
-      ) : null}
+      </If>
       <If when={over()}>
         {(end) => (
           <View class="flex-row items-center gap-2 border-t border-border bg-card px-3 py-1.5" role="status">
@@ -210,7 +211,7 @@ export function Pane(props: {
           </View>
         )}
       </If>
-      {finding() ? (
+      <If when={finding()}>
         <FindBar
           found={found()}
           ref={(input) => (field = input)}
@@ -218,7 +219,7 @@ export function Pane(props: {
           onStep={(older) => view()?.findNext(older)}
           onClose={closeFind}
         />
-      ) : null}
+      </If>
     </View>
   );
 }

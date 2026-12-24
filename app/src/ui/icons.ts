@@ -106,6 +106,7 @@ import icon_git_commit_horizontal from "./icons/git-commit-horizontal.svg";
 import icon_git_fork from "./icons/git-fork.svg";
 import icon_git_merge from "./icons/git-merge.svg";
 import icon_git_pull_request from "./icons/git-pull-request.svg";
+import icon_git_pull_request_closed from "./icons/git-pull-request-closed.svg";
 import icon_globe from "./icons/globe.svg";
 import icon_hammer from "./icons/hammer.svg";
 import icon_handshake from "./icons/handshake.svg";
@@ -349,6 +350,7 @@ export const icons = {
   "git-fork": icon_git_fork,
   "git-merge": icon_git_merge,
   "git-pull-request": icon_git_pull_request,
+  "git-pull-request-closed": icon_git_pull_request_closed,
   "globe": icon_globe,
   "hammer": icon_hammer,
   "handshake": icon_handshake,

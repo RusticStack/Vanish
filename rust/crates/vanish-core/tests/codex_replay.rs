@@ -561,6 +561,7 @@ impl Replay {
                     launch_args: String::new(),
                     cwd: std::path::PathBuf::from("/workspace"),
                     env: Vec::new(),
+                    clear_env: false,
                     version: None,
                     overrides: Vec::new(),
                 },
