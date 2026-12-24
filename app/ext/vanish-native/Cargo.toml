@@ -8,3 +8,11 @@ publish = false
 
 [dependencies]
 nsh-core = "0.11.0"
+
+# The connection that outlives the screen (src/android.rs).
+[target.'cfg(target_os = "android")'.dependencies]
+libc = "0.2"
+log = "0.4"
+ndk-context = "0.1.1"
+nsh-platform-android = { version = "0.11.0", default-features = false }
+vanish-client = { path = "../../../rust/crates/vanish-client" }
