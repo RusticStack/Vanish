@@ -26,9 +26,9 @@ const STATEMENT_CACHE: usize = 64;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(
-        "The T3 Code database at {path} is damaged or is not a SQLite database, so T3 Code cannot \
-         start. To recover, quit T3 Code, then move that file and any -wal and -shm files next to \
-         it out of the folder, or replace them with a backup. T3 Code creates a new database on the \
+        "The Vanish database at {path} is damaged or is not a SQLite database, so Vanish cannot \
+         start. To recover, quit Vanish, then move that file and any -wal and -shm files next to \
+         it out of the folder, or replace them with a backup. Vanish creates a new database on the \
          next start."
     )]
     Damaged { path: String },
@@ -39,7 +39,7 @@ pub enum Error {
     },
     #[error("Database query failed: {0}")]
     Sqlite(#[from] rusqlite::Error),
-    #[error("The database holds newer \"{owner}\" tables than this version of T3 Code knows.")]
+    #[error("The database holds newer \"{owner}\" tables than this version of Vanish knows.")]
     NewerSchema { owner: &'static str },
     #[error("The database is closed.")]
     Closed,

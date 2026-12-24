@@ -2,7 +2,7 @@
 
 The browser that agents and the user share: Chrome's headless shell, driven by the server. The app shows its pages as pictures and sends the input back. Runs without Node.
 
-Replaces `apps/server/src/preview`, `apps/server/src/mcp/PreviewAutomationBroker.ts`, the `preview_*` tools of `apps/server/src/mcp/toolkits` and `t3 browser setup`. `vanish-preview-wire` has what the app needs too: addresses, sizes, the messages of the stream.
+Replaces `apps/server/src/preview`, `apps/server/src/mcp/PreviewAutomationBroker.ts`, the `preview_*` tools of `apps/server/src/mcp/toolkits` and the command that set up its browser. `vanish-preview-wire` has what the app needs too: addresses, sizes, the messages of the stream.
 
 ## What it covers
 

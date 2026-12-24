@@ -19,7 +19,7 @@ fn lines() -> impl Iterator<Item = Value> {
     let file = std::fs::File::open(path).unwrap();
     BufReader::new(flate2::read::GzDecoder::new(file))
         .lines()
-        .map(|line| serde_json::from_str(&line.unwrap()).unwrap())
+        .map(|line| serde_json::from_str(&vanish_recordings::renamed(&line.unwrap())).unwrap())
 }
 
 /// The recorded chat cut off part way, with the run of its last item still

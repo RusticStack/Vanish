@@ -327,7 +327,7 @@ impl Status {
         cancel: &CancellationToken,
     ) -> Result<Option<Base>, GitCommandError> {
         let configured_ref = self
-            .config_value(cwd, &format!("branch.{ref_name}.t3-merge-base-ref"), cancel)
+            .config_value(cwd, &format!("branch.{ref_name}.vanish-merge-base-ref"), cancel)
             .await?;
         if let Some(configured) = configured_ref
             && (configured.starts_with("refs/heads/") || configured.starts_with("refs/remotes/"))
@@ -345,7 +345,7 @@ impl Status {
         }
 
         let mut recorded = self
-            .config_value(cwd, &format!("branch.{ref_name}.t3-merge-base"), cancel)
+            .config_value(cwd, &format!("branch.{ref_name}.vanish-merge-base"), cancel)
             .await?;
         if recorded.is_none() {
             recorded = self

@@ -15,7 +15,6 @@ use vanish_contracts::{
 };
 
 use super::turn::{active_run, session};
-use super::words::server_words;
 use crate::chat::{ChatData, Run};
 use crate::{ProjectShell, ServerConfig, Threads};
 
@@ -252,7 +251,7 @@ pub(crate) fn provider_problem(provider: &ServerProvider) -> Option<String> {
         .unavailable_reason
         .as_ref()
         .or(provider.message.as_ref());
-    Some(said.map_or_else(|| "Not available".to_owned(), |said| server_words(said)))
+    Some(said.map_or_else(|| "Not available".to_owned(), ToString::to_string))
 }
 
 /// Whether an account may be used in a project.

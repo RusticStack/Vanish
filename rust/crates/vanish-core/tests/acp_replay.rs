@@ -6,7 +6,6 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -40,13 +39,6 @@ use vanish_db::Database;
 const STEP: Duration = Duration::from_secs(3_600);
 
 // Recording
-
-/// The recording knows this app by its old name, and so may some texts still.
-fn product(text: &str) -> Cow<'_, str> {
-    static NAME: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?-u:\b)T3( Code)?(?-u:\b)").expect("constant pattern"));
-    NAME.replace_all(text, "Vanish")
-}
 
 /// The recording with the names of our MCP server and its tools as they are now.
 fn renamed(line: &str) -> String {
@@ -257,9 +249,6 @@ impl Matcher {
                             && !(snippet && matches!(key.as_str(), "oldStr" | "newStr"))
                     })
                     .map(|(key, value)| format!("{path}.{key}: not recorded, got {}", brief(value)))
-            }
-            (_, Value::String(b)) if matches!(product(b), Cow::Owned(_)) => {
-                self.differ(expected, &product(b).into_owned().into(), path)
             }
             // A hunk of one line, written in both ways of a unified diff.
             (Value::String(a), Value::String(b))

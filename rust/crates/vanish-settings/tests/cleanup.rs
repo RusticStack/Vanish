@@ -670,7 +670,7 @@ async fn checkpoint_refs_of_deleted_threads_go() {
     let world = World::new();
     world.rules(json!({}));
     let head = git(&world.project, &["rev-parse", "HEAD"]);
-    let prefix = |name: &str| format!("refs/t3/orchestration-v2/checkpoints/{name}/ordinal/");
+    let prefix = |name: &str| format!("refs/vanish/orchestration-v2/checkpoints/{name}/ordinal/");
     for name in ["gone", "live", "forked"] {
         git(
             &world.project,
@@ -695,7 +695,7 @@ async fn checkpoint_refs_of_deleted_threads_go() {
     world.sweep().await;
     let refs = git(
         &world.project,
-        &["for-each-ref", "--format=%(refname)", "refs/t3"],
+        &["for-each-ref", "--format=%(refname)", "refs/vanish"],
     );
     assert!(!refs.contains("/gone/"), "{refs}");
     assert!(
