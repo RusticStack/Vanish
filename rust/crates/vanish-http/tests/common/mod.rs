@@ -284,7 +284,15 @@ pub async fn exactly(
 pub async fn get(from: &str, to: SocketAddr, headers: &[(&str, &str)]) -> Reply {
     let mut headers = headers.to_vec();
     headers.push((APP_HEADER, "test"));
-    exactly(from, to, "GET", "/.well-known/t3/environment", &headers, "").await
+    exactly(
+        from,
+        to,
+        "GET",
+        "/.well-known/vanish/environment",
+        &headers,
+        "",
+    )
+    .await
 }
 
 /// An upgraded socket, or the refusal.

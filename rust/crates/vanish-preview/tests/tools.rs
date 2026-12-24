@@ -52,7 +52,7 @@ static TIME: LazyLock<Regex> =
 static REF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{ref(\d):([^}]+)\}").unwrap());
 /// Every snapshot's references begin differently, and the actions have names of their own.
 static PREFIX: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\bref=(?:t3|vn)-[0-9a-z]+-[0-9a-z]+-").unwrap());
+    LazyLock::new(|| Regex::new(r"\bref=[0-9a-z]{2}-[0-9a-z]+-[0-9a-z]+-").unwrap());
 static UUID: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}").unwrap());
 

@@ -971,7 +971,7 @@ impl Status {
         let original = index_stamp(index)?;
         let number = self.inner.local.copies.fetch_add(1, Ordering::Relaxed) + 1;
         let mut copy = index.as_os_str().to_owned();
-        copy.push(format!(".t3-refresh-{}-{number}", std::process::id()));
+        copy.push(format!(".vanish-refresh-{}-{number}", std::process::id()));
         let copy = PathBuf::from(copy);
         if tokio::fs::try_exists(&copy).await? {
             return Err("a refresh copy of this name exists".into());
@@ -1143,7 +1143,7 @@ impl Status {
 /// that copy when killed. `tmp_objdir-` lets gc collect the folder if the server dies first.
 fn private_lfs(common_dir: &Path) -> Option<tempfile::TempDir> {
     tempfile::Builder::new()
-        .prefix("tmp_objdir-t3-status-")
+        .prefix("tmp_objdir-vanish-status-")
         .tempdir_in(common_dir.join("objects"))
         .ok()
 }
