@@ -303,7 +303,7 @@ impl CodexSession {
             let loaded = LoadedConfig {
                 servers: names.all().iter().cloned().collect(),
                 background_compaction: background,
-                has_t3_mcp: mcp.is_some(),
+                has_vanish_mcp: mcp.is_some(),
             };
             self.with(move |state| {
                 state.thread_resumed(&resumed);

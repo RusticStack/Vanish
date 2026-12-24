@@ -278,8 +278,7 @@ fn delegated_completion(
         .filter(|cohort| cohort.disposition == Disposition::Open)
         .and_then(|cohort| cohort.delivery.as_ref())
         .filter(|delivery| {
-            delivery.generation == requested.generation
-                && delivery.message_id == command.message_id
+            delivery.generation == requested.generation && delivery.message_id == command.message_id
         });
     let stored = plan.message(&command.message_id)?;
     let resend = match &stored {
@@ -289,11 +288,13 @@ fn delegated_completion(
         _ => false,
     };
     match delivery {
-        Some(delivery) if !resend => Ok(Some(OrchestrationV2ConversationMessageDelegatedCompletion {
-            parent_run_id: requested.parent_run_id.clone(),
-            generation: delivery.generation,
-            task_ids: delivery.task_ids.clone(),
-        })),
+        Some(delivery) if !resend => Ok(Some(
+            OrchestrationV2ConversationMessageDelegatedCompletion {
+                parent_run_id: requested.parent_run_id.clone(),
+                generation: delivery.generation,
+                task_ids: delivery.task_ids.clone(),
+            },
+        )),
         _ => Err(refused(
             command,
             "Delegated completion delivery is no longer dispatchable.",
@@ -311,7 +312,10 @@ fn notice_target(
     let command = choice.command;
     let view = plan.decision().view;
     let thread_id = &command.thread_id;
-    let source = command.notification.as_ref().map(|notification| &notification.source);
+    let source = command
+        .notification
+        .as_ref()
+        .map(|notification| &notification.source);
     let goal_notice = command.creation_source == OrchestrationV2CreationSource::Server
         && match source {
             Some(OrchestrationV2NotificationSource::Command(_)) => true,
@@ -341,8 +345,10 @@ fn notice_target(
             always
         }
         None => {
-            matches!(source, Some(OrchestrationV2NotificationSource::DelegatedTask(_)))
-                || launch_notice
+            matches!(
+                source,
+                Some(OrchestrationV2NotificationSource::DelegatedTask(_))
+            ) || launch_notice
                 || goal_notice
         }
     };

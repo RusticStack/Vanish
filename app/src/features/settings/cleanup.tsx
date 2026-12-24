@@ -60,6 +60,7 @@ function LastRun(props: { server: string; run: CleanupRun }) {
           size="sm"
           icon={open() ? "chevron-down" : "chevron-right"}
           label={serversInView().length > 1 ? `Last run on ${serverName(props.server)}` : "Last run"}
+          class="aria-expanded:bg-transparent hover:bg-accent"
           expanded={open()}
           onPress={() => open.update((value) => !value)}
         />

@@ -29,10 +29,13 @@ fn all<A, B: From<A>>(items: Vec<A>) -> Vec<B> {
 /// What the agent may do without asking.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
 pub enum ComposerRuntimeMode {
+    #[prop(rename = "approval-required")]
     ApprovalRequired,
+    #[prop(rename = "auto-accept-edits")]
     AutoAcceptEdits,
     Auto,
     #[default]
+    #[prop(rename = "full-access")]
     FullAccess,
 }
 
@@ -251,7 +254,8 @@ pub struct ComposerUsageWindow {
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ComposerProvider {
     pub instance_id: String,
-    pub driver: Provider,
+    /// Null for the replay agent, which is nobody's program.
+    pub driver: Option<Provider>,
     pub label: String,
     pub problem: Option<String>,
     pub models: Vec<ComposerModel>,
@@ -266,9 +270,10 @@ impl From<logic::ProviderInstance> for ComposerProvider {
         Self {
             instance_id: provider.instance,
             driver: match provider.driver {
-                logic::Driver::Claude => Provider::Claude,
-                logic::Driver::Codex => Provider::Codex,
-                logic::Driver::Antigravity => Provider::Antigravity,
+                logic::Driver::Claude => Some(Provider::Claude),
+                logic::Driver::Codex => Some(Provider::Codex),
+                logic::Driver::Antigravity => Some(Provider::Antigravity),
+                logic::Driver::Replay => None,
             },
             label: provider.label,
             problem: provider.problem,

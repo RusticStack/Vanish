@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 
 use vanish_contracts::{
-    ContextTransferId, OrchestrationV2ContextHandoffStrategy,
-    OrchestrationV2ContextTransfer, OrchestrationV2ContextTransferResolution as Resolution,
+    ContextTransferId, OrchestrationV2ContextTransfer,
+    OrchestrationV2ContextTransferResolution as Resolution,
     OrchestrationV2ContextTransferResolutionMember1,
     OrchestrationV2ContextTransferStatus as TransferStatus,
     OrchestrationV2ContextTransferType as TransferType, OrchestrationV2ExecutionNode,
@@ -13,7 +13,7 @@ use vanish_contracts::{
     OrchestrationV2RunAttempt, OrchestrationV2RunAttemptReason as AttemptReason,
     OrchestrationV2RunAttemptStatus as AttemptStatus,
     OrchestrationV2RuntimeRequestResponseCapability as Capability,
-    OrchestrationV2SecretRequestStatus as SecretStatus, OrchestrationV2TurnItemHandoff, TurnItemId,
+    OrchestrationV2SecretRequestStatus as SecretStatus, OrchestrationV2TurnItemHandoff,
     ProviderInteractionMode, RuntimeMode, lit,
 };
 
@@ -60,15 +60,15 @@ pub(crate) fn steer_into_run(
     runs: &[OrchestrationV2Run],
     steer: Steer,
 ) -> Result<(), Error> {
-    let command_id = plan
-        .decision()
-        .context
-        .command_id
-        .clone()
-        .ok_or_else(|| Error::Projection {
-            thread_id: thread.id.clone(),
-            cause: Some("a steer needs a command".to_owned()),
-        })?;
+    let command_id =
+        plan.decision()
+            .context
+            .command_id
+            .clone()
+            .ok_or_else(|| Error::Projection {
+                thread_id: thread.id.clone(),
+                cause: Some("a steer needs a command".to_owned()),
+            })?;
     let command_type = steer.command_type;
     let thread_id = &thread.id;
     let view = plan.decision().view;
@@ -81,7 +81,12 @@ pub(crate) fn steer_into_run(
         )));
     };
     let message = &steer.message;
-    ensure_steering_message(&command_id, command_type, &message.text, &message.attachments)?;
+    ensure_steering_message(
+        &command_id,
+        command_type,
+        &message.text,
+        &message.attachments,
+    )?;
     // An explicit restart already gives up the turn, so only steering holds commands back.
     if !steer.force_restart && is_slash_command(&message.text, &message.attachments) {
         return Err(refuse(
@@ -102,7 +107,10 @@ pub(crate) fn steer_into_run(
         ));
     }
     let Some(root_node_id) = target.root_node_id.clone() else {
-        return Err(refuse(format!("Target run {} has no root node.", target.id)));
+        return Err(refuse(format!(
+            "Target run {} has no root node.",
+            target.id
+        )));
     };
     if target.status != RunStatus::Running {
         return Err(refuse(format!(
@@ -123,8 +131,8 @@ pub(crate) fn steer_into_run(
     let provider_thread = provider_threads
         .iter()
         .find(|candidate| Some(&candidate.id) == target.provider_thread_id.as_ref());
-    let Some((provider_thread, session_id)) = provider_thread
-        .and_then(|found| Some((found.clone(), found.provider_session_id.clone()?)))
+    let Some((provider_thread, session_id)) =
+        provider_thread.and_then(|found| Some((found.clone(), found.provider_session_id.clone()?)))
     else {
         return Err(refuse(format!(
             "Provider thread {} has no active provider session for steering.",
@@ -142,7 +150,9 @@ pub(crate) fn steer_into_run(
         )));
     };
     let Some(facts) = plan.decision().facts.sessions.get(&session_id) else {
-        return Err(refuse(format!("Provider session {session_id} is not active.")));
+        return Err(refuse(format!(
+            "Provider session {session_id} is not active."
+        )));
     };
     let session = &facts.provider_session;
     let selection = steer.model_selection.clone();
@@ -150,7 +160,12 @@ pub(crate) fn steer_into_run(
         !thread_state::model_selections_equal(&target.model_selection, &selection);
     let instance_changed = target.provider_instance_id != selection.instance_id;
     if selection_changed && !instance_changed {
-        let driver = driver(plan, &command_id, command_type, &target.provider_instance_id)?;
+        let driver = driver(
+            plan,
+            &command_id,
+            command_type,
+            &target.provider_instance_id,
+        )?;
         provider_switch::check_selection_change(
             driver,
             &session.capabilities.sessions,
@@ -195,7 +210,7 @@ pub(crate) fn steer_into_run(
             .and_then(|attempt| attempt.started_modes.as_ref())
             .map_or(
                 (RuntimeMode::FullAccess, ProviderInteractionMode::Default),
-                |modes| (modes.runtime_mode.clone(), modes.interaction_mode.clone()),
+                |modes| (modes.runtime_mode, modes.interaction_mode),
             );
         policy::ensure_within_mode_limit(
             plan.decision(),
@@ -205,8 +220,7 @@ pub(crate) fn steer_into_run(
             &modes.1,
         )?;
         // An agent's steer never reaches a live question the turn waits on.
-        if command_type == COMMAND
-            && message.creation_source == OrchestrationV2CreationSource::Mcp
+        if command_type == COMMAND && message.creation_source == OrchestrationV2CreationSource::Mcp
         {
             let request_ids: Vec<_> = view
                 .open_records::<OrchestrationV2RuntimeRequest>(thread_id, "request")?
@@ -563,7 +577,10 @@ pub(crate) fn steer_into_run(
                 tool_surface: None,
                 tool_icon: None,
                 tool_source: None,
-                id: ids::run_signal_turn_item(&target.id, &format!("context-handoff:{}", handoff.id)),
+                id: ids::run_signal_turn_item(
+                    &target.id,
+                    &format!("context-handoff:{}", handoff.id),
+                ),
                 thread_id: thread_id.clone(),
                 run_id: Some(target.id.clone()),
                 node_id: Some(next_node_id.clone()),
@@ -585,7 +602,7 @@ pub(crate) fn steer_into_run(
                 to_provider_instance_id: instance.clone(),
                 from_model_selections: Some(selections.into_values().collect()),
                 to_model: Some(selection.model.clone()),
-                strategy: handoff.strategy.clone(),
+                strategy: handoff.strategy,
                 summary: Some(handoff.summary_text.clone()),
             })
         }

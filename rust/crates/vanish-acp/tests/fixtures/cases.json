@@ -1288,26 +1288,6 @@
   ],
   "link": "https://accounts.google.com/o/oauth2/auth?response_type=code&client_id=x&state=abc&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback"
  },
- "usage": [
-  {
-   "totalTokens": 30,
-   "inputTokens": 10,
-   "outputTokens": 20
-  },
-  {
-   "totalTokens": 30,
-   "inputTokens": 10,
-   "outputTokens": 20,
-   "cachedReadTokens": 5,
-   "thoughtTokens": 3
-  },
-  {
-   "totalTokens": 30,
-   "inputTokens": 10,
-   "outputTokens": 2,
-   "thoughtTokens": 9
-  }
- ],
  "updates": [
   {
    "sessionUpdate": "agent_message_chunk",
@@ -1371,26 +1351,6 @@
     "data": "AAAA",
     "mimeType": "audio/wav"
    }
-  },
-  {
-   "sessionUpdate": "plan",
-   "entries": [
-    {
-     "content": " First ",
-     "priority": "high",
-     "status": "completed"
-    },
-    {
-     "content": "  ",
-     "priority": "low",
-     "status": "in_progress"
-    },
-    {
-     "content": "Third",
-     "priority": "low",
-     "status": "pending"
-    }
-   ]
   }
  ],
  "toolRuns": [

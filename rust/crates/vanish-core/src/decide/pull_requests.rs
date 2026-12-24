@@ -13,17 +13,19 @@ use vanish_contracts::{
 
 /// What names one pull request: any casing, any spacing.
 #[must_use]
-pub fn key_equal(
-    left: (&str, &str, u64),
-    right: (&str, &str, u64),
-) -> bool {
+pub fn key_equal(left: (&str, &str, u64), right: (&str, &str, u64)) -> bool {
     left.2 == right.2
         && left.0.trim().eq_ignore_ascii_case(right.0.trim())
         && left.1.trim().eq_ignore_ascii_case(right.1.trim())
 }
 
 #[must_use]
-pub fn same_pull_request(link: &ThreadPullRequestLink, host: &str, repository: &str, number: u64) -> bool {
+pub fn same_pull_request(
+    link: &ThreadPullRequestLink,
+    host: &str,
+    repository: &str,
+    number: u64,
+) -> bool {
     key_equal(
         (&link.host, &link.repository, link.number),
         (host, repository, number),
@@ -155,7 +157,10 @@ pub fn stamp_is_stale(
             })
         });
         return !ended_with_notice
-            || link.ended_watch.as_ref().map(|watch| watch.started_at.as_str())
+            || link
+                .ended_watch
+                .as_ref()
+                .map(|watch| watch.started_at.as_str())
                 != Some(&stamp.watch_started_at)
             || snapshot_ends_watch(link.snapshot.as_ref(), &stamp.watch_started_at);
     };

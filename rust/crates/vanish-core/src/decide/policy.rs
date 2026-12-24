@@ -6,9 +6,11 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use vanish_contracts::{
-    ChatAttachment, CommandId, ModelSelection, OrchestrationV2AppThread, OrchestrationV2NativeRefStrength,
-    OrchestrationV2ProviderCapabilities, OrchestrationV2RunStatus,
-    OrchestrationV2TurnCapabilities as Turns, ProjectId, ProviderInteractionMode, ProviderInstanceId, ProviderSessionId, Redacted, RuntimeMode, ThreadId,
+    ChatAttachment, CommandId, ModelSelection, OrchestrationV2AppThread,
+    OrchestrationV2NativeRefStrength, OrchestrationV2ProviderCapabilities,
+    OrchestrationV2RunStatus, OrchestrationV2TurnCapabilities as Turns, ProjectId,
+    ProviderInstanceId, ProviderInteractionMode, ProviderSessionId, Redacted, RuntimeMode,
+    ThreadId,
 };
 
 use super::Decision;
@@ -34,6 +36,7 @@ pub trait PolicyHost: Send + Sync {
 }
 
 pub struct LiveRuntimePolicy {
+    #[expect(dead_code, reason = "the managed mode limit is gone; callers still pass them")]
     settings: Arc<dyn SettingsSource>,
     host: Option<Arc<dyn PolicyHost>>,
 }
@@ -64,7 +67,7 @@ impl ResolveRuntimePolicy for LiveRuntimePolicy {
             .map(|host| host.supported_runtime_modes(instance))
             .unwrap_or_default();
         let runtime_mode = if supported.is_empty() || supported.contains(&thread.runtime_mode) {
-            thread.runtime_mode.clone()
+            thread.runtime_mode
         } else {
             RuntimeMode::ApprovalRequired
         };
@@ -93,7 +96,7 @@ impl ResolveRuntimePolicy for LiveRuntimePolicy {
         };
         Ok(RuntimePolicy {
             runtime_mode,
-            interaction_mode: thread.interaction_mode.clone(),
+            interaction_mode: thread.interaction_mode,
             cwd: Some(cwd),
             approval_policy: None,
             sandbox_policy: None,
@@ -104,7 +107,11 @@ impl ResolveRuntimePolicy for LiveRuntimePolicy {
 }
 
 /// The error of a command the rules refuse (`OrchestratorDispatchError`).
-pub(super) fn refused(command_id: &CommandId, command_type: &str, cause: impl Into<String>) -> Error {
+pub(super) fn refused(
+    command_id: &CommandId,
+    command_type: &str,
+    cause: impl Into<String>,
+) -> Error {
     Error::Dispatch {
         command_id: command_id.clone(),
         command_type: command_type.to_owned(),
@@ -211,7 +218,9 @@ pub(super) fn ensure_rollback(check: &Check<'_>) -> Result<(), Error> {
     // Without native truncation, the next turn replays the kept conversation as a handoff.
     let capabilities = check.capabilities;
     if !capabilities.threads.can_rollback_thread
-        || (!capabilities.checkpointing.provider_can_rollback_conversation
+        || (!capabilities
+            .checkpointing
+            .provider_can_rollback_conversation
             && !capabilities.context.can_consume_handoff_summaries)
     {
         return Err(check.unsupported(
@@ -219,7 +228,10 @@ pub(super) fn ensure_rollback(check: &Check<'_>) -> Result<(), Error> {
             "providerInstanceId conversation rollback is unavailable",
         ));
     }
-    if !capabilities.checkpointing.provider_rollback_returns_snapshot {
+    if !capabilities
+        .checkpointing
+        .provider_rollback_returns_snapshot
+    {
         return Err(check.unsupported(
             "rollback_snapshot",
             "rollback must return a providerInstanceId thread snapshot",
@@ -290,7 +302,8 @@ pub(super) fn decide_fork_execution(
         && (!source.source_busy || can_fork_busy)
         && threads.can_fork_thread
         && (!source.from_specific_turn || threads.can_fork_from_turn)
-        && check.capabilities.identity.native_thread_ids == OrchestrationV2NativeRefStrength::Strong;
+        && check.capabilities.identity.native_thread_ids
+            == OrchestrationV2NativeRefStrength::Strong;
     if native {
         return Ok(ForkExecution::NativeFork);
     }
@@ -348,8 +361,8 @@ pub(crate) fn refuse_above(
         command_id: command_id.clone(),
         thread_id: thread_id.clone(),
         mode,
-        runtime_mode: runtime_mode.clone(),
-        interaction_mode: interaction_mode.clone(),
+        runtime_mode: *runtime_mode,
+        interaction_mode: *interaction_mode,
     })
 }
 

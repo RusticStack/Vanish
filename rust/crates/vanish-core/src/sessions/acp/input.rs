@@ -13,19 +13,19 @@ use vanish_contracts::{ChatAttachment, ModelSelection, ProviderInteractionMode};
 use crate::model::{AppContextNote, RuntimePolicy};
 use crate::sessions::attachments::{attachment_path, text_with_attachment_paths};
 use crate::sessions::instructions::{
-    BROWSER_TOOL_INSTRUCTIONS, DEVICE_TOOL_INSTRUCTIONS, Orchestration, Runtime,
-    orchestration_instructions, runtime_instructions,
+    BROWSER_TOOL_INSTRUCTIONS, DEVICE_TOOL_INSTRUCTIONS, Runtime, orchestration_instructions,
+    runtime_instructions,
 };
 use crate::sessions::mcp::McpSession;
 
-const DEFAULT_MODE: &str = "## T3 Code interaction mode: Default
+const DEFAULT_MODE: &str = "## Vanish interaction mode: Default
 
-Prefer making reasonable assumptions and carrying out the user's request. Ask a concise question only when a missing user decision would materially change the result. Treat this mode as active until T3 Code supplies a different interaction-mode instruction.";
-const PLAN_MODE: &str = "## T3 Code interaction mode: Plan
+Prefer making reasonable assumptions and carrying out the user's request. Ask a concise question only when a missing user decision would materially change the result. Treat this mode as active until Vanish supplies a different interaction-mode instruction.";
+const PLAN_MODE: &str = "## Vanish interaction mode: Plan
 
-Investigate with read-only actions and do not edit files or otherwise execute the implementation. Resolve discoverable facts before asking questions. When the requirements are decision complete, return a concrete implementation plan and do not start implementing it. Treat this mode as active until T3 Code supplies a different interaction-mode instruction.";
+Investigate with read-only actions and do not edit files or otherwise execute the implementation. Resolve discoverable facts before asking questions. When the requirements are decision complete, return a concrete implementation plan and do not start implementing it. Treat this mode as active until Vanish supplies a different interaction-mode instruction.";
 /// agy names every declared tool in each request, so most tools are only found by a search.
-const DEFERRED_TOOLS: &str = "Deferred T3 tools: only core orchestration tools, `tool_search`, and `tool_call` are declared directly. For any T3 tool not declared directly (including `delegate_task` if omitted, or optional tools like `preview_*`, `device_*`, `html_preview`, `html_render`, `vanish_thread_*`, `vanish_project_*`, `vanish_worktree_*`, pull requests, `schedule_task`, `request_secret`, etc.), call `tool_search` to get its schema and `tool_call({ name, arguments })` to run it.";
+const DEFERRED_TOOLS: &str = "Deferred Vanish tools: only core orchestration tools, `tool_search`, and `tool_call` are declared directly. For any Vanish tool not declared directly (including `delegate_task` if omitted, or optional tools like `vanish_thread_*`, `vanish_project_*`, `vanish_worktree_*`, pull requests, `schedule_task`, `request_secret`, etc.), call `tool_search` to get its schema and `tool_call({ name, arguments })` to run it.";
 
 static SLASH_COMMAND: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"^/[^\s/]+(?:\s|$)").ok());
@@ -156,12 +156,7 @@ impl Message {
             if mcp.device_tools {
                 parts.push(DEVICE_TOOL_INSTRUCTIONS.to_owned());
             }
-            let orchestration = orchestration_instructions(Orchestration {
-                native_subagents: true,
-                theme_routing: false,
-                widget_routing: false,
-            });
-            parts.push(orchestration.trim().to_owned());
+            parts.push(orchestration_instructions().trim().to_owned());
             parts.push(DEFERRED_TOOLS.to_owned());
         }
         self.instructions = parts.join("\n\n");

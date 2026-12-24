@@ -1,9 +1,12 @@
 //! The card beside a chat: `vanish_client::panel` works it out, this follows it for TSX.
 
+use std::rc::Rc;
+
 use nsh_core::prelude::*;
 use vanish_client::composer::context_use;
 use vanish_client::contracts::{ProjectScriptIcon as Icon, ServerProvider};
-use vanish_client::panel::{editors, limits, scripts};
+use vanish_client::panel::{editors, limits};
+use vanish_client::settings::scripts;
 use vanish_client::{Changes, ChatKey, Client, ServerKey};
 
 use crate::live::{self, Listening, LiveValue};
@@ -194,14 +197,36 @@ fn panel_context(client: &Client, chat: &ChatKey) -> Option<PanelContext> {
     })
 }
 
-fn read(client: &Client, chat: &ChatKey) -> ThreadPanelState {
-    let Some(server) = client.server(&chat.server) else {
+/// What the card stands beside.
+enum Beside {
+    Chat(ChatKey),
+    /// A new chat, in a project or in none.
+    New(ServerKey, Option<String>),
+}
+
+impl Beside {
+    fn server(&self) -> &ServerKey {
+        match self {
+            Self::Chat(chat) => &chat.server,
+            Self::New(server, _) => server,
+        }
+    }
+}
+
+fn read(client: &Client, beside: &Beside) -> ThreadPanelState {
+    let Some(server) = client.server(beside.server()) else {
         return ThreadPanelState::default();
     };
-    let Some(thread) = server.chats.threads.get(&chat.thread) else {
-        return ThreadPanelState::default();
+    let (thread, project) = match beside {
+        Beside::Chat(chat) => {
+            let Some(thread) = server.chats.threads.get(&chat.thread) else {
+                return ThreadPanelState::default();
+            };
+            (Some(thread), Some(thread.project_id.as_str()))
+        }
+        Beside::New(_, project) => (None, project.as_deref()),
     };
-    let project = server.chats.projects.get(thread.project_id.as_str());
+    let project = project.and_then(|project| server.chats.projects.get(project));
     let config = server.config.as_deref();
     let list = match (config, project) {
         (Some(config), Some(project)) => scripts::scripts(config, project),
@@ -211,14 +236,13 @@ fn read(client: &Client, chat: &ChatKey) -> ThreadPanelState {
         config
             .providers
             .iter()
-            .find(|account| account.instance_id == thread.provider_instance_id)
+            .find(|account| thread.is_some_and(|thread| account.instance_id == thread.provider_instance_id))
     });
     ThreadPanelState {
         this_machine: server.this_machine,
         reachable: server.this_machine || editors::route(&server).is_some(),
         folder: thread
-            .worktree_path
-            .clone()
+            .and_then(|thread| thread.worktree_path.clone())
             .or_else(|| project.map(|project| project.workspace_root.clone())),
         scripts: list
             .iter()
@@ -239,21 +263,27 @@ fn read(client: &Client, chat: &ChatKey) -> ThreadPanelState {
             .collect(),
         primary: scripts::primary(list).map(|script| script.id.clone()),
         limits: account.and_then(panel_limits),
-        context: panel_context(client, chat),
+        context: match beside {
+            Beside::Chat(chat) => panel_context(client, chat),
+            Beside::New(..) => None,
+        },
     }
 }
 
-fn touches(changes: &Changes, chat: &ChatKey) -> bool {
-    let server = changes.servers.get(&chat.server).is_some_and(|server| {
+fn touches(changes: &Changes, beside: &Beside) -> bool {
+    let chat = match beside {
+        Beside::Chat(chat) => Some(chat),
+        Beside::New(..) => None,
+    };
+    let server = changes.servers.get(beside.server()).is_some_and(|server| {
         server.config
             || server.projects
             || server.chats_reset
-            || server.chats.contains(&chat.thread)
+            || chat.is_some_and(|chat| server.chats.contains(&chat.thread))
     });
     // Text that streams in changes nothing here.
-    let chat = changes
-        .chats
-        .get(chat)
+    let chat = chat
+        .and_then(|chat| changes.chats.get(chat))
         .is_some_and(|chat| chat.reset || chat.activity || !chat.items.is_empty());
     server || chat || changes.server_list
 }
@@ -263,21 +293,26 @@ fn touches(changes: &Changes, chat: &ChatKey) -> bool {
 pub struct ThreadPanelFeed {
     state: LiveValue<ThreadPanelState>,
     /// Keeps the chat's own data coming.
-    _open: Listening,
+    _open: Option<Listening>,
 }
 
 #[class]
 impl ThreadPanelFeed {
-    /// Follows a chat of a server.
-    pub fn new(server: String, thread: String) -> Self {
-        let chat = ChatKey::new(ServerKey::new(server), thread);
-        let (touched, shown) = (chat.clone(), chat.clone());
+    /// Follows a chat of a server, or without `thread` a new one in `project`.
+    pub fn new(server: String, thread: Option<String>, project: Option<String>) -> Self {
+        let server = ServerKey::new(server);
+        let chat = thread.map(|thread| ChatKey::new(server.clone(), thread));
+        let beside = Rc::new(match &chat {
+            Some(chat) => Beside::Chat(chat.clone()),
+            None => Beside::New(server, project),
+        });
+        let touched = Rc::clone(&beside);
         Self {
             state: LiveValue::new(
                 move |changes| touches(changes, &touched),
-                move |client| read(client, &shown),
+                move |client| read(client, &beside),
             ),
-            _open: live::open_chat(chat, |_, _| {}),
+            _open: chat.map(|chat| live::open_chat(chat, |_, _| {})),
         }
     }
 

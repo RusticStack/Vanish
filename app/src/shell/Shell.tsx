@@ -1,5 +1,5 @@
 // The window: sidebar, main area, right panel, and what floats over them.
-import { effect, reduceMotion, signal, untracked, View, windowSize, UrlScheme } from "nsh";
+import { computed, effect, reduceMotion, signal, untracked, View, windowSize, UrlScheme } from "nsh";
 import { Application, focusedWindow, titleBar } from "nsh/desktop";
 import { TurnOpening } from "../features/diff";
 import { FilesOverlays } from "../features/files";
@@ -7,7 +7,7 @@ import { SshPrompts } from "../features/settings/connections/ssh-prompts";
 import { FirstRun } from "../features/settings/first-run/first-run";
 import { Sheet, Split, SplitPanel, Toaster } from "../ui";
 import { Intro, QuickIntro } from "./brand/Intro";
-import { client } from "./client";
+import { client, findThread } from "./client";
 import { DialogHost } from "./dialogs";
 import { GitHost } from "./git";
 import { useShortcuts } from "./keys/engine";
@@ -49,10 +49,16 @@ function useLinks() {
   Application.on("reopen", () => focusMain());
 }
 
-/** A chat on screen in the focused window counts as read. */
+/** A chat on screen in the focused window counts as read, also when its agent finishes there. */
 function useReadMarks() {
+  // The state of its agent and not `unread`: a chat the user marks unread stays so while it is open.
+  const status = computed(() => {
+    const chat = currentChat();
+    return chat ? findThread(chat)?.status : undefined;
+  });
   effect(() => {
     const chat = currentChat();
+    status();
     if (chat && focusedWindow()) untracked(() => client().markRead(chat));
   });
 }

@@ -5,6 +5,7 @@ import { Live } from "vanish-native";
 import { Button, cx, editableFocus, Icon, toast } from "../../ui";
 import {
   attempt,
+  chatWidths,
   currentChat,
   draft,
   draftContexts,
@@ -19,6 +20,7 @@ import {
   shortcutFor,
   type ChatProps,
 } from "../../shell/api";
+import { scrollChat } from "../../shell/chat-scroll";
 import { BranchNotice } from "../../shell/git";
 import { AddSecretDialog } from "./add-secret";
 import { AttachmentStrip } from "./attachments";
@@ -45,10 +47,10 @@ const OFFLINE_AFTER = 2_000;
 
 export function Composer(props: ChatProps) {
   const key = computed(() => draftKey(props));
-  return <Each of={[key()]} key={(value) => value}>{(value) => <ChatComposer composerKey={value()} target={untracked(() => ({ chat: props.chat, server: props.server, projectId: props.projectId }))} />}</Each>;
+  return <Each of={[key()]} key={(value) => value}>{(value) => <ChatComposer composerKey={value()} embedded={props.embedded ?? false} target={untracked(() => ({ chat: props.chat, server: props.server, projectId: props.projectId }))} />}</Each>;
 }
 
-function ChatComposer(props: { composerKey: string; target: Target }) {
+function ChatComposer(props: { composerKey: string; target: Target; embedded: boolean }) {
   const { target, composerKey: key } = props;
   const data = composing(target);
   const state = composerState(key);
@@ -226,7 +228,7 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
   const offline = signal(false);
   effect(() => {
     if (data.connected()) {
-      offline.set(false);
+      if (untracked(offline)) offline.set(false);
       return;
     }
     const timer = setTimeout(() => offline.set(true), OFFLINE_AFTER);
@@ -320,7 +322,7 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
 
   return (
     <View
-      class="items-center px-6 pb-4"
+      class={cx("items-center px-3 pb-4", !props.embedded && "sm:px-12")}
       onFileDrop={(event) => {
         const files: NewFile[] = event.uris.map((uri) => ({ path: pathOf(uri) }));
         if (files.length > 0) attach(files);
@@ -330,7 +332,7 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
       onFocusIn={useKeys}
       testID="composer"
     >
-      <View class="w-full max-w-184">
+      <View class={cx("w-full", chatWidths[setting("chatWidth")])}>
         <Notices notices={notices()} onAct={act} />
         <If when={!question()}>
           <GoalLine data={data} />
@@ -382,6 +384,7 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
                   question()?.typed(typed);
                 }}
                 onEnter={onEnter}
+                onScrollChat={(to) => scrollChat(target.chat, to)}
                 onLeave={(step) => {
                   if (step === 1) afterField?.focus();
                   else if (card) card.focus();

@@ -2,7 +2,6 @@
 import { Clipboard, computed, keymap, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { Chat } from "../features/chat";
-import { Composer } from "../features/composer";
 import { DevicePanel } from "../features/device";
 import { DiffPanel } from "../features/diff";
 import { FilesPanel } from "../features/files";
@@ -13,6 +12,7 @@ import { WorkflowRunPanel } from "../features/workflows";
 import { Button, DocumentTabs, fileIcon, Kbd, ListRow, Menu, toast, type MenuEntry } from "../ui";
 import type { PanelProps } from "./api";
 import { findThread } from "./client";
+import { followSide, SideThreadHeader } from "./family";
 import { command, registerCommands, runCommand } from "./commands";
 import { focusWithin, provideKeyContext } from "./keys/context";
 import { shortcutFor } from "./keys/engine";
@@ -20,6 +20,7 @@ import { fullPath, openNewDiff } from "./files";
 import { currentChat, route } from "./navigation";
 import { activateSurface, closeSurfaces, isUnsaved, keepSurface, moveSurface, openSurface, panel, surfaceKinds, type Surface, type SurfaceKind } from "./panels";
 import { registerRegion } from "./regions";
+import { Reply } from "./Reply";
 import { Slot } from "./Slot";
 
 function SideChat(props: PanelProps) {
@@ -31,10 +32,12 @@ function SideChat(props: PanelProps) {
     if (shown) return findThread(shown)?.projectId ?? null;
     return at.name === "draft" ? at.projectId : null;
   };
+  const side = followSide(chat);
   return (
     <View class="min-h-0 flex-1">
+      <If when={chat()}>{(shown) => <SideThreadHeader chat={shown()} surface={props.surface.id} side={side} />}</If>
       <Chat chat={chat()} server={server()} projectId={projectId()} embedded />
-      <Composer chat={chat()} server={server()} projectId={projectId()} />
+      <Reply chat={chat()} server={server()} projectId={projectId()} embedded />
     </View>
   );
 }
