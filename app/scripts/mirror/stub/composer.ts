@@ -276,6 +276,7 @@ export interface ComposerWorkspace {
   worktreePath?: string | null;
   startFromOrigin: boolean;
   repositories?: (string)[] | null;
+  repositoriesBranch?: string | null;
 }
 
 export interface ComposerGroup {

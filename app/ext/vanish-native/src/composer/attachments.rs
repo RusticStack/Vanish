@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use vanish_client::composer::{self as logic, FileKind, Intake, NewFile, Prepared, ServerPlace};
 use vanish_client::contracts::ChatAttachment;
-use vanish_client::{Id, Phase};
+use vanish_client::{ChatKey, Id, Phase};
 
 use super::state::{Shared, keep_running, now};
 use super::types::{ComposerAttachment, ComposerAttachmentKind, ComposerAttachmentState};
@@ -130,6 +130,24 @@ pub fn restore(kept: logic::Kept) {
         shared.take_kept();
         // What was attached before the old files were read.
         shared.keep_files();
+    }
+}
+
+fn of_chat(chat: &ChatKey) -> Option<Rc<Shared>> {
+    let mut all = Shared::all().into_iter();
+    all.find(|shared| shared.chat().as_ref() == Some(chat))
+}
+
+/// Whether a chat's composer can take more files.
+pub fn has_room(chat: &ChatKey, files: usize) -> bool {
+    let held = of_chat(chat).map_or(0, |shared| shared.local.borrow().items.len());
+    held + files <= logic::MAX_ATTACHMENTS
+}
+
+/// Puts the files of a message that was taken back into its chat's composer.
+pub fn give_back(chat: &ChatKey, files: Vec<Prepared>) {
+    if let Some(shared) = of_chat(chat) {
+        shared.add(files);
     }
 }
 

@@ -1,4 +1,5 @@
-//! Keeps the database small: old events go, and free pages return to the disk.
+//! Keeps the database small: old events and work that is long done go, and free pages return to
+//! the disk.
 
 use std::time::Duration;
 
@@ -89,6 +90,17 @@ impl DatabaseCare {
         Ok(())
     }
 
+    /// Work that commands asked for and that was done more than a week ago.
+    async fn forget_done_work(&self, stop: &CancellationToken) -> Result<(), Error> {
+        while !stop.is_cancelled() {
+            if self.records.store.transact(|tx| tx.prune_settled(now())).await? == 0 {
+                break;
+            }
+            tokio::time::sleep(BETWEEN_WRITES).await;
+        }
+        Ok(())
+    }
+
     async fn forget_old_events(&self, stop: &CancellationToken) -> Result<(), Error> {
         let Ok(before) = DateTimeUtc::from_epoch_millis(now().epoch_millis() - KEEP_EVENTS_MS) else {
             return Ok(());
@@ -117,6 +129,7 @@ impl DatabaseCare {
         loop {
             let cared = async {
                 self.forget_old_events(&stop).await?;
+                self.forget_done_work(&stop).await?;
                 self.reclaim(&stop).await
             };
             if let Err(error) = cared.await {

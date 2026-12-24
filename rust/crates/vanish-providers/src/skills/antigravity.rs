@@ -17,8 +17,11 @@ const MAX_BYTES: u64 = 8_000_000;
 const MAX_ENTRIES: usize = 10_000;
 const MAX_INHERITED: usize = 10;
 // The first one present counts, and a broken one turns the plugin off.
-const MANIFESTS: [&str; 3] =
-    [".antigravity-plugin/plugin.json", ".gemini-plugin/plugin.json", "plugin.json"];
+const MANIFESTS: [&str; 3] = [
+    ".antigravity-plugin/plugin.json",
+    ".gemini-plugin/plugin.json",
+    "plugin.json",
+];
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum ScanError {
@@ -49,7 +52,10 @@ fn present<T>(read: io::Result<T>, path: &Path) -> Result<Option<T>, ScanError> 
         {
             Ok(None)
         }
-        Err(source) => Err(ScanError::Unreadable { path: path.to_owned(), source }),
+        Err(source) => Err(ScanError::Unreadable {
+            path: path.to_owned(),
+            source,
+        }),
     }
 }
 
@@ -65,8 +71,12 @@ struct Filter {
 
 impl Filter {
     fn allows(&self, path: &Path) -> bool {
-        let Some(name) = path.file_name().map(|name| name.to_string_lossy()) else { return false };
-        self.only.iter().all(|group| group.iter().any(|entry| *entry == name))
+        let Some(name) = path.file_name().map(|name| name.to_string_lossy()) else {
+            return false;
+        };
+        self.only
+            .iter()
+            .all(|group| group.iter().any(|entry| *entry == name))
             && !self.without.iter().any(|entry| *entry == name)
     }
 
@@ -94,9 +104,11 @@ struct Entry {
 fn names(value: Option<&Value>) -> Option<Vec<String>> {
     match value {
         None | Some(Value::Null) => Some(Vec::new()),
-        Some(value) => {
-            value.as_array()?.iter().map(|name| name.as_str().map(str::to_owned)).collect()
-        }
+        Some(value) => value
+            .as_array()?
+            .iter()
+            .map(|name| name.as_str().map(str::to_owned))
+            .collect(),
     }
 }
 
@@ -168,12 +180,16 @@ struct Place<'a> {
 
 impl Scan {
     fn small_file(&mut self, path: &Path) -> Result<Option<Vec<u8>>, ScanError> {
-        let Some(info) = stat(path)?.filter(Metadata::is_file) else { return Ok(None) };
+        let Some(info) = stat(path)?.filter(Metadata::is_file) else {
+            return Ok(None);
+        };
         if info.len() > MAX_SKILL.min(self.bytes) {
             return Err(ScanError::TooMuch(path.to_owned()));
         }
         let read = present(std::fs::read(path), path)?;
-        self.bytes = self.bytes.saturating_sub(read.as_ref().map_or(0, |read| read.len() as u64));
+        self.bytes = self
+            .bytes
+            .saturating_sub(read.as_ref().map_or(0, |read| read.len() as u64));
         Ok(read)
     }
 
@@ -183,7 +199,9 @@ impl Scan {
             return Ok(None);
         }
         let limit = MAX_SKILL.min(self.bytes);
-        let Some(file) = present(std::fs::File::open(path), path)? else { return Ok(None) };
+        let Some(file) = present(std::fs::File::open(path), path)? else {
+            return Ok(None);
+        };
         let mut file = BufReader::with_capacity(1024, file.take(limit + 1));
         let mut head = Vec::new();
         let mut end = None;
@@ -205,13 +223,21 @@ impl Scan {
     }
 
     fn add(&mut self, path: &Path, place: &Place<'_>) -> Result<(), ScanError> {
-        let Some(file) = path.file_name().and_then(|name| name.to_str()) else { return Ok(()) };
-        let Some(stem) = file.strip_suffix(".md").filter(|stem| stem.eq_ignore_ascii_case("skill"))
+        let Some(file) = path.file_name().and_then(|name| name.to_str()) else {
+            return Ok(());
+        };
+        let Some(stem) = file
+            .strip_suffix(".md")
+            .filter(|stem| stem.eq_ignore_ascii_case("skill"))
         else {
             return Ok(());
         };
-        let Some(head) = self.head(path)? else { return Ok(()) };
-        let Some((name, description)) = described(&head, stem) else { return Ok(()) };
+        let Some(head) = self.head(path)? else {
+            return Ok(());
+        };
+        let Some((name, description)) = described(&head, stem) else {
+            return Ok(());
+        };
         if !self.found.insert(name.clone()) {
             return Ok(());
         }
@@ -236,7 +262,9 @@ impl Scan {
         filter: &Filter,
         place: &Place<'_>,
     ) -> Result<(), ScanError> {
-        let Some(info) = stat(path)? else { return Ok(()) };
+        let Some(info) = stat(path)? else {
+            return Ok(());
+        };
         if info.is_file() && mode == Mode::Named {
             let Some(left) = self.entries.checked_sub(1) else {
                 return Err(ScanError::TooMuch(path.to_owned()));
@@ -259,10 +287,14 @@ impl Scan {
                 self.visited.insert(path);
             }
         }
-        let Some(read) = present(std::fs::read_dir(path), path)? else { return Ok(()) };
+        let Some(read) = present(std::fs::read_dir(path), path)? else {
+            return Ok(());
+        };
         let mut children = Vec::new();
         for entry in read {
-            let Some(entry) = present(entry, path)? else { continue };
+            let Some(entry) = present(entry, path)? else {
+                continue;
+            };
             let Some(left) = self.entries.checked_sub(1) else {
                 return Err(ScanError::TooMuch(path.to_owned()));
             };
@@ -271,7 +303,9 @@ impl Scan {
             children.push((entry.file_name().to_string_lossy().into_owned(), is_file));
         }
         children.sort_unstable();
-        let own = children.iter().find(|(name, _)| name.eq_ignore_ascii_case("skill.md"));
+        let own = children
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("skill.md"));
         if let Some((own, _)) = own.filter(|_| mode != Mode::ProjectRoot) {
             if filter.allows(path) {
                 self.add(&path.join(own), place)?;
@@ -302,11 +336,17 @@ impl Scan {
         if above.len() > MAX_INHERITED || above.contains(&path) {
             return Ok(());
         }
-        let Some(read) = self.small_file(&path)? else { return Ok(()) };
-        let Ok(config) = serde_json::from_slice::<Value>(&read) else { return Ok(()) };
-        let (Some(inherited), Some(own), true) =
-            (entries(&config, "inherits"), entries(&config, "entries"), config.is_object())
-        else {
+        let Some(read) = self.small_file(&path)? else {
+            return Ok(());
+        };
+        let Ok(config) = serde_json::from_slice::<Value>(&read) else {
+            return Ok(());
+        };
+        let (Some(inherited), Some(own), true) = (
+            entries(&config, "inherits"),
+            entries(&config, "entries"),
+            config.is_object(),
+        ) else {
             return Ok(());
         };
         let above: Vec<_> = above.iter().cloned().chain([path]).collect();
@@ -317,22 +357,33 @@ impl Scan {
         }
         for entry in own {
             let path = configured_path(&entry.path, base, home);
-            let place = Place { scope, plugin: None };
+            let place = Place {
+                scope,
+                plugin: None,
+            };
             self.folder(&path, Mode::Named, &filter.narrowed(&entry), &place)?;
         }
         Ok(())
     }
 
     /// What a plugin's manifest adds to its `skills` folder; none when agy skips the plugin.
-    fn plugin(&mut self, plugin: &Path, on: Option<bool>) -> Result<Option<Vec<PathBuf>>, ScanError> {
+    fn plugin(
+        &mut self,
+        plugin: &Path,
+        on: Option<bool>,
+    ) -> Result<Option<Vec<PathBuf>>, ScanError> {
         for name in MANIFESTS {
             let path = plugin.join(name);
             if !stat(&path)?.is_some_and(|info| info.is_file()) {
                 continue;
             }
-            let Some(read) = self.small_file(&path)? else { return Ok(None) };
+            let Some(read) = self.small_file(&path)? else {
+                return Ok(None);
+            };
             let read = read.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&read);
-            let Ok(Value::Object(manifest)) = serde_json::from_slice(read) else { return Ok(None) };
+            let Ok(Value::Object(manifest)) = serde_json::from_slice(read) else {
+                return Ok(None);
+            };
             let off = match manifest.get("disabled") {
                 None => false,
                 Some(Value::Bool(off)) => *off,
@@ -342,22 +393,31 @@ impl Scan {
                 Some(Value::String(one)) => Some(vec![one.clone()]),
                 many => names(many),
             };
-            let Some(skills) = skills else { return Ok(None) };
+            let Some(skills) = skills else {
+                return Ok(None);
+            };
             if off && on != Some(true) {
                 return Ok(None);
             }
-            let schema = manifest.get("$schema").and_then(Value::as_str).unwrap_or_default();
+            let schema = manifest
+                .get("$schema")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             if schema.starts_with("https://agent-plugins.org/schemas/") {
                 return Ok(Some(Vec::new()));
             }
-            return Ok(Some(skills.iter().map(|skill| resolve(plugin, skill)).collect()));
+            return Ok(Some(
+                skills.iter().map(|skill| resolve(plugin, skill)).collect(),
+            ));
         }
         Ok(None)
     }
 
     fn plugins(&mut self, config: &Path) -> Result<(), ScanError> {
         let folder = config.join("plugins");
-        let Some(read) = present(std::fs::read_dir(&folder), &folder)? else { return Ok(()) };
+        let Some(read) = present(std::fs::read_dir(&folder), &folder)? else {
+            return Ok(());
+        };
         let mut plugins: Vec<String> = read
             .filter_map(Result::ok)
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
@@ -382,9 +442,19 @@ impl Scan {
             if on == Some(false) || !stat(&path)?.is_some_and(|info| info.is_dir()) {
                 continue;
             }
-            let Some(named) = self.plugin(&path, on)? else { continue };
-            let place = Place { scope: "user", plugin: Some(&plugin) };
-            self.folder(&path.join("skills"), Mode::Folder, &Filter::default(), &place)?;
+            let Some(named) = self.plugin(&path, on)? else {
+                continue;
+            };
+            let place = Place {
+                scope: "user",
+                plugin: Some(&plugin),
+            };
+            self.folder(
+                &path.join("skills"),
+                Mode::Folder,
+                &Filter::default(),
+                &place,
+            )?;
             for path in named {
                 self.folder(&path, Mode::Named, &Filter::default(), &place)?;
             }
@@ -395,7 +465,9 @@ impl Scan {
 
 /// Which plugins the user turned on or off. One invalid entry makes agy ignore all.
 fn choices(config: &Value) -> Option<HashMap<String, Option<bool>>> {
-    let Some(plugins) = config.as_object()?.get("plugins") else { return Some(HashMap::new()) };
+    let Some(plugins) = config.as_object()?.get("plugins") else {
+        return Some(HashMap::new());
+    };
     plugins
         .as_object()?
         .iter()
@@ -409,7 +481,10 @@ fn choices(config: &Value) -> Option<HashMap<String, Option<bool>>> {
 /// Name and description of the head of a skill file.
 fn described(contents: &str, stem: &str) -> Option<(String, Option<String>)> {
     let head = contents.split_once("---")?.1.split_once("---")?.0.trim();
-    let fields = fields(head, false).or_else(|()| fields(&quote_colons(head), false)).ok()?.unwrap_or_default();
+    let fields = fields(head, false)
+        .or_else(|()| fields(&quote_colons(head), false))
+        .ok()?
+        .unwrap_or_default();
     let written = |name: &str| fields.get(name).map_or(Ok(None), |field| field.written());
     let (name, description) = (written("name").ok()?, written("description").ok()?);
     let name = name.filter(|name| !name.is_empty()).unwrap_or(stem);
@@ -422,7 +497,9 @@ fn described(contents: &str, stem: &str) -> Option<(String, Option<String>)> {
 
 /// A folder of the account that is empty or a link stands for the user's own.
 fn user_roots(own: PathBuf, shared: PathBuf) -> Result<Vec<PathBuf>, ScanError> {
-    let Some(info) = present(std::fs::symlink_metadata(&own), &own)? else { return Ok(vec![shared]) };
+    let Some(info) = present(std::fs::symlink_metadata(&own), &own)? else {
+        return Ok(vec![shared]);
+    };
     if info.is_symlink() {
         let target = present(std::fs::read_link(&own), &own)?;
         let target = target.map(|target| resolve(own.parent().unwrap_or(&own), target));
@@ -432,7 +509,8 @@ fn user_roots(own: PathBuf, shared: PathBuf) -> Result<Vec<PathBuf>, ScanError> 
         });
     }
     let has_some = info.is_dir()
-        && present(std::fs::read_dir(&own), &own)?.is_some_and(|mut entries| entries.next().is_some());
+        && present(std::fs::read_dir(&own), &own)?
+            .is_some_and(|mut entries| entries.next().is_some());
     Ok(vec![if has_some { own } else { shared }])
 }
 
@@ -448,14 +526,31 @@ impl Sources {
         };
         let gemini = self.home.join(".gemini");
         let all = Filter::default();
-        let (user, project) = (Place { scope: "user", plugin: None }, Place { scope: "project", plugin: None });
+        let (user, project) = (
+            Place {
+                scope: "user",
+                plugin: None,
+            },
+            Place {
+                scope: "project",
+                plugin: None,
+            },
+        );
         let own = |folder: &str| {
-            user_roots(self.profile.join(folder).join("skills"), gemini.join(folder).join("skills"))
+            user_roots(
+                self.profile.join(folder).join("skills"),
+                gemini.join(folder).join("skills"),
+            )
         };
         for root in own("config")? {
             scan.folder(&root, Mode::Folder, &all, &user)?;
         }
-        scan.folder(&cwd.join(".gemini").join("skills"), Mode::Folder, &all, &project)?;
+        scan.folder(
+            &cwd.join(".gemini").join("skills"),
+            Mode::Folder,
+            &all,
+            &project,
+        )?;
         for root in own("antigravity-cli")? {
             scan.folder(&root, Mode::Folder, &all, &user)?;
         }
@@ -473,8 +568,13 @@ impl Sources {
         }
         scan.plugins(&self.profile.join("config"))?;
         // The program's own skills come last: a user's of the same name wins. They are optional.
-        let own = ["antigravity-acp", "builtin", "skills"].iter().collect::<PathBuf>();
-        let system = Place { scope: "system", plugin: None };
+        let own = ["antigravity-acp", "builtin", "skills"]
+            .iter()
+            .collect::<PathBuf>();
+        let system = Place {
+            scope: "system",
+            plugin: None,
+        };
         if let Err(error) = scan.folder(&self.profile.join(own), Mode::Folder, &all, &system) {
             tracing::debug!(%error, "left out the skills of the program");
         }

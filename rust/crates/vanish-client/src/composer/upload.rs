@@ -19,6 +19,7 @@ use vanish_contracts::{ChatAttachment, methods};
 
 use super::files::{FileKind, Prepared};
 use super::wire::{Reply, call, run};
+use crate::connection::APP_HEADER;
 use crate::core::Core;
 use crate::{Client, CommandError, ServerKey};
 
@@ -138,6 +139,7 @@ async fn post(
     let _driver = AbortOnDrop(driver.abort_handle());
     let request = Request::post(target)
         .header("host", authority)
+        .header(APP_HEADER.0, APP_HEADER.1)
         .header("content-type", mime)
         .body(body)
         .map_err(|_| told("Upload could not start"))?;

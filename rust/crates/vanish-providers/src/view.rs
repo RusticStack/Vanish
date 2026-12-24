@@ -8,9 +8,10 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 use tokio::time::Instant;
 use vanish_contracts::{
-    DateTimeUtc, ProviderRuntimeModeLimitsInput, ProviderRuntimeModeLimitsResult, ProviderSetupError,
-    ServerProvider, ServerProviderSkill, ServerProviderSlashCommand, ServerProviderUpdatedPayload,
-    ServerProviderWorkspaceSnapshot, ServerRefreshProvidersInput, SubscribeServerConfigInput,
+    DateTimeUtc, ProviderRuntimeModeLimitsInput, ProviderRuntimeModeLimitsResult,
+    ProviderSetupError, ServerProvider, ServerProviderSkill, ServerProviderSlashCommand,
+    ServerProviderUpdatedPayload, ServerProviderWorkspaceSnapshot, ServerRefreshProvidersInput,
+    SubscribeServerConfigInput,
 };
 
 use crate::auth::setup_error;
@@ -93,11 +94,17 @@ impl Statuses {
             .iter()
             .map(|provider| {
                 let mut value = json!(provider);
-                let known = self.sent.iter().find(|known| known.instance_id == provider.instance_id);
+                let known = self
+                    .sent
+                    .iter()
+                    .find(|known| known.instance_id == provider.instance_id);
                 if let (Some(known), Some(fields)) = (known, value.as_object_mut()) {
                     for (field, same) in [
                         ("models", known.models == provider.models),
-                        ("slashCommands", known.slash_commands == provider.slash_commands),
+                        (
+                            "slashCommands",
+                            known.slash_commands == provider.slash_commands,
+                        ),
                         ("skills", known.skills == provider.skills),
                     ] {
                         if same {
@@ -114,13 +121,20 @@ impl Statuses {
 
 fn only_checked_again(sent: &[ServerProvider], now: &[ServerProvider]) -> bool {
     let millis = |provider: &ServerProvider| {
-        provider.checked_at.parse::<DateTimeUtc>().map_or(0, DateTimeUtc::epoch_millis)
+        provider
+            .checked_at
+            .parse::<DateTimeUtc>()
+            .map_or(0, DateTimeUtc::epoch_millis)
     };
     sent.len() == now.len()
         && sent.iter().zip(now).all(|(sent, now)| {
             sent == now
                 || ((0..STAMP_AGE).contains(&(millis(now) - millis(sent)))
-                    && *sent == ServerProvider { checked_at: sent.checked_at.clone(), ..now.clone() })
+                    && *sent
+                        == ServerProvider {
+                            checked_at: sent.checked_at.clone(),
+                            ..now.clone()
+                        })
         })
 }
 
@@ -150,7 +164,10 @@ fn with_usage_command(providers: &mut [ServerProvider]) {
         })
         .map(|provider| provider.driver.clone())
         .collect();
-    for provider in providers.iter_mut().filter(|provider| limited.contains(&provider.driver)) {
+    for provider in providers
+        .iter_mut()
+        .filter(|provider| limited.contains(&provider.driver))
+    {
         add(&mut provider.slash_commands);
         for folder in provider.workspace_snapshots.iter_mut().flatten() {
             add(&mut folder.slash_commands);
@@ -168,14 +185,22 @@ fn digest(provider: &ServerProvider) -> Option<String> {
 fn names(commands: &[ServerProviderSlashCommand]) -> Vec<ServerProviderSlashCommand> {
     commands
         .iter()
-        .map(|command| ServerProviderSlashCommand { name: command.name.clone(), description: None, input: None })
+        .map(|command| ServerProviderSlashCommand {
+            name: command.name.clone(),
+            description: None,
+            input: None,
+        })
         .collect()
 }
 
 fn skill_names(skills: &[ServerProviderSkill]) -> Vec<ServerProviderSkill> {
     skills
         .iter()
-        .map(|skill| ServerProviderSkill { description: None, short_description: None, ..skill.clone() })
+        .map(|skill| ServerProviderSkill {
+            description: None,
+            short_description: None,
+            ..skill.clone()
+        })
         .collect()
 }
 
@@ -210,7 +235,11 @@ pub fn for_config(providers: &[ServerProvider], view: ConfigView) -> Vec<ServerP
 }
 
 /// One account with one folder, for a client that asked for that folder.
-fn for_folder(mut provider: ServerProvider, cwd: &str, input: &ServerRefreshProvidersInput) -> ServerProvider {
+fn for_folder(
+    mut provider: ServerProvider,
+    cwd: &str,
+    input: &ServerRefreshProvidersInput,
+) -> ServerProvider {
     let on_demand = input.provider_catalogs_on_demand == Some(true) && reads_folders(&provider);
     let mut folders = provider.workspace_snapshots.take().unwrap_or_default();
     folders.retain(|folder| folder.cwd == cwd);
@@ -232,8 +261,16 @@ fn for_folder(mut provider: ServerProvider, cwd: &str, input: &ServerRefreshProv
     provider.catalog_digest = catalog.then(|| digest(&provider)).flatten();
     // The config carries the rest.
     provider.models = Vec::new();
-    provider.slash_commands = if catalog { names(&provider.slash_commands) } else { Vec::new() };
-    provider.skills = if catalog { skill_names(&provider.skills) } else { Vec::new() };
+    provider.slash_commands = if catalog {
+        names(&provider.slash_commands)
+    } else {
+        Vec::new()
+    };
+    provider.skills = if catalog {
+        skill_names(&provider.skills)
+    } else {
+        Vec::new()
+    };
     provider.workspace_snapshots = Some(folders);
     provider
 }
@@ -244,7 +281,12 @@ impl Providers {
     pub fn statuses(&self, view: ConfigView) -> Statuses {
         let mut changes = self.subscribe();
         let sent = for_config(&changes.borrow_and_update().clone(), view);
-        Statuses { view, sent, changes, due: None }
+        Statuses {
+            view,
+            sent,
+            changes,
+            due: None,
+        }
     }
 
     /// Answers `server.refreshProviders`. `scan_cwd` is the folder to read when `cwd` of the
@@ -258,7 +300,9 @@ impl Providers {
         input: &ServerRefreshProvidersInput,
         scan_cwd: Option<String>,
     ) -> Result<ServerProviderUpdatedPayload, ProviderSetupError> {
-        let nothing = Ok(ServerProviderUpdatedPayload { providers: Vec::new() });
+        let nothing = Ok(ServerProviderUpdatedPayload {
+            providers: Vec::new(),
+        });
         // Vanish ships its list of models, so there is none to fetch.
         if input.model_catalog_only == Some(true) {
             return nothing;
@@ -271,15 +315,28 @@ impl Providers {
         match (id, &input.cwd) {
             (Some(id), Some(cwd)) => {
                 let fresh = input.fresh == Some(true) || input.refresh_models == Some(true);
-                self.refresh_folder(id, FolderRequest { cwd: cwd.clone(), scan_cwd, fresh }).await;
+                self.refresh_folder(
+                    id,
+                    FolderRequest {
+                        cwd: cwd.clone(),
+                        scan_cwd,
+                        fresh,
+                    },
+                )
+                .await;
             }
             (Some(id), None) => self.refresh_account(id).await,
             (None, _) => self.refresh().await,
         }
         if input.refresh_models == Some(true) {
             for account in self.accounts() {
-                let installed = self.snapshot(account.id()).is_some_and(|provider| provider.installed);
-                if installed && account.antigravity().is_some() && id.is_none_or(|id| id == account.id()) {
+                let installed = self
+                    .snapshot(account.id())
+                    .is_some_and(|provider| provider.installed);
+                if installed
+                    && account.antigravity().is_some()
+                    && id.is_none_or(|id| id == account.id())
+                {
                     self.refresh_models(account.id())
                         .await
                         .map_err(|detail| setup_error(account.id(), "refresh-models", detail))?;
@@ -302,13 +359,22 @@ impl Providers {
                 .filter(|provider| provider.instance_id == *id)
                 .map(|provider| for_folder(provider, cwd, input))
                 .collect(),
-            _ => for_config(&providers, ConfigView { folders_on_demand: true, ..ConfigView::default() }),
+            _ => for_config(
+                &providers,
+                ConfigView {
+                    folders_on_demand: true,
+                    ..ConfigView::default()
+                },
+            ),
         };
         Ok(ServerProviderUpdatedPayload { providers })
     }
 
     /// Answers `server.getProviderRuntimeModeLimits`: modes the user's own settings turn off.
-    pub async fn runtime_mode_limits(&self, input: &ProviderRuntimeModeLimitsInput) -> ProviderRuntimeModeLimitsResult {
+    pub async fn runtime_mode_limits(
+        &self,
+        input: &ProviderRuntimeModeLimitsInput,
+    ) -> ProviderRuntimeModeLimitsResult {
         let limits = match self.account(&input.instance_id) {
             Some(account) if account.enabled() => match account.claude() {
                 Some(claude) => claude.mode_limits(std::path::Path::new(&input.cwd)).await,

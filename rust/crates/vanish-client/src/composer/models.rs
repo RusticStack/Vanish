@@ -16,7 +16,7 @@ use vanish_contracts::{
 
 use super::turn::{active_run, session};
 use super::words::server_words;
-use crate::chat::ChatData;
+use crate::chat::{ChatData, Run};
 use crate::{ProjectShell, ServerConfig, Threads};
 
 /// UTF-16 units of a model's name in the settings.
@@ -806,15 +806,22 @@ fn group_key(provider: &ServerProvider) -> Option<&str> {
     Some(continuation.group_key.as_str())
 }
 
-/// Whether a message to `instance` goes on with the conversation the provider has, so that
-/// nothing has to be handed over.
-pub(crate) fn continues(data: &ChatData, config: &ServerConfig, instance: &str) -> bool {
-    let last = data.runs.values().rev().find(|run| {
+/// The newest turn whose model has the conversation. The one a chat is handed over to counts from
+/// then on, although its provider still starts.
+pub(crate) fn last_begun(data: &ChatData) -> Option<&Run> {
+    let mut runs = data.runs.values().rev();
+    let found = runs.find(|run| {
         run.status != RunStatus::RolledBack
             && (run.started_at.is_some()
                 || (run.status == RunStatus::Starting && run.context_handoff_id.is_some()))
     });
-    let Some(last) = last else {
+    found.map(|run| &**run)
+}
+
+/// Whether a message to `instance` goes on with the conversation the provider has, so that
+/// nothing has to be handed over.
+pub(crate) fn continues(data: &ChatData, config: &ServerConfig, instance: &str) -> bool {
+    let Some(last) = last_begun(data) else {
         return true;
     };
     let before = last.model_selection.instance_id.as_str();

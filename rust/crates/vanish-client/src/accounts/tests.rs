@@ -271,6 +271,35 @@ fn a_change_keeps_what_the_page_does_not_show() {
 }
 
 #[test]
+fn a_project_does_without_an_account_and_keeps_its_other_settings() {
+    let mut server = Server::new(json!({"projectSettingsOverrides": {
+        "lantern": {"defaultAutoPull": true},
+    }}));
+    let own = |server: &Server| {
+        let held = serde_json::to_value(&*server.settings.get().unwrap()).unwrap();
+        held["projectSettingsOverrides"].clone()
+    };
+    let work = server.add(Agent::Claude, "Work");
+    for (project, id) in [
+        ("lantern", "codex"),
+        ("lantern", &*work),
+        ("orchard", &*work),
+    ] {
+        server.take(use_in_project(&server.config, id, project, false).unwrap());
+    }
+    assert_eq!(off_in(&server.config, "codex"), ["lantern"]);
+    assert_eq!(off_in(&server.config, &work), ["lantern", "orchard"]);
+    assert_eq!(own(&server)["lantern"]["defaultAutoPull"], true);
+
+    for project in ["lantern", "orchard"] {
+        server.take(use_in_project(&server.config, &work, project, true).unwrap());
+    }
+    assert!(off_in(&server.config, &work).is_empty());
+    assert_eq!(off_in(&server.config, "codex"), ["lantern"]);
+    assert_eq!(own(&server).get("orchard"), None);
+}
+
+#[test]
 fn a_first_account_is_reset_and_an_added_one_is_gone() {
     let mut server = Server::new(json!({}));
     assert!(!is_changed(&server.config, "codex"));

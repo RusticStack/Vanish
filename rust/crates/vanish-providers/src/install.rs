@@ -35,14 +35,26 @@ fn script(driver: Driver) -> Option<&'static str> {
             "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh"
         }
         (Driver::Antigravity, true) => "irm https://antigravity.google/cli/install.ps1 | iex",
-        (Driver::Antigravity, false) => "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+        (Driver::Antigravity, false) => {
+            "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+        }
         (Driver::Replay, _) => return None,
     })
 }
 
 fn shell(script: &str, env: &Env, folder: &Path) -> Command {
     let (program, arguments): (&str, &[&str]) = if cfg!(windows) {
-        ("powershell.exe", &["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
+        (
+            "powershell.exe",
+            &[
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                script,
+            ],
+        )
     } else {
         ("/bin/sh", &["-c", script])
     };
@@ -83,10 +95,20 @@ pub(crate) struct Installs {
 impl Default for Installs {
     fn default() -> Self {
         let install = |driver| {
-            (driver, Install { state: watch::Sender::new(idle(driver)), running: Mutex::default() })
+            (
+                driver,
+                Install {
+                    state: watch::Sender::new(idle(driver)),
+                    running: Mutex::default(),
+                },
+            )
         };
         Self {
-            drivers: [install(Driver::Codex), install(Driver::Claude), install(Driver::Antigravity)],
+            drivers: [
+                install(Driver::Codex),
+                install(Driver::Claude),
+                install(Driver::Antigravity),
+            ],
             #[cfg(test)]
             script: Mutex::default(),
         }
@@ -95,7 +117,10 @@ impl Default for Installs {
 
 impl Installs {
     fn get(&self, driver: Driver) -> Option<&Install> {
-        self.drivers.iter().find(|(known, _)| *known == driver).map(|(_, install)| install)
+        self.drivers
+            .iter()
+            .find(|(known, _)| *known == driver)
+            .map(|(_, install)| install)
     }
 
     fn script(&self, driver: Driver) -> Option<String> {
@@ -129,24 +154,37 @@ async fn find(account: &Account, name: &str) -> Result<(PathBuf, Option<String>)
     )
     .await;
     match output {
-        Ok(output) if output.code == Some(0) => {
-            Ok((program, version::first_in(&format!("{}\n{}", output.stdout, output.stderr))))
-        }
-        Err(RunError::NotFound) => {
-            Err(format!("The {name} installer finished, but Vanish cannot find the CLI."))
-        }
+        Ok(output) if output.code == Some(0) => Ok((
+            program,
+            version::first_in(&format!("{}\n{}", output.stdout, output.stderr)),
+        )),
+        Err(RunError::NotFound) => Err(format!(
+            "The {name} installer finished, but Vanish cannot find the CLI."
+        )),
         _ => Err(format!("The {name} CLI was installed but does not start.")),
     }
 }
 
 impl Providers {
-    fn installable(&self, id: &ProviderInstanceId, operation: &str) -> Result<(Arc<Account>, &Install), ProviderSetupError> {
-        let account = self
-            .account(id)
-            .ok_or_else(|| setup_error(id, operation, "This provider instance is no longer available."))?;
+    fn installable(
+        &self,
+        id: &ProviderInstanceId,
+        operation: &str,
+    ) -> Result<(Arc<Account>, &Install), ProviderSetupError> {
+        let account = self.account(id).ok_or_else(|| {
+            setup_error(
+                id,
+                operation,
+                "This provider instance is no longer available.",
+            )
+        })?;
         match self.0.installs.get(account.driver()) {
             Some(install) => Ok((account, install)),
-            None => Err(setup_error(id, operation, "This provider has nothing to install.")),
+            None => Err(setup_error(
+                id,
+                operation,
+                "This provider has nothing to install.",
+            )),
         }
     }
 
@@ -155,7 +193,10 @@ impl Providers {
     /// # Errors
     ///
     /// What to tell the user.
-    pub fn start_install(&self, id: &ProviderInstanceId) -> Result<ProviderInstallState, ProviderSetupError> {
+    pub fn start_install(
+        &self,
+        id: &ProviderInstanceId,
+    ) -> Result<ProviderInstallState, ProviderSetupError> {
         let (account, install) = self.installable(id, "install")?;
         if !account.can_install() {
             let detail = "This instance uses a custom executable. Clear its binary path to manage installation in Vanish.";
@@ -163,13 +204,20 @@ impl Providers {
         }
         let mut running = lock(&install.running);
         let current = install.state.borrow().clone();
-        let ended = matches!(current.phase, Phase::Idle | Phase::Succeeded | Phase::Failed | Phase::Cancelled);
+        let ended = matches!(
+            current.phase,
+            Phase::Idle | Phase::Succeeded | Phase::Failed | Phase::Cancelled
+        );
         if !ended {
             return Ok(current);
         }
         let operation = crate::random_id().map_err(|error| {
             tracing::error!(%error, "no random numbers");
-            setup_error(id, "install", "Could not start the installation. Try again.")
+            setup_error(
+                id,
+                "install",
+                "Could not start the installation. Try again.",
+            )
         })?;
         let state = ProviderInstallState {
             operation_id: Some(operation.clone()),
@@ -184,7 +232,9 @@ impl Providers {
     }
 
     async fn install(self, account: Arc<Account>, operation: String) {
-        let Some(install) = self.0.installs.get(account.driver()) else { return };
+        let Some(install) = self.0.installs.get(account.driver()) else {
+            return;
+        };
         let result = self.run_installer(&account, install, &operation).await;
         install.change(&operation, |state| match &result {
             Ok((program, version)) => {
@@ -219,7 +269,11 @@ impl Providers {
             state.phase = Phase::Downloading;
             state.message = Some(format!("Running the {name} installer."));
         });
-        let script = self.0.installs.script(account.driver()).ok_or("This provider has nothing to install.")?;
+        let script = self
+            .0
+            .installs
+            .script(account.driver())
+            .ok_or("This provider has nothing to install.")?;
         // The vendor's script gets no question answered: without input it stops instead of waiting.
         let command = shell(&script, account.environment(), &self.0.options.folder);
         let code = {
@@ -257,7 +311,11 @@ impl Providers {
     /// # Errors
     ///
     /// When it is not the present one.
-    pub fn cancel_install(&self, id: &ProviderInstanceId, operation: &str) -> Result<ProviderInstallState, ProviderSetupError> {
+    pub fn cancel_install(
+        &self,
+        id: &ProviderInstanceId,
+        operation: &str,
+    ) -> Result<ProviderInstallState, ProviderSetupError> {
         let (_, install) = self.installable(id, "cancel")?;
         let running = lock(&install.running).take_if(|(known, _)| known == operation);
         if let Some((_, task)) = running {
@@ -271,7 +329,8 @@ impl Providers {
         }
         let state = install.state.borrow().clone();
         if state.operation_id.as_deref() != Some(operation) {
-            let detail = "This installation is no longer current. Refresh its status before cancelling.";
+            let detail =
+                "This installation is no longer current. Refresh its status before cancelling.";
             return Err(setup_error(id, "cancel", detail));
         }
         Ok(state)
@@ -282,7 +341,10 @@ impl Providers {
     /// # Errors
     ///
     /// When the account is gone or has no program.
-    pub fn install_states(&self, id: &ProviderInstanceId) -> Result<watch::Receiver<ProviderInstallState>, ProviderSetupError> {
+    pub fn install_states(
+        &self,
+        id: &ProviderInstanceId,
+    ) -> Result<watch::Receiver<ProviderInstallState>, ProviderSetupError> {
         Ok(self.installable(id, "subscribe")?.1.state.subscribe())
     }
 
