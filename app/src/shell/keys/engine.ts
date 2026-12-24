@@ -2,6 +2,7 @@
 import { cleanup, computed, effect, keymap, untracked } from "nsh";
 import { client, type KeyRule } from "../client";
 import { command, runCommand } from "../commands";
+import { dialogOpen } from "../../ui";
 import { popoutInFront } from "../front";
 import { focusMain } from "../notify";
 import { setting } from "../settings";
@@ -38,7 +39,7 @@ function rules(): Compiled[] {
   return compiled.rules;
 }
 
-const applies = (rule: Compiled) => rule.when?.(keyContext) ?? false;
+const applies = (rule: Compiled) => (rule.when?.(keyContext) ?? false) && !(rule.keys === "escape" && dialogOpen());
 
 /** Which command each keystroke runs right now. */
 export function activeBindings(): Map<string, string> {
