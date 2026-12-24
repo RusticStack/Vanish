@@ -7,8 +7,8 @@ use tokio::time::Instant;
 use vanish_contracts::{
     OrchestrationV2DomainEvent as DomainEvent, OrchestrationV2SubscribeThreadInput as Input,
     OrchestrationV2ThreadStreamItem as Item, OrchestrationV2ThreadStreamItemEvent as EventItem,
-    OrchestrationV2ThreadStreamItemSynchronized as Synchronized, OrchestrationV2TurnItem as TurnItem,
-    ThreadId, lit,
+    OrchestrationV2ThreadStreamItemSynchronized as Synchronized,
+    OrchestrationV2TurnItem as TurnItem, ThreadId, lit,
 };
 use vanish_db::rusqlite::{Connection, OptionalExtension as _};
 use vanish_rpc::Json;
@@ -102,7 +102,10 @@ impl Pending {
         self.latest.clear();
         self.kinds = [None, None];
         self.held = 0;
-        std::mem::take(&mut self.events).into_iter().flatten().collect()
+        std::mem::take(&mut self.events)
+            .into_iter()
+            .flatten()
+            .collect()
     }
 }
 
@@ -169,7 +172,8 @@ fn replay(conn: &Connection, thread_id: &ThreadId, after: u64) -> Result<Option<
     {
         return Ok(None);
     }
-    let mut events = reads::events_after(conn, Some(thread_id), after, Some(head), MAX_REPLAY_EVENTS)?;
+    let mut events =
+        reads::events_after(conn, Some(thread_id), after, Some(head), MAX_REPLAY_EVENTS)?;
     // A deleted thread reads as gone: its replay starts at the deletion.
     if let Some(deletion) = events
         .iter()

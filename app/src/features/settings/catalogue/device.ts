@@ -78,6 +78,19 @@ export const general = page("general", [
     title: "Confirmations",
     entries: [
       {
+        id: "agents-on-quit",
+        title: "Quitting while agents work",
+        description: "Choose what happens to agents on this computer when you quit. They can go on without the window.",
+        terms: "close exit background keep running stop",
+        kind: "choice",
+        device: "agentsOnQuit",
+        choices: [
+          { value: "ask", label: "Ask" },
+          { value: "keep", label: "Let them work" },
+          { value: "stop", label: "Stop them" },
+        ],
+      },
+      {
         id: "unpin-confirmation",
         title: "Unpin confirmation",
         description: "Ask before a thread leaves the pinned section.",

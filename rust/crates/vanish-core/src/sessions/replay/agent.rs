@@ -3,11 +3,11 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
+use super::scenes::{End, Line, SCENES, Scene, Step, Turn, first_chunk};
+use crate::ids::uuid_v4;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream};
 use tokio::time::{Instant, sleep_until};
-use super::scenes::{End, Line, SCENES, Scene, Step, Turn, first_chunk};
-use crate::ids::uuid_v4;
 
 const INVALID_PARAMS: i64 = -32602;
 const METHOD_NOT_FOUND: i64 = -32601;
@@ -28,7 +28,11 @@ pub(super) async fn run(stream: DuplexStream, longest_pause: Option<Duration>) {
             () = sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => player.play(),
         }
         for frame in std::mem::take(&mut player.out) {
-            if write.write_all(format!("{frame}\n").as_bytes()).await.is_err() {
+            if write
+                .write_all(format!("{frame}\n").as_bytes())
+                .await
+                .is_err()
+            {
                 return;
             }
         }
@@ -205,7 +209,9 @@ impl Player {
                 return;
             }
         };
-        let pause = self.longest_pause.map_or(pause, |longest| pause.min(longest));
+        let pause = self
+            .longest_pause
+            .map_or(pause, |longest| pause.min(longest));
         self.due = Some(Instant::now() + pause);
     }
 
@@ -249,7 +255,8 @@ impl Player {
         let id = format!("question-{}", self.questions);
         let mut params = self.live(params);
         params["sessionId"] = self.session_id.as_str().into();
-        self.out.push(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+        self.out
+            .push(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
         let tool = params["toolCall"]["toolCallId"].as_str().map(|tool| {
             let no = params["options"]
                 .as_array()
@@ -279,7 +286,8 @@ impl Player {
             return;
         }
         let refused = asked.tool.filter(|(_, no)| {
-            outcome["outcome"] != "selected" || no.iter().any(|option| outcome["optionId"] == **option)
+            outcome["outcome"] != "selected"
+                || no.iter().any(|option| outcome["optionId"] == **option)
         });
         if let Some((tool, _)) = refused {
             // The recording only knows what happens after a yes.
