@@ -340,3 +340,27 @@ test("Enter ends a composition and does not send", async () => {
   await app.wait(100);
   expect(sentOf(app, "send").length).toBe(0);
 });
+
+test("the shell's shortcuts work from the field, and Control and B makes a selection bold", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.type(message, "word");
+  const sidebarOpen = () => JSON.parse(app.storage()["vanish.settings"]!).sidebarOpen !== false;
+  expect(sidebarOpen()).toBe(true);
+  await app.keyboard.press("ctrl+b");
+  await app.waitUntil(() => !sidebarOpen());
+  await app.keyboard.press("ctrl+b");
+  await app.waitUntil(sidebarOpen);
+  await app.keyboard.press("ctrl+a");
+  await app.keyboard.press("ctrl+b");
+  await app.waitUntil(() => text(app) === "**word**");
+  expect(sidebarOpen()).toBe(true);
+  await app.keyboard.press("ctrl+b");
+  await app.waitUntil(() => text(app) === "word");
+  await app.keyboard.press("ctrl+k");
+  await app.waitFor("label:Command palette");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("label:Command palette"));
+  await app.type(message, "still selected");
+  expect(text(app)).toBe("still selected");
+});
