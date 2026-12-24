@@ -1,5 +1,5 @@
 // Choosing a model and what it lets one choose, for the rows that name one.
-import { signal, effect, Text, View } from "nsh";
+import { effect, linkedSignal, Text, View } from "nsh";
 import type { ModelChoice } from "vanish-native";
 import { client } from "../../shell/api";
 import { Button, Combobox, Popover, Select, type Option } from "../../ui";
@@ -18,14 +18,13 @@ export interface Selection {
 
 /** The models a server offers. */
 function useModels(server: () => string | undefined) {
-  const models = signal<readonly ModelChoice[]>([]);
+  const models = linkedSignal<readonly ModelChoice[]>(() => {
+    const at = server();
+    return at === undefined ? [] : settingsData().ModelChoices.now(at);
+  });
   effect(() => {
     const at = server();
-    if (at === undefined) models.set([]);
-    else {
-      models.set(settingsData().ModelChoices.now(at));
-      settingsData().ModelChoices.onChange(at, models.set);
-    }
+    if (at !== undefined) settingsData().ModelChoices.onChange(at, models.set);
   });
   return models;
 }
