@@ -27,6 +27,12 @@ const DIFFERENT: &[(&str, &[usize], &str, &str)] = &[
         "$",
         "vanish-http refuses web pages itself",
     ),
+    (
+        "protocol",
+        &[7],
+        "$",
+        "a program Vanish did not start is let in (tests/outside.rs)",
+    ),
     ("protocol", &[15], "$", "a call needs no session"),
     ("protocol", &[37], "", "the tools have another order"),
     (
@@ -61,6 +67,12 @@ const DIFFERENT: &[(&str, &[usize], &str, &str)] = &[
         &[16],
         "$.answer.body.file",
         "the test's own store",
+    ),
+    (
+        "launch",
+        &[5],
+        "$.answer.body.status",
+        "how far the start is when the answer is made",
     ),
     (
         "launch",

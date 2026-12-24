@@ -22,6 +22,7 @@ use vanish_http::{Body, empty, full, json_response, read_body};
 
 use crate::error::ToolError;
 use crate::exposure::{self, Exposure};
+use crate::gateway::relay;
 use crate::token::Asker;
 use crate::{Caller, Mcp};
 
@@ -170,7 +171,7 @@ fn text_of<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get(name)?.to_str().ok()
 }
 
-fn bearer(headers: &HeaderMap) -> Option<&str> {
+pub(crate) fn bearer(headers: &HeaderMap) -> Option<&str> {
     let (scheme, token) = text_of(headers, "authorization")?.split_once(' ')?;
     scheme
         .eq_ignore_ascii_case("bearer")
@@ -178,7 +179,7 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
         .filter(|token| !token.is_empty())
 }
 
-fn refuse(presented: bool) -> Response<Body> {
+pub(crate) fn refuse(presented: bool) -> Response<Body> {
     let mut response = json_response(
         StatusCode::UNAUTHORIZED,
         &json!({
@@ -353,8 +354,12 @@ impl Mcp {
         })
     }
 
-    /// Answers a request to `/mcp`. The door has checked where it comes from.
+    /// Answers a request to `/mcp` or below it. The door has checked where it comes from.
     pub async fn handle(self: Arc<Self>, request: Request<Incoming>) -> Response<Body> {
+        if let Some(server) = request.uri().path().strip_prefix(relay::PREFIX) {
+            let server = server.to_owned();
+            return self.relay(&server, request).await;
+        }
         let (head, body) = request.into_parts();
         let Some(asker) = self.asker(&head.headers) else {
             return refuse(bearer(&head.headers).is_some());

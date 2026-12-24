@@ -11,6 +11,7 @@ pub mod catalog;
 mod chains;
 pub mod error;
 pub mod exposure;
+mod gateway;
 pub mod host;
 mod ids;
 mod links;
@@ -35,10 +36,12 @@ use vanish_contracts::{
 };
 use vanish_core::dispatch::launch::Launches;
 use vanish_core::model::ProjectRecord;
+use vanish_core::sessions::Sessions;
 use vanish_core::store::reads;
 use vanish_core::threads::Threads;
 use vanish_github::clone::CloneTracker;
 use vanish_github::source::SourceControl;
+use vanish_http::secrets::SecretStore;
 use vanish_projects::{Projects, Workspaces};
 use vanish_settings::settings::Settings;
 use vanish_workflows::tasks::ScheduledTasks;
@@ -48,6 +51,8 @@ use caller::Call;
 use catalog::{Audience, Catalog};
 use error::{Failure, ToolError};
 use exposure::{TOOL_CALL, TOOL_SEARCH};
+use gateway::Gateway;
+pub use gateway::relay::PREFIX as RELAY;
 use host::Host;
 use protocol::{Active, Cancel};
 use token::{Asker, Tokens};
@@ -69,6 +74,9 @@ pub struct Services {
     pub workspaces: Workspaces,
     pub assets: Assets,
     pub settings: Arc<Settings>,
+    /// Where the sign-ins to the user's MCP servers are kept.
+    pub secrets: SecretStore,
+    pub sessions: Arc<Sessions>,
     pub source: SourceControl,
     pub clones: CloneTracker,
     pub host: Arc<dyn Host>,
@@ -86,6 +94,8 @@ pub struct Mcp {
     workspaces: Workspaces,
     assets: Assets,
     settings: Arc<Settings>,
+    sessions: Arc<Sessions>,
+    gateway: Gateway,
     source: SourceControl,
     clones: CloneTracker,
     host: Arc<dyn Host>,
@@ -130,6 +140,8 @@ impl Mcp {
             workspaces: services.workspaces,
             assets: services.assets,
             settings: services.settings,
+            sessions: services.sessions,
+            gateway: Gateway::new(services.secrets),
             source: services.source,
             clones: services.clones,
             host: services.host,

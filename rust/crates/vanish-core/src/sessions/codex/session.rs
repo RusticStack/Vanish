@@ -7,8 +7,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 use tokio::time::Instant;
+use url::{Position, Url};
 use vanish_codex::{Codex, Input};
 use vanish_contracts::{
     ModelSelection, OrchestrationV2ProviderGoalStatus as GoalStatus, OrchestrationV2ProviderThread,
@@ -26,7 +27,7 @@ use super::process::Process;
 use super::records::{self, Load, reasoning_effort, service_tier, takes_audio, thread_options};
 use super::requests::Answer;
 use super::retry::Retry;
-use super::state::{Job, State};
+use super::state::{Job, McpSignIn, State};
 use super::turns::{Finish, PendingRoot, Phase, Terminal, Turn};
 use crate::decide::policy::{GoalCommand, parse_goal_command};
 use crate::ids;
@@ -36,6 +37,7 @@ use crate::model::{
     Update,
 };
 use crate::sessions::bridge::{TurnScope, strong_ref, terminal};
+use crate::sessions::sign_in;
 
 /// How long a turn start waits for the end of a turn no run owns.
 const PREVIOUS_TURN_DEADLINE: Duration = Duration::from_secs(120);
@@ -43,6 +45,10 @@ const PREVIOUS_TURN_DEADLINE: Duration = Duration::from_secs(120);
 const STOP_CONFIRM: Duration = Duration::from_secs(10);
 /// How long Stop spends pausing the goal before it interrupts the turn anyway.
 const STOP_PAUSE: Duration = Duration::from_secs(1);
+/// How long Codex may take to finish a sign-in to an MCP server.
+const SIGN_IN_END: Duration = Duration::from_secs(30);
+/// The same when its own page could not be opened.
+const SIGN_IN_LATE: Duration = Duration::from_secs(2);
 /// The longest goal objective Codex takes.
 const MAX_GOAL_CHARS: usize = 4000;
 
@@ -208,6 +214,136 @@ impl CodexSession {
             .await
             .map_err(text_of)?
             .map_err(text_of)
+    }
+
+    async fn begin_mcp_sign_in(&self, server: String) -> ProviderResult<Option<String>> {
+        // A notice outlives its reason when the server was signed in elsewhere.
+        let status = self
+            .request(
+                "mcpServerStatus/list",
+                json!({
+                    "serverName": server,
+                    "threadId": self.native_id,
+                    "detail": "toolsAndAuthOnly",
+                }),
+            )
+            .await
+            .unwrap_or_default();
+        let entries = status["data"].as_array().into_iter().flatten();
+        if entries
+            .filter(|entry| entry["name"].as_str().is_none_or(|name| name == server))
+            .any(|entry| entry["runtimeStatus"] == "connected")
+        {
+            return Ok(None);
+        }
+        // With the thread, Codex connects the server there once the sign-in succeeded.
+        let started = self
+            .request(
+                "mcpServer/oauth/login",
+                json!({ "name": server, "threadId": self.native_id }),
+            )
+            .await
+            .map_err(|cause| {
+                failed(
+                    ProviderErrorKind::Protocol,
+                    "codex provider protocol error: Failed to start a Codex MCP sign-in."
+                        .to_owned(),
+                    cause,
+                )
+            })?;
+        let page = started["authorizationUrl"].as_str().unwrap_or_default();
+        let url = Url::parse(page).map_err(|_| {
+            sign_in::refused(format!(
+                "Codex returned a sign-in page for {server} that Vanish can't open."
+            ))
+        })?;
+        let named = |wanted: &str| {
+            url.query_pairs()
+                .find(|(name, _)| name == wanted)
+                .map(|(_, value)| value.into_owned())
+        };
+        let redirect = named("redirect_uri").and_then(|redirect| Url::parse(&redirect).ok());
+        if let (Some(redirect), Some(state)) = (redirect, named("state")) {
+            let sign_in = McpSignIn {
+                redirect,
+                state,
+                end: watch::Sender::new(None),
+            };
+            self.with(move |state| state.mcp_sign_ins.insert(server, sign_in))
+                .await
+                .map_err(|cause| {
+                    failed(
+                        ProviderErrorKind::SessionStopped,
+                        "The Codex session has ended.".to_owned(),
+                        cause,
+                    )
+                })?;
+        }
+        Ok(Some(page.to_owned()))
+    }
+
+    async fn finish_mcp_sign_in(&self, server: String, callback: String) -> ProviderResult<()> {
+        let name = server.clone();
+        let sign_in = self
+            .with(move |state| state.mcp_sign_ins.get(&name).cloned())
+            .await
+            .ok()
+            .flatten()
+            .ok_or_else(|| sign_in::refused(format!("Start the sign-in to {server} again.")))?;
+        let mut end = sign_in.end.subscribe();
+        // A browser on this computer may have opened Codex's own page already.
+        let ended = end.borrow().is_some();
+        let delivered = if ended {
+            true
+        } else {
+            let callback = sign_in::callback_url(&callback, &sign_in.redirect, &sign_in.state)
+                .ok_or_else(|| {
+                    sign_in::refused(
+                        "That address isn't from this sign-in. Paste the address your browser \
+                         went to after you approved.",
+                    )
+                })?;
+            if callback.scheme() != "http" || !sign_in::is_loopback(&callback) {
+                let host = &callback[Position::BeforeHost..Position::AfterPort];
+                return Err(sign_in::refused(format!(
+                    "Codex takes this sign-in at {host}. Finish it in a browser that can reach \
+                     that address."
+                )));
+            }
+            // Codex stops listening once a browser was there, so a refused request can still
+            // mean a finished sign-in.
+            sign_in::deliver(&callback).await
+        };
+        let patience = if delivered { SIGN_IN_END } else { SIGN_IN_LATE };
+        let ended = tokio::time::timeout(patience, end.wait_for(Option::is_some)).await;
+        let ended = ended.map(|ended| ended.map(|ended| *ended));
+        let succeeded = match ended {
+            Ok(Ok(ended)) => ended == Some(true),
+            _ => {
+                let what = if delivered { "finish" } else { "take" };
+                return Err(sign_in::refused(format!(
+                    "Codex didn't {what} the sign-in to {server}. Start again."
+                )));
+            }
+        };
+        let name = server.clone();
+        // A closed process has forgotten it.
+        let _ = self
+            .with(move |state| {
+                // A newer start may have taken its place.
+                let own = state.mcp_sign_ins.get(&name);
+                if own.is_some_and(|own| own.end.same_channel(&sign_in.end)) {
+                    state.mcp_sign_ins.remove(&name);
+                }
+            })
+            .await;
+        if succeeded {
+            Ok(())
+        } else {
+            Err(sign_in::refused(format!(
+                "{server} didn't accept the sign-in. Start again."
+            )))
+        }
     }
 
     async fn apply_thread_name(&self, name: String) {
@@ -2444,6 +2580,28 @@ impl ProviderSession for CodexSession {
         Box::pin(async move {
             self.apply_thread_name(title).await;
             Ok(())
+        })
+    }
+
+    fn start_mcp_sign_in(&self, server: String) -> BoxFuture<'_, ProviderResult<Option<String>>> {
+        Box::pin(self.begin_mcp_sign_in(server))
+    }
+
+    fn complete_mcp_sign_in(
+        &self,
+        server: String,
+        callback_url: String,
+    ) -> BoxFuture<'_, ProviderResult<()>> {
+        Box::pin(self.finish_mcp_sign_in(server, callback_url))
+    }
+
+    fn reconnect_mcp_server(&self, server: String) -> BoxFuture<'_, ProviderResult<()>> {
+        Box::pin(async move {
+            // Codex connects the servers of all its threads again.
+            let reloaded = self.request("config/mcpServer/reload", Value::Null).await;
+            reloaded
+                .map(drop)
+                .map_err(|_| sign_in::refused(sign_in::not_reconnected(&server)))
         })
     }
 

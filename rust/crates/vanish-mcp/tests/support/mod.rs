@@ -10,6 +10,7 @@
 
 pub mod client;
 pub mod doubles;
+pub mod upstream;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -115,7 +116,7 @@ impl World {
         let store = Store::open(db.clone()).await.unwrap();
         std::fs::write(state.join("settings.json"), settings.to_string()).unwrap();
         let secrets = SecretStore::open(state.join("secrets")).unwrap();
-        let settings = Arc::new(Settings::new(state.join("settings.json"), secrets));
+        let settings = Arc::new(Settings::new(state.join("settings.json"), secrets.clone()));
         let start = time(&"2026-01-02T00:00:00.000Z".into()).unwrap();
         let clock = Arc::new(StepClock::new(start));
         let env = Env {
@@ -146,7 +147,7 @@ impl World {
         let threads = Threads::new(
             env.clone(),
             Arc::new(dispatcher.clone()),
-            sessions,
+            sessions.clone(),
             double.clone(),
         );
         // No program of this name exists, so nothing here can reach GitHub.
@@ -195,6 +196,8 @@ impl World {
             )
             .unwrap(),
             settings: settings.clone(),
+            secrets,
+            sessions,
             clones: CloneTracker::new(source.clone()),
             source,
             host: double.clone(),

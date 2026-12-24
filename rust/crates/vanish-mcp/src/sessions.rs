@@ -4,8 +4,7 @@ use std::sync::{Arc, OnceLock};
 
 use tokio::sync::SetOnce;
 use vanish_contracts::{
-    McpServerTransport, OrchestrationV2AppThread,
-    OrchestrationV2DelegatedCompletionCohortDisposition as Disposition,
+    OrchestrationV2AppThread, OrchestrationV2DelegatedCompletionCohortDisposition as Disposition,
     OrchestrationV2DelegatedCompletionTaskDeliveryState as State,
     OrchestrationV2SubagentOrigin as Origins, ProviderInstanceId, Redacted, ServerSettings,
     ThreadId,
@@ -70,41 +69,6 @@ fn waits(conn: &Connection, id: &ThreadId) -> Result<bool, model::Error> {
     Ok(false)
 }
 
-/// Vanish keeps a client secret from the program when it signs in to the servers itself.
-fn without_client_secrets(tools: &mut UserTools) {
-    for server in &mut tools.servers {
-        if let McpServerTransport::Http(http) = &mut server.transport
-            && let Some(oauth) = &mut http.oauth
-        {
-            oauth.client_secret = None;
-        }
-    }
-}
-
-fn user_tools(
-    mcp: &Mcp,
-    settings: &ServerSettings,
-    thread: &OrchestrationV2AppThread,
-) -> UserTools {
-    let mut tools = UserTools::of(
-        settings,
-        Some(&thread.project_id),
-        thread.tool_overrides.as_ref(),
-    );
-    let missing = tools.fill_in(|name| mcp.host.variable(name));
-    if !missing.is_empty() {
-        tracing::warn!(
-            thread_id = %thread.id,
-            ?missing,
-            "MCP servers whose environment variables are not set are left out"
-        );
-    }
-    if settings.mcp_gateway_enabled {
-        without_client_secrets(&mut tools);
-    }
-    tools
-}
-
 impl ChatSessions {
     /// Connects the sessions to the tools; with `None` they go without. Only the first call counts.
     pub fn connect(&self, mcp: Option<Arc<Mcp>>) {
@@ -139,7 +103,7 @@ impl ChatSessions {
             )
             .ok();
         let tools = match &settings {
-            Some(settings) => user_tools(mcp, settings, &thread),
+            Some(settings) => mcp.user_tools(settings, &thread),
             None => UserTools {
                 // What the chat itself switched off stays off.
                 disabled_skills: UserTools::of(
@@ -155,7 +119,7 @@ impl ChatSessions {
             thread_id: thread_id.clone(),
             instance_id: thread.provider_instance_id.clone(),
         };
-        Some(McpSession {
+        let mut session = McpSession {
             reach: match mcp.host.bridge() {
                 Some(bridge) => Reach::Bridge {
                     program: bridge.program,
@@ -169,7 +133,11 @@ impl ChatSessions {
             disabled_skills: tools.disabled_skills,
             disabled_agent_servers: tools.disabled_agent_servers,
             ..McpSession::default()
-        })
+        };
+        if let Some(settings) = &settings {
+            mcp.gateway.lead(settings, &mut session);
+        }
+        Some(session)
     }
 }
 

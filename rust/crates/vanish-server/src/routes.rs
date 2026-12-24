@@ -52,7 +52,7 @@ pub(crate) async fn answer(server: Arc<Server>, request: Request<Incoming>) -> R
         server.asked_to_end.notify_one();
         return empty(StatusCode::ACCEPTED);
     }
-    if path == MCP {
+    if path == MCP || path.starts_with(vanish_mcp::RELAY) {
         // Agents run on this PC and carry a token of their chat.
         return match server.tools.mcp() {
             Some(mcp) if request.extensions().get::<FromThisPc>().is_some() => {

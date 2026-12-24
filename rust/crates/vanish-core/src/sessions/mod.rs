@@ -19,6 +19,7 @@ mod release;
 pub mod replay;
 mod run;
 mod shared;
+mod sign_in;
 mod stall;
 mod trim;
 
@@ -237,6 +238,43 @@ impl Sessions {
             }
         }
         false
+    }
+
+    /// Every open session with its thread.
+    #[must_use]
+    pub fn open_sessions(&self) -> Vec<(ProviderSessionId, ThreadId)> {
+        self.shared.registry().sessions.keys().cloned().collect()
+    }
+
+    /// Closes the thread's session unless it has work, so that the next message opens it anew.
+    /// Whether none is open now.
+    pub async fn close_if_idle(
+        &self,
+        session_id: &ProviderSessionId,
+        thread_id: &ThreadId,
+        detail: &str,
+    ) -> bool {
+        let key = key(session_id, thread_id);
+        let _lock = self.shared.lock(key.clone()).await;
+        let Some((session, commands)) = self.handle(session_id, thread_id) else {
+            return true;
+        };
+        let work = tokio::time::timeout(PROBE, session.has_pending_background_work()).await;
+        let command = tokio::time::timeout(PROBE, session.has_running_detached_command()).await;
+        // A probe that does not answer counts as work.
+        if self.shared.held(&key) || !matches!(work, Ok(false)) || !matches!(command, Ok(None)) {
+            return false;
+        }
+        let close = Close {
+            unless_busy: true,
+            ..Close::new(Reason::ManualShutdown, Some(detail.to_owned()))
+        };
+        let (reply, released) = oneshot::channel();
+        if commands.send(Command::Close(close, reply)).is_ok() && released.await == Ok(false) {
+            return false;
+        }
+        self.shared.remove(&key);
+        true
     }
 
     /// Releases every open session of these instances, as a sign-in change does.

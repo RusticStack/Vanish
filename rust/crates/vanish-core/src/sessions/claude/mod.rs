@@ -403,6 +403,22 @@ impl ProviderSession for ClaudeSession {
         self.ask(|answer| Command::ApplyTitle(title, answer))
     }
 
+    fn start_mcp_sign_in(&self, server: String) -> BoxFuture<'_, ProviderResult<Option<String>>> {
+        self.ask(|answer| Command::StartMcpSignIn(server, answer))
+    }
+
+    fn complete_mcp_sign_in(
+        &self,
+        server: String,
+        callback_url: String,
+    ) -> BoxFuture<'_, ProviderResult<()>> {
+        self.ask(|answer| Command::CompleteMcpSignIn(server, callback_url, answer))
+    }
+
+    fn reconnect_mcp_server(&self, server: String) -> BoxFuture<'_, ProviderResult<()>> {
+        self.ask(|answer| Command::ReconnectMcpServer(server, answer))
+    }
+
     fn await_background_tasks(
         &self,
         task_ids: Vec<String>,

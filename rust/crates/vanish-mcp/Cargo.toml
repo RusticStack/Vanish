@@ -7,6 +7,7 @@ publish.workspace = true
 [dependencies]
 base64 = "0.23.1"
 bytes = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 getrandom = "0.4"
 http = "1.6.0"
 http-body = "1"
@@ -14,7 +15,10 @@ http-body-util = "0.1.5"
 indexmap = { version = "2", features = ["serde"] }
 hyper = { version = "1.13.1", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1.22", features = ["tokio"] }
+oauth2 = { version = "5", default-features = false }
 regex = "1.13.2"
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+rmcp = { version = "3.17", default-features = false, features = ["auth", "client"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_path_to_error = "0.1.20"
 serde_json = { version = "1.0.157", features = ["preserve_order", "raw_value"] }
@@ -22,6 +26,7 @@ sha2 = "0.11.0"
 thiserror = "2.0.24"
 tokio = { version = "1.55.0", features = ["io-std", "io-util", "macros", "net", "rt", "sync", "time"] }
 tokio-util = "0.7.20"
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 tracing = "0.1.45"
 unicode-normalization = "0.1.26"
 vanish-assets = { path = "../vanish-assets" }

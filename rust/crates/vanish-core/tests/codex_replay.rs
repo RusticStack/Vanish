@@ -51,7 +51,45 @@ fn recording() -> Vec<(String, Vec<Value>)> {
         });
         tests[at].1.push(row);
     }
+    for (name, rows) in &mut tests {
+        if name.ends_with("signs a Codex MCP server in only while it isn't connected in the thread")
+        {
+            *rows = with_sign_ins(std::mem::take(rows));
+        }
+    }
     tests
+}
+
+/// The recorder did not note the calls of a sign-in, only what they sent.
+fn with_sign_ins(rows: Vec<Value>) -> Vec<Value> {
+    let session = rows[0]["s"].clone();
+    let call = |id: u64, name: &str, args: Value| json!({ "s": session, "k": "call", "id": id, "m": name, "args": [args] });
+    let ret = |id: u64, ok: Value| json!({ "s": session, "k": "ret", "id": id, "ok": ok });
+    let mut starts = 0;
+    let mut page = Value::Null;
+    let mut all = Vec::new();
+    for row in rows {
+        let (method, kind) = (row["method"].clone(), row["k"].clone());
+        if method == "mcpServerStatus/list" {
+            starts += 1;
+            let args = json!({ "server": "linear" });
+            all.push(call(9000 + starts, "startMcpSignIn", args));
+        }
+        let answer = row["ok"].clone();
+        all.push(row);
+        if kind == "res" && answer["data"][0]["runtimeStatus"] == "connected" {
+            all.push(ret(9001, json!({ "authorizationUrl": null })));
+        } else if kind == "res" && !answer["authorizationUrl"].is_null() {
+            page = answer;
+            all.push(ret(9002, page.clone()));
+        }
+    }
+    assert!(!page.is_null(), "the sign-in was recorded");
+    let callback = "127.0.0.1:50123/callback/abc?code=c1&state=s1";
+    let args = json!({ "server": "linear", "callbackUrl": callback });
+    all.push(call(9003, "completeMcpSignIn", args));
+    all.push(ret(9003, Value::Null));
+    all
 }
 
 // Comparison
@@ -811,6 +849,22 @@ impl Replay {
                     server.closing = true;
                 }
                 Outcome::Unit(tokio::spawn(async move { session.close().await }))
+            }
+            "startMcpSignIn" => {
+                let server = args["server"].as_str().unwrap_or_default().to_owned();
+                let session = self.session(s, &Value::Null).await?;
+                Outcome::Value(tokio::spawn(async move {
+                    let page = session.start_mcp_sign_in(server).await?;
+                    Ok(json!({ "authorizationUrl": page }))
+                }))
+            }
+            "completeMcpSignIn" => {
+                let text = |name: &str| args[name].as_str().unwrap_or_default().to_owned();
+                let (server, callback) = (text("server"), text("callbackUrl"));
+                let session = self.session(s, &Value::Null).await?;
+                Outcome::Unit(tokio::spawn(async move {
+                    session.complete_mcp_sign_in(server, callback).await
+                }))
             }
             "injectHistory" => {
                 let context = args["context"].as_str().unwrap_or_default().to_owned();
