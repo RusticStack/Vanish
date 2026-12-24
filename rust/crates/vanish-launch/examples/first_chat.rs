@@ -82,6 +82,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         runtime_mode: contracts::RuntimeMode::FullAccess,
         interaction_mode: contracts::ProviderInteractionMode::Default,
         workspace: Workspace::Root { branch: None },
+        group: None,
     };
     let message = SendMessage {
         thread: chat.thread.clone(),

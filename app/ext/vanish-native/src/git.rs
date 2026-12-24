@@ -274,6 +274,8 @@ pub struct WorkspaceState {
     pub offered: bool,
     /// The project's own folder is a repository.
     pub repository: bool,
+    /// The branch that is checked out where the chat would work.
+    pub branch: Option<String>,
     /// Where a chat works that has begun.
     pub fixed_name: Option<String>,
     pub fixed_path: Option<String>,
@@ -739,6 +741,10 @@ fn workspace(place: &GitPlace) -> WorkspaceState {
         .as_ref()
         .filter(|_| !begun && local.as_ref().is_some_and(|local| local.repository))
         .and_then(queries::base);
+    let branch = at
+        .folder
+        .as_ref()
+        .and_then(|folder| folders::with(folder, |state| state.branch().map(str::to_owned)));
     let project = at.project.as_ref();
     let previous = at
         .project_id
@@ -749,6 +755,7 @@ fn workspace(place: &GitPlace) -> WorkspaceState {
         ready: local.is_some(),
         offered: !begun && main.is_some() && (repository || !choices.is_empty()),
         repository,
+        branch,
         fixed_name: at
             .folder
             .as_ref()
@@ -782,7 +789,15 @@ impl Workspace {
         let folder = place.clone();
         Workspace(views::value(
             move || workspace(&place),
-            move || want(At::of(&folder).main(), Detail::Local),
+            move || {
+                let at = At::of(&folder);
+                let mut wants = want(at.main(), Detail::Local);
+                let beside = at
+                    .folder
+                    .filter(|folder| wants.iter().all(|held| held.folder != *folder));
+                wants.extend(want(beside, Detail::Local));
+                wants
+            },
         ))
     }
 

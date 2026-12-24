@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use vanish_contracts::{
     ChatAttachment, ModelSelection, OrchestrationV2RuntimeRequestStatus as RequestStatus,
     ProviderApprovalDecision, ProviderInteractionMode, RuntimeMode, SecretStorePastedResult,
-    methods,
+    ThreadGroup, methods,
 };
 
 use super::queue::{self, SendNow};
@@ -54,6 +54,8 @@ pub enum OutgoingTarget {
         thread: Id,
         project: Id,
         workspace: Workspace,
+        /// The thread group it starts in.
+        group: Option<ThreadGroup>,
         /// What the chat is called at first.
         title: String,
     },
@@ -158,6 +160,7 @@ async fn deliver(
             thread: _,
             project,
             workspace,
+            group,
             title,
         } => {
             new_chat = Some(NewChat {
@@ -171,6 +174,7 @@ async fn deliver(
                 runtime_mode: message.runtime_mode,
                 interaction_mode: message.interaction_mode,
                 workspace,
+                group,
             });
         }
         OutgoingTarget::Chat(_) => {
