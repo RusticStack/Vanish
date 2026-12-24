@@ -275,6 +275,16 @@ if [ "$2" = remove ]; then rm -rf "$root/server" "$st"; fi
 say stopped "$outcome"
 "#;
 
+/// Carries connections to the server that runs there, whichever version it is.
+const RELAY: &str = r#"if managed; then exec "$(rd bin)" relay "$sock"; fi
+if external; then exec "/proc/$ep/exe" relay "$eport"; fi
+fail "The Vanish server has ended."
+"#;
+
+pub(crate) fn relay() -> String {
+    format!("{COMMON}{RELAY}")
+}
+
 const LOG_TAIL: &str = r#"tail -n 80 "$st/server.log" 2>/dev/null || true
 "#;
 

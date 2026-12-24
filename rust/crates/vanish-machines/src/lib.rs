@@ -1,5 +1,5 @@
-//! The computers the app works with: this one, the owner's others over Tailscale, and servers over
-//! SSH. It keeps their list, holds the SSH tunnels open and says at which address each one is; the
+//! The computers the app works with: this one, its WSL distributions, the owner's others over
+//! Tailscale, and servers over SSH. It keeps their list, holds the SSH tunnels open and says at which address each one is; the
 //! app gives those addresses to `vanish-client`, which does the talking.
 //!
 //! Everything runs on one thread of its own that sleeps while nothing happens: Tailscale and other
@@ -37,6 +37,8 @@ pub struct Options {
     pub home: Option<PathBuf>,
     /// From [`tailscale_program`]. Without it Tailscale counts as not installed.
     pub tailscale: Option<PathBuf>,
+    /// Whether the WSL distributions of this computer are listed.
+    pub wsl: bool,
     /// Called on this crate's thread when [`Machines::snapshot`] has something new.
     pub on_change: Box<dyn Fn() + Send + Sync>,
 }
@@ -46,6 +48,8 @@ pub enum MachineKind {
     Local,
     Tailscale,
     Ssh,
+    /// A WSL distribution of this computer; its address is its name.
+    Wsl,
 }
 
 /// How far the way to a computer is. Whether its server then answers is the client's to say.
@@ -150,7 +154,7 @@ pub enum MachineError {
     Known(String),
     #[error("That computer is not in the list any more.")]
     Gone,
-    #[error("This only works for a server over SSH.")]
+    #[error("This only works for a server over SSH or in WSL.")]
     NotSsh,
     #[error("Cancelled.")]
     Cancelled,
@@ -239,7 +243,8 @@ impl Machines {
         Answer(receive)
     }
 
-    /// Asks Tailscale for the owner's computers and each of them for Vanish.
+    /// Asks Tailscale for the owner's computers and each of them for Vanish, and Windows for its WSL
+    /// distributions.
     pub fn refresh(&self) -> Answer<()> {
         self.ask(hub::refresh)
     }

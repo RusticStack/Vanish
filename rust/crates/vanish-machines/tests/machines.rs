@@ -50,6 +50,7 @@ fn start(folder: &Path) -> (Machines, Receiver<()>) {
         askpass: None,
         home: Some(folder.to_owned()),
         tailscale: Some(folder.join("no-tailscale")),
+        wsl: false,
         on_change: Box::new(move || {
             let _ = changed.send(());
         }),

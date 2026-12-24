@@ -28,6 +28,8 @@ pub enum MachineKind {
     Local,
     Tailscale,
     Ssh,
+    /// A WSL distribution of this computer; the address is its name.
+    Wsl,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
@@ -222,6 +224,7 @@ pub fn start(folder: Option<PathBuf>) {
         askpass,
         home: std::env::home_dir(),
         tailscale: machines::tailscale_program(),
+        wsl: true,
         on_change: Box::new(move || woken.notify_one()),
     });
     match started {
@@ -497,6 +500,7 @@ fn read(client: &Client) -> MachineList {
                 machines::MachineKind::Local => MachineKind::Local,
                 machines::MachineKind::Tailscale => MachineKind::Tailscale,
                 machines::MachineKind::Ssh => MachineKind::Ssh,
+                machines::MachineKind::Wsl => MachineKind::Wsl,
             },
             label: machine.label.clone(),
             os: machine.os.clone(),

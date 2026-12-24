@@ -14,7 +14,10 @@ fn the_typescript_client_works_with_the_server() {
     let folders = common::Folders::new();
     let program = folders.start();
     let output = Command::new("node")
-        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/typescript/client.mjs"))
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/typescript/client.mjs"
+        ))
         .arg(format!("http://127.0.0.1:{}", program.port))
         .arg(folders.path("project"))
         .output()
@@ -22,6 +25,13 @@ fn the_typescript_client_works_with_the_server() {
     let printed = String::from_utf8_lossy(&output.stdout);
     let errors = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{printed}{errors}");
-    assert_eq!(printed.lines().filter(|line| line.starts_with("ok ")).count(), 6, "{printed}");
+    assert_eq!(
+        printed
+            .lines()
+            .filter(|line| line.starts_with("ok "))
+            .count(),
+        6,
+        "{printed}"
+    );
     program.end();
 }

@@ -43,8 +43,13 @@ Options of browser setup:
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
-    Serve { options: Options, with_parent: bool },
-    BrowserSetup { base_dir: Option<PathBuf> },
+    Serve {
+        options: Options,
+        with_parent: bool,
+    },
+    BrowserSetup {
+        base_dir: Option<PathBuf>,
+    },
     #[cfg(target_os = "linux")]
     Service(service::Action),
     /// Connects one agent to a server behind a socket file.
@@ -53,6 +58,10 @@ enum Command {
     /// Part of reading the login shell's environment, see `login`.
     #[cfg(unix)]
     InSession(Vec<OsString>),
+    /// Leads to a server here through standard input and output. The app on Windows runs it in a
+    /// WSL distribution.
+    #[cfg(unix)]
+    Relay(String),
     /// Puts what Claude needs beside this program: the archive with this SHA-256, from standard
     /// input. `vanish-ssh` runs it.
     InstallClaude(String),
@@ -78,6 +87,13 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
         }
         #[cfg(unix)]
         Some(crate::login::COMMAND) => return Ok(Command::InSession(args.collect())),
+        #[cfg(unix)]
+        Some("relay") => {
+            let server = args.next().and_then(|server| server.into_string().ok());
+            return server
+                .map(Command::Relay)
+                .ok_or("relay needs the path of a socket or a port.".to_owned());
+        }
         Some("serve") => {}
         #[cfg(target_os = "linux")]
         Some("service") => return service_action(args).map(Command::Service),
@@ -159,7 +175,10 @@ fn service_action(mut args: impl Iterator<Item = OsString>) -> Result<service::A
         }
         Some("status") => Ok(service::Action::Status),
         Some("remove") => Ok(service::Action::Remove),
-        _ => Err(format!("Unknown command: service {}", action.to_string_lossy())),
+        _ => Err(format!(
+            "Unknown command: service {}",
+            action.to_string_lossy()
+        )),
     }
 }
 
@@ -181,6 +200,8 @@ pub fn main() -> ExitCode {
             eprintln!("{}", crate::login::run(&arguments));
             ExitCode::FAILURE
         }
+        #[cfg(unix)]
+        Ok(Command::Relay(server)) => relay(server),
         Ok(Command::InstallClaude(sha256)) => install_claude(&sha256),
         Ok(Command::Serve {
             options,
@@ -266,8 +287,30 @@ fn set_browser_up(base_dir: Option<PathBuf>) -> ExitCode {
 }
 
 #[cfg(unix)]
+fn relay(server: String) -> ExitCode {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build();
+    let done = runtime.and_then(|runtime| {
+        let done = runtime.block_on(vanish_ssh::relay(server));
+        // Its thread may still be reading standard input.
+        runtime.shutdown_background();
+        done
+    });
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(unix)]
 fn mcp_bridge() -> ExitCode {
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build();
     match runtime.and_then(|runtime| runtime.block_on(vanish_mcp::bridge::run())) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

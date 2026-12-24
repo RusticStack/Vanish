@@ -71,7 +71,10 @@ impl Records {
     /// A project that is not deleted.
     pub(crate) async fn project(&self, id: &ProjectId) -> Result<Option<ProjectRecord>, Error> {
         let id = id.clone();
-        let project = self.store.read(move |conn| reads::project(conn, &id)).await?;
+        let project = self
+            .store
+            .read(move |conn| reads::project(conn, &id))
+            .await?;
         Ok(project.filter(|project| project.deleted_at.is_none()))
     }
 
@@ -81,7 +84,10 @@ impl Records {
         id: &ThreadId,
     ) -> Result<Option<OrchestrationV2AppThread>, Error> {
         let id = id.clone();
-        let thread = self.store.read(move |conn| reads::thread(conn, &id)).await?;
+        let thread = self
+            .store
+            .read(move |conn| reads::thread(conn, &id))
+            .await?;
         Ok(thread.filter(|thread| thread.deleted_at.is_none()))
     }
 
