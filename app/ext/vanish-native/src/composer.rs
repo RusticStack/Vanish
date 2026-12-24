@@ -93,6 +93,7 @@ impl Drop for ComposerFiles {
 
 #[class]
 impl ComposerFiles {
+    /// `slot` names the text of the chat.
     pub fn new(server: String, thread: String, slot: String) -> Self {
         let target = Target {
             server: ServerKey::new(server),
