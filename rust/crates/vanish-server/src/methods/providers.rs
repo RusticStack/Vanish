@@ -80,6 +80,19 @@ pub(crate) fn environment(accounts: &Accounts, inherited: Env) -> Env {
     env
 }
 
+/// The environment with what the user's `PATH` has got since this process started.
+fn read_again() -> Env {
+    let mut env = vanish_providers::env::inherited();
+    #[cfg(windows)]
+    let saved = vanish_machine::saved_paths();
+    #[cfg(unix)]
+    let saved = crate::login::path();
+    for path in saved {
+        vanish_providers::env::add_folders(&mut env, std::env::split_paths(&path));
+    }
+    environment(&Accounts::Real, env)
+}
+
 /// The accounts of the settings, shown with what their last check said. Reads files, so call it off
 /// the async threads.
 ///
@@ -104,6 +117,7 @@ pub(crate) fn open(
     let options = Options {
         claude: Claude::new(worker),
         env: environment(accounts, vanish_providers::env::inherited()),
+        read_again: (*accounts == Accounts::Real).then_some(read_again as fn() -> Env),
         folder: home.to_owned(),
         cache: paths.provider_status_cache_dir.clone(),
         profiles: folder.join("antigravity"),

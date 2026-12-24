@@ -599,6 +599,7 @@ impl Chats {
     }
 
     async fn open_chat(&self, request: OpenSession) -> ProviderResult<Opened> {
+        self.providers.before_start(&self.id).await;
         let account = self
             .account()
             .filter(|account| account.enabled())
@@ -630,9 +631,14 @@ impl Chats {
             ));
         }
         let cwd = request.runtime_policy.cwd.clone().map(PathBuf::from);
-        self.bridge(&account, cwd.as_deref(), &request.thread_id)?
+        let opened = self
+            .bridge(&account, cwd.as_deref(), &request.thread_id)?
             .open(request)
-            .await
+            .await;
+        if opened.is_err() {
+            self.providers.start_failed(&account);
+        }
+        opened
     }
 }
 
