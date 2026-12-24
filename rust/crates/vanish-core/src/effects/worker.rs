@@ -138,6 +138,17 @@ pub struct LaunchSlot {
 }
 
 impl LaunchSlot {
+    /// A slot of no lane.
+    #[cfg(test)]
+    pub(super) fn detached(capacity: usize) -> Self {
+        Self {
+            capacity,
+            key: 0,
+            released: mpsc::unbounded_channel().0,
+            resend: None,
+        }
+    }
+
     /// The start waits for its turn: the lane may take other work in its place.
     pub fn release(&self) {
         // A lane that stopped has no slots to give.

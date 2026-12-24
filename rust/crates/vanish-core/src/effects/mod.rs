@@ -6,6 +6,7 @@ mod checkpoint;
 mod control;
 mod delivery;
 mod host;
+pub mod launches;
 mod pending;
 mod prompt;
 mod start_context;
@@ -19,6 +20,7 @@ use vanish_git::Git;
 use vanish_git::checkpoint::Checkpoints;
 
 pub use host::{Hold, Host, PromptCommandResult, RepositoryFolder, WorkspaceFailure};
+pub use launches::Launches;
 pub use worker::{Failure, LaunchSlot};
 
 use crate::Env;
