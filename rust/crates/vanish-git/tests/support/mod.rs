@@ -26,7 +26,7 @@ pub use recording::{Recording, Scenario};
 pub fn empty_config() -> &'static Path {
     static EMPTY: OnceLock<PathBuf> = OnceLock::new();
     EMPTY.get_or_init(|| {
-        let path = std::env::temp_dir().join(format!("vanish-git-empty-{}", std::process::id()));
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("vanish-git-empty");
         std::fs::write(&path, "").unwrap();
         path
     })
