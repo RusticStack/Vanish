@@ -32,6 +32,7 @@ use vanish_workspace::taskfolders::TaskFolders;
 use super::records::Records;
 use super::source::GitHost;
 use super::terminals::restore_thread;
+use super::texts::Texts;
 use super::thread_folders::{self, ThreadFolders};
 use crate::rpc::blocking;
 
@@ -73,6 +74,7 @@ pub(crate) struct CoreHost {
     pub(crate) task_folders: Arc<TaskFolders>,
     pub(crate) runner: Arc<dyn WorkspaceGit>,
     pub(crate) source: Arc<GitHost>,
+    pub(crate) texts: Arc<Texts>,
     pub(crate) assets: Assets,
     pub(crate) terminals: TerminalManager,
     pub(crate) scheduled: ScheduledTasks,
@@ -238,11 +240,9 @@ impl CoreHost {
 impl Host for CoreHost {
     fn generate_title<'a>(
         &'a self,
-        _request: &'a TitleRequest,
+        request: &'a TitleRequest,
     ) -> BoxFuture<'a, Result<String, String>> {
-        Box::pin(std::future::ready(Err(
-            "Titles are not generated yet.".to_owned()
-        )))
+        Box::pin(self.texts.title(request))
     }
 
     fn lease_turn_start<'a>(
