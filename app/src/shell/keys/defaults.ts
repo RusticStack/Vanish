@@ -13,7 +13,7 @@ export const APP_KEYBINDINGS: readonly KeyRule[] = [
 
 export const DEFAULT_KEYBINDINGS: readonly KeyRule[] = [
   ...APP_KEYBINDINGS,
-  { keys: "mod+b", command: "sidebar.toggle" },
+  { keys: "mod+b", command: "sidebar.toggle", when: "!terminalFocus" },
   { keys: "f6", command: "workspace.focusNext" },
   { keys: "shift+f6", command: "workspace.focusPrevious" },
   { keys: "mod+f6", command: "workspace.focusNext" },

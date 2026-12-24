@@ -28,6 +28,7 @@ mod model;
 mod optimistic;
 pub mod panel;
 pub mod preview;
+pub mod prompt_links;
 mod rewind;
 pub mod settings;
 mod shell;

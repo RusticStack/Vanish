@@ -45,6 +45,7 @@ pub use goal::{Goal, goal, token_text};
 pub use history::written_before;
 pub use kept::{Kept, read_kept, write_kept};
 pub use links::file_link;
+pub(crate) use links::without_context_links;
 pub use machines::{Machine, machines};
 pub use models::{
     Driver, Model, ModelOption, OptionChoice, OptionKind, OptionRole, OptionValue,

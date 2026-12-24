@@ -33,6 +33,7 @@ mod orca;
 pub mod pictures;
 mod preview;
 mod projects;
+mod prompt_links;
 mod pull_request;
 mod server;
 mod settings;
@@ -69,6 +70,7 @@ fn native(registry: &mut Registry) {
         .module::<connections::Connections>()
         .module::<machines::Machines>()
         .module::<projects::Projects>()
+        .module::<prompt_links::PromptLinks>()
         .module::<editors::Editors>()
         .module::<new_project::NewProjects>()
         .module::<pull_request::PullRequestChats>()
