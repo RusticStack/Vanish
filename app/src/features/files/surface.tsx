@@ -13,10 +13,11 @@ import { FileHeader } from "./header";
 import { ImageView } from "./image";
 import { MarkdownView } from "./markdown";
 import { AudioView, VideoView } from "./media";
+import { NotebookView } from "./notebook";
 import { LoadingFile, NoPreview, ReadFailure, Strip } from "./notices";
 import { saveCopy, reveal, revealLabel, type FilePlace, type Workspace } from "./open";
 import { fileName, isAbsolute, sizeText, wholePath } from "./paths";
-import { EXPLORER, explorerOpen, explorerWidth, markdownRendered, renderMarkdown, renderTable, setExplorerOpen, setExplorerWidth, tableRendered } from "./state";
+import { EXPLORER, explorerOpen, explorerWidth, isRendered, setExplorerOpen, setExplorerWidth, setRendered as remember } from "./state";
 import { TableView } from "./table";
 
 export interface FileSurfaceControl {
@@ -28,7 +29,8 @@ const READ = 1024 * 1024;
 
 const INSIDE = ["archive", "database", "font", "audio", "video"] as const;
 type Inside = (typeof INSIDE)[number];
-type Shown = "loading" | "failed" | "folder" | "image" | "none" | "markdown" | "table" | "text" | Inside;
+type Rendered = "markdown" | "table" | "notebook";
+type Shown = "loading" | "failed" | "folder" | "image" | "none" | Rendered | "text" | Inside;
 
 export function FileSurface(props: {
   at: Workspace;
@@ -70,11 +72,16 @@ export function FileSurface(props: {
   const dismissed = signal(0);
   const atLine = computed(() => props.place?.line !== undefined && props.place.request !== dismissed());
   const kind = computed(() => state()?.kind ?? "other");
-  const rendered = computed(() => !atLine() && (kind() === "markdown" ? markdownRendered(props.dialog ?? false) : kind() === "table" && tableRendered()));
+  const drawn = computed<Rendered | null>(() => {
+    const now = kind();
+    if (now === "notebook") return state()?.notebook ? now : null;
+    return now === "markdown" || now === "table" ? now : null;
+  });
+  const rendered = computed(() => !atLine() && drawn() !== null && isRendered(drawn()!, props.dialog ?? false));
   const setRendered = (on: boolean) => {
     dismissed.set(props.place?.request ?? 0);
-    if (untracked(kind) === "markdown") renderMarkdown(props.dialog ?? false, on);
-    else renderTable(on);
+    const now = untracked(drawn);
+    if (now) remember(now, props.dialog ?? false, on);
   };
   const wrap = signal(setting("wordWrap"));
 
@@ -82,13 +89,13 @@ export function FileSurface(props: {
     const phase = state()?.phase ?? "loading";
     if (phase === "none") return INSIDE.find((one) => one === kind()) ?? "none";
     if (phase !== "text") return phase;
-    return rendered() ? (kind() as "markdown" | "table") : "text";
+    return rendered() ? drawn()! : "text";
   });
 
   let text: TextControl | undefined;
   let explorer: ExplorerControl | undefined;
   let focusNext = false;
-  const find = () => (text && untracked(view) !== "table" ? text.find() : explorer?.search());
+  const find = () => (text ? text.find() : explorer?.search());
   props.control?.({ find });
 
   const open = (path: string, how: { preview: boolean; focus: boolean } & FilePlace) => {
@@ -151,6 +158,8 @@ export function FileSurface(props: {
         );
       case "table":
         return <TableView document={shown} />;
+      case "notebook":
+        return <NotebookView document={shown} />;
       case "text": {
         const focus = focusNext;
         focusNext = false;
@@ -188,6 +197,7 @@ export function FileSurface(props: {
                 wrap={wrap()}
                 onWrap={wrap.set}
                 source={view() === "text"}
+                drawn={drawn()}
                 rendered={rendered()}
                 onRendered={setRendered}
                 explorer={outside() ? undefined : treeWanted()}

@@ -6,9 +6,13 @@ import type { PathItem } from "./files";
 
 export interface TreeState { loading: boolean; busy: boolean; problem?: string | null; searching: boolean; truncated: boolean; someClosed: boolean; folders: boolean; empty: boolean; listing: number }
 export interface TreeRow { folder: boolean; ignored: boolean; loading: boolean; changed: boolean; failure?: string | null }
-export type FileKind = "text" | "markdown" | "table" | "html" | "diagram" | "image" | "video" | "audio" | "archive" | "database" | "font" | "other";
+export type FileKind = "text" | "markdown" | "table" | "notebook" | "html" | "diagram" | "image" | "video" | "audio" | "archive" | "database" | "font" | "other";
 export type FilePhase = "loading" | "text" | "image" | "folder" | "none" | "failed";
-export interface FileState { phase: FilePhase; kind: FileKind; path: string; bytes: number; lines: number; message?: string | null; generation: number; partial: boolean; offered: boolean; editable: boolean; readOnly: boolean; unsaved: boolean; saving: boolean; conflict: boolean; problem?: string | null; url?: string | null; table?: TableSize | null }
+export interface FileState { phase: FilePhase; kind: FileKind; path: string; bytes: number; lines: number; message?: string | null; generation: number; partial: boolean; offered: boolean; editable: boolean; readOnly: boolean; unsaved: boolean; saving: boolean; conflict: boolean; problem?: string | null; url?: string | null; table?: TableSize | null; notebook?: NotebookSize | null }
+export interface NotebookSize { language: string; cells: number }
+export type NotebookCellKind = "markdown" | "code" | "raw";
+export interface NotebookOutput { text?: string | null; image?: string | null }
+export interface NotebookCell { kind: NotebookCellKind; source: string; outputs: NotebookOutput[] }
 export interface TableSize { columns: string[]; rows: number; cut: boolean }
 export interface FoundPath { path: string; folder: boolean; ignored: boolean; hits: number[] }
 export interface FoundPaths { entries: FoundPath[]; more: boolean }
@@ -36,6 +40,7 @@ const harbor = (): Record<string, Content> => ({
   "data/harbor.sqlite": { bytes: 12_288 },
   "data/events.log": { text: Array.from({ length: 30_000 }, (_, n) => "2026-12-24T10:" + String(n % 60).padStart(2, "0") + ":00Z info job " + n + " taken by worker " + (n % 4) + ", kind mail, attempt 1").join("\n") + "\n" },
   "data/tides.csv": { text: "day,low,high,station\n" + Array.from({ length: 5000 }, (_, n) => n + "," + (n % 12) + ":" + String((n * 7) % 60).padStart(2, "0") + "," + ((n + 6) % 12) + ":" + String((n * 11) % 60).padStart(2, "0") + ",station " + (n % 9)).join("\n") + "\n" },
+  "data/tides.ipynb": { text: JSON.stringify({ nbformat: 4, metadata: { language_info: { name: "python" } }, cells: [{ cell_type: "markdown", source: ["# Tides\n", "The water by **hour**."] }, { cell_type: "code", source: ["levels = [1.2, 3.4]\n", "print(max(levels))"], outputs: [{ output_type: "stream", name: "stdout", text: ["3.4\n"] }, { output_type: "display_data", data: { "image/png": invented.files["assets/logo.png"]?.base64 } }] }, { cell_type: "raw", source: "kept as it is" }] }, null, 1) + "\n" },
   "docs/locked.md": { text: "# Locked\n\nThis file may only be read.\n" },
 });
 const lantern = () => { const all: Record<string, Content> = {}; for (let n = 0; n < 3000; n++) all["src/area" + (n % 60) + "/part" + (n % 7) + "/file" + n + ".ts"] = { text: "export const value" + n + " = " + n + ";\n" }; all["README.md"] = { text: "# paper-lantern\n" }; return all; };
@@ -44,7 +49,7 @@ const disk = (folder: string) => { let found = disks.get(folder); if (!found) di
 const ignoredIn = (path: string) => invented.ignored.some((entry) => path === entry || path === entry.replace(/\/$/, "") || entry.startsWith(path + "/") || path.startsWith(entry.replace(/\/?$/, "/")));
 const changedIn = (folder: string) => (folder.endsWith("refactor-queue") ? invented.scopes.workingTree.map((file) => file.path) : []);
 const natural = (a: string, b: string) => a.toLowerCase().localeCompare(b.toLowerCase(), undefined, { numeric: true });
-const kinds: [RegExp, FileKind][] = [[/\.(md|mdx|markdown|mdown|mkd)$/i, "markdown"], [/\.(csv|tsv)$/i, "table"], [/\.html?$/i, "html"], [/\.(mmd|mermaid)$/i, "diagram"], [/\.(apng|avif|bmp|gif|ico|jfif|jpe?g|png|svg|tiff?|webp)$/i, "image"], [/\.(mp4|webm|mov|mkv|avi|m4v|ogv)$/i, "video"], [/\.(mp3|wav|og[ga]|flac|aac|m4a|opus|aiff|weba)$/i, "audio"], [/\.(zip|jar|tar|gz|tgz)$/i, "archive"], [/\.(sqlite3?|db)$/i, "database"], [/\.(ttf|otf|woff2?)$/i, "font"]];
+const kinds: [RegExp, FileKind][] = [[/\.(md|mdx|markdown|mdown|mkd)$/i, "markdown"], [/\.(csv|tsv)$/i, "table"], [/\.ipynb$/i, "notebook"], [/\.html?$/i, "html"], [/\.(mmd|mermaid)$/i, "diagram"], [/\.(apng|avif|bmp|gif|ico|jfif|jpe?g|png|svg|tiff?|webp)$/i, "image"], [/\.(mp4|webm|mov|mkv|avi|m4v|ogv)$/i, "video"], [/\.(mp3|wav|og[ga]|flac|aac|m4a|opus|aiff|weba)$/i, "audio"], [/\.(zip|jar|tar|gz|tgz)$/i, "archive"], [/\.(sqlite3?|db)$/i, "database"], [/\.(ttf|otf|woff2?)$/i, "font"]];
 const kindOf = (path: string): FileKind => kinds.find(([ending]) => ending.test(path))?.[1] ?? "text";
 const childrenOf = (files: Record<string, Content>, folder: string) => { const folders = new Set<string>(), leaves: string[] = []; for (const path of Object.keys(files)) { if (!path.startsWith(folder)) continue; const rest = path.slice(folder.length), slash = rest.indexOf("/"); if (slash < 0) leaves.push(path); else folders.add(folder + rest.slice(0, slash)); } return { folders: [...folders].sort(natural), leaves: leaves.sort(natural) }; };
 
@@ -104,14 +109,18 @@ export class OpenFile {
     if (content.text === undefined) return this.#post({ phase: "none", kind: ["text", "image"].includes(this.#state.kind) ? "other" : this.#state.kind, bytes: content.bytes ?? 0 });
     const text = content.text, bytes = text.length;
     this.#text = this.#base = text;
-    const table = this.#state.kind === "table" ? this.#table(text) : null;
-    this.#post({ phase: "text", bytes, lines: text.split("\n").length - (text.endsWith("\n") ? 1 : 0), generation, partial: false, editable: bytes <= MB && this.path !== "docs/locked.md", readOnly: bytes > MB || this.path === "docs/locked.md", unsaved: false, conflict: false, table, message: null });
+    const table = this.#state.kind === "table" ? this.#table(text) : null, notebook = this.#state.kind === "notebook" ? this.#notebook(text) : null;
+    this.#post({ phase: "text", bytes, lines: text.split("\n").length - (text.endsWith("\n") ? 1 : 0), generation, partial: false, editable: bytes <= MB && this.path !== "docs/locked.md", readOnly: bytes > MB || this.path === "docs/locked.md", unsaved: false, conflict: false, table, notebook, message: null });
   }
+  #cells: NotebookCell[] = [];
+  #notebook(text: string): NotebookSize | null { try { const all = JSON.parse(text) as { metadata: { language_info: { name: string } }; cells: { cell_type: NotebookCellKind; source: string | string[]; outputs?: { text?: string[]; data?: Record<string, string> }[] }[] }; this.#cells = all.cells.map((cell) => ({ kind: cell.cell_type, source: [cell.source].flat().join(""), outputs: (cell.outputs ?? []).map((output) => (output.data?.["image/png"] ? { image: "data:image/png;base64," + output.data["image/png"] } : { text: (output.text ?? []).join("") })) })); return { language: all.metadata.language_info.name, cells: this.#cells.length }; } catch { return null; } }
+  /** A cell of a notebook, from 0. */
+  notebookCell(index: number): NotebookCell | null { return this.#cells[index] ?? null; }
   #table(text: string): TableSize { this.#rows = text.split("\n").filter(Boolean); const by = this.path.endsWith(".tsv") ? "\t" : ","; return { columns: cellsOf(this.#rows[0] ?? "", by), rows: Math.max(0, this.#rows.length - 1), cut: false }; }
   cells(row: number) { return cellsOf(this.#rows[row + 1] ?? "", this.path.endsWith(".tsv") ? "\t" : ","); }
   edit(text: string) { if (text === this.#text) return; this.#text = text; this.#post({ unsaved: text !== this.#base, problem: null }); if (this.#timer !== null) clearTimeout(this.#timer); this.#timer = setTimeout(() => this.save(), 500); }
   save() { if (this.#timer !== null) clearTimeout(this.#timer); this.#timer = null; if (this.#text === this.#base || this.#state.conflict) return; if (this.#text.includes("CONFLICT")) return this.#post({ conflict: true }); if (this.#text.includes("DISK FULL")) return this.#post({ problem: "There is not enough space on the disk." }); this.#write(); }
-  #write() { disk(this.folder)[this.path] = { text: this.#text }; this.#base = this.#text; const table = this.#state.kind === "table" ? this.#table(this.#text) : null; this.#post({ unsaved: false, conflict: false, problem: null, bytes: this.#text.length, table }); }
+  #write() { disk(this.folder)[this.path] = { text: this.#text }; this.#base = this.#text; const table = this.#state.kind === "table" ? this.#table(this.#text) : null, notebook = this.#state.kind === "notebook" ? this.#notebook(this.#text) : null; this.#post({ unsaved: false, conflict: false, problem: null, bytes: this.#text.length, table, notebook }); }
   /** The text without its front matter, for reading. */
   markdown() { const front = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(this.#text); return front ? this.#text.slice(front[0].length) : this.#text; }
   /** Ticks the box of one task, counted from 0 over the document. */

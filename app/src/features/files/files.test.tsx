@@ -195,3 +195,16 @@ test("a database shows its tables page by page", async () => {
   await app.press("visits (0 rows)");
   await app.waitFor("This table is empty.");
 });
+
+test("a notebook shows its cells with what they printed", async () => {
+  const app = await start();
+  await pick(app, "data/tides.ipynb");
+  await app.waitFor("python · 2");
+  expect(app.shows("3.4")).toBe(true);
+  expect(app.shows("label:Cell 2 output")).toBe(true);
+  expect(app.shows("kept as it is")).toBe(true);
+  await app.press("label:Show source");
+  await app.waitFor("label:Contents of tides.ipynb");
+  await app.press("label:Show notebook");
+  await app.waitFor("raw · 3");
+});

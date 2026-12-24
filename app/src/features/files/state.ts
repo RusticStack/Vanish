@@ -10,6 +10,7 @@ interface View {
   markdown: boolean;
   markdownInDialog: boolean;
   table: boolean;
+  notebook: boolean;
   /** The editor files are opened with. Null: the first one found. */
   editor: string | null;
   /** The open folders of the trees looked at last, by server and folder. */
@@ -24,6 +25,7 @@ const view = remembered<View>("vanish.files", "the files panel's view", {
   markdown: false,
   markdownInDialog: true,
   table: true,
+  notebook: true,
   editor: null,
   open: {},
 });
@@ -33,10 +35,9 @@ export const setExplorerOpen = (explorer: boolean) => view.change({ explorer });
 export const explorerWidth = () => view.now().explorerWidth;
 export const setExplorerWidth = (width: number) => view.change({ explorerWidth: Math.round(Math.min(EXPLORER.max, Math.max(EXPLORER.min, width))) });
 
-export const markdownRendered = (dialog: boolean) => (dialog ? view.now().markdownInDialog : view.now().markdown);
-export const renderMarkdown = (dialog: boolean, on: boolean) => view.change(dialog ? { markdownInDialog: on } : { markdown: on });
-export const tableRendered = () => view.now().table;
-export const renderTable = (table: boolean) => view.change({ table });
+/** Whether files of a kind show rendered. Markdown is remembered apart for the dialog. */
+export const isRendered = (kind: "markdown" | "table" | "notebook", dialog: boolean) => view.now()[kind === "markdown" && dialog ? "markdownInDialog" : kind];
+export const setRendered = (kind: "markdown" | "table" | "notebook", dialog: boolean, on: boolean) => view.change({ [kind === "markdown" && dialog ? "markdownInDialog" : kind]: on });
 
 export const chosenEditor = () => view.now().editor;
 export const chooseEditor = (editor: string) => view.change({ editor });
