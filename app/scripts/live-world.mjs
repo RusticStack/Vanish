@@ -27,7 +27,7 @@ export function world(folder) {
   const programs = /^(path|program(files|w6432|files\(x86\)))$/i;
   const others = Object.fromEntries(Object.entries(process.env).filter(([name]) => !programs.test(name)));
   const empty = at("programs").replaceAll("/", "\\");
-  const env = { ...others, PATH, ProgramFiles: empty, "ProgramFiles(x86)": empty, ProgramW6432: empty, NSH_HOME: process.env.NSH_HOME ?? join(homedir(), ".nsh"), HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, XDG_CONFIG_HOME: home, VANISH_REPLAY: "1", VANISH_REPLAY_PAUSE: "8", GIT_TERMINAL_PROMPT: "0" };
+  const env = { ...others, PATH, ProgramFiles: empty, "ProgramFiles(x86)": empty, ProgramW6432: empty, NSH_HOME: process.env.NSH_HOME ?? join(homedir(), ".nsh"), HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, XDG_CONFIG_HOME: home, VANISH_REPLAY: "1", GIT_TERMINAL_PROMPT: "0" };
   for (const name of ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "VANISH_HOME", "ORCA_HOME", "GIT_CONFIG_GLOBAL", "VANISH_REAL_ACCOUNTS"]) delete env[name];
   surroundings = env;
 

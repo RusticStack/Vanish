@@ -15,9 +15,8 @@ use base64::Engine as _;
 use base64::prelude::BASE64_STANDARD;
 use nsh_core::prelude::*;
 use vanish_client::ServerKey;
-use vanish_client::contracts::{AssetCreateUrlInput, AssetResource, methods};
+use vanish_client::contracts::AssetResource;
 
-use crate::ask::ask;
 use crate::live;
 
 pub fn register(registry: &mut Registry) {
@@ -49,12 +48,10 @@ fn resource(folder: &str, path: &str) -> Result<AssetResource, String> {
 
 /// Where a file of a folder can be loaded from, for a while.
 async fn address(server: &ServerKey, folder: &str, path: &str) -> Result<String, String> {
-    let resource = resource(folder, path)?;
     if crate::Live::fixtures() {
-        let input = AssetCreateUrlInput { resource };
-        let answer = ask::<methods::AssetsCreateUrl>(server, &input).await?;
-        return Ok(answer.relative_url);
+        return invented::address(folder, path);
     }
+    let resource = resource(folder, path)?;
     let address = live::command(|client| client.asset_address(server.clone(), resource)).await?;
     Ok(address.url)
 }

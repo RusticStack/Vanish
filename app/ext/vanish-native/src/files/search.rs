@@ -102,7 +102,7 @@ async fn list(
 ) -> Result<ProjectListEntriesResult, String> {
     let input = ProjectListEntriesInput {
         cwd: folder.to_owned(),
-        directory_path: (!path.is_empty()).then(|| path.to_owned()),
+        directory_path: Some(path.to_owned()),
     };
     ask::<methods::ProjectsListEntries>(server, &input).await
 }

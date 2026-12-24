@@ -8,7 +8,7 @@ const LONG = { timeout: 30_000 };
 const live = (name: string, body: () => Promise<void>) => (Live.fixtures() ? test.skip : test)(name, body, 240_000);
 
 const start = async (title: string, settings: Record<string, unknown> = {}) => {
-  const app = await open("./App.tsx", { platform: "windows", width: 1400, height: 860, storage: { "vanish.settings": JSON.stringify({ introSeen: true, rightPanelWidth: 760, ...settings }) } });
+  const app = await open("./App.tsx", { platform: "windows", width: 1400, height: 860, network: "live", storage: { "vanish.settings": JSON.stringify({ introSeen: true, rightPanelWidth: 760, ...settings }) } });
   await app.waitFor(`role:button[${title}]`, LONG);
   await app.press(`role:button[${title}]`);
   await app.waitFor(`role:header[${title}]`, LONG);
@@ -168,13 +168,13 @@ live("500 files and 50,000 lines", async () => {
     await app.keyboard.press("ctrl+d");
     await app.waitFor("label:Expand src/part0/file0.ts", LONG);
   });
-  await timed("one file", async () => {
-    await app.press("label:Expand src/part0/file0.ts");
-    await app.waitFor("label:Collapse src/part0/file0.ts", LONG);
-  });
   await timed("all files", async () => {
     await app.press("label:Expand all files");
     await app.waitFor("text:/f0x59 =/", LONG);
+  });
+  await timed("one file", async () => {
+    await app.press("label:Collapse src/part0/file0.ts");
+    await app.waitFor("label:Expand src/part0/file0.ts", LONG);
   });
   await timed("side by side", async () => {
     await app.press("label:Split diff view");

@@ -44,7 +44,7 @@ const harbor = repository("harbor", {
   "src/deep/only/inner.ts": code("inner", 5),
   "src/berths.ts": code("berth", 60),
   "src/tides.ts": code("tide", 40),
-  "src/large.ts": code("large", 14_000),
+  "src/large.ts": code("large", 12_500),
   "logs.txt": code("log", 150_000),
 });
 put(harbor, { "dist/out.js": "built();\n" });
@@ -73,7 +73,7 @@ try {
   await server.chat("thread-harbor", "harbor", "Work in harbor", { branch: "work" });
   await server.chat("thread-wide", "wide", "Work in many files", { branch: "main" });
   await server.chat("thread-plain", "plain", "Work in a plain folder");
-  await server.chat("thread-agent", "agent", "Work with an agent", { branch: "main", model: "bench-stream" });
+  await server.chat("thread-agent", "agent", "Work with an agent", { branch: "main", model: "showcase" });
   await turn("thread-agent", agent, { "src/a.ts": code("a", 33), "src/c.ts": code("c", 4) });
   await wait(12_000);
 

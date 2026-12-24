@@ -16,7 +16,7 @@ use vanish_client::files::{paths, picture, text};
 
 use super::touched::{self, Touch};
 use super::{invented, shared, small};
-use crate::ask::ask;
+use crate::ask::try_ask;
 use crate::live::Listening;
 use crate::work::{Listeners, Work};
 
@@ -27,6 +27,8 @@ const LOADED: u64 = 20 * 1024 * 1024;
 const LOADABLE: u64 = 100 * 1024 * 1024;
 /// The largest TIFF that is made into an image the app can draw.
 const TIFF: u64 = 50 * 1024 * 1024;
+const UNREADABLE: &str =
+    "The file could not be accessed or read. It may be missing or inaccessible.";
 /// A file that comes back on screen is read again when it is older than this.
 const OLD: Duration = Duration::from_secs(10);
 
@@ -524,15 +526,17 @@ impl Shared {
             relative_path: self.path.clone(),
             allow_missing: Some(true),
         };
-        match ask::<methods::ProjectsReadFile>(&self.server, &input).await {
+        match try_ask::<methods::ProjectsReadFile>(&self.server, &input).await {
             Ok(answer) => match wire::read(answer) {
                 Some(read) => Found::Text(read),
                 None => Found::Failed(format!("'{}' does not exist.", self.path)),
             },
-            Err(why) => match wire::failure(&why) {
+            Err(error) => match wire::failure(&error) {
                 Failure::NotAFile => Found::Folder,
                 Failure::Binary => Found::Unknown,
-                _ => Found::Failed(why),
+                Failure::Failed(_) => Found::Failed(UNREADABLE.to_owned()),
+                Failure::Other(why) => Found::Failed(why),
+                Failure::ChangedOnDisk | Failure::Unknown => Found::Failed(error.to_string()),
             },
         }
     }
@@ -668,14 +672,14 @@ impl Shared {
                 contents: write.text,
                 if_revisions: write.replaces,
             };
-            let answer = ask::<methods::ProjectsWriteFile>(&me.server, &input).await;
+            let answer = try_ask::<methods::ProjectsWriteFile>(&me.server, &input).await;
             let more = match answer {
                 Ok(_) => me.document.borrow_mut().saved(),
-                Err(why) => {
-                    let refusal = match wire::failure(&why) {
+                Err(error) => {
+                    let refusal = match wire::failure(&error) {
                         Failure::ChangedOnDisk => Refusal::ChangedOnDisk,
-                        Failure::Unknown => Refusal::Unknown(why),
-                        _ => Refusal::Failed(why),
+                        Failure::Unknown => Refusal::Unknown(error.to_string()),
+                        _ => Refusal::Failed(error.to_string()),
                     };
                     me.document.borrow_mut().refused(refusal);
                     false

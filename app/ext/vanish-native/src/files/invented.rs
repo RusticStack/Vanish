@@ -15,7 +15,7 @@ use vanish_client::files::document::revision;
 use vanish_client::files::search::letters;
 use vanish_client::files::wire::Turn;
 
-use crate::ask::SILENCE;
+use crate::ask::{SILENCE, because};
 
 const HARBOR: &str = "C:/work/harbor-api";
 const QUEUE: &str = "C:/work/worktrees/harbor-api/refactor-queue";
@@ -253,7 +253,6 @@ pub fn answer(method: &str, input: &Value) -> Option<Result<Value, String>> {
         "projects.searchContents" => Ok(search_contents(folder, input)),
         "projects.readFile" => read(folder, input),
         "projects.writeFile" => write(folder, input),
-        "assets.createUrl" => address(&input["resource"]),
         "review.getDiffPreview" => preview(folder, input),
         "review.getDiffFileContents" => contents(folder, field(input, "newPath")),
         "review.getBranchCommits" => Ok(commits(folder)),
@@ -396,14 +395,12 @@ fn read(folder: &str, input: &Value) -> Result<Value, String> {
                 "readOnly": path == "docs/locked.md",
             }))
         }
-        Some(_) => Err(format!(
-            "Workspace file '{path}' is binary and cannot be previewed as text."
-        )),
+        Some(_) => Err(because("binary_file", "The file is binary.")),
         None if files
             .keys()
             .any(|file| file.starts_with(&format!("{path}/"))) =>
         {
-            Err(format!("Workspace path is not a file: {path}"))
+            Err(because("path_not_file", "It is a folder."))
         }
         None if input["allowMissing"] == true => Ok(
             json!({ "relativePath": path, "contents": "", "byteLength": 0, "truncated": false, "exists": false }),
@@ -423,9 +420,7 @@ fn write(folder: &str, input: &Value) -> Result<Value, String> {
         {
             let now = revision(now);
             if text.contains("CONFLICT") || known.iter().all(|known| known.as_str() != Some(&now)) {
-                return Err(format!(
-                    "Workspace file '{path}' changed on disk and was not written."
-                ));
+                return Err(because("changed_on_disk", "The file changed on disk."));
             }
         }
         files.insert(path.to_owned(), Content::Text(text.to_owned()));
@@ -433,17 +428,12 @@ fn write(folder: &str, input: &Value) -> Result<Value, String> {
     })
 }
 
-fn address(resource: &Value) -> Result<Value, String> {
-    disk(field(resource, "cwd"), |files| {
-        match files.get(field(resource, "path")) {
-            Some(Content::Base64(image)) => Ok(
-                json!({ "relativeUrl": format!("data:image/png;base64,{image}"), "expiresAt": 0 }),
-            ),
-            Some(Content::Bytes(bytes)) => Ok(
-                json!({ "relativeUrl": super::as_url("application/octet-stream", bytes), "expiresAt": 0 }),
-            ),
-            _ => Err("The file could not be loaded.".to_owned()),
-        }
+/// A file as an address that has its bytes in itself.
+pub fn address(folder: &str, path: &str) -> Result<String, String> {
+    disk(folder, |files| match files.get(path) {
+        Some(Content::Base64(image)) => Ok(format!("data:image/png;base64,{image}")),
+        Some(Content::Bytes(bytes)) => Ok(super::as_url("application/octet-stream", bytes)),
+        _ => Err("The file could not be loaded.".to_owned()),
     })
 }
 

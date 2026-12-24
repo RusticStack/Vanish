@@ -362,7 +362,8 @@ impl Shared {
             let _place = me.reads.acquire().await;
             let input = ProjectListEntriesInput {
                 cwd: me.folder.clone(),
-                directory_path: (!path.is_empty()).then(|| path.clone()),
+                // Without a path the server lists every file, also those of closed folders.
+                directory_path: Some(path.clone()),
             };
             let answer = ask::<methods::ProjectsListEntries>(&me.server, &input).await;
             if answer.is_ok() {
