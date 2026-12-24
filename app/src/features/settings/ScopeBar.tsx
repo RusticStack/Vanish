@@ -6,16 +6,19 @@ import { scope, setScope } from "./scope";
 
 const ALL = "all";
 
-/** `oneServer` for a page about one server at a time. `projects={false}` when no project may differ. */
-export function ScopeBar(props: { projects?: boolean }) {
+/** The server a page about one server shows: the chosen one, or the first that answers. */
+export const oneServer = () => scope().server ?? (client().connections().find((server) => server.connected) ?? client().connections()[0])?.server;
+
+/** `one` for a page about one server at a time. `projects={false}` when no project may differ. */
+export function ScopeBar(props: { projects?: boolean; one?: boolean }) {
   const servers = () => client().connections();
   const projects = () => client().projects().filter((project) => !scope().server || project.server === scope().server || scope().project);
   const several = () => servers().length > 1;
   const label = (server: string) => servers().find((entry) => entry.server === server)?.label;
   return (
     <View class="flex-row flex-wrap items-center gap-2 px-1" role="group" accessibilityLabel="Whose settings these are">
-      <Text class="text-sm text-muted-foreground">Applying settings for</Text>
-      {props.projects === false ? (
+      <Text class="text-sm text-muted-foreground">{props.one ? "Showing" : "Applying settings for"}</Text>
+      {props.one ? null : props.projects === false ? (
         <Text class="text-sm text-foreground">all projects</Text>
       ) : (
         <Select
@@ -39,14 +42,14 @@ export function ScopeBar(props: { projects?: boolean }) {
       )}
       {several() ? (
         <View class="flex-row items-center gap-2">
-          <Text class="text-sm text-muted-foreground">{scope().server ? "on" : "across"}</Text>
+          <Text class="text-sm text-muted-foreground">{props.one ? "the server" : scope().server ? "on" : "across"}</Text>
           <Select
             size="compact"
             class="max-w-64"
             accessibilityLabel="Server"
-            value={scope().server ?? ALL}
+            value={props.one ? (oneServer() ?? null) : (scope().server ?? ALL)}
             options={[
-              { value: ALL, label: "All servers" },
+              ...(props.one ? [] : [{ value: ALL, label: "All servers" }]),
               ...servers().map((server) => ({ value: server.server, label: server.label, description: server.connected ? undefined : server.text })),
             ]}
             onChange={(value) => setScope(value === ALL ? {} : { server: value })}

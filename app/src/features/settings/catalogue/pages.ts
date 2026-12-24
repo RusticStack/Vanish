@@ -14,7 +14,6 @@ export const places: readonly Place[] = [
   { page: "providers", title: "Providers", terms: "accounts claude codex antigravity sign in login subscription models usage limits" },
   { page: "tools", id: "mcp-servers", title: "MCP servers", terms: "model context protocol tools connectors plugins integration" },
   { page: "tools", id: "agent-mcp-servers", title: "MCP servers of the agents", terms: "claude codex project own configuration" },
-  { page: "tools", id: "skills", title: "Skills", terms: "slash commands instructions enable disable" },
   { page: "browser", title: "Browser", terms: "preview web page automation" },
   { page: "scheduled", title: "Scheduled tasks", terms: "cron automation repeat timer recurring" },
   { page: "projects", id: "projects", title: "Projects", terms: "folders repositories workspace name icon rename remove" },

@@ -64,6 +64,8 @@ export const isListItem = (line: string) => ITEM.test(line);
  * the list: its marker goes, `clear` characters of it.
  */
 export function continueList(line: string): { insert: string; clear: number } {
+  const quote = /^(?:> ?)+/.exec(line)?.[0];
+  if (quote) return line.trim() === quote.trim() ? { insert: "", clear: line.length } : { insert: `\n${quote}`, clear: 0 };
   const item = ITEM.exec(line);
   if (!item) return { insert: "\n", clear: 0 };
   const [marker, indent, bullet, number, dot, space, task] = item;
