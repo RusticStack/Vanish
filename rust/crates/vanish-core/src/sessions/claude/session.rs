@@ -172,6 +172,7 @@ pub(super) struct Actor {
     updates: mpsc::Sender<ProviderResult<Update>>,
     outbox: VecDeque<Update>,
     pending_work: Arc<AtomicBool>,
+    going_on: Arc<AtomicBool>,
     query: Option<Query>,
     turn: Option<Turn>,
     /// The last finished turn: what a late report or a background subagent's request hangs on.
@@ -236,6 +237,7 @@ pub(super) struct Opening {
     pub title: Option<String>,
     pub updates: mpsc::Sender<ProviderResult<Update>>,
     pub pending_work: Arc<AtomicBool>,
+    pub going_on: Arc<AtomicBool>,
 }
 
 impl Actor {
@@ -265,6 +267,7 @@ impl Actor {
             updates: open.updates,
             outbox: VecDeque::new(),
             pending_work: open.pending_work,
+            going_on: open.going_on,
             query: None,
             turn: None,
             last: None,
@@ -331,6 +334,10 @@ impl Actor {
                 !self.background.is_empty()
                     || self.subagents.has_running()
                     || !self.wake.is_empty(),
+                Ordering::Relaxed,
+            );
+            self.going_on.store(
+                self.wake_requested || self.background.owes_report(),
                 Ordering::Relaxed,
             );
         }

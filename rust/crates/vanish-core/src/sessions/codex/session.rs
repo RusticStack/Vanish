@@ -1249,7 +1249,7 @@ impl CodexSession {
 
     // Closing
 
-    async fn shut(&self) -> Result<(), Cause> {
+    async fn shut(&self, archive: bool) -> Result<(), Cause> {
         let token = self.token;
         let running = self.with(move |state| state.running_work(token)).await?;
         if let Ok(codex) = self.codex() {
@@ -1269,12 +1269,29 @@ impl CodexSession {
             if let Some(error) = terminate(&codex, commands).await {
                 tracing::warn!(%error, "a command survived closing its Codex thread");
             }
+            // Archiving unloads the thread too. One without a turn has nothing to archive.
+            let archived = archive
+                && (codex.archive_thread(&self.native_id).await)
+                    .inspect_err(|error| tracing::warn!(%error, "Codex did not archive the thread"))
+                    .is_ok();
             // Lets the app-server unload the thread and its MCP servers.
-            if let Err(error) = codex.unsubscribe_thread(&self.native_id).await {
+            if !archived && let Err(error) = codex.unsubscribe_thread(&self.native_id).await {
                 tracing::debug!(%error, "Codex did not unload the thread");
             }
         }
         self.with(move |state| state.end_session(token)).await
+    }
+
+    async fn end(&self, archive: bool) -> ProviderResult<()> {
+        match self.shut(archive).await {
+            // A process that already ended has closed every session.
+            Err(cause) if !self.process.is_gone() => Err(failed(
+                ProviderErrorKind::CloseSession,
+                format!("Failed to close codex provider session {}.", self.native_id),
+                cause,
+            )),
+            _ => Ok(()),
+        }
     }
 
     // History
@@ -2417,17 +2434,24 @@ impl ProviderSession for CodexSession {
     }
 
     fn close(&self) -> BoxFuture<'_, ProviderResult<()>> {
-        Box::pin(async move {
-            match self.shut().await {
-                // A process that already ended has closed every session.
-                Err(cause) if !self.process.is_gone() => Err(failed(
-                    ProviderErrorKind::CloseSession,
-                    format!("Failed to close codex provider session {}.", self.native_id),
-                    cause,
-                )),
-                _ => Ok(()),
-            }
-        })
+        Box::pin(self.end(false))
+    }
+
+    fn can_archive(&self) -> bool {
+        true
+    }
+
+    fn close_and_archive(&self) -> BoxFuture<'_, ProviderResult<()>> {
+        Box::pin(self.end(true))
+    }
+
+    /// Loading the thread again takes Codex seconds, and the account's one process stays anyway.
+    fn viewed_idle_timeout(&self) -> Option<Duration> {
+        Some(Duration::from_mins(8))
+    }
+
+    fn releases_on_network_change(&self) -> bool {
+        true
     }
 
     fn apply_model_selection(

@@ -54,6 +54,7 @@ use crate::environment::Environment;
 use crate::host::assets::AssetHost;
 use crate::host::chats::ChatHost;
 use crate::host::cleanup::CleanupHost;
+use crate::host::computer::Computer;
 use crate::host::core::{CoreHost, Policy, Preparing};
 use crate::host::launch::ChatStarts;
 use crate::host::mcp::ToolHost;
@@ -64,7 +65,7 @@ use crate::host::source::Source;
 use crate::host::task_folders;
 use crate::host::terminals::TerminalHost;
 use crate::host::usage::UsageHost;
-use crate::host::workflows::WorkflowHost;
+use crate::host::workflows::{self, WorkflowHost};
 use crate::intake::Intake;
 use crate::lifecycle::Lifecycle;
 use crate::methods::machine::Machine;
@@ -437,6 +438,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             move || background.somebody_looks(&settings.settings())
         }),
     };
+    core.sessions
+        .use_machine(Arc::new(Computer(machine.local_servers.clone())));
     let preparing = Preparing::default();
     let mut terminals = vanish_terminal::Options::new(&paths.terminal_logs_dir);
     terminals.version = VERSION.to_owned();
@@ -757,6 +760,7 @@ fn start_core(server: &Arc<Server>, replay: bool) -> [JoinHandle<()>; 2] {
         }
     });
     let reactors = Arc::clone(&server.core.reactors);
+    reactors.use_schedule(workflows::next_run(server.scheduled.clone()));
     server.spawn(async move {
         if let Err(error) = reactors.run().await {
             tracing::error!(%error, "reactions to what agents do have stopped");

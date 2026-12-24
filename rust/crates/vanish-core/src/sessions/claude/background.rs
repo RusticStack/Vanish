@@ -273,6 +273,11 @@ impl Background {
         self.tasks.is_empty() && !self.wakeup && self.crons.is_empty()
     }
 
+    /// Something ended that the program will react to.
+    pub(super) fn owes_report(&self) -> bool {
+        !self.reports.is_empty()
+    }
+
     /// The notice for what ended since the last one.
     pub(super) fn take_notification(&mut self) -> Option<OrchestrationV2Notification> {
         let mut reports: Vec<Report> = std::mem::take(&mut self.reports)

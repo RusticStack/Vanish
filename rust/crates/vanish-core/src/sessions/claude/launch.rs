@@ -15,6 +15,7 @@ use vanish_contracts::{
 use super::ClaudeConfig;
 use super::model::CompiledModel;
 use crate::model::RuntimePolicy;
+use crate::sessions::THREAD_ENV;
 use crate::sessions::instructions::{
     self, BROWSER_TOOL_INSTRUCTIONS, DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH, Orchestration,
     Runtime,
@@ -316,6 +317,7 @@ pub(super) fn launch(
             env.push((name.clone(), value));
         }
     }
+    env.push((THREAD_ENV.to_owned(), app_thread.id.as_str().to_owned()));
 
     let mut additional_directories: Vec<PathBuf> = runtime.cwd.iter().map(PathBuf::from).collect();
     if let Some(roots) = runtime
