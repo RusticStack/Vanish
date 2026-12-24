@@ -5,7 +5,7 @@
 //
 // --linux names what rust/scripts/build-linux.sh wrote; without it the script is run here. Windows
 // and Linux packages carry it for computers reached over SSH.
-// --trial makes "Vanish Trial" with an id of its own, which can be installed beside the real one.
+// --trial makes VanishTrial with an id of its own, which can be installed beside the real one.
 //
 // NSH names the nsh program, ISCC the compiler of Inno Setup 6, when they are not where such
 // programs usually are. CARGO_TARGET_DIR is where Rust builds and where parts are kept.
@@ -37,7 +37,7 @@ const parts = join(built, "parts");
 const windows = target === "windows";
 const exe = windows ? ".exe" : "";
 const { version, build } = readVersion();
-const name = values.trial ? "Vanish Trial" : "Vanish";
+const name = values.trial ? "VanishTrial" : "Vanish";
 
 function run(program, args, cwd = app) {
   const shown = [program, ...args].join(" ");
@@ -168,23 +168,27 @@ for (const [to, from] of server) {
   if (!windows && statSync(from).isFile() && !to.endsWith(".zst")) chmodSync(join(folder, "server", to), 0o755);
 }
 
+if (!windows) {
+  cpSync(join(app, "scripts/install.sh"), join(folder, "install.sh"));
+  chmodSync(join(folder, "install.sh"), 0o755);
+}
+
 // nsh packed the folder before the server was in it.
-const plain = name.replaceAll(" ", "-");
 for (const file of readdirSync(out)) {
-  if (/\.(zip|gz)$|-setup\.exe$/.test(file) && (file.startsWith(`${name}.`) || file.startsWith(`${name}-`) || file.startsWith(`${plain}-`))) rmSync(join(out, file));
+  if (/\.(zip|gz)$|-setup\.exe$/.test(file) && (file.startsWith(`${name}.`) || file.startsWith(`${name}-`))) rmSync(join(out, file));
 }
 const machine = process.arch === "arm64" ? "aarch64" : "x86_64";
 const results = [];
 if (windows) {
-  results.push(`${plain}-${version}-windows-${machine}.zip`);
+  results.push(`${name}-${version}-windows-${machine}.zip`);
   // Windows' own tar writes zip files; the one of Git does not.
   run(join(process.env.SystemRoot ?? "C:\\Windows", "System32/tar.exe"), ["-a", "-c", "-f", results[0], name], out);
   const script = join(out, `${name}.iss`);
-  writeFileSync(script, installer(readFileSync(script, "utf8"), `${plain}-${version}-setup`));
+  writeFileSync(script, installer(readFileSync(script, "utf8"), `${name}-${version}-setup`));
   run(iscc, ["/Q", `/O${out}`, script], out);
-  results.push(`${plain}-${version}-setup.exe`);
+  results.push(`${name}-${version}-setup.exe`);
 } else {
-  results.push(`${plain}-${version}-linux-${machine}.tar.gz`);
+  results.push(`${name}-${version}-linux-${machine}.tar.gz`);
   run("tar", ["-czf", results[0], name], out);
 }
 
