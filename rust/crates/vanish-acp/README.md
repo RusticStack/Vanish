@@ -23,6 +23,8 @@ agent Vanish keeps. Nothing here reads a vendor's token files or calls a vendor'
   (confined to the session's folders), `display_text`. The bridge in `vanish-core`
   (`sessions/acp`) turns them into turns and items.
 - `prompt_blocks`: text and attachments as ACP content blocks.
+- `configured_mcp_servers`: the MCP servers a profile's `mcp_config.json` makes `agy` start by
+  itself, so that nobody starts them twice. Servers of its plugins are not looked up.
 
 ## What needs which `agy`
 
