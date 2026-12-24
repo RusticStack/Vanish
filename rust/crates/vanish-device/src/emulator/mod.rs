@@ -2,6 +2,7 @@
 
 mod control;
 mod input;
+pub(crate) mod turns;
 
 use std::fs::File;
 use std::net::{Ipv4Addr, TcpListener};
@@ -15,7 +16,7 @@ use crate::avd::Ini;
 use crate::error::{problem, with_details};
 use crate::sdk::{self, Sdk, Variables};
 
-pub(crate) use control::{Control, ControlError, Frame};
+pub(crate) use control::{Control, ControlError, Frame, Pictures};
 pub(crate) use input::Input;
 
 /// The console ports an emulator takes by itself, and more: adb learns of any from the emulator.
@@ -152,6 +153,9 @@ impl Start<'_> {
         command
             .args(["-avd", self.avd, "-port", &console.to_string()])
             .args(["-no-window", "-no-audio", "-no-boot-anim"])
+            // From a saved state it is there sooner, but often without its sensors or with a black
+            // screen, and it saves that again.
+            .arg("-no-snapshot-load")
             // Without a port of its own it neither has the interface nor says that it runs.
             .args(["-grpc", &control.to_string(), "-grpc-use-token"])
             .stdin(Stdio::null())

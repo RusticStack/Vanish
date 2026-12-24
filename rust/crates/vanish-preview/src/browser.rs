@@ -19,9 +19,9 @@ use crate::page::{Attached, Detached, NewWindow, Page, PageError, PageEvent, Pag
 /// `setAppBadge`.
 const BADGE_STUB: &str = r#"if (typeof WorkerNavigator === "function") for (const name of ["setAppBadge", "clearAppBadge"]) WorkerNavigator.prototype[name] = () => Promise.resolve();"#;
 
-/// What pages may do without asking. Only this computer's own servers count as loopback; other
-/// addresses of the local network stay closed.
-const PERMISSIONS: [&str; 2] = ["clipboardSanitizedWrite", "loopbackNetwork"];
+/// What pages may do without asking; everything else is refused. Not `loopbackNetwork`: a page that
+/// comes from this computer reaches its servers without it, and no other page shall.
+const PERMISSIONS: [&str; 1] = ["clipboardSanitizedWrite"];
 
 /// Windows of one page that nobody took yet. A page can open them without end.
 const NEW_WINDOWS: usize = 10;

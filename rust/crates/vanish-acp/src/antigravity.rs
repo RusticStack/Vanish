@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::ask::{ApprovalOption, Decision, Question, QuestionOption};
 use crate::error::Error;
-use crate::policy::{ApprovalPolicy, Disposition, RuntimeMode, RuntimePolicy};
+use crate::policy::{ApprovalPolicy, ChangedPaths, Disposition, RuntimeMode, RuntimePolicy};
 use crate::process::Launch;
 
 /// Environment variables that would make `agy` use a key or project the user did not choose
@@ -111,6 +111,7 @@ impl SignIn {
 
 /// `agy`'s data directory below a profile.
 const DATA_DIR: &str = "antigravity-acp";
+const USED: &str = "signed-in-here";
 
 const TEXT_LIMIT: usize = 8_000;
 const LABEL_LIMIT: usize = 512;
@@ -146,13 +147,7 @@ impl Profile {
                     .into(),
             ));
         }
-        // Hex keeps ids apart on file systems that ignore case.
-        let mut name = String::with_capacity(account.len() * 2);
-        for byte in account.bytes() {
-            // Writing to a String cannot fail.
-            let _ = write!(name, "{byte:02x}");
-        }
-        let directory = root.join(name);
+        let directory = Self::folder(root, account);
         let mut builder = std::fs::DirBuilder::new();
         builder.recursive(true);
         #[cfg(unix)]
@@ -163,6 +158,35 @@ impl Profile {
             format!("{}\n", sign_in.settings()),
         )?;
         Ok(Self { directory, sign_in })
+    }
+
+    fn folder(root: &Path, account: &str) -> PathBuf {
+        // Hex keeps ids apart on file systems that ignore case.
+        let mut name = String::with_capacity(account.len() * 2);
+        for byte in account.bytes() {
+            // Writing to a String cannot fail.
+            let _ = write!(name, "{byte:02x}");
+        }
+        root.join(name)
+    }
+
+    /// Whether somebody signed in to the folder of `account`: that was noted, or, from before it
+    /// was, there is a chat.
+    #[must_use]
+    pub fn is_used(root: &Path, account: &str) -> bool {
+        let folder = Self::folder(root, account);
+        let chats = std::fs::read_dir(folder.join(DATA_DIR).join("conversations"));
+        folder.join(USED).exists() || chats.is_ok_and(|mut chats| chats.next().is_some())
+    }
+
+    /// Notes that somebody signed in to this folder. `agy` does not say where it keeps that, and
+    /// it is not for this app to read.
+    ///
+    /// # Errors
+    ///
+    /// When the folder cannot be written.
+    pub fn mark_used(&self) -> Result<(), Error> {
+        Ok(std::fs::write(self.directory.join(USED), "")?)
     }
 
     #[must_use]
@@ -241,6 +265,8 @@ pub fn launch(
         auth_method: sign_in
             .filter(|sign_in| **sign_in != SignIn::Google)
             .map(SignIn::method),
+        own_files: Some(gemini_dir.join(app_data_dir).join("brain")),
+        gates: None,
     }
 }
 
@@ -400,6 +426,25 @@ pub fn permission_disposition(
         return Disposition::Ask;
     }
     base
+}
+
+/// Whether a call changes nothing but what belongs to the conversation: `agy` writes its plans or
+/// looks after its own background tasks. It asks for these too when it has to ask first, because
+/// that goes by the names of tools.
+#[must_use]
+pub fn is_housekeeping(
+    policy: &RuntimePolicy,
+    kind: &str,
+    changed: &ChangedPaths,
+    tool_call: &Value,
+) -> bool {
+    let own_file = matches!(kind, "edit" | "delete" | "move") && policy.keeps_to_own_files(changed);
+    let own_task = tool_call["name"] == "manage_task"
+        && matches!(
+            tool_call["rawInput"]["Action"].as_str(),
+            Some("list" | "status" | "kill")
+        );
+    own_file || own_task
 }
 
 /// Native questions share the permission method, but their choices are not approvals.
@@ -601,5 +646,42 @@ impl UpdateSteps {
                 })
                 .collect(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_plans_and_own_tasks_are_housekeeping() {
+        let folder = tempfile::tempdir().unwrap();
+        let brain = folder.path().join("brain");
+        let policy = RuntimePolicy {
+            cwd: Some(folder.path().join("work")),
+            own_files: Some(brain.clone()),
+            ..RuntimePolicy::default()
+        };
+        let edits = |paths: &[&Path]| {
+            let paths = paths.iter().map(|path| path.to_string_lossy().into_owned());
+            is_housekeeping(
+                &policy,
+                "edit",
+                &ChangedPaths::Known(paths.collect()),
+                &json!({"name": "write_file"}),
+            )
+        };
+        let plan = brain.join("s1").join("plan.md");
+        assert!(edits(&[&plan]));
+        assert!(!edits(&[&plan, &folder.path().join("work/a.txt")]));
+        assert!(!edits(&[&brain.join("..").join("settings.json")]));
+        assert!(!edits(&[]));
+
+        let task = |action: &str| {
+            let call = json!({"name": "manage_task", "rawInput": {"Action": action}});
+            is_housekeeping(&policy, "other", &ChangedPaths::default(), &call)
+        };
+        assert!(task("list") && task("status") && task("kill"));
+        assert!(!task("send_input") && !task(""));
     }
 }

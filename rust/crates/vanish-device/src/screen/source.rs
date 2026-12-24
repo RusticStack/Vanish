@@ -1,6 +1,7 @@
 //! Where the pictures of a device come from, and where what viewers do goes to.
 
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use rusty_h264_decoder::Decoder;
 use tokio::sync::{mpsc, watch};
@@ -11,15 +12,18 @@ use vanish_device_wire::Size;
 
 use super::picture::Raw;
 use super::{LINGER, Order, Screen};
-use crate::act::Act;
+use crate::act::{Act, is_typed};
 use crate::adb::AdbError;
-use crate::emulator::{self, Control, ControlError};
+use crate::emulator::{self, Control, ControlError, Frame, Pictures};
 use crate::error::{failed, problem, with_details};
 use crate::scrcpy::{self, Session, Unit, Video};
 use crate::service::{Devices, Target};
 
 /// The sizes phones are asked for, by the longer side: another size starts the video again.
 const VIDEO_SIZES: [u32; 5] = [800, 1200, 1600, 2000, 2800];
+
+/// An app takes what it pastes from the clipboard only when it gets to it.
+const PASTED_WITHIN: Duration = Duration::from_millis(400);
 
 /// Why a source ended.
 #[derive(Debug, thiserror::Error)]
@@ -49,17 +53,72 @@ impl From<Broken> for DeviceError {
 }
 
 enum Hand {
-    Emulator(Box<Control>, emulator::Input),
+    Emulator(Arc<Control>, emulator::Input),
     Phone(tokio::net::TcpStream, watch::Receiver<(u16, u16)>),
 }
 
 struct Source {
     pictures: watch::Receiver<Option<Raw>>,
-    /// Quarter turns of an emulator.
+    /// Quarter turns of an emulator's screen.
     turns: watch::Receiver<u8>,
     hand: Hand,
+    pasted: Option<Instant>,
     /// Reads the pictures. It ends with this, or alone when it broke.
     reader: JoinSet<Broken>,
+}
+
+/// Brings an emulator's pictures upright.
+struct Pictured {
+    control: Arc<Control>,
+    size: Size,
+    turned: watch::Sender<u8>,
+    pictures: watch::Sender<Option<Raw>>,
+}
+
+impl Pictured {
+    async fn read(
+        self,
+        mut stream: Pictures,
+        mut tells: watch::Receiver<Option<u8>>,
+    ) -> ControlError {
+        let mut last: Option<Frame> = None;
+        let mut asked = self.size;
+        loop {
+            tokio::select! {
+                frame = stream.next() => match frame {
+                    Ok(frame) => last = Some(frame),
+                    Err(error) => return error,
+                },
+                Ok(()) = tells.changed() => {}
+            }
+            let Some(frame) = &last else { continue };
+            let turns = tells.borrow().unwrap_or(frame.turns);
+            // One that lies on its side is asked for with the sides it has then.
+            let size = if (turns + frame.turns).is_multiple_of(2) {
+                self.size
+            } else {
+                Size {
+                    width: self.size.height,
+                    height: self.size.width,
+                }
+            };
+            if size != asked {
+                asked = size;
+                match self.control.pictures(size).await {
+                    Ok(pictures) => stream = pictures,
+                    Err(error) => return error,
+                }
+                continue;
+            }
+            self.turned.send_if_modified(|turned| {
+                let changed = *turned != turns;
+                *turned = turns;
+                changed
+            });
+            let picture = Raw::Rgb(frame.clone(), turns);
+            self.pictures.send_replace(Some(picture));
+        }
+    }
 }
 
 impl Source {
@@ -68,32 +127,34 @@ impl Source {
         endpoint: &emulator::Endpoint,
         size: Size,
     ) -> Result<Self, Broken> {
-        let control = Control::connect(endpoint).await?;
-        let mut stream = control.pictures(size).await?;
+        let control = Arc::new(Control::connect(endpoint).await?);
+        let stream = control.pictures(size).await?;
         let input =
             emulator::Input::new(&control, target.adb.clone(), target.serial.clone()).await?;
         let (sender, pictures) = watch::channel(None);
         let (turn, turns) = watch::channel(0);
+        let (told, tells) = watch::channel(None);
         let mut reader = JoinSet::new();
+        let (adb, serial) = (target.adb.clone(), target.serial.clone());
         reader.spawn(async move {
-            loop {
-                match stream.next().await {
-                    Ok(frame) => {
-                        turn.send_if_modified(|turns| {
-                            let changed = *turns != frame.turns;
-                            *turns = frame.turns;
-                            changed
-                        });
-                        sender.send_replace(Some(Raw::Rgb(frame)));
-                    }
-                    Err(error) => return error.into(),
-                }
+            if let Err(error) = emulator::turns::follow(&adb, &serial, &told).await {
+                tracing::debug!(%error, "an emulator does not tell how its screen is turned");
             }
+            // The pictures go on as the emulator turns them.
+            std::future::pending().await
         });
+        let pictured = Pictured {
+            control: Arc::clone(&control),
+            size,
+            turned: turn,
+            pictures: sender,
+        };
+        reader.spawn(async move { pictured.read(stream, tells).await.into() });
         Ok(Self {
             pictures,
             turns,
-            hand: Hand::Emulator(Box::new(control), input),
+            hand: Hand::Emulator(control, input),
+            pasted: None,
             reader,
         })
     }
@@ -111,11 +172,16 @@ impl Source {
             pictures,
             turns: watch::channel(0).1,
             hand: Hand::Phone(control, sizes),
+            pasted: None,
             reader,
         })
     }
 
     async fn act(&mut self, act: Act) -> Result<(), Broken> {
+        let pastes = matches!(&act, Act::Text(text) if !is_typed(text));
+        if pastes && let Some(at) = self.pasted {
+            tokio::time::sleep_until(at + PASTED_WITHIN).await;
+        }
         match &mut self.hand {
             Hand::Emulator(control, input) => {
                 input.turned(*self.turns.borrow());
@@ -127,6 +193,9 @@ impl Source {
                     scrcpy::write(control, &message).await?;
                 }
             }
+        }
+        if pastes {
+            self.pasted = Some(Instant::now());
         }
         Ok(())
     }
@@ -262,14 +331,17 @@ pub(super) async fn show(
         tokio::select! {
             order = acts.recv() => {
                 let Some(mut order) = order else { return Ok(()) };
-                // Of the movements that came meanwhile only the last counts.
                 loop {
-                    let later = acts.try_recv().ok();
-                    match (order, &later) {
-                        (Order::Act(act), Some(Order::Act(later))) if act.replaced_by(later) => {}
-                        (Order::Act(act), _) => source.act(act).await?,
+                    let mut later = acts.try_recv().ok();
+                    let gone = match (&order, &mut later) {
+                        (Order::Act(act), Some(Order::Act(later))) => act.goes_into(later),
+                        _ => false,
+                    };
+                    match order {
+                        Order::Act(_) if gone => {}
+                        Order::Act(act) => source.act(act).await?,
                         // It may have stopped waiting.
-                        (Order::Tell(done), _) => drop(done.send(())),
+                        Order::Tell(done) => drop(done.send(())),
                     }
                     match later {
                         Some(later) => order = later,

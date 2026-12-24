@@ -1,14 +1,24 @@
 // Stands in for Google's agy: `--version`, `acp` and `acp --login`. The file FAKE_SIGN_IN is the
-// stored sign-in. FAKE_LOG names a file that gets a line per start and request.
+// stored sign-in; without it, each folder has its own. FAKE_LOG names a file that gets a line per
+// start and request.
 import { appendFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 
-const { FAKE_LOG, FAKE_SIGN_IN } = process.env;
+const { FAKE_LOG } = process.env;
 const say = (line) => FAKE_LOG && appendFileSync(FAKE_LOG, `${line}\n`);
 const words = process.argv.slice(2);
+const option = (name) => words[words.indexOf(name) + 1];
+const FAKE_SIGN_IN = process.env.FAKE_SIGN_IN ?? join(option("--gemini-dir"), option("--app-data-dir"), "signed-in");
 say(`start ${words.join(" ")}`);
 const lines = createInterface({ input: process.stdin });
+if (!process.env.AGY_CLI_DISABLE_AUTO_UPDATE) say("may update itself");
 if (words.includes("--version")) {
+  // Its first start fails, as one does that takes too long.
+  if (process.env.FAKE_COLD && !existsSync(process.env.FAKE_COLD)) {
+    writeFileSync(process.env.FAKE_COLD, "");
+    process.exit(1);
+  }
   console.log(process.env.FAKE_VERSION ?? "1.5.30");
   process.exit(0);
 }

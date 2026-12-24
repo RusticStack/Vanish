@@ -2,7 +2,7 @@
 //! page; the path says what else happens, so that a test can see each of it.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use vanish_client::contracts::{
@@ -11,7 +11,7 @@ use vanish_client::contracts::{
     PreviewOpenInput, PreviewRuntime, PreviewSessionSnapshot as Session, lit,
 };
 use vanish_client::preview::Picture;
-use vanish_client::preview::wire::{FromViewer, MouseAction, Note, NoteTool, Place};
+use vanish_client::preview::wire::{ConsoleLine, FromViewer, MouseAction, Note, NoteTool, Place};
 
 use super::commands::BrowserServer;
 use super::view::{
@@ -25,6 +25,8 @@ const NOW: &str = "2026-12-23T20:00:00.000Z";
 
 thread_local! {
     static PAGES: RefCell<HashMap<String, BrowserPageState>> = RefCell::new(HashMap::new());
+    /// The tabs whose console was told.
+    static TOLD: RefCell<HashSet<String>> = RefCell::default();
     static NEXT: Cell<u32> = const { Cell::new(1) };
     static PICTURE: RefCell<Option<Arc<Picture>>> = const { RefCell::new(None) };
 }
@@ -56,6 +58,7 @@ pub fn open(thread: &str, input: &PreviewOpenInput) -> Session {
         automation_owner: None,
         reveal: input.reveal,
         reveal_request: None,
+        revealed: None,
         opener_tab_id: None,
         updated_at: NOW.to_owned(),
     };
@@ -329,6 +332,45 @@ pub fn recording() -> BrowserDownload {
         name: "recording.webm".to_owned(),
         bytes: 184_320.0,
     }
+}
+
+/// What the invented page logged, for whoever asks first.
+pub fn console(tab: &str) -> Option<Vec<ConsoleLine>> {
+    let line = |(number, level, text, place): (u64, &str, &str, Option<&str>)| ConsoleLine {
+        number,
+        level: level.to_owned(),
+        text: text.to_owned(),
+        place: place.map(|place| format!("http://localhost:5173/{place}")),
+    };
+    let lines = [
+        (1, "log", "42 orders loaded", Some("src/orders.js:18:11")),
+        (
+            2,
+            "debug",
+            "{page: 1, size: 50}",
+            Some("src/orders.js:19:11"),
+        ),
+        (
+            3,
+            "warning",
+            "Berth 2 has no crane",
+            Some("src/berths.js:7:13"),
+        ),
+        (
+            4,
+            "error",
+            "Uncaught TypeError: Cannot read properties of undefined (reading 'crane')\n    at free (http://localhost:5173/src/berths.js:12:31)\n    at http://localhost:5173/src/orders.js:24:5",
+            Some("src/berths.js:12:31"),
+        ),
+        (
+            5,
+            "error",
+            "Failed to load resource: the server responded with a status of 404 (Not Found)",
+            Some("api/tides:1"),
+        ),
+    ];
+    let first = TOLD.with_borrow_mut(|told| told.insert(tab.to_owned()));
+    first.then(|| lines.map(line).into())
 }
 
 /// A right click in the invented page finds a link everywhere.

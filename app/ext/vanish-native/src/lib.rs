@@ -172,6 +172,7 @@ impl Live {
 
     /// Delivers changes for as long as the app runs. Call it once and do not wait for it.
     pub async fn run() {
+        let _reached = preview::reach_servers();
         tokio::join!(live::run(), machines::run());
     }
 

@@ -9,7 +9,7 @@ use serde_json::json;
 use serde_json::value::RawValue;
 use tokio::sync::{OnceCell, watch};
 
-use super::console::RemoteObject;
+use super::console::{RemoteObject, Source, Stack, Thrown};
 use super::model::{Context, FrameKey, MAIN, OpenDialog, Pending, Request, Target, World};
 use super::{Chooser, Inner, Page, PageError, WORLD, media, metrics};
 use crate::browser::Download;
@@ -45,6 +45,7 @@ pub enum PageEvent<'a> {
         text: String,
         /// Logged by the page itself, not by the browser.
         by_page: bool,
+        place: Option<String>,
     },
     /// The main frame asks for a document. `number` tells its answers from those of others.
     NavigationStarted {
@@ -417,6 +418,13 @@ struct ConsoleCalled {
     kind: String,
     #[serde(default)]
     args: Vec<RemoteObject>,
+    stack_trace: Option<Stack>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExceptionThrown {
+    exception_details: Thrown,
 }
 
 #[derive(Deserialize)]
@@ -431,6 +439,8 @@ struct LogEntry {
     text: String,
     #[serde(default)]
     args: Vec<RemoteObject>,
+    #[serde(flatten)]
+    place: Source,
 }
 
 #[derive(Deserialize)]
@@ -590,6 +600,17 @@ impl Listener {
                     level: &event.kind,
                     text: texts.join(" "),
                     by_page: !event.args.is_empty(),
+                    place: event.stack_trace.and_then(Stack::place),
+                });
+            }
+            "Runtime.exceptionThrown" => {
+                let ExceptionThrown { exception_details } = parsed(method, params)?;
+                self.release(exception_details.exception.as_slice());
+                page.report(PageEvent::Console {
+                    level: "error",
+                    text: exception_details.text(),
+                    by_page: true,
+                    place: exception_details.place(),
                 });
             }
             "Log.entryAdded" => {
@@ -600,6 +621,7 @@ impl Listener {
                         level: &entry.level,
                         text: entry.text,
                         by_page: false,
+                        place: entry.place.place(),
                     });
                 }
             }

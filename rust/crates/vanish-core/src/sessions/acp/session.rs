@@ -187,7 +187,7 @@ impl AcpSession {
         let (wanted, runtime) = (selection.clone(), policy.clone());
         let mode = self
             .with(move |state| {
-                state.policy = settings::policy(&runtime);
+                state.policy = settings::policy(&state.shared, &runtime);
                 let interaction = runtime.interaction_mode;
                 state.runtime = runtime;
                 settings::mode(&state.info, &wanted, &state.policy, interaction)
@@ -198,8 +198,9 @@ impl AcpSession {
         }
         self.with(|state| {
             state.configured_mode = state.info.current_mode().1.map(str::to_owned);
+            state.hold_back()
         })
-        .await?;
+        .await??;
         Ok(())
     }
 

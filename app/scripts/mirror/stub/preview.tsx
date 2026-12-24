@@ -32,6 +32,8 @@ export type BrowserNoteTool = "select" | "region" | "draw" | "erase";
 export interface BrowserNoteMarks { tool: BrowserNoteTool; elements: number; regions: number; strokes: number; first?: string | null; style: { property: string; value: string }[] }
 export interface BrowserNote { pageUrl: string; pageTitle?: string | null; summary: string; details: unknown; picture?: Uint8Array | null }
 export interface BrowserFound { query: string; count: number; at: number; more: boolean }
+export type BrowserConsoleLevel = "error" | "warning" | "info" | "debug";
+export interface BrowserConsoleLine { number: number; level: BrowserConsoleLevel; text: string; place?: string | null }
 export interface BrowserShot { name: string; bytes: Uint8Array }
 export interface BrowserPlace { x: number; y: number; link?: string | null; image?: string | null; selected: boolean; editable: boolean }
 export type BrowserEdit = "cut" | "copy" | "paste" | "selectAll";
@@ -45,7 +47,7 @@ export interface BrowserDownload { id: string; name: string; bytes: number }
 export interface BrowserPageViewRef {
   focus(): void; navigate(url: string): boolean; go(delta: number): void; reload(): void; stop(): void; takeControl(): void; releaseControl(): void;
   answer(answer: BrowserAnswer): void; choose(menu: string, option: number): void; note(tool: BrowserNoteTool | null): void; noteStyle(property: string, value: string): void; noteDone(): void; retry(): void;
-  edit(edit: BrowserEdit): void; find(query: string, step: number): boolean; shoot(): boolean; record(on: boolean): boolean;
+  edit(edit: BrowserEdit): void; find(query: string, step: number): boolean; shoot(): boolean; record(on: boolean): boolean; console(on: boolean): void;
 }
 
 interface Chat { tabs: BrowserTab[]; listeners: Set<(news: BrowserNews) => void> }
@@ -98,6 +100,16 @@ const update = (tab: string, edit: Partial<BrowserPageState>) => {
   pages.set(tab, { ...(pages.get(tab) ?? nothing), ...edit });
   changed.update((n) => n + 1);
 };
+
+const consoleLines: BrowserConsoleLine[] = [
+  { number: 1, level: "info", text: "42 orders loaded", place: "http://localhost:5173/src/orders.js:18:11" },
+  { number: 2, level: "debug", text: "{page: 1, size: 50}", place: "http://localhost:5173/src/orders.js:19:11" },
+  { number: 3, level: "warning", text: "Berth 2 has no crane", place: "http://localhost:5173/src/berths.js:7:13" },
+  { number: 4, level: "error", text: "Uncaught TypeError: Cannot read properties of undefined (reading 'crane')\n    at free (http://localhost:5173/src/berths.js:12:31)\n    at http://localhost:5173/src/orders.js:24:5", place: "http://localhost:5173/src/berths.js:12:31" },
+  { number: 5, level: "error", text: "Failed to load resource: the server responded with a status of 404 (Not Found)", place: "http://localhost:5173/api/tides:1" },
+];
+/** The tabs whose console was told. */
+const consoleTold = new Set<string>();
 
 const noMarks = { elements: 0, regions: 0, strokes: 0, first: null, style: [] };
 /** A press with a tool, wherever it is. */
@@ -187,6 +199,7 @@ export function BrowserPageView(props: {
   onNote?: (event: BrowserNote) => void;
   onShot?: (event: BrowserShot) => void;
   onProblem?: (event: { message: string }) => void;
+  onConsole?: (event: { lines: BrowserConsoleLine[] }) => void;
   onPlace?: (event: BrowserPlace) => void;
   onLeave?: () => void;
 }) {
@@ -236,6 +249,11 @@ export function BrowserPageView(props: {
       update(props.tab!, { recording: on });
       if (!on) props.onDownload?.({ id: "recording_1", name: "recording.webm", bytes: 184_320 });
       return true;
+    },
+    console(on) {
+      if (!on || consoleTold.has(props.tab!)) return;
+      consoleTold.add(props.tab!);
+      props.onConsole?.({ lines: consoleLines });
     },
     retry: () => update(props.tab!, live),
   });

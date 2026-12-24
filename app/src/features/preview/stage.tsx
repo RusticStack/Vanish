@@ -2,7 +2,7 @@
 // floating player both show it.
 import { cleanup, computed, signal, Text, untracked, View, type JSX } from "nsh";
 import { FileDialog } from "nsh/desktop";
-import { Browser, BrowserPageView, type BrowserDialog, type BrowserDownload, type BrowserMenu, type BrowserNote, type BrowserPageState, type BrowserPageViewRef, type BrowserPlace, type BrowserPointer, type BrowserShot, type BrowserTab } from "vanish-native";
+import { Browser, BrowserPageView, type BrowserConsoleLine, type BrowserDialog, type BrowserDownload, type BrowserMenu, type BrowserNote, type BrowserPageState, type BrowserPageViewRef, type BrowserPlace, type BrowserPointer, type BrowserShot, type BrowserTab } from "vanish-native";
 import { attempt, copyReference, saveAs, type ChatHome } from "../../shell/api";
 import { Button, Card, CodeBlock, EmptyState, Icon, Input, Menu, toast, trackEditable, type MenuEntry } from "../../ui";
 
@@ -284,6 +284,7 @@ export function Stage(props: {
   onOpen: (url: string) => void;
   onNote?: (note: BrowserNote) => void;
   onShot?: (shot: BrowserShot) => void;
+  onConsole?: (lines: BrowserConsoleLine[]) => void;
   /** The keyboard should go on in the app. */
   onLeave: () => void;
 }) {
@@ -325,6 +326,7 @@ export function Stage(props: {
         onDownload={downloaded}
         onNote={(note) => props.onNote?.(note)}
         onShot={(shot) => props.onShot?.(shot)}
+        onConsole={(event) => props.onConsole?.(event.lines)}
         onProblem={(event) => toast({ type: "error", title: "The page could not be captured", description: event.message })}
         onPlace={place.set}
         onLeave={() => props.onLeave()}

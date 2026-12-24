@@ -159,6 +159,20 @@ test("a folder found by going through the folders becomes the project of a new t
   await app.waitFor("role:header[What should we build in orchard?]");
 });
 
+test("a folder chosen in the dialog of the system fills the field, only for this computer", async () => {
+  const app = await open("../../fixtures/two-servers.tsx", { platform: "windows", width: 1100, height: 900, storage: settled });
+  await app.waitFor("role:button[Refactor the event queue]");
+  await app.keyboard.press("mod+k");
+  await app.type("label:Commands", "add project");
+  await app.keyboard.press("enter");
+  await app.press("role:button[Browse…]");
+  await app.waitFor("No folders in here.");
+  expect(app.value("label:Folder")).toBe("C:/work/orchard/");
+  await app.press("label:Server");
+  await app.press("Workshop");
+  await app.waitFor("role:button[Browse…]", { state: "gone" });
+});
+
 test("a new thread leaves its project and takes another one, with its text", async () => {
   const app = await start();
   await app.type("label:Message", "Draw the map");

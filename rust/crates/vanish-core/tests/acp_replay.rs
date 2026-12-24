@@ -625,6 +625,8 @@ type Updates = mpsc::UnboundedReceiver<Option<ProviderResult<Update>>>;
 /// One provider session of the recording.
 struct Recorded {
     adapter: Arc<AcpAdapter>,
+    /// Where the agents get the folders that have them ask first.
+    gates: tempfile::TempDir,
     started: mpsc::UnboundedReceiver<Double>,
     /// Processes by their recorded number, in the order they started.
     doubles: Vec<(u64, Double)>,
@@ -732,9 +734,13 @@ impl Replay<'_> {
                 states: Mutex::new(states),
                 started: tx,
             });
+            let gates = tempfile::tempdir().expect("a folder");
             let config = AcpConfig {
                 instance_id: read(instance, "instance").expect("an instance"),
-                launch: vanish_acp::Launch::default(),
+                launch: vanish_acp::Launch {
+                    gates: Some(gates.path().to_owned()),
+                    ..vanish_acp::Launch::default()
+                },
                 default_model: None,
                 continuation_key: None,
                 enabled: true,
@@ -742,6 +748,7 @@ impl Replay<'_> {
             let (forward, updates) = mpsc::unbounded_channel();
             Recorded {
                 adapter: Arc::new(AcpAdapter::new(env, host, config)),
+                gates,
                 started,
                 doubles: Vec::new(),
                 updates,
@@ -997,6 +1004,9 @@ impl Replay<'_> {
                 .await
                 .map_err(|error| format!("{name} {error}"))?,
         };
+        if name == "startTurn" && actual.is_ok() {
+            self.asks_as_the_turn_says(s, id)?;
+        }
         match actual {
             Ok(value) if failed.is_null() => {
                 if recorded.is_null() {
@@ -1027,6 +1037,25 @@ impl Replay<'_> {
                     ))
                 }
             }
+        }
+    }
+
+    /// With full access the agent decides by its own settings, otherwise it has to ask.
+    fn asks_as_the_turn_says(&mut self, s: u64, id: u64) -> Result<(), String> {
+        let call = self
+            .rows
+            .iter()
+            .find(|row| row["k"] == "call" && row["id"] == id);
+        let mode = &call.ok_or("no such call")?["args"][0]["runtimePolicy"]["runtimeMode"];
+        let folders = std::fs::read_dir(self.recorded(s, &Value::Null).gates.path());
+        let decides = folders
+            .map_err(|error| error.to_string())?
+            .flatten()
+            .any(|folder| folder.path().join(".agents/open").exists());
+        if decides == (*mode == "full-access") {
+            Ok(())
+        } else {
+            Err(format!("with {mode} the agent decides itself: {decides}"))
         }
     }
 

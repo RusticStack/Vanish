@@ -248,6 +248,18 @@ pub struct Place {
     pub editable: bool,
 }
 
+/// A line of the page's console.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConsoleLine {
+    /// Larger than that of any line before it.
+    pub number: u64,
+    /// The browser's word for it, such as log, warning or error.
+    pub level: String,
+    pub text: String,
+    /// The address of the script or the file it is about, with the line and the column.
+    pub place: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "type",
@@ -325,6 +337,10 @@ pub enum FromServer {
     /// Why the viewer does not get the picture or the video.
     Failed {
         message: String,
+    },
+    /// New lines of the console, the oldest first.
+    Console {
+        lines: Vec<ConsoleLine>,
     },
     /// Of a newer server.
     #[serde(other)]
@@ -463,6 +479,11 @@ pub enum FromViewer {
     /// Records the page, or ends that and asks for the video.
     Record {
         on: bool,
+    },
+    /// Asks for the console: what is still known of it after this line, and what comes. Without a
+    /// line it ends.
+    Console {
+        after: Option<u64>,
     },
 }
 

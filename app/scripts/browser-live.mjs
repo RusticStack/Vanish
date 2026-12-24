@@ -22,13 +22,17 @@ const pages = {
   "/orders": page("Orders", `<h1>Orders</h1>${orders}`),
   "/quay": page("Quay", '<a href="/orders" style="display:block;height:90vh">To the orders</a>'),
   "/later": page("Later", "<h1>Later</h1>"),
+  "/beside": page("Beside", "<h1>Beside</h1>"),
+  "/talks": page("Talks", "<h1>Talks</h1><script>console.log('Ships', 3); console.warn('Berth 2 has no crane'); onclick = () => { throw new Error('Sunk'); };</script>"),
   // The page scrolls by itself, a step with every frame it draws.
   "/moving": page("Moving", `<h1>Moving</h1>${orders}<script>let y = 0;const step = () => { y = (y + 8) % 12000; scrollTo(0, y); requestAnimationFrame(step); };step();</script>`),
 };
+const show = (chat) => server.call("preview.open", { threadId: chat, url: "http://localhost:47632/orders", runtime: "server", reveal: true });
 const site = createServer((request, response) => {
   const url = new URL(request.url, "http://localhost");
-  // Somebody else opens a page in the chat, two seconds after this one was asked for.
-  if (url.pathname === "/later") setTimeout(() => server.call("preview.open", { threadId: "thread-harbor", url: "http://localhost:47632/orders", runtime: "server", reveal: true }).catch(console.error), 2000);
+  // Somebody else opens a page in a chat, two seconds after one of these was asked for.
+  const chat = { "/later": "thread-harbor", "/beside": "thread-nets" }[url.pathname];
+  if (chat) setTimeout(() => show(chat).catch(console.error), 2000);
   const body = url.pathname === "/found" ? page(`Found ${url.searchParams.get("q")}`, "<h1>Found</h1>") : pages[url.pathname];
   response.writeHead(body ? 200 : 404, { "content-type": "text/html; charset=utf-8" }).end(body ?? page("Nothing", "Nothing here"));
 });
@@ -42,6 +46,10 @@ try {
   await server.project("harbor", here.repository("harbor", { "README.md": "# Harbor\n", "berths.html": page("Berths", "<h1>Berths</h1><p>Four are free.</p>") }));
   await server.chat("thread-harbor", "harbor", "Look at the harbor", { branch: "main" });
   await server.chat("thread-crews", "harbor", "Look at the crews", { branch: "main" });
+  await server.chat("thread-nets", "harbor", "Mend the nets", { branch: "main" });
+  await server.chat("thread-crates", "harbor", "Count the crates", { branch: "main" });
+  // This page is there before the app is.
+  await show("thread-crates");
   console.log(`server ${server.url}, process ${server.pid}`);
   // A program without a window has no folder for its own files unless it is told one.
   result = await test("BrowserLive.test.tsx", { ...server, env: { ...server.env, VANISH_HOME: here.at("app") } }, options);

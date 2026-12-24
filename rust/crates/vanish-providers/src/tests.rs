@@ -458,6 +458,26 @@ async fn claude_signs_in_with_a_pasted_code() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_first_start_that_fails_is_tried_again() {
+    let mut setup = Setup::new();
+    let cold = setup.path("started-once").display().to_string();
+    setup.options.env.insert("FAKE_COLD".to_owned(), cold);
+    let providers = setup.start(&json!({ "antigravity": antigravity() }));
+    providers.check_new();
+    let failed = until(&providers, "antigravity", |provider| {
+        provider.status == State::Error
+    })
+    .await;
+    assert!(failed.message.unwrap().contains("local health check"));
+    let checked = until(&providers, "antigravity", |provider| {
+        provider.version.is_some()
+    })
+    .await;
+    assert_eq!(checked.status, State::Warning);
+    assert_eq!(setup.log(), "start --version\nstart --version\n");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn antigravity_signs_in_and_lists_its_models() {
     let setup = Setup::new();
     let providers = setup.start(&json!({ "antigravity": antigravity() }));
@@ -549,6 +569,95 @@ async fn antigravity_signs_in_and_lists_its_models() {
         .data_folder()
         .unwrap();
     assert_eq!(std::fs::read_dir(folder).unwrap().count(), 1);
+}
+
+/// Signs in to the default Antigravity account with `code`. Returns how that ended.
+async fn sign_in_with(providers: &Providers, code: &str) -> Phase {
+    let input = serde_json::from_value(json!({ "instanceId": "antigravity" })).unwrap();
+    let started = providers.start_sign_in(&input, "me").unwrap();
+    let asked = state(providers, "antigravity", "me", |state| {
+        state.phase == Phase::Waiting
+    })
+    .await;
+    let Some(Some(Interaction::Credentials(field))) = asked.interaction else {
+        panic!()
+    };
+    let answer = json!({
+        "instanceId": "antigravity",
+        "flowId": started.flow_id,
+        "interactionId": field.id,
+        "response": { "type": "credentials", "values": { "code": code } },
+    });
+    providers
+        .respond_to_sign_in(serde_json::from_value(answer).unwrap(), "me")
+        .await
+        .unwrap();
+    let ended = |state: &ProviderAuthState| matches!(state.phase, Phase::Succeeded | Phase::Failed);
+    state(providers, "antigravity", "me", ended).await.phase
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn antigravity_uses_the_sign_in_of_the_computer_until_one_is_made_here() {
+    let mut setup = Setup::new();
+    // Each folder has its own sign-in.
+    setup.options.env.remove("FAKE_SIGN_IN");
+    let theirs = setup.path("home/.gemini/antigravity-cli");
+    std::fs::create_dir_all(&theirs).unwrap();
+    std::fs::write(theirs.join("signed-in"), "theirs").unwrap();
+    let accounts = json!({ "antigravity": antigravity(), "second": antigravity() });
+    let folder = |providers: &Providers, name: &str| {
+        let account = providers.account(&id(name)).unwrap();
+        account.antigravity().unwrap().data_folder().unwrap()
+    };
+    let is_ready = |provider: &ServerProvider| provider.status == State::Ready;
+    let sessions = || setup.log().matches("session/new\n").count();
+
+    let providers = setup.start(&accounts);
+    providers.check_new();
+    let ready = until(&providers, "antigravity", is_ready).await;
+    assert_eq!(json!(ready.models)[0]["slug"], "gemini-a");
+    assert_eq!(folder(&providers, "antigravity"), theirs);
+    let second = until(&providers, "second", |provider| provider.version.is_some()).await;
+    assert_eq!(second.auth.status, Auth::Unknown);
+    assert!(folder(&providers, "second").starts_with(setup.path("profiles")));
+    assert_eq!(sessions(), 1);
+
+    providers.sign_out(&id("antigravity")).await.unwrap_err();
+    assert_eq!(sign_in_with(&providers, "bad-code").await, Phase::Failed);
+    assert_eq!(folder(&providers, "antigravity"), theirs);
+
+    // The next start knows the models without asking.
+    let cache = setup.path("cache");
+    let kept = async {
+        while crate::snapshot::read_cache(&cache, &id("antigravity"))
+            .is_none_or(|kept| kept.models.is_empty())
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(LONG, kept).await.unwrap();
+    let providers = setup.start(&accounts);
+    providers.check_new();
+    let account = providers.account(&id("antigravity")).unwrap();
+    while !account.is_checked() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    until(&providers, "antigravity", is_ready).await;
+
+    assert_eq!(
+        sign_in_with(&providers, "good-code").await,
+        Phase::Succeeded
+    );
+    let ours = folder(&providers, "antigravity");
+    assert!(ours.starts_with(setup.path("profiles")));
+    assert!(ours.join("signed-in").exists());
+    assert_eq!(sessions(), 2);
+    assert_eq!(folder(&setup.start(&accounts), "antigravity"), ours);
+
+    providers.sign_out(&id("antigravity")).await.unwrap();
+    assert!(!ours.join("signed-in").exists());
+    let kept = std::fs::read_to_string(theirs.join("signed-in")).unwrap();
+    assert_eq!(kept, "theirs");
 }
 
 #[tokio::test(flavor = "multi_thread")]

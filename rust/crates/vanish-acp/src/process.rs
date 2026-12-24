@@ -22,6 +22,11 @@ pub struct Launch {
     pub cwd: Option<PathBuf>,
     /// The ACP `authenticate` method to call before the session opens.
     pub auth_method: Option<&'static str>,
+    /// Where the agent keeps files of its own, such as its plans.
+    pub own_files: Option<PathBuf>,
+    /// Where each program gets a folder that has it ask before it changes something, see
+    /// [`crate::Agent::ask_first`]. Without one, its own settings decide.
+    pub gates: Option<PathBuf>,
 }
 
 /// Values in `env` may be secrets, so only their names are printed.
@@ -33,6 +38,8 @@ impl fmt::Debug for Launch {
             .field("env", &self.env.keys().collect::<Vec<_>>())
             .field("cwd", &self.cwd)
             .field("auth_method", &self.auth_method)
+            .field("own_files", &self.own_files)
+            .field("gates", &self.gates)
             .finish()
     }
 }

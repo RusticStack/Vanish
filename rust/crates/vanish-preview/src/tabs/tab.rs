@@ -1,6 +1,7 @@
 //! One tab: its page, what the page last did, and who looks at it.
 
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
@@ -13,7 +14,7 @@ use vanish_contracts::{
     PreviewAutomationConsoleEntry, PreviewAutomationLoadError, PreviewAutomationNetworkEntry,
     PreviewNavStatus, PreviewSessionSnapshot, PreviewViewportSetting,
 };
-use vanish_preview_wire::stream::{Controller, FromServer};
+use vanish_preview_wire::stream::{ConsoleLine, Controller, FromServer};
 use vanish_preview_wire::viewport;
 
 use super::Service;
@@ -29,8 +30,8 @@ use crate::recording::{Recorder, Recording};
 use crate::viewer::Viewer;
 
 pub(crate) const NAVIGATION_TIMEOUT: Duration = Duration::from_secs(15);
-/// What an agent reads of a page's messages and requests.
-const DIAGNOSTICS: usize = 200;
+/// What an agent and a viewer read of a page's messages and requests.
+pub(crate) const DIAGNOSTICS: usize = 200;
 const ACTIONS: usize = 50;
 
 /// How a tab's first page went; none while it loads.
@@ -57,6 +58,14 @@ pub(crate) struct Tab {
     /// How many viewers look.
     pub(crate) watched: watch::Sender<usize>,
     state: Mutex<State>,
+}
+
+/// A line of the page's console.
+pub(crate) struct Logged {
+    /// Larger than that of any line before it.
+    number: u64,
+    pub(crate) entry: PreviewAutomationConsoleEntry,
+    place: Option<String>,
 }
 
 /// The names under which an agent knows the elements of its last snapshot.
@@ -100,7 +109,7 @@ pub(crate) struct State {
     pub(crate) downloads: Vec<Saved>,
     /// Downloads that go on.
     pub(super) downloading: usize,
-    pub(crate) console: VecDeque<PreviewAutomationConsoleEntry>,
+    pub(crate) console: VecDeque<Logged>,
     pub(crate) network: VecDeque<PreviewAutomationNetworkEntry>,
     pub(crate) actions: VecDeque<PreviewAutomationActionEvent>,
     pub(crate) setting: PreviewViewportSetting,
@@ -221,8 +230,36 @@ impl Tab {
         failed.filter(|_| self.page.url().starts_with("chrome-error://"))
     }
 
-    pub(super) fn log_console(&self, entry: PreviewAutomationConsoleEntry) {
-        keep(&mut self.state().console, entry, DIAGNOSTICS);
+    pub(super) fn log_console(&self, entry: PreviewAutomationConsoleEntry, place: Option<String>) {
+        // Of the whole server: a tab that crashed goes on under its name, without its lines.
+        static LINES: AtomicU64 = AtomicU64::new(1);
+        let viewers = {
+            let mut state = self.state();
+            let number = LINES.fetch_add(1, Ordering::Relaxed);
+            let line = Logged {
+                number,
+                entry,
+                place,
+            };
+            keep(&mut state.console, line, DIAGNOSTICS);
+            state.viewers.clone()
+        };
+        for viewer in viewers {
+            viewer.logged();
+        }
+    }
+
+    /// The lines of the console after this one, as far as they are still known.
+    pub(crate) fn console_after(&self, after: u64) -> Vec<ConsoleLine> {
+        let line = |logged: &Logged| ConsoleLine {
+            number: logged.number,
+            level: logged.entry.level.clone(),
+            text: logged.entry.text.clone(),
+            place: logged.place.clone(),
+        };
+        let state = self.state();
+        let new = state.console.iter().filter(|line| line.number > after);
+        new.map(line).collect()
     }
 
     pub(super) fn log_request(&self, entry: PreviewAutomationNetworkEntry) {

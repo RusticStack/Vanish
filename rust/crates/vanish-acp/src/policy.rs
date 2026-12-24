@@ -58,6 +58,8 @@ pub struct RuntimePolicy {
     pub cwd: Option<PathBuf>,
     /// The thread's other folders; they count like `cwd`.
     pub extra_roots: Vec<PathBuf>,
+    /// See [`crate::Launch::own_files`].
+    pub own_files: Option<PathBuf>,
 }
 
 /// Answer to a permission request before the user is involved.
@@ -290,34 +292,52 @@ impl RuntimePolicy {
         }
     }
 
+    /// `cwd` as an absolute folder.
+    fn folder(&self) -> Option<PathBuf> {
+        self.cwd
+            .as_deref()
+            .filter(|cwd| !cwd.to_string_lossy().trim().is_empty())
+            .and_then(|cwd| absolute(cwd, std::env::current_dir().ok().as_deref()))
+    }
+
     fn keeps_in_workspace(&self, writable_roots: &[PathBuf], changed: &ChangedPaths) -> bool {
+        let cwd = self.folder();
+        let roots = cwd.iter().chain(writable_roots).chain(&self.extra_roots);
+        self.keeps_in(roots, changed)
+    }
+
+    pub(crate) fn keeps_to_own_files(&self, changed: &ChangedPaths) -> bool {
+        self.keeps_in(&self.own_files, changed)
+    }
+
+    fn keeps_in<'a>(
+        &self,
+        roots: impl IntoIterator<Item = &'a PathBuf>,
+        changed: &ChangedPaths,
+    ) -> bool {
         let ChangedPaths::Known(changed) = changed else {
             return false;
         };
         if changed.is_empty() {
             return false;
         }
-        let cwd = self
-            .cwd
-            .as_deref()
-            .filter(|cwd| !cwd.to_string_lossy().trim().is_empty())
-            .and_then(|cwd| absolute(cwd, std::env::current_dir().ok().as_deref()));
+        let cwd = self.folder();
         let cwd = cwd.as_deref();
-        let roots: Vec<PathBuf> = cwd
-            .and_then(canonical_for_containment)
+        let roots: Vec<PathBuf> = roots
             .into_iter()
-            .chain(
-                writable_roots
-                    .iter()
-                    .chain(&self.extra_roots)
-                    .filter_map(|root| canonical_for_containment(&absolute(root, cwd)?)),
-            )
+            .filter_map(|root| canonical_for_containment(&absolute(root, cwd)?))
             .collect();
         changed.iter().all(|path| {
             absolute(Path::new(path), cwd)
                 .and_then(|path| canonical_for_containment(&path))
                 .is_some_and(|path| roots.iter().any(|root| is_within(&path, root)))
         })
+    }
+
+    /// Whether some change is not the agent's to decide, so that it has to ask first.
+    #[must_use]
+    pub fn holds_back(&self) -> bool {
+        self.disposition(Some("execute"), &ChangedPaths::Unknown) != Disposition::Allow
     }
 
     /// The answer for a tool of ACP kind `kind` that changes `changed`.

@@ -1,5 +1,6 @@
 //! Who looks at a tab: the pictures and messages they are sent, and what they do in it.
 
+mod console;
 mod find;
 mod input;
 mod keep;
@@ -31,6 +32,7 @@ use crate::cdp::{CdpError, Events, Nothing};
 use crate::control::ViewerId;
 use crate::page::{OwnSession, PageError, Size};
 use crate::tabs::{Needed, Tab};
+use console::Console;
 use input::Hands;
 use outbox::{Outbox, Picture};
 
@@ -76,6 +78,7 @@ pub(crate) struct Viewer {
     /// Something waits in the outbox.
     ready: Notify,
     hands: Mutex<Hands>,
+    console: Mutex<Console>,
     /// The size it has room for, with a number that grows with every wish of any viewer.
     wanted: Mutex<Option<(u64, Size)>>,
 }
@@ -179,6 +182,7 @@ impl Viewer {
             outbox: Mutex::default(),
             ready: Notify::new(),
             hands: Mutex::default(),
+            console: Mutex::default(),
             wanted: Mutex::new(None),
         });
         viewer.session.listen(Arc::new(Cast(viewer.this.clone())));
@@ -662,6 +666,7 @@ impl Viewer {
                 max_width,
                 max_height,
             } => self.set_cap(max_width, max_height),
+            FromViewer::Console { after } => self.follow_console(after),
             _ if !self.can_operate => {}
             message => self.act(message),
         }

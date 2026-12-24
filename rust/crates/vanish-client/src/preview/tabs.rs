@@ -31,6 +31,30 @@ pub struct Happened {
     pub closed: Vec<Closed>,
 }
 
+/// How far a server was when the app looked: what it shows after that is new.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mark {
+    epoch: String,
+    revision: u64,
+}
+
+impl Mark {
+    fn is_before(&self, epoch: &str, tab: &Session) -> bool {
+        // Another run of the server began after it.
+        let shown = |revealed| self.epoch != epoch || revealed > self.revision;
+        tab.revealed.is_some_and(shown)
+    }
+}
+
+impl From<&PreviewListResult> for Mark {
+    fn from(list: &PreviewListResult) -> Self {
+        Self {
+            epoch: list.server_epoch.clone(),
+            revision: list.revision,
+        }
+    }
+}
+
 /// What an event of the server led to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
@@ -51,7 +75,7 @@ pub struct Tabs {
     sessions: Vec<Session>,
     /// Tabs this app closes: gone from sight before the server says so.
     closing: HashSet<String>,
-    /// The first list came. What is in it was there before and is not shown by itself.
+    /// The first list came.
     listed: bool,
     /// The newest event heard while no list was there.
     early: Option<(String, u64)>,
@@ -78,6 +102,16 @@ impl Tabs {
         self.epoch.is_some()
     }
 
+    /// How far they are; none while they are not current.
+    #[must_use]
+    pub fn mark(&self) -> Option<Mark> {
+        let epoch = self.epoch.clone()?;
+        Some(Mark {
+            epoch,
+            revision: self.revision,
+        })
+    }
+
     /// The tabs in the order they were opened, without those being closed.
     pub fn all(&self) -> impl Iterator<Item = &Session> {
         let shown = |tab: &&Session| !self.closing.contains(&tab.tab_id);
@@ -90,8 +124,9 @@ impl Tabs {
         self.early = None;
     }
 
-    /// Takes the answer to `preview.list`.
-    pub fn list(&mut self, list: PreviewListResult) -> Step {
+    /// Takes the answer to `preview.list`. Of the first one only what was to be shown after `since`
+    /// is news: the rest was there before the app was.
+    pub fn list(&mut self, list: PreviewListResult, since: Option<&Mark>) -> Step {
         let overtaken = self.early.take().is_some_and(|(epoch, revision)| {
             epoch != list.server_epoch || revision > list.revision
         });
@@ -100,14 +135,19 @@ impl Tabs {
         {
             return Step::Ask;
         }
-        self.epoch = Some(list.server_epoch);
+        self.epoch = Some(list.server_epoch.clone());
         self.revision = list.revision;
         let here = |tab: &Session| tab.thread_id == self.thread;
         let sessions = list.sessions.into_iter().filter(here).collect();
         let first = !std::mem::replace(&mut self.listed, true);
         let mut happened = self.replace(sessions);
         if first {
-            happened.revealed.clear();
+            let is_new =
+                |tab: &Session| since.is_some_and(|since| since.is_before(&list.server_epoch, tab));
+            happened.revealed.retain(|reveal| {
+                let mut tabs = self.sessions.iter();
+                tabs.any(|tab| tab.tab_id == reveal.tab && is_new(tab))
+            });
         }
         self.closing
             .retain(|tab| self.sessions.iter().any(|held| held.tab_id == *tab));
@@ -314,7 +354,7 @@ mod tests {
     fn only_what_comes_after_the_first_list_is_shown_by_itself() {
         let shown = json!({ "reveal": true });
         let mut tabs = Tabs::new("a");
-        let first = happened(tabs.list(list(1, &[tab("tab1", shown.clone())])));
+        let first = happened(tabs.list(list(1, &[tab("tab1", shown.clone())]), None));
         assert_eq!(first, Happened::default());
 
         let next = happened(tabs.event(opened(2, &tab("tab2", shown.clone()))));
@@ -349,17 +389,37 @@ mod tests {
             tabs.event(opened(9, &tab("tab4", shown.clone()))),
             Step::Nothing
         );
-        assert_eq!(tabs.list(list(8, &[])), Step::Ask);
-        let after = happened(tabs.list(list(9, &[asked.clone(), tab("tab4", shown)])));
+        assert_eq!(tabs.list(list(8, &[]), None), Step::Ask);
+        let after = happened(tabs.list(list(9, &[asked.clone(), tab("tab4", shown)]), None));
         assert_eq!(after.revealed, [reveal("tab4", false)]);
         assert_eq!(after.closed.len(), 2);
+    }
+
+    #[test]
+    fn a_chat_seen_for_the_first_time_shows_what_came_after_the_mark() {
+        let mark = Mark::from(&list(4, &[]));
+        let tabs = [
+            tab("tab1", json!({ "reveal": true, "revealed": 4 })),
+            tab("tab2", json!({ "reveal": true, "revealed": 5 })),
+            tab("tab3", json!({ "reveal": false })),
+        ];
+        let revealed = |epoch: &str, since: Option<&Mark>| {
+            let mut answer = list(9, &tabs);
+            answer.server_epoch = epoch.to_owned();
+            let news = happened(Tabs::new("a").list(answer, since));
+            let names = news.revealed.into_iter().map(|reveal| reveal.tab);
+            names.collect::<Vec<_>>()
+        };
+        assert_eq!(revealed("e1", Some(&mark)), ["tab2"]);
+        assert_eq!(revealed("e2", Some(&mark)), ["tab1", "tab2"]);
+        assert!(revealed("e1", None).is_empty());
     }
 
     #[test]
     fn a_closed_popup_names_the_tab_it_came_from() {
         let mut tabs = Tabs::new("a");
         let popup = tab("tab2", json!({ "openerTabId": "tab1" }));
-        happened(tabs.list(list(1, &[tab("tab1", json!({})), popup])));
+        happened(tabs.list(list(1, &[tab("tab1", json!({})), popup]), None));
         tabs.begin_close("tab2");
         assert_eq!(ids(&tabs), ["tab1"]);
         tabs.cancel_close("tab2");
@@ -381,7 +441,7 @@ mod tests {
     #[test]
     fn a_failure_keeps_the_tab_and_other_chats_and_servers_change_nothing() {
         let mut tabs = Tabs::new("a");
-        happened(tabs.list(list(5, &[tab("tab1", json!({ "canGoBack": true }))])));
+        happened(tabs.list(list(5, &[tab("tab1", json!({ "canGoBack": true }))]), None));
         let failed = json!({
             "url": "http://localhost:1/", "title": "", "code": -102,
             "description": "ERR_CONNECTION_REFUSED",

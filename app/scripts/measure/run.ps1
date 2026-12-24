@@ -55,7 +55,8 @@ function Start-App($chat) {
 function Wait-Line($text, $app) {
   $clock = [Diagnostics.Stopwatch]::StartNew()
   while ($clock.Elapsed.TotalSeconds -lt 40) {
-    $line = Get-ChildItem "$Work\logs" -File -ErrorAction SilentlyContinue | Get-Content -ErrorAction SilentlyContinue | Where-Object { $_ -like "*$text*" } | Select-Object -First 1
+    # In brackets it is read to its end: left halfway, it stays open and cannot be deleted.
+    $line = (Get-Content $log -ErrorAction SilentlyContinue) | Where-Object { $_ -like "*$text*" } | Select-Object -First 1
     if ($line) {
       $at = [DateTimeOffset]::Parse($line.Split(' ')[0], $culture)
       return [math]::Round(($at - [DateTimeOffset]$app.StartTime).TotalMilliseconds)
@@ -91,7 +92,7 @@ $app = $null; $pm = $null
 try {
   if ($Scenario -eq 'startup') {
     # The first run fills the cache the others start with.
-    $runs = foreach ($i in 0..$Runs) {
+    $starts = foreach ($i in 0..$Runs) {
       $app = Start-App ''
       $picture = Wait-Line 'first picture' $app
       $list = Wait-Line 'list on screen' $app
@@ -100,11 +101,11 @@ try {
       Start-Sleep -Milliseconds 700
       if ($i -gt 0) { [pscustomobject]@{ picture = $picture; list = $list; load = (Load) } }
     }
-    $result.runs = $runs
-    $result.pictureMedianMs = Median $runs.picture
-    $result.pictureWorstMs = ($runs.picture | Measure-Object -Maximum).Maximum
-    $result.listMedianMs = Median $runs.list
-    $result.listWorstMs = ($runs.list | Measure-Object -Maximum).Maximum
+    $result.runs = $starts
+    $result.pictureMedianMs = Median $starts.picture
+    $result.pictureWorstMs = ($starts.picture | Measure-Object -Maximum).Maximum
+    $result.listMedianMs = Median $starts.list
+    $result.listWorstMs = ($starts.list | Measure-Object -Maximum).Maximum
   }
   else {
     $app = Start-App 'thread-0'
