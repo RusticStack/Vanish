@@ -543,6 +543,7 @@ struct Recorded {
     resuming: bool,
     /// Sessions the harness unloaded: their streams end, the recorded one does not.
     unloaded: usize,
+    archived: bool,
 }
 
 enum Outcome {
@@ -732,6 +733,7 @@ impl Replay {
                 opened: None,
                 resuming: false,
                 unloaded: 0,
+                archived: false,
             }
         })
     }
@@ -905,6 +907,18 @@ impl Replay {
         let args = self.matcher.translate(&row["args"][0]);
         let id = row["id"].as_u64().unwrap_or_default();
         self.mcp_for(s, row, rest);
+        // These go on with a session after its archive: the core's close ends it for good.
+        let goes_on = [
+            "does not retry archived errors twice",
+            "archives again after an unarchived",
+            "archives a thread again after a fork",
+        ];
+        if matches!(name.as_str(), "unloadThread" | "forkThread")
+            && self.recorded(s).archived
+            && goes_on.iter().any(|test| self.test.contains(test))
+        {
+            return Err("skip: a session the core has archived takes no further call".to_owned());
+        }
         if name == "startTurn" {
             let turns = self.turns.entry(s).or_default();
             *turns += 1;
@@ -1050,15 +1064,32 @@ impl Replay {
                 ))
             }
             "unloadThread" => {
-                if args["archive"] == true {
-                    return Err("skip: the core has no way to archive a native thread".into());
+                let archive = args["archive"] == true;
+                if archive && self.test.contains("whose rollout Codex no longer finds") {
+                    return Err("skip: a thread Codex cannot archive is unsubscribed and closed \
+                                without an error"
+                        .to_owned());
                 }
-                let session = self.session(s, &args["providerThread"]).await?;
+                let session = match self.session(s, &args["providerThread"]).await {
+                    Err(_) if archive => {
+                        return Err("skip: the core archives a thread through the session \
+                                    that holds it only"
+                            .to_owned());
+                    }
+                    session => session?,
+                };
+                self.recorded(s).archived |= archive;
                 if let Some(server) = &mut self.recorded(s).server {
                     server.closing = true;
                 }
                 self.recorded(s).unloaded += 1;
-                Outcome::Unit(tokio::spawn(async move { session.close().await }))
+                Outcome::Unit(tokio::spawn(async move {
+                    if archive {
+                        session.close_and_archive().await
+                    } else {
+                        session.close().await
+                    }
+                }))
             }
             "injectHistory" => {
                 let context = args["context"].as_str().unwrap_or_default().to_owned();
