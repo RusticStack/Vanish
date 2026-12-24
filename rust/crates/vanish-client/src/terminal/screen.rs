@@ -13,7 +13,9 @@ use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Config, Osc52, Term, TermMode};
-use alacritty_terminal::vte::ansi::{CursorShape as Shape, Processor, Rgb as VteRgb};
+use alacritty_terminal::vte::ansi::{
+    ClearMode, CursorShape as Shape, Handler as _, Processor, Rgb as VteRgb,
+};
 use parking_lot::Mutex;
 
 use super::find::{self, Found, Matches};
@@ -36,6 +38,9 @@ const LONG_LINE: usize = 64 * 1024;
 const FOLLOWED_ROWS: usize = 256;
 /// A search is repeated at most this often while output arrives.
 const FIND_AGAIN: Duration = Duration::from_millis(200);
+/// Clears the screen and keeps what was on it as history. A server on Windows has every new shell
+/// begin with it; the parser does not know it.
+const CLEAR_TO_HISTORY: &str = "\x1b[22J";
 /// What ends a word, as in other terminals.
 const WORD_ENDS: &str = ",│`|:\"' ()[]{}<>\t";
 
@@ -208,8 +213,13 @@ impl Screen {
 
     /// Prints what a program wrote.
     pub fn feed(&mut self, text: &str) {
-        for piece in pieces(text, PIECE) {
-            self.run(|parser, program| parser.advance(program, piece.as_bytes()));
+        for (index, text) in text.split(CLEAR_TO_HISTORY).enumerate() {
+            if index > 0 {
+                self.run(|_, program| program.term.clear_screen(ClearMode::All));
+            }
+            for piece in pieces(text, PIECE) {
+                self.run(|parser, program| parser.advance(program, piece.as_bytes()));
+            }
         }
     }
 

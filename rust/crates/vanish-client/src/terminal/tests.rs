@@ -270,6 +270,16 @@ fn a_program_can_clear_the_history() {
 }
 
 #[test]
+fn a_new_shell_does_not_write_over_the_last_one() {
+    let mut screen = screen(40, 5, "$ first\r\nits answer\r\n$ ");
+    screen.feed("\x1b[?25l\x1b[22J\x1b[m\x1b[H$ second");
+    assert_eq!(shown(&mut screen)[..2], ["$ second", ""]);
+    screen.select_all();
+    let all = screen.selected_text().unwrap();
+    assert!(all.contains("$ first\nits answer\n"), "{all:?}");
+}
+
+#[test]
 fn a_cleared_screen_is_not_history() {
     let mut screen = screen(40, 5, "$ top\r\nframe 1");
     for frame in 2..500 {
