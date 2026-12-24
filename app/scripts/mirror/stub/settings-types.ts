@@ -193,3 +193,65 @@ export interface ServerDiagnosticsModule {
   checkExport(server: string, signal: ExportSignal, address: string): Promise<ExportCheck>;
   saveExports(server: string, addresses: ExportAddresses): Promise<void>;
 }
+
+// A project's name and mark, the folders that belong to it, and its actions.
+export type MarkKind = "lucide" | "emoji" | "monogram";
+export interface ChosenMark { kind: MarkKind; value: string; color?: string | null }
+export interface ProjectInfo { title: string; path: string; mark?: ChosenMark | null; /** A picture file in the project, when one was chosen. */ file?: string | null; /** The address of the picture that shows. */ picture?: string | null; pinned: boolean; archived: boolean; threads: number }
+export interface ProjectFolder { path: string; /** Short, below the project's own folder. */ shown: string; name: string; state: "git" | "plain" | "missing"; /** Found inside the project: there as long as it is on the disk. */ fixed: boolean; /** Named in the project's workspace file, not added yet. */ offered: boolean }
+export interface LayoutCommand { kind: "create" | "remove"; title: string; about: string; command: string; approved: boolean }
+export interface PictureFile { path: string; name: string }
+export interface FolderChoices { folders: { name: string; path: string }[]; up?: string | null; missing: boolean }
+export interface ProjectDetailsModule {
+  now(server: string, project: string): ProjectInfo | null;
+  onChange(server: string, project: string, listener: (details: ProjectInfo | null) => void): () => void;
+  rename(server: string, project: string, title: string): Promise<void>;
+  /** Null: the picture the project brings along, or its letters. */
+  setMark(server: string, project: string, mark: ChosenMark | null): Promise<void>;
+  setPicture(server: string, project: string, path: string): Promise<void>;
+  /** What is wrong with typed letters or a typed emoji. */
+  markProblem(kind: MarkKind, value: string): string | null;
+  pictures(server: string, project: string, query: string): Promise<PictureFile[]>;
+  setPinned(server: string, project: string, pinned: boolean): Promise<void>;
+  setArchived(server: string, project: string, archived: boolean): Promise<void>;
+  remove(server: string, project: string): Promise<void>;
+  folders(server: string, project: string): Promise<ProjectFolder[]>;
+  addFolder(server: string, project: string, path: string): Promise<ProjectFolder[]>;
+  removeFolder(server: string, project: string, path: string): Promise<ProjectFolder[]>;
+  /** The folder that holds the project's own one, with a separator at its end. */
+  beside(server: string, project: string): string;
+  browse(server: string, path: string): Promise<FolderChoices>;
+  layout(server: string, project: string): Promise<LayoutCommand[]>;
+  /** Sends the text on screen, so that a command that changed since is not approved unseen. */
+  approve(server: string, project: string, kind: "create" | "remove", command: string, approved: boolean): Promise<LayoutCommand[]>;
+}
+export type ActionIcon = "play" | "test" | "lint" | "configure" | "build" | "debug";
+export interface ActionDraft { name: string; command: string; icon: ActionIcon; keys: string; onWorktree: boolean; waits: boolean; onSettle: boolean; stopOnSettle: boolean; preview: string; openPreview: boolean }
+export interface ActionRow extends ActionDraft { id: string }
+export interface ActionList { rows: ActionRow[]; /** The project has a list of its own instead of the default one. */ own: boolean; /** Declared in the project's file and not in the list. */ declared: ActionRow[]; fileProblem?: string | null }
+export type ActionField = "name" | "command" | "preview" | "keys";
+export interface ProjectActionsModule {
+  now(server: string, project: string | null): ActionList | null;
+  onChange(server: string, project: string | null, listener: (list: ActionList | null) => void): () => void;
+  problem(draft: ActionDraft): { field: ActionField; text: string } | null;
+  /** `id` null makes a new one. */
+  save(server: string, project: string | null, id: string | null, draft: ActionDraft): Promise<void>;
+  remove(server: string, project: string | null, id: string): Promise<void>;
+  /** The project uses the default list again. */
+  reset(server: string, project: string): Promise<void>;
+}
+
+// Archived threads, in the order the page shows them.
+export interface ArchivedRow { key: string; server: string; /** Null: the heading of a project. */ thread?: string | null; title: string; /** The server, when there are several. */ place?: string | null; mark?: ChosenMark | null; picture?: string | null; archivedAt: number; createdAt: number; /** The last one of its project. */ last: boolean }
+export interface ArchiveView { rows: ArchivedRow[]; /** How many there are without the search. */ total: number; loading: boolean; /** Servers whose list did not come, and why. */ problems: string[] }
+export interface ArchiveModule {
+  onChange(scope: SettingsScope, query: string, listener: (view: ArchiveView) => void): () => void;
+  retry(): void;
+  unarchive(server: string, thread: string): Promise<void>;
+  remove(server: string, thread: string): Promise<void>;
+}
+
+// The notices of what Vanish is built from. They are part of the app.
+export interface LicenseRow { key: string; name: string; version: string; license: string; url: string; /** "App", "Server" or both. */ parts: string }
+export interface LicenseList { rows: LicenseRow[]; total: number }
+export interface LicensesModule { find(query: string): LicenseList; text(key: string): string }

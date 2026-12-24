@@ -69,10 +69,13 @@ export interface SshPrompt {
   prompt: string;
   /** False for a question whose answer may be read, such as a one-time code. */
   masked: boolean;
+  /** 2 or more: ssh did not take the answer before. */
+  attempt: number;
 }
 
 export interface TailscaleState {
-  phase: "on" | "off" | "missing";
+  /** "unknown" until it answered for the first time. */
+  phase: "unknown" | "on" | "off" | "missing";
   /** This computer's name in the tailnet. */
   name: string | null;
 }

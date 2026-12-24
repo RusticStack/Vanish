@@ -324,7 +324,8 @@ impl Inner {
             && snapshot.session_generation.is_some()
             && snapshot.session_generation == self.generation;
         if goes_on {
-            let known = matches!((snapshot.sequence, self.sequence), (Some(new), Some(old)) if new <= old);
+            let known =
+                matches!((snapshot.sequence, self.sequence), (Some(new), Some(old)) if new <= old);
             if !known {
                 self.screen.feed(&snapshot.history);
             }

@@ -1,6 +1,6 @@
 // The settings pages in the web app's order, minus "Sharing & access".
 import type { IconName } from "../ui";
-import type { SettingsPage } from "./navigation";
+import { hasSettingsPage, type SettingsPage } from "./navigation";
 
 export interface SettingsNavItem {
   page: SettingsPage;
@@ -8,7 +8,7 @@ export interface SettingsNavItem {
   icon: IconName;
 }
 
-export const settingsNav: readonly { heading: string; items: readonly SettingsNavItem[] }[] = [
+const pages: readonly { heading: string; items: readonly SettingsNavItem[] }[] = [
   {
     heading: "Preferences",
     items: [
@@ -58,6 +58,8 @@ export const settingsNav: readonly { heading: string; items: readonly SettingsNa
   },
 ];
 
+export const settingsNav = pages.map(({ heading, items }) => ({ heading, items: items.filter((item) => hasSettingsPage(item.page)) }));
+
 /** Pages without an entry of their own, and the entry that leads to them. */
 export const settingsDetails: Partial<Record<SettingsPage, { label: string; parent: SettingsPage }>> = {
   diagnostics: { label: "Diagnostics", parent: "maintenance" },
@@ -65,4 +67,4 @@ export const settingsDetails: Partial<Record<SettingsPage, { label: string; pare
 };
 
 export const settingsLabel = (page: SettingsPage) =>
-  settingsDetails[page]?.label ?? settingsNav.flatMap((group) => group.items).find((item) => item.page === page)!.label;
+  settingsDetails[page]?.label ?? pages.flatMap((group) => group.items).find((item) => item.page === page)!.label;

@@ -5,17 +5,21 @@
 
 mod support;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use support::{Pc, put};
+use vanish_contracts::{
+    OrcaChoice as Choice, OrcaChoices as Choices, OrcaKind as Kind, OrcaOutcome as Outcome,
+    OrcaReportItem as ReportItem, OrcaScan,
+};
 use vanish_orca::{
-    Access, Account, Chat, Choice, Choices, Continuation, Existing, Host, HostError, Kind, Lookup,
-    Models, NewChat, Outcome, Project, Provider, Report, Scan, Server, apply, clean_environment,
-    read_history, scan, wire,
+    Access, Account, Chat, Continuation, Existing, Host, HostError, Known, KnownChat, Lookup,
+    MAX_TITLE, Models, NewChat, Project, Provider, Scan, apply, clean_environment, known,
+    read_history, scan, total,
 };
 
 const THREAD: &str = "11111111-2222-3333-4444-555555555555";
@@ -70,6 +74,22 @@ fn agy(pc: &Pc, app: &str, id: &str, request: &str) {
             json!({"step_index": 2, "source": "MODEL", "type": "RUN_COMMAND", "content": "tool"}),
         ]),
     );
+}
+
+/// A folder link that needs no privilege: a junction on Windows.
+fn link(at: &Path, target: &Path) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        let line = format!("/c mklink /J \"{}\" \"{}\"", at.display(), target.display());
+        let made = std::process::Command::new("cmd")
+            .raw_arg(line)
+            .output()
+            .unwrap();
+        assert!(made.status.success());
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, at).unwrap();
 }
 
 struct Fixture {
@@ -169,6 +189,9 @@ fn fixture() -> Fixture {
         .unwrap();
     let account_home = pc.orca().join("claude-profiles/a1/home");
     std::fs::create_dir_all(&account_home).unwrap();
+    let sessions = pc.home().join(".claude").join("projects");
+    std::fs::create_dir_all(&sessions).unwrap();
+    link(&account_home.join("projects"), &sessions);
     let chats = database(
         &pc.orca().join("agent-session-domain.db"),
         "CREATE TABLE agent_session_records(session_id TEXT, record_json TEXT);",
@@ -179,6 +202,17 @@ fn fixture() -> Fixture {
             [
                 json!({"providerHandleChain": [{"handle": {"sessionId": "plain"}}],
                 "accountHome": {"variable": "CLAUDE_CONFIG_DIR", "path": account_home}})
+                .to_string(),
+            ],
+        )
+        .unwrap();
+    // Its account's folder does not lead to the session.
+    chats
+        .execute(
+            "INSERT INTO agent_session_records VALUES ('orca-loose', ?1)",
+            [
+                json!({"providerHandleChain": [{"handle": {"sessionId": "loose"}}],
+                "accountHome": {"variable": "CLAUDE_CONFIG_DIR", "path": pc.orca()}})
                 .to_string(),
             ],
         )
@@ -315,6 +349,8 @@ struct Store {
     rows: Mutex<Vec<String>>,
     chats: Mutex<Vec<Added>>,
     existing: Mutex<HashMap<String, Existing>>,
+    /// What the user removed.
+    removed: Mutex<HashSet<String>>,
     fail_once: Mutex<HashSet<String>>,
     models: Models,
 }
@@ -325,6 +361,7 @@ impl Default for Store {
             rows: Mutex::default(),
             chats: Mutex::default(),
             existing: Mutex::default(),
+            removed: Mutex::default(),
             fail_once: Mutex::default(),
             models: models(),
         }
@@ -349,8 +386,15 @@ impl Store {
         }
         let mut rows = self.rows.lock().unwrap();
         assert!(!rows.contains(&key), "added twice: {key}");
+        self.removed.lock().unwrap().remove(&key);
         rows.push(key.clone());
         Ok(key)
+    }
+
+    fn remove(&self, key: &str) {
+        self.rows.lock().unwrap().retain(|row| row != key);
+        self.existing.lock().unwrap().remove(key);
+        assert!(self.removed.lock().unwrap().insert(key.to_owned()));
     }
 
     fn last(&self, session: &str) -> Added {
@@ -371,8 +415,8 @@ fn account_key(account: &Account) -> String {
     )
 }
 
-fn server_key(server: &Server) -> String {
-    format!("server {:?} {}:{}", server.user, server.host, server.port)
+fn project_key(path: &Path) -> String {
+    format!("project {}", path.display())
 }
 
 fn chat_key(provider: Provider, session: &str) -> String {
@@ -380,51 +424,60 @@ fn chat_key(provider: Provider, session: &str) -> String {
 }
 
 impl Host for Store {
-    async fn find(&self, item: Lookup<'_>) -> Result<Option<String>, HostError> {
+    async fn find(&self, item: Lookup<'_>) -> Result<Option<Known>, HostError> {
         let key = match item {
             Lookup::Account(account) => account_key(account),
-            Lookup::Server(server) => server_key(server),
-            Lookup::Project(path) => format!("project {}", path.display()),
+            Lookup::Project(path) => project_key(path),
         };
-        Ok(self.rows.lock().unwrap().contains(&key).then_some(key))
+        if self.removed.lock().unwrap().contains(&key) {
+            return Ok(Some(Known::Removed));
+        }
+        let held = self.rows.lock().unwrap().contains(&key);
+        Ok(held.then_some(Known::Here(key)))
     }
 
     async fn add_account(&self, account: &Account) -> Result<String, HostError> {
         self.add(account_key(account))
     }
 
-    async fn add_server(&self, server: &Server) -> Result<String, HostError> {
-        self.add(server_key(server))
-    }
-
     async fn add_project(&self, project: &Project) -> Result<String, HostError> {
-        self.add(format!("project {}", project.path.display()))
+        self.add(project_key(&project.path))
     }
 
     async fn find_chat(
         &self,
         provider: Provider,
         session_id: &str,
-    ) -> Result<Option<Existing>, HostError> {
+    ) -> Result<Option<KnownChat>, HostError> {
         let key = chat_key(provider, session_id);
-        Ok(self.existing.lock().unwrap().get(&key).cloned())
+        if self.removed.lock().unwrap().contains(&key) {
+            return Ok(Some(KnownChat::Removed));
+        }
+        Ok(self
+            .existing
+            .lock()
+            .unwrap()
+            .get(&key)
+            .cloned()
+            .map(KnownChat::Here))
     }
 
     fn models(&self) -> &Models {
         &self.models
     }
 
-    async fn add_chat(&self, new: NewChat<'_>) -> Result<String, HostError> {
+    async fn add_chat(&self, new: NewChat<'_>) -> Result<(), HostError> {
         let key = chat_key(new.chat.provider, &new.chat.session_id);
         if !self.existing.lock().unwrap().contains_key(&key) {
             self.add(key.clone())?;
         }
         self.existing.lock().unwrap().insert(
-            key.clone(),
+            key,
             Existing {
                 project_id: new.project_id.to_owned(),
                 updated_at: Some(new.chat.updated_at.clone()),
                 ran_here: false,
+                fork: new.fork,
             },
         );
         self.chats.lock().unwrap().push(Added {
@@ -435,17 +488,38 @@ impl Host for Store {
             model: new.history.model,
             reasoning: new.history.reasoning,
         });
-        Ok(key)
+        Ok(())
     }
 }
 
-fn outcome<'a>(report: &'a Report, key: &str) -> &'a Outcome {
+async fn import(found: &Scan, choices: &Choices, store: &Store) -> Vec<ReportItem> {
+    let mut report = Vec::new();
+    apply(found, choices, store, |item| report.push(item)).await;
+    assert_eq!(report.len(), total(found));
+    report
+}
+
+fn count(report: &[ReportItem], kind: Kind, matches: impl Fn(&Outcome) -> bool) -> usize {
+    let of_kind = report.iter().filter(|item| item.kind == kind);
+    of_kind.filter(|item| matches(&item.outcome)).count()
+}
+
+fn outcome<'a>(report: &'a [ReportItem], key: &str) -> &'a Outcome {
     &report
-        .items
         .iter()
         .find(|item| item.key == key)
         .unwrap_or_else(|| panic!("no report for {key}"))
         .outcome
+}
+
+fn choose(items: &[(&str, Choice)]) -> Choices {
+    Choices {
+        items: items
+            .iter()
+            .map(|(key, choice)| ((*key).to_owned(), *choice))
+            .collect(),
+        ..Choices::default()
+    }
 }
 
 fn texts(chat: &Chat) -> Vec<String> {
@@ -486,6 +560,8 @@ async fn scans_without_writing_and_imports_resumably() {
         ]
     );
     assert!(found.accounts[1].selected);
+    let in_orca: Vec<bool> = found.accounts.iter().map(|a| a.in_orca_folder).collect();
+    assert_eq!(in_orca, [false, true, false, false]);
     assert!(
         found.accounts[1]
             .folder
@@ -532,6 +608,7 @@ async fn scans_without_writing_and_imports_resumably() {
         chat(&found, "plain").account.as_deref(),
         Some("account:claude:a1")
     );
+    assert_eq!(chat(&found, "loose").account, None);
     assert!(!chat(&found, "plain").open);
     assert!(chat(&found, "open").open);
     assert!(chat(&found, ARCHIVED).open);
@@ -572,7 +649,7 @@ async fn scans_without_writing_and_imports_resumably() {
         .lock()
         .unwrap()
         .insert(chat_key(Provider::Claude, "tree"));
-    let first = apply(&found, &Choices::default(), &store).await;
+    let first = import(&found, &Choices::default(), &store).await;
     assert_eq!(
         outcome(&first, "chat:claude:tree"),
         &Outcome::Failed("disk full".to_owned())
@@ -590,29 +667,27 @@ async fn scans_without_writing_and_imports_resumably() {
         &Outcome::Skipped("Hidden in Orca.".to_owned())
     );
     // plain, loose, the rewound thread and agy's own.
-    assert_eq!(first.count(Kind::Chat, |o| *o == Outcome::Added), 4);
-    assert_eq!(first.count(Kind::Project, |o| *o == Outcome::Added), 2);
+    assert_eq!(count(&first, Kind::Chat, |o| *o == Outcome::Added), 4);
+    assert_eq!(count(&first, Kind::Project, |o| *o == Outcome::Added), 2);
 
     // Again: only what failed is new.
-    let second = apply(&found, &Choices::default(), &store).await;
-    assert_eq!(second.count(Kind::Chat, |o| *o == Outcome::Added), 1);
-    assert_eq!(second.count(Kind::Chat, |o| *o == Outcome::AlreadyThere), 4);
+    let second = import(&found, &Choices::default(), &store).await;
+    assert_eq!(count(&second, Kind::Chat, |o| *o == Outcome::Added), 1);
     assert_eq!(
-        second.count(Kind::Account, |o| *o != Outcome::AlreadyThere),
-        0
+        count(&second, Kind::Chat, |o| *o == Outcome::AlreadyThere),
+        4
     );
     assert_eq!(
-        second.count(Kind::Server, |o| *o != Outcome::AlreadyThere),
+        count(&second, Kind::Account, |o| *o != Outcome::AlreadyThere),
         0
     );
 
     // Copies of open chats, and the ones that can only be shown.
     let choices = Choices {
-        items: [("chat:claude:open".to_owned(), Choice::Copy)].into(),
         history_only: true,
-        ..Choices::default()
+        ..choose(&[("chat:claude:open", Choice::Copy)])
     };
-    let third = apply(&found, &choices, &store).await;
+    let third = import(&found, &choices, &store).await;
     assert_eq!(outcome(&third, "chat:claude:open"), &Outcome::Added);
     assert_eq!(outcome(&third, "chat:antigravity:app"), &Outcome::Added);
     assert_eq!(
@@ -645,11 +720,11 @@ async fn scans_without_writing_and_imports_resumably() {
     let file = std::fs::File::options().write(true).open(&path).unwrap();
     file.set_modified(newer).unwrap();
     let found = scan(fixture.pc.options()).await.unwrap();
-    let fourth = apply(&found, &Choices::default(), &store).await;
+    let fourth = import(&found, &Choices::default(), &store).await;
     assert_eq!(outcome(&fourth, "chat:claude:plain"), &Outcome::Refreshed);
     assert_eq!(outcome(&fourth, "chat:claude:tree"), &Outcome::AlreadyThere);
-    // Still open elsewhere: written again as a copy.
-    assert_eq!(outcome(&fourth, "chat:claude:open"), &Outcome::Refreshed);
+    // Still open elsewhere, and waiting to be continued as a copy.
+    assert_eq!(outcome(&fourth, "chat:claude:open"), &Outcome::AlreadyThere);
     assert!(store.last("open").fork);
     let plain = store.last("plain");
     assert_eq!(plain.model.as_deref(), Some("claude-test-1"));
@@ -666,8 +741,60 @@ async fn scans_without_writing_and_imports_resumably() {
     file.set_modified(newer + std::time::Duration::from_secs(60))
         .unwrap();
     let found = scan(fixture.pc.options()).await.unwrap();
-    let fifth = apply(&found, &Choices::default(), &store).await;
+    let fifth = import(&found, &Choices::default(), &store).await;
     assert_eq!(outcome(&fifth, "chat:claude:plain"), &Outcome::AlreadyThere);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_was_removed_in_vanish_stays_out_until_it_is_chosen() {
+    let fixture = fixture();
+    let found = scan(fixture.pc.options()).await.unwrap();
+    let store = Store::default();
+    assert_eq!(known(&found, &store).await.unwrap(), (vec![], vec![]));
+    import(&found, &Choices::default(), &store).await;
+    let (repo, loose) = (&found.projects[0], &found.projects[2]);
+    let account = &found.accounts[1];
+
+    store.remove(&account_key(account));
+    store.remove(&project_key(&loose.path));
+    for session in ["plain", "loose"] {
+        store.remove(&chat_key(Provider::Claude, session));
+    }
+    let (present, removed) = known(&found, &store).await.unwrap();
+    let gone = [
+        &account.key,
+        &loose.key,
+        "chat:claude:loose",
+        "chat:claude:plain",
+    ];
+    assert_eq!(
+        BTreeSet::from_iter(removed.iter().map(String::as_str)),
+        BTreeSet::from(gone)
+    );
+    assert!(present.contains(&repo.key) && present.contains(&"chat:claude:tree".to_owned()));
+
+    let again = import(&found, &Choices::default(), &store).await;
+    let stays_out = Outcome::Skipped("You removed it in Vanish.".to_owned());
+    for key in gone {
+        assert_eq!(outcome(&again, key), &stays_out);
+    }
+    assert!(again.iter().all(|item| item.outcome != Outcome::Added));
+
+    // A chat brings its project back; without its account it runs on the default one.
+    let chosen = choose(&[
+        ("chat:claude:plain", Choice::Take),
+        ("chat:claude:loose", Choice::Take),
+        ("chat:antigravity:cli", Choice::Copy),
+    ]);
+    let last = import(&found, &chosen, &store).await;
+    for key in ["chat:claude:plain", "chat:claude:loose", &loose.key] {
+        assert_eq!(outcome(&last, key), &Outcome::Added);
+    }
+    assert_eq!(outcome(&last, &account.key), &stays_out);
+    assert_eq!(store.last("plain").account, None);
+    // Antigravity can fork too.
+    assert_eq!(outcome(&last, "chat:antigravity:cli"), &Outcome::Refreshed);
+    assert!(store.last("cli").fork);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -684,14 +811,14 @@ async fn the_screen_gets_no_path_twice_and_short_titles() {
     );
     let found = scan(fixture.pc.options()).await.unwrap();
 
-    let screen = wire::Scan::from(&found);
+    let screen = OrcaScan::from(&found);
 
     let named = screen
         .chats
         .iter()
         .find(|c| c.key == "chat:claude:named")
         .unwrap();
-    assert_eq!(named.title.len(), wire::MAX_TITLE);
+    assert_eq!(named.title.len(), MAX_TITLE);
     assert_eq!(named.cwd, None);
     let tree = screen
         .chats
@@ -704,11 +831,11 @@ async fn the_screen_gets_no_path_twice_and_short_titles() {
         .iter()
         .find(|c| c.key == "chat:antigravity:app")
         .unwrap();
-    assert!(screen.reasons[app.history_only.unwrap()].starts_with("agy cannot resume"));
+    assert!(screen.reasons[app.history_only.unwrap() as usize].starts_with("agy cannot resume"));
     let text = serde_json::to_string(&screen).unwrap();
     assert!(!text.contains(".jsonl"), "a transcript path is sent");
     assert!(screen.projects.iter().all(|p| !p.key.contains("repo")));
-    assert_eq!(serde_json::from_str::<wire::Scan>(&text).unwrap(), screen);
+    assert_eq!(serde_json::from_str::<OrcaScan>(&text).unwrap(), screen);
 }
 
 #[test]
@@ -721,20 +848,20 @@ fn a_vendor_program_gets_none_of_orcas_additions() {
     let inside = data.join("claude-profiles/a/home");
     let shims = data.join("shims");
     let tools = data.with_file_name("tools");
-    let path = std::env::join_paths([&shims, &tools]).unwrap();
+    let wrappers = data.with_file_name(".orca").join("agent-hooks");
+    let command = data.with_file_name("Programs").join("Orca/resources/bin");
+    let text = |path: &Path| path.to_str().unwrap().to_owned();
+    let path = std::env::join_paths([&shims, &wrappers, &tools, &command]).unwrap();
     let cleaned = clean_environment(
         [
-            ("ORCA_PANE_KEY".into(), "1".into()),
-            ("CLAUDE_CONFIG_DIR".into(), inside.into_os_string()),
-            ("CODEX_HOME".into(), tools.clone().into_os_string()),
-            ("PATH".into(), path),
+            ("ORCA_PANE_KEY".to_owned(), "1".to_owned()),
+            ("CLAUDE_CONFIG_DIR".to_owned(), text(&inside)),
+            ("CODEX_HOME".to_owned(), text(&tools)),
+            ("PATH".to_owned(), path.into_string().unwrap()),
+            ("TERM_PROGRAM".to_owned(), "Orca".to_owned()),
         ],
         data,
     );
-    let names: Vec<_> = cleaned.keys().map(|k| k.to_str().unwrap()).collect();
-    assert_eq!(names, ["CODEX_HOME", "PATH"]);
-    assert_eq!(
-        cleaned[std::ffi::OsStr::new("PATH")],
-        tools.into_os_string()
-    );
+    let kept = ["CODEX_HOME", "PATH"].map(|name| (name.to_owned(), text(&tools)));
+    assert_eq!(cleaned, kept.into());
 }

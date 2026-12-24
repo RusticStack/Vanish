@@ -1,6 +1,8 @@
 //! Queued runs (`QueuedRunOrder.ts`), and the helpers other planners use on them. Package C.
 
 mod commands;
+
+pub(crate) use commands::disabled_for_project;
 pub(crate) mod start;
 
 use std::collections::HashMap;
@@ -15,7 +17,7 @@ use vanish_contracts::{
 use super::{PlanBuilder, pull_requests};
 use crate::model::{Error, EventBody};
 
-pub(super) use commands::{cancel, decide, disabled_for_project};
+pub(super) use commands::{cancel, decide};
 
 /// The ordinal of the thread's next run.
 #[must_use]

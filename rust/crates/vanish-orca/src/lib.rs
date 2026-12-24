@@ -15,17 +15,17 @@ mod orca;
 mod scan;
 mod transcript;
 mod types;
-pub mod wire;
+mod wire;
 
 pub use apply::{
-    Choice, Choices, Existing, Host, HostError, Kind, Lookup, NewChat, Outcome, Report, ReportItem,
-    apply,
+    Existing, Host, HostError, Known, KnownChat, Lookup, NewChat, apply, known, total,
 };
 pub use models::Models;
 pub use orca::{TESTED_ORCA_VERSION, clean_environment};
 pub use scan::{ScanOptions, scan};
 pub use transcript::{History, Message, Role, read_history};
 pub use types::*;
+pub use wire::MAX_TITLE;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

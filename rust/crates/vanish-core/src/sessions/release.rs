@@ -65,8 +65,8 @@ pub(super) struct Released {
     pub ends_with_process: bool,
     /// The thread was taken off the session.
     pub detached: bool,
-    /// Other threads go on using the session.
-    pub others_live: bool,
+    /// The threads told the session's new status; none while another still runs it.
+    pub status_threads: Vec<ThreadId>,
 }
 
 pub(super) async fn write_records(store: &Store, ingest: &Ingest, released: Released) {
@@ -76,10 +76,7 @@ pub(super) async fn write_records(store: &Store, ingest: &Ingest, released: Rele
         let mut delay = RETRY_FIRST;
         loop {
             let (ingest, released) = (ingest.clone(), released.clone());
-            let Err(error) = store
-                .transact(move |tx| part(tx, &ingest, &released))
-                .await
-            else {
+            let Err(error) = store.transact(move |tx| part(tx, &ingest, &released)).await else {
                 break;
             };
             tracing::warn!(
@@ -120,13 +117,12 @@ fn write(tx: &mut Tx<'_>, events: Vec<DomainEvent>) -> Result<(), Error> {
 fn session_events(tx: &mut Tx<'_>, ingest: &Ingest, released: &Released) -> Result<(), Error> {
     let now = ingest.clock.now();
     let mut events = Vec::new();
-    let session_meta = || -> Result<EventMeta, Error> {
-        let mut meta = meta(ingest, &released.thread_id, released, now)?;
+    let session_meta = |thread_id: &ThreadId| -> Result<EventMeta, Error> {
+        let mut meta = meta(ingest, thread_id, released, now)?;
         meta.provider_instance_id = Some(released.record.provider_instance_id.clone());
         Ok(meta)
     };
-    // The session keeps one status however many threads use it.
-    if !released.others_live {
+    if !released.status_threads.is_empty() {
         let mut record = released.record.as_ref().clone();
         record.startup_phase = None;
         record.startup_phase_thread_id = None;
@@ -142,13 +138,16 @@ fn session_events(tx: &mut Tx<'_>, ingest: &Ingest, released: &Released) -> Resu
                 .clone()
                 .unwrap_or_else(|| "Provider runtime failed.".to_owned())
         });
-        events.push(session_meta()?.event(EventBody::ProviderSession(
-            OrchestrationV2DomainEventProviderSessionAttachedType::ProviderSessionUpdated,
-            Box::new(record),
-        )));
+        for thread_id in &released.status_threads {
+            events.push(session_meta(thread_id)?.event(EventBody::ProviderSession(
+                OrchestrationV2DomainEventProviderSessionAttachedType::ProviderSessionUpdated,
+                Box::new(record.clone()),
+            )));
+        }
     }
     if released.detached {
-        events.push(session_meta()?.event(EventBody::ProviderSessionDetached(Box::new(
+        let detached = session_meta(&released.thread_id)?;
+        events.push(detached.event(EventBody::ProviderSessionDetached(Box::new(
             OrchestrationV2ProviderSessionDetached {
                 provider_session_id: released.record.id.clone(),
                 detached_at: now,
@@ -194,14 +193,13 @@ fn request_events(tx: &mut Tx<'_>, ingest: &Ingest, released: &Released) -> Resu
             continue;
         }
         let node_id = request.node_id.clone();
-        request.status = status.clone();
-        request.response_capability =
-            OrchestrationV2RuntimeRequestResponseCapability::NotResumable(
-                OrchestrationV2RuntimeRequestResponseCapabilityNotResumable {
-                    r#type: lit::NotResumable,
-                    reason: why.to_owned(),
-                },
-            );
+        request.status = status;
+        request.response_capability = OrchestrationV2RuntimeRequestResponseCapability::NotResumable(
+            OrchestrationV2RuntimeRequestResponseCapabilityNotResumable {
+                r#type: lit::NotResumable,
+                reason: why.to_owned(),
+            },
+        );
         request.resolved_at = Some(now);
         let request_id = request.id.clone();
         let mut request_meta = meta(ingest, &released.thread_id, released, now)?;
@@ -360,16 +358,21 @@ pub(super) fn work_note(
         let mut meta = EventMeta::new(event_id(ingest.ids.as_ref())?, thread_id.clone(), now);
         meta.run_id = Some(run_id.clone());
         meta.provider_instance_id = Some(run.provider_instance_id.clone());
-        let before = run.restart_cancelled_background_work.as_deref().unwrap_or_default();
-        write.events.push(meta.event(EventBody::RunBackgroundWorkCancelled(Box::new(
-            OrchestrationV2RunBackgroundWorkCancelled {
-                run_id: run_id.clone(),
-                restart_cancelled_background_work: merge_restart_cancelled_background_work([
-                    before,
-                    work.as_slice(),
-                ]),
-            },
-        ))));
+        let before = run
+            .restart_cancelled_background_work
+            .as_deref()
+            .unwrap_or_default();
+        write
+            .events
+            .push(meta.event(EventBody::RunBackgroundWorkCancelled(Box::new(
+                OrchestrationV2RunBackgroundWorkCancelled {
+                    run_id: run_id.clone(),
+                    restart_cancelled_background_work: merge_restart_cancelled_background_work([
+                        before,
+                        work.as_slice(),
+                    ]),
+                },
+            ))));
         let command_id = format!("command:provider-exit-continuation:{run_id}");
         write.effects.push(PendingEffect {
             id: format!("effect:restart-continuation:{run_id}"),
@@ -443,7 +446,12 @@ fn background_events(tx: &mut Tx<'_>, ingest: &Ingest, released: &Released) -> R
                 events.push(node_meta.event(EventBody::NodeUpdated(Box::new(node))));
             }
             let mut item = item.clone();
-            end_item(&mut item, OrchestrationV2TurnItemStatus::Interrupted, now, now);
+            end_item(
+                &mut item,
+                OrchestrationV2TurnItemStatus::Interrupted,
+                now,
+                now,
+            );
             events.push(item_event(ingest, released, item, now)?);
         }
         // Background native subagents often outlive their run, so nothing else ends them.

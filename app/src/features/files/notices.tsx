@@ -35,7 +35,7 @@ export function ReadFailure(props: { message: string; path: string; hint?: strin
           <Text class="text-center font-mono text-xs text-foreground">{props.path}</Text>
         </View>
       </View>
-      {props.hint ? <Text class="text-center text-xs text-muted-foreground">{props.hint}</Text> : null}
+      <If when={props.hint}>{(hint) => <Text class="text-center text-xs text-muted-foreground">{hint()}</Text>}</If>
       <Button variant="outline" size="xs" label="Try again" onPress={() => props.onRetry()} />
     </View>
   );

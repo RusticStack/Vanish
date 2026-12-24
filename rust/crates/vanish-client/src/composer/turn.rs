@@ -80,7 +80,10 @@ pub(crate) fn session(data: &ChatData) -> Option<&ProviderSession> {
         .rev()
         .map(AsRef::as_ref)
         .find(|session| {
-            !matches!(session.status, SessionStatus::Stopped | SessionStatus::Error)
+            !matches!(
+                session.status,
+                SessionStatus::Stopped | SessionStatus::Error
+            )
         })
 }
 
@@ -130,16 +133,13 @@ fn compaction_runs(data: &ChatData, run: &Run) -> bool {
 fn can_steer(data: &ChatData, run: &Run) -> bool {
     let session = session(data);
     // Before the session is there, the server keeps the message for the turn.
-    if session.is_some_and(|session| !steers(session)) || stop_request(data, run.id.as_str()).is_some()
+    if session.is_some_and(|session| !steers(session))
+        || stop_request(data, run.id.as_str()).is_some()
     {
         return false;
     }
-    let during = session.and_then(|session| {
-        session
-            .capabilities
-            .turns
-            .active_steering_during_compaction
-    });
+    let during =
+        session.and_then(|session| session.capabilities.turns.active_steering_during_compaction);
     !compacts(data, run) && (during == Some(true) || !compaction_runs(data, run))
 }
 
@@ -183,9 +183,8 @@ pub(crate) fn resumable_run(data: &ChatData) -> Option<Id> {
         sessions.find(|session| session.provider_instance_id == run.provider_instance_id)
     });
     // Without native resume only a message that the agent never got can be sent again.
-    let resumes = session.is_none_or(|session| {
-        session.capabilities.turns.supports_native_resume != Some(false)
-    });
+    let resumes = session
+        .is_none_or(|session| session.capabilities.turns.supports_native_resume != Some(false));
     let delivered = data
         .attempts
         .values()
@@ -250,9 +249,8 @@ pub fn turn(snapshot: &ChatSnapshot, press: Option<&StopPress>, now: i64) -> (Tu
     let pressed = press
         .filter(|press| press.run.as_ref().is_none_or(|run| *run == id))
         .map(|press| press.at);
-    let asked = pressed.or_else(|| {
-        request.map(|item| item.started_at.unwrap_or(item.updated_at).epoch_millis())
-    });
+    let asked = pressed
+        .or_else(|| request.map(|item| item.started_at.unwrap_or(item.updated_at).epoch_millis()));
     let ends = asked.map(|asked| asked.saturating_add(STOP_WAIT_MILLIS));
     let unresponsive = request.is_some_and(|item| item.unresponsive_at.is_some());
     let stop_timed_out = unresponsive || ends.is_some_and(|ends| ends <= now);

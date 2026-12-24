@@ -9,43 +9,41 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::task::{JoinHandle, JoinSet};
 use vanish_contracts::{OrchestrationV2ShellStreamItem, OrchestrationV2ThreadStreamItem};
-use vanish_core::Env;
-use vanish_core::model::{IdRequest, IdSource};
-use vanish_core::store::Store;
 use vanish_core::streams::{CoreStreams, Live, testing};
-use vanish_core::testing::{FixedClock, FixedSettings, Fixture, decode, diff};
+use vanish_core::testing::{Fixture, decode, diff};
 use vanish_rpc::{Exit, Json};
 
 mod common;
-use common::{Failures, apply_batch, empty_store};
+use common::{Failures, apply_batch, empty_store, env};
 
-struct NoIds;
-
-impl IdSource for NoIds {
-    fn allocate(&self, _: IdRequest<'_>) -> String {
-        "unused".to_owned()
-    }
-}
-
-fn env(store: Store) -> Env {
-    let time = decode(&json!("2026-01-01T00:00:00.000Z"), "time").unwrap();
-    Env {
-        store,
-        clock: Arc::new(FixedClock(time)),
-        ids: Arc::new(NoIds),
-        settings: Arc::new(FixedSettings(Arc::new(
-            decode(&json!({}), "settings").unwrap(),
-        ))),
-    }
-}
-
-/// Longer than the 50 ms a subscription gathers changes for.
-const SETTLE: Duration = Duration::from_millis(120);
+/// How long nothing may arrive before a step counts as answered; far longer than the 50 ms a
+/// subscription gathers changes for, since builds may be running beside the test.
+const SETTLE: Duration = Duration::from_millis(250);
 
 struct Subscription {
     name: String,
     task: JoinHandle<Exit>,
     values: UnboundedReceiver<Json>,
+    received: Vec<Value>,
+}
+
+/// Waits until every subscription has been quiet for [`SETTLE`].
+async fn settle(subscriptions: &mut [Subscription]) {
+    loop {
+        tokio::time::sleep(SETTLE).await;
+        let mut any = false;
+        for subscription in subscriptions.iter_mut() {
+            while let Ok(value) = subscription.values.try_recv() {
+                subscription
+                    .received
+                    .push(serde_json::from_str(value.get()).unwrap());
+                any = true;
+            }
+        }
+        if !any {
+            break;
+        }
+    }
 }
 
 fn open(streams: &Arc<CoreStreams>, recorded: &Value) -> Subscription {
@@ -56,7 +54,12 @@ fn open(streams: &Arc<CoreStreams>, recorded: &Value) -> Subscription {
         "orchestration.subscribeThread"
     };
     let (task, values) = testing::call(Arc::clone(streams), tag, &recorded["input"]);
-    Subscription { name, task, values }
+    Subscription {
+        name,
+        task,
+        values,
+        received: Vec::new(),
+    }
 }
 
 fn late(name: &str) -> bool {
@@ -86,10 +89,10 @@ async fn replay(scenario: Value, recorded: Value) -> Vec<Received> {
         .filter(|s| !late(s["name"].as_str().unwrap()))
         .map(|s| open(&streams, s))
         .collect();
-    tokio::time::sleep(SETTLE).await;
+    settle(&mut open_now).await;
     for batch in &batches[first..] {
         apply_batch(&store, batch, &mut command).await.unwrap();
-        tokio::time::sleep(SETTLE).await;
+        settle(&mut open_now).await;
     }
     open_now.extend(
         subscriptions
@@ -97,13 +100,10 @@ async fn replay(scenario: Value, recorded: Value) -> Vec<Received> {
             .filter(|s| late(s["name"].as_str().unwrap()))
             .map(|s| open(&streams, s)),
     );
-    tokio::time::sleep(SETTLE * 3).await;
+    settle(&mut open_now).await;
     let mut received = Vec::new();
     for mut subscription in open_now {
-        let mut actual: Vec<Value> = Vec::new();
-        while let Ok(value) = subscription.values.try_recv() {
-            actual.push(serde_json::from_str(value.get()).unwrap());
-        }
+        let mut actual = std::mem::take(&mut subscription.received);
         let mut expected = subscriptions
             .iter()
             .find(|s| s["name"].as_str() == Some(&subscription.name))
@@ -118,7 +118,7 @@ async fn replay(scenario: Value, recorded: Value) -> Vec<Received> {
             .map(str::to_owned)
         {
             expected.pop();
-            let exit = tokio::time::timeout(SETTLE * 4, &mut subscription.task).await;
+            let exit = tokio::time::timeout(SETTLE * 40, &mut subscription.task).await;
             let ended = match exit {
                 Ok(Ok(exit @ Exit::Failure { .. })) => format!("{exit:?}"),
                 other => format!("still open or succeeded: {other:?}"),
@@ -206,13 +206,9 @@ async fn recorded_streams() {
                     .collect::<Vec<_>>()
                     .join(",")
             };
-            if std::env::var("SHOW").is_ok() {
-                for (side, items) in [("expected", &expected), ("actual", &actual)] {
-                    for item in items.iter() {
-                        let text = item.to_string();
-                        println!("{name} {side} {}", &text[..text.len().min(200)]);
-                    }
-                }
+            if let Ok(dir) = std::env::var("SHOW") {
+                let both = json!({ "expected": &expected, "actual": &actual });
+                std::fs::write(format!("{dir}/{index}_{name}.json"), both.to_string()).unwrap();
             }
             if expected.len() != actual.len() {
                 failures.add(

@@ -7,7 +7,7 @@ import { attempt } from "./parts";
 import { ProgramRow } from "./program";
 import { SignInRow } from "./sign-in";
 import { accountsData } from "./source";
-import { isSigningIn, programNames } from "./words";
+import { programNames } from "./words";
 
 const providers: readonly Provider[] = ["claude", "codex", "antigravity"];
 
@@ -47,10 +47,6 @@ export function AddAccount(props: { server: string; computer: string; open: bool
       const id = await data.add(props.server, { provider: untracked(provider), name: wanted, color: untracked(color) });
       added.set(id);
       props.onAdded(id);
-      // Nothing to choose: the vendor's page is the next step anyway.
-      if (untracked(() => data.install(props.server, untracked(provider))).phase === "installed" && untracked(() => data.methods(props.server, id)).length < 2) {
-        await data.startSignIn(props.server, id, null);
-      }
     });
     saving.set(false);
   };
@@ -98,8 +94,9 @@ export function AddAccount(props: { server: string; computer: string; open: bool
             <If when={!item().installed}>
               <ProgramRow server={props.server} account={item()} />
             </If>
-            <SignInRow server={props.server} account={item()} />
-            {signedIn() ? <Text class="border-t border-border px-4 py-3 text-sm text-muted-foreground">Ready. It can be chosen in every new chat.</Text> : null}
+            {/* Antigravity has one way to sign in, so its page is the next step anyway. */}
+            <SignInRow server={props.server} account={item()} begin={untracked(item).provider === "antigravity"} />
+            <If when={signedIn()}><Text class="border-t border-border px-4 py-3 text-sm text-muted-foreground">Ready. It can be chosen in every new chat.</Text></If>
           </View>
         )}
       </If>

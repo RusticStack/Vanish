@@ -6,7 +6,7 @@ import { Badge, Button, SettingsGroup } from "../../../ui";
 import { useNow } from "../accounts/parts";
 import { ago } from "../accounts/words";
 import { ask } from "../asked";
-import { FailedRow, LoadingRows } from "../servers";
+import { Unanswered } from "../servers";
 import { settingsData } from "../source";
 import { Facts, Heads, Line, LongText, None, TraceId, type Col } from "./table";
 import { spanText } from "./words";
@@ -78,7 +78,7 @@ export function Logs(props: { server: string }) {
           </View>
         }
       >
-        <If when={report.value()} else={report.error() ? <FailedRow title="Could not read the logs" error={report.error()!} onRetry={() => void report.again()} /> : <LoadingRows rows={2} />}>
+        <If when={report.value()} else={<Unanswered title="Could not read the logs" error={report.error()} rows={2} onRetry={() => void report.again()} />}>
           {(shown) => (
             <View>
               <Facts
@@ -89,7 +89,7 @@ export function Logs(props: { server: string }) {
                   { label: "Unreadable lines", value: () => count(shown().unreadable), tone: () => (shown().unreadable > 0 ? "warning" : null) },
                 ]}
               />
-              {report.error() ?? shown().note ? <Text class="px-4 py-2 text-xs text-warning-foreground">{report.error() ?? shown().note}</Text> : null}
+              <If when={report.error() ?? shown().note}><Text class="px-4 py-2 text-xs text-warning-foreground">{report.error() ?? shown().note}</Text></If>
             </View>
           )}
         </If>

@@ -47,7 +47,7 @@ A `Pending` resolves after the snapshots show the command's outcome, a rollback 
 
 ## Snapshots
 
-- `servers()` / `server(key)`: `ServerSnapshot { key, label, this_machine, connection, config, chats }`.
+- `servers()` / `server(key)`: `ServerSnapshot { key, label, this_machine, url, connection, config, chats }`.
   `chats` is the list: `status`, `error`, `threads` (id to shell row, server order) and `projects`.
 - `chat(key)`: `ChatSnapshot { status, error, data, has_more_history, loading_history, history_error,
   pending }`. `pending` are sent messages the chat does not show yet; draw them after the rows.

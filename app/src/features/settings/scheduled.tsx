@@ -78,7 +78,7 @@ function Task(props: { server: string; task: TaskRow; onEdit: () => void; onRequ
           <View class="flex-row flex-wrap items-center gap-x-2 gap-y-1">
             <Text class="text-xs text-foreground">{`${props.task.schedule} · ${next()}`}</Text>
             <Text class="text-xs text-muted-foreground">{props.task.projectTitle}</Text>
-            <If when={state()}><Badge variant={state()!.variant} label={state()!.label} /></If>
+            <If when={state()}><Badge class="self-center" variant={state()!.variant} label={state()!.label} /></If>
             <If when={props.task.chat}>
               <Button size="xs" variant="link" label={props.task.chat!.title} accessibilityLabel={`Open the thread ${props.task.chat!.title}`} onPress={() => navigate({ name: "chat", chat: { server: props.server, thread: props.task.chat!.thread } })} />
             </If>
@@ -86,7 +86,7 @@ function Task(props: { server: string; task: TaskRow; onEdit: () => void; onRequ
               <Button size="xs" variant="link" label={`Scheduled by ${props.task.madeIn!.title}`} onPress={() => navigate({ name: "chat", chat: { server: props.server, thread: props.task.madeIn!.thread } })} />
             </If>
           </View>
-          {props.task.error ? <Text class="text-xs text-destructive-foreground">{props.task.error}</Text> : null}
+          <If when={props.task.error}><Text class="text-xs text-destructive-foreground">{props.task.error}</Text></If>
         </View>
       }
     >
@@ -137,7 +137,7 @@ function Start(props: { onUse: (draft: Partial<TaskDraft>) => void }) {
               <View class="flex-row items-center gap-2">
                 <Icon name={template.icon} size="md" />
                 <View class="flex-1" />
-                <Badge variant="secondary" label={template.badge} />
+                <Badge class="self-center" variant="secondary" label={template.badge} />
               </View>
               <Text class="text-sm font-medium text-foreground">{template.title}</Text>
               <Text class="flex-1 text-xs text-muted-foreground">{template.prompt}</Text>

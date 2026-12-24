@@ -78,7 +78,9 @@ fn jpeg(picture: &DynamicImage, quality: u8) -> Option<Vec<u8>> {
 
 fn scaled(picture: &DynamicImage, scale: f64) -> DynamicImage {
     let longest = f64::from(picture.width().max(picture.height()));
-    let edge = (longest.min(f64::from(LONGEST_EDGE)) * scale).round().max(1.0);
+    let edge = (longest.min(f64::from(LONGEST_EDGE)) * scale)
+        .round()
+        .max(1.0);
     if edge >= longest {
         return picture.clone();
     }

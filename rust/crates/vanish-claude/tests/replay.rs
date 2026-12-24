@@ -437,6 +437,7 @@ async fn play(
                         .await
                         .expect("send");
                 }
+                Event::Unknown { kind } if kind == "replay_done" => {}
                 Event::Unknown { kind } if kind == "replay_interrupt" => {
                     session.interrupt().await.expect("interrupt");
                 }
@@ -477,7 +478,7 @@ async fn play(
 async fn a_subagent_resumed_after_a_restart_is_the_same_subagent() {
     let claude = common::fake_worker(Duration::from_secs(60));
     let transcript = common::crate_dir()
-        .join("../../../apps/server/testkit/fixtures")
+        .join("tests/fixtures/transcripts")
         .join(UNRECORDED)
         .join("claude_transcript.ndjson");
     let mut timeline = Timeline::default();
@@ -521,7 +522,7 @@ async fn a_subagent_resumed_after_a_restart_is_the_same_subagent() {
 async fn a_background_command_is_reported_as_the_program_reports_it() {
     let claude = common::fake_worker(Duration::from_secs(60));
     let transcript = common::crate_dir()
-        .join("../../../apps/server/testkit/fixtures")
+        .join("tests/fixtures/transcripts")
         .join("claude_background_task_wake")
         .join("claude_transcript.ndjson");
     let mut timeline = Timeline::default();
@@ -540,7 +541,7 @@ async fn a_background_command_is_reported_as_the_program_reports_it() {
 
 #[tokio::test]
 async fn recorded_transcripts_give_the_adapters_items() {
-    let fixtures = common::crate_dir().join("../../../apps/server/testkit/fixtures");
+    let fixtures = common::crate_dir().join("tests/fixtures/transcripts");
     let expected_dir = common::crate_dir().join("tests/fixtures/adapter");
     let claude = common::fake_worker(Duration::from_secs(60));
     let only = std::env::var("VANISH_ONLY").unwrap_or_default();
@@ -677,7 +678,7 @@ async fn recorded_transcripts_give_the_adapters_items() {
 async fn a_prompt_is_reported_read_once() {
     let claude = common::fake_worker(Duration::from_secs(60));
     let transcript = common::crate_dir()
-        .join("../../../apps/server/testkit/fixtures")
+        .join("tests/fixtures/transcripts")
         .join("claude_background_wake_before_queued_prompt")
         .join("claude_transcript.ndjson");
     let mut timeline = Timeline::default();
@@ -711,7 +712,7 @@ async fn the_end_of_another_turn_is_announced() {
         ("multi_turn", 0),
     ] {
         let transcript = common::crate_dir()
-            .join("../../../apps/server/testkit/fixtures")
+            .join("tests/fixtures/transcripts")
             .join(name)
             .join("claude_transcript.ndjson");
         let mut timeline = Timeline::default();

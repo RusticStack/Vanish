@@ -18,14 +18,14 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use tokio::time::Instant;
-use vanish_git::driver::GitDriver;
 use vanish_contracts::{
     DateTimeUtc, OrchestrationV2ContextHandoff, OrchestrationV2ProviderFailureClass,
-    OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn,
-    OrchestrationV2ProviderTurnStatus, OrchestrationV2RunStatus, OrchestrationV2SubagentOrigin,
-    OrchestrationV2TurnItem, ProviderDriverKind, ProviderInstanceId, ProviderSessionId,
-    ProviderTurnId, ThreadId, TurnItemId,
+    OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn, OrchestrationV2ProviderTurnStatus,
+    OrchestrationV2RunStatus, OrchestrationV2SubagentOrigin, OrchestrationV2TurnItem,
+    ProviderDriverKind, ProviderInstanceId, ProviderSessionId, ProviderTurnId, ThreadId,
+    TurnItemId,
 };
+use vanish_git::driver::GitDriver;
 
 use serde_json::Value;
 
@@ -39,8 +39,8 @@ use super::ingest::Ingest;
 use crate::effects::Launches;
 use crate::effects::launches::{Observation, TimedRetries};
 use crate::model::{
-    DomainEvent, Error, IngestInput, StoredEvent, ProviderSession, ProviderThreadOwner, RunCurrent, TerminalStatus,
-    ThreadDisposition, TurnInput, TurnTerminal, Update,
+    DomainEvent, Error, IngestInput, ProviderSession, ProviderThreadOwner, RunCurrent, StoredEvent,
+    TerminalStatus, ThreadDisposition, TurnInput, TurnTerminal, Update,
 };
 use crate::store::{ItemPlacement, Store, Tx, reads};
 
@@ -165,8 +165,8 @@ impl Run {
         let mode = settings
             .project_settings_overrides
             .get(&project_id)
-            .and_then(|overrides| overrides.response_streaming_mode.clone())
-            .unwrap_or_else(|| settings.response_streaming_mode.clone());
+            .and_then(|overrides| overrides.response_streaming_mode)
+            .unwrap_or(settings.response_streaming_mode);
         let (run_id, attempt_id, ordinal, provider_thread_id) = (
             turn.run_id.clone(),
             turn.attempt_id.clone(),
@@ -357,7 +357,7 @@ impl Run {
         }
         let delivered = self.filter.filter(update, now);
         let started = root_turn
-            .filter(|turn| !is_ended(turn.status.clone()) && !self.ownership_checked)
+            .filter(|turn| !is_ended(turn.status) && !self.ownership_checked)
             .map(|turn| turn.id.clone());
         let mut flow = Flow::Continue;
         let mut stored = 0;
@@ -397,7 +397,7 @@ impl Run {
                     if stored > 0 {
                         self.tracked.root_work = *pending_background_work == Some(true)
                             || !provider_thread.pending_background_tasks.is_empty();
-                        self.provider_thread = Box::new(provider_thread.as_ref().clone());
+                        *self.provider_thread = provider_thread.as_ref().clone();
                     }
                 } else if *pending_background_work == Some(true) {
                     self.tracked.child_work.insert(provider_thread.id.clone());
@@ -591,11 +591,9 @@ impl Run {
             return;
         };
         let (rate_limited, retry_model, model_cooldown) = match update {
-            Update::TurnTerminal(terminal) => (
-                terminal.rate_limited,
-                None,
-                terminal.model_cooldown.clone(),
-            ),
+            Update::TurnTerminal(terminal) => {
+                (terminal.rate_limited, None, terminal.model_cooldown.clone())
+            }
             _ => match error_item(update) {
                 Some((rate_limited, retry_model)) => (rate_limited, retry_model, None),
                 None => return,
@@ -736,7 +734,7 @@ impl Run {
         let _ = self.lane.drain().await;
         let now = self.deps.ingest.clock.now();
         let abandoned = |mut turn: Box<OrchestrationV2ProviderTurn>| {
-            if !is_ended(turn.status.clone()) {
+            if !is_ended(turn.status) {
                 turn.status = OrchestrationV2ProviderTurnStatus::Interrupted;
                 turn.completed_at = Some(now);
             }
@@ -758,7 +756,7 @@ impl Run {
             ending.abandoned_turn = self
                 .latest_root_turn
                 .clone()
-                .filter(|turn| !is_ended(turn.status.clone()))
+                .filter(|turn| !is_ended(turn.status))
                 .map(abandoned);
             match write_ending(&self.deps, Arc::new(ending)).await {
                 Ok(()) => {
@@ -810,7 +808,9 @@ impl Run {
             .terminal
             .as_ref()
             .is_some_and(|terminal| terminal.prompt_dropped == Some(true))
-            || snapshot.as_ref().is_some_and(|turn| turn.prompt_dropped.is_some());
+            || snapshot
+                .as_ref()
+                .is_some_and(|turn| turn.prompt_dropped.is_some());
         let turn_id = self
             .routing
             .root_provider_turn_id
@@ -881,7 +881,11 @@ impl Run {
         }
         let turn_id = self.unstarted_turn_id.clone();
         let terminal = self.terminal_of(TerminalStatus::Failed, turn_id);
-        let ending = self.ending(failed_start(terminal, message, self.latest_item_ordinal + 1));
+        let ending = self.ending(failed_start(
+            terminal,
+            message,
+            self.latest_item_ordinal + 1,
+        ));
         write_ending(&self.deps, Arc::new(ending)).await
     }
 

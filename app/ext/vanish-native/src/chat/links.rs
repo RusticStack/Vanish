@@ -33,7 +33,10 @@ fn file_link(url: &str) -> Option<ChatFileLink> {
         let drive = path.strip_prefix('/').filter(|rest| has_drive(rest));
         drive.unwrap_or(path)
     });
-    if local.is_none() && !has_drive(url) && has_scheme(url) || url.starts_with(['#', '?']) || url.starts_with("//") {
+    if local.is_none() && !has_drive(url) && has_scheme(url)
+        || url.starts_with(['#', '?'])
+        || url.starts_with("//")
+    {
         return None;
     }
     let text = decoded(local.unwrap_or(url));
@@ -49,7 +52,10 @@ fn file_link(url: &str) -> Option<ChatFileLink> {
 
 fn has_drive(text: &str) -> bool {
     let bytes = text.as_bytes();
-    bytes.len() > 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && matches!(bytes[2], b'/' | b'\\')
+    bytes.len() > 2
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'/' | b'\\')
 }
 
 fn has_scheme(text: &str) -> bool {
@@ -80,8 +86,12 @@ fn split_place(text: &str) -> (&str, ChatFileLink) {
     let number = |text: &str| text.parse::<u32>().ok().filter(|number| *number > 0);
     if let Some((path, place)) = text.rsplit_once('#') {
         let place = place.strip_prefix(['L', 'l']).unwrap_or_default();
-        let (start, end) = place.split_once('-').map_or((place, None), |(start, end)| (start, Some(end)));
-        let (line, column) = start.split_once(['C', 'c']).map_or((start, None), |(line, column)| (line, number(column)));
+        let (start, end) = place
+            .split_once('-')
+            .map_or((place, None), |(start, end)| (start, Some(end)));
+        let (line, column) = start
+            .split_once(['C', 'c'])
+            .map_or((start, None), |(line, column)| (line, number(column)));
         let end = end.map(|end| end.trim_start_matches(['L', 'l']));
         let end = end.map(|end| end.split(['C', 'c']).next().unwrap_or(end));
         if let Some(line) = number(line) {
@@ -97,7 +107,9 @@ fn split_place(text: &str) -> (&str, ChatFileLink) {
     }
     let last = |text: &str| -> Option<(usize, u32, Option<u32>)> {
         let at = text.rfind(':')?;
-        let (start, end) = text[at + 1..].split_once('-').map_or((&text[at + 1..], None), |(a, b)| (a, Some(b)));
+        let (start, end) = text[at + 1..]
+            .split_once('-')
+            .map_or((&text[at + 1..], None), |(a, b)| (a, Some(b)));
         let end = match end {
             Some(end) => Some(number(end)?),
             None => None,
@@ -136,9 +148,21 @@ mod tests {
             ("src/main.rs", "src/main.rs", (None, None, None)),
             ("src/main.rs:12", "src/main.rs", (Some(12), None, None)),
             ("src/main.rs:12:4", "src/main.rs", (Some(12), None, Some(4))),
-            ("src/main.rs:12-20", "src/main.rs", (Some(12), Some(20), None)),
-            ("src/main.rs#L12-L20", "src/main.rs", (Some(12), Some(20), None)),
-            ("src/main.rs#L12C4", "src/main.rs", (Some(12), None, Some(4))),
+            (
+                "src/main.rs:12-20",
+                "src/main.rs",
+                (Some(12), Some(20), None),
+            ),
+            (
+                "src/main.rs#L12-L20",
+                "src/main.rs",
+                (Some(12), Some(20), None),
+            ),
+            (
+                "src/main.rs#L12C4",
+                "src/main.rs",
+                (Some(12), None, Some(4)),
+            ),
             ("C:\\a\\b.ts:3", "C:\\a\\b.ts", (Some(3), None, None)),
             ("file:///C:/a%20b.ts", "C:/a b.ts", (None, None, None)),
             ("file:///home/a.ts#L3", "/home/a.ts", (Some(3), None, None)),
@@ -147,9 +171,19 @@ mod tests {
         ];
         for (url, path, place) in cases {
             let link = file_link(url).unwrap_or_default();
-            assert_eq!((link.path.as_str(), (link.line, link.end_line, link.column)), (*path, *place), "{url}");
+            assert_eq!(
+                (link.path.as_str(), (link.line, link.end_line, link.column)),
+                (*path, *place),
+                "{url}"
+            );
         }
-        for url in ["https://a.b/c.rs:3", "mailto:a@b.c", "#part", "//host/a", ""] {
+        for url in [
+            "https://a.b/c.rs:3",
+            "mailto:a@b.c",
+            "#part",
+            "//host/a",
+            "",
+        ] {
             assert_eq!(file_link(url), None, "{url}");
         }
     }

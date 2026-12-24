@@ -6,7 +6,7 @@ import { useNow } from "../accounts/parts";
 import { ago } from "../accounts/words";
 import { ask } from "../asked";
 import { bytesText } from "../bytes";
-import { FailedRow, LoadingRows } from "../servers";
+import { Unanswered } from "../servers";
 import { settingsData } from "../source";
 import { Heads, Line, None, type Col } from "./table";
 import { percent, spanText } from "./words";
@@ -82,11 +82,11 @@ export function History(props: { server: string }) {
     >
       <If
         when={history.value()}
-        else={history.error() ? <FailedRow title="Could not read the resource history" error={history.error()!} onRetry={() => void history.again()} /> : <LoadingRows rows={3} />}
+        else={<Unanswered title="Could not read the resource history" error={history.error()} rows={3} onRetry={() => void history.again()} />}
       >
         {(shown) => (
           <View>
-            {shown().error || history.error() ? <Text class="border-b border-border px-4 py-2 text-xs text-warning-foreground">{history.error() ?? shown().error}</Text> : null}
+            <If when={shown().error || history.error()}><Text class="border-b border-border px-4 py-2 text-xs text-warning-foreground">{history.error() ?? shown().error}</Text></If>
             <If
               when={shown().buckets.length === 0}
               else={
@@ -111,7 +111,7 @@ export function History(props: { server: string }) {
               <None>Nothing was measured in this time yet.</None>
             </If>
             <Heads cols={cols} />
-            {shown().rows.length === 0 ? <None>No process was measured in this time.</None> : null}
+            <If when={shown().rows.length === 0}><None>No process was measured in this time.</None></If>
             <Each of={shown().rows} key={(row) => row.key}>
               {(row) => (
                 <Line
