@@ -75,7 +75,7 @@ export function NumberControl(props: {
         disabled={props.disabled || (props.value ?? props.min) >= props.max}
         onPress={() => step(1)}
       />
-      {props.unit ? <Text class="min-w-8 text-xs text-muted-foreground">{props.unit}</Text> : null}
+      <If when={props.unit}><Text class="min-w-8 text-xs text-muted-foreground">{props.unit}</Text></If>
     </View>
   );
 }

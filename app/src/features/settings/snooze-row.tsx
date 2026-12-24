@@ -92,7 +92,7 @@ export function SnoozeRow(props: { entry: Entry }) {
               />
             )}
           </Each>
-          {presets().length === 0 && !bound.locked() ? <Text class="text-sm text-muted-foreground">Snooze menus offer only a time of your choice.</Text> : null}
+          <If when={presets().length === 0 && !bound.locked()}><Text class="text-sm text-muted-foreground">Snooze menus offer only a time of your choice.</Text></If>
         </View>
       }
     >
