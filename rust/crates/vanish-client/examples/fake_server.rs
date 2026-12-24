@@ -1,15 +1,18 @@
 //! A Vanish server with invented threads, to try and measure a client without agents or a
 //! database. Prints its address, and answers until it is killed.
 //!
-//! `cargo run --release --example fake_server -- [threads] [streaming chats] [port] [projects]`
+//! `cargo run --release --example fake_server -- [threads] [streaming chats] [port] [projects]
+//! [pieces a second]`
 //!
 //! It keeps names, pins, settled marks and deletions, refuses the name "refuse me", and lets
 //! the last answer of the first chats grow by 30 pieces a second. Their rows in the list change
-//! once a second, as those of a real server do.
+//! once a second, as those of a real server do. At one piece a second the list stays as it is and
+//! each piece is printed with the time it left, in microseconds since 1970: what an app does then,
+//! it does for that piece.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -262,18 +265,22 @@ async fn main() {
     let streaming = numbers.next().unwrap_or(0).min(threads);
     let port = u16::try_from(numbers.next().unwrap_or(0)).unwrap();
     let projects = numbers.next().unwrap_or(1).max(1);
+    let pieces = u64::try_from(numbers.next().unwrap_or(30).max(1)).unwrap();
     let fake = Arc::new(Fake::new(threads, streaming, projects));
     let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
     println!("ws://{}", listener.local_addr().unwrap());
     if streaming > 0 {
         let fake = fake.clone();
         tokio::spawn(async move {
-            let mut beat = tokio::time::interval(Duration::from_millis(33));
+            let mut beat = tokio::time::interval(Duration::from_millis(1000 / pieces));
             for count in 1.. {
                 beat.tick().await;
+                if pieces == 1 {
+                    println!("sent {}", UNIX_EPOCH.elapsed().unwrap().as_micros());
+                }
                 fake.write("some words ");
-                if count % 30 == 0 {
-                    fake.touch(count / 30);
+                if pieces > 1 && count % pieces == 0 {
+                    fake.touch(i64::try_from(count / pieces).unwrap());
                 }
             }
         });
