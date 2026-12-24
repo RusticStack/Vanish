@@ -1,5 +1,5 @@
 // Stand-in for the chat's part of the native module: its types as nsh writes them, and invented rows.
-import type { ListChange } from "./types";
+import type { ListChange, Provider } from "./types";
 
 export interface ChatRow {
   key: string;
@@ -343,6 +343,21 @@ export interface ChatMark {
   text: string;
   answer?: string | null;
 }
+export interface ChatMember {
+  thread: string;
+  title: string;
+  provider?: Provider | null;
+  model: string;
+  state: ChatAgentState;
+  needs?: string | null;
+  level: number;
+  children: number;
+  branch?: string | null;
+  detail?: string | null;
+  startedAt?: number | null;
+  endedAt?: number | null;
+  changedAt: number;
+}
 export interface ChatHit {
   total: number;
   index: number;
@@ -562,6 +577,24 @@ export class ChatOutput {
   constructor(_server: string, _thread: string, _item: string) {}
   now(): ChatLiveOutput { return { output: { runs: [], plain: "", cut: false }, started: false, error: null }; }
   onChange(_listener: Listen<ChatLiveOutput>) { return () => {}; }
+  dispose() {}
+}
+
+const member = (thread: string, title: string, rest: Partial<ChatMember>): ChatMember => ({ thread, title, provider: "claude", model: "Opus 5.5", state: "running", needs: null, level: 0, children: 0, branch: null, detail: null, startedAt: Date.now() - 190_000, endedAt: null, changedAt: Date.now() - 60_000, ...rest });
+
+export class ChatFamily {
+  constructor(_server: string, private thread: string) {}
+  now(): ChatMember[] {
+    if (this.thread !== "limits") return [];
+    return [
+      member("flaky", "Port the tests", { needs: "Needs approval", children: 2, branch: "vanish/port-tests", detail: "Asks to run bun install" }),
+      member("t1", "Find the slow test", { level: 1, detail: "Runs the suite with timings" }),
+      member("t2", "Read the old parser", { level: 1, state: "completed", endedAt: Date.now() - 100_000, detail: "It keeps the last token, which the new one drops." }),
+      member("t3", "Measure the start", { provider: "codex", model: "gpt-5.5", state: "completed", endedAt: Date.now() - 20_000, changedAt: Date.now() - 720_000, detail: "412 ms before, 38 ms after" }),
+      member("t4", "Update the docs", { provider: "antigravity", model: "Gemini 3.1 Pro", state: "failed", endedAt: Date.now() - 20_000, changedAt: Date.now() - 7_200_000, detail: "The page does not exist" }),
+    ];
+  }
+  onChange(_listener: Listen<ChatMember[]>) { return () => {}; }
   dispose() {}
 }
 

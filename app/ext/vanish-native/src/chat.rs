@@ -1,6 +1,7 @@
 //! The conversation: what `vanish-timeline` makes of an open chat, as rows for TSX.
 
 mod detail;
+mod family;
 mod feed;
 mod links;
 mod output;
@@ -14,5 +15,6 @@ pub fn register(registry: &mut Registry) {
     registry
         .module::<links::ChatLinks>()
         .class::<feed::ChatFeed>()
-        .class::<output::ChatOutput>();
+        .class::<output::ChatOutput>()
+        .class::<family::ChatFamily>();
 }
