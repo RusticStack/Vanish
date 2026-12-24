@@ -8,7 +8,7 @@ import { TerminalDrawer } from "../features/terminal";
 import { ThreadPanel } from "../features/thread-panel";
 import { UsagePage } from "../features/usage";
 import { WorkflowsPage } from "../features/workflows";
-import { Button, ContextMenu, ProjectIcon, Split, SplitPanel } from "../ui";
+import { Button, ContextMenu, Split, SplitPanel } from "../ui";
 import { client, findProject, findThread, sameChat, type ChatRef } from "./client";
 import { runCommand } from "./commands";
 import { GalleryPage } from "./GalleryPage";
@@ -18,7 +18,7 @@ import { PullRequestBadge } from "./PullRequestBadge";
 import { commandEntry } from "./menu";
 import { currentChat, route } from "./navigation";
 import { panel } from "./panels";
-import { hasNoProjects, NewThreadHero, NoProjects } from "./projects";
+import { hasNoProjects, NewThreadHero, NoProjects, ProjectMark } from "./projects";
 import { ServerNotice } from "./ServerNotice";
 import { setSetting, setting } from "./settings";
 import { settingsLabel } from "./settings-nav";
@@ -70,9 +70,7 @@ function Title() {
           <If when={lead()}>
             {(name) => (
               <View class="shrink-0 flex-row items-center gap-2">
-                <If when={at().name !== "settings"}>
-                  <ProjectIcon name={name()} size="xs" />
-                </If>
+                <If when={project()}>{(shown) => <ProjectMark server={shown().server} project={shown().id} title={shown().title} />}</If>
                 <Text class="text-sm text-muted-foreground">{name()}</Text>
                 <Text class="text-sm text-muted-foreground">/</Text>
               </View>

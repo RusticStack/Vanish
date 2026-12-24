@@ -232,7 +232,6 @@ struct Held {
     unlisted: Unlisted,
     toggled: Toggled,
     missing: Missing,
-    family_read: bool,
     /// Chats of the family that the list had at the last look.
     listed: HashSet<Id>,
     /// Asking for what is missing failed; not again before the user says so.
@@ -286,12 +285,13 @@ impl Source {
         let listed: HashSet<Id> = held
             .unlisted
             .family
-            .keys()
+            .iter()
+            .flat_map(HashMap::keys)
             .filter(|id| threads.contains_key(&***id))
             .cloned()
             .collect();
         let left = held.listed.iter().any(|id| !listed.contains(id));
-        missing.family = (missing.family && !held.family_read) || left || held.missing.family;
+        missing.family |= left || held.missing.family;
         held.listed = listed;
         held.missing = missing;
         value
@@ -358,9 +358,8 @@ impl Source {
             held.missing = missing;
         }
         let (family, titles) = answer?;
-        if let Some(family) = family {
+        if family.is_some() {
             held.unlisted.family = family;
-            held.family_read = true;
         }
         held.unlisted.titles.extend(titles);
         Ok(true)

@@ -3,3 +3,4 @@
 export { AddProjectDialog, type AddedProject, type AddProjectProps } from "../features/sidebar/add-project";
 export { ThreadsHost } from "../features/sidebar/host";
 export { hasNoProjects, NewThreadHero, NoProjects } from "../features/sidebar/new-thread";
+export { ProjectMark } from "../features/sidebar/project-badge";
