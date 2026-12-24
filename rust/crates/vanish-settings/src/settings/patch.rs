@@ -571,7 +571,6 @@ pub fn apply(current: &Value, patch: &Value) -> Value {
         "providerInstances",
         "defaultSidebarRowLayout",
         "defaultModelSelection",
-        "fallbackModelSelection",
         "defaultProjectScripts",
         "disabledSkills",
         "sourceControlWriterModelSelection",

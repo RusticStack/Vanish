@@ -462,9 +462,8 @@ const PROJECT_SELECTIONS: [&str; 3] = [
     "textGenerationModelSelection",
     "sourceControlWriterModelSelection",
 ];
-const NULLABLE_SELECTIONS: [&str; 3] = [
+const NULLABLE_SELECTIONS: [&str; 2] = [
     "defaultModelSelection",
-    "fallbackModelSelection",
     "sourceControlWriterModelSelection",
 ];
 
