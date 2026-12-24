@@ -59,11 +59,11 @@ function Output(props: { output: ChatOutputText; running: boolean }) {
     <If
       when={props.output.plain}
       else={
-        props.running ? null : (
+        <If when={!props.running}>
           <View class="border-t border-border px-3 py-1.5">
             <Quiet>No output.</Quiet>
           </View>
-        )
+        </If>
       }
     >
       <View class="group border-t border-border">
@@ -79,7 +79,7 @@ function Output(props: { output: ChatOutputText; running: boolean }) {
               if (follows && props.running) box?.scrollToEnd({ animated: false });
             }}
           >
-            {props.output.cut ? <Quiet>Earlier output not shown</Quiet> : null}
+            <If when={props.output.cut}><Quiet>Earlier output not shown</Quiet></If>
             <Printed output={props.output} />
           </View>
         </Scroll>
@@ -102,7 +102,7 @@ function Command(props: { view: ChatView; line: string; command: ChatCommand }) 
         <Text class={cx(mono, "select-none text-muted-foreground")}>$</Text>
         <View class="min-w-0 flex-1 items-start gap-1">
           <Text class={cx(mono, "text-foreground/85", long() && !full()() && "line-clamp-4")}>{props.command.command}</Text>
-          {long() ? (
+          <If when={long()}>
             <TextButton
               class="text-xs font-medium"
               label={full()() ? "Show less" : "Show more"}
@@ -111,9 +111,9 @@ function Command(props: { view: ChatView; line: string; command: ChatCommand }) 
                 full().set(!full()());
               }}
             />
-          ) : null}
+          </If>
         </View>
-        {props.command.exitCode ? <Text class={cx(mono, "select-none text-destructive-foreground")}>{`exit ${props.command.exitCode}`}</Text> : null}
+        <If when={props.command.exitCode}>{(exitCode) => <Text class={cx(mono, "select-none text-destructive-foreground")}>{`exit ${exitCode()}`}</Text>}</If>
         <View class="-my-0.5 select-none flex-row opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
           <CopyButton label="Copy command" text={() => props.command.command} />
         </View>
@@ -121,7 +121,7 @@ function Command(props: { view: ChatView; line: string; command: ChatCommand }) 
       <Each of={props.command.running && props.view.chat ? [props.command.item] : []} key={(item) => item}>
         {(item) => <Running chat={props.view.chat!} item={once(item)} before={props.command.output} />}
       </Each>
-      {props.command.running && props.view.chat ? null : <Output output={props.command.output} running={props.command.running} />}
+      <If when={!(props.command.running && props.view.chat)}><Output output={props.command.output} running={props.command.running} /></If>
     </View>
   );
 }
@@ -164,45 +164,49 @@ function Edit(props: { view: ChatView; edit: ChatEdit }) {
   const count = new Intl.NumberFormat("en-US");
   return (
     <View class="mt-1 gap-2">
-      {props.edit.files.length > 0 ? (
+      <If when={props.edit.files.length > 0}>
         <View class="gap-0.5">
           <Each of={props.edit.files} key={(file) => file.path}>
             {(file) => (
               <View class="flex-row items-center gap-1.5">
-                {changes() ? <Text class={cx(mono, "shrink-0 text-muted-foreground")}>{file().operation}</Text> : null}
-                {file().from ? <Text class={cx(mono, "min-w-0 shrink truncate text-muted-foreground")}>{`${file().from} →`}</Text> : null}
+                <If when={changes()}><Text class={cx(mono, "shrink-0 text-muted-foreground")}>{file().operation}</Text></If>
+                <If when={file().from}>{(from) => <Text class={cx(mono, "min-w-0 shrink truncate text-muted-foreground")}>{`${from()} →`}</Text>}</If>
                 <Path view={props.view} path={file().path} />
               </View>
             )}
           </Each>
         </View>
-      ) : null}
-      {props.edit.patch ? (
-        <View class="overflow-hidden rounded-lg border border-border bg-code" style={{ height: Math.min(props.edit.rows, MOST) * ROW + 2 }}>
-          <DiffView
-            patch={props.edit.patch}
-            layout="unified"
-            lineHeight={ROW}
-            fontSize={12}
-            softWrap={setting("wordWrap")}
-            class="flex-1"
-          />
-        </View>
-      ) : null}
-      {props.edit.failure ? (
-        <Box>
-          <Text class={cx(mono, "text-muted-foreground")}>{props.edit.failure}</Text>
-        </Box>
-      ) : null}
+      </If>
+      <If when={props.edit.patch}>
+        {(patch) => (
+          <View class="overflow-hidden rounded-lg border border-border bg-code" style={{ height: Math.min(props.edit.rows, MOST) * ROW + 2 }}>
+            <DiffView
+              patch={patch()}
+              layout="unified"
+              lineHeight={ROW}
+              fontSize={12}
+              softWrap={setting("wordWrap")}
+              class="flex-1"
+            />
+          </View>
+        )}
+      </If>
+      <If when={props.edit.failure}>
+        {(failure) => (
+          <Box>
+            <Text class={cx(mono, "text-muted-foreground")}>{failure()}</Text>
+          </Box>
+        )}
+      </If>
       <View class="select-none flex-row items-center gap-2">
-        {props.edit.additions != null || props.edit.deletions != null ? (
+        <If when={props.edit.additions != null || props.edit.deletions != null}>
           <View class="flex-row gap-1.5" accessible accessibilityLabel={`${count.format(props.edit.additions ?? 0)} additions, ${count.format(props.edit.deletions ?? 0)} deletions`}>
             <Text class={cx(mono, "text-success-foreground")}>{`+${count.format(props.edit.additions ?? 0)}`}</Text>
             <Text class={cx(mono, "text-destructive-foreground")}>{`-${count.format(props.edit.deletions ?? 0)}`}</Text>
           </View>
-        ) : null}
+        </If>
         <Button variant="outline" size="xs" label="Open diff" onPress={() => openDiff(props.view.chat, { scope: { kind: "tool-call", item: props.edit.item }, path: props.edit.files[0]?.path })} />
-        {props.edit.cut ? <Text class="text-xs text-muted-foreground">The diff is longer than shown here.</Text> : null}
+        <If when={props.edit.cut}><Text class="text-xs text-muted-foreground">The diff is longer than shown here.</Text></If>
       </View>
     </View>
   );
@@ -237,13 +241,13 @@ function Read(props: { view: ChatView; read: ChatRead }) {
       <View class="flex-row items-center gap-2 border-b border-border px-2.5 py-1.5">
         <Path view={props.view} path={props.read.path} line={props.read.from} />
         <View class="flex-1" />
-        {range() ? <Text class={cx(mono, "select-none text-muted-foreground tabular-nums")}>{range()!}</Text> : null}
+        <If when={range()}>{(range) => <Text class={cx(mono, "select-none text-muted-foreground tabular-nums")}>{range()}</Text>}</If>
       </View>
       <Box label="File contents" class="max-h-64" contentClass="flex-row gap-3 px-2.5 py-1.5">
-        {numbers() ? <Text class={cx(mono, "select-none text-right text-muted-foreground/80 tabular-nums")}>{numbers()!}</Text> : null}
+        <If when={numbers()}>{(numbers) => <Text class={cx(mono, "select-none text-right text-muted-foreground/80 tabular-nums")}>{numbers()}</Text>}</If>
         <Code class="min-w-0 flex-1" code={props.read.code} language={languageOf(props.read.path)} />
       </Box>
-      {props.read.note ? <Text class="border-t border-border px-2.5 py-1.5 text-xs text-muted-foreground">{props.read.note}</Text> : null}
+      <If when={props.read.note}>{(note) => <Text class="border-t border-border px-2.5 py-1.5 text-xs text-muted-foreground">{note()}</Text>}</If>
     </View>
   );
 }
@@ -251,19 +255,19 @@ function Read(props: { view: ChatView; read: ChatRead }) {
 function Search(props: { view: ChatView; search: ChatSearch }) {
   return (
     <View class={cx("mt-1", frame)}>
-      {props.search.pattern ? <Text class={cx(mono, "border-b border-border px-2.5 py-1.5 text-foreground/85")}>{props.search.pattern}</Text> : null}
+      <If when={props.search.pattern}>{(pattern) => <Text class={cx(mono, "border-b border-border px-2.5 py-1.5 text-foreground/85")}>{pattern()}</Text>}</If>
       <Box class="max-h-96" label="Search results">
         <Each of={props.search.files} key={(file) => file.path}>
           {(file) => (
             <View class="gap-0.5 border-b border-border px-2.5 py-1.5 last:border-b-0">
               <View class="flex-row items-center gap-2">
                 <Path view={props.view} path={file().path} />
-                {file().lines.length > 1 ? <Text class={cx(mono, "select-none text-muted-foreground/60")}>{`${file().lines.length} matches`}</Text> : null}
+                <If when={file().lines.length > 1}><Text class={cx(mono, "select-none text-muted-foreground/60")}>{`${file().lines.length} matches`}</Text></If>
               </View>
               <Each of={file().lines} key={(_, at) => at}>
                 {(line) => (
                   <View class="flex-row gap-3">
-                    {line().line != null ? <Text class={cx(mono, "w-9 shrink-0 select-none text-right text-muted-foreground/60 tabular-nums")}>{String(line().line)}</Text> : null}
+                    <If when={line().line != null}><Text class={cx(mono, "w-9 shrink-0 select-none text-right text-muted-foreground/60 tabular-nums")}>{String(line().line)}</Text></If>
                     <Text class={cx(mono, "line-clamp-3 min-w-0 flex-1 text-muted-foreground")}>{line().text}</Text>
                   </View>
                 )}
@@ -271,8 +275,8 @@ function Search(props: { view: ChatView; search: ChatSearch }) {
             </View>
           )}
         </Each>
-        {props.search.more > 0 ? <Text class="px-2.5 py-1.5 text-xs text-muted-foreground">{`${props.search.more} more`}</Text> : null}
-        {props.search.files.length === 0 ? <Text class="px-2.5 py-1.5 text-xs italic text-muted-foreground">No results.</Text> : null}
+        <If when={props.search.more > 0}><Text class="px-2.5 py-1.5 text-xs text-muted-foreground">{`${props.search.more} more`}</Text></If>
+        <If when={props.search.files.length === 0}><Text class="px-2.5 py-1.5 text-xs italic text-muted-foreground">No results.</Text></If>
       </Box>
     </View>
   );
@@ -287,15 +291,15 @@ function Web(props: { web: ChatWeb }) {
       <Each of={props.web.results} key={(_, at) => at}>
         {(result) => (
           <View class="gap-0.5">
-            {result().url ? (
-              <View class="group flex-row items-center gap-1 self-start rounded-sm focus-visible:ring-2 focus-visible:ring-ring" role="link" accessibilityLabel={result().title} onPress={() => void openWeb(result().url!)}>
-                <Text class="min-w-0 shrink truncate text-xs font-medium text-foreground group-hover:underline">{result().title}</Text>
-                <Icon name="external-link" size="xs" />
-              </View>
-            ) : (
-              <Text class="text-xs font-medium text-foreground">{result().title}</Text>
-            )}
-            {result().snippet ? <Text class="text-xs text-muted-foreground">{result().snippet}</Text> : null}
+            <If when={result().url} else={<Text class="text-xs font-medium text-foreground">{result().title}</Text>}>
+              {(url) => (
+                <View class="group flex-row items-center gap-1 self-start rounded-sm focus-visible:ring-2 focus-visible:ring-ring" role="link" accessibilityLabel={result().title} onPress={() => void openWeb(url())}>
+                  <Text class="min-w-0 shrink truncate text-xs font-medium text-foreground group-hover:underline">{result().title}</Text>
+                  <Icon name="external-link" size="xs" />
+                </View>
+              )}
+            </If>
+            <If when={result().snippet}>{(snippet) => <Text class="text-xs text-muted-foreground">{snippet()}</Text>}</If>
           </View>
         )}
       </Each>
@@ -338,21 +342,23 @@ function Field(props: { field: ChatField }) {
 function Tool(props: { view: ChatView; tool: ChatTool }) {
   return (
     <View class="mt-1 gap-1.5">
-      {props.tool.image ? <Picture view={props.view} src={props.tool.image} name="Tool output image" class="max-h-64" /> : null}
+      <If when={props.tool.image}>{(image) => <Picture view={props.view} src={image()} name="Tool output image" class="max-h-64" />}</If>
       <Each of={props.tool.input} key={(field) => field.name}>
         {(field) => <Field field={field()} />}
       </Each>
-      {props.tool.output ? (
-        <View class="group">
-          <Box label="Output" class="max-h-80 rounded-lg border border-border bg-code" contentClass="px-3 py-1.5">
-            {props.tool.json ? <Code code={props.tool.output} language="json" /> : <Text class={cx(mono, "text-muted-foreground")}>{props.tool.output}</Text>}
-            {props.tool.cut ? <Quiet>The output is longer than shown here.</Quiet> : null}
-          </Box>
-          <View class="absolute right-2 top-1 select-none rounded-md bg-code opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
-            <CopyButton label="Copy output" text={() => props.tool.output} />
+      <If when={props.tool.output}>
+        {(output) => (
+          <View class="group">
+            <Box label="Output" class="max-h-80 rounded-lg border border-border bg-code" contentClass="px-3 py-1.5">
+              <If when={props.tool.json} else={<Text class={cx(mono, "text-muted-foreground")}>{output()}</Text>}><Code code={output()} language="json" /></If>
+              <If when={props.tool.cut}><Quiet>The output is longer than shown here.</Quiet></If>
+            </Box>
+            <View class="absolute right-2 top-1 select-none rounded-md bg-code opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
+              <CopyButton label="Copy output" text={() => output()} />
+            </View>
           </View>
-        </View>
-      ) : null}
+        )}
+      </If>
     </View>
   );
 }

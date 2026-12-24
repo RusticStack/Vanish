@@ -2,7 +2,7 @@
 import { Text, View } from "nsh";
 import type { ChatSetup, ChatSetupStage } from "vanish-native";
 import { openSurface, setTerminalOpen } from "../../shell/api";
-import { Button, cx, Spinner, type IconName } from "../../ui";
+import { Button, cx, Icon, Spinner, type IconName } from "../../ui";
 import { clock, elapsed, LineIcon, prose } from "./parts";
 import { act, type ChatView } from "./view";
 
@@ -30,22 +30,27 @@ function Stage(props: { stage: ChatSetupStage; failed: boolean }) {
     <View class={cx("w-full", props.stage.status === "pending" && "opacity-40")}>
       <View class="min-h-6 select-none flex-row items-center gap-1.5 px-0.5 py-0.5" accessible accessibilityLabel={`${props.stage.label}, ${props.stage.status}`}>
         <LineIcon name={look().icon} tint={look().tint}>
-          {props.stage.status === "running" ? <Spinner size="md" label={props.stage.label} /> : undefined}
+          <If when={props.stage.status === "running"} else={<Icon name={look().icon} class={look().tint} />}>
+            <Spinner size="md" label={props.stage.label} />
+          </If>
         </LineIcon>
         <Text class={cx("min-w-0 shrink truncate", prose, look().text)}>{props.stage.label}</Text>
         <View class="flex-1" />
-        {right() ? <Text class="max-w-[50%] shrink truncate text-xs text-muted-foreground tabular-nums">{right()!}</Text> : null}
-        {props.stage.startedAt == null || props.stage.status === "skipped" || props.stage.status === "pending" ? null : props.stage.endedAt != null ? (
-          <Text class="text-xs text-muted-foreground tabular-nums">{elapsed(props.stage.endedAt - props.stage.startedAt)}</Text>
-        ) : (
-          <Counting since={props.stage.startedAt} />
-        )}
+        <If when={right()}>{(right) => <Text class="max-w-[50%] shrink truncate text-xs text-muted-foreground tabular-nums">{right()}</Text>}</If>
+        <If when={props.stage.startedAt != null && props.stage.status !== "skipped" && props.stage.status !== "pending"}>
+          <If
+            when={props.stage.endedAt == null}
+            else={<Text class="text-xs text-muted-foreground tabular-nums">{elapsed((props.stage.endedAt ?? 0) - (props.stage.startedAt ?? 0))}</Text>}
+          >
+            <Counting since={props.stage.startedAt ?? 0} />
+          </If>
+        </If>
       </View>
-      {props.stage.output.length > 0 ? (
+      <If when={props.stage.output.length > 0}>
         <View class={cx("ml-8 mt-1 h-[84px] overflow-hidden rounded-md border px-2.5 py-1.5", props.failed ? "border-destructive/20 bg-destructive/16" : "border-border bg-code")}>
           <Text class={cx("font-mono text-2xs leading-[18px]", props.failed ? "text-destructive-foreground" : "text-muted-foreground")}>{props.stage.output.join("\n")}</Text>
         </View>
-      ) : null}
+      </If>
     </View>
   );
 }
@@ -77,39 +82,41 @@ export function Setup(props: { view: ChatView; setup: ChatSetup }) {
   const title = () => (props.setup.phase === "failed" ? "Worktree setup failed" : props.setup.phase === "cancelled" ? "Worktree setup cancelled" : null);
   return (
     <View class="w-full" role="region" accessibilityLabel="Worktree setup">
-      {title() && !props.setup.embedded ? (
+      <If when={title() && !props.setup.embedded}>
         <View class="mb-2 mt-1 min-h-6 select-none flex-row items-center border-b border-border pb-1">
           <Text class={cx("flex-1 text-sm", props.setup.phase === "failed" ? "text-destructive-foreground" : "text-muted-foreground")} role="header">
             {title()!}
           </Text>
-          {props.setup.startedAt != null && props.setup.endedAt != null ? (
-            <Text class="text-xs text-muted-foreground tabular-nums">{elapsed(props.setup.endedAt - props.setup.startedAt)}</Text>
-          ) : null}
+          <If when={props.setup.startedAt != null && props.setup.endedAt != null}>
+            <Text class="text-xs text-muted-foreground tabular-nums">{elapsed((props.setup.endedAt ?? 0) - (props.setup.startedAt ?? 0))}</Text>
+          </If>
         </View>
-      ) : null}
+      </If>
       <Each of={props.setup.stages} key={(stage) => stage.label}>
         {(stage) => <Stage stage={stage()} failed={stage().status === "failed" || stage().status === "warning"} />}
       </Each>
-      {props.setup.error ? <Text class="ml-8 py-1 text-xs text-muted-foreground">{props.setup.error}</Text> : null}
+      <If when={props.setup.error}>{(error) => <Text class="ml-8 py-1 text-xs text-muted-foreground">{error()}</Text>}</If>
       <View class="ml-6 select-none flex-row items-center gap-0.5 pt-1">
         <Button variant="ghost-muted" size="xs" icon={details()() ? "chevron-down" : "chevron-right"} label="Details" expanded={details()()} onPress={() => (props.view.hold(), details().set(!details()()))} />
-        {props.setup.terminal ? (
-          <Button
-            variant="ghost-muted"
-            size="xs"
-            icon="square-terminal"
-            label="Open terminal"
-            onPress={() => {
-              if (props.view.embedded) openSurface("terminal", { resource: props.setup.terminal! });
-              else setTerminalOpen(true);
-            }}
-          />
-        ) : null}
-        {props.setup.phase === "running" ? (
+        <If when={props.setup.terminal}>
+          {(terminal) => (
+            <Button
+              variant="ghost-muted"
+              size="xs"
+              icon="square-terminal"
+              label="Open terminal"
+              onPress={() => {
+                if (props.view.embedded) openSurface("terminal", { resource: terminal() });
+                else setTerminalOpen(true);
+              }}
+            />
+          )}
+        </If>
+        <If when={props.setup.phase === "running"}>
           <Button variant="ghost-muted" size="xs" icon="x" label="Cancel" onPress={() => void act(props.view, "Could not cancel the setup.", props.view.feed.cancelSetup())} />
-        ) : null}
+        </If>
       </View>
-      {details()() ? <Facts setup={props.setup} /> : null}
+      <If when={details()()}><Facts setup={props.setup} /></If>
     </View>
   );
 }

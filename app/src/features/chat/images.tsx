@@ -73,20 +73,22 @@ export function GalleryDialog(props: { view: ChatView }) {
         <Text class="min-w-0 flex-1 truncate text-sm font-medium text-white">
           {shown() ? `${shown()!.name || "Image"}${open()!.images.length > 1 ? ` (${open()!.at + 1}/${open()!.images.length})` : ""}` : ""}
         </Text>
-        {(open()?.images.length ?? 0) > 1 ? (
+        <If when={(open()?.images.length ?? 0) > 1}>
           <View class="flex-row">
             <Button variant="ghost" size="icon" icon="chevron-left" accessibilityLabel="Previous media" onPress={() => step(-1)} />
             <Button variant="ghost" size="icon" icon="chevron-right" accessibilityLabel="Next media" onPress={() => step(1)} />
           </View>
-        ) : null}
+        </If>
         <Button variant="ghost" size="icon" icon="x" accessibilityLabel="Close image preview" onPress={close} />
       </View>
       <View class="min-h-0 flex-1 items-center justify-center overflow-hidden" onPress={close} accessibilityElementsHidden>
-        {shown() ? (
-          <View class={cx("h-full w-full transition-transform duration-200 motion-reduce:transition-none", twice() && "scale-200")} onPress={() => twice.set(!twice())}>
-            <Image src={shown()!.src} class="h-full w-full object-contain" />
-          </View>
-        ) : null}
+        <If when={shown()}>
+          {(shown) => (
+            <View class={cx("h-full w-full transition-transform duration-200 motion-reduce:transition-none", twice() && "scale-200")} onPress={() => twice.set(!twice())}>
+              <Image src={shown().src} class="h-full w-full object-contain" />
+            </View>
+          )}
+        </If>
       </View>
     </Base>
   );

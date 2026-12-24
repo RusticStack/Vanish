@@ -26,17 +26,19 @@ export function Meta(props: { view: ChatView; meta: ChatAnswerMeta; always?: boo
   };
   return (
     <View class={cx("min-h-6 select-none flex-row items-center gap-2", !props.always && onHover)}>
-      {props.meta.badge ? (
-        <View class="rounded-full border border-border px-1.5 py-0.5">
-          <Text class="font-mono text-3xs text-muted-foreground">{props.meta.badge}</Text>
-        </View>
-      ) : null}
+      <If when={props.meta.badge}>
+        {(badge) => (
+          <View class="rounded-full border border-border px-1.5 py-0.5">
+            <Text class="font-mono text-3xs text-muted-foreground">{badge()}</Text>
+          </View>
+        )}
+      </If>
       <View class="flex-row gap-0.5">
-        {props.meta.canCopy ? <CopyButton text={text} label="Copy message" /> : null}
-        {props.meta.forkRun ? (
-          <Button variant="ghost-muted" size="icon-xs" icon="git-fork" accessibilityLabel="Fork from this response" hint="Fork from this response" onPress={() => void fork(props.meta.forkRun!)} />
-        ) : null}
-        {props.meta.canReply ? (
+        <If when={props.meta.canCopy}><CopyButton text={text} label="Copy message" /></If>
+        <If when={props.meta.forkRun}>
+          {(forkRun) => <Button variant="ghost-muted" size="icon-xs" icon="git-fork" accessibilityLabel="Fork from this response" hint="Fork from this response" onPress={() => void fork(forkRun())} />}
+        </If>
+        <If when={props.meta.canReply}>
           <Button
             variant="ghost-muted"
             size="icon-xs"
@@ -48,9 +50,9 @@ export function Meta(props: { view: ChatView; meta: ChatAnswerMeta; always?: boo
               quote(props.view, said.length > START ? `${said.slice(0, START).trimEnd()}…` : said);
             }}
           />
-        ) : null}
+        </If>
       </View>
-      {props.meta.time ? <Time time={props.meta.time} /> : null}
+      <If when={props.meta.time}>{(time) => <Time time={time()} />}</If>
     </View>
   );
 }
@@ -58,11 +60,9 @@ export function Meta(props: { view: ChatView; meta: ChatAnswerMeta; always?: boo
 export function Answer(props: { view: ChatView; answer: ChatAnswer }) {
   return (
     <View class="group w-full gap-1.5 px-1 py-0.5" role="group" accessibilityLabel="Vanish">
-      {props.answer.empty ? (
+      <If when={props.answer.empty} else={<Markdown view={props.view} text={props.answer.text} voice="agent" streaming={props.answer.streaming} item={props.answer.id} />}>
         <Text class="text-sm text-muted-foreground">(empty response)</Text>
-      ) : (
-        <Markdown view={props.view} text={props.answer.text} voice="agent" streaming={props.answer.streaming} item={props.answer.id} />
-      )}
+      </If>
       <If when={props.answer.meta}>{(meta) => <Meta view={props.view} meta={meta()} />}</If>
     </View>
   );
@@ -102,9 +102,9 @@ export function Plan(props: { view: ChatView; plan: ChatPlan }) {
           <View class="shrink-0">
             <Markdown view={props.view} text={props.plan.text} voice="agent" streaming={props.plan.streaming} item={props.plan.id} />
           </View>
-          {cut() ? <View class="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-card to-card/0" /> : null}
+          <If when={cut()}><View class="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-card to-card/0" /></If>
         </View>
-        {props.plan.foldable ? (
+        <If when={props.plan.foldable}>
           <Button
             variant="outline"
             size="sm"
@@ -116,7 +116,7 @@ export function Plan(props: { view: ChatView; plan: ChatPlan }) {
               open().set(!open()());
             }}
           />
-        ) : null}
+        </If>
       </View>
     </View>
   );

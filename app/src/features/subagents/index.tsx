@@ -64,40 +64,40 @@ function MemberRow(props: { member: ChatMember; server: string; now: number }) {
       accessibilityLabel={`${member().title}, ${member().needs ?? look().word}`}
       onPress={(event) => open(event.modifiers.control)}
     >
-      {level() > 0 ? <View class="absolute bottom-1/2 top-0 w-2.5 rounded-bl-md border-b border-l border-border" style={{ left: 8 + level() * INDENT - 12 }} /> : null}
+      <If when={level() > 0}><View class="absolute bottom-1/2 top-0 w-2.5 rounded-bl-md border-b border-l border-border" style={{ left: 8 + level() * INDENT - 12 }} /></If>
       <View class="size-6 items-center justify-center rounded-full border border-border bg-muted">
-        {member().provider ? <ProviderIcon provider={member().provider!} size="sm" /> : <Icon name="bot" size="sm" />}
+        <If when={member().provider} else={<Icon name="bot" size="sm" />}>{(provider) => <ProviderIcon provider={provider()} size="sm" />}</If>
         <View class={cx("absolute -bottom-0.5 -right-0.5 size-2 rounded-full ring-2 ring-background", member().needs != null ? "bg-info" : look().dot)} />
       </View>
       <View class="min-w-0 flex-1 gap-0.5">
         <View class="flex-row items-center gap-1.5">
           <Text class="min-w-0 shrink truncate text-sm font-medium text-foreground">{member().title}</Text>
-          {member().children > 0 ? (
+          <If when={member().children > 0}>
             <View class="flex-row items-center gap-0.5" tooltip={tooltip(`Started ${member().children} subagent${member().children === 1 ? "" : "s"}`)}>
               <Icon name="git-fork" size="xs" />
               <Text class="text-2xs text-muted-foreground tabular-nums">{String(member().children)}</Text>
             </View>
-          ) : null}
+          </If>
           <View class="flex-1" />
           <Text class="shrink-0 text-2xs text-muted-foreground tabular-nums">
-            {word() ? <Text class={cx(member().needs != null ? "font-medium text-info-foreground" : look().text)}>{word()!}</Text> : null}
+            <If when={word()}>{(word) => <Text class={cx(member().needs != null ? "font-medium text-info-foreground" : look().text)}>{word()}</Text>}</If>
             {[word() && time() ? " · " : "", time() ?? ""].join("")}
           </Text>
         </View>
         <View class="flex-row items-center gap-1.5">
           <Text class="shrink-0 text-2xs text-muted-foreground">{member().model}</Text>
-          {member().branch ? (
-            <View class="max-w-28 shrink flex-row items-center gap-0.5">
-              <Icon name="git-branch" size="xs" />
-              <Text class="min-w-0 shrink truncate font-mono text-2xs text-muted-foreground">{member().branch}</Text>
-            </View>
-          ) : null}
-          {member().detail ? (
-            <Text class={cx("min-w-0 flex-1 truncate text-2xs", member().state === "failed" ? "text-destructive-foreground" : "text-muted-foreground")}>{`· ${member().detail}`}</Text>
-          ) : (
-            <View class="flex-1" />
-          )}
-          {works(member()) ? null : <Text class="shrink-0 text-2xs text-muted-foreground tabular-nums">{ago(props.now - member().changedAt)}</Text>}
+          <If when={member().branch}>
+            {(branch) => (
+              <View class="max-w-28 shrink flex-row items-center gap-0.5">
+                <Icon name="git-branch" size="xs" />
+                <Text class="min-w-0 shrink truncate font-mono text-2xs text-muted-foreground">{branch()}</Text>
+              </View>
+            )}
+          </If>
+          <If when={member().detail} else={<View class="flex-1" />}>
+            {(detail) => <Text class={cx("min-w-0 flex-1 truncate text-2xs", member().state === "failed" ? "text-destructive-foreground" : "text-muted-foreground")}>{`· ${detail()}`}</Text>}
+          </If>
+          <If when={!works(member())}><Text class="shrink-0 text-2xs text-muted-foreground tabular-nums">{ago(props.now - member().changedAt)}</Text></If>
         </View>
       </View>
     </View>

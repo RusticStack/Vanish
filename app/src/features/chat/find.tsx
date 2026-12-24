@@ -100,7 +100,7 @@ export function Find(props: { view: ChatView; onClose: () => void }) {
       <Text class={cx("min-w-10 text-center text-xs tabular-nums", none() || status() === "failed" ? "text-destructive-foreground" : "text-muted-foreground")} accessibilityLiveRegion="polite">
         {text()}
       </Text>
-      {status() === "failed" ? <TextButton class="text-xs font-medium" tone="foreground" label="Retry" onPress={() => void search(0)} /> : null}
+      <If when={status() === "failed"}><TextButton class="text-xs font-medium" tone="foreground" label="Retry" onPress={() => void search(0)} /></If>
       <Button variant="ghost" size="icon-xs" icon="chevron-up" accessibilityLabel="Previous match" disabled={!count()?.total} onPress={() => void search(-1)} />
       <Button variant="ghost" size="icon-xs" icon="chevron-down" accessibilityLabel="Next match" disabled={!count()?.total} onPress={() => void search(1)} />
       <Button variant="ghost" size="icon-xs" icon="x" accessibilityLabel="Close find" onPress={close} />
