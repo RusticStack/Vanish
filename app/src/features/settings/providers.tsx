@@ -1,14 +1,16 @@
 // Accounts of Claude Code, Codex and Antigravity, on each connected computer.
 import { computed, signal, Text, View } from "nsh";
 import { client } from "../../shell/api";
-import { Button, EmptyState, Skeleton, Tabs } from "../../ui";
+import { Button, EmptyState, Select, Skeleton, Tabs } from "../../ui";
 import { AccountDetails } from "./accounts/account-details";
 import { AccountList } from "./accounts/account-list";
 import { AddAccount } from "./accounts/add-account";
 import { Advanced } from "./accounts/advanced";
 import { attempt, Page, useNow } from "./accounts/parts";
+import { UpdateAll } from "./accounts/program";
 import { accountsData } from "./accounts/source";
 import { ago } from "./accounts/words";
+import { scope, setScope } from "./scope";
 
 /** Below this width the list stands above the details. */
 const TWO_PANES = 640;
@@ -42,6 +44,31 @@ function Loading() {
   );
 }
 
+const ALL = "all";
+
+/** The project chosen here is the one of the other settings pages. Of an account only its use differs. */
+function ProjectChoice(props: { server: string; project: string | null }) {
+  const projects = () => client().projects().filter((project) => project.server === props.server);
+  return (
+    <If when={projects().length > 0}>
+      <View class="flex-row flex-wrap items-center gap-x-2 gap-y-1 px-1">
+        <Text class="text-sm text-muted-foreground">Accounts for</Text>
+        <Select
+          size="compact"
+          class="max-w-64"
+          accessibilityLabel="Project"
+          value={props.project ?? ALL}
+          options={[{ value: ALL, label: "All projects" }, ...projects().map((project) => ({ value: project.id, label: project.title }))]}
+          onChange={(value) => setScope(value === ALL ? {} : { server: props.server, project: value })}
+        />
+        <If when={props.project}>
+          <Text class="min-w-0 shrink text-xs text-muted-foreground">Only the switches in the list are for this project. Everything else is for all projects.</Text>
+        </If>
+      </View>
+    </If>
+  );
+}
+
 export function ProvidersPage() {
   const data = accountsData();
   const now = useNow();
@@ -49,8 +76,9 @@ export function ProvidersPage() {
   const chosen = signal<string | null>(null);
   const adding = signal(false);
   const servers = () => client().connections();
-  const server = () => servers().find((item) => item.server === chosen()) ?? servers()[0];
+  const server = () => servers().find((item) => item.server === (chosen() ?? scope().server)) ?? servers()[0];
   const id = () => server()?.server ?? "";
+  const project = () => (scope().server === id() ? (scope().project ?? null) : null);
   const state = () => data.state(id());
   const accounts = () => data.accounts(id());
   const selected = () => accounts().find((account) => account.id === looked()[id()]) ?? accounts()[0];
@@ -67,6 +95,7 @@ export function ProvidersPage() {
       actions={
         view() === "ready" ? (
           <View class="flex-row items-center gap-1">
+            <UpdateAll />
             <Button size="xs" variant="ghost-muted" icon="refresh-cw" loading={state().checking} label={state().checking ? "Checking…" : `Checked ${ago(state().checkedAt ?? now(), now())}`} accessibilityLabel="Check accounts now" hint="Check again" onPress={refresh} />
             <Button size="sm" variant="outline" icon="plus" label="Add account" onPress={() => adding.set(true)} />
           </View>
@@ -84,8 +113,9 @@ export function ProvidersPage() {
         <EmptyState class="min-h-80" icon="circle-alert" title="Accounts could not be loaded" description={state().message ?? undefined} actions={<Button variant="outline" icon="refresh-cw" loading={state().checking} label="Try again" onPress={refresh} />} />
       ) : (
         <View class="gap-6">
+          <ProjectChoice server={id()} project={project()} />
           <View class={wide() ? "flex-row overflow-hidden rounded-2xl border border-border bg-card" : "overflow-hidden rounded-2xl border border-border bg-card"}>
-            <AccountList class={wide() ? "w-68 border-r border-border" : ""} server={id()} accounts={accounts()} selected={selected()?.id ?? null} onSelect={select} onAdd={() => adding.set(true)} />
+            <AccountList class={wide() ? "w-68 border-r border-border" : ""} server={id()} project={project()} accounts={accounts()} selected={selected()?.id ?? null} onSelect={select} onAdd={() => adding.set(true)} />
             <Each of={selected() ? [selected()!] : []} key={(account) => `${id()}/${account.id}`}>
               {(account) => <AccountDetails server={id()} account={account()} several={accounts().length > 1} starting={accounts().find((other) => other.defaultModel !== null)?.name ?? null} now={now()} />}
             </Each>
