@@ -613,9 +613,28 @@ async fn a_right_click_tells_what_is_there_unless_the_page_keeps_it() {
     let next = Some(site.url("/next"));
     let empty = Place::default();
     let places = [
-        (20.0, Place { link: next.clone(), ..empty.clone() }),
-        (60.0, Place { selected: true, editable: true, ..empty.clone() }),
-        (130.0, Place { link: next, ..empty.clone() }),
+        (
+            20.0,
+            Place {
+                link: next.clone(),
+                ..empty.clone()
+            },
+        ),
+        (
+            60.0,
+            Place {
+                selected: true,
+                editable: true,
+                ..empty.clone()
+            },
+        ),
+        (
+            130.0,
+            Place {
+                link: next,
+                ..empty.clone()
+            },
+        ),
         (170.0, empty.clone()),
         (400.0, empty),
     ];
@@ -629,7 +648,14 @@ async fn a_right_click_tells_what_is_there_unless_the_page_keeps_it() {
                 _ => None,
             })
             .await;
-        assert_eq!(told, Place { x: 15.0, y, ..wanted });
+        assert_eq!(
+            told,
+            Place {
+                x: 15.0,
+                y,
+                ..wanted
+            }
+        );
         viewer.said.clear();
     }
     running.preview.close().await;
