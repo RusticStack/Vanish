@@ -18,6 +18,15 @@ export function projectNotReady(server: string, projectId: string | null): strin
   return copying().has(`${server}/${projectId}`) ? "Copying files" : null;
 }
 
+/** What waits for a clone that was just started. */
+const waiting = signal<ReadonlyMap<string, { project: string; then: () => void }>>(new Map());
+
+/** Runs `then` once the clone is whole, with its files, also after a retry; never when it was cancelled. */
+export function whenCloned(server: string, projectId: string, then: () => void) {
+  if (Live.fixtures()) then();
+  else waiting.update((all) => new Map(all).set(`${server}/${projectId}`, { project: projectId, then }));
+}
+
 /** Waits for the files that go along with a clone, and says which are missing in the end. */
 export async function bringFiles(server: string, projectId: string, label: string, bring: () => Promise<string[]>) {
   const key = `${server}/${projectId}`;
@@ -89,6 +98,24 @@ function ServerClones(props: { server: string }) {
       if (seen.has(id)) continue;
       said.delete(id);
       dismissToast(id);
+    }
+  });
+  // The server forgets a finished clone soon, while files may still be on their way.
+  const last = new Map<string, ProjectClone["state"]>();
+  effect(() => {
+    for (const [key, { project, then }] of waiting()) {
+      if (!key.startsWith(`${server}/`)) continue;
+      const clone = clones().find((one) => one.projectId === project);
+      const state = clone?.state ?? last.get(key);
+      if (state === undefined) continue;
+      last.set(key, state);
+      const isOver = state === "cancelled" || (state !== "done" && !clone);
+      if (!isOver && projectNotReady(server, project) !== null) continue;
+      last.delete(key);
+      untracked(() => {
+        waiting.update((all) => new Map([...all].filter(([one]) => one !== key)));
+        if (!isOver) then();
+      });
     }
   });
   return null;

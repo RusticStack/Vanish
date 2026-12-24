@@ -21,8 +21,8 @@ pub struct EasDeviceHostConfig {
         deserialize_with = "de_option_string"
     )]
     pub app_id: Option<String>,
-    #[serde(default = "default_eas_device_host_config_access_token")]
-    pub access_token: SettingsSecretValue,
+    #[serde(default, deserialize_with = "de_secret")]
+    pub access_token: String,
     #[serde(
         default = "default_eas_device_host_config_max_session_minutes",
         deserialize_with = "de_u64"
@@ -51,8 +51,8 @@ pub struct SimlockDeviceHostConfig {
     pub label: String,
     #[serde(deserialize_with = "de_string_4")]
     pub gateway_url: String,
-    #[serde(default = "default_eas_device_host_config_access_token")]
-    pub agent_token: SettingsSecretValue,
+    #[serde(default, deserialize_with = "de_secret")]
+    pub agent_token: String,
     #[serde(
         default = "default_eas_device_host_config_max_concurrent_sessions",
         deserialize_with = "de_u64_3"
@@ -113,8 +113,10 @@ fn de_option_string<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D
     Ok(value)
 }
 
-fn default_eas_device_host_config_access_token() -> SettingsSecretValue {
-    SettingsSecretValue::Text(String::new())
+fn de_secret<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let mut value = String::deserialize(d)?;
+    check::text(&mut value, &[Rule::Trim]).map_err(D::Error::custom)?;
+    Ok(value)
 }
 
 fn default_eas_device_host_config_max_session_minutes() -> u64 {

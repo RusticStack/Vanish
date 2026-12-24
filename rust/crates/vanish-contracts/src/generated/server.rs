@@ -251,37 +251,7 @@ pub struct CompactServerConfig {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub feature_flags: Option<ServerFeatureFlags>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub secret_provider_settings: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub secret_references: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub secret_request_references: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub pasted_secret_files: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub pasted_secret_references: Option<bool>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -308,12 +278,6 @@ pub struct CompactServerConfig {
     pub server_time: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment_themes: Option<Vec<EnvironmentTheme>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_plain_opt_option_vec_usage_limit_source_snapshot"
-    )]
-    pub usage_limit_sources: Option<Vec<UsageLimitSourceSnapshot>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_pressure: Option<HostPressure>,
     #[serde(
@@ -897,17 +861,6 @@ pub struct ServerObservabilityBrowserTraceUpload {
     pub sample_routine_spans: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerFeatureFlags {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub secret_providers: Option<bool>,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerEventLoopStall {
@@ -1233,37 +1186,7 @@ pub struct ServerConfig {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub feature_flags: Option<ServerFeatureFlags>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub secret_provider_settings: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub secret_references: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub secret_request_references: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub pasted_secret_files: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub pasted_secret_references: Option<bool>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -1290,12 +1213,6 @@ pub struct ServerConfig {
     pub server_time: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment_themes: Option<Vec<EnvironmentTheme>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_plain_opt_option_vec_usage_limit_source_snapshot"
-    )]
-    pub usage_limit_sources: Option<Vec<UsageLimitSourceSnapshot>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_pressure: Option<HostPressure>,
 }
@@ -1309,12 +1226,6 @@ pub struct ServerConfigCheckStampsUpdatedPayload {
         deserialize_with = "de_some_option_vec_server_provider_check_stamp"
     )]
     pub providers: Option<Vec<ServerProviderCheckStamp>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_some_option_vec_usage_limit_source_check_stam"
-    )]
-    pub usage_limit_sources: Option<Vec<UsageLimitSourceCheckStamp>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -1339,18 +1250,6 @@ pub struct ServerProviderCheckStamp {
         deserialize_with = "de::some"
     )]
     pub version_advisory_checked_at: Option<Option<String>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct UsageLimitSourceCheckStamp {
-    pub id: UsageLimitSourceId,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub checked_at: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
@@ -1648,7 +1547,6 @@ ProviderStatusDeltas(ServerConfigStreamProviderStatusDeltasEvent) = Some("provid
 SettingsUpdated(Box<ServerConfigStreamSettingsUpdatedEvent>) = Some("settingsUpdated"),
 SettingsPatched(ServerConfigStreamSettingsPatchedEvent) = Some("settingsPatched"),
 EnvironmentThemesUpdated(ServerConfigStreamEnvironmentThemesUpdatedEvent) = Some("environmentThemesUpdated"),
-UsageLimitSourcesUpdated(ServerConfigStreamUsageLimitSourcesUpdatedEvent) = Some("usageLimitSourcesUpdated"),
 HostPressureUpdated(ServerConfigStreamHostPressureUpdatedEvent) = Some("hostPressureUpdated"),
 DiscoveryUpdated(ServerConfigStreamDiscoveryUpdatedEvent) = Some("discoveryUpdated"),
 CheckStampsUpdated(ServerConfigStreamCheckStampsUpdatedEvent) = Some("checkStampsUpdated"),
@@ -1726,21 +1624,6 @@ pub struct ServerConfigStreamSettingsPatchedEvent {
     pub version: lit::N1,
     pub r#type: lit::SettingsPatched,
     pub payload: ServerSettingsWirePatch,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerConfigStreamUsageLimitSourcesUpdatedEvent {
-    pub version: lit::N1,
-    pub r#type: lit::UsageLimitSourcesUpdated,
-    pub payload: ServerConfigUsageLimitSourcesUpdatedPayload,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerConfigUsageLimitSourcesUpdatedPayload {
-    #[serde(deserialize_with = "de_plain_vec_usage_limit_source_snapshot")]
-    pub sources: Vec<UsageLimitSourceSnapshot>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -2488,12 +2371,6 @@ fn de_option_string<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D
     Ok(value)
 }
 
-fn de_plain_opt_option_vec_usage_limit_source_snapshot<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Option<Vec<UsageLimitSourceSnapshot>>, D::Error> {
-    Ok(<Option<de::Readable<UsageLimitSourceSnapshot>>>::deserialize(d)?.map(|v| v.0))
-}
-
 fn check_option_index_map_string_vec_provider_opt(
     v: &mut Option<IndexMap<String, Vec<ProviderOptionDescriptor>>>,
 ) -> check::Checked {
@@ -2753,12 +2630,6 @@ fn de_some_option_vec_server_provider_check_stamp<'de, D: Deserializer<'de>>(
     Ok(de::some::<D, de::Readable<ServerProviderCheckStamp>>(d)?.map(|v| v.0))
 }
 
-fn de_some_option_vec_usage_limit_source_check_stam<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Option<Vec<UsageLimitSourceCheckStamp>>, D::Error> {
-    Ok(de::some::<D, de::Readable<UsageLimitSourceCheckStamp>>(d)?.map(|v| v.0))
-}
-
 fn de_some_option_vec_editor_id<'de, D: Deserializer<'de>>(
     d: D,
 ) -> Result<Option<Vec<EditorId>>, D::Error> {
@@ -2769,12 +2640,6 @@ fn de_plain_vec_server_provider_delta<'de, D: Deserializer<'de>>(
     d: D,
 ) -> Result<Vec<ServerProviderDelta>, D::Error> {
     Ok(<de::Readable<ServerProviderDelta>>::deserialize(d)?.0)
-}
-
-fn de_plain_vec_usage_limit_source_snapshot<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Vec<UsageLimitSourceSnapshot>, D::Error> {
-    Ok(<de::Readable<UsageLimitSourceSnapshot>>::deserialize(d)?.0)
 }
 
 fn check_option_i64(v: &mut Option<i64>) -> check::Checked {

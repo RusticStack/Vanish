@@ -61,7 +61,10 @@ function MachineMenu(props: { target: Target; data: Composing; onClosed: () => v
     const all = able();
     return all.length > 1 ? all[(all.findIndex((machine) => machine.server === props.target.server) + 1) % all.length] : undefined;
   };
-  registerCommands([{ id: "composer.cycleHost", title: "Start on the next machine", icon: "monitor", enabled: () => next() !== undefined, run: () => choose(next()!) }], hasKeys(props.data));
+  registerCommands([
+    { id: "composer.host", title: "Choose the computer", icon: "monitor", enabled: () => machines().length > 1, run: () => open.set(true) },
+    { id: "composer.cycleHost", title: "Start on the next machine", icon: "monitor", enabled: () => next() !== undefined, run: () => choose(next()!) },
+  ], hasKeys(props.data));
   const items = (): MenuEntry[] =>
     machines().map((machine) => ({
       label: !machine.connected

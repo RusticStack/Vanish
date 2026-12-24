@@ -164,6 +164,59 @@ async fn a_still_page_sends_nothing_and_a_change_is_sent_at_once() {
     running.preview.close().await;
 }
 
+/// The browser draws neither page while the second waits for its process, and refuses pictures.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VANISH_TEST_BROWSER"]
+async fn a_viewer_who_comes_between_two_pages_sees_the_second() {
+    // The second page belongs into the process of the page that opened its window, which has no
+    // time for it.
+    const OPENER: &str = "<title>Opener</title><style>button{position:absolute;left:0;width:200px;height:100px}</style>
+<button style='top:0' onclick='self.child = window.open(`http://localhost:${location.port}/first`)'>Open</button>
+<button style='top:100px' onclick='child.location = `${origin}/second`; setTimeout(() => { const end = Date.now() + 4000; while (Date.now() < end); }, 100)'>Go on</button>";
+    // Its picture is much larger than that of the first page.
+    let second = format!(
+        "<title>Second</title><p>{}",
+        "Three containers wait at the quay. ".repeat(200)
+    );
+    let site = Site::new(move |asked| match asked.path.as_str() {
+        "/" => Reply::html(OPENER),
+        "/second" => Reply::html(&second).after(Duration::from_millis(500)),
+        _ => Reply::html("<title>First</title><h1>First</h1>"),
+    })
+    .await;
+    let running = preview();
+    let (_, mut opener) = opened(&running, &site.url("/"), "Opener").await;
+    click(&mut opener, 50.0, 50.0).await;
+    let window = opener
+        .until(|said| match said {
+            FromServer::Popup { tab_id } => Some(tab_id.clone()),
+            _ => None,
+        })
+        .await;
+    becomes(&running, &window, "First").await;
+    let mut early = Viewer::new(&running.preview, &window).await;
+    early.follow(Duration::from_secs(1)).await;
+    let first = early.pictures.last().map(Vec::len).unwrap();
+    click(&mut opener, 50.0, 150.0).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let mut late = Viewer::new(&running.preview, &window).await;
+    // This starts the pictures again too.
+    early
+        .say(&FromViewer::FrameCap {
+            max_width: 900.0,
+            max_height: 700.0,
+        })
+        .await;
+    late.picture().await;
+    becomes(&running, &window, "Second").await;
+    for viewer in [&mut early, &mut late] {
+        viewer.follow(Duration::from_secs(1)).await;
+        let last = viewer.pictures.last().map(Vec::len).unwrap();
+        assert!(last > 3 * first, "still the first page: {last}, {first}");
+    }
+    running.preview.close().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs VANISH_TEST_BROWSER"]
 async fn a_viewer_that_draws_slowly_gets_few_pictures() {

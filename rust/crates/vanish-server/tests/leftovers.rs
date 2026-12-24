@@ -1,6 +1,6 @@
 //! What the agents' programs start and leave behind ends with them, however they end. On Linux
 //! the scopes of systemd see to that.
-#![cfg(all(windows, debug_assertions, not(feature = "ts-client")))]
+#![cfg(all(windows, debug_assertions))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 #[allow(dead_code, reason = "shared with the other tests")]

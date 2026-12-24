@@ -34,6 +34,14 @@ impl Permissions {
         }
     }
 
+    /// For a computer whose organization allows no sandbox but the read-only one: Codex refuses
+    /// a turn with another.
+    pub fn keep_read_only(&mut self) {
+        if self.access == Access::ApprovalRequired && self.sandbox_policy.is_none() {
+            self.sandbox_policy = Some(json!({ "type": "readOnly" }));
+        }
+    }
+
     /// Full access still has Codex ask before commands it deems dangerous; those are
     /// approved for the user unless they set a policy of their own.
     pub(crate) fn approves_commands(&self) -> bool {
@@ -68,9 +76,15 @@ impl Permissions {
 
     fn sandbox(&self) -> Value {
         let mut policy = self.sandbox_policy.clone().unwrap_or_else(|| {
+            // Codex runs a command inside the sandbox even after the user allowed it. With
+            // `readOnly` an allowed write fails: on Windows for good, because Codex does not
+            // recognize PowerShell's "Access to the path is denied" as the sandbox's refusal, and
+            // elsewhere it asks again and then drops the sandbox. What asks first is
+            // `untrusted`, whatever the sandbox.
             let mode = match self.access {
-                Access::ApprovalRequired => "readOnly",
-                Access::AutoAcceptEdits | Access::Auto => "workspaceWrite",
+                Access::ApprovalRequired | Access::AutoAcceptEdits | Access::Auto => {
+                    "workspaceWrite"
+                }
                 Access::FullAccess => "dangerFullAccess",
             };
             json!({ "type": mode })
@@ -141,6 +155,23 @@ mod tests {
             json!(["/a", "/b"])
         );
         assert_eq!(params["approvalsReviewer"], "auto_review");
+    }
+
+    #[test]
+    fn ask_first_asks_for_everything_and_lets_an_allowed_command_write() {
+        let mut permissions = Permissions::new(Access::ApprovalRequired);
+        assert_eq!(
+            params(&permissions),
+            json!({
+                "approvalPolicy": "untrusted",
+                "approvalsReviewer": "user",
+                "sandboxPolicy": { "type": "workspaceWrite" },
+            })
+        );
+        permissions.keep_read_only();
+        let kept = params(&permissions);
+        assert_eq!(kept["approvalPolicy"], "untrusted");
+        assert_eq!(kept["sandboxPolicy"], json!({ "type": "readOnly" }));
     }
 
     #[test]

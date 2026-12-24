@@ -21,7 +21,6 @@ import { ConnectionsPage } from "./connections";
 import { onPhone } from "../../ui";
 import { ComputersPage, NoticesPage } from "../phone/pages";
 import { OrcaPage } from "./orca";
-import { SecretsPage } from "./secrets";
 import { MaintenancePage } from "./maintenance";
 import { LabsPage } from "./labs";
 import { AboutPage } from "./about";
@@ -50,7 +49,6 @@ const pages: Record<SettingsPage, () => JSX.Element> = {
   notifications: NoticesPage,
   connections: onPhone() ? ComputersPage : ConnectionsPage,
   orca: OrcaPage,
-  secrets: SecretsPage,
   maintenance: MaintenancePage,
   labs: LabsPage,
   about: AboutPage,

@@ -38,11 +38,13 @@ Most tests take the steps of their scenarios on temporary repositories and compa
 in `tests/recorded` (one `.json.gz` for each test): what every step answered, and the files, index
 and refs it left behind. A scenario that ends differently on another system than Windows is recorded
 a second time, under that system's name. The tests need only `git`; symlink scenarios are skipped
-where the user may not create links.
+where the user may not create links. Some answers hold Git's own words and habits: the recordings are
+of Git 2.56 on Windows, and of Git 2.43 on Linux with `/tmp` on a file system of its own. Another Git
+can fail a test without a fault in this crate.
 
 `VANISH_RENEW=1 cargo test -p vanish-git` writes the recordings again from what this crate does now.
 That makes any change pass, so run the tests without it first and look at each difference.
 
 Status cost: `cargo test --release --test status_bench -- --ignored --nocapture`.
 
-Not exercised: Linux, symlinks on Windows without that privilege, git-annex, reftable.
+Not exercised: symlinks on Windows without that privilege, git-annex, reftable.

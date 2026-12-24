@@ -17,7 +17,7 @@ use vanish_contracts::{
     McpServerOAuthClientSecret, McpServerProjectOverride, McpServerTransport as Transport,
     McpServerVariable, McpServerVariableStoredAs, McpStartupFailure,
     McpStartupFailureDefinedBy as DefinedBy, McpStartupFailureSignIn, McpStdioTransport, ProjectId,
-    SecretProviderConfig, SecretProviderId, ServerProvider, ServerSettingsFullWire, lit,
+    ServerProvider, ServerSettingsFullWire, lit,
 };
 
 use crate::Projects;
@@ -1353,7 +1353,6 @@ fn failing_project<'a>(
 pub struct Basis {
     gateway: bool,
     servers: IndexMap<String, McpServerConfig>,
-    stores: IndexMap<SecretProviderId, SecretProviderConfig>,
     own: Option<IndexMap<String, McpServerProjectOverride>>,
 }
 
@@ -1363,7 +1362,6 @@ impl Basis {
         Self {
             gateway: settings.mcp_gateway_enabled,
             servers: settings.mcp_servers.clone(),
-            stores: settings.secret_providers.clone(),
             own: project
                 .and_then(|project| project_servers(settings, project))
                 .cloned(),

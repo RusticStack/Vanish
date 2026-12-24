@@ -94,8 +94,8 @@ export async function serve({ at, env }, program) {
     pid: server.pid,
     call,
     project: (id, folder) => call("projects.mutate", { type: "project.create", commandId: `p:${id}`, projectId: id, title: id, workspaceRoot: folder }),
-    chat: (id, project, title, { model = "showcase", branch = null, worktree = null } = {}) =>
-      dispatch("thread.create", { threadId: id, projectId: project, title, modelSelection: { instanceId: "devReplay", model }, runtimeMode: "full-access", interactionMode: "default", branch, worktreePath: worktree }),
+    chat: (id, project, title, { account = "devReplay", model = "showcase", branch = null, worktree = null } = {}) =>
+      dispatch("thread.create", { threadId: id, projectId: project, title, modelSelection: { instanceId: account, model }, runtimeMode: "full-access", interactionMode: "default", branch, worktreePath: worktree }),
     /** Uploads a text file for a message. */
     async file(name, text) {
       const about = { type: "file", name, mimeType: "text/plain", sizeBytes: Buffer.byteLength(text) };

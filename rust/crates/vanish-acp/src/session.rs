@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::antigravity::{self, OwnMcpTools};
+use crate::antigravity::{self, ASKS_FIRST, OwnMcpTools};
 use crate::policy::RuntimePolicy;
 use crate::process::Launch;
 
@@ -199,32 +199,34 @@ impl SessionInfo {
         }
     }
 
-    /// The request that puts the session in `wanted` mode, or `default` where it has no such
-    /// mode. `None` when it is already there.
+    /// The request that puts the session in the first of the `wanted` modes it has, or else in the
+    /// one that asks first. `None` when it is already there.
     #[must_use]
-    pub fn mode_request(&self, wanted: &str) -> Option<(&'static str, Value)> {
+    pub fn mode_request(&self, wanted: &[&str]) -> Option<(&'static str, Value)> {
         let available = self.mode_ids();
-        let target = [wanted, "default"]
-            .into_iter()
-            .find(|mode| available.contains(mode))?;
-        match self.mode_option() {
-            Some(option) => (option["currentValue"] != target).then(|| {
-                (
-                    "session/set_config_option",
-                    json!({
-                        "sessionId": self.session_id,
-                        "configId": option["id"],
-                        "value": target,
-                    }),
-                )
-            }),
-            None => (self.modes["currentModeId"] != target).then(|| {
-                (
-                    "session/set_mode",
-                    json!({"sessionId": self.session_id, "modeId": target}),
-                )
-            }),
+        let offered = |mode: &&str| available.contains(mode);
+        let found = wanted.iter().copied().find(offered);
+        let target = found.or_else(|| Some(ASKS_FIRST).filter(offered))?;
+        if found.is_none() {
+            tracing::warn!(?wanted, ?available, target, "the agent has no such mode");
         }
+        if self.current_mode().1 == Some(target) {
+            return None;
+        }
+        Some(match self.mode_option() {
+            Some(option) => (
+                "session/set_config_option",
+                json!({
+                    "sessionId": self.session_id,
+                    "configId": option["id"],
+                    "value": target,
+                }),
+            ),
+            None => (
+                "session/set_mode",
+                json!({"sessionId": self.session_id, "modeId": target}),
+            ),
+        })
     }
 }
 

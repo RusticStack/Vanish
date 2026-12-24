@@ -35,7 +35,7 @@ Every crate has a README or says at the top of `src/lib.rs` what it does. Logic 
 
 ## Build and test
 
-Run cargo inside the repository: `.cargo/config.toml` links the C runtime statically, and without it the programs need the Visual C++ redistributable.
+Once after cloning, run `npm ci` in `rust/crates/vanish-claude/worker`: Claude Code and the tests of `vanish-claude` need it. Run cargo inside the repository: `.cargo/config.toml` links the C runtime statically, and without it the programs need the Visual C++ redistributable.
 
 ```sh
 cd rust

@@ -31,9 +31,6 @@ fn secret_request_message(reason: SecretRequestFailureReason) -> &'static str {
             "The agent that asked has stopped, so this secret can't be used."
         }
         SecretRequestFailureReason::StoreFailed => "Could not store the secret.",
-        SecretRequestFailureReason::ReferenceUnreadable => {
-            "Could not read the secret from the secret provider."
-        }
         SecretRequestFailureReason::RecordFailed => {
             "Saved the secret, but could not update the request."
         }
@@ -863,22 +860,7 @@ error_message!(WorkflowRequestError, |this, f| {
 });
 error_message!(WorktreeMcpFailure, |this, f| f.write_str(&this.message));
 error_message!(SecretRequestError, |this, f| {
-    if this.reason == SecretRequestFailureReason::ReferenceUnreadable
-        && let Some(provider) = &this.provider
-    {
-        return write!(
-            f,
-            "Could not read the secret from the secret provider \"{provider}\". Unlock it and try again, or enter the value."
-        );
-    }
     f.write_str(secret_request_message(this.reason))
-});
-error_message!(SettingsSecretUnresolvedError, |this, f| {
-    write!(
-        f,
-        "Could not read the credential from the secret provider \"{}\". Unlock or fix it in Settings, then try again.",
-        this.provider
-    )
 });
 error_message!(EnvironmentHttpCommonError, |this, f| match this {
     EnvironmentHttpCommonError::EnvironmentRequestInvalidError(error) =>

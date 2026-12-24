@@ -508,7 +508,6 @@ pub fn apply(current: &Value, patch: &Value) -> Value {
 
     let selection = patch.get("textGenerationModelSelection").cloned();
     let off = patch.get("setAgentMcpServerOff").cloned();
-    let eager = patch.get("setMcpServerEager").cloned();
     let removed_server = patch.get("removeProjectMcpServer").cloned();
     let legacy_compaction = patch.get("compactIdleThreads").cloned();
     let compaction = patch.get("idleCompaction").cloned();
@@ -525,9 +524,7 @@ pub fn apply(current: &Value, patch: &Value) -> Value {
         "backgroundActivityProfile",
         "backgroundActivity",
         "worktreeCleanup",
-        "usageLimitSources",
         "textGenerators",
-        "secretProviders",
         "sourceControlHosts",
         "usagePriceOverrides",
         "usageModelAliases",
@@ -536,7 +533,6 @@ pub fn apply(current: &Value, patch: &Value) -> Value {
         "rememberCodexMcpToolApproval",
         "revokeCodexMcpToolApprovals",
         "setAgentMcpServerOff",
-        "setMcpServerEager",
         "projectSettingsOverrides",
     ]
     .into_iter()
@@ -551,13 +547,6 @@ pub fn apply(current: &Value, patch: &Value) -> Value {
             &mut next["disabledAgentMcpServers"],
             &change["name"],
             change["off"] == true,
-        );
-    }
-    if let Some(change) = eager {
-        set_member(
-            &mut next["eagerMcpServers"],
-            &change["name"],
-            change["eager"] == true,
         );
     }
     next["favorites"] = favorites;
@@ -582,7 +571,6 @@ pub fn apply(current: &Value, patch: &Value) -> Value {
         "providerInstances",
         "defaultSidebarRowLayout",
         "defaultModelSelection",
-        "fallbackModelSelection",
         "defaultProjectScripts",
         "disabledSkills",
         "sourceControlWriterModelSelection",
@@ -610,13 +598,7 @@ pub fn apply(current: &Value, patch: &Value) -> Value {
         next["projectSettingsOverrides"] =
             merge_project_overrides(&current["projectSettingsOverrides"], projects);
     }
-    for key in [
-        "usageLimitSources",
-        "secretProviders",
-        "usagePriceOverrides",
-        "usageModelAliases",
-        "mcpServers",
-    ] {
+    for key in ["usagePriceOverrides", "usageModelAliases", "mcpServers"] {
         if let Some(entries) = special.get(key) {
             next[key] = merge_entries(current.get(key), entries);
         }

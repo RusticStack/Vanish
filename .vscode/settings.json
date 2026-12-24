@@ -1,18 +1,8 @@
 {
-  "editor.formatOnSave": true,
-  "editor.defaultFormatter": "oxc.oxc-vscode",
-  "editor.codeActionsOnSave": {
-    "source.fixAll.oxc": "always"
-  },
-  "oxc.unusedDisableDirectives": "warn",
-  "js/ts.experimental.useTsgo": true,
-  "js/ts.tsdk.path": ".vscode/tsdk",
-  "typescript.preferences.autoImportFileExcludePatterns": [".repos/**"],
-  "javascript.preferences.autoImportFileExcludePatterns": [".repos/**"],
-  "files.watcherExclude": {
-    ".repos/**": true
-  },
-  "search.exclude": {
-    ".repos/**": true
-  }
+  "files.eol": "\n",
+  "files.insertFinalNewline": true,
+  "rust-analyzer.linkedProjects": ["rust/Cargo.toml", "app/ext/vanish-native/Cargo.toml"],
+  "[rust]": { "editor.formatOnSave": true },
+  "files.watcherExclude": { "**/target/**": true, "**/.nsh/**": true },
+  "search.exclude": { "**/target": true, "**/.nsh": true, "rust/crates/*/tests/fixtures": true, "rust/crates/*/tests/recorded": true }
 }

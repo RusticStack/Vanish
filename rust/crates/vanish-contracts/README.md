@@ -27,7 +27,6 @@ would repeat another is an alias of it.
 
 - There is no sign-in: methods carry no scope, and there are no types for pairing, sessions, access
   links or sign-in errors.
-- Usage limit sources have no accounts and only the `http` kind.
 - Of GitHub there are pull request links, watches and a chat's pull request state, and nothing for
   pull request or issue pages, publishing or a sign-in. The `thread.issue-synced` event type stays,
   so that recorded events still read.

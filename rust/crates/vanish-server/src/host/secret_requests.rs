@@ -65,7 +65,6 @@ fn failed(reason: Reason) -> SecretRequestError {
     SecretRequestError {
         tag: Default::default(),
         reason,
-        provider: None,
         cause: None,
     }
 }
@@ -402,13 +401,6 @@ impl SecretRequests {
         }
         let values = match &input.answer {
             Answer::Decline(_) => None,
-            // Password managers are not asked by this server.
-            Answer::Reference(reference) if card.fields.is_none() => {
-                return Err(SecretRequestError {
-                    provider: Some(reference.reference.provider.to_string()),
-                    ..failed(Reason::ReferenceUnreadable)
-                });
-            }
             answer => {
                 Some(answer_values(&card, answer).ok_or_else(|| failed(Reason::FieldsMismatch))?)
             }

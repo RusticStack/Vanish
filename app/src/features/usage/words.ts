@@ -76,7 +76,7 @@ export function pace(window: UsageLimitWindow, now: number): "ahead" | "on" | "u
 export const paceWords = { ahead: "Ahead of pace", on: "On pace", under: "Under pace" };
 
 /** The driver of an account, when it is one with a mark of its own. */
-export function providerOf(driver: string | null | undefined): UsageProvider | null {
+export function providerOf(driver: string): UsageProvider | null {
   if (driver === "claudeAgent") return "claude";
   return driver === "codex" || driver === "antigravity" ? driver : null;
 }

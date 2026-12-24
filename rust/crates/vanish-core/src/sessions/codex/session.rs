@@ -540,7 +540,7 @@ impl CodexSession {
                 Step::Send(previous) => break previous,
             }
         };
-        let request = records::turn(
+        let mut request = records::turn(
             &self.native_id,
             &input,
             items,
@@ -549,6 +549,9 @@ impl CodexSession {
             prepared.summary,
             self.shared.config.subscription_sharing,
         );
+        if self.shared.host.only_reads() {
+            request.options.permissions.keep_read_only();
+        }
         let context = request.context;
         self.with(move |state| {
             if let Some(session) = state.sessions.get_mut(&token) {

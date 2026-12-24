@@ -48,7 +48,6 @@ test("the limits of each account stand on their own", async () => {
   await app.waitFor("role:group[Codex]");
   await app.waitFor("18% left");
   await app.waitFor("Claude Work");
-  await app.waitFor("Team budget");
   await app.press("role:button[Use reset]");
   await app.waitFor("This redeems one credit on your account and clears the current rate-limit windows. It cannot be undone.");
   await app.press("role:alertdialog[Use a reset for Codex?] >> role:button[Use reset]");

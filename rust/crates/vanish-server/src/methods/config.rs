@@ -85,11 +85,7 @@ fn load(
         "threadSnapshotPagination": true,
         "threadFind": true,
         "threadFindProgressive": true,
-        "secretProviderSettings": true,
-        "secretReferences": true,
-        "secretRequestReferences": true,
         "pastedSecretFiles": true,
-        "pastedSecretReferences": true,
         "serverTime": iso_now(),
     });
     if let Some(failure) = settings_file_failure(server) {

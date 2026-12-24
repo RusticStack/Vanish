@@ -30,7 +30,6 @@
   "projectScriptOverrides": {},
   "projectAutoPullOverrides": {},
   "defaultModelSelection": null,
-  "fallbackModelSelection": null,
   "defaultRuntimeMode": "full-access",
   "projectSettingsOverrides": {},
   "projectSettingsFolded": false,
@@ -79,7 +78,6 @@
   "promptSuggestionsEnabled": true,
   "backgroundCompactionEnabled": false,
   "mcpGatewayEnabled": false,
-  "eagerMcpServers": [],
   "dismissedMcpSignIns": [],
   "disabledAgentMcpServers": [],
   "sidebarAutoSettleKeepPullRequests": false,
@@ -137,9 +135,7 @@
   },
   "sourceControlHosts": {},
   "offeredSourceControlProviders": {},
-  "usageLimitSources": {},
   "textGenerators": {},
-  "secretProviders": {},
   "usageHistoryRetentionDays": 92,
   "usagePriceOverrides": {},
   "usageModelAliases": {},
@@ -488,16 +484,9 @@
     "setAgentMcpServerOff": {
      "name": "git",
      "off": true
-    },
-    "setMcpServerEager": {
-     "name": "db",
-     "eager": true
     }
    },
    "changed": {
-    "eagerMcpServers": [
-     "db"
-    ],
     "disabledAgentMcpServers": [
      "git"
     ]

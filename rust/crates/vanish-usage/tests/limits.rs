@@ -1,5 +1,5 @@
-//! Limits against what is recorded for the same messages, the user's quota sources against a local
-//! server, and recorded samples.
+//! Limits against what is recorded for the same messages, recorded samples, and the price table from
+//! a local server.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -19,7 +19,7 @@ fn same(at: &str, expected: &Value, actual: &impl serde::Serialize, wrong: &mut 
 }
 
 #[test]
-fn converts_and_merges_limits_as_the_typescript_server_did() {
+fn converts_and_merges_limits_as_recorded() {
     let cases = fixture("limits.json");
     let mut wrong = Vec::new();
     for (n, case) in cases["responses"].as_array().unwrap().iter().enumerate() {
@@ -67,94 +67,27 @@ fn converts_and_merges_limits_as_the_typescript_server_did() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Answers one request per reply and returns what was asked.
-fn serve(replies: Vec<String>) -> (String, std::thread::JoinHandle<Vec<String>>) {
+/// Answers one request with `body` and returns what was asked.
+fn serve(body: &str) -> (String, std::thread::JoinHandle<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
+    let reply = format!(
+        "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len()
+    );
     let server = std::thread::spawn(move || {
-        replies
-            .into_iter()
-            .map(|reply| {
-                let (mut stream, _) = listener.accept().unwrap();
-                let mut request = Vec::new();
-                let mut buffer = [0; 1024];
-                while !request.windows(4).any(|w| w == b"\r\n\r\n") {
-                    let read = stream.read(&mut buffer).unwrap();
-                    assert!(read > 0);
-                    request.extend_from_slice(&buffer[..read]);
-                }
-                // The reader may hang up on an answer that is too long.
-                let _ = stream.write_all(reply.as_bytes());
-                String::from_utf8(request).unwrap().to_lowercase()
-            })
-            .collect()
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = Vec::new();
+        let mut buffer = [0; 1024];
+        while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+            let read = stream.read(&mut buffer).unwrap();
+            assert!(read > 0);
+            request.extend_from_slice(&buffer[..read]);
+        }
+        stream.write_all(reply.as_bytes()).unwrap();
+        String::from_utf8(request).unwrap().to_lowercase()
     });
     (address, server)
-}
-
-fn reply(status: &str, extra: &str, body: &str) -> String {
-    format!(
-        "HTTP/1.1 {status}\r\n{extra}content-length: {}\r\nconnection: close\r\n\r\n{body}",
-        body.len()
-    )
-}
-
-#[tokio::test]
-async fn reads_the_users_quota_sources() {
-    let good = json!({"version": 1, "accounts": []}).to_string();
-    let cases = [
-        (reply("200 OK", "", &good), None),
-        (
-            reply("302 Found", "location: http://127.0.0.1:1/\r\n", &good),
-            Some("read"),
-        ),
-        (reply("500 No", "", &good), Some("read")),
-        (
-            reply("200 OK", "", &format!("{good}{}", " ".repeat(1 << 20))),
-            Some("read"),
-        ),
-        (
-            reply("200 OK", "", "{\"version\":2,\"accounts\":[]}"),
-            Some("read"),
-        ),
-    ];
-    for (answer, failure) in cases {
-        let (address, server) = serve(vec![answer]);
-        let home = Home::new();
-        let settings = home.settings(&json!({"usageLimitSources": {
-            "mine": {"kind": "http", "url": format!("{address}/quota"), "managementKey": "k3y"},
-            "off": {"kind": "http", "url": address, "enabled": false},
-        }}));
-        let usage = home.usage(settings, Vec::new(), &json!({}));
-        let read = usage.limit_sources().await.unwrap();
-        assert_eq!(read.len(), 1);
-        let asked = server.join().unwrap().remove(0);
-        assert!(asked.starts_with("get /quota "), "{asked}");
-        assert!(asked.contains("authorization: bearer k3y"), "{asked}");
-        assert_eq!(read[0].label, address.trim_start_matches("http://"));
-        // A source with a token is not named to clients by its address.
-        assert_eq!(read[0].endpoint, None);
-        assert_eq!(
-            read[0].error.is_some(),
-            failure.is_some(),
-            "{:?}",
-            read[0].error
-        );
-        assert_eq!(read[0].quota_accounts.is_some(), failure.is_none());
-    }
-
-    let home = Home::new();
-    let settings = home.settings(&json!({"usageLimitSources": {
-        "login": {"kind": "http", "url": "http://user:pw@127.0.0.1:1/x", "managementKey": ""},
-        "file": {"kind": "http", "url": "file:///etc/passwd", "managementKey": ""},
-    }}));
-    let usage = home.usage(settings, Vec::new(), &json!({}));
-    for source in usage.limit_sources().await.unwrap() {
-        assert_eq!(
-            source.error.as_deref(),
-            Some("Invalid HTTP quota source URL.")
-        );
-    }
 }
 
 #[tokio::test]
@@ -199,7 +132,7 @@ async fn counts_a_recorded_sample_once() {
 async fn fetches_the_price_table_when_none_is_saved() {
     let price = json!({"gpt-6-sol": {"input_cost_per_token": 1e-6,
         "output_cost_per_token": 2e-6}});
-    let (address, server) = serve(vec![reply("200 OK", "", &price.to_string())]);
+    let (address, server) = serve(&price.to_string());
     let home = Home::new();
     std::fs::create_dir_all(home.path.join("codex/sessions")).unwrap();
     let settings = home.settings(&json!({"providerInstances": {
@@ -236,6 +169,6 @@ async fn fetches_the_price_table_when_none_is_saved() {
         "timeZone": "UTC"}));
     let summary = usage.summary(request).await.unwrap();
     assert!((summary.buckets[0].cost_usd - 114e-6).abs() < 1e-12);
-    assert!(server.join().unwrap()[0].starts_with("get /prices "));
+    assert!(server.join().unwrap().starts_with("get /prices "));
     assert!(home.state_dir().join("usage-model-rates.json").exists());
 }
