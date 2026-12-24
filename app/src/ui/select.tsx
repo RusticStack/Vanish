@@ -1,6 +1,7 @@
 import { Text, View } from "nsh";
 import { Combobox as BaseCombobox, Select as Base, type SelectEntry } from "nsh/base";
-import { cx, focusRing, popupFrom, popupMargin, popupSurface, popupTransition } from "./cx";
+import { cx, focusRing, popupFrom, popupMargin, popupSheet, popupSurface, popupTransition, sheetGrabber } from "./cx";
+import { onPhone } from "./form";
 import { Icon, type IconName } from "./icon";
 
 export interface Option {
@@ -14,11 +15,17 @@ export interface Option {
   disabled?: boolean;
 }
 
-const popup = cx(popupSurface, popupTransition, "max-h-80 p-1");
-const item = "group min-h-7 flex-row items-center gap-2 rounded-sm px-2 py-1 text-sm text-popover-foreground hover:bg-accent focus:bg-accent disabled:opacity-64";
-const heading = "px-2 py-1 text-xs font-medium text-muted-foreground";
+const popup = onPhone() ? popupSheet : cx(popupSurface, popupTransition, "max-h-80 p-1");
+const sheet = onPhone() ? { presentation: "sheet" as const, backdropClass: "bg-backdrop", grabber: true, grabberClass: sheetGrabber } : {};
+const item = cx(
+  "group flex-row items-center text-popover-foreground hover:bg-accent focus:bg-accent disabled:opacity-64",
+  onPhone() ? "min-h-12 gap-3 rounded-lg px-3 py-2 text-base active:bg-accent" : "min-h-7 gap-2 rounded-sm px-2 py-1 text-sm",
+);
+const heading = cx("text-xs font-medium text-muted-foreground", onPhone() ? "px-3 pb-1 pt-3" : "px-2 py-1");
 
-const sizes = { xs: "min-h-6 px-1.5 text-xs", compact: "min-h-7 px-2 text-xs", default: "min-h-8 px-2.5 text-sm", lg: "min-h-9 px-3 text-sm" };
+const sizes = onPhone()
+  ? { xs: "min-h-9 px-2.5 text-sm", compact: "min-h-10 px-3 text-sm", default: "min-h-12 px-3.5 text-base", lg: "min-h-12 px-3.5 text-base" }
+  : { xs: "min-h-6 px-1.5 text-xs", compact: "min-h-7 px-2 text-xs", default: "min-h-8 px-2.5 text-sm", lg: "min-h-9 px-3 text-sm" };
 
 export interface SelectProps {
   options: readonly Option[];
@@ -41,7 +48,7 @@ function Row(props: { option: Option | undefined; label: string }) {
     <View class="min-w-0 flex-1 flex-row items-center gap-2">
       <If when={props.option?.icon}>{(icon) => <Icon name={icon()} />}</If>
       <View class="min-w-0 flex-1">
-        <Text class="text-sm text-popover-foreground truncate">
+        <Text class={cx("truncate text-popover-foreground", onPhone() ? "text-base" : "text-sm")}>
           {props.label}
         </Text>
         <If when={props.option?.description}>
@@ -65,6 +72,7 @@ export function Select(props: SelectProps) {
   );
   return (
     <Base
+      {...sheet}
       items={items(props.options)}
       value={props.value}
       placeholder={props.placeholder}
@@ -121,6 +129,7 @@ export interface ComboboxProps {
 export function Combobox(props: ComboboxProps) {
   return (
     <BaseCombobox
+      {...sheet}
       items={items(props.options)}
       value={props.value === null ? [] : [props.value]}
       placeholder={props.placeholder}
@@ -132,10 +141,11 @@ export function Combobox(props: ComboboxProps) {
       margin={popupMargin}
       align="start"
       class={cx(
-        "min-h-8 min-w-36 flex-row items-center gap-1 rounded-lg border border-input bg-input/32 px-2.5 focus-within:border-ring disabled:opacity-64",
+        "min-w-36 flex-row items-center gap-1 rounded-lg border border-input bg-input/32 focus-within:border-ring disabled:opacity-64",
+        onPhone() ? "min-h-12 px-3.5" : "min-h-8 px-2.5",
         props.class,
       )}
-      inputClass="min-w-0 flex-1 text-sm text-foreground placeholder:text-muted-foreground"
+      inputClass={cx("min-w-0 flex-1 text-foreground placeholder:text-muted-foreground", onPhone() ? "text-base" : "text-sm")}
       triggerButton={<Icon name="chevrons-up-down" size="sm" class="opacity-70" />}
       popupClass={popup}
       popupStartingClass={popupFrom}

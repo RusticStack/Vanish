@@ -1,6 +1,6 @@
 import { computed, effect, cleanup, Text, untracked, View } from "nsh";
 import { Button as Press, TextView } from "nsh/base";
-import { cx, focusRing, Icon, Kbd, ScrollArea, toast, Button } from "../../ui";
+import { Button, cx, focusRing, Icon, Kbd, phone, ScrollArea, toast } from "../../ui";
 import { draft, setDraft } from "../../shell/api";
 import type { AgentRequest, Composing } from "./data";
 import { resolveAnswer, resolveAnswers } from "./logic";
@@ -131,7 +131,7 @@ export function QuestionCard(props: RequestCardProps) {
                     return (
                       <View>
                         <Press
-                          class={cx("min-h-9 flex-row items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-accent selected:bg-accent disabled:opacity-64", focusRing)}
+                          class={cx("min-h-9 flex-row items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-accent selected:bg-accent disabled:opacity-64", phone("min-h-12"), focusRing)}
                           disabled={props.disabled}
                           selected={on()}
                           role={question().multiSelect ? "checkbox" : "radio"}

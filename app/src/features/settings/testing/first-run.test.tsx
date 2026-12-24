@@ -28,6 +28,18 @@ test("an agent is installed and signed in on the first step", async () => {
   await app.waitFor("role:button[Continue]");
 });
 
+test("all agents are set up in one go, one sign-in after the other", async () => {
+  const app = await start({ firstRun: true, accounts: "fresh", projects: false });
+  await app.press("role:button[Set up all]");
+  await app.waitFor("label:Code");
+  expect(app.shows("label:Address of the last page")).toBe(false);
+  await app.type("label:Code", "abc#def");
+  await app.submit("label:Code");
+  await app.waitFor("label:Address of the last page");
+  await app.waitFor("role:button[Turn on Antigravity]");
+  await app.waitFor("role:button[Continue]");
+});
+
 test("projects from Orca make the last step needless", async () => {
   const app = await start({ firstRun: true, projects: false });
   await app.press("role:button[Continue]");

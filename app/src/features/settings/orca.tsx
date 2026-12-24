@@ -171,7 +171,7 @@ function Items(props: { scan: OrcaScan }) {
     const became = outcome(row.key);
     if (became?.type === "skipped" && row.blocked) return row.blocked;
     if (!became && standing(row.key)) return standing(row.key);
-    if (became) return became.type === "added" && row.chat.open ? `Added as a copy. The chat in ${place()} stays as it is.` : outcomeText(became);
+    if (became) return became.type === "added" && row.chat.open ? `Added as a copy. The chat ${fromOrca() ? "in Orca" : "there"} stays as it is.` : outcomeText(became);
     if (row.blocked) return row.blocked;
     if (row.reason) return `${row.reason} It can be taken for reading only.`;
     return row.chat.open ? `Open in ${place()} now. Vanish continues a copy: both go on, and neither sees what the other writes.` : null;

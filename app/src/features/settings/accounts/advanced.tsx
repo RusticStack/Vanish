@@ -1,20 +1,15 @@
 // What holds for every account of a computer. Rust keeps these settings: a change shows at once and
 // is saved when the server is there.
-import { effect, signal, Text, untracked, View } from "nsh";
-import { ServerSettings, type Setting } from "vanish-native";
+import { Text, untracked, View } from "nsh";
+import { ServerSettings } from "vanish-native";
 import { Button, Select, SettingsGroup, SettingsRow, Switch } from "../../../ui";
 import { rulesOf, type BackgroundActivity } from "../background";
 import { reveal } from "../reveal";
-import { serverSettings } from "../source";
+import { settingAt } from "../scope";
 import { idleCompactionModes } from "./fields";
 
 function serverSetting(server: () => string, path: string) {
-  const state = signal<Setting | null>(serverSettings().now({ server: untracked(server) }, path));
-  // The listener goes with this run of the effect, when another computer is chosen.
-  effect(() => {
-    const scope = { server: server() };
-    ServerSettings.onChange(scope, path, () => state.set(ServerSettings.now(scope, path)));
-  });
+  const state = settingAt(() => ({ server: server() }), path);
   return {
     value: () => state()?.value ?? null,
     failure: () => (state()?.save === "failed" ? (state()!.error ?? "The server refused it.") : null),

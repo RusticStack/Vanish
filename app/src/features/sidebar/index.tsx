@@ -1,7 +1,7 @@
 // The list of projects and threads.
-import { computed, List, Text, untracked, View, type Bounds, type ListRef } from "nsh";
+import { computed, List, Text, untracked, View, type Bounds, type JSX, type ListRef } from "nsh";
 import { focusWithin, registerRegion } from "../../shell/api";
-import { Button, Skeleton } from "../../ui";
+import { Button, onPhone, Skeleton } from "../../ui";
 import { lastUndo, undo } from "./actions";
 import { addProject } from "./add-project";
 import { sidebarData } from "./data";
@@ -10,6 +10,7 @@ import { focusSearch, Header } from "./header";
 import { useRowMotion } from "./motion";
 import { RowView, shelfPush } from "./rows";
 import { query, RecentSearches, SearchResults } from "./search";
+import { SnoozeSheet } from "./swipe";
 import { scoped, scopeTo, setView, useOptions } from "./state";
 
 export { MachineWarningButton } from "./machine-warning";
@@ -79,7 +80,10 @@ function useShelfPush() {
   };
 }
 
-export function Sidebar() {
+export const Sidebar = () => <ThreadList header={<Header />} />;
+
+/** The threads, or what a search for them finds. A phone has a header of its own above it. */
+export function ThreadList(props: { header?: JSX.Element }) {
   let list: ListRef | null = null;
   const push = useShelfPush();
   useOptions();
@@ -88,7 +92,7 @@ export function Sidebar() {
   registerRegion("sidebar", () => (list ? list.focus() : focusSearch()), inside.focused);
   return (
     <View class="min-h-0 flex-1" {...inside.handlers}>
-      <Header />
+      {props.header}
       <RecentSearches />
       <If when={query().trim() === ""} else={<SearchResults />}>
         <View class="min-h-0 flex-1">
@@ -98,7 +102,8 @@ export function Sidebar() {
           keyExtractor={(key) => key}
           estimatedItemSize={78}
           class="min-h-0 flex-1"
-          contentClass="px-2 pb-2"
+          // The last row can go above a phone's round button.
+          contentClass={onPhone() ? "px-1 pb-24 pt-2" : "px-2 pb-2"}
           onLayout={push.onLayout}
           onContentSizeChange={push.onContentSizeChange}
           accessibilityLabel="Threads"
@@ -110,6 +115,7 @@ export function Sidebar() {
         </View>
       </If>
       <UndoNotice />
+      {onPhone() ? <SnoozeSheet /> : null}
     </View>
   );
 }

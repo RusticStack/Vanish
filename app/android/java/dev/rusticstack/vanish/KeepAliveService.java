@@ -162,8 +162,10 @@ public final class KeepAliveService extends Service implements Application.Activ
         }
     }
 
-    static void notice(Context context, String tag, String title, String text, String link) {
-        Notification shown = builder(context, "agent", "Agents", NotificationManager.IMPORTANCE_DEFAULT)
+    static void notice(Context context, String tag, String title, String text, String link, boolean sound) {
+        Notification shown = (sound
+                ? builder(context, "agent", "Agents", NotificationManager.IMPORTANCE_DEFAULT)
+                : builder(context, "agent-silent", "Agents, without sound", NotificationManager.IMPORTANCE_LOW))
                 .setContentTitle(title)
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
@@ -210,7 +212,7 @@ public final class KeepAliveService extends Service implements Application.Activ
         @Override
         public void onReceive(Context context, Intent intent) {
             File kept = new File(context.getFilesDir(), "background");
-            if (new File(kept, "background").exists() && new File(kept, "server").exists()) {
+            if (new File(kept, "background").exists()) {
                 context.startForegroundService(new Intent(context, KeepAliveService.class));
             }
         }
