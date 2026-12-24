@@ -119,7 +119,7 @@ fn single(servers: &[ServerSnapshot], thread: &Thread) -> Single {
         worktree: shell.worktree_path.clone(),
         auto_settles: thread.auto_settles(),
         can_move: can_change_project(thread),
-        can_become_project: !thread.is_side_chat() && is_scratch && worktree.is_some(),
+        can_become_project: !thread.is_side_chat() && is_scratch && shell.worktree_path.is_some(),
     }
 }
 
@@ -175,4 +175,3 @@ pub(crate) fn joinable_groups<'a>(world: &World<'a>) -> Vec<&'a ThreadGroup> {
     groups.sort_by(|left, right| collate::compare(&left.name, &right.name));
     groups
 }
-
