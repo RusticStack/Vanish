@@ -9,13 +9,14 @@
 mod support;
 
 use std::path::Path;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use support::World;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::TcpStream;
-use vanish_contracts::{McpServerTransport, ThreadId};
+use vanish_contracts::{McpServerTransport, ServerSettingsPatch, ThreadId};
 use vanish_core::sessions::mcp::{McpSessions, Reach};
 use vanish_mcp::bridge::{Letterhead, pass_on};
 use vanish_mcp::sessions::ChatSessions;
@@ -103,6 +104,82 @@ async fn a_session_gets_the_tools_and_the_users_servers() {
     let without = ChatSessions::default();
     without.connect(None);
     assert!(without.mcp_session(&thread).await.is_none());
+    world.stop().await;
+}
+
+/// What the tools do is the server's. Here is who may use them, and that an answer arrives whole.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_browser_is_for_agents_the_user_lets() {
+    let world = World::of("read", &json!({})).await;
+    let token = world.token("thread:caller", "codex");
+    let sessions = ChatSessions::default();
+    sessions.connect(Some(world.mcp.clone()));
+    let thread = ThreadId::new("thread:caller").unwrap();
+    let offered = async || -> usize {
+        let reply = world
+            .client
+            .request(&token, &[], "tools/list", json!({}))
+            .await;
+        let tools = reply.message()["result"]["tools"].clone();
+        let named = tools.as_array().unwrap().iter().filter(|tool| {
+            let name = tool["name"].as_str().unwrap();
+            name.starts_with("preview_") || name.starts_with("vanish_preview_")
+        });
+        let named = named.count();
+        // The instructions name the tools exactly when they are there.
+        let session = sessions.mcp_session(&thread).await.unwrap();
+        assert_eq!(session.browser_tools, named > 0);
+        named
+    };
+    let allow = |patch: Value| {
+        let patch: ServerSettingsPatch = serde_json::from_value(patch).unwrap();
+        world.settings.update(&patch).unwrap();
+    };
+
+    assert_eq!(offered().await, 0, "a server without a browser");
+    world.double.browses.store(true, Ordering::Relaxed);
+    assert_eq!(offered().await, 14);
+
+    let input = json!({ "url": "localhost:5173", "open": false });
+    let open = async || {
+        let reply = world.client.call(&token, &[], "preview_open", &input).await;
+        reply.message()["result"].clone()
+    };
+    let asked = json!({ "thread": "thread:caller", "tool": "preview_open", "input": input });
+    let whole = json!({
+        "content": [
+            { "type": "text", "text": asked.to_string() },
+            { "type": "image", "data": "AAAA", "mimeType": "image/png" },
+        ],
+        "structuredContent": asked,
+        "isError": false,
+    });
+    assert_eq!(open().await, whole);
+    // The way Antigravity takes.
+    let through = json!({ "name": "vanish_preview_close", "arguments": { "tabId": "tab_1" } });
+    let reply = world.client.call(&token, &[], "tool_call", &through).await;
+    let failed = &reply.message()["result"];
+    assert_eq!(failed["isError"], true);
+    assert_eq!(failed["structuredContent"]["input"], through["arguments"]);
+    let wrong = json!({ "url": 5 });
+    let reply = world.client.call(&token, &[], "preview_open", &wrong).await;
+    assert!(reply.message()["error"]["message"].is_string());
+
+    allow(json!({ "enableAgentBrowserAccess": false }));
+    assert_eq!(offered().await, 0);
+    // An agent that still has the old list is told why.
+    let refused = open().await;
+    assert_eq!(refused["isError"], true);
+    let why = refused["content"][0]["text"].as_str().unwrap();
+    assert!(why.contains("browser preview tools are off"), "{why}");
+
+    allow(json!({
+        "projectSettingsOverrides": {
+            "project:recorded": { "enableAgentBrowserAccess": true },
+        },
+    }));
+    assert_eq!(offered().await, 14, "a project decides for itself");
+    assert_eq!(open().await, whole);
     world.stop().await;
 }
 

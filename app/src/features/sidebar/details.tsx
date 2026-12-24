@@ -3,6 +3,7 @@ import { Text, View } from "nsh";
 import { PullRequestBadge, type ChatRef } from "../../shell/api";
 import { Icon, ProviderIcon, type IconName } from "../../ui";
 import { sidebarData } from "./data";
+import { machines } from "./machines";
 import { ProjectBadge } from "./project-badge";
 
 function Fact(props: { icon: IconName; text: string }) {
@@ -28,6 +29,14 @@ export function ThreadDetails(props: { chat: ChatRef }) {
                 {shown().problem === "limit" ? "Usage limit reached" : "Error occurred"}
               </Text>
             </View>
+          </If>
+          <If when={machines().note(props.chat)}>
+            {(note) => (
+              <View class="flex-row items-center gap-2">
+                <Icon name="triangle-alert" size="sm" tone="warning" />
+                <Text class="min-w-0 flex-1 text-xs text-warning-foreground">{note()}</Text>
+              </View>
+            )}
           </If>
           <If when={shown().projectTitle}>
             <View class="flex-row items-center gap-2">

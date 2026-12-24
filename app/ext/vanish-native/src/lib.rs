@@ -2,12 +2,19 @@
 //! no logic of its own. The TypeScript declarations are generated from these types into
 //! `.nsh/types/vanish-native.d.ts`.
 //!
-//! Live data goes through `live`; README.md shows how an area adds its own module.
+//! Live data goes through `live`; README.md shows how an area adds its own module. Two rules, both
+//! learned from pages that stayed on an old state without an error:
+//!
+//! - A function of TSX is called with [`live::tell`] and never with `Callback::post`, which can hand
+//!   over the older of two values last. Clippy refuses the other way.
+//! - A listener ends with the component or effect that adds it. In TSX, what the whole app reads is
+//!   made while its module loads, never at the first use; in Rust, work that has to outlive the
+//!   call goes to [`live::keep_running`].
 
-#[cfg(target_os = "android")]
-mod android;
 mod accounts;
 mod alerts;
+#[cfg(target_os = "android")]
+mod android;
 mod ask;
 mod chat;
 mod composer;
@@ -19,6 +26,7 @@ mod files;
 mod git;
 pub mod live;
 mod log;
+mod machine_load;
 mod machines;
 mod new_project;
 mod orca;
@@ -68,6 +76,8 @@ fn native(registry: &mut Registry) {
         .module::<sidebar::Sidebar>()
         .class::<thread_panel::ThreadPanelFeed>()
         .class::<dev_servers::DevServers>()
+        .class::<machine_load::MachineLoad>()
+        .module::<machine_load::MachineWarnings>()
         .class::<family::FamilyFeed>()
         .class::<family::AgentsFeed>()
         .class::<family::SideThreadFeed>()

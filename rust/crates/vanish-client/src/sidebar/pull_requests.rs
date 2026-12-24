@@ -6,8 +6,9 @@ use std::collections::{HashMap, HashSet};
 
 use crate::ThreadShell;
 use crate::contracts::{
-    DateTimeUtc, PullRequestState as Remote, ThreadLinkedPullRequest as Reference,
-    ThreadPullRequestLink as Link, ThreadPullRequestLinkSource as Source,
+    DateTimeUtc, PullRequestChecksState as RemoteChecks, PullRequestState as Remote,
+    ThreadLinkedPullRequest as Reference, ThreadPullRequestLink as Link,
+    ThreadPullRequestLinkSource as Source, ThreadPullRequestSnapshot as Snapshot,
 };
 
 use super::model::{Millis, PullRequest, PullRequestState, PullRequests};
@@ -128,7 +129,7 @@ pub(crate) fn of_thread(shell: &ThreadShell) -> PullRequests {
                 url: branch.url.clone(),
             }),
             count: 1,
-            state: PullRequestState::Open,
+            state: state_of(branch.snapshot.as_ref()),
             stacked: false,
         });
     };
@@ -143,9 +144,64 @@ pub(crate) fn of_thread(shell: &ThreadShell) -> PullRequests {
     }
 }
 
-/// The state of one link; what is not known yet counts as open.
-pub(crate) fn state_of(link: &Link) -> PullRequestState {
-    match &link.snapshot {
+/// The outcome of a pull request's checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Checks {
+    Passing,
+    Failing,
+    Pending,
+}
+
+/// The pull request a thread is about, for wherever only one fits.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ThreadPullRequest {
+    pub shown: PullRequest,
+    pub state: PullRequestState,
+    /// None while nobody read them, or when the repository has none.
+    pub checks: Option<Checks>,
+}
+
+/// The checks a server last read, without watching them.
+fn checks_of(snapshot: Option<&Snapshot>) -> Option<Checks> {
+    Some(match snapshot?.checks_state.flatten()? {
+        RemoteChecks::Passing => Checks::Passing,
+        RemoteChecks::Failing => Checks::Failing,
+        RemoteChecks::Pending => Checks::Pending,
+    })
+}
+
+#[must_use]
+pub fn pull_request(shell: &ThreadShell) -> Option<ThreadPullRequest> {
+    let links: Vec<&Link> = visible(shell).collect();
+    if let Some(link) = current(&links) {
+        return Some(ThreadPullRequest {
+            shown: PullRequest {
+                number: link.number,
+                url: link.url.clone(),
+            },
+            state: state_of(link.snapshot.as_ref()),
+            checks: match &link.watch {
+                Some(watch) if !watch.failed_checks.is_empty() => Some(Checks::Failing),
+                Some(watch) if watch.passed => Some(Checks::Passing),
+                // Not pending and not passed: the repository has none.
+                Some(watch) => (watch.checks_pending != Some(false)).then_some(Checks::Pending),
+                None => checks_of(link.snapshot.as_ref()),
+            },
+        });
+    }
+    of_branch(shell).map(|branch| ThreadPullRequest {
+        shown: PullRequest {
+            number: branch.number,
+            url: branch.url.clone(),
+        },
+        state: state_of(branch.snapshot.as_ref()),
+        checks: checks_of(branch.snapshot.as_ref()),
+    })
+}
+
+/// The state a server last read; what is not known yet counts as open.
+pub(crate) fn state_of(snapshot: Option<&Snapshot>) -> PullRequestState {
+    match snapshot {
         Some(snapshot) => match snapshot.state {
             Remote::Merged => PullRequestState::Merged,
             Remote::Closed => PullRequestState::Closed,
@@ -157,7 +213,11 @@ pub(crate) fn state_of(link: &Link) -> PullRequestState {
 }
 
 fn overall_state(links: &[&Link]) -> PullRequestState {
-    let all = |state| links.iter().all(|link| state_of(link) == state);
+    let all = |state| {
+        links
+            .iter()
+            .all(|link| state_of(link.snapshot.as_ref()) == state)
+    };
     if all(PullRequestState::Draft) {
         PullRequestState::Draft
     } else if links.iter().any(|link| is_open(link)) {
@@ -346,4 +406,68 @@ fn landed_before_linked(link: &Link, parent: &Link) -> bool {
         .or_else(|| at(&snapshot.closed_at))
         .and_then(|at| parse(&at));
     matches!((landed, parse(&parent.linked_at)), (Some(landed), Some(linked)) if landed < linked)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::super::sample::home;
+    use super::*;
+
+    fn link(number: u64, state: &str, watch: &Value) -> Value {
+        json!({
+            "host": "github.com", "repository": "a/b", "number": number,
+            "url": format!("https://github.com/a/b/pull/{number}"),
+            "source": "agent", "linkedAt": format!("2026-01-0{number}T00:00:00.000Z"),
+            "snapshot": {
+                "state": state, "title": "Title", "headBranch": format!("branch-{number}"),
+                "baseBranch": "main", "isDraft": false, "updatedAt": null,
+                "syncedAt": "2026-01-09T00:00:00.000Z",
+            },
+            "stack": null, "watch": watch,
+        })
+    }
+
+    fn watch(failed: &[&str], passed: bool) -> Value {
+        json!({
+            "startedAt": "2026-01-01T00:00:00.000Z", "headSha": null, "failedChecks": failed,
+            "passed": passed, "remarksThrough": "2026-01-01T00:00:00.000Z", "remarkIds": [],
+            "conflicting": false, "wakes": 0,
+        })
+    }
+
+    fn of(links: &[Value]) -> Option<(u64, PullRequestState, Option<Checks>)> {
+        let mut server = home(&[("one", json!({ "pullRequests": links }))]);
+        let threads = std::mem::take(&mut server.chats.threads);
+        let found = pull_request(threads.values().next()?)?;
+        Some((found.shown.number, found.state, found.checks))
+    }
+
+    #[test]
+    fn a_title_names_the_open_one_and_what_its_checks_say() {
+        use PullRequestState::{Merged, Open};
+        let none = Value::Null;
+        assert_eq!(of(&[]), None);
+        assert_eq!(
+            of(&[
+                link(1, "merged", &none),
+                link(2, "closed", &none),
+                link(3, "open", &none)
+            ]),
+            Some((3, Open, None))
+        );
+        assert_eq!(
+            of(&[link(1, "merged", &watch(&[], true))]),
+            Some((1, Merged, Some(Checks::Passing)))
+        );
+        assert_eq!(
+            of(&[link(1, "open", &watch(&["lint"], false))]),
+            Some((1, Open, Some(Checks::Failing)))
+        );
+        assert_eq!(
+            of(&[link(1, "open", &watch(&[], false))]),
+            Some((1, Open, Some(Checks::Pending)))
+        );
+    }
 }

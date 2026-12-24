@@ -17,7 +17,7 @@ use vanish_preview_wire::stream::Open;
 use vanish_rpc::ws::WebSocket;
 
 use crate::agent::{Operation, Request};
-use crate::browsers::{Browsers, BrowsersOptions};
+use crate::browsers::{Browsers, BrowsersOptions, remove_folder};
 use crate::error::OperationError;
 use crate::manager::{Adjustment, Opening};
 use crate::page::WORLD;
@@ -253,11 +253,14 @@ impl Preview {
             .as_ref()
             .is_some_and(|open| open.id == chooser);
         open.then(|| Upload {
-            folder: tab.upload_folder(&self.0),
+            folder: tab
+                .upload_folder(&self.0)
+                .join(uuid::Uuid::new_v4().to_string()),
             tab,
             chooser: chooser.to_owned(),
             files: Vec::new(),
             left: UPLOAD_BYTES,
+            given: false,
         })
     }
 }
@@ -294,13 +297,31 @@ pub enum UploadError {
     Storage(#[from] std::io::Error),
 }
 
-/// Files on their way to a page. The page may read them until its tab closes.
+/// Files on their way to a page. The page may read them until its tab closes; those it does not get
+/// go at once.
 pub struct Upload {
     tab: Arc<crate::tabs::Tab>,
     chooser: String,
     folder: PathBuf,
     files: Vec<(PathBuf, tokio::fs::File)>,
     left: u64,
+    given: bool,
+}
+
+impl Drop for Upload {
+    fn drop(&mut self) {
+        if self.given {
+            return;
+        }
+        // Windows removes no file that is open.
+        self.files.clear();
+        let folder = std::mem::take(&mut self.folder);
+        self.tab.runtime.spawn(async move {
+            if let Err(error) = remove_folder(&folder).await {
+                tracing::warn!(%error, "files for a preview page could not be removed");
+            }
+        });
+    }
 }
 
 impl Upload {
@@ -308,6 +329,10 @@ impl Upload {
     pub async fn file(&mut self, name: &str) -> Result<(), UploadError> {
         if self.files.len() >= UPLOADS {
             return Err(UploadError::TooLarge);
+        }
+        // The folder of its tab goes now.
+        if self.tab.state().closing {
+            return Err(UploadError::Closed);
         }
         self.finish_file().await?;
         // A folder each: two files may have one name.
@@ -347,7 +372,8 @@ impl Upload {
             .map(|(path, _)| path.to_string_lossy().into_owned())
             .collect();
         self.files.clear();
-        if self.tab.answer_chooser(&self.chooser, &paths).await {
+        self.given = self.tab.answer_chooser(&self.chooser, &paths).await;
+        if self.given {
             Ok(())
         } else {
             Err(UploadError::Closed)

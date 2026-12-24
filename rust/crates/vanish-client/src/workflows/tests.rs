@@ -248,6 +248,13 @@ fn quick_steps_fold_and_steps_at_once_stand_together() {
     let board = Board::default();
     let steps = [
         step(
+            "@pool:review",
+            "queue",
+            0,
+            Some(0),
+            &json!({ "detail": "review" }),
+        ),
+        step(
             "checkout",
             "step",
             0,
@@ -320,6 +327,17 @@ fn quick_steps_fold_and_steps_at_once_stand_together() {
         Some("exit 1\nmore")
     );
     assert!(story.card("step:gone").is_none());
+}
+
+#[test]
+fn a_wait_for_a_place_in_a_pool_is_told_by_the_pools_name() {
+    let waiting = step("@pool:review", "queue", 0, None, &json!({ "ahead": 2 }));
+    let story = story(run("r", &json!({})), &[waiting], &[], &Board::default());
+    let [line] = story.lines() else {
+        panic!("one line")
+    };
+    assert_eq!(line.name, "review");
+    assert_eq!(line.verb.as_deref(), Some("queued, 2 ahead"));
 }
 
 #[test]

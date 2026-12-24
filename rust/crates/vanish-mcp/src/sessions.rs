@@ -18,6 +18,7 @@ use vanish_db::rusqlite::Connection;
 
 use crate::Mcp;
 use crate::token::Origin;
+use crate::tools::browser_for;
 use crate::user_tools::UserTools;
 
 /// Told when one of a chat's MCP servers did not start, or did after all (`None`).
@@ -168,6 +169,9 @@ impl ChatSessions {
             servers: tools.servers,
             disabled_skills: tools.disabled_skills,
             disabled_agent_servers: tools.disabled_agent_servers,
+            browser_tools: settings.is_some_and(|settings| {
+                browser_for(&*mcp.host, &settings, &thread.project_id).is_some()
+            }),
             ..McpSession::default()
         })
     }

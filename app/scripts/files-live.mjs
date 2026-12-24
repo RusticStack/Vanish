@@ -7,6 +7,8 @@ import { serve, test, world } from "./live-world.mjs";
 const [program, folder] = process.argv.slice(2);
 if (!program || !folder) throw new Error("files-live.mjs <vanish program> <empty folder>");
 const here = world(folder);
+// Long enough that files change while the agent still works.
+here.env.VANISH_REPLAY_PAUSE = "400";
 const { at, git, put, repository } = here;
 const wait = (ms) => new Promise((go) => setTimeout(go, ms));
 
@@ -44,8 +46,8 @@ const harbor = repository("harbor", {
   "src/deep/only/inner.ts": code("inner", 5),
   "src/berths.ts": code("berth", 60),
   "src/tides.ts": code("tide", 40),
-  "src/large.ts": code("large", 14_000),
-  "logs.txt": code("log", 150_000),
+  "src/large.ts": code("large", 12_500),
+  "logs.txt": code("log", 120_000),
 });
 put(harbor, { "dist/out.js": "built();\n" });
 git(harbor, "checkout", "-qb", "work");
@@ -66,14 +68,15 @@ try {
   /** A turn that writes files while it runs, as an agent does. */
   const turn = async (chat, folder, files) => {
     await server.say(chat, "Write the files. ".repeat(12));
-    await wait(600);
+    // The state before the turn is kept first, which takes a while on a busy computer.
+    await wait(2500);
     put(folder, files);
   };
   for (const [name, dir] of [["harbor", harbor], ["wide", wide], ["agent", agent], ["plain", at("work", "plain")]]) await server.project(name, dir);
   await server.chat("thread-harbor", "harbor", "Work in harbor", { branch: "work" });
   await server.chat("thread-wide", "wide", "Work in many files", { branch: "main" });
   await server.chat("thread-plain", "plain", "Work in a plain folder");
-  await server.chat("thread-agent", "agent", "Work with an agent", { branch: "main", model: "bench-stream" });
+  await server.chat("thread-agent", "agent", "Work with an agent", { branch: "main", model: "showcase" });
   await turn("thread-agent", agent, { "src/a.ts": code("a", 33), "src/c.ts": code("c", 4) });
   await wait(12_000);
 

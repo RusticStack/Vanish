@@ -1,6 +1,6 @@
 import { type JSX } from "nsh";
 import { Popover as Base } from "nsh/base";
-import { cx, popupFrom, popupSurface, popupTransition } from "./cx";
+import { cx, popupFrom, popupMargin, popupSurface, popupTransition } from "./cx";
 
 const widths = { auto: "", sm: "w-64", md: "w-80", lg: "w-96" };
 const paddings = { default: "p-4", compact: "px-3 py-2", none: "" };
@@ -26,6 +26,7 @@ export function Popover(props: {
       align={props.align}
       placement={props.placement}
       offset={4}
+      margin={popupMargin}
       popupClass={cx(popupSurface, popupTransition, widths[props.width ?? "auto"], paddings[props.padding ?? "default"], props.class)}
       popupStartingClass={popupFrom}
       popupEndingClass="opacity-0"

@@ -35,7 +35,7 @@ use crate::manager::{Adjustment, Opening};
 use crate::page::{PageError, WaitUntil};
 use crate::recording::Recording;
 use crate::tabs::{Dialog, NAVIGATION_TIMEOUT, Service, Tab, net_error, no_tab};
-use crate::text::{first_line, without_data};
+use crate::text::{self, first_line, without_data};
 use crate::time::iso_now;
 use act::Acting;
 use snapshot::Wanted;
@@ -167,7 +167,7 @@ fn status_url(tab: &Tab) -> Option<String> {
         return Some(error.url);
     }
     let url = tab.page.url();
-    (url != "about:blank").then(|| without_data(&url).into_owned())
+    (url != "about:blank").then(|| text::address(&url))
 }
 
 /// A failed first or next page, told to the agent without what its address may hide.
@@ -634,7 +634,10 @@ impl Service {
         let answers = tab.state().dialog.is_none();
         if status.url.is_some() && answers {
             let title = tokio::time::timeout(STATUS_READ, tab.page.title()).await;
-            status.title = title.ok().filter(|title| !title.is_empty());
+            status.title = title
+                .ok()
+                .filter(|title| !title.is_empty())
+                .map(|title| text::title(&title).to_owned());
         }
         status.visible = tab.is_visible();
         status.not_visible_reason = (!status.visible).then(|| NOT_VISIBLE.to_owned());

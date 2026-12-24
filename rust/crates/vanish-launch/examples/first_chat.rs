@@ -1,14 +1,16 @@
 //! A data folder with one answered chat, made by the real server and its replay agent:
-//! `VANISH_REPLAY=1 VANISH_SERVER_BIN=…/vanish first_chat <data folder> <project folder>`, and
-//! `first_chat stop <data folder>` to end a server that is still there.
+//! `VANISH_REPLAY=1 VANISH_SERVER_BIN=…/vanish first_chat <data folder> <project folder> [scene]`,
+//! `first_chat stop <data folder>` to end a server that is still there, and
+//! `first_chat running <data folder>`, which fails when none is. The scenes are the replay
+//! agent's models; without one it answers with what it was told. The endless `bench-stream` is
+//! cut off once it has begun.
 #![allow(clippy::expect_used)]
 
 use std::error::Error;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use vanish_client::chat::TurnItem;
-use vanish_client::contracts::{self, methods};
+use vanish_client::contracts::{self, OrchestrationV2ShellThreadStatus as Status, methods};
 use vanish_client::{
     ChatKey, Client, NewChat, Options, Phase, SendMessage, ServerKey, ServerTarget, Workspace,
     new_id,
@@ -31,22 +33,39 @@ fn until(what: &str, mut ready: impl FnMut() -> bool) -> Result<(), String> {
 
 fn main() -> Result<(), Box<dyn Error>> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let [first, second] = arguments.as_slice() else {
-        return Err("first_chat <data folder> <project folder> | stop <data folder>".into());
+    let (first, second, scene) = match arguments.as_slice() {
+        [first, second] => (first, second, "reply"),
+        [first, second, scene] => (first, second, scene.as_str()),
+        _ => {
+            return Err(
+                "first_chat <data folder> <project folder> [scene] | stop|running <data folder>"
+                    .into(),
+            );
+        }
     };
-    let stop = first == "stop";
-    if !stop && std::env::var("VANISH_REPLAY").as_deref() != Ok("1") {
+    let looks = first == "stop" || first == "running";
+    if !looks && std::env::var("VANISH_REPLAY").as_deref() != Ok("1") {
         return Err("set VANISH_REPLAY=1: without it the server uses your own accounts".into());
     }
     let launch = Launch {
         program: std::env::var("VANISH_SERVER_BIN")
             .unwrap_or_default()
             .into(),
-        base_dir: if stop { second } else { first }.into(),
+        base_dir: if looks { second } else { first }.into(),
         port: 0,
     };
-    if stop {
-        println!("stopped: {}", launch.stop());
+    if first == "stop" {
+        // One that an app has only just started may not hold the folder yet.
+        std::thread::sleep(Duration::from_millis(500));
+        return if launch.stop() {
+            Ok(())
+        } else {
+            Err("the server did not stop".into())
+        };
+    }
+    if first == "running" {
+        let running = launch.running().ok_or("no server is running")?;
+        println!("running: {}", running.url());
         return Ok(());
     }
     let started = Instant::now();
@@ -77,7 +96,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         title: TITLE.to_owned(),
         generate_title: false,
         model_selection: serde_json::from_value(
-            json!({ "instanceId": "devReplay", "model": "reply" }),
+            json!({ "instanceId": "devReplay", "model": scene }),
         )?,
         runtime_mode: contracts::RuntimeMode::FullAccess,
         interaction_mode: contracts::ProviderInteractionMode::Default,
@@ -90,14 +109,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         new_chat: Some(new_chat),
         ..SendMessage::default()
     };
-    client.send_message(key, message).1.wait()?;
+    client.send_message(key.clone(), message).1.wait()?;
     until("answered", || {
-        let snapshot = client.chat(&chat);
-        let data = snapshot.as_ref().and_then(|chat| chat.data.as_ref());
-        data.is_some_and(|data| {
-            data.turn_items.values().any(
-                |item| matches!(&**item, TurnItem::AssistantMessage(answer) if !answer.streaming),
-            )
+        let Some(server) = client.server(&key) else {
+            return false;
+        };
+        let mut threads = server.chats.threads.values();
+        threads.any(|thread| {
+            thread.latest_run_completed_at.flatten().is_some()
+                || (scene == "bench-stream" && thread.status == Status::Running)
         })
     })?;
     drop(client);

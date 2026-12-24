@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 import { Combobox as BaseCombobox, Select as Base, type SelectEntry } from "nsh/base";
-import { cx, focusRing, popupFrom, popupSurface, popupTransition } from "./cx";
+import { cx, focusRing, popupFrom, popupMargin, popupSurface, popupTransition } from "./cx";
 import { Icon, type IconName } from "./icon";
 
 export interface Option {
@@ -72,6 +72,7 @@ export function Select(props: SelectProps) {
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
       offset={4}
+      margin={popupMargin}
       align="start"
       class={cx(
         "min-w-36 rounded-lg border disabled:opacity-64",
@@ -128,6 +129,7 @@ export function Combobox(props: ComboboxProps) {
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
       offset={4}
+      margin={popupMargin}
       align="start"
       class={cx(
         "min-h-8 min-w-36 flex-row items-center gap-1 rounded-lg border border-input bg-input/32 px-2.5 focus-within:border-ring disabled:opacity-64",

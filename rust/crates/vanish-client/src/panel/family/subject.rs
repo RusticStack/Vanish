@@ -113,7 +113,6 @@ pub fn subject(
             account: Some(account.to_owned()),
             ..row
         },
-        read_only: is_agent && !is_side_chat && is_native,
         parent: above.into(),
         parent_title: listed_parent.or_else(|| Some(parent?.thread.title.clone())),
         used: listed.is_some_and(|chat| chat.latest_user_message_at.is_some()),
