@@ -11,7 +11,7 @@ use quick_xml::reader::Reader;
 use zip::ZipArchive;
 use zip::result::ZipError;
 
-use crate::{Error, MAX_EXPANDED};
+use crate::{Error, MAX_EXPANDED, MAX_READ};
 
 /// Names are without their prefix.
 pub(crate) enum Token<'a> {
@@ -27,7 +27,11 @@ pub(crate) struct Link {
     pub(crate) is_external: bool,
 }
 
-pub(crate) struct Package<R>(ZipArchive<R>);
+pub(crate) struct Package<R> {
+    archive: ZipArchive<R>,
+    /// How many more bytes may be read.
+    left: u64,
+}
 
 /// An attribute by its name; one with a prefix must match with it.
 pub(crate) fn attribute(element: &BytesStart<'_>, name: &str) -> Option<String> {
@@ -70,7 +74,10 @@ impl<R: Read + Seek> Package<R> {
         {
             return Err(Error::TooLarge);
         }
-        Ok(Self(archive))
+        Ok(Self {
+            archive,
+            left: MAX_READ,
+        })
     }
 
     /// Reads a part from front to back, without what is inside elements named in `skipped`.
@@ -81,20 +88,24 @@ impl<R: Read + Seek> Package<R> {
         skipped: &[&str],
         mut visit: impl FnMut(Token<'_>) -> ControlFlow<()>,
     ) -> Result<bool, Error> {
-        let file = match self.0.by_name(part) {
+        if self.left == 0 {
+            return Err(Error::TooLarge);
+        }
+        let file = match self.archive.by_name(part) {
             Ok(file) => file,
             Err(ZipError::FileNotFound) => return Ok(false),
             Err(error) => return Err(error.into()),
         };
         // The sizes in the archive's list may lie.
-        let mut reader = Reader::from_reader(BufReader::new(file.take(MAX_EXPANDED)));
+        let room = self.left.min(MAX_EXPANDED);
+        let mut reader = Reader::from_reader(BufReader::new(file.take(room)));
         reader.config_mut().expand_empty_elements = true;
         let mut buffer = Vec::new();
         let mut hidden = 0_u32;
         loop {
             buffer.clear();
             let flow = match reader.read_event_into(&mut buffer)? {
-                Event::Eof => return Ok(true),
+                Event::Eof => break,
                 Event::Start(element) => {
                     let name = element.local_name();
                     if hidden > 0 || skipped.contains(&name.as_ref()) {
@@ -120,9 +131,11 @@ impl<R: Read + Seek> Package<R> {
                 _ => continue,
             };
             if flow.is_break() {
-                return Ok(true);
+                break;
             }
         }
+        self.left = self.left.saturating_sub(reader.buffer_position());
+        Ok(true)
     }
 
     /// What a part points at, by id.
