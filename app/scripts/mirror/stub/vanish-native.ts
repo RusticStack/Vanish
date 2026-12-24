@@ -1,4 +1,5 @@
 // Stand-in for the Rust module, only for quick looks at the screens.
+export * from "./chat";
 export * from "./types";
 import type { ConnectionsModule, FontsModule, DiagnosticsModule, LiveModule, ProjectsModule, SampleServer, ServerSettingsModule, Setting, SettingsScope, ThreadsModule } from "./types";
 import { defaults } from "./defaults";

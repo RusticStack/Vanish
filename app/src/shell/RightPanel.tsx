@@ -31,7 +31,7 @@ function SideChat(props: PanelProps) {
   };
   return (
     <View class="min-h-0 flex-1">
-      <Chat chat={chat()} server={server()} projectId={projectId()} />
+      <Chat chat={chat()} server={server()} projectId={projectId()} embedded />
       <Composer chat={chat()} server={server()} projectId={projectId()} />
     </View>
   );

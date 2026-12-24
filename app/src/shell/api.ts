@@ -32,4 +32,6 @@ export interface ChatProps {
   chat: ChatRef | null;
   server: string;
   projectId: string | null;
+  /** It stands in the right panel, beside the main chat. */
+  embedded?: boolean;
 }

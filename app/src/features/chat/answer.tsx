@@ -61,7 +61,7 @@ export function Answer(props: { view: ChatView; answer: ChatAnswer }) {
       {props.answer.empty ? (
         <Text class="text-sm text-muted-foreground">(empty response)</Text>
       ) : (
-        <Markdown view={props.view} text={props.answer.text} voice="agent" streaming={props.answer.streaming} />
+        <Markdown view={props.view} text={props.answer.text} voice="agent" streaming={props.answer.streaming} item={props.answer.id} />
       )}
       <If when={props.answer.meta}>{(meta) => <Meta view={props.view} meta={meta()} />}</If>
     </View>
@@ -100,9 +100,9 @@ export function Plan(props: { view: ChatView; plan: ChatPlan }) {
         </View>
         <View class="overflow-hidden" style={{ maxHeight: cut() ? FOLDED : undefined }}>
           <View class="shrink-0">
-            <Markdown view={props.view} text={props.plan.text} voice="agent" streaming={props.plan.streaming} />
+            <Markdown view={props.view} text={props.plan.text} voice="agent" streaming={props.plan.streaming} item={props.plan.id} />
           </View>
-          {cut() ? <View class="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-card to-card/0" pointerEvents="none" /> : null}
+          {cut() ? <View class="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-card to-card/0" /> : null}
         </View>
         {props.plan.foldable ? (
           <Button

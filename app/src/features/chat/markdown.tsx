@@ -1,6 +1,6 @@
 // The text of messages, plans and thoughts.
-import { Clipboard, computed, signal, Text, View } from "nsh";
-import { TextView, type TextViewClasses, type TextViewCodeBlock, type TextViewTable } from "nsh/base";
+import { Clipboard, computed, effect, signal, Text, View } from "nsh";
+import { TextView, type TextViewClasses, type TextViewCodeBlock, type TextViewRange, type TextViewRef, type TextViewTable } from "nsh/base";
 import { Button, cx, Menu, toast } from "../../ui";
 import { setting } from "../../shell/api";
 import { Picture } from "./images";
@@ -89,7 +89,21 @@ function TableActions(props: { table: TextViewTable }) {
 /** A shell command of one line can be run. */
 export const runnable = (block: TextViewCodeBlock) => shell.test(block.language ?? "") && !/[\n\r]|\\$/.test(block.code) && block.code.trim() !== "";
 
-export function Markdown(props: { view: ChatView; text: string; voice: Voice; streaming?: boolean; class?: string }) {
+/** Where a text has what find looks for, in its plain text. Any space is like any other. */
+function matches(markdown: string, query: string): TextViewRange[] {
+  const words = query.trim().split(/\s+/).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\export function Markdown(props: { view: ChatView; text: string; voice: Voice; streaming?: boolean; class?: string }) {").replaceAll("'", "['‘’]").replaceAll('"', '["“”]'));
+  const found = TextView.plainText(TextView.parse(markdown)).matchAll(new RegExp(words.join("\\s+"), "giu"));
+  return Array.from(found, (match) => ({ start: match.index, end: match.index + match[0].length }));
+}
+
+export function Markdown(props: { view: ChatView; text: string; voice: Voice; streaming?: boolean; class?: string; /** The message find knows it by. */ item?: string }) {
+  let shown: TextViewRef | null = null;
+  const hits = computed(() => (props.item && props.view.found() ? matches(props.text, props.view.found()!.query) : []));
+  const current = computed(() => (props.view.found()?.item === props.item && hits().length > 0 ? Math.min(props.view.found()!.occurrence, hits().length - 1) : null));
+  effect(() => {
+    const at = current();
+    if (at !== null) shown?.revealRange(hits()[at]!);
+  });
   const options = computed(() =>
     props.voice === "user"
       ? { html: false, math: false, preserveLineBreaks: true }
@@ -97,7 +111,10 @@ export function Markdown(props: { view: ChatView; text: string; voice: Voice; st
   );
   return (
     <TextView
+      ref={(node: TextViewRef) => (shown = node)}
       markdown={props.text}
+      searchMatches={hits()}
+      currentSearchMatch={current()}
       options={options()}
       class={cx("w-full gap-2.5 text-sm leading-relaxed", props.voice === "thought" ? "text-muted-foreground" : "text-foreground", props.class)}
       classes={{ ...parts, table: "group" }}
