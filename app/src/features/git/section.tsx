@@ -1,9 +1,9 @@
 // The Git part of the card over a chat: its branch, what can be done, its changes, and the
 // project's other repositories.
-import { cleanup, computed, effect, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, effect, signal, Text, untracked, View, type JSX } from "nsh";
 import { Checkout, Git, type CheckoutState, type GitActionKind, type GitChanges, type GitLines, type GitPlace } from "vanish-native";
 import { DiffStat, findThread, type ChatRef } from "../../shell/api";
-import { openDiff } from "../../shell/files";
+import { openNewDiff } from "../../shell/files";
 import { Button, cx, HoverCard, Icon, Menu, PanelChevron, PanelRow, Skeleton, Spinner, tooltip, type IconName, type MenuEntry } from "../../ui";
 import { gitDialog, initialize, run } from "./actions";
 import { BranchPicker } from "./branch-picker";
@@ -170,7 +170,7 @@ export function ChangesRow(props: { chat: ChatRef | null; place: GitPlace; state
               {(sum) => <DiffStat size="xs" added={sum().insertions} deleted={sum().deletions} />}
             </If>
           }
-          onPress={() => openDiff(props.chat, { scope: { kind: "changes" } })}
+          onPress={() => openNewDiff(props.chat)}
         />
       }
     >
@@ -185,6 +185,8 @@ export interface GitSectionProps {
   /** Needed for a new chat. */
   server?: string;
   projectId?: string | null;
+  /** Rows under the branch, also in a folder without Git. */
+  underBranch?: JSX.Element;
 }
 
 export function GitSection(props: GitSectionProps) {
@@ -198,6 +200,7 @@ export function GitSection(props: GitSectionProps) {
         <If when={state().repository}>
           <BranchPicker chat={props.chat} server={server()} projectId={project()} layout="panel" />
         </If>
+        {props.underBranch}
         <If when={!state().repository && !state().holdsRepositories}>
           <InitRow place={place()} state={state()} />
         </If>

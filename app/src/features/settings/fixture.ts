@@ -50,7 +50,7 @@ const models: ModelChoice[] = [
   { instanceId: "claudeAgent", provider: "claude", account: "Claude", model: "claude-sonnet-5", name: "Claude Sonnet 5", options: [effort("low", "medium", "high")], writes: true, problem: null },
   { instanceId: "claudeAgent", provider: "claude", account: "Claude", model: "claude-haiku-5", name: "Claude Haiku 5", options: [], writes: true, problem: null },
   { instanceId: "codex", provider: "codex", account: "Codex", model: "gpt-6.1-codex", name: "GPT-6.1 Codex", options: [effort("low", "medium", "high", "xhigh"), fast], writes: true, problem: null },
-  { instanceId: "codex", provider: "codex", account: "Codex", model: "gpt-5.4-mini", name: "GPT-5.4 Mini", options: [{ ...effort("low", "medium", "high"), id: "reasoningEffort" }], writes: true, problem: null },
+  { instanceId: "codex", provider: "codex", account: "Codex", model: "gpt-6-luna", name: "GPT-6 Luna", options: [{ ...effort("low", "medium", "high"), id: "reasoningEffort" }], writes: true, problem: null },
   { instanceId: "antigravity", provider: "antigravity", account: "Antigravity", model: "gemini-3.4-pro", name: "Gemini 3.4 Pro", options: [], writes: true, problem: "Not signed in" },
 ];
 

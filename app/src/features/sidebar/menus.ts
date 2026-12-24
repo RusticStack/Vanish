@@ -4,7 +4,7 @@ import { attempt, chatKey, draftKey, navigate, prompt, setting, shortcutFor, typ
 import { setDraftGroup } from "../../shell/draft-group";
 import { popOut } from "../../shell/popout";
 import { openProjectSettings } from "../../shell/project-settings";
-import { toast, type MenuEntry } from "../../ui";
+import { onPhone, toast, type MenuEntry } from "../../ui";
 import { act } from "./actions";
 import { rowKey, sidebarData, type DraftRow, type FolderRow, type GroupRow, type GroupVerb, type ProjectEntry, type ThreadRow } from "./data";
 import { askGroup } from "./group-dialog";
@@ -35,6 +35,13 @@ export function snoozeEntries(chats: ChatRef[], woke = false): MenuEntry[] {
     "separator",
     { label: "Custom…", icon: "calendar", onSelect: () => askSnooze(chats) },
   ];
+}
+
+/** In the row itself, or where a finger has more room. */
+async function rename(chat: ChatRef, title: string) {
+  if (!onPhone()) return void renaming.set(rowKey(chat));
+  const next = await prompt({ title: "Rename thread", label: "Thread name", value: title, confirmLabel: "Rename" });
+  if (next) await act([chat], { verb: "rename", title: next });
 }
 
 async function newGroup(chats: ChatRef[]) {
@@ -68,14 +75,14 @@ export function threadEntries(row: ThreadRow): MenuEntry[] {
       : { label: times(settled ? "Un-settle" : "Settle", state.count), icon: settled ? "undo-2" : "circle-check", keys: many ? undefined : shortcutFor("thread.settle"), onSelect: () => void act(chats, { verb: settled ? "unsettle" : "settle" }) },
     state.canMarkUnread > 0 && { label: times("Mark unread", state.count), icon: "mail-open", onSelect: () => void act(chats, { verb: "markUnread" }) },
     "separator",
-    !many && { label: "Rename…", icon: "pencil", keys: shortcutFor("thread.rename"), onSelect: () => renaming.set(rowKey(chat)) },
+    !many && { label: "Rename…", icon: "pencil", keys: shortcutFor("thread.rename"), onSelect: () => void rename(chat, row.title) },
     { label: state.retitling > 0 ? "Regenerating…" : times("Regenerate title", state.count), icon: "sparkles", disabled: state.retitling > 0, onSelect: () => void act(chats, { verb: "retitle" }) },
     state.groups != null && { label: state.grouped > 0 ? "Move to group" : "Add to group", icon: "folder-input", items: groups },
     state.grouped > 0 && { label: "Remove from group", icon: "ungroup", onSelect: () => void act(chats, { verb: "ungroup" }) },
     state.canMove && { label: "Move to project…", icon: "folder", disabled: state.running > 0, onSelect: () => askMove(chat) },
     state.canBecomeProject && { label: "Turn into project", icon: "folder-plus", disabled: state.running > 0, onSelect: () => void attempt("Could not make a project", sidebarData().becomeProject(chat)) },
     "separator",
-    !many && setting("threadPopoutWindowsEnabled") && { label: "Pop out", icon: "app-window", onSelect: () => popOut(chat) },
+    !many && !onPhone() && setting("threadPopoutWindowsEnabled") && { label: "Pop out", icon: "app-window", onSelect: () => popOut(chat) },
     !many && { label: "Copy link", icon: "link", onSelect: () => void copy(`vanish://thread/${chatKey(chat)}`, "Link") },
     !many && { label: "Copy other", icon: "copy", items: [
       { label: "Thread ID", onSelect: () => void copy(row.thread, "Thread ID") },

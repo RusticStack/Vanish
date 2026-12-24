@@ -1,8 +1,8 @@
 // A row that does the usual thing, with a chevron for the others.
 import { Text, View, type JSX } from "nsh";
-import { cx, focusRing, Icon, Menu, type IconName, type MenuEntry } from "../../ui";
+import { cx, focusRing, Icon, type IconName, Menu, type MenuEntry, onPhone } from "../../ui";
 
-const cell = "min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent disabled:opacity-64";
+const cell = cx("flex-row items-center gap-2 rounded-md px-2 hover:bg-accent disabled:opacity-64", onPhone() ? "min-h-12" : "min-h-8");
 
 export function SplitRow(props: {
   icon?: IconName;

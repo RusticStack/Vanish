@@ -1,5 +1,4 @@
-//! The Claude and Codex rules against `project/AgentSessionScanner.ts`, on the invented transcripts
-//! and results of `fixtures/generate.mjs`.
+//! The Claude and Codex rules on the invented transcripts of `fixtures/transcripts.json`.
 
 #![allow(clippy::unwrap_used, clippy::panic, clippy::type_complexity)]
 
@@ -9,7 +8,7 @@ use serde_json::Value;
 use vanish_orca::{Models, Provider, Role, read_history, scan};
 
 #[tokio::test(flavor = "multi_thread")]
-async fn transcripts_read_like_the_typescript_parser() {
+async fn transcripts_read_as_recorded() {
     let cases: Vec<Value> =
         serde_json::from_str(include_str!("fixtures/transcripts.json")).unwrap();
     for case in cases {

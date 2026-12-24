@@ -1,10 +1,13 @@
 import { Text, type JSX } from "nsh";
 import { Tooltip as Base } from "nsh/base";
 import { popupMargin, popupSurface } from "./cx";
+import { onPhone } from "./form";
 import { Kbd } from "./kbd";
 
 /** The bubble for an element's `tooltip` prop: `<View tooltip={tooltip("Close", "mod+w")}>`. */
 export function tooltip(label: string, keys?: string, placement: "top" | "bottom" | "left" | "right" = "bottom"): JSX.Element {
+  // Nothing hovers over a phone.
+  if (onPhone()) return null;
   return (
     <Base
       placement={placement}
