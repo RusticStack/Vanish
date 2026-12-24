@@ -35,5 +35,12 @@ vanish-setup = { path = "../vanish-setup" }
 vanish-workflows = { path = "../vanish-workflows" }
 vanish-workspace = { path = "../vanish-workspace" }
 
+[dev-dependencies]
+jiff = "1.1.1"
+tempfile = "3"
+tokio = { version = "1.55.0", features = ["io-util", "net", "process", "rt-multi-thread"] }
+vanish-core = { path = "../vanish-core", features = ["testing"] }
+vanish-rpc = { path = "../vanish-rpc" }
+
 [lints]
 workspace = true

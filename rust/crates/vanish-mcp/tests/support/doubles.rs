@@ -16,7 +16,9 @@ use vanish_contracts::{
     OrchestrationV2AppThread, OrchestrationV2ProviderCapabilities, ProjectId, ProviderDriverKind,
     ProviderInstanceId, ServerProvider, ThreadId, TurnItemId,
 };
-use vanish_core::dispatch::launch::{BranchNameRequest, LaunchHost, SetupScript, SetupScriptRequest};
+use vanish_core::dispatch::launch::{
+    BranchNameRequest, LaunchHost, SetupScript, SetupScriptRequest,
+};
 use vanish_core::model::{
     BoxFuture, Clock as _, OpenSession, Opened, ProjectRecord, ProviderAdapter, ProviderError,
     ProviderErrorKind, ProviderResult, SettingsSource,
@@ -96,7 +98,8 @@ impl ProviderAdapter for Account {
     }
 
     fn open(&self, _request: OpenSession) -> BoxFuture<'_, ProviderResult<Opened>> {
-        let error = ProviderError::new(ProviderErrorKind::OpenSession, "no provider runs in a test");
+        let error =
+            ProviderError::new(ProviderErrorKind::OpenSession, "no provider runs in a test");
         ready(Err(error))
     }
 }
@@ -121,7 +124,9 @@ impl Double {
     pub fn new(store: Store, git: GitDriver, root: &Path) -> Self {
         let folders = TaskFolders::new(
             Arc::new(NoFolders),
-            Arc::new(TaskRecords { store: store.clone() }),
+            Arc::new(TaskRecords {
+                store: store.clone(),
+            }),
             Leases::default(),
             root.to_string_lossy().into_owned(),
         );
@@ -141,13 +146,20 @@ impl Double {
 
     async fn project_record(&self, id: &str) -> Option<ProjectRecord> {
         let id = ProjectId::new(id).unwrap();
-        let found = self.store.read(move |conn| reads::project(conn, &id)).await.unwrap();
+        let found = self
+            .store
+            .read(move |conn| reads::project(conn, &id))
+            .await
+            .unwrap();
         found.filter(|project| project.deleted_at.is_none())
     }
 
     async fn thread_record(&self, id: &ThreadId) -> Option<OrchestrationV2AppThread> {
         let id = id.clone();
-        self.store.read(move |conn| reads::thread(conn, &id)).await.unwrap()
+        self.store
+            .read(move |conn| reads::thread(conn, &id))
+            .await
+            .unwrap()
     }
 }
 
@@ -157,7 +169,11 @@ pub struct Door(pub Arc<Mcp>);
 pub struct NoMethods;
 
 impl vanish_rpc::Service for NoMethods {
-    async fn call(self: Arc<Self>, _request: vanish_rpc::Request, _sink: vanish_rpc::Sink) -> vanish_rpc::Exit {
+    async fn call(
+        self: Arc<Self>,
+        _request: vanish_rpc::Request,
+        _sink: vanish_rpc::Sink,
+    ) -> vanish_rpc::Exit {
         vanish_rpc::Exit::void()
     }
 }
@@ -215,7 +231,10 @@ impl vanish_projects::ProjectSettings for Overrides {
     fn overrides(&self, project: &ProjectId) -> Result<Option<Value>, String> {
         let settings = self.0.get().map_err(|error| error.to_string())?;
         let found = settings.project_settings_overrides.get(project);
-        found.map(serde_json::to_value).transpose().map_err(|error| error.to_string())
+        found
+            .map(serde_json::to_value)
+            .transpose()
+            .map_err(|error| error.to_string())
     }
 
     fn change_overrides(
@@ -230,7 +249,10 @@ impl vanish_projects::ProjectSettings for Overrides {
     fn remove_overrides(&self, project: &ProjectId) -> Result<(), String> {
         let patch = json!({ "projectSettingsOverrides": { project.as_str(): null } });
         let patch = serde_json::from_value(patch).map_err(|error| error.to_string())?;
-        self.0.update(&patch).map(drop).map_err(|error| error.to_string())
+        self.0
+            .update(&patch)
+            .map(drop)
+            .map_err(|error| error.to_string())
     }
 }
 
@@ -283,7 +305,9 @@ impl vanish_assets::Host for Double {
         thread_id: &'a ThreadId,
     ) -> BoxFuture<'a, Result<Option<String>, vanish_assets::HostError>> {
         Box::pin(async move {
-            let Some(thread) = self.thread_record(thread_id).await else { return Ok(None) };
+            let Some(thread) = self.thread_record(thread_id).await else {
+                return Ok(None);
+            };
             let project = self.project_record(thread.project_id.as_str()).await;
             Ok(project.map(|project| thread.worktree_path.unwrap_or(project.workspace_root)))
         })
@@ -340,7 +364,10 @@ impl LaunchHost for Double {
         ready(Ok(None))
     }
 
-    fn generate_branch_name(&self, _request: BranchNameRequest) -> BoxFuture<'_, Result<String, String>> {
+    fn generate_branch_name(
+        &self,
+        _request: BranchNameRequest,
+    ) -> BoxFuture<'_, Result<String, String>> {
         ready(Err("no model runs in a test".to_owned()))
     }
 
@@ -351,7 +378,11 @@ impl LaunchHost for Double {
         ready(Ok(None))
     }
 
-    fn close_terminal<'a>(&'a self, _thread_id: &'a ThreadId, _terminal_id: &'a str) -> BoxFuture<'a, ()> {
+    fn close_terminal<'a>(
+        &'a self,
+        _thread_id: &'a ThreadId,
+        _terminal_id: &'a str,
+    ) -> BoxFuture<'a, ()> {
         ready(())
     }
 
@@ -436,8 +467,12 @@ struct TaskRecords {
 impl TaskRecords {
     fn all(&self) -> Result<Vec<Project>, String> {
         let read = self.store.read(reads::projects);
-        let found = tokio::runtime::Handle::current().block_on(read).map_err(|error| error.to_string())?;
-        let found = found.into_iter().filter(|project| project.deleted_at.is_none());
+        let found = tokio::runtime::Handle::current()
+            .block_on(read)
+            .map_err(|error| error.to_string())?;
+        let found = found
+            .into_iter()
+            .filter(|project| project.deleted_at.is_none());
         Ok(found
             .map(|project| Project {
                 id: project.project_id,
@@ -550,7 +585,12 @@ impl flows::Host for Double {
     ) -> flows::HostResult<'a, Option<flows::Occurrence>> {
         ready(Ok(None))
     }
-    fn steer_queued<'a>(&'a self, _: &'a ThreadId, _: &'a str, _: &'a str) -> flows::HostResult<'a, bool> {
+    fn steer_queued<'a>(
+        &'a self,
+        _: &'a ThreadId,
+        _: &'a str,
+        _: &'a str,
+    ) -> flows::HostResult<'a, bool> {
         ready(Ok(false))
     }
     fn turn_change<'a>(
@@ -585,7 +625,11 @@ impl Host for Double {
         EnvironmentId::new("environment:recorded").unwrap()
     }
 
-    fn providers<'a>(&'a self, _: Option<&'a str>, _: Fresh<'a>) -> BoxFuture<'a, Vec<ServerProvider>> {
+    fn providers<'a>(
+        &'a self,
+        _: Option<&'a str>,
+        _: Fresh<'a>,
+    ) -> BoxFuture<'a, Vec<ServerProvider>> {
         ready(serde_json::from_str(include_str!("../record/providers.json")).unwrap())
     }
 
@@ -610,7 +654,9 @@ impl Host for Double {
     }
 
     fn origin(&self) -> Option<String> {
-        self.port.get().map(|port| format!("http://127.0.0.1:{port}"))
+        self.port
+            .get()
+            .map(|port| format!("http://127.0.0.1:{port}"))
     }
 
     fn variable(&self, name: &str) -> Option<String> {
@@ -665,7 +711,11 @@ impl Host for Double {
         item: &'a TurnItemId,
     ) -> BoxFuture<'a, Option<String>> {
         let kept = self.secrets.lock().unwrap();
-        ready(kept.iter().find(|(id, _)| id == item).map(|(_, name)| name.clone()))
+        ready(
+            kept.iter()
+                .find(|(id, _)| id == item)
+                .map(|(_, name)| name.clone()),
+        )
     }
 
     fn take_secret<'a>(

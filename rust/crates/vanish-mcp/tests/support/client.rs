@@ -23,13 +23,19 @@ pub struct Reply {
 
 impl Reply {
     pub fn header(&self, name: &str) -> Option<&str> {
-        let found = self.headers.iter().find(|(key, _)| key.eq_ignore_ascii_case(name));
+        let found = self
+            .headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name));
         found.map(|(_, value)| value.as_str())
     }
 
     /// The JSON-RPC message, also of an answer that came as a stream.
     pub fn message(&self) -> Value {
-        let event = self.body.lines().find_map(|line| line.strip_prefix("data: "));
+        let event = self
+            .body
+            .lines()
+            .find_map(|line| line.strip_prefix("data: "));
         serde_json::from_str(event.unwrap_or(&self.body)).unwrap_or(Value::Null)
     }
 }
@@ -64,15 +70,23 @@ impl Client {
             for (name, value) in headers {
                 head.push_str(&format!("{name}: {value}\r\n"));
             }
-            socket.write_all(format!("{head}\r\n{body}").as_bytes()).await.unwrap();
+            socket
+                .write_all(format!("{head}\r\n{body}").as_bytes())
+                .await
+                .unwrap();
             let mut bytes = Vec::new();
             socket.read_to_end(&mut bytes).await.unwrap();
             String::from_utf8(bytes).unwrap()
         };
-        let text = tokio::time::timeout(PATIENCE, work).await.expect("an answer in time");
+        let text = tokio::time::timeout(PATIENCE, work)
+            .await
+            .expect("an answer in time");
         let (head, body) = text.split_once("\r\n\r\n").expect("an HTTP answer");
         let mut lines = head.lines();
-        let status = lines.next().and_then(|line| line.split(' ').nth(1)).unwrap();
+        let status = lines
+            .next()
+            .and_then(|line| line.split(' ').nth(1))
+            .unwrap();
         let headers: Vec<(String, String)> = lines
             .filter_map(|line| line.split_once(": "))
             .map(|(name, value)| (name.to_owned(), value.to_owned()))
@@ -82,7 +96,11 @@ impl Client {
         });
         Reply {
             status: status.parse().unwrap(),
-            body: if chunked { joined(body) } else { body.to_owned() },
+            body: if chunked {
+                joined(body)
+            } else {
+                body.to_owned()
+            },
             headers,
         }
     }
@@ -99,7 +117,13 @@ impl Client {
         self.send("POST", &all, body).await
     }
 
-    pub async fn request(&self, token: &str, extra: &[(&str, &str)], method: &str, params: Value) -> Reply {
+    pub async fn request(
+        &self,
+        token: &str,
+        extra: &[(&str, &str)],
+        method: &str,
+        params: Value,
+    ) -> Reply {
         let authorization = format!("Bearer {token}");
         let mut headers = vec![("authorization", authorization.as_str())];
         headers.extend(extra);
@@ -107,7 +131,19 @@ impl Client {
         self.post(&headers, &body.to_string()).await
     }
 
-    pub async fn call(&self, token: &str, extra: &[(&str, &str)], tool: &str, arguments: &Value) -> Reply {
-        self.request(token, extra, "tools/call", json!({"name": tool, "arguments": arguments})).await
+    pub async fn call(
+        &self,
+        token: &str,
+        extra: &[(&str, &str)],
+        tool: &str,
+        arguments: &Value,
+    ) -> Reply {
+        self.request(
+            token,
+            extra,
+            "tools/call",
+            json!({"name": tool, "arguments": arguments}),
+        )
+        .await
     }
 }

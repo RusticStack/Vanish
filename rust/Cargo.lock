@@ -2551,10 +2551,12 @@ dependencies = [
  "http-body-util",
  "hyper",
  "indexmap",
+ "jiff",
  "regex",
  "serde",
  "serde_json",
  "sha2",
+ "tempfile",
  "thiserror",
  "tokio",
  "tokio-util",
@@ -2568,6 +2570,7 @@ dependencies = [
  "vanish-github",
  "vanish-http",
  "vanish-projects",
+ "vanish-rpc",
  "vanish-settings",
  "vanish-setup",
  "vanish-workflows",
@@ -2589,6 +2592,7 @@ dependencies = [
  "tokio",
  "unicode-segmentation",
  "url",
+ "vanish-contracts",
 ]
 
 [[package]]

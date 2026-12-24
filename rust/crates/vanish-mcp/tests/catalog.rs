@@ -1,0 +1,175 @@
+//! The texts models read: the tools are the TypeScript server's in name and wording, every tool a
+//! text names exists, and the lists keep their size.
+#![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use regex::Regex;
+use serde_json::Value;
+use vanish_core::sessions::instructions::{
+    PULL_REQUEST_LINKING_INSTRUCTIONS, orchestration_instructions, orchestration_sections,
+};
+use vanish_core::sessions::presentation::VANISH_TOOLS;
+use vanish_core::testing::renamed;
+use vanish_mcp::catalog::{Audience, Catalog};
+use vanish_mcp::exposure::{Exposure, TOOL_CALL, TOOL_SEARCH, list};
+
+/// The tools whose text says less than it did, for what this server does not have: another
+/// machine, the store of workflows, and the origins only other machines set.
+const SHORTER: [(&str, &[&str]); 8] = [
+    ("delegate_task", &["target"]),
+    ("create_threads", &["threads"]),
+    ("vanish_thread_launch", &["delegatedFrom", "workflowRun"]),
+    ("vanish_thread_group", &["description"]),
+    ("vanish_workflow", &["description", "key", "action"]),
+    ("vanish_project_clone", &["description"]),
+    ("vanish_environment_read", &["description"]),
+    ("orchestrator_capabilities", &[]),
+];
+
+const EVERYONE: Audience = Audience {
+    background_wait: true,
+    subagent: false,
+    thread_groups: true,
+    workflows: true,
+};
+
+fn names(catalog: &Catalog) -> BTreeSet<&str> {
+    catalog
+        .all()
+        .iter()
+        .map(|tool| tool.name.as_str())
+        .collect()
+}
+
+#[test]
+fn the_wording_is_kept() {
+    let catalog = Catalog::load().unwrap();
+    let old = renamed(include_str!("fixtures/catalog.json"));
+    let old: Vec<Value> = serde_json::from_str(&old).unwrap();
+    assert_eq!(old.len() + 2, catalog.all().len());
+    for old in old {
+        let name = old["name"].as_str().unwrap();
+        let tool = catalog
+            .get(name)
+            .unwrap_or_else(|| panic!("{name} is gone"));
+        let now: Value = serde_json::from_str(tool.wire.get()).unwrap();
+        let shorter = SHORTER
+            .iter()
+            .find(|(tool, _)| *tool == name)
+            .map_or(&[][..], |(_, parts)| parts);
+        for part in ["title", "description", "annotations"] {
+            if !shorter.contains(&part) {
+                assert_eq!(old[part], now[part], "{part} of {name}");
+            }
+        }
+        assert_eq!(
+            old["inputSchema"]["required"], now["inputSchema"]["required"],
+            "{name}"
+        );
+        let empty = serde_json::Map::new();
+        let before = old["inputSchema"]["properties"]
+            .as_object()
+            .unwrap_or(&empty);
+        for (key, was) in before {
+            if key != "environmentId" && !shorter.contains(&key.as_str()) {
+                assert_eq!(
+                    *was, now["inputSchema"]["properties"][key],
+                    "{key} of {name}"
+                );
+            }
+        }
+        for key in now["inputSchema"]["properties"]
+            .as_object()
+            .unwrap_or(&empty)
+            .keys()
+        {
+            assert!(before.contains_key(key), "{name} takes {key} now");
+        }
+    }
+}
+
+#[test]
+fn every_tool_a_text_names_exists() {
+    let catalog = Catalog::load().unwrap();
+    let known = names(&catalog);
+    assert_eq!(known, VANISH_TOOLS.iter().copied().collect());
+
+    // Words in the form of a tool that belong to the providers' own tools.
+    let foreign = ["spawn_agent", "run_in_background"];
+    let quoted = Regex::new("`([a-z]+(?:_[a-z]+)+)(_\\*)?[`(]").unwrap();
+    let check = |text: &str, only_ours: bool| {
+        for found in quoted.captures_iter(text) {
+            let name = &found[1];
+            if foreign.contains(&name) || (only_ours && !name.starts_with("vanish_")) {
+                continue;
+            }
+            let family = found.get(2).is_some();
+            let exists = known
+                .iter()
+                .any(|tool| *tool == name || (family && tool.starts_with(name)));
+            assert!(exists, "no tool {name} in: {text}");
+        }
+    };
+    check(&orchestration_instructions(), false);
+    check(&orchestration_sections(false).concat(), false);
+    for tool in catalog.all() {
+        check(tool.wire.get(), true);
+    }
+    let pulls = Regex::new("[a-z]+_pull_requests?").unwrap();
+    for found in pulls.find_iter(PULL_REQUEST_LINKING_INSTRUCTIONS) {
+        if found.as_str() != "_pull_request" {
+            assert!(
+                known.contains(found.as_str()) || found.as_str() == "pull_request",
+                "{found:?}"
+            );
+        }
+    }
+    // The texts a bridge keeps for itself.
+    let sessions = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vanish-core/src/sessions");
+    for file in [
+        "claude/launch.rs",
+        "acp/input.rs",
+        "codex/config.rs",
+        "codex/input.rs",
+    ] {
+        if let Ok(text) = std::fs::read_to_string(sessions.join(file)) {
+            check(&text, true);
+        }
+    }
+}
+
+#[test]
+fn every_tool_does_something() {
+    let arms = include_str!("../src/tools/mod.rs");
+    for tool in Catalog::load().unwrap().all() {
+        let own = [TOOL_SEARCH, TOOL_CALL].contains(&tool.name.as_str());
+        assert!(
+            own || arms.contains(&format!("\"{}\" =>", tool.name)),
+            "{}",
+            tool.name
+        );
+    }
+}
+
+/// A list costs tokens in every chat. Before a text grows past these, think about its worth.
+#[test]
+fn the_lists_stay_small() {
+    let catalog = Catalog::load().unwrap();
+    let bytes = |exposure| -> usize {
+        list(&catalog, exposure, EVERYONE)
+            .iter()
+            .map(|tool| tool.get().len())
+            .sum()
+    };
+    let (all, direct, proxy) = (
+        bytes(Exposure::All),
+        bytes(Exposure::Direct),
+        bytes(Exposure::Proxy),
+    );
+    println!("all {all}, direct {direct}, proxy {proxy}");
+    assert!(all < 47_500, "{all}");
+    assert!(direct < 2_600, "{direct}");
+    assert!(proxy < 4_000, "{proxy}");
+}

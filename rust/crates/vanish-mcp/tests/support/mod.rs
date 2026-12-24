@@ -1,6 +1,12 @@
 //! The real services over one database in a temporary folder, behind the real door of the server.
 //! No provider runs: its accounts are doubles that only say what they can do.
-#![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+#![allow(
+    dead_code,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
 
 pub mod client;
 pub mod doubles;
@@ -22,7 +28,7 @@ use vanish_core::model::{DomainEvent, ProjectRecord, Records};
 use vanish_core::sessions::Sessions;
 use vanish_core::store::{Store, Write};
 use vanish_core::streams::Live;
-use vanish_core::testing::{StepClock, decode, time};
+use vanish_core::testing::{StepClock, decode, renamed, time};
 use vanish_core::threads::Threads;
 use vanish_db::Database;
 use vanish_git::{DriverPaths, Git, GitDriver, GitOptions};
@@ -57,7 +63,14 @@ pub struct World {
 
 fn git(repo: &Path, args: &[&str]) {
     let done = Command::new("git")
-        .args(["-c", "user.name=R", "-c", "user.email=r@example.com", "-c", "core.autocrlf=false"])
+        .args([
+            "-c",
+            "user.name=R",
+            "-c",
+            "user.email=r@example.com",
+            "-c",
+            "core.autocrlf=false",
+        ])
         .args(args)
         .current_dir(repo)
         .env("GIT_AUTHOR_DATE", "2026-01-01T00:00:00Z")
@@ -75,7 +88,10 @@ impl World {
     /// A server whose clock starts where the recordings do. Its tokens' namespace is the
     /// recordings', so that the ids made from it are theirs.
     pub async fn new(settings: &Value) -> Self {
-        let folder = tempfile::Builder::new().prefix("vanish-mcp-").tempdir().unwrap();
+        let folder = tempfile::Builder::new()
+            .prefix("vanish-mcp-")
+            .tempdir()
+            .unwrap();
         // The short name Windows may give for the folder is not what Git answers.
         let root = std::fs::canonicalize(folder.path()).unwrap();
         let root = PathBuf::from(text(&root).trim_start_matches(r"\\?\"));
@@ -208,7 +224,11 @@ impl World {
     }
 
     pub async fn load(&self, records: Records) {
-        self.env.store.transact(move |tx| tx.load(&records)).await.unwrap();
+        self.env
+            .store
+            .transact(move |tx| tx.load(&records))
+            .await
+            .unwrap();
     }
 
     /// A project as its `project.created` event made it.
@@ -235,13 +255,20 @@ impl World {
             "project",
         )
         .unwrap();
-        self.load(Records { projects: vec![nothing], ..Records::default() }).await;
+        self.load(Records {
+            projects: vec![nothing],
+            ..Records::default()
+        })
+        .await;
     }
 
     pub async fn seed(&self, events: &Value) {
         let events: Vec<DomainEvent> = decode(events, "events").unwrap();
         let written = self.env.store.transact(move |tx| {
-            tx.write(Write { events, ..Write::default() })?;
+            tx.write(Write {
+                events,
+                ..Write::default()
+            })?;
             Ok(())
         });
         written.await.unwrap();
@@ -262,5 +289,62 @@ impl World {
             Ok(rows.collect::<Result<Vec<_>, _>>()?)
         });
         read.await.unwrap()
+    }
+}
+
+/// A recording, with the names of today.
+pub fn recorded(scenario: &str) -> Vec<Value> {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/calls");
+    let text = std::fs::read_to_string(file.join(format!("{scenario}.jsonl"))).unwrap();
+    let read = |line: &str| {
+        let line = renamed(line).replace("t3-thread://", "vanish-thread://");
+        serde_json::from_str(&line.replace("x-x-vanish", "x-vanish")).unwrap()
+    };
+    text.lines().map(read).collect()
+}
+
+pub fn each_text(value: &mut Value, change: &impl Fn(&str) -> String) {
+    match value {
+        Value::String(text) => *text = change(text),
+        Value::Array(items) => items.iter_mut().for_each(|item| each_text(item, change)),
+        Value::Object(fields) => fields
+            .values_mut()
+            .for_each(|field| each_text(field, change)),
+        _ => {}
+    }
+}
+
+/// What a recording says about its folder, as it is in this world.
+pub fn placed(value: &Value, world: &World) -> Value {
+    let root = world.root.to_string_lossy();
+    let mut value = value.clone();
+    each_text(&mut value, &|text| {
+        if !text.contains("<root>") {
+            return text.to_owned();
+        }
+        let text = if cfg!(windows) {
+            text.to_owned()
+        } else {
+            text.replace('\\', "/")
+        };
+        text.replace("<root>", &root)
+    });
+    value
+}
+
+impl World {
+    /// The chats a recording starts with.
+    pub async fn of(scenario: &str, settings: &Value) -> Self {
+        let world = Self::new(settings).await;
+        for step in recorded(scenario) {
+            let step = placed(&step, &world);
+            match step["k"].as_str() {
+                Some("project") => world.project(&step["event"]["payload"]).await,
+                Some("seed") => world.seed(&step["events"]).await,
+                Some("scenario" | "caller") => {}
+                _ => break,
+            }
+        }
+        world
     }
 }
