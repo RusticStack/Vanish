@@ -3,82 +3,16 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
+#[path = "common/peer.rs"]
+mod peer;
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use common::{Folders, Program};
+use common::Folders;
+use peer::Peer;
 use serde_json::{Value, json};
-use vanish_client::contracts::{Rpc, methods as m};
-use vanish_client::chat::TurnItem;
-use vanish_client::{
-    ChatKey, ChatSnapshot, Client, CommandError, Options, Phase, ServerKey, ServerTarget,
-};
-
-struct Peer {
-    client: Client,
-    key: ServerKey,
-}
-
-impl Peer {
-    fn connect(program: &Program) -> Self {
-        let client = Client::start(Options::default()).unwrap();
-        let key = ServerKey::new("server");
-        let url = format!("ws://127.0.0.1:{}", program.port);
-        client.add_server(ServerTarget::new(key.clone(), "Test", url));
-        let began = Instant::now();
-        while client.connection(&key).map(|status| status.phase) != Some(Phase::Connected) {
-            assert!(
-                began.elapsed() < Duration::from_secs(90),
-                "not connected: {:?}",
-                client.connection(&key)
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        Self { client, key }
-    }
-
-    fn call<M: Rpc>(&self, input: Value) -> Result<Value, CommandError>
-    where
-        M::Input: serde::de::DeserializeOwned + serde::Serialize,
-        M::Output: serde::de::DeserializeOwned + serde::Serialize + Send + 'static,
-    {
-        let input: M::Input = serde_json::from_value(input).unwrap();
-        let answer = self.client.call::<M>(self.key.clone(), &input).wait()?;
-        Ok(serde_json::to_value(answer).unwrap())
-    }
-
-    fn create_project(&self, folder: &std::path::Path) {
-        let created = self
-            .call::<m::ProjectsMutate>(json!({
-                "type": "project.create",
-                "commandId": "command:project",
-                "projectId": "project-one",
-                "title": "One",
-                "workspaceRoot": folder.to_str().unwrap(),
-            }))
-            .unwrap();
-        assert_eq!(created["title"], "One");
-    }
-
-    fn wait_for_answer(&self, key: &ChatKey) {
-        let answered = |chat: &ChatSnapshot| {
-            chat.data.iter().flat_map(|data| data.turn_items.values()).any(|item| {
-                matches!(&**item, TurnItem::AssistantMessage(answer)
-                    if !answer.streaming && answer.text.contains("Good morning"))
-            })
-        };
-        let began = Instant::now();
-        while !self.client.chat(key).is_some_and(|chat| answered(&chat)) {
-            assert!(
-                began.elapsed() < Duration::from_secs(90),
-                "no answer: {:?}",
-                self.client.chat(key)
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        println!("answered after {:?}", began.elapsed());
-    }
-}
+use vanish_client::contracts::methods as m;
+use vanish_client::ChatKey;
 
 #[test]
 fn a_client_works_with_files_settings_and_stays_out_of_what_is_missing() {
