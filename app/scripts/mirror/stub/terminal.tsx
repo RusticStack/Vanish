@@ -48,8 +48,17 @@ export interface TerminalExcerpt {
   lastLine: number;
 }
 
+export interface TerminalHeld {
+  ctrl: boolean;
+  alt: boolean;
+}
+
 export interface TerminalViewRef {
   focus(): void;
+  typeText(text: string): void;
+  pressKey(key: string): void;
+  hold(ctrl: boolean, alt: boolean): void;
+  deselect(): void;
   copy(): void;
   paste(): void;
   selectAll(): void;
@@ -146,6 +155,7 @@ export function TerminalView(props: {
   onState?: (state: TerminalState) => void;
   onLink?: (link: TerminalLink) => void;
   onSelection?: (event: { selected: boolean }) => void;
+  onHeld?: (held: TerminalHeld) => void;
   onFind?: (found: TerminalFind) => void;
   onFindRequest?: () => void;
   onFailure?: (event: { title: string; message: string }) => void;
@@ -167,6 +177,10 @@ export function TerminalView(props: {
   };
   untracked(() => props.ref)?.({
     focus: () => box?.focus(),
+    typeText: () => props.onHeld?.({ ctrl: false, alt: false }),
+    pressKey: () => props.onHeld?.({ ctrl: false, alt: false }),
+    hold: () => {},
+    deselect: () => select(false),
     copy: () => select(false),
     paste: () => {},
     selectAll: () => select(true),

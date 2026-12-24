@@ -1,5 +1,6 @@
 // Settings of this device, kept in the app's own storage. Server settings are not here.
 import { signal, Storage, untracked } from "nsh";
+import { onPhone } from "../ui/form";
 import type { BrowserAppearance, BrowserProfileRow, BrowserSearch, BrowserSize } from "vanish-native";
 
 export interface DeviceSettings {
@@ -21,6 +22,8 @@ export interface DeviceSettings {
   // The pages of `features/settings` show these; the screen that a setting changes reads it.
   notificationMode: "off" | "notifications" | "sound" | "notifications-and-sound";
   notificationsOnlyWhenNeeded: boolean;
+  /** Notifications of the closed app on a phone. */
+  noticeSound: boolean;
   inAppNotificationsEnabled: boolean;
   sidebarProjectGroupingMode: "repository" | "repository_path" | "separate";
   sidebarProjectSortOrder: "updated_at" | "created_at" | "manual";
@@ -101,6 +104,7 @@ export const deviceDefaults: DeviceSettings = {
 
   notificationMode: "off",
   notificationsOnlyWhenNeeded: false,
+  noticeSound: true,
   inAppNotificationsEnabled: false,
   sidebarProjectGroupingMode: "repository",
   sidebarProjectSortOrder: "updated_at",
@@ -138,7 +142,7 @@ export const deviceDefaults: DeviceSettings = {
   fontFamilyCode: "",
   fontFamilyTerminal: "",
   separateFonts: false,
-  fontSizePrompt: 14,
+  fontSizePrompt: onPhone() ? 16 : 14,
   fontSizeCode: 13,
   fontSizeTerminal: 12,
   wordWrap: true,

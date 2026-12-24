@@ -27,7 +27,8 @@ function ScopeMarks() {
   );
 }
 
-function ScopeMenu() {
+/** Which projects and servers the list shows. */
+export function ScopeMenu() {
   const open = signal(false);
   const close = () => open.set(false);
   const adding = addProjectAfter();
@@ -59,6 +60,7 @@ function ScopeMenu() {
       padding="none"
       align="start"
       class="w-72 p-1"
+      title="Which chats to show"
       onClosed={adding.onClosed}
       trigger={
           <Button
