@@ -121,6 +121,8 @@ pub struct Double {
     pub secrets: Mutex<Vec<(TurnItemId, String)>>,
     /// The checkouts whose state was asked for again.
     pub looked_at: Mutex<Vec<String>>,
+    /// The MCP servers chats go without, as last told.
+    pub failures: tokio::sync::watch::Sender<Vec<(ProviderInstanceId, wire::McpStartupFailure)>>,
     /// Whether there is a browser.
     pub browses: AtomicBool,
 }
@@ -142,6 +144,7 @@ impl Double {
             port: OnceLock::new(),
             secrets: Mutex::default(),
             looked_at: Mutex::default(),
+            failures: watch::Sender::default(),
             browses: AtomicBool::default(),
         }
     }
@@ -661,6 +664,10 @@ impl Host for Double {
         self.browses.load(Ordering::Relaxed).then_some(self)
     }
 
+    fn mcp_failures(&self, failures: Vec<(ProviderInstanceId, wire::McpStartupFailure)>) {
+        self.failures.send_replace(failures);
+    }
+
     fn environment_id(&self) -> EnvironmentId {
         EnvironmentId::new("environment:recorded").unwrap()
     }
@@ -686,6 +693,7 @@ impl Host for Double {
             port: self.port.clone(),
             secrets: Mutex::default(),
             looked_at: Mutex::default(),
+            failures: watch::Sender::default(),
             browses: AtomicBool::default(),
         })
     }

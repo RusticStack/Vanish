@@ -6,7 +6,8 @@ use std::sync::{Arc, Weak};
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
 use vanish_contracts::{
-    EnvironmentId, ExecutionEnvironmentDescriptor, HostPressure, HostResourcesSnapshot, ProjectId,
+    EnvironmentId, ExecutionEnvironmentDescriptor, HostPressure, HostResourcesSnapshot,
+    McpStartupFailure, ProjectId,
     ProviderDriverKind, ProviderInstanceId, SecretRequestError, ServerProvider, ThreadId,
     TurnItemId,
 };
@@ -119,6 +120,10 @@ impl Host for ToolHost {
             }
             self.providers.snapshots().to_vec()
         })
+    }
+
+    fn mcp_failures(&self, failures: Vec<(ProviderInstanceId, McpStartupFailure)>) {
+        self.providers.show_mcp_failures(failures);
     }
 
     fn driver(&self, instance: &ProviderInstanceId) -> Option<ProviderDriverKind> {

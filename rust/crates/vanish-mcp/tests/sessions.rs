@@ -16,8 +16,10 @@ use serde_json::{Value, json};
 use support::World;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::TcpStream;
-use vanish_contracts::{McpServerTransport, ServerSettingsPatch, ThreadId};
-use vanish_core::sessions::mcp::{McpSessions, Reach};
+use vanish_contracts::{
+    McpServerTransport, ProviderInstanceId, ProviderThreadId, ServerSettingsPatch, ThreadId,
+};
+use vanish_core::sessions::mcp::{McpSessions, McpStartupFailure, Reach};
 use vanish_mcp::bridge::{Letterhead, pass_on};
 use vanish_mcp::sessions::ChatSessions;
 
@@ -297,5 +299,49 @@ async fn the_official_sdk_works_with_it() {
     assert_eq!(got["wait"]["timedOut"], true);
     assert!(got["waited"].as_u64().unwrap() >= 7000);
     assert_eq!(got["stopped"], "stopped");
+    world.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_server_that_does_not_start_is_shown_until_it_does_or_is_changed() {
+    let docs = json!({ "docs": { "enabled": true, "transport": { "type": "http", "url": "https://docs.example/mcp" } } });
+    let world = World::of("read", &json!({ "mcpServers": docs })).await;
+    let sessions = ChatSessions::default();
+    sessions.connect(Some(world.mcp.clone()));
+    let mut shown = world.double.failures.subscribe();
+    let (thread, codex) = (
+        ThreadId::new("thread:caller").unwrap(),
+        ProviderInstanceId::new("codex").unwrap(),
+    );
+    let failed = |sign_in: Option<&str>| {
+        Some(McpStartupFailure {
+            can_disable: true,
+            sign_in: sign_in.map(|id| ProviderThreadId::new(id).unwrap()),
+        })
+    };
+    let mut next = async || {
+        let change = tokio::time::timeout(Duration::from_secs(60), shown.changed());
+        change.await.unwrap().unwrap();
+        serde_json::to_value(shown.borrow_and_update().clone()).unwrap()
+    };
+
+    sessions.report_mcp_startup(&thread, &codex, "docs", failed(Some("provider-thread:1")));
+    let row = json!([["codex", {
+        "name": "docs", "canDisable": true, "definedBy": "settings", "projectId": null,
+        "signIn": { "threadId": "thread:caller", "providerThreadId": "provider-thread:1" },
+    }]]);
+    assert_eq!(next().await, row);
+    // The agent's own server is another one.
+    sessions.report_mcp_startup(&thread, &codex, "own", failed(None));
+    assert_eq!(next().await[1][1]["definedBy"], "agent");
+    sessions.report_mcp_startup(&thread, &codex, "docs", None);
+    assert_eq!(next().await[0][1]["name"], "own");
+    sessions.report_mcp_startup(&thread, &codex, "docs", failed(None));
+    next().await;
+
+    let off = json!({ "mcpServers": { "docs": null }, "disabledAgentMcpServers": ["own"] });
+    let off: ServerSettingsPatch = serde_json::from_value(off).unwrap();
+    world.settings.update(&off).unwrap();
+    assert_eq!(next().await, json!([]));
     world.stop().await;
 }

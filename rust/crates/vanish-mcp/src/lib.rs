@@ -10,6 +10,7 @@ mod caller;
 pub mod catalog;
 pub mod error;
 pub mod exposure;
+mod failures;
 mod gateway;
 pub mod host;
 mod ids;
@@ -25,9 +26,10 @@ pub mod token;
 mod tools;
 pub mod user_tools;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Map, Value};
+use tokio::sync::mpsc::UnboundedReceiver;
 use vanish_assets::Assets;
 use vanish_contracts::{
     OrchestrationV2AppThreadLineageRelationshipToParent as Relationship,
@@ -50,6 +52,7 @@ use caller::Call;
 use catalog::{Audience, Catalog, When};
 use error::{Failure, ToolError};
 use exposure::{TOOL_CALL, TOOL_SEARCH};
+use failures::{Failures, News};
 use gateway::Gateway;
 pub use gateway::relay::PREFIX as RELAY;
 use host::{BrowserAnswer, Host};
@@ -103,6 +106,9 @@ pub struct Mcp {
     settings: Arc<Settings>,
     sessions: Arc<Sessions>,
     gateway: Gateway,
+    failures: Failures,
+    /// Taken by the task that keeps the list.
+    news: Mutex<Option<UnboundedReceiver<News>>>,
     source: SourceControl,
     clones: CloneTracker,
     host: Arc<dyn Host>,
@@ -135,8 +141,11 @@ impl Mcp {
     /// # Errors
     /// When `tools.json` cannot be read.
     pub fn with_tokens(services: Services, tokens: Tokens) -> Result<Self, serde_json::Error> {
+        let (failures, news) = Failures::new();
         Ok(Self {
             catalog: Catalog::load()?,
+            failures,
+            news: Mutex::new(Some(news)),
             tokens,
             active: Arc::default(),
             threads: services.threads,
@@ -157,6 +166,18 @@ impl Mcp {
             watches: tools::Watches::default(),
             handoffs: tools::Handoffs::default(),
         })
+    }
+
+    /// Shows which MCP servers did not start, until the tools end. Once is enough.
+    fn follow_failures(self: &Arc<Self>) {
+        let news = self
+            .news
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(news) = news {
+            tokio::spawn(failures::follow(Arc::downgrade(self), news));
+        }
     }
 
     #[must_use]

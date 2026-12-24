@@ -25,6 +25,7 @@ use vanish_core::store::reads;
 use super::Upstream;
 use super::oauth::{SignInError, Status};
 use crate::Mcp;
+use crate::failures::News;
 use crate::user_tools::{UserTools, summary};
 
 /// How long a server may take to say whether it has a sign-in.
@@ -362,7 +363,7 @@ impl Mcp {
 
     /// The user wants the server: a notice they turned off may come again.
     async fn signed_in(&self, server: &str) {
-        self.host.mcp_server_signed_in(server);
+        self.failures.tell(News::SignedIn(server.to_owned()));
         let Ok(settings) = self.settings.get() else {
             return;
         };
