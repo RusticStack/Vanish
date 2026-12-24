@@ -14,6 +14,7 @@ mod kept;
 mod links;
 mod machines;
 mod models;
+mod next;
 mod notices;
 mod picture;
 mod queue;
@@ -55,6 +56,7 @@ pub use models::{
 pub(crate) use models::{
     REASONING_IDS, continues, find_model, last_begun, provider, provider_label, workspace,
 };
+pub use next::NextChats;
 pub use notices::{Action, Detail, Notice, Tone, blocked, notices};
 pub use queue::{QueuedMessage, SendNow, queue, send_now};
 pub use records::{
