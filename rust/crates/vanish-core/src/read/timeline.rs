@@ -83,7 +83,12 @@ fn local(
         let intent: Option<String> = row.get(5)?;
         let interrupt = kind == "run_interrupt_result";
         if !keep(run.as_deref())
-            || !visible.shows_item(run.as_deref(), node.as_deref(), intent.as_deref(), interrupt)
+            || !visible.shows_item(
+                run.as_deref(),
+                node.as_deref(),
+                intent.as_deref(),
+                interrupt,
+            )
         {
             continue;
         }
@@ -91,7 +96,7 @@ fn local(
         into.push(Entry {
             thread: thread_id.clone(),
             id: row.get(0)?,
-            shown: shown.clone(),
+            shown: *shown,
             run,
             ordinal: u64::try_from(row.get::<_, i64>(4)?).unwrap_or(0),
             turn_start: matches!(intent.as_deref(), Some("turn_start" | "queued_turn")),
@@ -135,8 +140,10 @@ pub(crate) fn entries(
                 .filter(|run| run.ordinal <= cut.ordinal)
                 .filter(|run| match &members {
                     Some(members) => members.iter().any(|id| id == run.id.as_str()),
-                    None => !(run.status.as_str() == "rolled_back"
-                        && run.completed_at.is_some_and(|at| at < thread.created_at)),
+                    None => {
+                        !(run.status.as_str() == "rolled_back"
+                            && run.completed_at.is_some_and(|at| at < thread.created_at))
+                    }
                 })
                 .map(|run| run.id.as_str())
                 .collect();
@@ -197,7 +204,7 @@ fn load(
         })?;
     Ok(OrchestrationV2ProjectedTurnItem {
         position: position as u64,
-        visibility: entry.shown.clone(),
+        visibility: entry.shown,
         source_thread_id: entry.thread.clone(),
         source_item_id,
         item,
@@ -218,7 +225,11 @@ fn select(
     policy: &Policy,
     mut row: impl FnMut(usize) -> Result<(usize, bool, bool), Error>,
 ) -> Result<usize, Error> {
-    let max_items = if policy.with_turns { MAX_TURN_ITEMS } else { MAX_ITEMS };
+    let max_items = if policy.with_turns {
+        MAX_TURN_ITEMS
+    } else {
+        MAX_ITEMS
+    };
     let (mut taken, mut bytes, mut user_turns, mut raw_turns) = (0, 0, 0, 0);
     for index in (0..len).rev() {
         if taken > 0
@@ -333,10 +344,9 @@ pub(crate) fn history_page(
                 .prepare_cached(
                     "SELECT octet_length(body) FROM subagents WHERE id = ?1 AND thread_id = ?2",
                 )?
-                .query_map(
-                    [item.subagent_id.as_str(), thread_id.as_str()],
-                    |row| row.get::<_, i64>(0),
-                )?
+                .query_map([item.subagent_id.as_str(), thread_id.as_str()], |row| {
+                    row.get::<_, i64>(0)
+                })?
                 .next()
                 .transpose()?
                 .filter(|_| counted.insert(item.subagent_id.as_str().to_owned()))
@@ -545,4 +555,3 @@ pub(crate) fn timeline_page(
         has_earlier,
     })
 }
-
