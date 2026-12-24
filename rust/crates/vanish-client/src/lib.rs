@@ -4,6 +4,7 @@
 //! says something changed. See API.md.
 
 pub mod accounts;
+mod activity;
 pub mod adding;
 mod attention;
 mod backoff;
@@ -29,6 +30,7 @@ mod optimistic;
 pub mod panel;
 mod pictures;
 pub mod preview;
+pub mod prompt_links;
 pub mod pull_requests;
 mod reach;
 mod rewind;
@@ -65,6 +67,9 @@ pub use transfers::{AssetAddress, SaveStep};
 /// The protocol's types, as this crate's snapshots use them.
 pub use vanish_contracts as contracts;
 pub use vanish_contracts::ServerConfig;
+
+/// The version of Vanish this belongs to. A server beside it has the same.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// A new thread, message or command id.
 ///

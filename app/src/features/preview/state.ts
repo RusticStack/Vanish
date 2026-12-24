@@ -3,7 +3,7 @@
 import { cleanup, effect, signal, untracked, type Accessor } from "nsh";
 import { BrowserTabs, type BrowserAdjustment, type BrowserNews, type BrowserSize, type BrowserStart, type BrowserTab, type BrowserTabList } from "vanish-native";
 import * as shell from "../../shell/api";
-import { attempt, firstBrowserProfile, INCOGNITO_PROFILE, openSurface, panel, panelKey, setting, syncSurfaces, type ChatHome } from "../../shell/api";
+import { attempt, firstBrowserProfile, INCOGNITO_PROFILE, onPanelsOf, openSurface, panel, panelKey, setting, syncSurfaces, type ChatHome } from "../../shell/api";
 import { visited } from "./history";
 
 export interface Session {
@@ -119,7 +119,7 @@ export function startSession(home: ChatHome): Session {
 
   tabs.onChange((news) => {
     list.set(tabs.now());
-    untracked(() => sync(news));
+    onPanelsOf(home.key, () => untracked(() => sync(news)));
   });
   list.set(tabs.now());
   untracked(() => sync({ revealed: [], closed: [] }));

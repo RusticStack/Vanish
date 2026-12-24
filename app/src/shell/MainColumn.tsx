@@ -1,36 +1,30 @@
 // The main area: its top bar, the page or chat, and the terminal drawer under it.
-import { computed, signal, Text, untracked, View, windowSize, type JSX } from "nsh";
+import { computed, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import { titleBar } from "nsh/desktop";
-import { Chat } from "../features/chat";
-import { DeviceHost } from "../features/device";
-import { BrowserHost } from "../features/preview";
 import { SettingsActions, SettingsContent } from "../features/settings";
-import { TerminalDrawer } from "../features/terminal";
-import { ScriptCommands, ThreadPanel } from "../features/thread-panel";
 import { UsageBar, UsagePage } from "../features/usage";
 import { WorkflowsBar, WorkflowsPage } from "../features/workflows";
-import { Button, ContextMenu, Split, SplitPanel } from "../ui";
-import { chatColumn } from "./appearance";
-import { client, findProject, findThread, sameChat, type ChatRef } from "./client";
-import { runCommand } from "./commands";
+import { ContextMenu } from "../ui";
+import { CardToggle, ChatPane, PanelButtons, useCard, WithDrawer, type Card, type Target } from "./chat-pane";
+import { client, findProject, findThread, sameChat } from "./client";
 import { GalleryPage } from "./GalleryPage";
-import { shortcutFor } from "./keys/engine";
+import { focusWithin } from "./keys/context";
 import { PullRequestBadge } from "./PullRequestBadge";
 import { commandEntry } from "./menu";
 import { currentChat, route } from "./navigation";
-import { panel } from "./panels";
+import { panelKey } from "./panels";
 import { isPoppedOut, PoppedOut } from "./popout";
-import { hasNoProjects, NewThreadHero, NoProjects, ProjectMark } from "./projects";
-import { Reply } from "./Reply";
+import { hasNoProjects, NoProjects, ProjectMark } from "./projects";
+import { registerRegion } from "./regions";
 import { ServerNotice } from "./ServerNotice";
-import { setSetting, setting } from "./settings";
+import { setting } from "./settings";
 import { settingsLabel } from "./settings-nav";
 import { BrandCorner } from "./SidebarFrame";
 import { Slot } from "./Slot";
 
 /** What a chat or draft route shows: the draft of `home` is in the first project. It changes
  *  only with what it names, not with every change of the thread. */
-const chatTarget = computed<{ chat: ChatRef | null; server: string; projectId: string | null } | null>(() => {
+const chatTarget = computed<Target | null>(() => {
   const at = route();
   if (at.name === "chat") return { chat: at.chat, server: at.chat.server, projectId: findThread(at.chat)?.projectId ?? null };
   if (at.name === "draft") return { chat: null, server: at.server, projectId: at.projectId };
@@ -99,7 +93,7 @@ function Title() {
 }
 
 /** `rightmost`: no panel beside it, so this bar keeps clear of the window's buttons. */
-function TopBar(props: { rightmost: boolean }) {
+function TopBar(props: { rightmost: boolean; card: Card }) {
   const settingsPage = () => {
     const at = route();
     return at.name === "settings" ? at.page : null;
@@ -132,23 +126,11 @@ function TopBar(props: { rightmost: boolean }) {
         <View class="flex-1" />
       </If>
       <If when={settingsPage()}>{(page) => <SettingsActions page={page()} />}</If>
-      <If when={chatTarget() !== null && !bare() && !panel().open}>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          icon="panels-top-left"
-          accessibilityLabel="Toggle thread panel"
-          hint="Toggle thread panel"
-          keys={shortcutFor("threadPanel.toggle")}
-          selected={setting("threadPanelOpen")}
-          onPress={() => runCommand("threadPanel.toggle")}
-        />
+      <If when={panelKey() !== null && !bare()}>
+        <CardToggle card={props.card} target={chatTarget()} />
       </If>
-      <If when={chatTarget() !== null && props.rightmost}>
-        <View class="flex-row items-center gap-1">
-          <Button variant="ghost" size="icon-sm" icon="panel-bottom" accessibilityLabel="Toggle terminal" hint="Toggle terminal" keys={shortcutFor("terminal.toggle")} selected={panel().terminal} onPress={() => runCommand("terminal.toggle")} />
-          <Button variant="ghost" size="icon-sm" icon="panel-right" accessibilityLabel="Toggle right panel" hint="Toggle right panel" keys={shortcutFor("rightPanel.toggle")} selected={panel().open} onPress={() => runCommand("rightPanel.toggle")} />
-        </View>
+      <If when={panelKey() !== null && props.rightmost}>
+        <PanelButtons />
       </If>
     </View>
   );
@@ -157,116 +139,60 @@ function TopBar(props: { rightmost: boolean }) {
 function Page(): JSX.Element {
   const at = () => route();
   const page = () => (at().name === "settings" ? (at() as { page: string }).page : at().name);
+  let area: ViewRef | null = null;
+  const inside = focusWithin();
+  registerRegion("page", () => area?.focus(), inside.focused);
   return (
-    <Each of={[page()]} key={(value) => value}>
-      {() => {
-        const current = route();
-        switch (current.name) {
-          case "workflows":
-            return <Slot name="Workflows"><WorkflowsPage /></Slot>;
-          case "usage":
-            return <Slot name="Usage"><UsagePage /></Slot>;
-          case "settings":
-            return <Slot name="Settings"><SettingsContent page={current.page} /></Slot>;
-          case "gallery":
-            return <GalleryPage />;
-          default:
-            return null;
-        }
-      }}
-    </Each>
+    <View
+      ref={(node: ViewRef) => (area = node)}
+      class="min-h-0 flex-1 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      focusable
+      role="region"
+      accessibilityLabel="Page"
+      {...inside.handlers}
+    >
+      <Each of={[page()]} key={(value) => value}>
+        {() => {
+          const current = route();
+          switch (current.name) {
+            case "workflows":
+              return <Slot name="Workflows"><WorkflowsPage /></Slot>;
+            case "usage":
+              return <Slot name="Usage"><UsagePage /></Slot>;
+            case "settings":
+              return <Slot name="Settings"><SettingsContent page={current.page} /></Slot>;
+            case "gallery":
+              return <GalleryPage />;
+            default:
+              return null;
+          }
+        }}
+      </Each>
+    </View>
   );
 }
 
-// The thread panel is a card beside the chat: how wide, how far from the edge and from the chat.
-const CARD = 280;
-const EDGE = 12;
-const CLEAR = 32;
-/** What the chat keeps on each side, and how narrow the card may make it. */
-const PADDING = 48;
-const NARROWEST = 640;
-
-/** The room the chat gives up on the right. It stays in the middle while there is room for both. */
-function besideCard(width: number) {
-  const right = width - CARD - EDGE - CLEAR;
-  const chat = Math.max(0, Math.min(chatColumn(), width - PADDING * 2, right - PADDING));
-  const left = Math.max(PADDING, Math.min((width - chat) / 2, right - chat));
-  return Math.max(0, width - left * 2 - chat);
-}
-
-function Body() {
-  const width = signal(windowSize().width);
-  const card = () => chatTarget() !== null && setting("threadPanelOpen") && !panel().open && width() >= PADDING + NARROWEST + CLEAR + CARD + EDGE;
+function Body(props: { card: Card }) {
   const away = computed(() => {
     const chat = chatTarget()?.chat;
     return chat && isPoppedOut(chat) ? chat : null;
   });
   return (
     <If when={bare() || away() ? null : chatTarget()} else={<If when={away()} else={<If when={bare()} else={<Page />}><NoProjects /></If>}>{(chat) => <PoppedOut chat={chat()} />}</If>}>
-      {(target) => (
-        // The chat and composer move over, so the card covers neither.
-        <View class="min-h-0 flex-1" style={{ paddingRight: card() ? besideCard(width()) : 0 }} onLayout={(event) => width.set(event.bounds.size.width)}>
-          <If
-            when={target().chat !== null}
-            else={
-              <Slot name="New thread">
-                <View class="flex-1 justify-end">
-                  <NewThreadHero server={target().server} projectId={target().projectId} />
-                </View>
-              </Slot>
-            }
-          >
-            <Slot name="Chat">
-              <Chat chat={target().chat} server={target().server} projectId={target().projectId} />
-            </Slot>
-          </If>
-          <Slot name="Composer">
-            <Reply chat={target().chat} server={target().server} projectId={target().projectId} />
-          </Slot>
-          {/* A new chat keeps its question and composer in the middle. */}
-          <If when={target().chat === null}>
-            <View class="flex-1" />
-          </If>
-          <ScriptCommands chat={target().chat} server={target().server} projectId={target().projectId} />
-          <If when={card()}>
-            <View class="absolute bottom-2 right-3 top-2">
-              <Slot name="Thread panel">
-                <ThreadPanel chat={target().chat} server={target().server} projectId={target().projectId} />
-              </Slot>
-            </View>
-          </If>
-          <Slot name="Browser">
-            <BrowserHost chat={target().chat} server={target().server} projectId={target().projectId} />
-          </Slot>
-          <Slot name="Device">
-            <DeviceHost chat={target().chat} server={target().server} projectId={target().projectId} />
-          </Slot>
-        </View>
-      )}
+      {(target) => <ChatPane target={target()} card={props.card} />}
     </If>
   );
 }
 
 export function MainColumn(props: { rightmost: boolean }) {
-  const terminal = () => panel().terminal && chatTarget() !== null;
+  const card = useCard(() => panelKey() !== null && !bare());
   return (
     <View class="h-full min-w-0 flex-1 bg-background">
-      <TopBar rightmost={props.rightmost} />
+      <TopBar rightmost={props.rightmost} card={card} />
       <ServerNotice />
-      <Split axis="vertical">
-        <SplitPanel minSize={200}>
-          <Body />
-        </SplitPanel>
-        <SplitPanel size={setting("terminalHeight")} minSize={180} fixed visible={terminal()} onResize={(event) => setSetting("terminalHeight", event.size)}>
-          <If when={terminal()}>
-            <View class="min-h-0 flex-1 border-t border-border" role="region" accessibilityLabel="Terminal drawer">
-              <Slot name="Terminal">
-                <TerminalDrawer chat={currentChat()} />
-              </Slot>
-            </View>
-          </If>
-        </SplitPanel>
-      </Split>
+      <WithDrawer chat={currentChat()} there={panelKey() !== null}>
+        <Body card={card} />
+      </WithDrawer>
     </View>
   );
 }

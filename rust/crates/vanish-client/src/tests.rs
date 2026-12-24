@@ -14,6 +14,8 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::broadcast;
+use vanish_contracts::VcsStatusSubscriptionInput;
+use vanish_contracts::methods::SubscribeVcsStatus;
 use vanish_rpc::{Exit, Json, Request, ServeOptions, Service, Sink, ws};
 
 use crate::{
@@ -25,6 +27,8 @@ const ATTENTION: &str = "orchestration.subscribeAttention";
 const SHELL: &str = "orchestration.subscribeShell";
 const THREAD: &str = "orchestration.subscribeThread";
 const CONFIG: &str = "subscribeServerConfig";
+const ACTIVITY: &str = "server.reportClientActivity";
+const FOLDER: &str = "subscribeVcsStatus";
 
 fn fixture(text: &str) -> Value {
     serde_json::from_str(text).unwrap()
@@ -157,6 +161,7 @@ impl Service for Fake {
                 json!({ "kind": "synchronized" }),
             ],
             ATTENTION => vec![json!({ "kind": "synchronized", "sequence": 100 })],
+            FOLDER => Vec::new(),
             _ => return Exit::die("Unknown request tag"),
         };
         self.active.lock().unwrap().push(request.tag.clone());
@@ -438,6 +443,65 @@ fn alerts_can_come_while_the_app_is_in_front() {
     });
     client.set_alerts(false);
     until("no more alerts", || fake.active() == [SHELL, CONFIG]);
+}
+
+#[test]
+fn servers_hear_who_looks_at_what() {
+    let fake = Arc::new(Fake::small());
+    let host = host(&fake);
+    let client = Client::start(Options::default()).unwrap();
+    client.add_server(target(host.address));
+    let reports = || {
+        let mut reports = fake.requests();
+        reports.retain(|(tag, _)| tag == ACTIVITY);
+        reports
+    };
+    let says = |what: &str, wanted: &Value| {
+        until(what, || {
+            reports().last().is_some_and(|(_, said)| {
+                wanted
+                    .as_object()
+                    .unwrap()
+                    .iter()
+                    .all(|(key, value)| said[key] == *value)
+            })
+        });
+    };
+    let watch = |folder: &str, remote: bool| {
+        let input = VcsStatusSubscriptionInput {
+            cwd: folder.to_owned(),
+            include_remote: Some(remote),
+            omit_working_tree_files: None,
+        };
+        client.watch::<SubscribeVcsStatus>(server_key(), &input)
+    };
+    says(
+        "the first report",
+        &json!({ "visible": true, "focused": true, "scopes": [] }),
+    );
+
+    let _local = watch("/only-local", false);
+    let seen = watch("/seen", true);
+    let looks = json!({ "scopes": [{ "type": "vcs-status", "cwd": "/seen" }] });
+    says("the folder", &looks);
+    client.set_focused(false);
+    says(
+        "another app in front",
+        &json!({ "focused": false, "recentlyInteracted": true }),
+    );
+    drop(seen);
+    says("no folder", &json!({ "scopes": [] }));
+
+    client.set_mode(Mode::Minimized);
+    says(
+        "the hidden window",
+        &json!({ "visible": false, "recentlyInteracted": false }),
+    );
+    let last = reports().len();
+    client.set_focused(true);
+    let _hidden = watch("/hidden", true);
+    settle();
+    assert_eq!(reports().len(), last, "a hidden window says nothing more");
 }
 
 /// A port that hangs up on everyone, counting them.

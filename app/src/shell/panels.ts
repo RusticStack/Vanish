@@ -1,10 +1,12 @@
 // Which side panel and terminal drawer are open for each chat. The tabs of the chats visited last come back
 // with the app.
-import { cleanup, computed, signal, Storage, untracked, type JSX } from "nsh";
+import { batch, cleanup, computed, context, signal, Storage, untracked, type JSX } from "nsh";
 import { ChatAlone, Live } from "vanish-native";
 import { chatKey, firstProject, type ChatRef } from "./client";
-import { route } from "./navigation";
+import { chatInFront, hasWindow, popoutInFront } from "./front";
+import { currentChat, route } from "./navigation";
 import { newChat } from "./new-chat";
+import { setSetting, setting } from "./settings";
 import type { IconName } from "../ui";
 import { onePage } from "../ui/form";
 
@@ -44,19 +46,24 @@ export interface PanelState {
   terminal: boolean;
   surfaces: readonly Surface[];
   active: string | null;
+  /** Null while nobody resized it for this chat. */
+  width: number | null;
 }
 
-const closed: PanelState = { open: false, maximized: false, terminal: false, surfaces: [], active: null };
+const closed: PanelState = { open: false, maximized: false, terminal: false, surfaces: [], active: null, width: null };
 // The chats visited last keep their panels.
 const LIMIT = 100;
 const states = signal<ReadonlyMap<string, PanelState>>(new Map());
 const reopen: { key: string; surface: Surface }[] = [];
 const version = signal(0);
 
-/** The chat whose panels are on screen, null on pages without panels. An unsent one has the key of the chat it will be. */
-export const panelKey = computed(() => {
+/**
+ * Of the main window: null on pages without panels, and for a chat that is in a window of its own. An unsent one has
+ * the key of the chat it will be.
+ */
+const mainKey = computed(() => {
   const at = route();
-  if (at.name === "chat") return chatKey(at.chat);
+  if (at.name === "chat") return hasWindow(at.chat) ? null : chatKey(at.chat);
   if (at.name === "draft") return chatKey(newChat(at));
   if (at.name !== "home") return null;
   // It shows the unsent chat of the first project.
@@ -64,10 +71,48 @@ export const panelKey = computed(() => {
   return first ? chatKey(newChat({ server: first.server, projectId: first.id })) : "home";
 });
 
-export const panel = computed(() => {
+const Place = context<"main" | { chat: ChatRef } | null>(null);
+/** Around what belongs to one window: its panels are those of the main window or of a popped-out chat. */
+export const PanelsOf = Place.Provider;
+let meant: string | null = null;
+
+/** Runs something for the panels of a chat or draft that may not be in front, as when its server reports a change. */
+export function onPanelsOf<T>(key: string, run: () => T): T {
+  // What shows the panels hears of a change only after this: until then it would read those of the chat meant here.
+  return batch(() => {
+    const before = meant;
+    meant = key;
+    try {
+      return run();
+    } finally {
+      meant = before;
+    }
+  });
+}
+
+/**
+ * The chat (or draft) whose panels are meant, null on pages without panels: in a component those of its window, for
+ * a press or a command those of the window in front.
+ */
+export const panelKey = () => {
+  if (meant !== null) return meant;
+  const place = Place();
+  if (place && place !== "main") return chatKey(place.chat);
+  const front = place ? null : popoutInFront();
+  return front ? chatKey(front) : mainKey();
+};
+
+/** The chat of these panels, null for a draft. */
+export const panelChat = () => {
+  const place = Place();
+  if (place) return place === "main" ? currentChat() : place.chat;
+  return chatInFront();
+};
+
+export const panel = (): PanelState => {
   const key = panelKey();
   return (key !== null && states().get(key)) || closed;
-});
+};
 
 /** The panel as it is now. Another object means that somebody changed it. */
 export const panelNow = () => untracked(panel);
@@ -102,11 +147,12 @@ function save() {
   if (saving !== null) return;
   saving = setTimeout(() => {
     saving = null;
-    const list = [...untracked(states)].flatMap(([key, state]) => {
+    const list = [...untracked(states)].flatMap(([key, state]): [string, PanelState][] => {
       const surfaces = state.surfaces.filter((surface) => lasting.has(surface.kind)).map(({ place: _, ...surface }) => surface);
-      if (surfaces.length === 0) return [];
+      const { width } = state;
+      if (surfaces.length === 0) return width === null ? [] : [[key, { ...closed, width }]];
       const active = surfaces.some((surface) => surface.id === state.active) ? state.active : surfaces[0]!.id;
-      return [[key, { ...closed, open: state.open, surfaces, active }]];
+      return [[key, { ...closed, open: state.open, surfaces, active, width }]];
     });
     void read.then(() => Storage.setItem(KEY, JSON.stringify(list))).catch((error) => console.warn("the open panels could not be saved", error));
   }, 400);
@@ -268,6 +314,10 @@ export const togglePanel = () => setPanelOpen(!untracked(panel).open);
 export const toggleMaximized = () => here((state) => ({ ...state, open: true, maximized: !state.maximized }));
 /** Back to the list of surfaces without closing any. */
 export const showSurfaceList = () => here((state) => ({ ...state, open: true, active: null }));
+
+/** One width for all chats, or one for each: as the setting says. */
+export const panelWidth = () => (!setting("sharedPanelWidth") && panel().width) || setting("rightPanelWidth");
+export const setPanelWidth = (width: number) => (setting("sharedPanelWidth") ? setSetting("rightPanelWidth", width) : here((state) => ({ ...state, width })));
 
 /** The terminals under the chat; on a phone they are a page like the other panels. */
 export function setTerminalOpen(open: boolean) {

@@ -7,7 +7,7 @@ import type { ChatRef } from "./client";
 import type { ChatProps } from "./api";
 import { drag } from "./drag";
 import { BARS, placed, resized, type Edge, type Frame } from "./float";
-import { activateSurface, openSurface, panel, panelKey, setPanelOpen, type SurfaceKind } from "./panels";
+import { activateSurface, onPanelsOf, openSurface, panel, panelKey, setPanelOpen, type SurfaceKind } from "./panels";
 import { newChat } from "./new-chat";
 import { setting } from "./settings";
 
@@ -59,18 +59,20 @@ export function endFloat(home: ChatHome, kind: SurfaceKind) {
 
 /** Shows a surface in the panel instead of over the chat. */
 export function showInPanel(home: ChatHome, kind: SurfaceKind, resource: string, title: string, replaces?: string) {
-  openSurface(kind, { resource, title, replaces });
+  onPanelsOf(home.key, () => openSurface(kind, { resource, title, replaces }));
   endFloat(home, kind);
 }
 
 /** An agent opened something: it floats, or stands in the panel if it is there already and has to be seen. */
 export function reveal(home: ChatHome, kind: SurfaceKind, resource: string, force: boolean) {
-  const { open, surfaces } = untracked(panel);
-  const known = surfaces.find((surface) => surface.kind === kind && surface.resource === resource);
-  if (known && force) {
-    activateSurface(known.id);
-    setPanelOpen(true);
-  } else if (!known || !open) float(home, kind, resource);
+  onPanelsOf(home.key, () => {
+    const { open, surfaces } = untracked(panel);
+    const known = surfaces.find((surface) => surface.kind === kind && surface.resource === resource);
+    if (known && force) {
+      activateSurface(known.id);
+      setPanelOpen(true);
+    } else if (!known || !open) float(home, kind, resource);
+  });
 }
 
 /** Keeps the panel and what floats from showing one surface twice, and lets that of a panel that closes float. */

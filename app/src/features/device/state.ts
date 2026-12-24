@@ -2,7 +2,7 @@
 // the chat keep in step with them.
 import { cleanup, effect, signal, untracked, type Accessor } from "nsh";
 import { Devices, type Device, type DeviceChange, type DeviceFacts, type DeviceList, type DeviceOpened, type DeviceParts } from "vanish-native";
-import { attempt, draftKey, endFloat, floatFromPanel, floating, offerFiles, openSurface, panel, panelKey, reveal, setting, showInPanel, syncSurfaces, type ChatHome } from "../../shell/api";
+import { attempt, draftKey, endFloat, floatFromPanel, floating, offerFiles, onPanelsOf, openSurface, panel, panelKey, reveal, setting, showInPanel, syncSurfaces, type ChatHome } from "../../shell/api";
 import { toast } from "../../ui";
 
 export const KIND = "device";
@@ -90,7 +90,7 @@ export function startSession(home: ChatHome): Session {
 
   devices.onChange((news) => {
     list.set(devices.now());
-    untracked(() => sync(news));
+    onPanelsOf(home.key, () => untracked(() => sync(news)));
   });
   list.set(devices.now());
   untracked(() => sync([]));
