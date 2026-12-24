@@ -11,9 +11,9 @@ import { statusLabel, statusTone, versionLabel } from "./words";
 function StatusLine(props: { account: Account }) {
   return (
     <View class="min-w-0 flex-row items-center gap-1">
-      {statusTone(props.account) === "attention" ? <Icon name="triangle-alert" size="xs" tone="warning" /> : null}
+      <If when={statusTone(props.account) === "attention"}><Icon name="triangle-alert" size="xs" tone="warning" /></If>
       <Text class="min-w-0 shrink text-xs text-muted-foreground truncate">{statusLabel(props.account)}</Text>
-      {props.account.defaultModel !== null ? <Text class="text-xs text-muted-foreground">· New chats</Text> : null}
+      <If when={props.account.defaultModel !== null}><Text class="text-xs text-muted-foreground">· New chats</Text></If>
     </View>
   );
 }
@@ -35,12 +35,14 @@ export function AccountList(props: { server: string; accounts: readonly Account[
               <View class={cx("min-w-0 flex-1 gap-0.5", !account().enabled && "opacity-64")}>
                 <View class="flex-row items-center gap-1.5">
                   <Text class="min-w-0 shrink text-sm font-medium text-foreground truncate">{account().name}</Text>
-                  {account().version && account().enabled ? <Text class="text-2xs text-muted-foreground">{versionLabel(account().version)}</Text> : null}
-                  {account().update && account().enabled ? (
-                    <View tooltip={tooltip(account().update!.required ? "This version does not work" : "Update available")}>
-                      <Icon name={account().update!.required ? "triangle-alert" : "circle-arrow-up"} size="xs" tone={account().update!.required ? "warning" : "info"} />
-                    </View>
-                  ) : null}
+                  <If when={account().version && account().enabled}><Text class="text-2xs text-muted-foreground">{versionLabel(account().version)}</Text></If>
+                  <If when={account().enabled ? account().update : null}>
+                    {(update) => (
+                      <View tooltip={tooltip(update().required ? "This version does not work" : "Update available")}>
+                        <Icon name={update().required ? "triangle-alert" : "circle-arrow-up"} size="xs" tone={update().required ? "warning" : "info"} />
+                      </View>
+                    )}
+                  </If>
                 </View>
                 <StatusLine account={account()} />
               </View>

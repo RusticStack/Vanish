@@ -190,7 +190,7 @@ export function SignInRow(props: { server: string; account: Account; title?: str
               />
             ) : null}
             <Button size="sm" variant={signedIn() ? "outline" : "default"} disabled={!props.account.installed} label={signedIn() ? "Change" : auth().phase === "failed" ? "Try again" : "Sign in"} accessibilityLabel={signedIn() ? "Change account" : undefined} hint={signedIn() ? "Sign in with another account" : undefined} onPress={start} />
-            {signedIn() ? <Button size="sm" variant="destructive-outline" label="Sign out" onPress={() => void signOut()} /> : null}
+            <If when={signedIn()}><Button size="sm" variant="destructive-outline" label="Sign out" onPress={() => void signOut()} /></If>
           </>
         )}
       </View>

@@ -96,7 +96,7 @@ export function AddAccount(props: { server: string; computer: string; open: bool
             </If>
             {/* Antigravity has one way to sign in, so its page is the next step anyway. */}
             <SignInRow server={props.server} account={item()} begin={untracked(item).provider === "antigravity"} />
-            {signedIn() ? <Text class="border-t border-border px-4 py-3 text-sm text-muted-foreground">Ready. It can be chosen in every new chat.</Text> : null}
+            <If when={signedIn()}><Text class="border-t border-border px-4 py-3 text-sm text-muted-foreground">Ready. It can be chosen in every new chat.</Text></If>
           </View>
         )}
       </If>

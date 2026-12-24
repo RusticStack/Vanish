@@ -109,9 +109,9 @@ export function AccountDetails(props: { server: string; account: Account; severa
       <View class="min-h-14 flex-row items-center gap-3 px-4 pt-2">
         <AccountIcon provider={props.account.provider} color={props.account.color} />
         <Text class="min-w-0 shrink text-lg font-semibold text-foreground truncate" role="header">{props.account.name}</Text>
-        {props.account.version ? <Text class="text-xs text-muted-foreground">{versionLabel(props.account.version)}</Text> : null}
+        <If when={props.account.version}><Text class="text-xs text-muted-foreground">{versionLabel(props.account.version)}</Text></If>
         <View class="flex-1" />
-        {resettable() ? <Button size="icon-sm" variant="ghost-muted" icon="undo-2" accessibilityLabel={`Reset ${props.account.name}`} hint="Reset to defaults" onPress={() => void reset()} /> : null}
+        <If when={resettable()}><Button size="icon-sm" variant="ghost-muted" icon="undo-2" accessibilityLabel={`Reset ${props.account.name}`} hint="Reset to defaults" onPress={() => void reset()} /></If>
         <If when={!props.account.builtIn}>
           <Button size="icon-sm" variant="ghost-destructive" icon="trash-2" accessibilityLabel={`Remove ${props.account.name}`} hint="Remove account" onPress={() => void remove()} />
         </If>

@@ -73,7 +73,7 @@ export function ProvidersPage() {
         ) : undefined
       }
     >
-      {several() ? <Tabs variant="segmented" accessibilityLabel="Computer" tabs={servers().map((item) => ({ value: item.server, label: item.connected ? item.label : `${item.label} (offline)` }))} value={id()} onChange={chosen.set} /> : null}
+      <If when={several()}><Tabs variant="segmented" accessibilityLabel="Computer" tabs={servers().map((item) => ({ value: item.server, label: item.connected ? item.label : `${item.label} (offline)` }))} value={id()} onChange={chosen.set} /></If>
       {view() === "none" ? (
         <EmptyState class="min-h-80" icon="server" title="No computer connected" description="Accounts belong to the computer their programs run on." />
       ) : view() === "offline" ? (

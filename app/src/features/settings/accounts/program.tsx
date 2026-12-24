@@ -34,7 +34,7 @@ export function ProgramRow(props: { server: string; account: Account }) {
         ) : (
           <>
             <Button size="sm" variant="ghost-muted" icon="external-link" label="Guide" accessibilityLabel={`Installation guide for ${name()}`} onPress={() => void openWebPage(guides[props.account.provider])} />
-            {installable() ? <Button size="sm" icon="download" label={state().phase === "failed" ? "Try again" : "Install"} accessibilityLabel={`Install ${name()}`} onPress={install} /> : null}
+            <If when={installable()}><Button size="sm" icon="download" label={state().phase === "failed" ? "Try again" : "Install"} accessibilityLabel={`Install ${name()}`} onPress={install} /></If>
           </>
         )}
       </View>
@@ -77,8 +77,8 @@ export function UpdateRow(props: { server: string; account: Account }) {
             ) : undefined
           }
         >
-          {found().required ? <Icon name="triangle-alert" tone="warning" /> : null}
-          {canUpdate() ? <Button size="sm" loading={found().phase === "running"} label={found().phase === "failed" ? "Try again" : "Update"} accessibilityLabel={`Update ${name()}`} onPress={start} /> : null}
+          <If when={found().required}><Icon name="triangle-alert" tone="warning" /></If>
+          <If when={canUpdate()}><Button size="sm" loading={found().phase === "running"} label={found().phase === "failed" ? "Try again" : "Update"} accessibilityLabel={`Update ${name()}`} onPress={start} /></If>
         </SettingsRow>
       )}
     </If>
