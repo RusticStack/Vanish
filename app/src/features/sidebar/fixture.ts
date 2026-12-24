@@ -180,6 +180,7 @@ export function fixtureSidebar(): SidebarData {
     canSnoozeGroup: () => false,
     runGroup: async () => {},
     editGroup: async () => {},
+    iconProblem: () => null,
     undo: async () => {
       const last = back;
       back = null;

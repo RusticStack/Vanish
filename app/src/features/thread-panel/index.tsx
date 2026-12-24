@@ -4,7 +4,7 @@ import { Text, View } from "nsh";
 import { client, type ChatRef } from "../../shell/api";
 import { chooseEditor, editorsOf, openInEditor, preferredEditor } from "../../shell/files";
 import { GitSection } from "../../shell/git";
-import { ContextMenu, Icon } from "../../ui";
+import { ContextMenu, EditorIcon, Icon } from "../../ui";
 import { followPanel, type ThreadPanelState } from "./data";
 import { Scripts } from "./scripts";
 import { SplitRow } from "./split-row";
@@ -37,7 +37,7 @@ function OpenIn(props: { chat: ChatRef; folder: string; reachable: boolean }) {
   const none = () => (props.reachable ? "No installed editors found" : `No SSH route to ${serverOf(props.chat)?.label ?? "this computer"}`);
   return (
     <SplitRow
-      icon="square-arrow-out-up-right"
+      mark={<EditorIcon editor={editor()?.id} />}
       label={editor() ? `Open in ${editor()!.name}` : "Open in editor"}
       disabled={editor() === null}
       choose="Choose editor"
@@ -45,7 +45,7 @@ function OpenIn(props: { chat: ChatRef; folder: string; reachable: boolean }) {
       items={
         editors().length === 0
           ? [{ label: none(), disabled: true }]
-          : editors().map((item) => ({ label: item.name, checked: item.id === editor()?.id, onSelect: () => chooseEditor(item.id) }))
+          : editors().map((item) => ({ label: item.name, mark: () => <EditorIcon editor={item.id} />, checked: item.id === editor()?.id, onSelect: () => chooseEditor(item.id) }))
       }
     />
   );

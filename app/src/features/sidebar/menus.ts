@@ -1,11 +1,13 @@
 // The menus of a thread, a group and a project folder. They read their state when they open.
 import { Clipboard, untracked } from "nsh";
-import { attempt, chatKey, navigate, prompt, setting, shortcutFor, type ChatRef } from "../../shell/api";
+import { attempt, chatKey, draftKey, navigate, prompt, setting, shortcutFor, type ChatRef } from "../../shell/api";
+import { setDraftGroup } from "../../shell/draft-group";
 import { popOut } from "../../shell/popout";
 import { openProjectSettings } from "../../shell/project-settings";
 import { toast, type MenuEntry } from "../../ui";
 import { act } from "./actions";
 import { rowKey, sidebarData, type FolderRow, type GroupRow, type GroupVerb, type ProjectEntry, type ThreadRow } from "./data";
+import { askGroup } from "./group-dialog";
 import { rowsWillMove } from "./motion";
 import { askMove } from "./move-dialog";
 import { askSnooze } from "./snooze-dialog";
@@ -104,21 +106,40 @@ export function groupEntries(key: string, row: GroupRow): MenuEntry[] {
   const snoozed = row.section === "snoozed";
   const settled = row.section === "settled";
   const chats = row.members;
+  const places = untracked(() => placesOf(row));
   return [
     !snoozed && !settled && { label: pinned ? "Unpin group" : "Pin group", icon: pinned ? "pin-off" : "pin", onSelect: () => void actGroup(key, "pin") },
     snoozed && { label: "Wake", icon: "alarm-clock-off", onSelect: () => void actGroup(key, "wake") },
     untracked(() => sidebarData().canSnoozeGroup(key)) && { label: "Snooze group", icon: "clock", items: snoozeChoices(chats, (until) => void actGroup(key, "snooze", until)) },
     !snoozed && { label: settled ? "Un-settle group" : "Settle group", icon: settled ? "undo-2" : "circle-check", onSelect: () => void actGroup(key, "settle") },
     "separator",
-    { label: "Rename group…", icon: "pencil", onSelect: () => void renameGroup(key, row) },
+    places.length > 1
+      ? { label: "New thread in group", icon: "square-pen", items: places.map((place) => ({ label: place.label, onSelect: place.start })) }
+      : places.length === 1 && { label: "New thread in group", icon: "square-pen", onSelect: places[0]!.start },
+    { label: "Edit group…", icon: "pencil", onSelect: () => askGroup(key, row) },
     { label: row.collapsed ? "Expand" : "Collapse", icon: row.collapsed ? "chevron-down" : "chevron-right", onSelect: () => toggleGroup(row.collapseKey) },
     { label: "Ungroup threads", icon: "ungroup", onSelect: () => void actGroup(key, "dissolve") },
   ];
 }
 
-async function renameGroup(key: string, row: GroupRow) {
-  const name = await prompt({ title: "Rename group", label: "Name", value: row.name, confirmLabel: "Rename" });
-  if (name && name !== row.name) await attempt("Failed to update the thread group", sidebarData().editGroup(key, name, row.icon ?? null));
+/** The projects of a group's threads, each on its server: where a new thread of it can start. */
+function placesOf(row: GroupRow) {
+  const found = new Map<string, { label: string; start: () => void }>();
+  const several = new Set(row.members.map((chat) => chat.server)).size > 1;
+  for (const chat of row.members) {
+    const details = sidebarData().details(chat);
+    const project = findEntry(details?.project)?.members.find((member) => member.server === chat.server);
+    if (!details || !project) continue;
+    const key = draftKey({ chat: null, server: project.server, projectId: project.id });
+    found.set(key, {
+      label: several ? `${details.projectTitle} · ${details.server}` : (details.projectTitle ?? ""),
+      start: () => {
+        setDraftGroup(key, { id: row.group, name: row.name, icon: row.icon });
+        navigate({ name: "draft", server: project.server, projectId: project.id });
+      },
+    });
+  }
+  return [...found.values()];
 }
 
 export const findEntry = (key: string | null | undefined): ProjectEntry | undefined =>

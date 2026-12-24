@@ -92,6 +92,10 @@ test("the app: list, search, and an open chat with its thread panel", async () =
   await app.press("role:button[Claude limits]");
   await app.waitFor("5h");
   await app.screenshot(`${SHOTS}/thread-panel.png`);
+  await app.press("role:button[Choose editor]");
+  await app.wait(300);
+  await app.screenshot(`${SHOTS}/editors.png`);
+  await app.keyboard.press("escape");
   await app.type("label:Search threads", "setup");
   await app.waitFor("role:button[Write the setup guide]");
   await app.screenshot(`${SHOTS}/search.png`);

@@ -1,7 +1,8 @@
 // A chat not yet started: the question over the composer with the project it goes to, and
 // the screen before there is any project. The server is chosen in the composer.
-import { computed, Scroll, signal, Text, View } from "nsh";
+import { computed, Scroll, signal, Text, untracked, View } from "nsh";
 import { draftKey, moveContexts, moveDraft, replace, runCommand } from "../../shell/api";
+import { draftGroup, setDraftGroup } from "../../shell/draft-group";
 import { Button, cx, EmptyState, focusRing, Icon, Input, Popover, ProjectIcon } from "../../ui";
 import { addProject, addProjectAfter } from "./add-project";
 import { Choice } from "./choice";
@@ -21,6 +22,8 @@ const entryOf = (at: Target) => sidebarData().projects().find((project) => holds
 function moveTo(from: Target, to: Target) {
   moveContexts(keyOf(from), keyOf(to));
   moveDraft(keyOf(from), keyOf(to));
+  setDraftGroup(keyOf(to), untracked(() => draftGroup(keyOf(from))));
+  setDraftGroup(keyOf(from), null);
   replace({ name: "draft", server: to.server, projectId: to.projectId });
 }
 
@@ -113,6 +116,17 @@ export function NewThreadHero(props: Target) {
           <ProjectPicker server={props.server} projectId={props.projectId} />
           <Text class="text-3xl tracking-tight text-foreground">?</Text>
         </View>
+      </If>
+      <If when={draftGroup(keyOf(props))}>
+        {(group) => (
+          <View class="mt-3 flex-row items-center gap-1.5 rounded-full border border-border py-0.5 pl-2.5 pr-1">
+            <If when={group().icon} else={<Icon name="folder" size="sm" />}>
+              {(mark) => <ProjectIcon name={group().name} mark={mark()} size="xs" />}
+            </If>
+            <Text class="max-w-64 truncate text-xs text-muted-foreground">{`In the group ${group().name}`}</Text>
+            <Button size="icon-micro" variant="ghost-muted" icon="x" hint="Start it on its own" onPress={() => setDraftGroup(keyOf(props), null)} />
+          </View>
+        )}
       </If>
     </View>
   );

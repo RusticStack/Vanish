@@ -61,6 +61,8 @@ export interface SidebarData {
   runGroup(key: string, verb: SidebarGroupVerb, until?: number): Promise<void>;
   /** Without an icon the group has none. */
   editGroup(key: string, name: string, icon: SidebarMark | null): Promise<void>;
+  /** Why what was typed is no icon, or null. */
+  iconProblem(icon: SidebarMark): string | null;
   /** The threads a query finds, with the messages found for it so far. */
   search(query: string): SidebarHit[];
   /** The threads with the latest activity, newest first. */

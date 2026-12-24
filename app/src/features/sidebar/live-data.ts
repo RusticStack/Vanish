@@ -66,6 +66,7 @@ export function liveSidebar(): SidebarData {
     canSnoozeGroup: Sidebar.canSnoozeGroup,
     runGroup: Sidebar.runGroup,
     editGroup: Sidebar.editGroup,
+    iconProblem: Sidebar.iconProblem,
     search: (query) => {
       answers();
       list.keys();

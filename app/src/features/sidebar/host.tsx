@@ -1,6 +1,7 @@
 // What of the threads and projects has to work while the sidebar is hidden.
 import { AddProjectHost } from "./add-project";
 import { CloneNotices } from "./clones";
+import { GroupDialog } from "./group-dialog";
 import { useThreadCommands } from "./keys";
 import { MoveDialog } from "./move-dialog";
 import { PullRequestHost } from "./pull-request";
@@ -13,6 +14,7 @@ export function ThreadsHost() {
       <AddProjectHost />
       <CloneNotices />
       <PullRequestHost />
+      <GroupDialog />
       <MoveDialog />
       <SnoozeDialog />
     </>

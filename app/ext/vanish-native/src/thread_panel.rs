@@ -59,9 +59,9 @@ pub struct PanelLimit {
     /// Such as "5h" or "Weekly".
     pub label: String,
     /// Percent that is left.
-    pub left: u8,
+    pub left: u32,
     /// Percent of the time left until it starts over.
-    pub time_left: Option<u8>,
+    pub time_left: Option<u32>,
     /// Null when its time is not known.
     pub pace: Option<LimitPace>,
     /// Null while there is no need to look.
@@ -97,7 +97,7 @@ pub struct PanelContext {
     /// What the model can hold.
     pub max: Option<f64>,
     /// The used share.
-    pub percent: Option<u8>,
+    pub percent: Option<u32>,
     /// Where the provider summarizes by itself.
     pub compact_at: Option<f64>,
     /// What the last turn sent.
@@ -155,8 +155,8 @@ fn panel_limits(account: &ServerProvider) -> Option<PanelLimits> {
             .map(|limit| PanelLimit {
                 id: limit.id,
                 label: limit.label,
-                left: limit.left,
-                time_left: limit.time_left,
+                left: limit.left.into(),
+                time_left: limit.time_left.map(Into::into),
                 pace: limit.pace.map(|pace| match pace {
                     limits::Pace::Ahead => LimitPace::Ahead,
                     limits::Pace::On => LimitPace::On,
@@ -186,7 +186,7 @@ fn panel_context(client: &Client, chat: &ChatKey) -> Option<PanelContext> {
     Some(PanelContext {
         used: tokens(used.used),
         max,
-        percent: max.map(|max| (tokens(used.used) / max * 100.0).min(100.0).round() as u8),
+        percent: max.map(|max| (tokens(used.used) / max * 100.0).min(100.0).round() as u32),
         compact_at: used.compact_at.map(tokens),
         input: used.input.map(tokens),
         cached: used.cached.map(tokens),

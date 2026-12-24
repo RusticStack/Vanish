@@ -682,6 +682,8 @@ export interface SidebarModule {
   runGroup(key: string, verb: SidebarGroupVerb, until?: number | null): Promise<void>;
   /** Gives a group a name and an icon; without one it has none. */
   editGroup(key: string, name: string, icon?: SidebarMark | null): Promise<void>;
+  /** Why what was typed is no icon, in words; null when it is one. */
+  iconProblem(icon: SidebarMark): string | null;
   /** The threads a query finds, best first, with what `search_messages` brought for it. */
   search(query: string): (SidebarHit)[];
   /** The threads with the latest activity, newest first. */
@@ -764,6 +766,6 @@ export const PullRequestChats: PullRequestChatsModule = { reference: () => null,
 export const Sidebar: SidebarModule = {
   keys: () => [], row: () => null, onChange: none, summary: () => ({ empty: "loading" }), onSummary: none, projects: () => [], onProjects: none,
   setOptions() {}, tick() {}, menu: () => null, details: () => null, snoozes: () => [], run: done, undo: done, next: () => null,
-  dropTarget: () => null, drop: done, dropProject: () => null, canSnoozeGroup: () => false, runGroup: done, editGroup: done,
+  dropTarget: () => null, drop: done, dropProject: () => null, canSnoozeGroup: () => false, runGroup: done, editGroup: done, iconProblem: () => null,
   search: () => [], recent: () => [], latest: () => null, searchProjects: () => [], rank: () => [], moveToProject: done, becomeProject: done, searchesMessages: () => false, searchMessages: async () => true, setProjectPinned: done,
 };

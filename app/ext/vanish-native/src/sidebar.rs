@@ -12,7 +12,7 @@ use vanish_client::contracts::{
     self, DateTimeUtc, OrchestrationThreadSearchMatch as Found, methods,
 };
 use vanish_client::sidebar::{self as side, drop, groups, search, snooze};
-use vanish_client::{Changes, ChatKey, Client, Phase, ServerKey, ServerSnapshot, ThreadCommand};
+use vanish_client::{Changes, ChatKey, Client, Phase, ServerKey, ServerSnapshot};
 
 use crate::live::{self, ListChange, LiveList, LiveValue, Rows};
 use crate::threads::Provider;
@@ -95,7 +95,7 @@ fn read(client: &Client) -> Rows<Line> {
     let list = side::build(&servers, &options);
     let labels: Vec<SharedString> = servers
         .iter()
-        .map(|server| server.label.as_str().into())
+        .map(|server| server.label.to_string().into())
         .collect();
     let mut rows = Rows::with_capacity(list.rows.len());
     for row in &list.rows {
@@ -473,6 +473,11 @@ impl Sidebar {
         let icon = icon.map(|icon| icon.chosen()).transpose()?;
         let commands = groups::edit(&servers, &heading.group, &name, icon);
         send(commands, false).await
+    }
+
+    /// Why what was typed is no icon, in words; null when it is one.
+    pub fn icon_problem(icon: SidebarMark) -> Option<String> {
+        icon.chosen().err()
     }
 
     /// The threads a query finds, best first, with what `search_messages` brought for it.
