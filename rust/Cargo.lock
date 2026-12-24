@@ -3245,6 +3245,7 @@ dependencies = [
  "jiff",
  "merman",
  "parking_lot",
+ "percent-encoding",
  "regex",
  "rusqlite",
  "serde",
