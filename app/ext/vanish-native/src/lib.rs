@@ -11,6 +11,7 @@ mod log;
 mod projects;
 mod terminal;
 mod threads;
+mod usage;
 mod workflows;
 
 use std::sync::Mutex;
@@ -34,6 +35,7 @@ fn native(registry: &mut Registry) {
         .module::<threads::Threads>();
     chat::register(registry);
     terminal::register(registry);
+    usage::register(registry);
     workflows::register(registry);
 }
 

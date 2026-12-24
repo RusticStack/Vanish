@@ -30,6 +30,7 @@ pub mod terminal;
 #[cfg(test)]
 mod tests;
 mod time;
+pub mod usage;
 pub mod workflows;
 
 pub use attention::{Attention, Notification};
