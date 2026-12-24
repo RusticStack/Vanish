@@ -79,7 +79,7 @@ function OptionRow(props: { option: ModelOption; value: string | null; onChange:
 function Rail(props: { children: JSX.Element }) {
   return (
     <If when={onPhone()} else={<View class="w-11 items-center gap-1 border-r border-border py-2">{props.children}</View>}>
-      <Scroll horizontal scrollbar={false} class="shrink-0 border-b border-border" contentClass="flex-row items-center gap-1 px-3 pb-2">
+      <Scroll horizontal keyboardShouldPersistTaps="handled" scrollbar={false} class="shrink-0 border-b border-border" contentClass="flex-row items-center gap-1 px-3 pb-2">
         {props.children}
       </Scroll>
     </If>
@@ -284,6 +284,7 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
             }
           >
             <List
+              keyboardShouldPersistTaps="handled"
               ref={(made: ListRef) => (list = made)}
               each={rows()}
               keyExtractor={(row) => row.id}

@@ -113,6 +113,7 @@ export function SearchResults() {
   return (
     <View class="min-h-0 flex-1">
       <List
+        keyboardShouldPersistTaps="handled"
         ref={(list) => (results = list)}
         each={found()}
         keyExtractor={(hit) => `${hit.server}/${hit.thread}`}
