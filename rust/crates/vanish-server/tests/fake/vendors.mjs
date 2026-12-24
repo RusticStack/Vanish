@@ -113,6 +113,9 @@ function agy({ id, method, params }) {
   }
 }
 
+// The test decides when the account is known.
+while (program === "claude" && existsSync(`${log}.hold`)) await new Promise((done) => setTimeout(done, 20));
+
 // `codex exec`: says "Fake <field>" for every text that is asked for.
 async function writeText() {
   const file = (flag) => argv[argv.indexOf(flag) + 1];
@@ -123,8 +126,6 @@ async function writeText() {
   writeFileSync(file("--output-last-message"), JSON.stringify(answer));
 }
 
-// The test decides when the account is known.
-while (program === "claude" && existsSync(`${log}.hold`)) await new Promise((done) => setTimeout(done, 20));
 if (argv.includes("--version")) {
   console.log({ codex: "codex-cli 0.170.0", agy: "1.5.30", claude: "2.2.50 (Claude Code)" }[program]);
 } else if (program === "codex" && argv.includes("exec")) {
