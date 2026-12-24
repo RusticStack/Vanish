@@ -64,8 +64,10 @@ fn translated(before: &str, name: &str) -> Option<(usize, String)> {
     }
     let letter = |c: char| c.is_ascii_alphanumeric();
     let starts_word = !before.ends_with(letter)
-        // The `n` of a line break in JSON is no part of the word.
-        || ["\\n", "\\r", "\\t"].iter().any(|escape| before.ends_with(escape));
+        // The `n` of a line break in JSON is no part of the word, nor is a colon in an address.
+        || ["\\n", "\\r", "\\t", "%3A", "%253A", "%25253A"]
+            .iter()
+            .any(|escape| before.ends_with(escape));
     if let Some(header) = HEADERS.iter().find(|header| name.starts_with(**header)) {
         let mark = if before.ends_with("x-") { "" } else { "x-" };
         return Some((header.len(), format!("{mark}vanish{}", &header[2..])));
@@ -79,7 +81,9 @@ fn translated(before: &str, name: &str) -> Option<(usize, String)> {
     let ends_word = !name[2..].starts_with(letter);
     let all = camel && before.ends_with("all") || before.ends_with("nknown");
     // `first-t3` counts something.
-    let counts = before.ends_with('-') && !name[2..].starts_with(['-', '_', '/', '.', ':']);
+    let counts = before.ends_with('-')
+        && !before.ends_with("unknown-")
+        && !name[2..].starts_with(['-', '_', '/', '.', ':']);
     ((starts_word || all) && ends_word && !counts).then(|| {
         let new = if name.starts_with('T') {
             "Vanish"
@@ -123,6 +127,10 @@ mod tests {
                 "VANISH_HOME VANISH_WORKTREE_ROOT",
             ),
             ("refs/t3/x t3code/pr-1", "refs/vanish/x vanish/pr-1"),
+            (
+                "mcp%253At3-code%3A1 unknown-t3",
+                "mcp%253Avanish%3A1 unknown-vanish",
+            ),
         ] {
             assert_eq!(renamed(old), new);
         }
