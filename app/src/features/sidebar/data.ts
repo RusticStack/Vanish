@@ -88,10 +88,10 @@ export interface SidebarData {
   becomeProject(chat: SidebarChat): Promise<void>;
 }
 
-let data: SidebarData | null = null;
+// Made while the module loads: what is made in a component or an effect stops hearing changes with it.
+let data: SidebarData = Live.fixtures() ? fixtureSidebar() : liveSidebar();
 
-/** Made at the first use: while modules load there is no client yet. */
-export const sidebarData = () => (data ??= Live.fixtures() ? fixtureSidebar() : liveSidebar());
+export const sidebarData = () => data;
 
 /** Other data in its place, before anything is drawn: the pictures' samples. */
 export const provideSidebarData = (other: SidebarData) => void (data = other);

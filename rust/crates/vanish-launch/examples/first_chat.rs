@@ -55,8 +55,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         port: 0,
     };
     if first == "stop" {
-        println!("stopped: {}", launch.stop());
-        return Ok(());
+        // One that an app has only just started may not hold the folder yet.
+        std::thread::sleep(Duration::from_millis(500));
+        return if launch.stop() {
+            Ok(())
+        } else {
+            Err("the server did not stop".into())
+        };
     }
     if first == "running" {
         let running = launch.running().ok_or("no server is running")?;
