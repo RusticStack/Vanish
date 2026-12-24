@@ -5,8 +5,8 @@ import { Button, fileIcon, Icon, Marked, SearchPalette, type IconName } from "..
 import { currentChat, findProject } from "../../shell/api";
 import { openFile, projectFolder, workspaceOf } from "./open";
 import { errorText, fileName, parentOf } from "./paths";
+import { typedSearch } from "./typed-search";
 
-const WAIT = 120;
 const LONGEST = 256;
 
 export function ContentSearch(props: { open: boolean; onClose: () => void }) {
@@ -14,7 +14,6 @@ export function ContentSearch(props: { open: boolean; onClose: () => void }) {
   const options = signal({ matchCase: false, word: false, regex: false });
   const found = signal<TextFound | null>(null);
   const problem = signal<string | null>(null);
-  const searching = signal(false);
   const at = computed(() => (props.open ? projectFolder(workspaceOf(currentChat())) : null));
   const perFile = computed(() => {
     const counts = new Map<string, number>();
@@ -23,36 +22,26 @@ export function ContentSearch(props: { open: boolean; onClose: () => void }) {
   });
   const items = computed(() => (found()?.hits ?? []).map((hit, index) => ({ id: String(index), label: `${fileName(hit.path)} line ${hit.line}: ${hit.text}`, group: hit.path })));
 
-  let asked = 0;
-  const search = async () => {
+  const { searching, soon, stop } = typedSearch(async (current) => {
     const place = untracked(at);
     const text = untracked(query);
-    const request = ++asked;
     if (!place || !text || text.length > LONGEST) {
       found.set(null);
       problem.set(null);
-      searching.set(false);
       return;
     }
-    searching.set(true);
     const { matchCase, word, regex } = untracked(options);
     try {
       const result = await Files.findText(place.server, place.folder, text, matchCase, word, regex);
-      if (request !== asked) return;
+      if (!current()) return;
       problem.set(result.failure ?? null);
       found.set(result);
     } catch (error) {
-      if (request !== asked) return;
+      if (!current()) return;
       found.set(null);
       problem.set(errorText(error));
     }
-    searching.set(false);
-  };
-  let timer: number | null = null;
-  const later = (wait: number) => {
-    if (timer !== null) clearTimeout(timer);
-    timer = setTimeout(() => void search(), wait);
-  };
+  });
   effect(() => {
     if (!props.open) return;
     untracked(() => {
@@ -61,11 +50,7 @@ export function ContentSearch(props: { open: boolean; onClose: () => void }) {
       problem.set(null);
       options.set({ matchCase: false, word: false, regex: false });
     });
-    return () => {
-      asked++;
-      searching.set(false);
-      if (timer !== null) clearTimeout(timer);
-    };
+    return stop;
   });
 
   const project = () => {
@@ -94,7 +79,7 @@ export function ContentSearch(props: { open: boolean; onClose: () => void }) {
       hint={option.label}
       onPress={() => {
         options.update((now) => ({ ...now, [option.of]: !now[option.of] }));
-        later(0);
+        soon(0);
       }}
     />
   );
@@ -107,8 +92,7 @@ export function ContentSearch(props: { open: boolean; onClose: () => void }) {
       query={query()}
       onQueryChange={(text) => {
         query.set(text);
-        searching.set(true);
-        later(WAIT);
+        soon();
       }}
       items={items()}
       loading={searching()}
