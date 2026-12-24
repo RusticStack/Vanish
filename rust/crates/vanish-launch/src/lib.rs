@@ -210,6 +210,26 @@ fn apart(command: &mut Command) {
     // A console without a window: programs the server starts share it and open none either.
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
+    keep_output();
+}
+
+/// Windows gives a child every handle that can be inherited, named or not. With the app's own
+/// output in the server's hands, whoever reads that output would wait for the server to end.
+#[cfg(windows)]
+#[expect(unsafe_code, reason = "std can only turn inheriting off on nightly")]
+fn keep_output() {
+    use std::os::windows::io::AsRawHandle as _;
+    use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
+
+    for handle in [
+        io::stdin().as_raw_handle(),
+        io::stdout().as_raw_handle(),
+        io::stderr().as_raw_handle(),
+    ] {
+        // SAFETY: the call only changes a flag of a handle this process owns. A windowed app has
+        // none of the three; the call then fails and nothing needs to change.
+        unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) };
+    }
 }
 
 #[cfg(unix)]

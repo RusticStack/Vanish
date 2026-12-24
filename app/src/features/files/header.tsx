@@ -6,12 +6,14 @@ import { Button, cx, fileIcon, focusKeys, Icon, Menu, Popover, Spinner, type Men
 import { shortcutFor, type ChatFolderState } from "../../shell/api";
 import type { Document } from "./documents";
 import { copyText, editorsOf, openFileIn, preferredEditor, saveCopy, type Workspace } from "./open";
-import { fileName, isAbsolute, parentOf, wholePath } from "./paths";
+import { errorText, fileName, isAbsolute, parentOf, wholePath } from "./paths";
 import { chooseEditor } from "./state";
 
 const views = {
   markdown: { on: "Show markdown source", off: "Show rendered markdown", icon: "eye" },
   table: { on: "Show source", off: "Show table", icon: "table-2" },
+  notebook: { on: "Show source", off: "Show notebook", icon: "eye" },
+  diagram: { on: "Show Mermaid source", off: "Show rendered diagram", icon: "eye" },
 } as const;
 
 export function FileHeader(props: {
@@ -24,6 +26,8 @@ export function FileHeader(props: {
   onWrap: (on: boolean) => void;
   /** Its text is on screen, not a rendered view. */
   source: boolean;
+  /** The view it has beside its text. */
+  drawn: keyof typeof views | null;
   rendered: boolean;
   onRendered: (on: boolean) => void;
   /** Left out: there is no tree to show beside it. */
@@ -33,9 +37,7 @@ export function FileHeader(props: {
   onFolder: (path: string) => void;
 }) {
   const state = () => props.document?.state() ?? null;
-  const kind = computed(() => state()?.kind ?? "other");
   const ready = computed(() => state()?.phase === "text");
-  const switches = computed(() => (ready() && (kind() === "markdown" || kind() === "table") ? (kind() as keyof typeof views) : null));
   const whole = () => wholePath(props.place.path ?? "", props.path);
   const copied = signal(false);
   const copy = async () => {
@@ -61,7 +63,7 @@ export function FileHeader(props: {
             onPress={() => props.onWrap(!props.wrap)}
           />
         </If>
-        <If when={switches()}>
+        <If when={ready() ? props.drawn : null}>
           {(view) => (
             <Button
               variant="ghost"
@@ -228,7 +230,7 @@ function FolderList(props: { server: string; folder: string; start: string; name
       const now = await Files.list(props.server, props.folder, path);
       if (path === untracked(at)) found.set(now);
     } catch (error) {
-      if (path === untracked(at)) failure.set(error instanceof Error ? error.message : String(error));
+      if (path === untracked(at)) failure.set(errorText(error));
     }
     requestAnimationFrame(() => list?.focus());
   };

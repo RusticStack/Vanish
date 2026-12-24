@@ -19,19 +19,21 @@ export function Table<T>(props: {
   rows: readonly T[];
   rowKey: (row: T) => string;
   selected?: string | null;
+  /** Small text and low rows, for a panel. */
+  compact?: boolean;
   accessibilityLabel: string;
   empty?: JSX.Element;
   class?: string;
   onRowPress?: (row: T) => void;
 }) {
-  const cell = (column: Column<T>) => cx("px-2", column.width === undefined && "min-w-0 flex-1", column.align === "end" && "items-end");
+  const cell = (column: Column<T>) => cx(props.compact ? "px-3" : "px-2", column.width === undefined && "min-w-0 flex-1", column.align === "end" && "items-end");
   return (
     <View class={cx("min-h-0 flex-1", props.class)} role="grid" accessibilityLabel={props.accessibilityLabel}>
-      <View class="min-h-10 flex-row items-center border-b border-border">
+      <View class={cx("flex-row items-center border-b border-border", props.compact ? "min-h-8" : "min-h-10")}>
         <Each of={props.columns} key={(column) => column.key}>
           {(column) => (
             <View class={cell(column())} style={{ width: column().width }}>
-              <Text class="text-sm font-medium text-muted-foreground truncate">
+              <Text class={cx("text-muted-foreground truncate", props.compact ? "text-xs" : "text-sm font-medium")}>
                 {column().header}
               </Text>
             </View>
@@ -41,7 +43,7 @@ export function Table<T>(props: {
       <List each={props.rows} keyExtractor={(row) => props.rowKey(row)} class="flex-1" empty={props.empty}>
         {(row) => (
           <Base
-            class={cx("min-h-9 flex-row items-center border-b border-border hover:bg-muted selected:bg-accent", focusRing)}
+            class={cx("flex-row items-center border-b border-border hover:bg-muted selected:bg-accent", props.compact ? "min-h-8" : "min-h-9", focusRing)}
             selected={props.selected === props.rowKey(row())}
             accessibilityLabel={props.columns.map((column) => column.text?.(row()) ?? "").filter(Boolean).join(", ")}
             onPress={() => props.onRowPress?.(row())}
@@ -52,7 +54,7 @@ export function Table<T>(props: {
                   <If
                     when={column().render !== undefined}
                     else={
-                      <Text class="text-sm text-foreground truncate">
+                      <Text class={cx("text-foreground truncate", props.compact ? "text-xs" : "text-sm")}>
                         {column().text?.(row()) ?? ""}
                       </Text>
                     }

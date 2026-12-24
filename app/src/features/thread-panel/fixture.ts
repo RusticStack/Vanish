@@ -1,7 +1,7 @@
 // The thread panel over invented scripts and limits.
-import { computed } from "nsh";
-import type { FollowPanel, PanelLimit } from "./data";
-import { findProject, findThread } from "../../shell/api";
+import { computed, signal, type Accessor } from "nsh";
+import type { DevServer, FollowPanel, PanelLimit } from "./data";
+import { findProject, findThread, type ChatRef } from "../../shell/api";
 
 const HOUR = 3_600_000;
 const limit = (id: string, label: string, left: number, rest: Partial<PanelLimit> = {}): PanelLimit => ({
@@ -43,3 +43,13 @@ export const fixturePanel: FollowPanel = (chat) => {
     };
   });
 };
+
+export const fixtureServers = (chat: ChatRef): Accessor<DevServer[]> =>
+  signal<DevServer[]>(
+    chat.thread === "queue"
+      ? [
+          { key: "7312:5173", port: 5173, url: "http://localhost:5173/", process: "node", byAgent: true, pid: 7312 },
+          { key: "9120:8080", port: 8080, url: "http://localhost:8080/", process: "harbor-api", byAgent: false, pid: 9120 },
+        ]
+      : [],
+  );
