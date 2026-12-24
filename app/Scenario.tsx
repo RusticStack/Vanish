@@ -2,7 +2,8 @@
 // It lies beside nsh.json because NSH takes the folder of the opened file as the app, with its theme and assets.
 import "./src/ui/fonts";
 import { mount, signal, Storage } from "nsh";
-import { hasProjects } from "./src/features/settings/testing/client";
+import { ServerSettings } from "vanish-native";
+import { hasProjects, servers } from "./src/features/settings/testing/client";
 import { Shell } from "./src/shell/Shell";
 import { fixtureAccounts } from "./src/features/settings/accounts/fixture";
 import { provideAccounts } from "./src/features/settings/accounts/source";
@@ -10,6 +11,8 @@ import { fixtureConnections } from "./src/features/settings/connections/fixture"
 import { provideConnections } from "./src/features/settings/connections/source";
 import { fixtureOrca } from "./src/features/settings/orca/fixture";
 import { provideOrca } from "./src/features/settings/orca/source";
+import { fixtureSettings } from "./src/features/settings/fixture";
+import { provideSettings } from "./src/features/settings/source";
 import type { Scenario } from "./src/features/settings/testing/scenario";
 
 function App() {
@@ -20,6 +23,10 @@ function App() {
     provideAccounts(fixtureAccounts(scenario.accounts));
     provideConnections(fixtureConnections(scenario.connections));
     provideOrca(fixtureOrca(scenario.orca));
+    provideSettings(fixtureSettings(scenario.settings));
+    const samples = scenario.settings?.servers ?? [{ server: "local", settings: {}, away: false }];
+    servers.set(samples);
+    ServerSettings.sample(samples);
     ready.set(true);
   });
   return <>{ready() ? <Shell /> : null}</>;
