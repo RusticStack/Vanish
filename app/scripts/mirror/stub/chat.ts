@@ -729,7 +729,7 @@ export class ChatFeed {
   async workLocally(): Promise<string | null> { return "queue"; }
   async retry(_run: string) { throw new Error("The server is not connected."); }
   async saveText(_item: string, to: string, _inFolder: boolean): Promise<string> { return to; }
-  rewindsFiles(_turn: number) { return true; }
+  rewindsFiles(_turn: number): ChatRewindFiles | null { return "files"; }
   handoffTo(_instance: string, _model: string): ChatHandoff | null { return null; }
   marked(text: string): string | null {
     const hidden = (part: string) => part.replace(/[ -/:-@[-`{-~]/g, (c) => String.fromCharCode(0xe100 + c.charCodeAt(0)));
@@ -800,6 +800,7 @@ export class ChatAlone {
   dispose() {}
 }
 
+export type ChatRewindFiles = "files" | "repositories";
 export interface PullRequestName { host: string; repository: string; number: number }
 export interface ChatPullLink { watched: boolean; now?: ChatWatched | null }
 export interface ChatPullsModule {

@@ -6,9 +6,8 @@ use std::sync::Arc;
 
 use jiff::tz::TimeZone;
 use vanish_contracts::{
-    OrchestrationV2CheckpointStatus, OrchestrationV2PlanArtifact,
-    OrchestrationV2ProjectedTurnItem as ProjectedItem, OrchestrationV2ThreadProjection,
-    OrchestrationV2TurnItem as TurnItem, WorktreeSetupSnapshot,
+    OrchestrationV2PlanArtifact, OrchestrationV2ProjectedTurnItem as ProjectedItem,
+    OrchestrationV2ThreadProjection, OrchestrationV2TurnItem as TurnItem, WorktreeSetupSnapshot,
 };
 
 use crate::entry::{self, Attempt, Derived, Entry, Kind};
@@ -56,8 +55,17 @@ impl Update {
 pub struct RewindTarget {
     pub scope: String,
     pub checkpoint: String,
-    /// The files of the project can go back too.
-    pub has_files: bool,
+    /// What goes back on disk too, when it is wanted.
+    pub files: Option<RewindFiles>,
+}
+
+/// What a rewind can bring back on disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RewindFiles {
+    /// Every file of the chat's own worktree.
+    All,
+    /// The repositories of a task folder. The project folder linked into it has no snapshot.
+    Repositories,
 }
 
 /// The fold that hides an item, to open it for a search hit.
@@ -264,8 +272,7 @@ impl Timeline {
         Some(RewindTarget {
             scope: checkpoint.scope_id.as_str().to_owned(),
             checkpoint: checkpoint.id.as_str().to_owned(),
-            has_files: checkpoint.conversation_only.is_none()
-                && checkpoint.status == OrchestrationV2CheckpointStatus::Ready,
+            files: state::rewind_files(&self.context, checkpoint),
         })
     }
 
