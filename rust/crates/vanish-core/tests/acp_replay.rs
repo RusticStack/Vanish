@@ -43,7 +43,14 @@ const STEP: Duration = Duration::from_secs(3_600);
 /// The recording with the names of our MCP server and its tools as they are now.
 fn renamed(line: &str) -> String {
     // The agent of this test is no process with an exit code.
-    vanish_core::testing::renamed(line).replace("process exited with code 3.", "process exited.")
+    vanish_core::testing::renamed(line)
+        .replace("process exited with code 3.", "process exited.")
+        // The scenarios ran without the adapter's reader of outcomes (`AntigravityTurnOutcome.ts`),
+        // which knows this stop reason as a used-up quota.
+        .replace(
+            r#""class":"provider_error","message":"The agent refused this request. The agent's next turn won't include this message or its reply.","code":"refusal","retryable":null"#,
+            r#""class":"usage_limit","message":"You have reached your Antigravity quota for this period.","code":"QUOTA_EXHAUSTED","retryable":true"#,
+        )
 }
 
 /// Puts the folders of a test that reads files into `dir`, with the files it read.

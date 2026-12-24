@@ -233,6 +233,62 @@ fn a_webhook_starts_a_chat_for_a_caller_who_only_knows_its_address() {
 }
 
 #[test]
+fn a_program_of_the_user_starts_a_workflow_whose_agent_answers() {
+    let folders = Folders::new();
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    let project = folders.path("project");
+    peer.create_project(&project);
+    peer.call::<m::ServerUpdateSettings>(json!({ "patch": { "workflowsEnabled": true } }))
+        .unwrap();
+    let definition = format!(
+        "steps:\n  - id: ask\n    agent: Say hello to ${{{{ input.name }}}}.\n    project: {}\n    \
+         model: {{ instanceId: devReplay, model: reply }}\nresult: ${{{{ steps.ask.output }}}}\n",
+        project.to_string_lossy().replace('\\', "/")
+    );
+    let saved = peer
+        .call::<m::WorkflowsSaveDefinition>(json!({ "name": "hello.yaml", "source": definition }))
+        .unwrap();
+    assert_eq!(saved["problems"], json!([]), "{definition}");
+
+    let start = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {
+            "name": "vanish_workflow",
+            "arguments": {
+                "action": "start", "workflow": "hello", "input": { "name": "Kim" },
+                "idempotencyKey": "one",
+            },
+        },
+    })
+    .to_string();
+    let (status, answer) = program.http(
+        "POST",
+        "/mcp",
+        &format!(
+            "x-vanish-app: script\r\nContent-Type: application/json\r\n\
+             Accept: application/json, text/event-stream\r\nContent-Length: {}\r\n\r\n{start}",
+            start.len()
+        ),
+    );
+    assert_eq!(status, 200, "{answer}");
+    let answer = answer.replace('\\', "");
+    let id = answer.split("\"runId\":\"").nth(1);
+    let id = id.and_then(|rest| rest.split('"').next());
+    let id = id.unwrap_or_else(|| panic!("no run: {answer}"));
+    let run = wait("the workflow does not end", || {
+        let run = peer
+            .call::<m::WorkflowsGet>(json!({ "runId": id }))
+            .unwrap();
+        (run["run"]["status"] != "running" && run["run"]["status"] != "waiting").then_some(run)
+    });
+    assert_eq!(run["run"]["status"], "completed", "{run:#}");
+    let server = peer.client.server(&peer.key).unwrap();
+    assert_eq!(server.chats.threads.len(), 1, "the agent has a chat");
+    program.end();
+}
+
+#[test]
 fn the_app_learns_what_stops_when_it_quits() {
     let folders = Folders::new();
     let program = folders.start();

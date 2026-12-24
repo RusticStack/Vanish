@@ -1,5 +1,5 @@
 //! One Codex account: its folder, how it is doing, its models and skills. Everything is asked of
-//! the user's own `codex app-server`. Replaces `CodexProvider.ts` and `CodexDriver.ts`.
+//! the user's own `codex app-server`.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

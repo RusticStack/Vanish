@@ -1,5 +1,4 @@
-//! What the model is asked, word for word as the TypeScript server asked it
-//! (`textGenerationPrompts.ts`); only the product's name changed.
+//! What the model is asked. The texts are compared with recorded ones.
 
 use vanish_contracts::BranchNamingMode;
 use vanish_git::text::{js_trim, utf16_floor, utf16_len};

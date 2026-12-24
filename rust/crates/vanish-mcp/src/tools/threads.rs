@@ -1,6 +1,5 @@
 //! What an agent does with a chat: write to it, wait, stop its turn, sort it, change its model,
-//! answer its questions and order its queue (`toolkits/thread`, `OrchestratorMcpService.ts`,
-//! `ThreadMetadataMcpService.ts`).
+//! answer its questions and order its queue.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -198,7 +197,7 @@ fn signs_out(text: &str) -> bool {
     text.trim().eq_ignore_ascii_case("/logout")
 }
 
-fn wait_time(asked: Option<f64>) -> Result<Duration, Failure> {
+pub(super) fn wait_time(asked: Option<f64>) -> Result<Duration, Failure> {
     let asked = asked.unwrap_or(DEFAULT_WAIT);
     if !asked.is_finite() || asked < 1.0 {
         return Err(Failure::invalid(format!(
@@ -377,6 +376,7 @@ impl Call<'_> {
                 output_schema: input.output_schema,
                 scheduled_task_id: None,
                 sender_thread_id: self.own_id().cloned(),
+                linked_sender: self.visitor_thread(),
                 created_by: Actor::Agent,
                 creation_source: Source::Mcp,
             })

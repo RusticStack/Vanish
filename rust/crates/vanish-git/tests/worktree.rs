@@ -1,4 +1,4 @@
-//! Creating, listing and removing worktrees, compared with the TypeScript driver.
+//! Creating, listing and removing worktrees, as recorded.
 
 // Test code, helpers included.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -9,10 +9,9 @@ mod support;
 use std::cell::RefCell;
 use std::path::Path;
 
-use driver_support::{Oracle, Step, call, compare};
+use driver_support::{Step, call, compare};
 use serde_json::{Value, json};
-use support::{commit_all, remove, run, write};
-use vanish_recordings::ORIGINAL_PROJECT_FILE;
+use support::{Recording, commit_all, remove, run, write};
 
 /// `root/repo` with an ignore rule and one commit.
 fn repository(root: &Path) {
@@ -86,11 +85,8 @@ fn detail(answer: &Value) -> &str {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn removes_worktrees_like_the_typescript_driver() {
-    let Some(mut oracle) = Oracle::start() else {
-        return;
-    };
-    let oracle = &mut oracle;
+async fn removes_worktrees_as_recorded() {
+    let recording = &Recording::open("remove_worktree");
 
     // (name, what happens to the worktree, extra input, whether it is removed)
     type Change = fn(&Path);
@@ -328,7 +324,7 @@ async fn removes_worktrees_like_the_typescript_driver() {
             with_worktree(root);
             change(root);
         };
-        let answers = compare(oracle, name, &setup, &[removal(extra)]).await;
+        let answers = compare(recording, name, &setup, &[removal(extra)]).await;
         assert_eq!(succeeded(&answers[0]), removed, "{name}: {}", answers[0]);
     }
     assert_eq!(count, 31);
@@ -336,10 +332,7 @@ async fn removes_worktrees_like_the_typescript_driver() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn keeps_populated_submodules_and_held_files() {
-    let Some(mut oracle) = Oracle::start() else {
-        return;
-    };
-    let oracle = &mut oracle;
+    let recording = &Recording::open("remove_worktree_with_submodules");
 
     let worktree = |root: &Path| {
         with_submodule(root);
@@ -366,7 +359,7 @@ async fn keeps_populated_submodules_and_held_files() {
     };
 
     let empty = compare(
-        oracle,
+        recording,
         "uninitialized submodule",
         &worktree,
         &[removal(json!({}))],
@@ -375,7 +368,7 @@ async fn keeps_populated_submodules_and_held_files() {
     assert!(succeeded(&empty[0]), "{}", empty[0]);
 
     let steps = [removal(json!({})), removal(json!({ "force": true }))];
-    let full = compare(oracle, "populated submodule", &populated, &steps).await;
+    let full = compare(recording, "populated submodule", &populated, &steps).await;
     assert!(
         detail(&full[0]).contains("containing submodules"),
         "{}",
@@ -383,7 +376,7 @@ async fn keeps_populated_submodules_and_held_files() {
     );
     assert!(succeeded(&full[1]), "{}", full[1]);
 
-    let left = compare(oracle, "deinitialized submodule", &deinitialized, &steps).await;
+    let left = compare(recording, "deinitialized submodule", &deinitialized, &steps).await;
     assert!(
         detail(&left[0]).contains("containing submodules"),
         "{}",
@@ -416,7 +409,7 @@ async fn keeps_populated_submodules_and_held_files() {
             Step::Do(&release),
             removal(json!({})),
         ];
-        let answers = compare(oracle, "held file", &setup, &steps).await;
+        let answers = compare(recording, "held file", &setup, &steps).await;
         assert!(
             detail(&answers[0]).contains("failed to delete"),
             "{}",
@@ -458,11 +451,8 @@ fn with_refs(root: &Path) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn creates_worktrees_like_the_typescript_driver() {
-    let Some(mut oracle) = Oracle::start() else {
-        return;
-    };
-    let oracle = &mut oracle;
+async fn creates_worktrees_as_recorded() {
+    let recording = &Recording::open("create_worktree");
 
     let cases: Vec<(&str, Value, Value, bool)> = vec![
         (
@@ -571,7 +561,7 @@ async fn creates_worktrees_like_the_typescript_driver() {
     ];
     for (name, input, options, created) in cases {
         let steps = [creation(input, options)];
-        let answers = compare(oracle, name, &with_refs, &steps).await;
+        let answers = compare(recording, name, &with_refs, &steps).await;
         assert_eq!(succeeded(&answers[0]), created, "{name}: {}", answers[0]);
     }
 
@@ -586,23 +576,18 @@ async fn creates_worktrees_like_the_typescript_driver() {
         Step::Do(&detach),
         creation(json!({ "refName": "feature" }), json!({})),
     ];
-    let answers = compare(oracle, "taken folder", &with_refs, &steps).await;
+    let answers = compare(recording, "taken folder", &with_refs, &steps).await;
     let second = answers[1]["ok"]["worktree"]["path"].as_str().unwrap();
     assert!(second.ends_with("-2"), "{second}");
 }
 
-/// The project's file under the name each side looks for.
 fn project_file(root: &Path, contents: &str) {
     write(root, "repo/vanish.json", contents);
-    write(root, &format!("repo/{ORIGINAL_PROJECT_FILE}"), contents);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn honors_project_files_and_hooks_like_the_typescript_driver() {
-    let Some(mut oracle) = Oracle::start() else {
-        return;
-    };
-    let oracle = &mut oracle;
+async fn honors_project_files_and_hooks_as_recorded() {
+    let recording = &Recording::open("create_worktree_with_hooks");
     let input = || json!({ "refName": "main", "newRefName": "n" });
 
     let sparse = |root: &Path| {
@@ -615,7 +600,13 @@ async fn honors_project_files_and_hooks_like_the_typescript_driver() {
         commit_all(&root.join("repo"), "sparse");
         run(&root.join("repo"), &["config", "checkout.workers", "2"]);
     };
-    let answers = compare(oracle, "sparse", &sparse, &[creation(input(), json!({}))]).await;
+    let answers = compare(
+        recording,
+        "sparse",
+        &sparse,
+        &[creation(input(), json!({}))],
+    )
+    .await;
     assert!(succeeded(&answers[0]), "{}", answers[0]);
 
     for (name, project) in [
@@ -635,7 +626,7 @@ async fn honors_project_files_and_hooks_like_the_typescript_driver() {
             project_file(root, project);
             commit_all(&root.join("repo"), "project");
         };
-        let answers = compare(oracle, name, &setup, &[creation(input(), json!({}))]).await;
+        let answers = compare(recording, name, &setup, &[creation(input(), json!({}))]).await;
         assert_eq!(
             succeeded(&answers[0]),
             name == "invalid project file",
@@ -658,12 +649,12 @@ async fn honors_project_files_and_hooks_like_the_typescript_driver() {
         }
     };
     let passing = hook("#!/bin/sh\necho from-hook > hooked.txt\n");
-    let answers = compare(oracle, "hook", &passing, &[creation(input(), json!({}))]).await;
+    let answers = compare(recording, "hook", &passing, &[creation(input(), json!({}))]).await;
     assert!(succeeded(&answers[0]), "{}", answers[0]);
     // As with plain Git, the worktree and branch of a failed hook stay.
     let failing = hook("#!/bin/sh\nexit 1\n");
     let answers = compare(
-        oracle,
+        recording,
         "failing hook",
         &failing,
         &[creation(input(), json!({}))],
@@ -693,11 +684,8 @@ fn nested_submodules(root: &Path) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn checks_out_submodules_like_the_typescript_driver() {
-    let Some(mut oracle) = Oracle::start() else {
-        return;
-    };
-    let oracle = &mut oracle;
+async fn checks_out_submodules_as_recorded() {
+    let recording = &Recording::open("create_worktree_with_submodules");
     let input = || json!({ "refName": "main", "newRefName": "n", "path": "$ROOT/wt" });
 
     for (name, setting, project) in [
@@ -727,7 +715,7 @@ async fn checks_out_submodules_like_the_typescript_driver() {
             }
         };
         let options = setting.map_or_else(|| json!({}), |mode| json!({ "submodules": mode }));
-        let answers = compare(oracle, name, &setup, &[creation(input(), options)]).await;
+        let answers = compare(recording, name, &setup, &[creation(input(), options)]).await;
         assert!(succeeded(&answers[0]), "{name}: {}", answers[0]);
     }
 
@@ -737,7 +725,7 @@ async fn checks_out_submodules_like_the_typescript_driver() {
         std::fs::remove_dir_all(root.join("repo/.git/modules")).unwrap();
     };
     let answers = compare(
-        oracle,
+        recording,
         "unreachable",
         &unreachable,
         &[creation(input(), json!({}))],
@@ -752,11 +740,8 @@ async fn checks_out_submodules_like_the_typescript_driver() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn lists_and_prunes_worktrees_like_the_typescript_driver() {
-    let Some(mut oracle) = Oracle::start() else {
-        return;
-    };
-    let oracle = &mut oracle;
+async fn lists_and_prunes_worktrees_as_recorded() {
+    let recording = &Recording::open("list_worktrees");
 
     let many = |root: &Path| {
         repository(root);
@@ -777,7 +762,7 @@ async fn lists_and_prunes_worktrees_like_the_typescript_driver() {
         call("pruneWorktrees", json!([{ "cwd": "$ROOT/repo" }])),
         call("listWorktreePaths", json!(["$ROOT/repo"])),
     ];
-    let answers = compare(oracle, "many", &many, &steps).await;
+    let answers = compare(recording, "many", &many, &steps).await;
     assert_eq!(
         answers[0]["ok"].as_array().unwrap().len(),
         3,
@@ -800,6 +785,6 @@ async fn lists_and_prunes_worktrees_like_the_typescript_driver() {
             json!([{ "cwd": "$ROOT/bare.git", "path": "$ROOT/of-bare" }]),
         ),
     ];
-    let answers = compare(oracle, "bare", &bare, &steps).await;
+    let answers = compare(recording, "bare", &bare, &steps).await;
     assert!(succeeded(&answers[1]), "{}", answers[1]);
 }

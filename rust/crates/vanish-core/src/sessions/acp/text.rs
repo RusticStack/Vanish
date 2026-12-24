@@ -241,6 +241,11 @@ impl Texts {
         self.last_reply().is_some_and(Segment::has_text)
     }
 
+    /// The agent's last words, unless a tool call followed them.
+    pub(super) fn last_words(&self) -> &str {
+        self.last_reply().map_or("", |reply| &reply.text)
+    }
+
     fn last_reply(&self) -> Option<&Segment> {
         match &self.current {
             Some((Kind::Assistant, segment)) => Some(segment),

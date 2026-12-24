@@ -1,4 +1,4 @@
-//! The wire shapes of `packages/contracts/src/review.ts`.
+//! The wire shapes of reviews.
 
 use serde::{Deserialize, Deserializer, Serialize};
 
