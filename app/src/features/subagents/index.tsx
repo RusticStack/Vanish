@@ -4,7 +4,7 @@ import { chatKey, timeAgo, type ChatRef, type PanelProps } from "../../shell/api
 import { panel } from "../../shell/panels";
 import { sideThreadPlace } from "../../shell/side-threads";
 import { useClock } from "../../shell/time";
-import { Button, cx, EmptyState, focusRing, Icon, ProviderIcon, Spinner } from "../../ui";
+import { Button, cx, EmptyState, focusRing, Icon, phone, ProviderIcon, Spinner } from "../../ui";
 import { openAgents, type Agents, type FamilyRow, type FamilyTone } from "./data";
 import { Elapsed, openRow, RowExtras, stopLabel, stopRow, timed } from "./parts";
 
@@ -131,7 +131,7 @@ function Agent(props: { server: string; row: FamilyRow; agents: Agents }) {
 function Phase(props: { row: FamilyRow; agents: Agents }) {
   return (
     <View
-      class={cx("min-h-7 flex-row items-center gap-1.5 rounded-md pr-2 hover:bg-accent", focusRing)}
+      class={cx("min-h-7 flex-row items-center gap-1.5 rounded-md pr-2 hover:bg-accent", phone("min-h-12"), focusRing)}
       style={{ paddingLeft: indent(props.row) }}
       role="button"
       focusable

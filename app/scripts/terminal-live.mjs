@@ -43,7 +43,9 @@ try {
   await server.project("demo", demo);
   await server.chat("chat", "demo", "Terminal chat");
   await server.call("server.updateSettings", { patch: { workflowsEnabled: true } });
-  for (const area of areas.split(",")) failed += (await test(`src/features/${area}/live.test.tsx`, server)) === 0 ? 0 : 1;
+  // Only a real platform hands letters to the terminal.
+  const platform = ["--target", process.platform === "win32" ? "windows" : "linux", "--headless"];
+  for (const area of areas.split(",")) failed += (await test(`src/features/${area}/live.test.tsx`, server, area === "terminal" ? platform : [])) === 0 ? 0 : 1;
 } finally {
   await server.stop();
 }

@@ -1,5 +1,6 @@
 import { Image } from "nsh";
 import { cx } from "./cx";
+import { onPhone } from "./form";
 import { icons, type IconName } from "./icons";
 
 export type { IconName };
@@ -33,13 +34,9 @@ const tones: Record<IconTone, string> = {
 
 export type IconSize = "xs" | "sm" | "md" | "lg" | "xl";
 
-const sizes: Record<IconSize, string> = {
-  xs: "size-3",
-  sm: "size-3.5",
-  md: "size-4",
-  lg: "size-5",
-  xl: "size-6",
-};
+const sizes: Record<IconSize, string> = onPhone()
+  ? { xs: "size-3.5", sm: "size-4", md: "size-4.5", lg: "size-5.5", xl: "size-7" }
+  : { xs: "size-3", sm: "size-3.5", md: "size-4", lg: "size-5", xl: "size-6" };
 
 /** One lucide glyph. Decoration: name the control around it, not the icon. */
 export function Icon(props: { name: IconName; size?: IconSize; tone?: IconTone; class?: string }) {
