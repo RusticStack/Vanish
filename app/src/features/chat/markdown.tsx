@@ -9,16 +9,18 @@ import { assetAt, type Asset } from "./assets";
 import { extensions } from "./chip-text";
 import { Chip } from "./chips";
 import { Code } from "./code";
-import { matches } from "./found";
+import { matches, withOpenCode } from "./found";
 import { Media } from "./images";
 import { openLink, placeOf } from "./links";
 import { asCsv, asHtml, asMarkdown, asPre, asText } from "./table";
+import { asPicture } from "./table-picture";
 import { once, type ChatView } from "./view";
 import { openWeb } from "./web";
 
 /** Who wrote it: people's text is shown closer to how it was typed. */
 export type Voice = "agent" | "user" | "thought";
 
+const inlineCode = "rounded-sm bg-foreground/10 px-[5px] py-0.5 font-mono text-[12px] text-foreground";
 const parts: TextViewClasses = {
   heading: "mt-2.5 font-semibold text-foreground first:mt-0",
   heading1: "text-[20px] leading-[26px]",
@@ -29,7 +31,8 @@ const parts: TextViewClasses = {
   heading6: "text-sm text-muted-foreground",
   strong: "font-bold",
   link: "text-info-foreground no-underline",
-  code: "rounded-sm bg-foreground/10 px-[5px] py-0.5 font-mono text-[12px] text-foreground",
+  code: inlineCode,
+  textStyle: inlineCode,
   blockquote: "border-l-2 border-foreground/35 pl-3",
   list: "gap-1",
   listMarker: "text-foreground/90 tabular-nums",
@@ -69,6 +72,11 @@ function TableActions(props: { table: TextViewTable }) {
     stop();
     timer = setTimeout(() => copied.set(false), 1000);
   };
+  const copyPicture = async () => {
+    const picture = await asPicture(props.table).catch((error) => (console.warn("the table could not be drawn", error), null));
+    if (!picture) return toast({ type: "error", title: "Failed to copy" });
+    await copy(Clipboard.writeImage(picture).then(() => "written"));
+  };
   const text = (as: (table: TextViewTable) => string) => () => void copy(Clipboard.writeText(as(props.table)));
   return (
     <View class="select-none items-end pt-[3px]">
@@ -79,6 +87,7 @@ function TableActions(props: { table: TextViewTable }) {
           { label: "Copy as Markdown", onSelect: text(asMarkdown) },
           { label: "Copy as CSV", onSelect: text(asCsv) },
           { label: "Copy as HTML", onSelect: () => void copy(Clipboard.write({ text: asText(props.table), html: asHtml(props.table) })) },
+          { label: "Copy as PNG", onSelect: () => void copyPicture() },
           { label: "Copy for chat apps", onSelect: () => void copy(Clipboard.write({ text: asText(props.table), html: asPre(props.table) })) },
         ]}
       />
@@ -174,6 +183,7 @@ export function Markdown(props: {
   );
   const text = computed(() => (props.view.state().names, props.view.feed.marked(props.text) ?? props.text));
   const hits = computed(() => (props.item && props.view.found() ? matches(TextView.plainText(TextView.parse(text(), options(), extensions)), props.view.found()!.query) : []));
+  const marked = computed(() => (hits().length > 0 ? withOpenCode(TextView.parse(text(), options(), extensions)) : null));
   const current = computed(() => (props.view.found()?.item === props.item && hits().length > 0 ? Math.min(props.view.found()!.occurrence, hits().length - 1) : null));
   effect(() => {
     const at = current();
@@ -206,7 +216,8 @@ export function Markdown(props: {
   return (
     <TextView
       ref={(node: TextViewRef) => (shown = node)}
-      markdown={text()}
+      markdown={marked() ? null : text()}
+      document={marked()}
       searchMatches={hits()}
       currentSearchMatch={current()}
       options={options()}
