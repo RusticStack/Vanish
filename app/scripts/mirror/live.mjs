@@ -15,7 +15,10 @@ const types = [app, target]
   .filter((path) => existsSync(path))
   .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
 if (!types) throw new Error("build the app once: nothing says yet what vanish-native exports");
-const real = [...readFileSync(types, "utf8").matchAll(/^\s*export (?:declare )?(?:const|class|function) (\w+)/gm)].map((found) => found[1]);
+const declared = readFileSync(types, "utf8");
+const named = (kinds) => [...declared.matchAll(new RegExp(`^\\s*export (?:declare )?(?:${kinds}) (\\w+)`, "gm"))].map((found) => found[1]);
+const real = named("const|class|function");
+const realTypes = named("type|interface").filter((name) => !real.includes(name));
 
 const written = new Set();
 const put = (path, data) => {
@@ -47,7 +50,7 @@ put(join(target, "nsh.json"), JSON.stringify(config, null, 2));
 // A name exported here by itself wins over the same name from a stand-in.
 const stub = join(target, "stub/vanish-native.ts");
 const standIns = readFileSync(stub, "utf8").split("\n").filter((line) => line.startsWith("export * from"));
-put(stub, `${standIns.join("\n")}\nexport { ${real.join(", ")} } from "vanish-native";\n`);
+put(stub, `${standIns.join("\n")}\nexport { ${real.join(", ")} } from "vanish-native";\nexport type { ${realTypes.join(", ")} } from "vanish-native";\n`);
 
 const clean = (folder) => {
   for (const name of readdirSync(folder)) {
