@@ -19,6 +19,8 @@ export const surfaceKinds = {
   subagents: { title: "Subagents", icon: "bot", key: "a" },
   thread: { title: "Side chat", icon: "messages-square", key: "s" },
   file: { title: "File", icon: "file-text", key: null },
+  /** A file or a long text that came with a message. */
+  attachment: { title: "Attachment", icon: "file-text", key: null },
   "workflow-run": { title: "Workflow run", icon: "workflow", key: null },
 } satisfies Record<string, { title: string; icon: IconName; key: string | null }>;
 
@@ -28,7 +30,7 @@ export interface Surface {
   id: string;
   kind: SurfaceKind;
   title: string;
-  /** A file path, a terminal id: what tells two surfaces of a kind apart. */
+  /** A file path, a terminal id, the id of an attachment: what tells two surfaces of a kind apart. */
   resource?: string;
   /** The other chat a side chat shows. */
   chat?: ChatRef;
@@ -124,7 +126,7 @@ function update(key: string | null, change: (state: PanelState) => PanelState) {
 }
 
 // The terminals of the last run are gone, so are the pages of its browser.
-const lasting: ReadonlySet<SurfaceKind> = new Set(["files", "file", "diff", "subagents", "thread"]);
+const lasting: ReadonlySet<SurfaceKind> = new Set(["files", "file", "attachment", "diff", "subagents", "thread"]);
 const KEY = "vanish.panels";
 let saving: number | null = null;
 

@@ -94,14 +94,17 @@ impl Call<'_> {
             }
         };
         let run = run
-            .filter(|run| run.provider_instance_id == *self.instance_id())
+            .filter(|run| Some(&run.provider_instance_id) == self.instance_id())
             .ok_or_else(refused)?;
         let node = run.root_node_id.clone().ok_or_else(refused)?;
         Ok(ParentRun { run, node })
     }
 
     async fn task_not_found(&self, task_id: &NodeId) -> Failure {
-        let own = self.thread_id().clone();
+        let own = match self.thread_id() {
+            Ok(own) => own.clone(),
+            Err(failure) => return failure,
+        };
         let id = task_id.clone();
         let (thread, asked) = (own.clone(), id.clone());
         let read = self
@@ -164,7 +167,7 @@ impl Call<'_> {
         match self
             .mcp
             .threads
-            .read_task(self.thread_id(), task_id)
+            .read_task(self.thread_id()?, task_id)
             .await?
         {
             Some(task) => Ok(task),
@@ -238,11 +241,11 @@ impl Call<'_> {
         let observer = self
             .active_run()
             .await?
-            .filter(|run| run.provider_instance_id == *self.instance_id());
+            .filter(|run| Some(&run.provider_instance_id) == self.instance_id());
         let command = command(json!({
             "type": "delegated_task.completion-delivery.acknowledge",
             "commandId": self.keys(None).command(operation)?,
-            "parentThreadId": self.thread_id(),
+            "parentThreadId": self.thread_id()?,
             "taskId": task_id,
             "observedByRunId": observer.map(|run| run.id),
         }))?;
@@ -259,7 +262,7 @@ impl Call<'_> {
         &self,
         input: OrchestratorMcpTaskStatusInput,
     ) -> Result<OrchestratorMcpDelegateTaskResult, Failure> {
-        self.acts().await?;
+        self.live_chat().await?;
         let read = self.read_task(&input.task_id).await?;
         self.show_task(read, false).await
     }
@@ -275,7 +278,7 @@ impl Call<'_> {
         let timeout = timeout_ms.unwrap_or(DEFAULT_WAIT).clamp(1.0, MAX_WAIT);
         let timeout = Duration::from_secs_f64(timeout / 1000.0);
         let waited = tokio::select! {
-            waited = self.mcp.threads.wait_task(self.thread_id(), task_id, timeout) => {
+            waited = self.mcp.threads.wait_task(self.thread_id()?, task_id, timeout) => {
                 Some(waited)
             }
             () = self.caller.cancel.cancelled() => None,
@@ -288,7 +291,7 @@ impl Call<'_> {
         let command = command(json!({
             "type": "delegated_task.wake-policy",
             "commandId": keys.command("delegate-task-wake-policy")?,
-            "parentThreadId": self.thread_id(),
+            "parentThreadId": self.thread_id()?,
             "taskId": task_id,
             "completionWake": "always",
         }))?;
@@ -384,7 +387,7 @@ impl Call<'_> {
         &self,
         input: OrchestratorMcpDelegateTaskInput,
     ) -> Result<OrchestratorMcpDelegateTaskResult, Failure> {
-        let parent = self.acts().await?;
+        let parent = self.live_chat().await?;
         let target = input.target.map(|target| target.0);
         if target
             .as_ref()
@@ -510,7 +513,7 @@ impl Call<'_> {
         &self,
         input: OrchestratorMcpTaskCancelInput,
     ) -> Result<OrchestratorMcpTaskCancelResult, Failure> {
-        let parent = self.acts().await?;
+        let parent = self.live_chat().await?;
         let task_id = &input.task_id;
         let current = self.read_task(task_id).await?;
         let child = &current.child.id;
@@ -577,7 +580,7 @@ impl Call<'_> {
         let command = command(json!({
             "type": "delegated_task.completion-delivery.dispose",
             "commandId": keys.command("cancel-task-completion-delivery")?,
-            "parentThreadId": self.thread_id(),
+            "parentThreadId": self.thread_id()?,
             "taskId": task_id,
         }))?;
         self.mcp
@@ -604,7 +607,7 @@ impl Call<'_> {
         let (task_id, child) = (&task.task.id, &task.child.id);
         threads
             .cancel_task(
-                self.thread_id(),
+                self.thread_id()?,
                 task_id,
                 child,
                 keys.command("cancel-task")?,
@@ -630,7 +633,7 @@ impl Call<'_> {
         // the caller's later messages and held ones included.
         let (id, parent, asked, own_run) = (
             child.clone(),
-            self.thread_id().clone(),
+            self.thread_id()?.clone(),
             task_id.clone(),
             task.child_run.as_ref().map(|run| run.id.clone()),
         );
@@ -685,7 +688,7 @@ impl Call<'_> {
         let command = command(json!({
             "type": "subagent.stop",
             "commandId": keys.command("cancel-task-orphan")?,
-            "threadId": self.thread_id(),
+            "threadId": self.thread_id()?,
             "runId": run,
             "subagentId": task.id,
         }))?;
@@ -707,7 +710,7 @@ impl Call<'_> {
         &self,
         input: OrchestratorMcpCreateThreadsInput,
     ) -> Result<OrchestratorMcpCreateThreadsResult, Failure> {
-        let parent = self.acts().await?;
+        let parent = self.live_chat().await?;
         let refusal = "Thread creation requires an active run owned by this MCP provider session.";
         if parent.active_run_id.is_none() {
             return Err(Failure::new(Code::ParentNotActive, refusal));
@@ -860,7 +863,7 @@ impl Call<'_> {
         index: usize,
         mut message: Value,
     ) -> Result<(), Failure> {
-        let parent = self.reads().await?;
+        let parent = self.chat().await?;
         message["type"] = json!("message.dispatch");
         message["createdBy"] = json!("agent");
         message["creationSource"] = json!("mcp");
@@ -892,12 +895,12 @@ impl Call<'_> {
     /// Claude Code can start a turn by itself before its run is known here, so a check for a
     /// live run would refuse the mark.
     pub async fn background_wait(&self, input: BackgroundWait) -> Result<Value, ToolError> {
-        self.reads().await?;
+        self.chat().await?;
         let marked = self
             .mcp
             .threads
             .await_background_tasks(
-                self.thread_id(),
+                self.thread_id()?,
                 input.task_ids,
                 input.waiting.unwrap_or(true),
                 input.needs_user_action == Some(true),
@@ -907,7 +910,7 @@ impl Call<'_> {
     }
 
     pub async fn send_to_user(&self, input: ToUser) -> Result<Value, ToolError> {
-        self.acts().await?;
+        self.live_chat().await?;
         Ok(json!({
             "sentMessage": input.message,
             "message": "Shown to the user. Don't repeat it.",
@@ -915,12 +918,12 @@ impl Call<'_> {
     }
 
     pub async fn submit_output(&self, input: SubmitOutput) -> Result<Value, ToolError> {
-        self.acts().await?;
+        self.live_chat().await?;
         let id = CommandId::new(format!("mcp:{}", uuid())).map_err(|e| Failure::internal(&e))?;
         let run = self
             .mcp
             .threads
-            .submit_output(self.thread_id(), id, &input.json)
+            .submit_output(self.thread_id()?, id, &input.json)
             .await?;
         Ok(json!({ "runId": run }))
     }

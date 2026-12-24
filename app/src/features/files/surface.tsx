@@ -1,26 +1,16 @@
 // A file and the tree beside it, in the right panel and in the dialog.
 import { computed, effect, signal, Text, untracked, View } from "nsh";
-import { Button, focusKeys, Spinner, Split, SplitPanel } from "../../ui";
-import { attempt, chatFolder, findProject, setting, type Surface } from "../../shell/api";
-import { openInBrowser } from "../../shell/browser";
-import { Files } from "vanish-native";
-import { ArchiveView } from "./archive";
-import { DatabaseView } from "./database";
-import { DiagramView } from "./diagram";
+import { Button, focusKeys, Split, SplitPanel } from "../../ui";
+import { chatFolder, findProject, type Surface } from "../../shell/api";
+import { FileContent, fileLook } from "./content";
 import { useDocument, useFolder, type Document } from "./documents";
-import { TextEditor, type TextControl } from "./editor";
+import type { TextControl } from "./editor";
 import { FileExplorer, type ExplorerControl } from "./explorer";
-import { FontView } from "./font";
 import { FileHeader } from "./header";
-import { ImageView } from "./image";
-import { MarkdownView } from "./markdown";
-import { AudioView, VideoView } from "./media";
-import { NotebookView } from "./notebook";
-import { LoadingFile, NoPreview, ReadFailure, Strip } from "./notices";
-import { saveCopy, reveal, revealLabel, type FilePlace, type Workspace } from "./open";
+import { Strip } from "./notices";
+import { dialogFile, openPage, reveal, revealLabel, saveCopy, type FilePlace, type Workspace } from "./open";
 import { fileName, isAbsolute, sizeText, wholePath } from "./paths";
-import { EXPLORER, explorerOpen, explorerWidth, isRendered, setExplorerOpen, setExplorerWidth, setRendered as remember, type Rendered } from "./state";
-import { TableView } from "./table";
+import { EXPLORER, explorerOpen, explorerWidth, setExplorerOpen, setExplorerWidth } from "./state";
 
 export interface FileSurfaceControl {
   find: () => void;
@@ -28,10 +18,6 @@ export interface FileSurfaceControl {
 
 /** As much of a file as the server sends at once. */
 const READ = 1024 * 1024;
-
-const INSIDE = ["archive", "database", "font", "audio", "video"] as const;
-type Inside = (typeof INSIDE)[number];
-type Shown = "loading" | "failed" | "folder" | "image" | "none" | Rendered | "text" | Inside;
 
 export function FileSurface(props: {
   at: Workspace;
@@ -50,7 +36,7 @@ export function FileSurface(props: {
     () => props.at.projectId,
     () => props.at.server,
   );
-  const folder = computed(() => place()?.path ?? null);
+  const folder = computed(() => place().path ?? null);
   const project = computed(() => findProject(props.at.server, props.at.projectId)?.title ?? (folder() ? fileName(folder()!) : "Files"));
   const outside = computed(() => props.path !== null && isAbsolute(props.path));
   const alone = computed(() => props.path === null);
@@ -69,31 +55,9 @@ export function FileSurface(props: {
     if (isFolder()) untracked(() => props.onFolder(props.path!));
   });
 
-  // A line that a link names is shown in the source, until the user asks for the other view.
-  const dismissed = signal(0);
-  const atLine = computed(() => props.place?.line !== undefined && props.place.request !== dismissed());
-  const kind = computed(() => state()?.kind ?? "other");
-  const drawn = computed<Rendered | null>(() => {
-    const now = kind();
-    if (now === "notebook") return state()?.notebook ? now : null;
-    return now === "markdown" || now === "table" || now === "diagram" ? now : null;
-  });
-  const rendered = computed(() => !atLine() && drawn() !== null && isRendered(drawn()!, props.dialog ?? false));
-  const setRendered = (on: boolean) => {
-    dismissed.set(props.place?.request ?? 0);
-    const now = untracked(drawn);
-    if (now) remember(now, props.dialog ?? false, on);
-  };
-  const wrap = signal(setting("wordWrap"));
+  const look = fileLook(state, () => props.place, untracked(() => props.dialog ?? false));
 
-  const view = computed<Shown>(() => {
-    const phase = state()?.phase ?? "loading";
-    if (phase === "none") return INSIDE.find((one) => one === kind()) ?? "none";
-    if (phase !== "text") return phase;
-    return rendered() ? drawn()! : "text";
-  });
-
-  let text: TextControl | undefined;
+  let text: TextControl | null = null;
   let explorer: ExplorerControl | undefined;
   let focusNext = false;
   const find = () => (text ? text.find() : explorer?.search());
@@ -107,141 +71,86 @@ export function FileSurface(props: {
   const whole = () => wholePath(folder() ?? "", props.path ?? "");
   const save = () => void saveCopy(props.at.server, folder() ?? "", props.path!);
 
-  const nothing = (text: string) => (
-    <NoPreview title="No preview for this file" text={text}>
-      <Button variant="outline" size="sm" label="Save a copy…" onPress={save} />
-      <If when={place()?.local}>
-        <Button variant="outline" size="sm" label={revealLabel(place()?.windows ?? false)} onPress={() => void reveal(props.at.server, whole())} />
-      </If>
-    </NoPreview>
+  const body = (shown: Document) => (
+    <FileContent
+      at={props.at}
+      document={shown}
+      look={look}
+      place={props.place}
+      folder={folder() ?? ""}
+      whole={whole()}
+      hint={outside() ? undefined : `Workspace folder: ${folder()}. Check the link's path or locate the file in Files.`}
+      takesFocus={() => {
+        const now = focusNext;
+        focusNext = false;
+        return now;
+      }}
+      onSave={save}
+      more={
+        <If when={place().local}>
+          <Button variant="outline" size="sm" label={revealLabel(place().windows ?? false)} onPress={() => void reveal(props.at.server, whole())} />
+        </If>
+      }
+      onOpen={open}
+      onEdit={() => props.onEdit()}
+      onEnlarge={props.dialog ? undefined : () => dialogFile.set({ at: props.at, path: shown.path })}
+      control={(next) => (text = next)}
+    />
   );
 
-  const body = (shown: Document) => {
-    text = undefined;
-    const control = (next: TextControl) => (text = next);
-    const { rust } = shown;
-    switch (view()) {
-      case "loading":
-      case "folder":
-        return <LoadingFile />;
-      case "failed":
-        return (
-          <ReadFailure
-            message={state()?.message ?? "The file could not be accessed or read. It may be missing or inaccessible."}
-            path={whole()}
-            hint={outside() ? undefined : `Workspace folder: ${folder()}. Check the link's path or locate the file in Files.`}
-            onRetry={() => rust.refresh()}
-          />
-        );
-      case "image":
-        return <If when={state()?.url}>{(url) => <ImageView url={url()} name={fileName(props.path ?? "")} />}</If>;
-      case "none":
-        return nothing(noPreview(props.path ?? ""));
-      case "archive":
-        return <ArchiveView document={shown} />;
-      case "database":
-        return <DatabaseView document={shown} />;
-      case "font":
-        return <FontView document={shown} damaged={nothing("The font is damaged or unsupported. Save it to open in another app.")} />;
-      case "audio":
-        return <AudioView document={shown} />;
-      case "video":
-        return <VideoView document={shown} />;
-      case "markdown":
-        return (
-          <MarkdownView
-            document={shown}
-            server={props.at.server}
-            folder={folder() ?? ""}
-            onOpen={(path, at) => open(path, { preview: false, focus: false, ...at })}
-            control={control}
-          />
-        );
-      case "table":
-        return <TableView document={shown} />;
-      case "notebook":
-        return <NotebookView document={shown} />;
-      case "diagram":
-        return <DiagramView document={shown} onSource={() => setRendered(false)} />;
-      case "text": {
-        const focus = focusNext;
-        focusNext = false;
-        return <TextEditor document={shown} at={props.at} place={props.place} wrap={wrap()} focus={focus} onEdit={() => props.onEdit()} control={control} />;
-      }
-    }
-  };
-
   const problem = computed(() => {
-    const now = place();
-    if (!now) return null;
-    return now.path === null || now.path === undefined ? "Files are only available when a project is open." : null;
+    const { path } = place();
+    return path === null || path === undefined ? "Files are only available when a project is open." : null;
   });
   const keys = focusKeys(props.dialog ? { "mod+f": find } : {});
   return (
     <If when={problem() === null} else={<Text class="p-4 text-sm text-muted-foreground">{problem() ?? ""}</Text>}>
-      <If
-        when={place()}
-        else={
-          <View class="flex-1 flex-row items-center justify-center gap-2">
-            <Spinner size="sm" tone="muted" />
-            <Text class="text-sm text-muted-foreground">Checking file access…</Text>
-          </View>
-        }
-      >
-        {(now) => (
-          <View class="min-h-0 flex-1" {...keys}>
-            <If when={!alone()}>
-              <FileHeader
-                at={props.at}
-                place={now()}
-                project={project()}
-                path={props.path ?? ""}
-                document={document()}
-                wrap={wrap()}
-                onWrap={wrap.set}
-                source={view() === "text"}
-                drawn={drawn()}
-                rendered={rendered()}
-                onRendered={setRendered}
-                explorer={outside() ? undefined : treeWanted()}
-                onExplorer={setTree}
-                onOpen={(path) => open(path, { preview: false, focus: true })}
-                onFolder={(path) => props.onFolder(path)}
-              />
-              <Strips document={document()} place={now()} server={props.at.server} path={props.path ?? ""} />
-            </If>
-            <Split onResize={(sizes) => !untracked(alone) && sizes[1] && setExplorerWidth(sizes[1])}>
-              <SplitPanel minSize={EXPLORER.file} visible={!alone()}>
-                <Each of={document() ? [document()!] : []} key={(shown) => shown.key}>
-                  {(shown) => <View class="min-h-0 min-w-0 flex-1">{body(untracked(shown))}</View>}
-                </Each>
-              </SplitPanel>
-              <SplitPanel
-                size={alone() ? null : untracked(explorerWidth)}
-                minSize={EXPLORER.min}
-                maxSize={alone() ? null : EXPLORER.max}
-                fixed={!alone()}
-                visible={withTree()}
-              >
-                <Each of={tree() ? [tree()!] : []} key={(shown) => shown.key}>
-                  {(shown) => (
-                    <FileExplorer
-                      folder={untracked(shown)}
-                      at={props.at}
-                      place={now()}
-                      name={project()}
-                      current={outside() ? null : props.path}
-                      onOpen={open}
-                      onRefresh={() => untracked(document)?.rust.refresh()}
-                      control={(control) => (explorer = control)}
-                    />
-                  )}
-                </Each>
-              </SplitPanel>
-            </Split>
-          </View>
-        )}
-      </If>
+      <View class="min-h-0 flex-1" {...keys}>
+        <If when={!alone()}>
+          <FileHeader
+            at={props.at}
+            place={place()}
+            project={project()}
+            path={props.path ?? ""}
+            document={document()}
+            look={look}
+            explorer={outside() ? undefined : treeWanted()}
+            onExplorer={setTree}
+            onOpen={(path) => open(path, { preview: false, focus: true })}
+            onFolder={(path) => props.onFolder(path)}
+          />
+          <Strips document={document()} place={place()} server={props.at.server} path={props.path ?? ""} />
+        </If>
+        <Split onResize={(sizes) => !untracked(alone) && sizes[1] && setExplorerWidth(sizes[1])}>
+          <SplitPanel minSize={EXPLORER.file} visible={!alone()}>
+            <Each of={document() ? [document()!] : []} key={(shown) => shown.key}>
+              {(shown) => body(untracked(shown))}
+            </Each>
+          </SplitPanel>
+          <SplitPanel
+            size={alone() ? null : untracked(explorerWidth)}
+            minSize={EXPLORER.min}
+            maxSize={alone() ? null : EXPLORER.max}
+            fixed={!alone()}
+            visible={withTree()}
+          >
+            <Each of={tree() ? [tree()!] : []} key={(shown) => shown.key}>
+              {(shown) => (
+                <FileExplorer
+                  folder={untracked(shown)}
+                  at={props.at}
+                  place={place()}
+                  name={project()}
+                  current={outside() ? null : props.path}
+                  onOpen={open}
+                  onRefresh={() => untracked(document)?.rust.refresh()}
+                  control={(control) => (explorer = control)}
+                />
+              )}
+            </Each>
+          </SplitPanel>
+        </Split>
+      </View>
     </If>
   );
 }
@@ -250,10 +159,9 @@ export function FileSurface(props: {
 function Strips(props: { document: Document | null; place: { local: boolean }; server: string; path: string }) {
   const state = () => props.document?.state() ?? null;
   const page = computed(() => state()?.kind === "html" && state()?.phase === "text");
-  const preview = async () => {
+  const preview = () => {
     const { server, folder, path } = props.document!;
-    const show = async () => void openInBrowser(await Files.url(server, folder, path));
-    await attempt("Unable to open file in browser", show());
+    void openPage(server, folder, path);
   };
   return (
     <View>
@@ -279,14 +187,9 @@ function Strips(props: { document: Document | null; place: { local: boolean }; s
       </If>
       <If when={page()}>
         <Strip text="This is the page's source.">
-          <Button variant="outline" size="xs" icon="globe" label="Open file in preview browser" onPress={() => void preview()} />
+          <Button variant="outline" size="xs" icon="globe" label="Open file in preview browser" onPress={preview} />
         </Strip>
       </If>
     </View>
   );
-}
-
-function noPreview(path: string) {
-  const ending = /\.([a-z0-9]{1,8})$/i.exec(path)?.[1];
-  return ending ? `Save it to open in an app that supports ${ending} files.` : "Save it to open in an app that supports this format.";
 }

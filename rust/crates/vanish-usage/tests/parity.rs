@@ -1,5 +1,4 @@
-//! The same transcripts, settings and requests as `fixtures/generate.ts` gave the TypeScript
-//! server, compared with what that server answered.
+//! Transcripts, settings and requests (`fixtures/cases.json`), compared with the recorded answers.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 

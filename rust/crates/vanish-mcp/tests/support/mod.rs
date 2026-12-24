@@ -10,6 +10,7 @@
 
 pub mod client;
 pub mod doubles;
+pub mod upstream;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -28,7 +29,7 @@ use vanish_core::model::{DomainEvent, ProjectRecord, Records, Write};
 use vanish_core::sessions::Sessions;
 use vanish_core::store::Store;
 use vanish_core::streams::Live;
-use vanish_core::testing::{StepClock, decode, renamed, time};
+use vanish_core::testing::{StepClock, decode, time};
 use vanish_core::threads::Threads;
 use vanish_db::Database;
 use vanish_git::{DriverPaths, Git, GitDriver, GitOptions};
@@ -115,7 +116,7 @@ impl World {
         let store = Store::open(db.clone()).await.unwrap();
         std::fs::write(state.join("settings.json"), settings.to_string()).unwrap();
         let secrets = SecretStore::open(state.join("secrets")).unwrap();
-        let settings = Arc::new(Settings::new(state.join("settings.json"), secrets));
+        let settings = Arc::new(Settings::new(state.join("settings.json"), secrets.clone()));
         let start = time(&"2026-01-02T00:00:00.000Z".into()).unwrap();
         let clock = Arc::new(StepClock::new(start));
         let env = Env {
@@ -146,7 +147,7 @@ impl World {
         let threads = Threads::new(
             env.clone(),
             Arc::new(dispatcher.clone()),
-            sessions,
+            sessions.clone(),
             double.clone(),
         );
         // No program of this name exists, so nothing here can reach GitHub.
@@ -154,7 +155,7 @@ impl World {
             program: root.join("no-gh"),
             env: Vec::new(),
         });
-        let source = SourceControl::new(github.clone(), runner.clone(), driver);
+        let source = SourceControl::new(github, runner.clone(), driver);
         let wake = Arc::new(Notify::new());
         let now = Arc::new(Now(clock.clone()));
         let tasks = ScheduledTasks::open(db.clone(), double.clone(), now.clone(), wake.clone());
@@ -194,6 +195,8 @@ impl World {
             )
             .unwrap(),
             settings: settings.clone(),
+            secrets,
+            sessions,
             clones: CloneTracker::new(source.clone()),
             source,
             host: double.clone(),
@@ -306,7 +309,7 @@ pub fn recorded(scenario: &str) -> Vec<Value> {
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/calls");
     let text = std::fs::read_to_string(file.join(format!("{scenario}.jsonl"))).unwrap();
     text.lines()
-        .map(|line| serde_json::from_str(&renamed(line)).unwrap())
+        .map(|line| serde_json::from_str(line).unwrap())
         .collect()
 }
 

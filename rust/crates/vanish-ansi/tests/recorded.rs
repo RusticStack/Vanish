@@ -1,4 +1,4 @@
-//! The fold must match what the TypeScript recorded (`tests/record/record.mjs`).
+//! The fold must match the recording (`tests/fixtures/terminal_output.jsonl.gz`).
 
 // A broken fixture should stop the test, also from its helpers.
 #![allow(clippy::unwrap_used, clippy::panic)]
@@ -14,26 +14,23 @@ use vanish_ansi::{
 const DIFFERENCES: &[(&str, &str)] = &[
     (
         "width spacing mark",
-        "the TypeScript gives every Mark no width; unicode-width gives spacing marks (Mc) one column",
+        "the recording gives every Mark no width; unicode-width gives spacing marks (Mc) one column",
     ),
     (
         "width hangul jamo",
-        "the TypeScript gives vowel and trailing jamo a column; unicode-width joins them to the syllable",
+        "the recording gives vowel and trailing jamo a column; unicode-width joins them to the syllable",
     ),
     (
         "width khmer beyyal",
-        "unicode-width says three columns (held to two here), the TypeScript one",
+        "unicode-width says three columns (held to two here), the recording one",
     ),
 ];
 
 fn load() -> Vec<Value> {
-    let path = std::env::var("VANISH_ANSI_FIXTURE").unwrap_or_else(|_| {
-        concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/terminal_output.jsonl.gz"
-        )
-        .to_owned()
-    });
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/terminal_output.jsonl.gz"
+    );
     let mut body = String::new();
     flate2::read::GzDecoder::new(std::fs::File::open(path).unwrap())
         .read_to_string(&mut body)
@@ -218,7 +215,7 @@ fn check_record(record: &Value) -> Option<String> {
 }
 
 #[test]
-fn matches_the_typescript_fold() {
+fn matches_the_recorded_fold() {
     let records = load();
     let mut failures = Vec::new();
     for record in &records {
