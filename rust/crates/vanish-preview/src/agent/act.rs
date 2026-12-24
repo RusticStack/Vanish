@@ -243,6 +243,10 @@ impl Acting<'_> {
             (Err(PageError::Timeout { log, .. }), Some(selector), Some(text)) => {
                 Err(self.click_timed_out(&selector, text, &log).await)
             }
+            (Err(PageError::Timeout { .. }), ..) => Err(OperationError::late(
+                "The page did not answer. The click may have happened; check the page before retrying.",
+                None,
+            )),
             (clicked, ..) => Ok(clicked?),
         }
     }
@@ -276,11 +280,9 @@ impl Acting<'_> {
         // On its own, so that it goes on when a dialog answers first.
         let clicked = tokio::spawn(async move {
             let Some(selector) = selector else {
-                return page
-                    .mouse()
-                    .click(point.x, point.y, button, clicks)
-                    .await
-                    .map_err(|error| error.of("mouse.click"));
+                return Progress::new("mouse.click", left)
+                    .run(page.mouse().click(point.x, point.y, button, clicks))
+                    .await;
             };
             let progress = Progress::new("locator.click", left);
             progress
@@ -332,7 +334,8 @@ impl Acting<'_> {
         let Some(text) = named(input.locator.as_ref(), input.selector.as_ref()) else {
             let (x, y) = (input.x.unwrap_or(0.0), input.y.unwrap_or(0.0));
             self.tab.point(Point { x, y }, false).await;
-            return Ok(self.page().mouse().move_to(x, y, 1).await?);
+            let progress = Progress::new("mouse.move", self.left());
+            return Ok(progress.run(self.page().mouse().move_to(x, y, 1)).await?);
         };
         let selector = self
             .selector("locator.scrollIntoViewIfNeeded", text)
@@ -758,12 +761,20 @@ impl Acting<'_> {
             .map(|modifier| modifier.as_str())
             .collect();
         keys.push(key);
-        self.page()
-            .keyboard()
-            .press(&keys.join("+"))
-            .await
-            .map_err(|error| error.of("keyboard.press"))?;
-        Ok(())
+        let keyboard = self.page().keyboard();
+        let pressed = Progress::new("keyboard.press", self.left())
+            .run(keyboard.press(&keys.join("+")))
+            .await;
+        match pressed {
+            Err(PageError::Timeout { .. }) => {
+                keyboard.let_go().await;
+                Err(OperationError::late(
+                    "The page did not answer. The key may have been pressed; check the page before retrying.",
+                    None,
+                ))
+            }
+            pressed => Ok(pressed?),
+        }
     }
 
     // Reading ---------------------------------------------------------------------------------
@@ -1017,10 +1028,28 @@ impl Guard {
         if Instant::now() < acting.deadline {
             return Ok(());
         }
-        Err(OperationError::late(
+        Err(self.late(acting, input))
+    }
+
+    fn late(&self, acting: &Acting<'_>, input: &PreviewAutomationTypeInput) -> OperationError {
+        OperationError::late(
             self.progress(input),
             u64::try_from(acting.timeout.as_millis()).ok(),
-        ))
+        )
+    }
+
+    /// Waits for keys no longer than the action may take: a page that hangs never takes them.
+    async fn sent(
+        &self,
+        acting: &Acting<'_>,
+        input: &PreviewAutomationTypeInput,
+        keys: impl Future<Output = Result<(), PageError>>,
+    ) -> Result<(), OperationError> {
+        if let Ok(sent) = tokio::time::timeout_at(acting.deadline, keys).await {
+            return Ok(sent?);
+        }
+        acting.page().keyboard().let_go().await;
+        Err(self.late(acting, input))
     }
 
     async fn type_text(
@@ -1036,9 +1065,10 @@ impl Guard {
                 acting.fill(field, "").await?;
             } else {
                 self.require_focus(acting, input).await?;
-                keyboard.press("Control+A").await?;
+                self.sent(acting, input, keyboard.press("Control+A"))
+                    .await?;
                 self.require_focus(acting, input).await?;
-                keyboard.press("Delete").await?;
+                self.sent(acting, input, keyboard.press("Delete")).await?;
             }
         }
         // One call for the whole text could not be ended when the focus leaves the field.
@@ -1053,9 +1083,9 @@ impl Guard {
                 return Err(self.lost_focus(input));
             }
             if key.starts_with(['\r', '\n']) {
-                keyboard.insert(key).await?;
+                self.sent(acting, input, keyboard.insert(key)).await?;
             } else {
-                keyboard.write(key).await?;
+                self.sent(acting, input, keyboard.write(key)).await?;
             }
             self.sent
                 .fetch_add(key.encode_utf16().count(), Ordering::Relaxed);

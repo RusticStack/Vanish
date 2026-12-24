@@ -14,6 +14,10 @@ use super::model::{Context, FrameKey, MAIN, OpenDialog, Pending, Request, Target
 use super::{Chooser, Inner, Page, PageError, WORLD, media, metrics};
 use crate::browser::Download;
 use crate::cdp::{CdpError, Events, Nothing, Session, read};
+use crate::text;
+
+/// A page can make up methods; those of HTTP are short.
+const METHOD_LIMIT: usize = 64;
 
 /// A question the page asks the user.
 #[derive(Debug, Clone, Copy)]
@@ -65,7 +69,7 @@ pub enum PageEvent<'a> {
     /// The title that [`Page::watch_title`] was told is not the document's any more.
     TitleChanged,
     /// The page opened a window, which can be used now.
-    Popup(Page),
+    Popup(NewWindow),
     Download(Download),
     Closed,
     Crashed,
@@ -75,6 +79,37 @@ pub enum PageEvent<'a> {
         method: &'a str,
         params: &'a RawValue,
     },
+}
+
+/// A window that a page opened. It closes when nobody takes it.
+pub struct NewWindow {
+    page: Page,
+    taken: bool,
+}
+
+impl NewWindow {
+    pub(crate) fn new(page: Page) -> Self {
+        Self { page, taken: false }
+    }
+
+    #[must_use]
+    pub fn page(&self) -> &Page {
+        &self.page
+    }
+
+    #[must_use]
+    pub fn take(mut self) -> Page {
+        self.taken = true;
+        self.page.clone()
+    }
+}
+
+impl Drop for NewWindow {
+    fn drop(&mut self) {
+        if !self.taken {
+            self.page.close(false);
+        }
+    }
 }
 
 /// Hears of a page on the reading thread: it must not block.
@@ -1016,9 +1051,15 @@ impl Listener {
         if navigates {
             model.numbered += 1;
         }
+        let url = &event.request.url;
         let request = Request {
-            url: event.request.url.clone(),
-            method: event.request.method.clone(),
+            // A navigation is recognized by its whole address; the others are only listed.
+            url: if document.is_some() {
+                url.clone()
+            } else {
+                text::address(url)
+            },
+            method: text::prefix(&event.request.method, METHOD_LIMIT).to_owned(),
             number: if navigates { model.numbered } else { 0 },
             navigation: document.clone(),
             frame,

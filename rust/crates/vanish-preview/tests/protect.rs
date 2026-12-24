@@ -335,6 +335,143 @@ async fn a_download_stays_in_its_folder_and_goes_with_its_tab() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs VANISH_TEST_BROWSER"]
+async fn a_download_that_goes_on_ends_with_its_tab() {
+    let site = Site::new(|asked| match &*asked.path {
+        "/" => Reply::html("<title>Page</title><a href=/file target=_blank>Get</a>"),
+        _ => Reply::of("application/octet-stream", &[7; 4096])
+            .header("content-disposition", "attachment; filename=a.bin")
+            .endless(),
+    })
+    .await;
+    let running = preview();
+    // Chrome names the context of a profile and that of a private tab in two ways.
+    for profile in ["default", "incognito"] {
+        let open = json!({ "url": site.url("/"), "profileId": profile, "reuseExistingTab": false });
+        let opened = running.call("one", "preview_open", open).await.unwrap();
+        let tab = opened["tabId"].as_str().unwrap();
+        // More than a tab may have at once; the browser loads six at once from one name.
+        let get = "for (let i = 0; i < 12; i++) { const frame = document.body.appendChild(document.createElement('iframe')); frame.src = `http://${['localhost', '127.0.0.1'][i % 2]}:${location.port}/file`; }";
+        let input = json!({ "expression": get, "tabId": tab });
+        running
+            .call("one", "preview_evaluate", input)
+            .await
+            .unwrap();
+        let count = |what: &str| {
+            let asked = site.asked.lock().unwrap();
+            asked.iter().filter(|path| path.starts_with(what)).count()
+        };
+        until("the surplus ends", || {
+            count("/file") == 12 && count("gave up") == 2
+        })
+        .await;
+        let close = json!({ "tabId": tab });
+        running
+            .call("one", "vanish_preview_close", close)
+            .await
+            .unwrap();
+        until("the others end", || count("gave up") == 12).await;
+        site.asked.lock().unwrap().clear();
+    }
+    running.preview.close().await;
+}
+
+/// Waits until something holds.
+async fn until(what: &str, holds: impl Fn() -> bool) {
+    for _ in 0..400 {
+        if holds() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("{what}: that did not happen");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VANISH_TEST_BROWSER"]
+async fn a_page_cannot_flood_a_chat_with_windows() {
+    let site = Site::new(|_| Reply::html("<title>Page</title>")).await;
+    let running = preview();
+    let tab = running.open(&site.url("/")).tab_id;
+    let value = async |expression: &str| {
+        let input = json!({ "expression": expression, "tabId": tab });
+        running
+            .call("one", "preview_evaluate", input)
+            .await
+            .map(|answer| answer["value"].clone())
+    };
+    for _ in 0..200 {
+        if value("document.title").await == Ok("Page".into()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let open = "globalThis.all ??= []; for (let i = 0; i < 40; i++) all.push(open('/window', '_blank')); 0";
+    for _ in 0..3 {
+        value(open).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    // Every window is a tab the user can close, or it is closed.
+    let left = "all.filter((window) => window && !window.closed).length";
+    let mut settled = false;
+    for _ in 0..100 {
+        let tabs = running.preview.list("thread-1").sessions.len() - 1;
+        settled = tabs == 20 && value(left).await == Ok(20.into());
+        if settled {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(
+        settled,
+        "{} tabs",
+        running.preview.list("thread-1").sessions.len()
+    );
+    running.preview.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VANISH_TEST_BROWSER"]
+async fn a_page_that_hangs_holds_no_action_and_keeps_no_key() {
+    let site = Site::new(|_| Reply::html("<title>Page</title><input autofocus>")).await;
+    let running = preview();
+    let there = json!({ "url": site.url("/") });
+    running
+        .call("one", "preview_open", there.clone())
+        .await
+        .unwrap();
+    for act in [
+        json!({ "action": "press", "key": "b", "modifiers": ["Control"], "timeoutMs": 1000 }),
+        json!({ "action": "click", "x": 5, "y": 5, "timeoutMs": 1000 }),
+        json!({ "action": "hover", "x": 6, "y": 6, "timeoutMs": 1000 }),
+    ] {
+        running
+            .value("one", "setTimeout(() => { for (;;); }, 50); 0")
+            .await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let began = std::time::Instant::now();
+        let late = running.call("one", "preview_act", act).await.unwrap_err();
+        assert!(late.contains("timed out"), "{late}");
+        assert!(began.elapsed() < Duration::from_secs(5), "{late}");
+        // Going somewhere ends the script.
+        running
+            .call("one", "preview_navigate", there.clone())
+            .await
+            .unwrap();
+    }
+    running
+        .value("one", "document.querySelector('input').focus()")
+        .await;
+    let press = json!({ "action": "press", "key": "a" });
+    running.call("one", "preview_act", press).await.unwrap();
+    let typed = running
+        .value("one", "document.querySelector('input').value")
+        .await;
+    assert_eq!(typed, "a", "Control is not held any more");
+    running.preview.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VANISH_TEST_BROWSER"]
 async fn nothing_is_left_after_the_end() {
     let site = Site::new(|_| Reply::html("<title>Page</title>")).await;
     let running = preview();

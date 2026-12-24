@@ -20,8 +20,10 @@ use tokio::sync::{oneshot, watch};
 
 /// Commands the browser has not read yet. It reads at once unless it hangs.
 const QUEUED_COMMANDS: usize = 8192;
-/// A message is at most one full-page picture; more than this is a broken browser.
-const MAX_MESSAGE_BYTES: usize = 256 * 1024 * 1024;
+/// An answer is at most a picture of a whole page or a recording.
+const MAX_ANSWER_BYTES: usize = 256 * 1024 * 1024;
+/// How long an event is can be the page's choice: it has addresses, titles and what a page logs.
+const MAX_EVENT_BYTES: usize = 32 * 1024 * 1024;
 
 #[derive(Debug, Clone, thiserror::Error, PartialEq, Eq)]
 pub enum CdpError {
@@ -153,7 +155,7 @@ impl Connection {
         std::thread::Builder::new()
             .name("browser-read".to_owned())
             .spawn(move || {
-                reading.read(from_browser);
+                reading.read(from_browser, MAX_EVENT_BYTES, MAX_ANSWER_BYTES);
                 reading.close();
             })?;
         Ok(connection)
@@ -163,10 +165,12 @@ impl Connection {
         self.0.table.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn read(&self, mut from: impl Read) {
+    fn read(&self, mut from: impl Read, longest_event: usize, longest_answer: usize) {
         let mut buffer: Vec<u8> = Vec::with_capacity(64 * 1024);
         let mut chunk = vec![0; 256 * 1024];
         let mut searched = 0;
+        // The rest of a message that is too long is still coming.
+        let mut skipping = false;
         loop {
             let read = match from.read(&mut chunk) {
                 Ok(0) => return,
@@ -174,7 +178,15 @@ impl Connection {
                 Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
                 Err(_) => return,
             };
-            buffer.extend_from_slice(chunk.get(..read).unwrap_or_default());
+            let mut new = chunk.get(..read).unwrap_or_default();
+            if skipping {
+                let Some(end) = new.iter().position(|byte| *byte == 0) else {
+                    continue;
+                };
+                new = new.get(end + 1..).unwrap_or_default();
+                skipping = false;
+            }
+            buffer.extend_from_slice(new);
             let mut start = 0;
             while let Some(end) = buffer
                 .get(searched..)
@@ -187,13 +199,30 @@ impl Connection {
             }
             buffer.drain(..start);
             searched = buffer.len();
-            if buffer.len() > MAX_MESSAGE_BYTES {
-                tracing::warn!("the preview browser sent a message without an end");
-                return;
+            if buffer.len() > longest_event {
+                let answered = answered(&buffer);
+                if answered.is_none() || buffer.len() > longest_answer {
+                    self.too_long(answered);
+                    buffer = Vec::with_capacity(64 * 1024);
+                    searched = 0;
+                    skipping = true;
+                }
             }
             if buffer.is_empty() && buffer.capacity() > 4 * 1024 * 1024 {
                 buffer = Vec::with_capacity(64 * 1024);
             }
+        }
+    }
+
+    /// Gives up a message, not the browser: a page alone can make one that is too long.
+    fn too_long(&self, answered: Option<u64>) {
+        let pending = answered.and_then(|id| self.table().pending.remove(&id));
+        match pending {
+            Some(pending) => (pending.done)(Err(CdpError::Unreadable {
+                method: pending.method,
+                detail: "it is too long".to_owned(),
+            })),
+            None => tracing::warn!("the preview browser sent a message that is too long"),
         }
     }
 
@@ -460,6 +489,13 @@ impl<R> Future for Answer<R> {
     }
 }
 
+/// The command that a message answers, by its first bytes. An event has none.
+fn answered(message: &[u8]) -> Option<u64> {
+    let rest = message.strip_prefix(br#"{"id":"#)?;
+    let end = rest.iter().position(|byte| !byte.is_ascii_digit())?;
+    std::str::from_utf8(rest.get(..end)?).ok()?.parse().ok()
+}
+
 pub(crate) fn read<R: DeserializeOwned>(
     method: &'static str,
     value: &RawValue,
@@ -468,4 +504,58 @@ pub(crate) fn read<R: DeserializeOwned>(
         method,
         detail: error.to_string(),
     })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use serde_json::Value;
+
+    use super::*;
+
+    /// Gives a few bytes at a time, as a pipe does with a long message.
+    struct Pieces<'a>(&'a [u8]);
+
+    impl Read for Pieces<'_> {
+        fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+            let most = into.len().min(50);
+            self.0.read(into.get_mut(..most).unwrap_or_default())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_message_that_is_too_long_fails_alone() {
+        let (from_browser, _open) = std::io::pipe().unwrap();
+        let connection = Connection::open(from_browser, std::io::sink()).unwrap();
+        let ask = || {
+            connection
+                .root()
+                .call::<Value>("Page.captureScreenshot", Nothing {})
+        };
+        let (first, second, third) = (ask(), ask(), ask());
+        let event = format!(
+            r#"{{"method":"Log.entryAdded","params":"{}"}}"#,
+            "x".repeat(300)
+        );
+        let picture =
+            |id: u64, length: usize| format!(r#"{{"id":{id},"result":"{}"}}"#, "y".repeat(length));
+        let said = [
+            event,
+            picture(1, 900),
+            picture(2, 5_000),
+            picture(3, 1),
+            String::new(),
+        ];
+        connection.read(Pieces(said.join("\0").as_bytes()), 100, 1_000);
+        assert_eq!(first.await, Ok("y".repeat(900).into()));
+        assert_eq!(
+            second.await,
+            Err(CdpError::Unreadable {
+                method: "Page.captureScreenshot",
+                detail: "it is too long".to_owned(),
+            })
+        );
+        assert_eq!(third.await, Ok("y".into()));
+        assert!(!connection.is_closed());
+    }
 }
