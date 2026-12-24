@@ -31,9 +31,9 @@ export function Buttons(props: { layout: Layout; actions: Actions }) {
         disabled={props.layout.active === null}
         onPress={() => props.layout.active !== null && props.actions.close(props.layout.active)}
       />
-      {props.actions.hide ? (
+      <If when={props.actions.hide !== undefined}>
         <Button variant="ghost" size="icon-xs" icon="chevron-down" accessibilityLabel="Hide terminals" hint="Hide terminals" keys={shortcutFor("terminal.toggle")} onPress={() => props.actions.hide?.()} />
-      ) : null}
+      </If>
     </>
   );
 }
@@ -58,12 +58,12 @@ export function TerminalList(props: { layout: Layout; label: (terminal: string) 
           <Each of={props.layout.groups} key={(group) => group.id}>
             {(group) => (
               <View class="gap-0.5">
-                {splits() ? (
+                <If when={splits()}>
                   <View class="flex-row items-center gap-1 px-1.5 pt-1">
                     <Icon name={kind(group()).icon} size="xs" tone={activeGroup(props.layout)?.id === group().id ? "foreground" : "muted"} />
                     <Text class="text-2xs text-muted-foreground">{kind(group()).label}</Text>
                   </View>
-                ) : null}
+                </If>
                 <Each of={group().terminals} key={(terminal) => terminal}>
                   {(terminal) => (
                     <DocumentTabRow

@@ -37,6 +37,8 @@ pub mod terminal;
 mod tests;
 mod time;
 mod transfers;
+pub mod usage;
+pub mod workflows;
 
 pub use attention::{Attention, Notification};
 pub use changes::{Appended, Changes, ChatChanges, ServerChanges, TextTarget};

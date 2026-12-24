@@ -9,6 +9,8 @@ export * from "./accounts";
 export * from "./sidebar";
 export * from "./terminal";
 export * from "./types";
+export * from "./usage";
+export * from "./workflows";
 import type { DiagnosticsModule } from "./types";
 
 export const Diagnostics = { start: () => ({ uncleanEnd: false }), openLog() {}, ended() {}, recent: async () => () => ({ lines: [] }), note() {} } as DiagnosticsModule;

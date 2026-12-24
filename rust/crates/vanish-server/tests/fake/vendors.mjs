@@ -1,20 +1,22 @@
-// Stands in for the programs codex, agy and claude: vendors.mjs <name> <arguments of the program>.
-// Writes how it was started and which conversation it opened to the file FAKE_LOG, and answers a
-// prompt with "<name> heard <prompt>".
+// Stands in for the programs codex, agy and claude:
+// vendors.mjs <log> <name> <arguments of the program>.
+// Writes how it was started and which conversation it opened to the log, and answers a prompt with
+// "<name> heard <prompt>".
 import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
-const [, , program, ...argv] = process.argv;
+const [, , log, program, ...argv] = process.argv;
 const now = () => Math.floor(Date.now() / 1000);
 
 const note = (opened) =>
   appendFileSync(
-    process.env.FAKE_LOG,
+    log,
     `${JSON.stringify({
       program,
       argv,
       cwd: process.cwd(),
       home: process.env.CODEX_HOME ?? null,
+      profile: process.env.USERPROFILE ?? process.env.HOME,
       orca: Object.keys(process.env).filter((name) => /^ORCA_/i.test(name)),
       ...opened,
     })}\n`,
