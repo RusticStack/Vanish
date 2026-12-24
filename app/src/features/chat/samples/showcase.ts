@@ -79,6 +79,3 @@ export const failed: Turn[] = [
     steps: [{ run: "bun run seed", output: "connect ECONNREFUSED 127.0.0.1:5432", exitCode: 1 }],
   },
 ];
-
-/** Rows of every kind that is not a step: the stand-in for the native part adds them. */
-export const events: Turn[] = [{ user: "Show every kind of event.", steps: [{ say: "Here they are." }] }];

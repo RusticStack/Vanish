@@ -6,10 +6,10 @@ use vanish_client::contracts::{
     ProjectSearchContentsInput, ProjectSearchEntriesInput, methods,
 };
 use vanish_client::files::order::natural;
-use vanish_client::files::{diagram, paths, search, wire};
+use vanish_client::files::{diagram, picture, search, wire};
 use vanish_client::{FeedEvent, SaveStep, ServerKey};
 
-use super::{Wanted, resource, shared, small};
+use super::{Wanted, locate, resource, shared, small};
 use crate::ask::ask;
 use crate::live;
 
@@ -17,6 +17,8 @@ use crate::live;
 const FOUND: u64 = 200;
 const LINES: u64 = 500;
 const QUERY: usize = 256;
+/// The clipboard gives no larger image back.
+const COPIED: u64 = 48 * 1024 * 1024;
 
 /// A path a search found.
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -95,7 +97,7 @@ fn name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
-async fn list(
+pub(super) async fn list(
     server: &ServerKey,
     folder: &str,
     path: &str,
@@ -107,7 +109,7 @@ async fn list(
     ask::<methods::ProjectsListEntries>(server, &input).await
 }
 
-async fn find(
+pub(super) async fn find(
     server: &ServerKey,
     folder: &str,
     query: &str,
@@ -196,48 +198,16 @@ impl Files {
         })
     }
 
-    /// Finds the file or folder a written path means: where it says, else the only file whose
-    /// path ends like it. Null when there is none.
+    /// Finds the file or folder a written path means: where it says, else the only file that ends
+    /// like it, here, in another project, or where the chat's agent went. Null when there is none.
     pub async fn locate(
         server: String,
         folder: String,
         path: String,
+        thread: Option<String>,
     ) -> Result<Option<Located>, String> {
         let server = ServerKey::new(server);
-        let Some(inside) = paths::inside(&folder, &path) else {
-            // Outside only a folder can be told from a file: it can be listed.
-            let is_folder = list(&server, &path, "").await.is_ok();
-            return Ok(Some(Located {
-                path: shared(path),
-                folder: is_folder,
-                outside: true,
-            }));
-        };
-        let here = |path: &str, folder: bool| Located {
-            path: shared(path),
-            folder,
-            outside: false,
-        };
-        if inside.is_empty() {
-            return Ok(Some(here("", true)));
-        }
-        let above = inside.rsplit_once('/').map_or("", |(above, _)| above);
-        if let Ok(answer) = list(&server, &folder, above).await {
-            let mut entries = wire::entries(answer.entries).into_iter();
-            if let Some(entry) = entries.find(|entry| entry.path == inside) {
-                return Ok(Some(here(&entry.path, entry.folder)));
-            }
-        }
-        let answer = find(&server, &folder, &inside).await?;
-        let ending = format!("/{inside}");
-        let mut like = answer
-            .entries
-            .iter()
-            .filter(|entry| entry.path.ends_with(&ending));
-        Ok(match (like.next(), like.next()) {
-            (Some(only), None) => Some(here(&only.path, false)),
-            _ => None,
-        })
+        locate::locate(&server, &folder, &path, thread.as_deref()).await
     }
 
     /// Saves a copy of a file at a path the user chose.
@@ -289,6 +259,15 @@ impl Files {
     /// Where a file can be loaded from, for a while.
     pub async fn url(server: String, folder: String, path: String) -> Result<String, String> {
         super::address(&ServerKey::new(server), &folder, &path, Wanted::View).await
+    }
+
+    /// An image file as an address that has all of it, which the clipboard takes.
+    pub async fn picture(server: String, folder: String, path: String) -> Result<String, String> {
+        let bytes = super::bytes_up_to(&ServerKey::new(server), &folder, &path, COPIED).await?;
+        let bytes = bytes.ok_or("This image is too large to copy.")?;
+        let kind = picture::clipboard_kind(&bytes)
+            .ok_or("Only PNG, JPEG, GIF and WebP pictures can be copied.")?;
+        Ok(super::as_url(kind, &bytes))
     }
 
     /// A Mermaid diagram as an image. The error says why there is none.

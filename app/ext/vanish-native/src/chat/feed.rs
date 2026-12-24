@@ -34,7 +34,7 @@ use super::named::{ChatNamed, Names};
 use super::overview::{self, ChatHit, ChatMark};
 use super::quotes::{self, ChatQuote};
 use super::restart;
-use super::rewind::{self, ChatTakenBack, Rewind};
+use super::rewind::{self, ChatRewindFiles, ChatTakenBack, Rewind};
 use super::rows::{self, ChatRow, ChatTurn, number, shared, wire};
 use super::sign_in::{self, ChatWithoutSignIn};
 use super::source::{self, Seen};
@@ -1274,7 +1274,7 @@ impl ChatFeed {
             Some(chat) => overview::search(chat, &query, from.as_ref(), step).await,
             None => Ok(this.with(|feed| {
                 let open = feed.shared.open.borrow();
-                overview::search_rows(&open.timeline, &query, from.as_ref(), step)
+                overview::search_messages(&open.timeline, &query, from.as_ref(), step)
             })),
         }
     }
@@ -1388,10 +1388,10 @@ impl ChatFeed {
         this.with(ChatFeed::command)?.send(command).await
     }
 
-    /// Whether going back to a message's `rewindTo` can bring the project's files back too.
-    pub fn rewinds_files(&self, turn: f64) -> bool {
+    /// What going back to a message's `rewindTo` can bring back on disk.
+    pub fn rewinds_files(&self, turn: f64) -> Option<ChatRewindFiles> {
         let open = self.shared.open.borrow();
-        rewind::target(&open.timeline, turn).is_some_and(|target| target.has_files)
+        rewind::files(&open.timeline, turn)
     }
 
     /// Goes back to before a message, whose files are in the composer again. `turn` is its
