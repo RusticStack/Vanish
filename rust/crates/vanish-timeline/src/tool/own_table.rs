@@ -17,7 +17,7 @@ pub(super) const MCP_SERVER_REMOVE: Definition = def(
     false,
 );
 
-pub(super) const TOOLS: [(&str, Definition); 101] = [
+pub(super) const TOOLS: [(&str, Definition); 102] = [
     (
         "link_pull_request",
         def(
@@ -76,6 +76,18 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
             "watch-pr",
             PullRequest,
             true,
+        ),
+    ),
+    (
+        "list_thread_pull_requests",
+        def(
+            "Check",
+            "Checking",
+            "Checked",
+            "linked pull requests",
+            "list-prs",
+            PullRequest,
+            false,
         ),
     ),
     (

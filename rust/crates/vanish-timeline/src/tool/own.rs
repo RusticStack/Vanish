@@ -676,11 +676,16 @@ pub(crate) fn summarize(action: &str, calls: &[Call<'_>]) -> (String, usize) {
             "pull requests",
             n,
         ),
-        "list-thread-issues" if n == 1 => pick(
-            "Checked linked issues",
+        "list-prs" if n == 1 => pick(
+            "Checked linked pull requests",
             "",
-            "Tried to check linked issues",
+            "Tried to check linked pull requests",
             "",
+            n,
+        ),
+        "list-prs" => times(
+            "Checked linked pull requests",
+            "check linked pull requests",
             n,
         ),
         "html-preview" => things("Previewed", "preview", "HTML page", "HTML pages", n),

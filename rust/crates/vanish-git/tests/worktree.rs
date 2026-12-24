@@ -12,6 +12,7 @@ use std::path::Path;
 use driver_support::{Oracle, Step, call, compare};
 use serde_json::{Value, json};
 use support::{commit_all, remove, run, write};
+use vanish_recordings::ORIGINAL_PROJECT_FILE;
 
 /// `root/repo` with an ignore rule and one commit.
 fn repository(root: &Path) {
