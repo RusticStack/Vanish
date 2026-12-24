@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bytes::Bytes;
 use http_body_util::BodyExt;
+use hyper::StatusCode;
 use hyper::body::Body;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -203,6 +204,60 @@ pub(crate) async fn save_path(
     Steps::new(&core, id, &out)
         .end(result.map(|()| SaveStep::Saved))
         .await;
+}
+
+/// A piece of a file as it arrives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Piece {
+    /// Where in the file it belongs.
+    pub at: u64,
+    pub bytes: Bytes,
+    /// Size of the whole file, when the server says it.
+    pub total: Option<u64>,
+}
+
+/// Hands on what a path of the server gives, from the byte `from`. The feed ends after the last
+/// piece of a file that arrived whole.
+pub(crate) async fn read_path(
+    core: Rc<Core>,
+    key: ServerKey,
+    path: String,
+    from: u64,
+    out: Out<Piece>,
+) {
+    let read = async {
+        let target = target(&core, &key)?;
+        let mut answer = check(crate::http::open_from(&target, &path, from).await).await?;
+        let mut at = if answer.status() == StatusCode::PARTIAL_CONTENT { from } else { 0 };
+        let total = answer.body().size_hint().exact().map(|left| at + left);
+        loop {
+            let frame = tokio::time::timeout(STALL, answer.body_mut().frame())
+                .await
+                .map_err(|_| unreadable("The server stopped sending the file."))?;
+            let Some(frame) = frame else { break };
+            let frame = frame.map_err(|_| CommandError::ConnectionLost)?;
+            if let Ok(bytes) = frame.into_data() {
+                let piece = Piece { at, bytes, total };
+                at += piece.bytes.len() as u64;
+                if out.send(FeedEvent::Value(piece)).await.is_err() {
+                    return Ok(());
+                }
+            }
+        }
+        if total.is_some_and(|total| total != at) {
+            return Err(CommandError::ConnectionLost);
+        }
+        Ok(())
+    };
+    let result = tokio::select! {
+        biased;
+        () = out.closed() => return,
+        result = read => result,
+    };
+    if let Err(error) = result {
+        // Nobody waits for it any more when this fails.
+        let _ = out.send(FeedEvent::Failed(error)).await;
+    }
 }
 
 /// Writes beside the wanted place and renames at the end, so that half a file never has its name.

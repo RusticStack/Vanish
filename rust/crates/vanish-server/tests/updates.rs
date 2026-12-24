@@ -97,8 +97,7 @@ fn what_is_wrong_with_a_release_is_said_in_a_sentence() {
     let program = start(&folders, &fake);
     let said = || {
         let (status, answer) = program.http("GET", "/api/update/latest/latest.json", APP);
-        let answer: Value = serde_json::from_str(body(&answer)).unwrap();
-        (status, answer["message"].as_str().unwrap().to_owned())
+        (status, body(&answer).to_owned())
     };
 
     // As `gh` does when nobody is signed in.

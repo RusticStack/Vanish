@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
+/// The version of Vanish: one for the app, its server and their packages.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Where clients on other devices look for a server.
 pub const PORT: u16 = 8264;
 /// A cold start on a busy disk; the usual one takes well under a second.

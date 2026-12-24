@@ -10,12 +10,12 @@ use http::header::{CONTENT_LENGTH, CONTENT_RANGE, HeaderMap, HeaderValue, RANGE}
 use http::{Method, Request, Response, StatusCode};
 use http_body_util::BodyExt as _;
 use hyper::body::{Body as HttpBody, Bytes, Frame, Incoming, SizeHint};
-use serde_json::{Value, json};
+use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use tokio::sync::mpsc;
 use vanish_github::release::{FileBytes, ReleaseFile};
 use vanish_github::{Error, interactive};
-use vanish_http::{Body, empty, full, json_response};
+use vanish_http::{Body, empty, full};
 
 use crate::server::Server;
 
@@ -45,7 +45,11 @@ pub(crate) async fn answer(server: &Server, request: Request<Incoming>) -> Respo
     let from = start(request.headers());
     match interactive(file(server, tag, name, from)).await {
         Ok(response) => response,
-        Err(Refusal(status, message)) => json_response(status, &json!({ "message": message })),
+        Err(Refusal(status, message)) => {
+            let mut response = Response::new(full(message));
+            *response.status_mut() = status;
+            response
+        }
     }
 }
 
