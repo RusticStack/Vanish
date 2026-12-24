@@ -125,7 +125,7 @@ test("cleaning up shows what the last run did, and needs a rule", async () => {
   await app.waitFor("0 removed, 1 kept");
 });
 
-// The recorder itself hears keys only on a real window: `keys.test.tsx` runs with --target windows.
+// The recorder hears keys only with --target windows, so this one changes shortcuts through the menu.
 test("keybindings: a command loses its keys, says so, and gets the default back", async () => {
   const app = await page("keybindings");
   await app.type("label:Search keybindings", "diff toggle");
