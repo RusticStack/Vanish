@@ -80,7 +80,7 @@ function Fact(props: { icon: IconName; label?: string; text: string }) {
 }
 
 /** What an agent runs with, how it is doing and what it did last. */
-function AgentCard(props: { row: FamilyRow }) {
+export function AgentCard(props: { row: FamilyRow }) {
   const runs = () => [props.row.model, props.row.effort].filter(Boolean).join(" · ");
   return (
     <View class="w-72 gap-2">

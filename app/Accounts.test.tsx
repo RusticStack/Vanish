@@ -90,9 +90,49 @@ live("Orca is moved over, a chat that is open there as a copy, and a second time
   await app.waitFor("Nothing new · 13 in Vanish already", slow);
 
   // Another start of the app has all of it: the server is in the list and stays off.
-  const later = await settings("connections", "This PC");
+  const later = await settings("connections", "role:button[Add server]");
   await later.waitFor("build", slow);
   await later.waitFor("ada@build.harbor.example:2222", slow);
   await later.openWithUrl("vanish://settings/providers");
   await later.waitFor("role:button[ada@harbor.example, Not signed in]", slow);
+});
+
+live("a project that was moved over does without an account", async () => {
+  const choose = async (app: Awaited<ReturnType<typeof providers>>, name: string) => {
+    await app.waitFor("role:combobox[Project]", slow);
+    await app.press("role:combobox[Project]");
+    await app.press(`role:option[${name}]`);
+  };
+  const app = await providers();
+  await choose(app, "lantern");
+  await app.press("role:switch[Use Codex in this project]");
+  await app.waitFor("Not in this project", slow);
+  const later = await providers();
+  await later.waitFor("role:button[Codex, Signed in]", slow);
+  await later.press("role:button[Codex, Signed in]");
+  await later.waitFor("Not used in lantern.", slow);
+  await later.press("role:button[Use in all projects]");
+  await later.waitUntil(() => !later.shows("Not used in lantern."), slow);
+});
+
+live("this computer has a name and an icon, which its server keeps", async () => {
+  const more = "role:button[More for this computer]";
+  const app = await settings("connections", more);
+  await app.waitUntil(() => app.accessibility("role:switch[Run agents on this computer]")?.checked === "true", slow);
+  await app.press(more);
+  await app.waitUntil(() => app.accessibility("role:menuitem[Rename…]")?.disabled === false, slow);
+  await app.press("role:menuitem[Rename…]");
+  await app.clear("label:Name");
+  await app.type("label:Name", "Workshop");
+  await app.submit("label:Name");
+  await app.waitFor("Workshop", slow);
+
+  const later = await settings("connections", "Workshop");
+  await later.press(more);
+  await later.press("role:menuitem[Icon]");
+  await later.press("role:menuitemcheckbox[Workstation]");
+  const again = await settings("connections", "Workshop");
+  await again.press(more);
+  await again.press("role:menuitem[Icon]");
+  await again.waitUntil(() => again.accessibility("role:menuitemcheckbox[Workstation]")?.checked === "true", slow);
 });

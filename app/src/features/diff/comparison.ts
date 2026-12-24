@@ -27,7 +27,6 @@ function take(key: string, input: ComparisonInput): Shown {
     shown = { key, rust, state, offset: 0 };
   }
   held.set(key, shown);
-  shown.rust.watch(true);
   return shown;
 }
 
@@ -42,18 +41,19 @@ function rest(shown: Shown) {
 
 /** The comparison `input` asks for, another one whenever that changes. */
 export function comparing(input: Accessor<ComparisonInput | null>): Accessor<Shown | null> {
-  const shown = signal<Shown | null>(null);
   // How it starts is no part of what it is.
   const key = computed(() => {
     const of = input();
     return of ? JSON.stringify({ ...of, open: undefined, hideTests: undefined }) : "";
   });
-  effect(() => {
+  const shown = computed(() => {
     const now = key();
-    const of = untracked(input);
-    if (!now || !of) return shown.set(null);
-    const next = take(now, of);
-    shown.set(next);
+    return untracked(() => (now && input() ? take(now, input()!) : null));
+  });
+  effect(() => {
+    const next = shown();
+    if (!next) return;
+    next.rust.watch(true);
     // Coming back to the window reads again what is old by now.
     effect(() => {
       if (focusedWindow()) next.rust.watch(true);

@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 use jiff::tz::TimeZone;
 use vanish_contracts::{
-    OrchestrationV2PlanArtifact, OrchestrationV2ProjectedTurnItem as ProjectedItem,
-    OrchestrationV2ThreadProjection, OrchestrationV2TurnItem as TurnItem, WorktreeSetupSnapshot,
+    OrchestrationV2CheckpointStatus, OrchestrationV2PlanArtifact,
+    OrchestrationV2ProjectedTurnItem as ProjectedItem, OrchestrationV2ThreadProjection,
+    OrchestrationV2TurnItem as TurnItem, WorktreeSetupSnapshot,
 };
 
 use crate::entry::{self, Attempt, Derived, Entry, Kind};
@@ -48,6 +49,15 @@ impl Update {
     pub fn is_empty(&self) -> bool {
         self.removed.is_empty() && self.inserted.is_empty() && self.changed.is_empty()
     }
+}
+
+/// Where a rewind goes back to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RewindTarget {
+    pub scope: String,
+    pub checkpoint: String,
+    /// The files of the project can go back too.
+    pub has_files: bool,
 }
 
 /// The fold that hides an item, to open it for a search hit.
@@ -242,12 +252,16 @@ impl Timeline {
         &self.context
     }
 
-    /// The scope and the checkpoint a rewind to a message's `revert_turn_count` restores.
+    /// What a rewind to a message's `revert_turn_count` restores.
     #[must_use]
-    pub fn rewind_target(&self, turn: u64) -> Option<(String, String)> {
+    pub fn rewind_target(&self, turn: u64) -> Option<RewindTarget> {
         let checkpoint = state::revert_checkpoint(&self.context, turn)?;
-        let (scope, id) = (&checkpoint.scope_id, &checkpoint.id);
-        Some((scope.as_str().to_owned(), id.as_str().to_owned()))
+        Some(RewindTarget {
+            scope: checkpoint.scope_id.as_str().to_owned(),
+            checkpoint: checkpoint.id.as_str().to_owned(),
+            has_files: checkpoint.conversation_only.is_none()
+                && checkpoint.status == OrchestrationV2CheckpointStatus::Ready,
+        })
     }
 
     /// Replaces the items and the context with a thread snapshot.

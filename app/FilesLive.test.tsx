@@ -109,6 +109,27 @@ live("an image, a table and a file of bytes", async () => {
   await app.waitFor("No preview for this file", LONG);
 });
 
+live("an archive, a database, a notebook, a diagram, a font and a sound", async () => {
+  const app = await start("Work in harbor");
+  await pick(app, "more/release.zip");
+  await app.waitFor("notes.txt", LONG);
+  await pick(app, "more/private.zip");
+  await app.waitFor("label:File password", LONG);
+  await app.type("label:File password", "harbor");
+  await app.keyboard.press("enter");
+  await app.waitFor("Archive contents", LONG);
+  await pick(app, "more/harbor.sqlite");
+  await app.waitFor("Berth 1", LONG);
+  await pick(app, "more/tides.ipynb");
+  await app.waitFor("raw · 3", LONG);
+  await pick(app, "docs/arrival.mmd");
+  await app.waitFor("role:button[Fit image]", LONG);
+  await pick(app, "more/letters.ttf");
+  await app.waitFor("Font preview", LONG);
+  await pick(app, "more/horn.wav");
+  await app.waitFor("text:/0:00 . 0:01/", LONG);
+});
+
 live("a branch, what is not committed, a commit", async () => {
   const app = await start("Work in harbor");
   await showDiff(app);

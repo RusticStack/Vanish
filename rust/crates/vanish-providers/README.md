@@ -29,7 +29,14 @@ providers.check_new();                                       // one check per ac
 - `adapters`: an adapter belongs to an id of the settings and looks up its account for each chat.
 - `models`: the list shipped with Vanish (`model-manifest.json`); it adds to what the programs list.
 - `skills`: skills and slash commands per folder, read once and on demand.
+- `facts`: what the queue of delegated turns must know (sign-in folder, first check, usage).
+- `confine`: with `Options::only_in` only accounts whose program and folders lie in one folder
+  can be used, for development builds with fake programs. With `Options::replay` only the replay
+  account can.
 - `plan`: Codex on a ChatGPT plan (`setupMode: "managed"`), each account with its own store.
+
+An account with a folder of its own (`homePath`) that is not there starts no program, which would
+make an empty one. It is shown as signed out with the folder's path; signing in makes the folder.
 
 ## Tests
 
@@ -58,6 +65,7 @@ field by field.
 - Antigravity needs 1.5.30 (one sign-in per folder). A check runs only `agy --version`; whether it is
   signed in shows after a sign-in, a model refresh or a chat. No Gemini Enterprise.
 - Effort caps and addresses of Claude come from its settings files, not from Windows policies.
+- An account whose own folder is gone starts nothing, instead of an empty new one.
 - Secrets kept in an external secret provider are not resolved: such an account says so.
 
 ## Replaces

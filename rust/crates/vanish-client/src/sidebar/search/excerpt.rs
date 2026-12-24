@@ -1,6 +1,8 @@
 //! Which parts of a message's excerpt a query found (`findSearchTokenRanges` in
 //! `paletteSearch.ts`).
 
+use std::cmp::Reverse;
+
 use unicode_normalization::UnicodeNormalization as _;
 use unicode_segmentation::UnicodeSegmentation as _;
 
@@ -39,28 +41,67 @@ pub(super) fn parts(excerpt: &str, query: &str) -> Vec<Part> {
     parts
 }
 
-fn ranges(excerpt: &str, query: &str) -> Vec<Range> {
+/// What find in the chat looks for, as the excerpt writes it: the whole query where it stands
+/// together, else its longest word, best as a word of its own (`findForMessageMatch`).
+pub(super) fn sought(excerpt: &str, query: &str, together: bool) -> String {
+    let words = words(query);
+    let field = Field::new(excerpt);
+    let mut long: Vec<&String> = words.iter().filter(|word| is_long(word)).collect();
+    long.sort_by_key(|word| Reverse(word.chars().count()));
+    let phrase = (together && words.len() > 1).then(|| phrases(&field, &words));
+    let found = phrase.and_then(|found| found.into_iter().next());
+    let found = found.or_else(|| {
+        long.iter().find_map(|word| {
+            word_ranges(&field, word, false)
+                .into_iter()
+                .min_by_key(|at| {
+                    let starts = starts_word(&field, at.start);
+                    (!(starts && ends_word(&field, at.end)), !starts)
+                })
+        })
+    });
+    match found {
+        Some(at) => {
+            let written: Vec<u16> = excerpt.encode_utf16().collect();
+            String::from_utf16_lossy(&written[at.start..at.end.min(written.len())])
+        }
+        None => long
+            .first()
+            .map_or_else(|| unquoted(query).to_owned(), |word| (*word).clone()),
+    }
+}
+
+/// The words of a query as they are typed, in lower case.
+fn words(query: &str) -> Vec<String> {
     let typed: String = unquoted(query)
         .chars()
         .map(|c| if matches!(c, '‘' | '’') { '\'' } else { c })
         .nfc()
         .collect();
-    let typed = typed.to_lowercase();
-    let words: Vec<&str> = typed
+    typed
+        .to_lowercase()
         .split(is_space)
         .filter(|word| !word.is_empty())
-        .collect();
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Shorter ones are found everywhere.
+fn is_long(word: &str) -> bool {
+    let letters = word.chars().count();
+    letters >= 3 || (letters == 2 && has_cjk(word))
+}
+
+fn ranges(excerpt: &str, query: &str) -> Vec<Range> {
+    let words = words(query);
     let exact = is_exact(query);
     let field = Field::new(excerpt);
     if exact && words.len() > 1 {
         return phrases(&field, &words);
     }
     words
-        .into_iter()
-        .filter(|word| {
-            let letters = word.chars().count();
-            letters >= 3 || (letters == 2 && has_cjk(word))
-        })
+        .iter()
+        .filter(|word| is_long(word))
         .flat_map(|word| word_ranges(&field, word, exact))
         .collect()
 }
@@ -106,7 +147,7 @@ fn word_ranges(field: &Field, word: &str, exact: bool) -> Vec<Range> {
 }
 
 /// Every place where the words stand side by side.
-fn phrases(field: &Field, words: &[&str]) -> Vec<Range> {
+fn phrases(field: &Field, words: &[String]) -> Vec<Range> {
     let words: Vec<Vec<Vec<u16>>> = words.iter().map(|word| spellings(word)).collect();
     let mut ranges: Vec<Range> = Vec::new();
     let mut start = 0;
@@ -208,6 +249,19 @@ mod tests {
             ("nothing here", "else", "nothing here"),
         ] {
             assert_eq!(marked(excerpt, query), shown, "{query}");
+        }
+    }
+
+    #[test]
+    fn find_starts_with_the_words_as_they_are_written() {
+        for (excerpt, query, together, wanted) in [
+            ("Run VP run dev now", "vp run dev", true, "VP run dev"),
+            ("The sidebar, then fix it", "fix sidebar", false, "sidebar"),
+            ("relogin and Login", "login", false, "Login"),
+            ("Cafeteria", "café", false, "Cafe"),
+            ("nothing here", "elsewhere", false, "elsewhere"),
+        ] {
+            assert_eq!(sought(excerpt, query, together), wanted, "{query}");
         }
     }
 }

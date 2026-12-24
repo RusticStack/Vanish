@@ -67,23 +67,33 @@ pub fn marks(timeline: &Timeline) -> Vec<ChatMark> {
     marks
 }
 
-/// The newest message of the user, and the newest finished answer.
+/// The newest message of the user, and the newest one of the agent after which it went on: the
+/// answer that closes a turn is never that.
 pub fn latest(timeline: &Timeline) -> (Option<SharedString>, Option<SharedString>) {
-    let mut found = (None, None);
+    let mut said = None;
+    let mut went_on = false;
     for row in timeline.rows().iter().rev() {
-        let RowKind::Message(message) = &row.kind else {
-            continue;
+        let message = match &row.kind {
+            RowKind::Message(message) => message,
+            RowKind::Work(_)
+            | RowKind::WorkLive(_)
+            | RowKind::WorkToggle(_)
+            | RowKind::ProposedPlan(_) => {
+                went_on = true;
+                continue;
+            }
+            _ => continue,
         };
         let id = || Some(shared(entry_id(&message.source)));
         if message.role == Role::User {
-            found.0 = id();
-            break;
+            return (id(), said);
         }
-        if found.1.is_none() && !message.streaming {
-            found.1 = id();
+        if said.is_none() && went_on && !message.streaming {
+            said = id();
         }
+        went_on = true;
     }
-    found
+    (None, said)
 }
 
 /// The first message at or below a row.

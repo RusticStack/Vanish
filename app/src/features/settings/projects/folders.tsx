@@ -11,12 +11,26 @@ import type { At } from "./use";
 
 const states = { git: "Git repository", plain: "Folder", missing: "Missing" } as const;
 
-function FolderDialog(props: { at: At; onAdded: (folders: ProjectFolder[]) => void; onClose: () => void }) {
+interface FolderDialogProps {
+  server: string;
+  title: string;
+  description: string;
+  /** What the button says. */
+  action: string;
+  /** The text at first: a folder, with a separator at its end. */
+  start: string;
+  /** What went wrong is said in the dialog, which then stays. */
+  onChoose: (path: string) => Promise<unknown>;
+  onClose: () => void;
+}
+
+/** Asks for a folder on a server's computer. */
+export function FolderDialog(props: FolderDialogProps) {
   const data = settingsData().ProjectDetails;
-  const typed = signal(data.beside(props.at.server, props.at.project));
+  const typed = signal(untracked(() => props.start));
   // Asked for the folder that the text names so far, not for every letter.
   const parent = () => typed().replace(/[^\\/]*$/, "");
-  const inside = ask(() => data.browse(props.at.server, parent()));
+  const inside = ask(() => data.browse(props.server, parent()));
   const saving = signal(false);
   const failure = signal<string | null>(null);
   const start = () => typed().slice(parent().length).toLowerCase();
@@ -27,7 +41,7 @@ function FolderDialog(props: { at: At; onAdded: (folders: ProjectFolder[]) => vo
     saving.set(true);
     failure.set(null);
     try {
-      props.onAdded(await data.addFolder(props.at.server, props.at.project, path));
+      await props.onChoose(path);
       props.onClose();
     } catch (error) {
       failure.set(errorText(error));
@@ -41,12 +55,12 @@ function FolderDialog(props: { at: At; onAdded: (folders: ProjectFolder[]) => vo
       onOpenChange={(open) => {
         if (!open) props.onClose();
       }}
-      title="Add a folder"
-      description="Its files, changes and pull requests then show in this project too."
+      title={props.title}
+      description={props.description}
       footer={
         <>
           <Button variant="outline" label="Cancel" onPress={props.onClose} />
-          <Button label="Add folder" loading={saving()} disabled={typed().trim() === ""} onPress={() => void add()} />
+          <Button label={props.action} loading={saving()} disabled={typed().trim() === ""} onPress={() => void add()} />
         </>
       }
     >
@@ -79,7 +93,7 @@ function FolderDialog(props: { at: At; onAdded: (folders: ProjectFolder[]) => vo
             )}
           </If>
         </ScrollArea>
-        <If when={failure()}><Text class="text-sm text-destructive-foreground" accessibilityLiveRegion="polite">{`Not added: ${failure()}`}</Text></If>
+        <If when={failure()}><Text class="text-sm text-destructive-foreground" accessibilityLiveRegion="polite">{failure()!}</Text></If>
       </View>
     </Dialog>
   );
@@ -124,7 +138,17 @@ export function Folders(props: { at: At }) {
           </View>
         )}
       </If>
-      <If when={adding()}><FolderDialog at={props.at} onAdded={folders.put} onClose={() => adding.set(false)} /></If>
+      <If when={adding()}>
+        <FolderDialog
+          server={props.at.server}
+          title="Add a folder"
+          description="Its files, changes and pull requests then show in this project too."
+          action="Add folder"
+          start={data.beside(props.at.server, props.at.project)}
+          onChoose={async (path) => folders.put(await data.addFolder(props.at.server, props.at.project, path))}
+          onClose={() => adding.set(false)}
+        />
+      </If>
     </SettingsGroup>
   );
 }

@@ -53,7 +53,10 @@ impl Setup {
         let home = path("home");
         let mut env = environment(&home);
         let mut file = |name: &str, file: &str| {
-            env.insert(name.to_owned(), folder.path().join(file).display().to_string());
+            env.insert(
+                name.to_owned(),
+                folder.path().join(file).display().to_string(),
+            );
         };
         file("FAKE_LOG", "log");
         file("FAKE_SIGN_IN", "signed-in");
@@ -62,7 +65,11 @@ impl Setup {
         let mut codex = scenarios("codex")[0]["scenario"].clone();
         codex["signInAfter"] = json!(500);
         std::fs::write(folder.path().join("codex.json"), codex.to_string()).unwrap();
-        std::fs::write(folder.path().join("claude.json"), scenarios("claude")[0].to_string()).unwrap();
+        std::fs::write(
+            folder.path().join("claude.json"),
+            scenarios("claude")[0].to_string(),
+        )
+        .unwrap();
         let options = Options {
             claude: fake_claude(),
             env,
@@ -97,23 +104,38 @@ fn antigravity() -> Value {
     json!({ "driver": "antigravity", "enabled": true, "config": { "binaryPath": fake("agy") } })
 }
 
-async fn until(providers: &Providers, name: &str, test: impl Fn(&ServerProvider) -> bool) -> ServerProvider {
+async fn until(
+    providers: &Providers,
+    name: &str,
+    test: impl Fn(&ServerProvider) -> bool,
+) -> ServerProvider {
     let mut snapshots = providers.subscribe();
     let id = id(name);
     let found = tokio::time::timeout(LONG, async {
         loop {
-            let found = snapshots.borrow_and_update().iter().find(|known| known.instance_id == id).cloned();
+            let found = snapshots
+                .borrow_and_update()
+                .iter()
+                .find(|known| known.instance_id == id)
+                .cloned();
             if let Some(found) = found.filter(&test) {
                 return found;
             }
             snapshots.changed().await.unwrap();
         }
     });
-    found.await.unwrap_or_else(|_| panic!("{:#?}", providers.snapshot(&id)))
+    found
+        .await
+        .unwrap_or_else(|_| panic!("{:#?}", providers.snapshot(&id)))
 }
 
 /// Follows a sign-in to the state `test` accepts.
-async fn state(providers: &Providers, name: &str, client: &str, test: impl Fn(&ProviderAuthState) -> bool) -> ProviderAuthState {
+async fn state(
+    providers: &Providers,
+    name: &str,
+    client: &str,
+    test: impl Fn(&ProviderAuthState) -> bool,
+) -> ProviderAuthState {
     let mut states = providers.sign_in_states(&id(name), client);
     tokio::time::timeout(LONG, async {
         loop {
@@ -135,7 +157,10 @@ fn start(name: &str, method: &str) -> vanish_contracts::ProviderAuthStartInput {
 struct Chats(Mutex<Vec<String>>);
 
 impl OpenSessions for Chats {
-    fn working<'a>(&'a self, _: &'a [ProviderInstanceId]) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+    fn working<'a>(
+        &'a self,
+        _: &'a [ProviderInstanceId],
+    ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
         Box::pin(async { false })
     }
 
@@ -154,27 +179,42 @@ impl OpenSessions for Chats {
 #[tokio::test(flavor = "multi_thread")]
 async fn accounts_follow_the_settings_and_are_known_after_a_restart() {
     let setup = Setup::new();
-    std::fs::write(setup.path("signed-in"), json!({ "type": "chatgpt", "email": "a@example.invalid", "planType": "plus" }).to_string()).unwrap();
+    std::fs::write(
+        setup.path("signed-in"),
+        json!({ "type": "chatgpt", "email": "a@example.invalid", "planType": "plus" }).to_string(),
+    )
+    .unwrap();
     let providers = setup.start(&json!({ "codex": codex() }));
     let first = providers.snapshot(&id("codex")).unwrap();
     assert_eq!((first.status, first.enabled), (State::Warning, true));
-    assert_eq!(providers.snapshot(&id("antigravity")).unwrap().status, State::Disabled);
+    assert_eq!(
+        providers.snapshot(&id("antigravity")).unwrap().status,
+        State::Disabled
+    );
     providers.check_new();
-    let checked = until(&providers, "codex", |provider| provider.status == State::Ready).await;
+    let checked = until(&providers, "codex", |provider| {
+        provider.status == State::Ready
+    })
+    .await;
     assert_eq!(checked.auth.email.as_deref(), Some("a@example.invalid"));
     assert!(!checked.models.is_empty());
 
     // The next start shows what the last one knew, before anything is asked again.
     let cache = setup.path("cache");
     let kept = async {
-        while crate::snapshot::read_cache(&cache, &id("codex")).is_none_or(|kept| kept.models.is_empty()) {
+        while crate::snapshot::read_cache(&cache, &id("codex"))
+            .is_none_or(|kept| kept.models.is_empty())
+        {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     };
     tokio::time::timeout(LONG, kept).await.unwrap();
     let again = setup.start(&json!({ "codex": codex() }));
     let shown = again.snapshot(&id("codex")).unwrap();
-    assert_eq!((shown.status, shown.version, shown.models), (checked.status, checked.version, checked.models));
+    assert_eq!(
+        (shown.status, shown.version, shown.models),
+        (checked.status, checked.version, checked.models)
+    );
 
     // A renamed account keeps its program; one with another program starts anew.
     let account = providers.account(&id("codex")).unwrap();
@@ -183,16 +223,36 @@ async fn accounts_follow_the_settings_and_are_known_after_a_restart() {
     let mut other = codex();
     std::fs::create_dir(setup.path("other")).unwrap();
     other["config"]["homePath"] = json!(setup.path("other").display().to_string());
-    let changes = providers.apply_settings(&settings(&json!({ "codex": renamed, "codex_other": other })));
+    let changes = providers.apply_settings(&settings(
+        &json!({ "codex": renamed, "codex_other": other }),
+    ));
     assert!(changes.closed.is_empty(), "{changes:?}");
-    assert_eq!(providers.snapshot(&id("codex")).unwrap().display_name.as_deref(), Some("Work"));
+    assert_eq!(
+        providers
+            .snapshot(&id("codex"))
+            .unwrap()
+            .display_name
+            .as_deref(),
+        Some("Work")
+    );
     let kept = providers.account(&id("codex")).unwrap();
-    assert_eq!(kept.codex().unwrap().continuation_key(), account.codex().unwrap().continuation_key());
-    until(&providers, "codex_other", |provider| provider.status == State::Ready).await;
+    assert_eq!(
+        kept.codex().unwrap().continuation_key(),
+        account.codex().unwrap().continuation_key()
+    );
+    until(&providers, "codex_other", |provider| {
+        provider.status == State::Ready
+    })
+    .await;
 
-    let changes = providers.apply_settings(&settings(&json!({ "codex": { "driver": "codex", "enabled": false } })));
+    let changes = providers.apply_settings(&settings(
+        &json!({ "codex": { "driver": "codex", "enabled": false } }),
+    ));
     assert_eq!(changes.closed.len(), 2, "{changes:?}");
-    assert_eq!(providers.snapshot(&id("codex")).unwrap().status, State::Disabled);
+    assert_eq!(
+        providers.snapshot(&id("codex")).unwrap().status,
+        State::Disabled
+    );
     assert_eq!(providers.snapshot(&id("codex_other")), None);
 }
 
@@ -205,16 +265,27 @@ async fn accounts_this_server_cannot_use_are_shown_with_the_reason() {
         "codex": codex(),
     });
     let providers = setup.start(&accounts);
-    assert!(providers.account(&id("replay")).is_none() && providers.account(&id("codex")).is_some());
+    assert!(
+        providers.account(&id("replay")).is_none() && providers.account(&id("codex")).is_some()
+    );
     setup.options.replay = Some(Vec::new());
     let providers = setup.start(&accounts);
-    assert!(providers.account(&id("codex")).is_none(), "a replay server starts no program");
+    assert!(
+        providers.account(&id("codex")).is_none(),
+        "a replay server starts no program"
+    );
     let later = providers.snapshot(&id("later")).unwrap();
     assert!(later.availability.is_some() && later.unavailable_reason.is_some());
     assert!(providers.account(&id("later")).is_none());
     providers.check_new();
-    let replay = until(&providers, "replay", |provider| provider.status == State::Ready).await;
-    assert_eq!((replay.auth.status, replay.supports_text_generation), (Auth::Authenticated, Some(false)));
+    let replay = until(&providers, "replay", |provider| {
+        provider.status == State::Ready
+    })
+    .await;
+    assert_eq!(
+        (replay.auth.status, replay.supports_text_generation),
+        (Auth::Authenticated, Some(false))
+    );
     assert!(replay.version_advisory.is_none());
 }
 
@@ -231,7 +302,11 @@ async fn a_confined_server_uses_nothing_else_and_asks_for_no_updates() {
     providers.refresh().await;
     assert!(providers.accounts().is_empty());
     let provider = providers.snapshot(&id("codex")).unwrap();
-    assert!(provider.unavailable_reason.is_some_and(|reason| reason.contains("its own folder")));
+    assert!(
+        provider
+            .unavailable_reason
+            .is_some_and(|reason| reason.contains("its own folder"))
+    );
     assert!(!providers.checks_for_updates());
     assert_eq!(setup.log(), "", "a program was started");
 }
@@ -243,34 +318,65 @@ async fn codex_signs_in_and_out() {
     let chats = Arc::new(Chats::default());
     providers.use_sessions(chats.clone());
     providers.check_new();
-    until(&providers, "codex", |provider| provider.auth.status == Auth::Unauthenticated).await;
+    until(&providers, "codex", |provider| {
+        provider.auth.status == Auth::Unauthenticated
+    })
+    .await;
 
     let first = state(&providers, "codex", "me", |_| true).await;
-    let methods: Vec<String> = first.methods.unwrap().into_iter().map(|method| method.id).collect();
-    providers.start_sign_in(&start("codex", &methods[0]), "me").unwrap();
-    let asked = state(&providers, "codex", "me", |state| state.phase == Phase::Waiting).await;
-    let Some(Some(Interaction::DeviceCode(device))) = asked.interaction else { panic!("{asked:?}") };
+    let methods: Vec<String> = first
+        .methods
+        .unwrap()
+        .into_iter()
+        .map(|method| method.id)
+        .collect();
+    providers
+        .start_sign_in(&start("codex", &methods[0]), "me")
+        .unwrap();
+    let asked = state(&providers, "codex", "me", |state| {
+        state.phase == Phase::Waiting
+    })
+    .await;
+    let Some(Some(Interaction::DeviceCode(device))) = asked.interaction else {
+        panic!("{asked:?}")
+    };
     assert_eq!(device.user_code, "ABCD-1234");
     // Codes are for the client that asked for them.
     let other = state(&providers, "codex", "other", |_| true).await;
-    assert_eq!((other.authorization_url, other.interaction, other.flow_id), (None, Some(None), None));
-    let refused = providers.start_sign_in(&start("codex", &methods[0]), "other").unwrap_err();
+    assert_eq!(
+        (other.authorization_url, other.interaction, other.flow_id),
+        (None, Some(None), None)
+    );
+    let refused = providers
+        .start_sign_in(&start("codex", &methods[0]), "other")
+        .unwrap_err();
     assert_eq!(refused.detail, "Provider setup is already in progress.");
-    let done = state(&providers, "codex", "me", |state| state.phase == Phase::Succeeded).await;
+    let done = state(&providers, "codex", "me", |state| {
+        state.phase == Phase::Succeeded
+    })
+    .await;
     assert_eq!(done.message.as_deref(), Some("Sign-in complete."));
     let provider = providers.snapshot(&id("codex")).unwrap();
     assert_eq!(provider.auth.status, Auth::Authenticated);
 
     let signed_out = providers.sign_out(&id("codex")).await.unwrap();
     assert_eq!(signed_out.phase, Phase::Idle);
-    assert_eq!(providers.snapshot(&id("codex")).unwrap().auth.status, Auth::Unauthenticated);
+    assert_eq!(
+        providers.snapshot(&id("codex")).unwrap().auth.status,
+        Auth::Unauthenticated
+    );
     assert!(!setup.path("signed-in").exists());
     assert_eq!(*lock(&chats.0), ["codex: Provider sign-in changed."; 2]);
 
     let key = methods.last().unwrap();
     let started = providers.start_sign_in(&start("codex", key), "me").unwrap();
-    let asked = state(&providers, "codex", "me", |state| state.phase == Phase::Waiting).await;
-    let Some(Some(Interaction::Credentials(field))) = asked.interaction else { panic!("{asked:?}") };
+    let asked = state(&providers, "codex", "me", |state| {
+        state.phase == Phase::Waiting
+    })
+    .await;
+    let Some(Some(Interaction::Credentials(field))) = asked.interaction else {
+        panic!("{asked:?}")
+    };
     let answer = |key: &str| {
         serde_json::from_value(json!({
             "instanceId": "codex",
@@ -280,10 +386,24 @@ async fn codex_signs_in_and_out() {
         }))
         .unwrap()
     };
-    assert!(providers.respond_to_sign_in(answer("bad-key"), "other").await.is_err());
-    providers.respond_to_sign_in(answer("bad-key"), "me").await.unwrap();
-    let failed = state(&providers, "codex", "me", |state| state.phase == Phase::Failed).await;
-    assert_eq!(failed.message.as_deref(), Some("Codex did not accept the API key."));
+    assert!(
+        providers
+            .respond_to_sign_in(answer("bad-key"), "other")
+            .await
+            .is_err()
+    );
+    providers
+        .respond_to_sign_in(answer("bad-key"), "me")
+        .await
+        .unwrap();
+    let failed = state(&providers, "codex", "me", |state| {
+        state.phase == Phase::Failed
+    })
+    .await;
+    assert_eq!(
+        failed.message.as_deref(),
+        Some("Codex did not accept the API key.")
+    );
     assert!(!format!("{failed:?}").contains("bad-key"));
 }
 
@@ -294,19 +414,42 @@ async fn claude_signs_in_with_a_pasted_code() {
     let providers = setup.start(&json!({ "claudeAgent": account }));
     let first = state(&providers, "claudeAgent", "me", |_| true).await;
     let method = &first.methods.unwrap()[0].id;
-    let started = providers.start_sign_in(&start("claudeAgent", method), "me").unwrap();
+    let started = providers
+        .start_sign_in(&start("claudeAgent", method), "me")
+        .unwrap();
     let flow = started.flow_id.unwrap();
-    state(&providers, "claudeAgent", "me", |state| state.phase == Phase::Waiting).await;
-    let cancelled = providers.cancel_sign_in(&id("claudeAgent"), &flow, "me").unwrap();
+    state(&providers, "claudeAgent", "me", |state| {
+        state.phase == Phase::Waiting
+    })
+    .await;
+    let cancelled = providers
+        .cancel_sign_in(&id("claudeAgent"), &flow, "me")
+        .unwrap();
     assert_eq!(cancelled.phase, Phase::Cancelled);
     assert!(!setup.path("signed-in").exists());
 
-    let started = providers.start_sign_in(&start("claudeAgent", method), "me").unwrap();
+    let started = providers
+        .start_sign_in(&start("claudeAgent", method), "me")
+        .unwrap();
     let flow = started.flow_id.unwrap();
-    let asked = state(&providers, "claudeAgent", "me", |state| state.phase == Phase::Waiting).await;
-    assert!(asked.authorization_url.unwrap().starts_with("https://claude.ai/"));
-    providers.complete_sign_in(&id("claudeAgent"), &flow, "the-code", "me").await.unwrap();
-    state(&providers, "claudeAgent", "me", |state| state.phase == Phase::Succeeded).await;
+    let asked = state(&providers, "claudeAgent", "me", |state| {
+        state.phase == Phase::Waiting
+    })
+    .await;
+    assert!(
+        asked
+            .authorization_url
+            .unwrap()
+            .starts_with("https://claude.ai/")
+    );
+    providers
+        .complete_sign_in(&id("claudeAgent"), &flow, "the-code", "me")
+        .await
+        .unwrap();
+    state(&providers, "claudeAgent", "me", |state| {
+        state.phase == Phase::Succeeded
+    })
+    .await;
     assert!(setup.path("signed-in").exists());
     providers.sign_out(&id("claudeAgent")).await.unwrap();
     assert!(!setup.path("signed-in").exists());
@@ -317,19 +460,42 @@ async fn antigravity_signs_in_and_lists_its_models() {
     let setup = Setup::new();
     let providers = setup.start(&json!({ "antigravity": antigravity() }));
     providers.check_new();
-    let checked = until(&providers, "antigravity", |provider| provider.version.is_some()).await;
+    let checked = until(&providers, "antigravity", |provider| {
+        provider.version.is_some()
+    })
+    .await;
     assert_eq!(checked.version.as_deref(), Some("1.5.30"));
-    assert_eq!(setup.log(), "start --version\n", "a check starts no session");
+    assert_eq!(
+        setup.log(),
+        "start --version\n",
+        "a check starts no session"
+    );
 
-    let failed = providers.refresh_models(&id("antigravity")).await.unwrap_err();
+    let failed = providers
+        .refresh_models(&id("antigravity"))
+        .await
+        .unwrap_err();
     assert!(!failed.is_empty());
-    assert_eq!(providers.snapshot(&id("antigravity")).unwrap().auth.status, Auth::Unauthenticated);
+    assert_eq!(
+        providers.snapshot(&id("antigravity")).unwrap().auth.status,
+        Auth::Unauthenticated
+    );
 
     let input = serde_json::from_value(json!({ "instanceId": "antigravity" })).unwrap();
     let started = providers.start_sign_in(&input, "me").unwrap();
-    let asked = state(&providers, "antigravity", "me", |state| state.phase == Phase::Waiting).await;
-    assert!(asked.authorization_url.unwrap().starts_with("https://accounts.google.com/"));
-    let Some(Some(Interaction::Credentials(field))) = asked.interaction else { panic!() };
+    let asked = state(&providers, "antigravity", "me", |state| {
+        state.phase == Phase::Waiting
+    })
+    .await;
+    assert!(
+        asked
+            .authorization_url
+            .unwrap()
+            .starts_with("https://accounts.google.com/")
+    );
+    let Some(Some(Interaction::Credentials(field))) = asked.interaction else {
+        panic!()
+    };
     let answer = |code: &str| {
         serde_json::from_value(json!({
             "instanceId": "antigravity",
@@ -339,23 +505,47 @@ async fn antigravity_signs_in_and_lists_its_models() {
         }))
         .unwrap()
     };
-    let refused = providers.respond_to_sign_in(answer("not a code"), "me").await.unwrap_err();
+    let refused = providers
+        .respond_to_sign_in(answer("not a code"), "me")
+        .await
+        .unwrap_err();
     assert!(refused.detail.starts_with("Paste the code"));
-    providers.respond_to_sign_in(answer("good-code"), "me").await.unwrap();
-    state(&providers, "antigravity", "me", |state| state.phase == Phase::Succeeded).await;
+    providers
+        .respond_to_sign_in(answer("good-code"), "me")
+        .await
+        .unwrap();
+    state(&providers, "antigravity", "me", |state| {
+        state.phase == Phase::Succeeded
+    })
+    .await;
     let provider = providers.snapshot(&id("antigravity")).unwrap();
-    assert_eq!((provider.status, provider.auth.status), (State::Ready, Auth::Authenticated));
+    assert_eq!(
+        (provider.status, provider.auth.status),
+        (State::Ready, Auth::Authenticated)
+    );
     let models = json!(provider.models);
     assert_eq!(models[0]["slug"], "gemini-a");
-    assert_eq!(models[0]["capabilities"]["optionDescriptors"][0]["currentValue"], "high");
+    assert_eq!(
+        models[0]["capabilities"]["optionDescriptors"][0]["currentValue"],
+        "high"
+    );
     assert_eq!(models[1]["capabilities"]["optionDescriptors"], json!([]));
     assert_eq!(json!(provider.slash_commands)[0]["name"], "plan");
 
     assert!(providers.is_sign_out_command(&id("antigravity"), " /logout ", false));
     providers.sign_out(&id("antigravity")).await.unwrap();
-    assert_eq!(providers.snapshot(&id("antigravity")).unwrap().auth.status, Auth::Unauthenticated);
+    assert_eq!(
+        providers.snapshot(&id("antigravity")).unwrap().auth.status,
+        Auth::Unauthenticated
+    );
     // Only our own file is in the account's folder.
-    let folder = providers.account(&id("antigravity")).unwrap().antigravity().unwrap().data_folder().unwrap();
+    let folder = providers
+        .account(&id("antigravity"))
+        .unwrap()
+        .antigravity()
+        .unwrap()
+        .data_folder()
+        .unwrap();
     assert_eq!(std::fs::read_dir(folder).unwrap().count(), 1);
 }
 
@@ -366,7 +556,11 @@ async fn a_folder_is_read_once_and_sent_on_demand() {
     let project = setup.path("project");
     let skill = project.join(".agents/skills/tidy");
     std::fs::create_dir_all(&skill).unwrap();
-    std::fs::write(skill.join("SKILL.md"), "---\nname: tidy\ndescription: Tidies up\n---\n").unwrap();
+    std::fs::write(
+        skill.join("SKILL.md"),
+        "---\nname: tidy\ndescription: Tidies up\n---\n",
+    )
+    .unwrap();
     let cwd = project.display().to_string();
     let ask = |extra: Value| -> ServerRefreshProvidersInput {
         let mut input = json!({ "instanceId": "antigravity", "cwd": cwd });
@@ -376,28 +570,69 @@ async fn a_folder_is_read_once_and_sent_on_demand() {
         serde_json::from_value(input).unwrap()
     };
     let on_demand = json!({ "workspaceSnapshotsOnDemand": true, "providerCatalogsOnDemand": true });
-    let answer = providers.refresh_request(&ask(on_demand.clone()), None).await.unwrap().providers;
+    let answer = providers
+        .refresh_request(&ask(on_demand.clone()), None)
+        .await
+        .unwrap()
+        .providers;
     assert_eq!(answer.len(), 1);
     let folders = answer[0].workspace_snapshots.as_ref().unwrap();
-    assert_eq!((folders[0].cwd.as_str(), folders[0].skills[0].name.as_str()), (cwd.as_str(), "tidy"));
+    assert_eq!(
+        (folders[0].cwd.as_str(), folders[0].skills[0].name.as_str()),
+        (cwd.as_str(), "tidy")
+    );
     assert!(answer[0].models.is_empty());
 
     // Known folders are not read again until asked for.
-    std::fs::write(skill.join("SKILL.md"), "---\nname: tidier\ndescription: Tidies up\n---\n").unwrap();
-    let answer = providers.refresh_request(&ask(on_demand.clone()), None).await.unwrap().providers;
-    assert_eq!(answer[0].workspace_snapshots.as_ref().unwrap()[0].skills[0].name, "tidy");
+    std::fs::write(
+        skill.join("SKILL.md"),
+        "---\nname: tidier\ndescription: Tidies up\n---\n",
+    )
+    .unwrap();
+    let answer = providers
+        .refresh_request(&ask(on_demand.clone()), None)
+        .await
+        .unwrap()
+        .providers;
+    assert_eq!(
+        answer[0].workspace_snapshots.as_ref().unwrap()[0].skills[0].name,
+        "tidy"
+    );
     providers
-        .refresh_folder(&id("antigravity"), FolderRequest { cwd: cwd.clone(), scan_cwd: None, fresh: true })
+        .refresh_folder(
+            &id("antigravity"),
+            FolderRequest {
+                cwd: cwd.clone(),
+                scan_cwd: None,
+                fresh: true,
+            },
+        )
         .await;
     let all = providers.snapshots();
-    let known = all.iter().find(|provider| provider.instance_id == id("antigravity")).unwrap();
-    assert_eq!(known.workspace_snapshots.as_ref().unwrap()[0].skills[0].name, "tidier");
+    let known = all
+        .iter()
+        .find(|provider| provider.instance_id == id("antigravity"))
+        .unwrap();
+    assert_eq!(
+        known.workspace_snapshots.as_ref().unwrap()[0].skills[0].name,
+        "tidier"
+    );
 
     let config = view::for_config(
         &all,
-        ConfigView { usage_limits_command: true, folders_on_demand: true, catalogs_on_demand: true, catalog_digests: true, deltas: false },
+        ConfigView {
+            usage_limits_command: true,
+            folders_on_demand: true,
+            catalogs_on_demand: true,
+            catalog_digests: true,
+            deltas: false,
+        },
     );
-    assert!(config.iter().all(|provider| provider.workspace_snapshots.is_none() && provider.skills.is_empty()));
+    assert!(
+        config
+            .iter()
+            .all(|provider| provider.workspace_snapshots.is_none() && provider.skills.is_empty())
+    );
     assert_eq!(config[0].catalog_digest.as_ref().unwrap().len(), 16);
 }
 
@@ -411,18 +646,28 @@ async fn an_installation_shows_its_progress_and_can_be_stopped() {
     // Without anything the person running the tests has installed.
     let system = if cfg!(windows) {
         let root = options.env["SYSTEMROOT"].clone();
-        vec![format!("{root}\\System32"), format!("{root}\\System32\\WindowsPowerShell\\v1.0")]
+        vec![
+            format!("{root}\\System32"),
+            format!("{root}\\System32\\WindowsPowerShell\\v1.0"),
+        ]
     } else {
         vec!["/bin".to_owned(), "/usr/bin".to_owned()]
     };
     let folders = std::iter::once(bin.clone()).chain(system.into_iter().map(PathBuf::from));
-    let path = std::env::join_paths(folders).unwrap().into_string().unwrap();
+    let path = std::env::join_paths(folders)
+        .unwrap()
+        .into_string()
+        .unwrap();
     options.env.insert("PATH".to_owned(), path);
     let codex = json!({ "driver": "codex" });
     let providers = Providers::new(options, &settings(&json!({ "codex": codex })));
     let ended = async |phase: ProviderInstallStatePhase| -> ProviderInstallState {
         let mut states = providers.install_states(&id("codex")).unwrap();
-        tokio::time::timeout(LONG, states.wait_for(|state| state.phase == phase)).await.unwrap().unwrap().clone()
+        tokio::time::timeout(LONG, states.wait_for(|state| state.phase == phase))
+            .await
+            .unwrap()
+            .unwrap()
+            .clone()
     };
     let program = if cfg!(windows) { "codex.cmd" } else { "codex" };
     let installer = |ending: &str| {
@@ -434,14 +679,25 @@ async fn an_installation_shows_its_progress_and_can_be_stopped() {
             format!("'downloading'; Set-Content -LiteralPath '{to}' -Value '{text}'; {ending}")
         } else {
             let text = format!("#!/bin/sh\nexec '{node}' '{script}' \"$@\"");
-            format!("echo downloading; cat > '{to}' <<'END'\n{text}\nEND\nchmod +x '{to}'; {ending}")
+            format!(
+                "echo downloading; cat > '{to}' <<'END'\n{text}\nEND\nchmod +x '{to}'; {ending}"
+            )
         }
     };
-    *lock(&providers.0.installs.script) = Some(if cfg!(windows) { "Start-Sleep 60" } else { "sleep 60" }.to_owned());
+    *lock(&providers.0.installs.script) = Some(
+        if cfg!(windows) {
+            "Start-Sleep 60"
+        } else {
+            "sleep 60"
+        }
+        .to_owned(),
+    );
     let started = providers.start_install(&id("codex")).unwrap();
     let joined = providers.start_install(&id("codex")).unwrap();
     assert_eq!(joined.operation_id, started.operation_id);
-    providers.cancel_install(&id("codex"), started.operation_id.as_deref().unwrap()).unwrap();
+    providers
+        .cancel_install(&id("codex"), started.operation_id.as_deref().unwrap())
+        .unwrap();
     ended(ProviderInstallStatePhase::Cancelled).await;
 
     *lock(&providers.0.installs.script) = Some(installer("exit 3"));
@@ -453,18 +709,31 @@ async fn an_installation_shows_its_progress_and_can_be_stopped() {
     *lock(&providers.0.installs.script) = Some(installer("exit 0"));
     providers.start_install(&id("codex")).unwrap();
     let done = ended(ProviderInstallStatePhase::Succeeded).await;
-    assert_eq!(done.installed_version.or(done.version).as_deref(), Some("0.179.0"), "{:?}", done.message);
-    until(&providers, "codex", |provider| provider.installed && provider.version.is_some()).await;
+    assert_eq!(
+        done.installed_version.or(done.version).as_deref(),
+        Some("0.179.0"),
+        "{:?}",
+        done.message
+    );
+    until(&providers, "codex", |provider| {
+        provider.installed && provider.version.is_some()
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_is_told_what_changed() {
     let setup = Setup::new();
     let providers = setup.start(&json!({ "codex": codex() }));
-    let mut statuses = providers.statuses(ConfigView { deltas: true, ..ConfigView::default() });
+    let mut statuses = providers.statuses(ConfigView {
+        deltas: true,
+        ..ConfigView::default()
+    });
     let position = |event: &Value| {
         let sent = event["payload"]["providers"].as_array().unwrap();
-        sent.iter().position(|provider| provider["instanceId"] == "codex").unwrap()
+        sent.iter()
+            .position(|provider| provider["instanceId"] == "codex")
+            .unwrap()
     };
     providers.check_new();
     // What a client would show, but for the time of the check.
@@ -475,7 +744,10 @@ async fn a_client_is_told_what_changed() {
         codex
     };
     let mut last = loop {
-        let event = tokio::time::timeout(LONG, statuses.next()).await.unwrap().unwrap();
+        let event = tokio::time::timeout(LONG, statuses.next())
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(event["type"], "providerStatusDeltas");
         let codex = read(&event);
         if codex["auth"]["status"] == "unauthenticated" {
@@ -488,7 +760,10 @@ async fn a_client_is_told_what_changed() {
     let quiet = tokio::time::timeout(Duration::from_secs(2), async {
         while let Some(event) = statuses.next().await {
             let codex = read(&event);
-            assert!(codex.get("models").is_none(), "unchanged lists are left out");
+            assert!(
+                codex.get("models").is_none(),
+                "unchanged lists are left out"
+            );
             assert_ne!(codex, last);
             last = codex;
         }
@@ -503,20 +778,56 @@ async fn a_chatgpt_connection_waits_for_its_own_sign_in() {
     account["config"]["setupMode"] = json!("managed");
     let providers = setup.start(&json!({ "codex_plan": account }));
     providers.check_new();
-    let signed_out = until(&providers, "codex_plan", |provider| provider.auth.status == Auth::Unauthenticated).await;
-    assert_eq!(signed_out.message.as_deref(), Some("Sign in with ChatGPT to use Codex."));
-    assert_eq!((signed_out.status, signed_out.version.as_deref()), (State::Warning, Some("0.179.0")));
-    assert!(signed_out.slash_commands.iter().all(|command| command.name != "feedback"));
-    assert_eq!(setup.log(), "start --version\n", "without a sign-in nothing is asked of Codex");
+    let signed_out = until(&providers, "codex_plan", |provider| {
+        provider.auth.status == Auth::Unauthenticated
+    })
+    .await;
+    assert_eq!(
+        signed_out.message.as_deref(),
+        Some("Sign in with ChatGPT to use Codex.")
+    );
+    assert_eq!(
+        (signed_out.status, signed_out.version.as_deref()),
+        (State::Warning, Some("0.179.0"))
+    );
+    assert!(
+        signed_out
+            .slash_commands
+            .iter()
+            .all(|command| command.name != "feedback")
+    );
+    assert_eq!(
+        setup.log(),
+        "start --version\n",
+        "without a sign-in nothing is asked of Codex"
+    );
     let first = state(&providers, "codex_plan", "me", |_| true).await;
     assert_eq!(first.methods.unwrap()[1].id, "chatgpt-change-account");
     // OpenAI's page answers to this computer only.
-    providers.start_sign_in(&start("codex_plan", "chatgpt"), "me").unwrap();
-    let failed = state(&providers, "codex_plan", "me", |state| state.phase == Phase::Failed).await;
-    assert!(failed.message.unwrap().contains("on the computer that runs the server"));
+    providers
+        .start_sign_in(&start("codex_plan", "chatgpt"), "me")
+        .unwrap();
+    let failed = state(&providers, "codex_plan", "me", |state| {
+        state.phase == Phase::Failed
+    })
+    .await;
+    assert!(
+        failed
+            .message
+            .unwrap()
+            .contains("on the computer that runs the server")
+    );
     let account = providers.account(&id("codex_plan")).unwrap();
-    let error = account.codex().unwrap().ready(&setup.path("home")).await.unwrap_err();
-    assert_eq!(error.to_string(), "Sign in with ChatGPT to use managed Codex.");
+    let error = account
+        .codex()
+        .unwrap()
+        .ready(&setup.path("home"))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Sign in with ChatGPT to use managed Codex."
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -527,21 +838,38 @@ async fn an_account_whose_folder_is_gone_starts_no_program() {
         account["config"]["homePath"] = json!(setup.path(name).display().to_string());
         account
     };
-    let providers = setup.start(&json!({ "gone": account("gone"), "new": account(".codex-accounts/new") }));
+    let providers =
+        setup.start(&json!({ "gone": account("gone"), "new": account(".codex-accounts/new") }));
     providers.check_new();
-    let checked = async |name| until(&providers, name, |provider| provider.status == State::Error).await.message.unwrap();
+    let checked = async |name| {
+        until(&providers, name, |provider| provider.status == State::Error)
+            .await
+            .message
+            .unwrap()
+    };
     let gone = setup.path("gone");
     assert_eq!(
         checked("gone").await,
-        format!("Its folder {} no longer exists. Sign in again to use this account.", gone.display())
+        format!(
+            "Its folder {} no longer exists. Sign in again to use this account.",
+            gone.display()
+        )
     );
-    assert_eq!(checked("new").await, "Sign in to Codex to use this account.");
+    assert_eq!(
+        checked("new").await,
+        "Sign in to Codex to use this account."
+    );
     providers.refresh().await;
     providers.refresh_usage(None).await;
     assert_eq!((setup.log().as_str(), gone.exists()), ("", false));
 
-    providers.start_sign_in(&start("gone", "chatgpt"), "me").unwrap();
-    state(&providers, "gone", "me", |state| state.phase == Phase::Succeeded).await;
+    providers
+        .start_sign_in(&start("gone", "chatgpt"), "me")
+        .unwrap();
+    state(&providers, "gone", "me", |state| {
+        state.phase == Phase::Succeeded
+    })
+    .await;
     assert!(gone.exists());
 }
 
@@ -551,32 +879,63 @@ async fn an_account_whose_folder_is_gone_starts_no_program() {
 #[ignore = "takes 80 seconds and needs the process for itself"]
 async fn an_idle_registry_uses_no_processor_time() {
     let used = || {
-        let script = format!("$p = Get-Process -Id {}; \"$($p.TotalProcessorTime.TotalMilliseconds) $($p.WorkingSet64 / 1MB) $($p.Threads.Count)\"", std::process::id());
-        let output = std::process::Command::new("powershell").args(["-NoProfile", "-Command", &script]).output().unwrap();
+        let script = format!(
+            "$p = Get-Process -Id {}; \"$($p.TotalProcessorTime.TotalMilliseconds) $($p.WorkingSet64 / 1MB) $($p.Threads.Count)\"",
+            std::process::id()
+        );
+        let output = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-Command", &script])
+            .output()
+            .unwrap();
         let text = String::from_utf8(output.stdout).unwrap().replace(',', ".");
-        let mut numbers = text.split_whitespace().map(|number| number.parse::<f64>().unwrap());
-        (numbers.next().unwrap(), numbers.next().unwrap(), numbers.next().unwrap())
+        let mut numbers = text
+            .split_whitespace()
+            .map(|number| number.parse::<f64>().unwrap());
+        (
+            numbers.next().unwrap(),
+            numbers.next().unwrap(),
+            numbers.next().unwrap(),
+        )
     };
     let setup = Setup::new();
     let names: Vec<String> = (0..12).map(|number| format!("codex_{number}")).collect();
-    let accounts: serde_json::Map<String, Value> = names.iter().map(|name| (name.clone(), codex())).collect();
+    let accounts: serde_json::Map<String, Value> =
+        names.iter().map(|name| (name.clone(), codex())).collect();
     let started = std::time::Instant::now();
     let providers = setup.start(&Value::Object(accounts));
-    let mut statuses = providers.statuses(ConfigView { deltas: true, ..ConfigView::default() });
+    let mut statuses = providers.statuses(ConfigView {
+        deltas: true,
+        ..ConfigView::default()
+    });
     providers.check_new();
     for name in &names {
-        until(&providers, name, |provider| provider.auth.status == Auth::Unauthenticated).await;
+        until(&providers, name, |provider| {
+            provider.auth.status == Auth::Unauthenticated
+        })
+        .await;
     }
     println!("12 accounts checked in {:?}", started.elapsed());
-    while tokio::time::timeout(Duration::from_secs(5), statuses.next()).await.is_ok() {}
+    while tokio::time::timeout(Duration::from_secs(5), statuses.next())
+        .await
+        .is_ok()
+    {}
     // The programs that answered go away after half a minute.
     tokio::time::sleep(Duration::from_secs(35)).await;
     // The first look starts a thread that the second one finds.
     used();
     let before = used();
-    assert!(tokio::time::timeout(Duration::from_secs(30), statuses.next()).await.is_err());
+    assert!(
+        tokio::time::timeout(Duration::from_secs(30), statuses.next())
+            .await
+            .is_err()
+    );
     let after = used();
-    println!("30 idle seconds: {} ms of processor time, {:.1} MB, {} threads", after.0 - before.0, after.1, after.2);
+    println!(
+        "30 idle seconds: {} ms of processor time, {:.1} MB, {} threads",
+        after.0 - before.0,
+        after.1,
+        after.2
+    );
     // Starting PowerShell to look costs a little itself.
     assert!(after.0 - before.0 < 50.0);
 }
@@ -602,7 +961,8 @@ impl crate::adapters::ChatHost for NoTools {
 async fn chats_run_on_the_accounts_of_the_settings() {
     let setup = Setup::new();
     let claude = json!({ "driver": "claudeAgent", "config": { "binaryPath": fake("claude") } });
-    let providers = setup.start(&json!({ "codex": codex(), "claudeAgent": claude, "antigravity": antigravity() }));
+    let providers = setup
+        .start(&json!({ "codex": codex(), "claudeAgent": claude, "antigravity": antigravity() }));
     let db = vanish_db::Database::open(setup.path("test.sqlite")).unwrap();
     let clock = Arc::new(vanish_core::testing::FixedClock(crate::snapshot::clock()));
     let env = vanish_core::Env {
@@ -624,7 +984,9 @@ async fn chats_run_on_the_accounts_of_the_settings() {
     let mut other = codex();
     std::fs::create_dir(setup.path("other")).unwrap();
     other["config"]["homePath"] = json!(setup.path("other").display().to_string());
-    providers.apply_settings(&settings(&json!({ "codex": { "driver": "codex", "enabled": false }, "codex_other": other })));
+    providers.apply_settings(&settings(
+        &json!({ "codex": { "driver": "codex", "enabled": false }, "codex_other": other }),
+    ));
     let added = async {
         while sessions.adapter(&id("codex_other")).is_none() {
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -632,8 +994,19 @@ async fn chats_run_on_the_accounts_of_the_settings() {
     };
     tokio::time::timeout(LONG, added).await.unwrap();
     assert!(!sessions.adapter(&id("codex")).unwrap().enabled());
-    assert_ne!(sessions.adapter(&id("codex_other")).unwrap().continuation_key().unwrap(), keys[0]);
-    assert!(!providers.has_working_sessions(&[id("codex_other")], LONG).await);
+    assert_ne!(
+        sessions
+            .adapter(&id("codex_other"))
+            .unwrap()
+            .continuation_key()
+            .unwrap(),
+        keys[0]
+    );
+    assert!(
+        !providers
+            .has_working_sessions(&[id("codex_other")], LONG)
+            .await
+    );
 
     // Off, Antigravity has no folder to start in; turned on, chats run on it without a restart.
     assert!(sessions.adapter(&id("antigravity")).is_none());
