@@ -28,6 +28,7 @@ tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "
 unicode-width = "0.2"
 unicode-normalization = "0.1.26"
 unicode-segmentation = "1.14.0"
+url = "2.5.9"
 vanish-contracts = { path = "../vanish-contracts" }
 vanish-preview-wire = { path = "../vanish-preview-wire" }
 vanish-rpc = { path = "../vanish-rpc" }

@@ -2380,10 +2380,16 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
+ "unicode-normalization",
+ "unicode-segmentation",
  "unicode-width",
  "vanish-contracts",
+ "vanish-http",
+ "vanish-preview-wire",
  "vanish-rpc",
  "vanish-settings",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -2459,6 +2465,7 @@ dependencies = [
  "vanish-git",
  "vanish-github",
  "vanish-rpc",
+ "vanish-setup",
  "vanish-timeline",
  "vanish-workspace",
 ]
@@ -2539,6 +2546,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "vanish-launch"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "vanish-client",
+]
+
+[[package]]
 name = "vanish-machine"
 version = "0.1.0"
 dependencies = [
@@ -2554,6 +2572,23 @@ dependencies = [
  "vanish-contracts",
  "vanish-terminal",
  "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "vanish-machines"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "uuid",
+ "vanish-ssh",
 ]
 
 [[package]]
@@ -2605,12 +2640,14 @@ dependencies = [
  "tokio",
  "unicode-segmentation",
  "url",
+ "vanish-contracts",
 ]
 
 [[package]]
 name = "vanish-preview"
 version = "0.1.0"
 dependencies = [
+ "aho-corasick",
  "base64 0.23.1",
  "bytes",
  "futures-util",
@@ -2730,6 +2767,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "vanish-assets",
+ "vanish-claude",
  "vanish-client",
  "vanish-contracts",
  "vanish-core",
@@ -2738,8 +2776,10 @@ dependencies = [
  "vanish-github",
  "vanish-http",
  "vanish-machine",
+ "vanish-mcp",
  "vanish-orca",
  "vanish-projects",
+ "vanish-providers",
  "vanish-rpc",
  "vanish-settings",
  "vanish-setup",
@@ -2848,6 +2888,7 @@ dependencies = [
  "vanish-contracts",
  "vanish-git",
  "vanish-github",
+ "vanish-http",
  "vanish-providers",
  "vanish-settings",
 ]

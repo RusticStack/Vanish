@@ -5,12 +5,16 @@
 
 mod decode;
 mod input;
+mod servers;
 mod stream;
 mod tab;
 pub mod tabs;
 mod transfer;
+mod visits;
 
 pub use decode::Picture;
 pub use input::{Button, Hand, HeldKey, KeyPress, Modifiers, Point, Shown};
+pub use servers::{LocalServer, local_servers};
 pub use tab::{BrowserTab, Chooser, Link, TabEvent, TabState};
+pub use visits::{Visit, visit};
 pub use vanish_preview_wire::{address, stream as wire, viewport};

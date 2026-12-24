@@ -21,9 +21,8 @@ use vanish_preview_wire::stream::FromServer;
 use vanish_preview_wire::viewport;
 
 pub(crate) use dialog::Dialog;
-pub(crate) use files::OpenChooser;
 pub(crate) use navigation::net_error;
-pub(crate) use tab::{NAVIGATION_TIMEOUT, State, Tab};
+pub(crate) use tab::{NAVIGATION_TIMEOUT, Tab};
 
 use crate::browsers::{BrowserError, Browsers, INCOGNITO, Lease};
 use crate::cdp::Ignored;

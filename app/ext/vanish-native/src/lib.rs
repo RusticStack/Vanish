@@ -18,6 +18,7 @@ mod log;
 mod machines;
 mod new_project;
 pub mod pictures;
+mod preview;
 mod projects;
 mod pull_request;
 mod server;
@@ -61,6 +62,7 @@ fn native(registry: &mut Registry) {
     composer::register(registry);
     files::register(registry);
     git::register(registry);
+    preview::register(registry);
 }
 
 thread_local! {

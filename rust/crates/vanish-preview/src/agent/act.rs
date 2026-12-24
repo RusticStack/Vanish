@@ -748,7 +748,7 @@ impl Acting<'_> {
             .modifiers
             .iter()
             .flatten()
-            .map(Modifier::as_str)
+            .map(|modifier| modifier.as_str())
             .collect();
         keys.push(key);
         self.page()

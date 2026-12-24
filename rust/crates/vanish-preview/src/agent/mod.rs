@@ -202,7 +202,6 @@ pub(crate) fn target_url(target: &BrowserNavigationTarget) -> Result<String, Ope
     let port = match target {
         BrowserNavigationTarget::Url(target) => return Ok(address::normalize(&target.url)?),
         BrowserNavigationTarget::EnvironmentPort(port) => port,
-        _ => return Err(OperationError::failed("No address was given.")),
     };
     let protocol = port.protocol.as_ref().map_or("http", |protocol| protocol.as_str());
     let path = port.path.as_deref().unwrap_or_default();

@@ -41,7 +41,7 @@ pub(super) async fn guard(page: &Page, x: f64, y: f64) -> Option<Press> {
     guarded.ok()?.ok()?.map(Arc::new)
 }
 
-async fn call<T: serde::de::DeserializeOwned>(
+async fn call<T: serde::de::DeserializeOwned + Send + 'static>(
     page: &Page,
     press: &Press,
     function: &str,

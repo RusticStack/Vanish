@@ -80,6 +80,17 @@ pub fn freeform(width: u64, height: u64) -> PreviewViewportSetting {
     })
 }
 
+/// The size of a device, which may lie on its side.
+#[must_use]
+pub fn device(id: PresetId, width: u64, height: u64) -> PreviewViewportSetting {
+    PreviewViewportSetting::Preset(PreviewViewportSettingPreset {
+        tag: lit::Preset,
+        width,
+        height,
+        preset_id: id,
+    })
+}
+
 /// The fixed size of a setting; none when the page follows its viewer.
 #[must_use]
 pub fn size(setting: &PreviewViewportSetting) -> Option<(u64, u64)> {

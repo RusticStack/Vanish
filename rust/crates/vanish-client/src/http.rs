@@ -82,6 +82,7 @@ impl Answer {
 async fn send<B>(authority: &str, request: Builder, body: B) -> Result<Answer, HttpError>
 where
     B: Body + 'static,
+    B::Data: Send,
     B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
     let stream = TcpStream::connect(authority).await?;
@@ -126,6 +127,7 @@ pub(crate) async fn open(server: &ServerTarget, path: &str) -> Result<Answer, Ht
 pub(crate) async fn post<B>(server: &ServerTarget, path: &str, body: B) -> Result<Answer, HttpError>
 where
     B: Body + 'static,
+    B::Data: Send,
     B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
     ask(server, Request::post(path), body).await
@@ -134,6 +136,7 @@ where
 async fn ask<B>(server: &ServerTarget, request: Builder, body: B) -> Result<Answer, HttpError>
 where
     B: Body + 'static,
+    B::Data: Send,
     B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
     let authority = authority(&server.url).ok_or(HttpError::Address)?;

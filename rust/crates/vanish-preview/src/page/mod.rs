@@ -36,7 +36,7 @@ pub use files::Chooser;
 pub(crate) use events::{Attached, Detached, ended};
 pub use events::{Dialog, Observer, PageEvent};
 pub use keyboard::{Keyboard, Modifier};
-pub(crate) use model::{Context, MAIN};
+pub(crate) use model::MAIN;
 pub use model::{FrameKey, World};
 pub use mouse::Mouse;
 pub use progress::Progress;

@@ -28,6 +28,14 @@ pub struct Picture {
     pool: Arc<Pool>,
 }
 
+impl Picture {
+    /// Reads a JPEG picture.
+    #[must_use]
+    pub fn read(jpeg: &[u8]) -> Option<Self> {
+        decode(jpeg, 0, &Arc::default())
+    }
+}
+
 impl AsRef<[u8]> for Picture {
     fn as_ref(&self) -> &[u8] {
         &self.pixels

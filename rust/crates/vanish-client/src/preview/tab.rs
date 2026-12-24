@@ -21,7 +21,7 @@ const WAITING_INPUT: usize = 1024;
 const WAITING_EVENTS: usize = 64;
 
 /// How the page is reached.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub enum Link {
     #[default]
     Connecting,
@@ -204,6 +204,11 @@ impl BrowserTab {
             self.shared.out.notify_one();
         }
         sent
+    }
+
+    /// The user closed the dropdown or chose from it.
+    pub fn close_menu(&self) {
+        self.shared.lock().state.menu = None;
     }
 
     /// What changed since the last call; the state and the picture are read beside it.
