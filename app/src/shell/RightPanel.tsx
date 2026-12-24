@@ -33,10 +33,11 @@ function SideChat(props: PanelProps) {
     return at.name === "draft" ? at.projectId : null;
   };
   const side = followSide(chat);
+  const inside = focusWithin();
   return (
-    <View class="min-h-0 flex-1">
+    <View class="min-h-0 flex-1" {...inside.handlers}>
       <If when={chat()}>{(shown) => <SideThreadHeader chat={shown()} surface={props.surface.id} side={side} />}</If>
-      <Chat chat={chat()} server={server()} projectId={projectId()} embedded />
+      <Chat chat={chat()} server={server()} projectId={projectId()} embedded focused={inside.focused()} />
       <Reply chat={chat()} server={server()} projectId={projectId()} embedded />
     </View>
   );
@@ -125,7 +126,7 @@ export function RightPanel(props: { sheet?: boolean }) {
     { id: "preview.zoomOut", enabled: notBrowser, run: () => runCommand("zoom.out") },
     { id: "preview.resetZoom", enabled: notBrowser, run: () => runCommand("zoom.reset") },
   ]);
-  registerRegion("panel", () => body?.focus());
+  registerRegion("panel", () => body?.focus(), area.focused);
   const pressed = () => {
     requestAnimationFrame(() => {
       if (!untracked(area.focused)) body?.focus();

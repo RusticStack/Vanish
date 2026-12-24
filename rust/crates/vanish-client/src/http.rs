@@ -3,7 +3,8 @@
 use bytes::Bytes;
 use http_body_util::{BodyExt, Empty, Limited};
 use hyper::Request;
-use hyper::body::Incoming;
+use hyper::body::{Body, Incoming};
+use hyper::http::request::Builder;
 use hyper_util::rt::TokioIo;
 
 use crate::ServerTarget;
@@ -76,19 +77,17 @@ impl Answer {
     }
 }
 
-/// Asks the server itself. Every request has a connection of its own: they are few, and long
-/// ones must not wait.
-pub(crate) async fn open(
-    server: &ServerTarget,
-    path: &str,
-    headers: &[(String, String)],
-) -> Result<Answer, HttpError> {
+/// Every request has a connection of its own: they are few, and long ones must not wait.
+async fn ask<B>(server: &ServerTarget, request: Builder, body: B) -> Result<Answer, HttpError>
+where
+    B: Body + 'static,
+    B::Data: Send,
+    B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
     let authority = authority(&server.url).ok_or(HttpError::Address)?;
     let (name, value) = crate::connection::APP_HEADER;
-    let mut request = Request::get(path)
-        .header("host", authority)
-        .header(name, value);
-    for (name, value) in headers.iter().chain(&server.credential_headers()) {
+    let mut request = request.header("host", authority).header(name, value);
+    for (name, value) in server.credential_headers() {
         request = request.header(name, value);
     }
     let stream = crate::reach::connect(authority, server.reach).await?;
@@ -96,7 +95,7 @@ pub(crate) async fn open(
         hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
     let driver = Driver(tokio::task::spawn_local(connection));
     let response = sender
-        .send_request(request.body(Empty::<Bytes>::new())?)
+        .send_request(request.body(body)?)
         .await?;
     Ok(Answer {
         response,
@@ -110,7 +109,11 @@ pub(crate) async fn get(
     path: &str,
     headers: &[(String, String)],
 ) -> Result<Bytes, HttpError> {
-    let mut answer = open(server, path, headers).await?;
+    let mut request = Request::get(path);
+    for (name, value) in headers {
+        request = request.header(name, value);
+    }
+    let mut answer = ask(server, request, Empty::<Bytes>::new()).await?;
     if !answer.status().is_success() {
         return Err(HttpError::Status(answer.status().as_u16()));
     }
@@ -119,6 +122,21 @@ pub(crate) async fn get(
         .await
         .map(|body| body.to_bytes())
         .map_err(|_| HttpError::Body)
+}
+
+/// Asks the server itself, with what every request to it carries.
+pub(crate) async fn open(server: &ServerTarget, path: &str) -> Result<Answer, HttpError> {
+    ask(server, Request::get(path), Empty::<Bytes>::new()).await
+}
+
+/// Gives the server something, as [`open`] asks for something.
+pub(crate) async fn post<B>(server: &ServerTarget, path: &str, body: B) -> Result<Answer, HttpError>
+where
+    B: Body + 'static,
+    B::Data: Send,
+    B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    ask(server, Request::post(path), body).await
 }
 
 #[cfg(test)]

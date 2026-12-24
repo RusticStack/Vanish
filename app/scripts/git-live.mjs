@@ -64,7 +64,7 @@ try {
   await server.chat("suite", "suite", "Work in several repositories");
   await server.chat("trees", "trees", "Work in trees", { branch: "main" });
   await server.chat("side", "trees", "Work beside trees", { branch: "side", worktree: side });
-  code = await test("GitLive.test.tsx", server.url, process.env.ONLY ? ["--filter", process.env.ONLY] : []);
+  code = await test("GitLive.test.tsx", server, process.env.ONLY ? ["--filter", process.env.ONLY] : []);
 
   // What the repositories and their remotes hold in the end.
   const subjects = (dir, branch) => git(dir, "log", "--format=%s", branch).split("\n");

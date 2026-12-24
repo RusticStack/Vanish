@@ -57,25 +57,68 @@ impl Peer {
         assert_eq!(created["title"], "One");
     }
 
-    pub fn wait_for_answer(&self, key: &ChatKey) {
-        let answered = |chat: &ChatSnapshot| {
-            chat.data
-                .iter()
-                .flat_map(|data| data.turn_items.values())
-                .any(|item| {
-                    matches!(&**item, TurnItem::AssistantMessage(answer)
-                    if !answer.streaming && answer.text.contains("Good morning"))
-                })
+    /// In the project of [`Self::create_project`], with the replay agent.
+    pub fn create_chat(&self, model: &str) -> ChatKey {
+        self.create_chat_with(&json!({ "instanceId": "devReplay", "model": model }))
+    }
+
+    pub fn create_chat_with(&self, selection: &Value) -> ChatKey {
+        self.call::<m::DispatchCommand>(json!({
+            "type": "thread.create",
+            "commandId": "command:thread",
+            "createdBy": "user",
+            "creationSource": "web",
+            "threadId": "thread-one",
+            "projectId": "project-one",
+            "title": "A chat",
+            "modelSelection": selection,
+            "runtimeMode": "full-access",
+            "interactionMode": "default",
+            "branch": null,
+            "worktreePath": null,
+        }))
+        .unwrap();
+        ChatKey::new(self.key.clone(), "thread-one")
+    }
+
+    /// The first message of that chat.
+    pub fn say(&self, text: &str) {
+        self.call::<m::DispatchCommand>(json!({
+            "type": "message.dispatch",
+            "commandId": "command:message",
+            "createdBy": "user",
+            "creationSource": "web",
+            "threadId": "thread-one",
+            "messageId": "message-one",
+            "text": text,
+            "attachments": [],
+            "dispatchMode": { "type": "start_immediately" },
+        }))
+        .unwrap();
+    }
+
+    /// The first finished answer.
+    pub fn wait_for_answer(&self, key: &ChatKey) -> String {
+        let answer = |chat: &ChatSnapshot| {
+            let mut items = chat.data.iter().flat_map(|data| data.turn_items.values());
+            items.find_map(|item| match &**item {
+                TurnItem::AssistantMessage(answer) if !answer.streaming => Some(answer.text.clone()),
+                _ => None,
+            })
         };
         let began = Instant::now();
-        while !self.client.chat(key).is_some_and(|chat| answered(&chat)) {
+        let answer = loop {
+            if let Some(answer) = self.client.chat(key).and_then(|chat| answer(&chat)) {
+                break answer;
+            }
             assert!(
                 began.elapsed() < Duration::from_secs(90),
                 "no answer: {:?}",
                 self.client.chat(key)
             );
             std::thread::sleep(Duration::from_millis(10));
-        }
+        };
         println!("answered after {:?}", began.elapsed());
+        answer
     }
 }

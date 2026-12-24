@@ -1,6 +1,7 @@
 //! Which links of a message are files, and where in them they point.
 
 use nsh_core::prelude::*;
+use vanish_client::chat::Mentions;
 
 use super::rows::shared;
 use super::{chips, notes};
@@ -15,6 +16,14 @@ pub struct ChatFileLink {
     pub column: Option<u32>,
 }
 
+/// A chat that a link names.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct ChatLinked {
+    /// Another server than the chat's.
+    pub server: Option<SharedString>,
+    pub thread: SharedString,
+}
+
 /// Links of messages.
 #[module]
 pub struct ChatLinks;
@@ -25,13 +34,13 @@ impl ChatLinks {
     pub fn file_link(url: String) -> Option<ChatFileLink> {
         file_link(&url)
     }
+}
 
-    /// The text as the text view reads it: its files and contexts marked for chips, its alerts with
-    /// titles. Null when there is nothing to change.
-    pub fn marked(text: String) -> Option<String> {
-        let rewritten = notes::rewritten(&text);
-        chips::marked(rewritten.as_deref().unwrap_or(&text)).or(rewritten)
-    }
+/// The text as the text view reads it: its files, contexts and names marked for chips, its alerts
+/// with titles. None when there is nothing to change.
+pub(super) fn marked(text: &str, names: &Mentions) -> Option<String> {
+    let rewritten = notes::rewritten(text);
+    chips::marked(rewritten.as_deref().unwrap_or(text), names).or(rewritten)
 }
 
 pub(super) fn file_link(url: &str) -> Option<ChatFileLink> {
@@ -71,6 +80,26 @@ impl ChatFileLink {
     }
 }
 
+/// The environment and the id of the chat that a link names, as agents write them:
+/// `vanish-thread://v2/environment/thread`. Older ones name no environment.
+pub(super) fn thread(url: &str) -> Option<(Option<String>, String)> {
+    let (scheme, rest) = url.split_once("://")?;
+    if !matches!(scheme, "vanish-thread" | "t3-thread") {
+        return None;
+    }
+    let (version, path) = rest.split_once('/')?;
+    let (environment, thread) = match version {
+        "v1" => (None, path),
+        "v2" => {
+            let (environment, thread) = path.split_once('/')?;
+            (Some(decoded(environment)), thread)
+        }
+        _ => return None,
+    };
+    let whole = !thread.is_empty() && !thread.contains('/');
+    whole.then(|| (environment, decoded(thread)))
+}
+
 pub(super) fn has_drive(text: &str) -> bool {
     let bytes = text.as_bytes();
     bytes.len() > 2
@@ -89,7 +118,7 @@ fn has_scheme(text: &str) -> bool {
     !line && !scheme.is_empty() && scheme.chars().all(word)
 }
 
-fn decoded(text: &str) -> String {
+pub(super) fn decoded(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;

@@ -23,7 +23,7 @@ pub use vanish_ssh::{DiscoveredHost, HostSource, ServerBinaries, SshOptions, Ssh
 pub use crate::diagnosis::{Diagnosis, Hop, HopResult};
 use crate::hub::{Hub, Job};
 pub use crate::saved::LOCAL;
-pub use crate::tailnet::program as tailscale_program;
+pub use vanish_tailnet::program as tailscale_program;
 
 pub struct Options {
     /// Where the list is kept.
@@ -35,7 +35,8 @@ pub struct Options {
     pub askpass: Option<PathBuf>,
     /// Whose `.ssh` folder names known servers.
     pub home: Option<PathBuf>,
-    pub tailscale: PathBuf,
+    /// From [`tailscale_program`]. Without it Tailscale counts as not installed.
+    pub tailscale: Option<PathBuf>,
     /// Called on this crate's thread when [`Machines::snapshot`] has something new.
     pub on_change: Box<dyn Fn() + Send + Sync>,
 }

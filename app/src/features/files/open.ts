@@ -86,6 +86,13 @@ export async function openFile(chat: ChatRef | null, path: string, options: Open
   openSurface("file", { resource: target, title: fileName(target), preview: options.preview, place, replaces: "files" });
 }
 
+/** The path of a file in the chat's folder; null for one that lies elsewhere. */
+export function relativePath(chat: ChatRef | null, path: string) {
+  const { path: folder } = folderNow(workspaceOf(chat));
+  const inside = folder ? insideOf(folder, path) : path;
+  return isAbsolute(inside) ? null : inside;
+}
+
 /** The whole path of a file of the chat, as its machine writes it. */
 export async function fullPath(chat: ChatRef | null, path: string) {
   return wholePath(folderNow(workspaceOf(chat)).path ?? "", path);
@@ -99,6 +106,12 @@ export async function copyText(text: string, what: string) {
 export async function saveCopy(server: string, folder: string, path: string) {
   const target = await FileDialog.saveFile({ fileName: fileName(path) });
   if (target) await attempt("Could not save the file", Files.save(server, folder, path, target));
+}
+
+/** The same for a file of a chat. */
+export function saveCopyOf(chat: ChatRef | null, path: string) {
+  const at = workspaceOf(chat);
+  return saveCopy(at.server, folderNow(at).path ?? "", path);
 }
 
 // Editors
@@ -173,6 +186,17 @@ export const editorEntries = (server: string, path: string, place: FilePlace = {
     }));
 
 /** The entries of the menu on a file's name or link, in the original's order. */
+/** What the file manager is called where the chat's files are, when that is this computer. */
+export function revealLabelOf(chat: ChatRef | null) {
+  const folder = folderNow(workspaceOf(chat));
+  return folder.local ? revealLabel(folder.windows) : null;
+}
+
+export function revealIn(chat: ChatRef | null, path: string) {
+  const at = workspaceOf(chat);
+  void reveal(at.server, wholePath(folderNow(at).path ?? "", path));
+}
+
 export function fileMenu(chat: ChatRef | null, path: string, place: FilePlace = {}): MenuEntry[] {
   const at = workspaceOf(chat);
   const folder = folderNow(at);

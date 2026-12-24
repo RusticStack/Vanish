@@ -6,6 +6,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::links;
+use crate::contracts::ComposerContextRecord;
+use crate::preview::NOTE_DETAILS;
 use crate::{Id, ServerSnapshot};
 
 /// UTF-16 units of the title a new chat starts with.
@@ -51,6 +53,17 @@ pub enum DraftContext {
         label: String,
         path: String,
     },
+    /// A note on a page of the chat's browser.
+    PreviewAnnotation {
+        id: String,
+        label: String,
+        page_url: String,
+        page_title: Option<String>,
+        comment: String,
+        target_summary: String,
+        /// See [`crate::preview::note_details`].
+        details: serde_json::Map<String, Value>,
+    },
 }
 
 impl DraftContext {
@@ -59,6 +72,7 @@ impl DraftContext {
             Self::ReviewComment { .. } => "review-comment",
             Self::Terminal { .. } => "terminal",
             Self::Mention { .. } => "mention",
+            Self::PreviewAnnotation { .. } => "preview-annotation",
         }
     }
 
@@ -66,7 +80,8 @@ impl DraftContext {
         match self {
             Self::ReviewComment { id, label, .. }
             | Self::Terminal { id, label, .. }
-            | Self::Mention { id, label, .. } => (id, label),
+            | Self::Mention { id, label, .. }
+            | Self::PreviewAnnotation { id, label, .. } => (id, label),
         }
     }
 
@@ -110,6 +125,22 @@ impl DraftContext {
                 "text": text,
             }),
             Self::Mention { path, .. } => json!({ "path": path }),
+            Self::PreviewAnnotation {
+                page_url,
+                page_title,
+                comment,
+                target_summary,
+                details,
+                ..
+            } => {
+                let mut record = Value::Object(details.clone());
+                record["annotationId"] = json!(id);
+                record["pageUrl"] = json!(page_url);
+                record["pageTitle"] = json!(page_title);
+                record["comment"] = json!(comment);
+                record["targetSummary"] = json!(target_summary);
+                record
+            }
         };
         record["version"] = json!(1);
         record["contextId"] = json!(id);
@@ -212,6 +243,46 @@ pub fn message_text(
     (sent, context)
 }
 
+/// A sent message as the draft it was: its text without the links to what stands beside it, and
+/// those parts as a draft keeps them.
+#[must_use]
+pub fn draft_of(text: &str, records: &[ComposerContextRecord]) -> (String, Vec<Value>) {
+    let mut text = text.to_owned();
+    let mut parts = Vec::new();
+    for record in records {
+        let Ok(mut value) = serde_json::to_value(record) else {
+            continue;
+        };
+        let field = |name: &str| value[name].as_str().unwrap_or_default().to_owned();
+        let (kind, id, label) = (field("kind"), field("contextId"), field("label"));
+        let is_part = matches!(
+            &*kind,
+            "review-comment" | "terminal" | "mention" | "preview-annotation"
+        );
+        // Files come back by themselves, and a chat stays a link in the text.
+        if !is_part && !matches!(&*kind, "image" | "file") {
+            continue;
+        }
+        text = text.replace(&links::context_link(&kind, &id, &label), "");
+        if is_part {
+            value["id"] = json!(id);
+            if kind == "review-comment" && value["fenceLanguage"].is_null() {
+                value["fenceLanguage"] = json!("diff");
+            }
+            if kind == "preview-annotation" {
+                let details = NOTE_DETAILS
+                    .iter()
+                    .filter_map(|name| Some(((*name).to_owned(), value.get(name)?.clone())));
+                value["details"] = Value::Object(details.collect());
+            }
+            parts.push(value);
+        }
+    }
+    let text = text.trim();
+    let text = if text == ONLY_FILES { "" } else { text };
+    (text.to_owned(), parts)
+}
+
 /// The title a new chat has until the server makes a better one.
 #[must_use]
 pub fn title_seed(text: &str, contexts: &[DraftContext], first_file: Option<&str>) -> String {
@@ -247,6 +318,7 @@ mod tests {
     use vanish_contracts::OrchestrationMessageContext;
 
     use super::*;
+    use crate::preview::{note_details, wire::Note};
 
     fn excerpt() -> DraftContext {
         serde_json::from_value(json!({
@@ -266,11 +338,30 @@ mod tests {
             thread: "t-9".into(),
             title: "Old [chat]".to_owned(),
         };
-        let (sent, context) = message_text(&text, &[excerpt()], &[linked], false);
-        assert!(sent.ends_with("\n\n[Build lines 3 to 4](t3-context://v1/terminal/c1)"));
+        let note = json!({
+            "kind": "preview-annotation", "id": "c2", "label": "Too wide", "pageUrl": "http://h/",
+            "pageTitle": null, "comment": "Too wide", "targetSummary": "1 marked region",
+            "details": note_details(&Note {
+                page_url: "http://h/".to_owned(), page_title: None, elements: vec![],
+                element_ids: vec![], regions: 1, strokes: 0, style_changes: vec![], picture: None,
+            }),
+        });
+        let contexts = [excerpt(), serde_json::from_value(note).unwrap()];
+        let (sent, context) = message_text(&text, &contexts, &[linked], false);
+        assert!(sent.ends_with(
+            "\n\n[Build lines 3 to 4](t3-context://v1/terminal/c1) [Too wide](t3-context://v1/preview-annotation/c2)"
+        ));
         let context: OrchestrationMessageContext =
             serde_json::from_value(context.unwrap()).unwrap();
-        assert_eq!(context.records.len(), 2);
+        assert_eq!(context.records.len(), 3);
+
+        let (back, parts) = draft_of(&sent, &context.records);
+        assert_eq!(back, text);
+        let parts: Vec<DraftContext> = parts
+            .into_iter()
+            .map(|part| serde_json::from_value(part).unwrap())
+            .collect();
+        assert_eq!(parts, contexts);
     }
 
     #[test]

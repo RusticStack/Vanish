@@ -143,6 +143,55 @@ pub(crate) fn of_thread(shell: &ThreadShell) -> PullRequests {
     }
 }
 
+/// The outcome of a pull request's checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Checks {
+    Passing,
+    Failing,
+    Pending,
+}
+
+/// The pull request a thread is about, for wherever only one fits.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ThreadPullRequest {
+    pub shown: PullRequest,
+    pub state: PullRequestState,
+    /// Known only while the server watches it.
+    pub checks: Option<Checks>,
+}
+
+#[must_use]
+pub fn pull_request(shell: &ThreadShell) -> Option<ThreadPullRequest> {
+    let links: Vec<&Link> = visible(shell).collect();
+    if let Some(link) = current(&links) {
+        return Some(ThreadPullRequest {
+            shown: PullRequest {
+                number: link.number,
+                url: link.url.clone(),
+            },
+            state: state_of(link),
+            checks: link.watch.as_ref().and_then(|watch| {
+                if !watch.failed_checks.is_empty() {
+                    Some(Checks::Failing)
+                } else if watch.passed {
+                    Some(Checks::Passing)
+                } else {
+                    // Not pending and not passed: the repository has none.
+                    (watch.checks_pending != Some(false)).then_some(Checks::Pending)
+                }
+            }),
+        });
+    }
+    of_branch(shell).map(|branch| ThreadPullRequest {
+        shown: PullRequest {
+            number: branch.number,
+            url: branch.url.clone(),
+        },
+        state: PullRequestState::Open,
+        checks: None,
+    })
+}
+
 /// The state of one link; what is not known yet counts as open.
 pub(crate) fn state_of(link: &Link) -> PullRequestState {
     match &link.snapshot {
@@ -346,4 +395,68 @@ fn landed_before_linked(link: &Link, parent: &Link) -> bool {
         .or_else(|| at(&snapshot.closed_at))
         .and_then(|at| parse(&at));
     matches!((landed, parse(&parent.linked_at)), (Some(landed), Some(linked)) if landed < linked)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::super::sample::home;
+    use super::*;
+
+    fn link(number: u64, state: &str, watch: &Value) -> Value {
+        json!({
+            "host": "github.com", "repository": "a/b", "number": number,
+            "url": format!("https://github.com/a/b/pull/{number}"),
+            "source": "agent", "linkedAt": format!("2026-01-0{number}T00:00:00.000Z"),
+            "snapshot": {
+                "state": state, "title": "Title", "headBranch": format!("branch-{number}"),
+                "baseBranch": "main", "isDraft": false, "updatedAt": null,
+                "syncedAt": "2026-01-09T00:00:00.000Z",
+            },
+            "stack": null, "watch": watch,
+        })
+    }
+
+    fn watch(failed: &[&str], passed: bool) -> Value {
+        json!({
+            "startedAt": "2026-01-01T00:00:00.000Z", "headSha": null, "failedChecks": failed,
+            "passed": passed, "remarksThrough": "2026-01-01T00:00:00.000Z", "remarkIds": [],
+            "conflicting": false, "wakes": 0,
+        })
+    }
+
+    fn of(links: &[Value]) -> Option<(u64, PullRequestState, Option<Checks>)> {
+        let mut server = home(&[("one", json!({ "pullRequests": links }))]);
+        let threads = std::mem::take(&mut server.chats.threads);
+        let found = pull_request(threads.values().next()?)?;
+        Some((found.shown.number, found.state, found.checks))
+    }
+
+    #[test]
+    fn a_title_names_the_open_one_and_what_its_checks_say() {
+        use PullRequestState::{Merged, Open};
+        let none = Value::Null;
+        assert_eq!(of(&[]), None);
+        assert_eq!(
+            of(&[
+                link(1, "merged", &none),
+                link(2, "closed", &none),
+                link(3, "open", &none)
+            ]),
+            Some((3, Open, None))
+        );
+        assert_eq!(
+            of(&[link(1, "merged", &watch(&[], true))]),
+            Some((1, Merged, Some(Checks::Passing)))
+        );
+        assert_eq!(
+            of(&[link(1, "open", &watch(&["lint"], false))]),
+            Some((1, Open, Some(Checks::Failing)))
+        );
+        assert_eq!(
+            of(&[link(1, "open", &watch(&[], false))]),
+            Some((1, Open, Some(Checks::Pending)))
+        );
+    }
 }

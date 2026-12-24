@@ -17,9 +17,10 @@ use vanish_core::dispatch::launch::{LaunchError, LaunchInput, Launched, Launches
 use vanish_core::dispatch::{CommandSink as _, Dispatcher};
 use vanish_core::model::{DispatchResult, Error, SettingsSource as _};
 use vanish_core::store::reads;
+use vanish_core::threads::instance_enabled;
 use vanish_workspace::attachments::id_thread_segment;
 
-use crate::host::records::{Records, instance_enabled};
+use crate::host::records::Records;
 use crate::rpc::blocking;
 
 #[derive(Debug, thiserror::Error)]
@@ -232,7 +233,7 @@ impl Intake {
             })
             .await?;
         if let Some((project_id, instance_id)) = found
-            && !instance_enabled(&self.records.settings.settings(), &project_id, &instance_id)
+            && !instance_enabled(&self.records.settings.settings(), Some(&project_id), &instance_id)
         {
             return Err(IntakeError::Refused(format!(
                 "Provider instance \"{instance_id}\" is disabled for project {project_id}."

@@ -4,7 +4,7 @@ import { Scroll, Text, View } from "nsh";
 import { client } from "../../shell/api";
 import { FamilySections } from "../../shell/family";
 import { chooseEditor, editorsOf, openInEditor, preferredEditor } from "../../shell/files";
-import { BranchPicker, GitSection, workspaceChoice, WorkspacePicker } from "../../shell/git";
+import { GitSection, workspaceChoice, WorkspacePicker } from "../../shell/git";
 import { ContextMenu, cx, EditorIcon, Icon, onPhone } from "../../ui";
 import { Automations } from "./automations";
 import { followPanel, type Beside, type ThreadPanelState } from "./data";
@@ -82,11 +82,7 @@ export function ThreadPanel(props: Beside) {
                 <If when={shows("scripts") && panel().folder}><Scripts chat={props.chat} server={props.server} projectId={props.projectId} panel={panel()} /></If>
                 <If when={git()}><Rule /></If>
                 <If when={git()}>
-                  {(project) => (
-                    <If when={props.chat} else={<BranchPicker chat={null} server={props.server} projectId={project()} layout="panel" />}>
-                      {(chat) => <GitSection chat={chat()} />}
-                    </If>
-                  )}
+                  {(project) => <GitSection chat={props.chat} server={props.server} projectId={project()} />}
                 </If>
                 <If when={props.chat}>
                   {(chat) => (

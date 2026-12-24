@@ -36,6 +36,7 @@ export interface InputProps {
   onChange?: (value: string) => void;
   onSubmit?: (value: string) => void;
   onKeyDown?: (key: string) => void;
+  onFocus?: () => void;
   onBlur?: () => void;
 }
 
@@ -74,7 +75,10 @@ export function Input(props: InputProps) {
         autoCorrect={false}
         autoCapitalize="none"
         testID={props.testID}
-        onFocus={editable.onFocus}
+        onFocus={() => {
+          editable.onFocus();
+          props.onFocus?.();
+        }}
         onBlur={() => {
           editable.onBlur();
           props.onBlur?.();

@@ -58,11 +58,19 @@ function Tile(props: { attachment: Attachment; onRemove: () => void; onRetry: ()
   );
 }
 
-const contextIcons: Record<DraftContext["kind"], IconName> = { "review-comment": "message-square-text", terminal: "square-terminal", mention: "file" };
+const contextIcons: Record<DraftContext["kind"], IconName> = { "review-comment": "message-square-text", terminal: "square-terminal", mention: "file", "preview-annotation": "globe" };
 
 function ContextDetails(props: { context: DraftContext }) {
   const context = props.context;
   if (context.kind === "mention") return <Text class="text-xs text-popover-foreground">{context.path}</Text>;
+  if (context.kind === "preview-annotation")
+    return (
+      <View class="gap-2">
+        <Text class="text-xs font-medium text-popover-foreground">{context.pageTitle ?? context.pageUrl}</Text>
+        <Text class="text-xs text-muted-foreground">{[context.pageTitle && context.pageUrl, context.targetSummary].filter(Boolean).join(" · ")}</Text>
+        <If when={context.comment}>{(comment) => <Text class="text-sm text-popover-foreground">{comment()}</Text>}</If>
+      </View>
+    );
   const comment = context.kind === "review-comment";
   return (
     <View class="gap-2">

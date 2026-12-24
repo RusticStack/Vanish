@@ -3,7 +3,7 @@ import { type PanelProps, closeSurface, setTerminalOpen } from "../../shell/api"
 import { TerminalArea } from "./area";
 import { homeKey, homeOf, panelKeyOf } from "./state";
 
-export { runInTerminal } from "./state";
+export { runInTerminal, showTerminal } from "./state";
 
 export function TerminalPanel(props: PanelProps) {
   const home = () => homeOf(props.chat);

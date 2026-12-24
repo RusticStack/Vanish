@@ -150,14 +150,14 @@ fn check(model: &Model, timeline: &Timeline, before: &[Arc<Row>], update: &Updat
         if let RowKind::Message(message) = &row.kind
             && let Some(turn) = message.revert_turn_count
         {
-            let (scope, id) = timeline.rewind_target(u64::from(turn)).unwrap();
+            let target = timeline.rewind_target(u64::from(turn)).unwrap();
             let checkpoints = &model.context.checkpoints;
             let found = checkpoints
                 .iter()
-                .find(|checkpoint| checkpoint.id.as_str() == id);
+                .find(|checkpoint| checkpoint.id.as_str() == target.checkpoint);
             assert_eq!(
                 found.map(|checkpoint| checkpoint.scope_id.as_str()),
-                Some(&*scope),
+                Some(&*target.scope),
                 "{what}"
             );
         }

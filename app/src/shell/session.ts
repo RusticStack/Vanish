@@ -22,6 +22,8 @@ Application.on("quit", async () => {
 
 /** Call once as the shell starts. */
 export function useSession() {
+  // How long a start took can be read off the log: the first of these frames is on screen by the second.
+  requestAnimationFrame(() => requestAnimationFrame(() => Diagnostics.note("first picture")));
   effect(() => Live.setVisible(lifecycle() !== "background"));
   effect(() => Live.setOnline(network().online));
   effect(() => {

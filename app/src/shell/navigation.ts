@@ -16,7 +16,7 @@ export const settingsPages = [
 export type SettingsPage = (typeof settingsPages)[number];
 
 /** Pages that come with a feature still to be built. Take a page out here and it is back everywhere. */
-const toCome: readonly SettingsPage[] = ["snapshots", "browser", "devices"];
+const toCome: readonly SettingsPage[] = ["snapshots", "devices"];
 /** What only one of the two forms of the app has. */
 const deskOnly: readonly SettingsPage[] = ["keybindings", "orca"];
 const phoneOnly: readonly SettingsPage[] = ["notifications"];

@@ -2,7 +2,7 @@
 import { cleanup, Clipboard, Image, Scroll, signal, Text, View, type JSX, type PressEvent, type ScrollRef } from "nsh";
 import type { ChatIcon, ChatLine, ChatLogo, ChatTime } from "vanish-native";
 import { Button, cx, Icon, toast, tooltip, type IconName, type IconSize } from "../../ui";
-import { once } from "./view";
+import { once, type ChatView } from "./view";
 
 /** Shown while the pointer is over the row or something in it has the focus. It keeps its room. */
 export const onHover = "opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none";
@@ -84,18 +84,20 @@ export function CopyButton(props: { text: () => string | null | undefined; label
 }
 
 /** Text that is a button and looks like text. */
-export function TextButton(props: { label: string; hint?: string; accessibilityLabel?: string; tone?: "muted" | "foreground" | "primary"; class?: string; onPress: (event: PressEvent) => void }) {
+export function TextButton(props: { label: string; hint?: string; accessibilityLabel?: string; tone?: "muted" | "foreground" | "primary"; disabled?: boolean; class?: string; onPress: (event: PressEvent) => void }) {
   return (
     <View
       role="button"
-      class={cx("group shrink-0 rounded-sm focus-visible:ring-2 focus-visible:ring-ring", props.class)}
+      class={cx("group shrink-0 rounded-sm focus-visible:ring-2 focus-visible:ring-ring", props.disabled && "opacity-64", props.class)}
+      disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       tooltip={props.hint ? tooltip(props.hint) : undefined}
       onPress={props.onPress}
     >
       <Text
         class={cx(
-          "select-none truncate group-hover:underline",
+          "select-none truncate",
+          !props.disabled && "group-hover:underline",
           props.tone === "primary" ? "text-info-foreground" : props.tone === "foreground" ? "text-foreground" : "text-muted-foreground",
         )}
       >
@@ -124,10 +126,11 @@ export function took(ms: number): string {
   return parts(Math.round(ms / 1000));
 }
 
-/** Counts up from a time while it is on screen. */
-export function Counting(props: { since: number; before?: string; class?: string }) {
+/** Counts up from a time of the chat's server while it is on screen. */
+export function Counting(props: { view: ChatView; since: number; before?: string; class?: string }) {
   const now = clock();
-  return <Text class={cx("text-xs text-muted-foreground tabular-nums", props.class)}>{(props.before ?? "") + elapsed(now() - props.since)}</Text>;
+  const passed = () => now() + props.view.state().clockAhead - props.since;
+  return <Text class={cx("text-xs text-muted-foreground tabular-nums", props.class)}>{(props.before ?? "") + elapsed(passed())}</Text>;
 }
 
 /** The time now, once a second while the caller is on screen. */
@@ -142,7 +145,7 @@ export function clock() {
 const NEAR = 8;
 
 /** A box that scrolls and, while more comes, stays at its end unless the reader went elsewhere. */
-export function Follow(props: { live: boolean; class?: string; contentClass?: string; label: string; children: JSX.Element }) {
+export function Follow(props: { live: boolean; class?: string; contentClass?: string; height?: number | null; label: string; children: JSX.Element; onHeight?: (height: number) => void }) {
   let box: ScrollRef | null = null;
   let follows = true;
   return (
@@ -150,7 +153,9 @@ export function Follow(props: { live: boolean; class?: string; contentClass?: st
       ref={(node: ScrollRef) => (box = node)}
       class={props.class}
       contentClass={props.contentClass}
+      style={{ height: props.height ?? undefined }}
       accessibilityLabel={props.label}
+      onLayout={(event) => props.onHeight?.(event.bounds.size.height)}
       onScroll={(event) => (follows = event.contentSize.height - event.offset.y - event.size.height <= NEAR)}
     >
       <View

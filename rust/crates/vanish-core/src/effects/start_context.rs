@@ -46,7 +46,7 @@ pub(super) struct Loaded {
     pub run_items: Vec<OrchestrationV2TurnItem>,
     /// The prompts of the fresh-context runs, which tell scheduled ones apart.
     pub fresh_prompts: Vec<OrchestrationV2TurnItem>,
-    /// The request of every run that has one.
+    /// The request of every run that has one; empty when no part of this start looks at them.
     pub messages: HashMap<MessageId, OrchestrationV2ConversationMessage>,
     pub session: Option<OrchestrationV2ProviderSession>,
     pub project: Option<ProjectRecord>,
@@ -125,10 +125,18 @@ pub(super) fn load(conn: &Connection, thread_id: &ThreadId, run_id: &RunId) -> R
             .filter(|item| item.item_type() == "user_message")
             .cloned(),
     );
+    let handoffs = reads::context_handoffs(conn, thread_id)?;
+    // Only handoffs, a resend and a slash command look at the requests of other runs, and reading
+    // them all would make every start of a long chat pay for its whole length.
     let mut messages = HashMap::new();
-    for source in &runs {
-        if let Some(message) = reads::message(conn, &source.user_message_id)? {
-            messages.insert(message.id.clone(), message);
+    if !handoffs.is_empty()
+        || run.manual_continuation_of_run_id.is_some()
+        || message.text.trim_start().starts_with('/')
+    {
+        for source in &runs {
+            if let Some(message) = reads::message(conn, &source.user_message_id)? {
+                messages.insert(message.id.clone(), message);
+            }
         }
     }
     let session = reads::provider_sessions(conn, thread_id)?
@@ -137,7 +145,7 @@ pub(super) fn load(conn: &Connection, thread_id: &ThreadId, run_id: &RunId) -> R
     let project = reads::project(conn, &thread.project_id)?;
     Ok(Load::Ready(Box::new(Loaded {
         turns: reads::provider_turns(conn, thread_id)?,
-        handoffs: reads::context_handoffs(conn, thread_id)?,
+        handoffs,
         transfers: reads::context_transfers(conn, thread_id)?,
         thread,
         run,
@@ -155,6 +163,11 @@ pub(super) fn load(conn: &Connection, thread_id: &ThreadId, run_id: &RunId) -> R
         session,
         project,
     })))
+}
+
+/// Whether a run's request was a command to the provider, not a prompt.
+pub(super) fn is_slash_request(message: &OrchestrationV2ConversationMessage) -> bool {
+    wire(&message.role) == "user" && is_slash_command(&message.text)
 }
 
 pub(super) fn delivered(turn: &OrchestrationV2ProviderTurn) -> bool {
@@ -183,8 +196,7 @@ impl Loaded {
     }
 
     pub(super) fn is_slash_run(&self, run: &OrchestrationV2Run) -> bool {
-        self.message_of(run)
-            .is_some_and(|message| wire(&message.role) == "user" && is_slash_command(&message.text))
+        self.message_of(run).is_some_and(is_slash_request)
     }
 
     pub(super) fn delivered_attempts(&self) -> HashSet<&RunAttemptId> {
@@ -439,7 +451,9 @@ impl Loaded {
             .iter()
             .filter_map(|turn| turn.run_attempt_id.as_ref())
             .collect();
-        let ordinal_of = |id: &RunId| self.run_by_id(id).map_or(0, |run| run.ordinal);
+        let ordinals: HashMap<&RunId, u64> =
+            self.runs.iter().map(|run| (&run.id, run.ordinal)).collect();
+        let ordinal_of = |id: &RunId| ordinals.get(id).copied().unwrap_or(0);
         let mut started: Vec<_> = self
             .attempts
             .iter()

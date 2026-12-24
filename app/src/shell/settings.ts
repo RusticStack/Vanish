@@ -1,6 +1,7 @@
 // Settings of this device, kept in the app's own storage. Server settings are not here.
 import { signal, Storage, untracked } from "nsh";
 import { onPhone } from "../ui/form";
+import type { BrowserAppearance, BrowserProfileRow, BrowserSearch, BrowserSize } from "vanish-native";
 
 export interface DeviceSettings {
   sidebarOpen: boolean;
@@ -71,6 +72,19 @@ export interface DeviceSettings {
   boringSidebarEnabled: boolean;
   boringSidebarMultilineRows: boolean;
   sidebarThreadGroupTint: boolean;
+  /** Where links of chats and terminals open. */
+  browserLinkTarget: "system" | "app";
+  /** Null: a new tab fills its panel. */
+  browserDefaultViewport: BrowserSize | null;
+  browserDefaultZoomFactor: number;
+  browserDefaultAppearance: BrowserAppearance;
+  browserAutoShowFloatingPreview: boolean;
+  /** The user's own, beside the two that are always there. */
+  browserProfiles: readonly BrowserProfileRow[];
+  browserDefaultProfileId: string;
+  browserSearchEngine: BrowserSearch;
+  browserCustomSearchUrl: string;
+  browserRecordingFrameRate: 30 | 60;
 }
 
 export const ZOOM = { min: 80, max: 150, step: 10 };
@@ -135,6 +149,16 @@ export const deviceDefaults: DeviceSettings = {
   boringSidebarEnabled: false,
   boringSidebarMultilineRows: false,
   sidebarThreadGroupTint: false,
+  browserLinkTarget: "system",
+  browserDefaultViewport: null,
+  browserDefaultZoomFactor: 1,
+  browserDefaultAppearance: "system",
+  browserAutoShowFloatingPreview: true,
+  browserProfiles: [],
+  browserDefaultProfileId: "default",
+  browserSearchEngine: "duckduckgo",
+  browserCustomSearchUrl: "",
+  browserRecordingFrameRate: 30,
 };
 
 const KEY = "vanish.settings";

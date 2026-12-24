@@ -1,47 +1,28 @@
 // Above the list: search, which projects and servers it shows, and a new thread.
-import { computed, Scroll, signal, Text, untracked, View, type InputRef } from "nsh";
+import { computed, signal, Text, untracked, View, type InputRef } from "nsh";
 import { client, shiftHeld, shortcutFor } from "../../shell/api";
-import { Button, cx, focusKeys, focusRing, Icon, Input, onPhone, phone, Popover, SearchInput } from "../../ui";
+import { Button, focusKeys, Popover, SearchInput } from "../../ui";
 import { newThread, newThreadIn } from "./actions";
 import { Choice } from "./choice";
 import { sidebarData, type ProjectEntry } from "./data";
 import { addProjectAfter } from "./add-project";
-import { pinProject, projectSettings } from "./menus";
-import { findProjects } from "./move-dialog";
+import { projectSettings } from "./menus";
 import { ProjectBadge } from "./project-badge";
+import { ProjectList, type ProjectChoice } from "./project-list";
 import { openPicked, pickBy, query, searchFocus, setQuery } from "./search";
 import { scoped, scopeTo, toggleServer, viewed } from "./state";
 
-function ProjectLine(props: { project: ProjectEntry; close: () => void }) {
-  const shown = () => viewed("scope").includes(props.project.key);
+/** Two of the projects shown, the second laid over the first. */
+function ScopeMarks() {
   return (
-    <View
-      class={cx("group min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", phone("min-h-12"), focusRing)}
-      role="menuitem"
-      focusable
-      accessible
-      accessibilityLabel={props.project.title}
-      accessibilityState={{ checked: shown() }}
-      onPress={(event) => {
-        scopeTo(props.project.key, event.modifiers.shift);
-        if (!event.modifiers.shift) props.close();
-      }}
-    >
-      <ProjectBadge project={props.project.key} title={props.project.title} />
-      <Text class="min-w-0 flex-1 truncate text-sm text-popover-foreground">{props.project.title}</Text>
-      <View class={props.project.pinned || onPhone() ? "flex" : "hidden group-hover:flex"}>
-        <Button
-          size="icon-micro"
-          variant="ghost-muted"
-          icon={props.project.pinned ? "pin-off" : "pin"}
-          hint={props.project.pinned ? "Unpin project" : "Pin project"}
-          onPress={() => void pinProject(props.project.key, !props.project.pinned)}
-        />
-      </View>
-      <View class={onPhone() ? "flex" : "hidden group-hover:flex"}>
-        <Button size="icon-micro" variant="ghost-muted" icon="settings" hint="Project settings" onPress={() => { props.close(); projectSettings(props.project); }} />
-      </View>
-      <If when={shown()}><Icon name="check" size="sm" tone="foreground" /></If>
+    <View class="flex-row items-center">
+      <Each of={scoped().slice(0, 2)} key={(project) => project.key}>
+        {(project, index) => (
+          <View class={index() > 0 ? "-ml-1 rounded bg-sidebar p-px" : ""}>
+            <ProjectBadge project={project().key} title={project().title} />
+          </View>
+        )}
+      </Each>
     </View>
   );
 }
@@ -49,21 +30,33 @@ function ProjectLine(props: { project: ProjectEntry; close: () => void }) {
 /** Which projects and servers the list shows. */
 export function ScopeMenu() {
   const open = signal(false);
-  const filter = signal("");
   const close = () => open.set(false);
   const adding = addProjectAfter();
-  const found = computed(() => findProjects(filter()));
-  const first = () => scoped()[0];
+  const choices = (found: ProjectEntry[], searching: boolean): ProjectChoice[] => [
+    ...(searching
+      ? []
+      : [
+          { key: "add", icon: "folder-plus" as const, label: "Add project", pick: () => { adding.ask(); close(); } },
+          { key: "all", icon: "folder" as const, label: "All projects", chosen: scoped().length === 0, pick: () => { close(); scopeTo(null); } },
+        ]),
+    ...found.map((project) => ({
+      key: project.key,
+      label: project.title,
+      project,
+      chosen: viewed("scope").includes(project.key),
+      pick: (add: boolean) => {
+        scopeTo(project.key, add);
+        if (!add) close();
+      },
+    })),
+  ];
   const servers = () => client().connections();
   const filtered = () => viewed("hiddenServers").some((key) => servers().some((server) => server.server === key));
   return (
     <View>
     <Popover
       open={open()}
-      onOpenChange={(next) => {
-        filter.set("");
-        open.set(next);
-      }}
+      onOpenChange={open.set}
       padding="none"
       align="start"
       class="w-72 p-1"
@@ -79,20 +72,11 @@ export function ScopeMenu() {
             accessibilityLabel={scoped().length > 0 ? `Shown: ${scoped().map((project) => project.title).join(", ")}` : "Filter threads"}
             hint="Filter by project"
           >
-            {first() ? <ProjectBadge project={first()!.key} title={first()!.title} /> : undefined}
+            {scoped().length > 0 ? <ScopeMarks /> : undefined}
           </Button>
       }
     >
-      <Input bare size="sm" icon="search" autoFocus={!onPhone()} placeholder="Search projects…" accessibilityLabel="Search projects" value={filter()} onChange={filter.set} />
-      <View class="my-1 h-px bg-border" />
-      <Choice icon="plus" label="Add project" onPress={() => { adding.ask(); close(); }} />
-      <Choice icon="folder" label="All projects" chosen={scoped().length === 0} onPress={() => { close(); scopeTo(null); }} />
-      <Scroll class="max-h-80">
-        <Each of={found()} key={(project) => project.key}>
-          {(project) => <ProjectLine project={project()} close={close} />}
-        </Each>
-      </Scroll>
-      <If when={found().length === 0}><Text class="px-2 py-2 text-xs text-muted-foreground">No projects found</Text></If>
+      <ProjectList choices={choices} onSettings={(project) => { close(); projectSettings(project); }} />
       <If when={servers().length > 1}>
         <View>
           <View class="my-1 h-px bg-border" />

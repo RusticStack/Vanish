@@ -18,7 +18,7 @@ use crate::core::{Control, Core, Session};
 use crate::mode::{Mode, Quiet};
 use crate::reach::{self, Reach, Trouble};
 use crate::{
-    ConnectionStatus, Failure, FailureReason, Phase, ServerKey, ServerTarget, Stage, Wake,
+    ConnectionStatus, Failure, FailureReason, Phase, ServerKey, ServerTarget, Stage, Wake, time,
 };
 
 const OPEN_TIMEOUT: Duration = Duration::from_secs(15);
@@ -639,6 +639,7 @@ async fn establish(
             changes.connection = true;
         }
     });
+    let asked = time::now();
     let first = async {
         let mut config = subscribe_config(&client, label).await?;
         match config.next_chunk().await {
@@ -653,7 +654,7 @@ async fn establish(
     let (config, events) = tokio::time::timeout(SETUP_TIMEOUT, first)
         .await
         .map_err(|_| timed_out(label))??;
-    let environment = config::first(core, key, target, &events)?;
+    let environment = config::first(core, key, target, asked, &events)?;
     if let Some(window) = environment.capabilities.ws_ack_window {
         client.set_ack_window(u32::try_from(window).unwrap_or(1));
     }

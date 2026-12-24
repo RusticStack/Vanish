@@ -19,7 +19,8 @@ export interface LiveList<R> {
 /** A value kept in Rust. */
 export function liveValue<T>(source: { now(): T; onChange: Listen<T> }): Accessor<T> {
   const value = signal(source.now());
-  source.onChange(value.set);
+  // The value that comes along may be an older one: nsh does not keep calls from Rust in order.
+  source.onChange(() => value.set(source.now()));
   return value;
 }
 

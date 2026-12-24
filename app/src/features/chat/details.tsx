@@ -1,13 +1,15 @@
 // What an opened line of work shows.
-import { cleanup, computed, effect, Scroll, Text, View, type JSX } from "nsh";
+import { cleanup, computed, effect, Scroll, signal, Text, View, type JSX } from "nsh";
 import { DiffView, TextView } from "nsh/base";
 import { ChatOutput, type ChatCommand, type ChatDetail, type ChatEdit, type ChatField, type ChatMissing, type ChatOutputText, type ChatQuestions, type ChatRead, type ChatRun, type ChatSearch, type ChatTodo, type ChatTool, type ChatWeb } from "vanish-native";
 import { fileMenu, openDiff, openFile } from "../../shell/files";
 import { codeFont, liveValue, setting } from "../../shell/api";
 import { Button, ContextMenu, cx, Icon, type IconName } from "../../ui";
 import type { Asset } from "./assets";
+import { AnswerFiles } from "./attachments";
 import { Picture } from "./images";
-import { openWeb } from "./links";
+import { Grip } from "./grip";
+import { openWeb } from "./web";
 import { Markdown } from "./markdown";
 import { CopyButton, Follow, Quiet, TextButton } from "./parts";
 import { dataOf, once, type ChatView } from "./view";
@@ -55,7 +57,13 @@ function Printed(props: { output: ChatOutputText }) {
   );
 }
 
-function Output(props: { output: ChatOutputText; running: boolean }) {
+function Output(props: { view: ChatView; line: string; output: ChatOutputText; running: boolean }) {
+  const chosen = () => props.view.kept<number | null>(`height:${props.line}`, null);
+  const shown = signal(0);
+  const resize = (height: number | null) => {
+    props.view.hold();
+    chosen().set(height);
+  };
   return (
     <If
       when={props.output.plain}
@@ -68,13 +76,14 @@ function Output(props: { output: ChatOutputText; running: boolean }) {
       }
     >
       <View class="group border-t border-border">
-        <Follow live={props.running} class="max-h-80" contentClass="px-3 py-1.5" label="Output">
+        <Follow live={props.running} class={chosen()() === null ? "max-h-80" : undefined} height={chosen()()} contentClass="px-3 py-1.5" label="Output" onHeight={shown.set}>
           <If when={props.output.cut}><Quiet>Earlier output not shown</Quiet></If>
           <Printed output={props.output} />
         </Follow>
         <View class="absolute right-2 top-1 select-none rounded-md bg-code opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
           <CopyButton label="Copy output" text={() => props.output.plain} />
         </View>
+        <Grip label="Resize command output" height={shown} onResize={resize} />
       </View>
     </If>
   );
@@ -100,6 +109,8 @@ const Absent = (props: { view: ChatView; line: string; detail: { loading: boolea
 );
 
 const LINES = 4;
+/** A cmdlet or a variable that gets a value. */
+const powershell = /(^|[|;(]\s*)([A-Z][a-z]+-[A-Z]\w+|\$\w+\s*=)/m;
 
 export function Command(props: { view: ChatView; line: string; command: ChatCommand }) {
   const full = () => props.view.kept(`command:${props.line}`, false);
@@ -110,7 +121,9 @@ export function Command(props: { view: ChatView; line: string; command: ChatComm
       <View class="group flex-row items-start gap-2 bg-foreground/5 px-3 py-1.5">
         <Text style={size()} class={cx(mono, "select-none text-muted-foreground")}>$</Text>
         <View class="min-w-0 flex-1 items-start gap-1">
-          <Text style={size()} class={cx(mono, "text-foreground/85", long() && !full()() && "line-clamp-4")}>{props.command.command}</Text>
+          <View class="w-full overflow-hidden" style={{ maxHeight: long() && !full()() ? LINES * size().lineHeight : undefined }}>
+            <Code class="w-full shrink-0" code={props.command.command} language={powershell.test(props.command.command) ? "powershell" : "bash"} />
+          </View>
           <If when={long()}>
             <TextButton
               class="text-xs font-medium"
@@ -128,20 +141,24 @@ export function Command(props: { view: ChatView; line: string; command: ChatComm
         </View>
       </View>
       <Each of={follows() ? [props.command.item] : []} key={(item) => item}>
-        {(item) => <Running server={props.view.chat!.server} thread={props.command.thread ?? props.view.chat!.thread} item={once(item)} before={props.command.output} />}
+        {(item) => <Running view={props.view} line={props.line} server={props.view.chat!.server} thread={props.command.thread ?? props.view.chat!.thread} item={once(item)} before={props.command.output} />}
       </Each>
       <If when={!follows()}><Absent view={props.view} line={props.line} detail={props.command} class="border-t border-border px-3 py-1.5" /></If>
-      <If when={!follows() && !props.command.loading && !props.command.missing}><Output output={props.command.output} running={props.command.running} /></If>
+      <If when={!follows() && !props.command.loading && !props.command.missing}><Output view={props.view} line={props.line} output={props.command.output} running={props.command.running} /></If>
     </View>
   );
 }
 
 /** What a command prints now. The row itself only learns the end of it. */
-function Running(props: { server: string; thread: string; item: string; before: ChatOutputText }) {
+function Running(props: { view: ChatView; line: string; server: string; thread: string; item: string; before: ChatOutputText }) {
   const source = new ChatOutput(props.server, props.thread, props.item);
   cleanup(() => source.dispose());
   const live = liveValue({ now: () => source.now(), onChange: (listener) => source.onChange(listener) });
-  return <Output output={live().started ? live().output : props.before} running />;
+  return (
+    <If when={live().started || !live().error} else={<View class="border-t border-border px-3 py-1.5"><Quiet failed>{`Couldn't load output: ${live().error}`}</Quiet></View>}>
+      <Output view={props.view} line={props.line} output={live().started ? live().output : props.before} running />
+    </If>
+  );
 }
 
 /** A file's name: opens the file, and has its menu. */
@@ -263,7 +280,41 @@ function Read(props: { view: ChatView; read: ChatRead }) {
   );
 }
 
+/** More marks than this in a line say nothing. */
+const MARKS = 20;
+const LONGEST = 1000;
+
+/** What a search looks for, unless its pattern is one that could take long. */
+function finder(pattern: string | null | undefined): RegExp | null {
+  if (!pattern) return null;
+  const slow = (pattern.match(/[*+?{]/g)?.length ?? 0) > 1 || (pattern.match(/\|/g)?.length ?? 0) > 3 || /\)[*+?{]/.test(pattern);
+  if (slow) return null;
+  try {
+    return new RegExp(pattern, "g");
+  } catch {
+    return new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, (sign) => `\\${sign}`), "g");
+  }
+}
+
+/** A line cut where the pattern begins and ends; every second piece is a match. */
+function pieces(line: string, find: RegExp | null): string[] {
+  if (!find || line.length > LONGEST) return [line];
+  const cut = (find: RegExp) => {
+    const parts: string[] = [];
+    let from = 0;
+    for (const match of line.matchAll(find)) {
+      if (!match[0] || parts.length >= 2 * MARKS) break;
+      parts.push(line.slice(from, match.index), match[0]);
+      from = match.index + match[0].length;
+    }
+    return [...parts, line.slice(from)];
+  };
+  const exact = cut(find);
+  return exact.length > 1 ? exact : cut(new RegExp(find.source, "gi"));
+}
+
 function Search(props: { view: ChatView; search: ChatSearch }) {
+  const find = computed(() => finder(props.search.looked));
   return (
     <View class={cx("mt-1", frame)}>
       <If when={props.search.pattern}>{(pattern) => <Text style={size()} class={cx(mono, "border-b border-border px-2.5 py-1.5 text-foreground/85")}>{pattern()}</Text>}</If>
@@ -279,7 +330,9 @@ function Search(props: { view: ChatView; search: ChatSearch }) {
                 {(line) => (
                   <View class="flex-row gap-3">
                     <If when={line().line != null}><Text style={size()} class={cx(mono, "w-9 shrink-0 select-none text-right text-muted-foreground/60 tabular-nums")}>{String(line().line)}</Text></If>
-                    <Text style={size()} class={cx(mono, "line-clamp-3 min-w-0 flex-1 text-muted-foreground")}>{line().text}</Text>
+                    <Text style={size()} class={cx(mono, "line-clamp-3 min-w-0 flex-1 text-muted-foreground")}>
+                      {pieces(line().text, find()).map((piece, at) => (at % 2 === 0 ? piece : <Text class="bg-warning/20 text-foreground">{piece}</Text>))}
+                    </Text>
                   </View>
                 )}
               </Each>
@@ -344,10 +397,20 @@ function Todo(props: { todo: ChatTodo }) {
 
 function Field(props: { field: ChatField }) {
   return (
-    <Text style={size()} class={mono}>
-      <Text class="text-muted-foreground">{`${props.field.name} `}</Text>
-      <Text class="text-foreground/85">{props.field.value}</Text>
-    </Text>
+    <If
+      when={props.field.json}
+      else={
+        <Text style={size()} class={mono}>
+          <Text class="text-muted-foreground">{`${props.field.name} `}</Text>
+          <Text class="text-foreground/85">{props.field.value}</Text>
+        </Text>
+      }
+    >
+      <View class="gap-0.5">
+        <If when={props.field.name}>{(name) => <Text style={size()} class={cx(mono, "text-muted-foreground")}>{name()}</Text>}</If>
+        <Box label={props.field.name || "Arguments"}><Code code={props.field.value} language="json" /></Box>
+      </View>
+    </If>
   );
 }
 
@@ -384,7 +447,7 @@ function Tool(props: { view: ChatView; line: string; tool: ChatTool }) {
   );
 }
 
-function Questions(props: { asked: ChatQuestions }) {
+function Questions(props: { view: ChatView; asked: ChatQuestions }) {
   return (
     <View class="mt-1 gap-2">
       <Each of={props.asked.questions} key={(_, at) => at}>
@@ -392,6 +455,7 @@ function Questions(props: { asked: ChatQuestions }) {
           <View class="gap-1">
             <Text class="text-sm text-muted-foreground">{asked().question}</Text>
             <Text class="pl-3 text-sm text-foreground/80">{asked().answer ?? asked().options.map((option) => `• ${option}`).join("\n")}</Text>
+            <If when={asked().files.length > 0}><AnswerFiles view={props.view} files={asked().files} /></If>
           </View>
         )}
       </Each>
@@ -441,7 +505,7 @@ export function Detail(props: { view: ChatView; line: string; detail: ChatDetail
       }
       case "question": {
         const asked = data(now);
-        return <Questions asked={asked()} />;
+        return <Questions view={props.view} asked={asked()} />;
       }
       case "thought": {
         const thought = data(now);

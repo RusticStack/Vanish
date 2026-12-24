@@ -1,6 +1,6 @@
 // The list of projects and threads.
-import { computed, List, Text, untracked, View, type Bounds, type ListRef } from "nsh";
-import { registerRegion } from "../../shell/api";
+import { computed, List, Text, untracked, View, type Bounds, type JSX, type ListRef } from "nsh";
+import { focusWithin, registerRegion } from "../../shell/api";
 import { Button, onPhone, Skeleton } from "../../ui";
 import { lastUndo, undo } from "./actions";
 import { addProject } from "./add-project";
@@ -78,24 +78,19 @@ function useShelfPush() {
   };
 }
 
-export function Sidebar() {
-  return (
-    <View class="min-h-0 flex-1">
-      <Header />
-      <ThreadList />
-    </View>
-  );
-}
+export const Sidebar = () => <ThreadList header={<Header />} />;
 
-/** The threads, or what a search for them finds. */
-export function ThreadList() {
+/** The threads, or what a search for them finds. A phone has a header of its own above it. */
+export function ThreadList(props: { header?: JSX.Element }) {
   let list: ListRef | null = null;
   const push = useShelfPush();
   useOptions();
   useRowMotion();
-  registerRegion("sidebar", () => (list ? list.focus() : focusSearch()));
+  const inside = focusWithin();
+  registerRegion("sidebar", () => (list ? list.focus() : focusSearch()), inside.focused);
   return (
-    <View class="min-h-0 flex-1">
+    <View class="min-h-0 flex-1" {...inside.handlers}>
+      {props.header}
       <RecentSearches />
       <If when={query().trim() === ""} else={<SearchResults />}>
         <View class="min-h-0 flex-1">

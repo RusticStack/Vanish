@@ -3,7 +3,8 @@
 import { batch, cleanup, computed, List, signal, Text, untracked, View, type InputRef, type ListRef } from "nsh";
 import { Button as Press } from "nsh/base";
 import { Branches, Checkout, Git, Workspace, type Branch, type GitPlace, type PickedBranch } from "vanish-native";
-import { liveList, liveValue, registerCommands, shortcutFor, type ChatProps } from "../../shell/api";
+import { liveList, registerCommands, shortcutFor, type ChatProps } from "../../shell/api";
+import { instanceState } from "../../shell/instance";
 import { Button, ContextMenu, cx, focusKeys, focusRing, Icon, onPhone, PanelRow, phone, Popover, SearchInput, Spinner, Switch, toast, tooltip } from "../../ui";
 import { copy } from "./copy";
 import { errorText, follow, placeFor } from "./data";
@@ -41,8 +42,8 @@ export interface BranchPopupProps {
 /** Search, the branches and what can be made from the typed name. Lives as long as the popup is open. */
 export function BranchPopup(props: BranchPopupProps) {
   const branches = new Branches(untracked(() => props.place), untracked(() => props.base));
-  cleanup(() => branches.dispose());
-  const state = liveValue({ now: () => branches.now(), onChange: (listener) => branches.onState(listener) });
+  const { state, end } = instanceState({ onChange: (hear) => branches.onState(hear), dispose: () => branches.dispose() }, () => branches.now());
+  cleanup(end);
   const rows = liveList<Branch>(branches);
   const query = signal("");
   const at = signal(0);

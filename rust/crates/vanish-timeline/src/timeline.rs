@@ -6,12 +6,13 @@ use std::sync::Arc;
 
 use jiff::tz::TimeZone;
 use vanish_contracts::{
-    OrchestrationV2PlanArtifact, OrchestrationV2ProjectedTurnItem as ProjectedItem,
-    OrchestrationV2ThreadProjection, OrchestrationV2TurnItem as TurnItem, WorktreeSetupSnapshot,
+    OrchestrationV2CheckpointStatus, OrchestrationV2PlanArtifact,
+    OrchestrationV2ProjectedTurnItem as ProjectedItem, OrchestrationV2ThreadProjection,
+    OrchestrationV2TurnItem as TurnItem, WorktreeSetupSnapshot,
 };
 
 use crate::entry::{self, Attempt, Derived, Entry, Kind};
-use crate::input::{ChatContext, ClientState, Settings, View};
+use crate::input::{ChatContext, ClientState, Settings, ToolCallVisibility, View};
 use crate::item::head;
 use crate::row::{
     PlanStatus, Role, Row, RowKind, Source, Text, WorkEntry, WorkingRow, WorktreeSetupRow,
@@ -48,6 +49,15 @@ impl Update {
     pub fn is_empty(&self) -> bool {
         self.removed.is_empty() && self.inserted.is_empty() && self.changed.is_empty()
     }
+}
+
+/// Where a rewind goes back to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RewindTarget {
+    pub scope: String,
+    pub checkpoint: String,
+    /// The files of the project can go back too.
+    pub has_files: bool,
 }
 
 /// The fold that hides an item, to open it for a search hit.
@@ -242,12 +252,16 @@ impl Timeline {
         &self.context
     }
 
-    /// The scope and the checkpoint a rewind to a message's `revert_turn_count` restores.
+    /// What a rewind to a message's `revert_turn_count` restores.
     #[must_use]
-    pub fn rewind_target(&self, turn: u64) -> Option<(String, String)> {
+    pub fn rewind_target(&self, turn: u64) -> Option<RewindTarget> {
         let checkpoint = state::revert_checkpoint(&self.context, turn)?;
-        let (scope, id) = (&checkpoint.scope_id, &checkpoint.id);
-        Some((scope.as_str().to_owned(), id.as_str().to_owned()))
+        Some(RewindTarget {
+            scope: checkpoint.scope_id.as_str().to_owned(),
+            checkpoint: checkpoint.id.as_str().to_owned(),
+            has_files: checkpoint.conversation_only.is_none()
+                && checkpoint.status == OrchestrationV2CheckpointStatus::Ready,
+        })
     }
 
     /// Replaces the items and the context with a thread snapshot.
@@ -513,6 +527,28 @@ impl Timeline {
         Some(update)
     }
 
+    /// Brings the words up to date that the line at the end shows of a hidden answer.
+    fn patch_preview(&mut self, update: &mut Update) {
+        if self.settings.tool_call_visibility != ToolCallVisibility::Zen {
+            return;
+        }
+        let tail = self.segments.last().map_or(0, |part| part.entries.len());
+        let from = self.entries.len().saturating_sub(tail);
+        for (index, row) in self.rows.iter_mut().enumerate().rev() {
+            let RowKind::Thinking(line) = &row.kind else {
+                continue;
+            };
+            let words = rows::newest_words(&self.entries[from..]);
+            if line.preview != words
+                && let RowKind::Thinking(line) = &mut Arc::make_mut(row).kind
+            {
+                line.preview = words;
+                update.changed.push(index);
+            }
+            return;
+        }
+    }
+
     /// Text added to a streaming answer changes that row and nothing else.
     /// `None` when the answer is not in the list of entries yet.
     fn patch_answer(&mut self, source: &Source) -> Option<Update> {
@@ -552,7 +588,10 @@ impl Timeline {
                 break;
             }
         }
-        // Without a row of its own (a closed fold) nothing on screen changed.
+        if update.changed.is_empty() {
+            self.patch_preview(&mut update);
+        }
+        // Without a row of its own (a closed fold) nothing else on screen changed.
         Some(update)
     }
 

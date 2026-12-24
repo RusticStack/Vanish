@@ -33,7 +33,8 @@ pub trait Tailscale: Send + Sync + 'static {
 
 /// The installed `tailscale` program, and the operating system's notice of address changes.
 pub struct Cli {
-    program: PathBuf,
+    /// Not there when this build may not use it.
+    program: Option<PathBuf>,
     changes: watch::Receiver<()>,
     /// Kept to keep watching. The lock only makes the handle shareable.
     _watch: Mutex<netwatcher::WatchHandle>,
@@ -50,14 +51,15 @@ impl Cli {
             let _ = changed.send(());
         })?;
         Ok(Self {
-            program: program(),
+            program: vanish_tailnet::program(),
             changes,
             _watch: Mutex::new(watch),
         })
     }
 
     async fn run(&self, arguments: &[&str]) -> io::Result<String> {
-        let mut command = tokio::process::Command::new(&self.program);
+        let program = self.program.as_ref().ok_or(io::ErrorKind::NotFound)?;
+        let mut command = tokio::process::Command::new(program);
         command
             .args(arguments)
             .stdin(Stdio::null())
@@ -74,18 +76,6 @@ impl Cli {
         }
         String::from_utf8(output.stdout).map_err(io::Error::other)
     }
-}
-
-/// The Windows installer does not always put `tailscale` on the path.
-fn program() -> PathBuf {
-    #[cfg(windows)]
-    if let Some(files) = std::env::var_os("ProgramFiles") {
-        let installed = PathBuf::from(files).join("Tailscale").join("tailscale.exe");
-        if installed.is_file() {
-            return installed;
-        }
-    }
-    PathBuf::from("tailscale")
 }
 
 impl Tailscale for Cli {
@@ -252,7 +242,7 @@ impl Tailnet {
             Ok(_) => {}
             // Not installed is an ordinary state: the server is then for this PC only.
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                tracing::debug!("Tailscale is not installed");
+                tracing::debug!("Tailscale is not installed or not for this build");
             }
             Err(error) => tracing::warn!(%error, "could not ask Tailscale for its status"),
         }
@@ -303,7 +293,23 @@ impl Tailnet {
 mod tests {
     use super::*;
 
-    /// Read-only, against the installed Tailscale: `cargo test -- --ignored installed`.
+    /// Where Tailscale is installed, too.
+    #[cfg(debug_assertions)]
+    #[tokio::test]
+    async fn a_development_build_does_not_ask() {
+        if std::env::var_os(vanish_tailnet::VARIABLE).is_some() {
+            return;
+        }
+        let tailscale = Cli::new().unwrap();
+        let error = tailscale.status().await.unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        assert_eq!(
+            Tailnet::new(std::sync::Arc::new(tailscale)).refresh().await,
+            Own::default()
+        );
+    }
+
+    /// Read-only, against the installed Tailscale: `VANISH_TAILNET=1 cargo test -- --ignored installed`.
     #[tokio::test]
     #[ignore = "needs a running Tailscale"]
     async fn the_installed_tailscale_is_understood() {

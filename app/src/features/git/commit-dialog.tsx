@@ -2,7 +2,8 @@
 import { cleanup, List, signal, Text, untracked, View } from "nsh";
 import { Button as Press } from "nsh/base";
 import { CommitFiles, type CommitFile, type GitPlace } from "vanish-native";
-import { diffColors, draft, liveList, liveValue, setDraft } from "../../shell/api";
+import { diffColors, draft, liveList, setDraft } from "../../shell/api";
+import { instanceState } from "../../shell/instance";
 import { openFile } from "../../shell/files";
 import { Button, Checkbox, CheckMark, cx, Dialog, Field, focusRing, Input, onPhone, phone, Spinner } from "../../ui";
 import { messageKey, runNow } from "./actions";
@@ -22,8 +23,8 @@ const Lines = (props: { insertions: number; deletions: number }) => (
 export function CommitDialog(props: { place: GitPlace; folder: string | null; onClose: () => void }) {
   const place = untracked(() => props.place);
   const files = new CommitFiles(place);
-  cleanup(() => files.dispose());
-  const state = liveValue({ now: () => files.now(), onChange: (listener) => files.onState(listener) });
+  const { state, end } = instanceState({ onChange: (hear) => files.onState(hear), dispose: () => files.dispose() }, () => files.now());
+  cleanup(end);
   const rows = liveList<CommitFile>(files);
   const editing = signal(false);
   const key = messageKey(place.server, untracked(() => props.folder));

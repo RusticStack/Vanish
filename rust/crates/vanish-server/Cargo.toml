@@ -41,12 +41,15 @@ vanish-http = { path = "../vanish-http" }
 vanish-mcp = { path = "../vanish-mcp" }
 vanish-machine = { path = "../vanish-machine" }
 vanish-orca = { path = "../vanish-orca" }
+vanish-preview = { path = "../vanish-preview" }
+vanish-preview-wire = { path = "../vanish-preview-wire" }
 vanish-providers = { path = "../vanish-providers" }
 vanish-rpc = { path = "../vanish-rpc" }
 vanish-projects = { path = "../vanish-projects" }
 vanish-setup = { path = "../vanish-setup" }
 vanish-settings = { path = "../vanish-settings" }
 vanish-terminal = { path = "../vanish-terminal" }
+vanish-textgen = { path = "../vanish-textgen" }
 vanish-usage = { path = "../vanish-usage" }
 vanish-workflows = { path = "../vanish-workflows" }
 vanish-workspace = { path = "../vanish-workspace" }

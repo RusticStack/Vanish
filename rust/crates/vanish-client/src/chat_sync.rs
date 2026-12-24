@@ -15,7 +15,7 @@ use vanish_rpc::{Acks, CallError};
 use crate::changes::ChatChanges;
 use crate::chat::apply::{self, Lengths};
 use crate::chat::visibility::{self, Window};
-use crate::chat::{ChatData, TurnItem, history};
+use crate::chat::{ChatData, TurnItem, TurnItemExt, history};
 use crate::core::{Core, Session, State, Task};
 use crate::errors::refusal;
 use crate::mode::{Mode, while_wanted};
@@ -524,7 +524,32 @@ pub(crate) fn needs_snapshot(data: &ChatData) -> bool {
     })
 }
 
-pub(crate) fn load_earlier(core: &Rc<Core>, key: &ChatKey) {
+/// How far back to load.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum History {
+    /// One page more.
+    Page,
+    /// Up to an entry: a message by its own id, everything else by its item's.
+    Entry(String),
+    /// All of it.
+    Start,
+}
+
+impl History {
+    /// Whether more pages must follow this one.
+    fn goes_on(&self, page: &vanish_contracts::OrchestrationV2ThreadHistoryPage) -> bool {
+        page.has_more_history
+            && match self {
+                Self::Page => false,
+                Self::Entry(id) => !page.items.iter().any(|row| {
+                    row.item.id() == id || history::message_id(&row.item) == Some(id.as_str())
+                }),
+                Self::Start => true,
+            }
+    }
+}
+
+pub(crate) fn load_earlier(core: &Rc<Core>, key: &ChatKey, until: History) {
     let request = core.with(|state| {
         let target = state.servers.get(&key.server)?.target.clone();
         let (entry, changes) = state.chat(key)?;
@@ -544,7 +569,19 @@ pub(crate) fn load_earlier(core: &Rc<Core>, key: &ChatKey) {
         let core = core.clone();
         let key = key.clone();
         async move {
-            let page = fetch_page(&target, &key.thread, &cursor).await;
+            let mut pages = Vec::new();
+            let mut next = Some(cursor.clone());
+            // All of them at once, so that the rows on screen move only one time.
+            while let Some(from) = next.take() {
+                let Some(page) = fetch_page(&target, &key.thread, &from, &until).await else {
+                    pages.clear();
+                    break;
+                };
+                if until.goes_on(&page) {
+                    next = page.next_cursor.clone().filter(|next| *next != from);
+                }
+                pages.push(page);
+            }
             core.with(|state| {
                 let Some((entry, changes)) = state.chat(&key) else {
                     return;
@@ -554,12 +591,15 @@ pub(crate) fn load_earlier(core: &Rc<Core>, key: &ChatKey) {
                 }
                 entry.loading_history = false;
                 changes.status = true;
-                match (page, &mut entry.data) {
-                    (Some(page), Some(data)) => {
-                        entry.has_more_history = page.has_more_history;
-                        entry.cursor = page.next_cursor.clone().filter(|_| page.has_more_history);
+                match (pages.last(), &mut entry.data) {
+                    (Some(last), Some(data)) => {
+                        entry.has_more_history = last.has_more_history;
+                        entry.cursor = last.next_cursor.clone().filter(|_| last.has_more_history);
                         entry.expanded = true;
-                        history::merge(Arc::make_mut(data), page);
+                        let data = Arc::make_mut(data);
+                        for page in pages {
+                            history::merge(data, page);
+                        }
                         changes.timeline = true;
                         changes.activity = true;
                     }
@@ -581,12 +621,17 @@ async fn fetch_page(
     target: &crate::ServerTarget,
     thread: &Id,
     cursor: &str,
+    until: &History,
 ) -> Option<vanish_contracts::OrchestrationV2ThreadHistoryPage> {
-    let path = format!(
+    let mut path = format!(
         "/api/orchestration/threads/{}/history?cursor={}",
         crate::http::encode(thread),
         crate::http::encode(cursor)
     );
+    if let History::Entry(id) = until {
+        path.push_str("&throughEntryId=");
+        path.push_str(&crate::http::encode(id));
+    }
     let headers = [(THREAD_PROTOCOL.0.to_owned(), THREAD_PROTOCOL.1.to_owned())];
     let body = tokio::time::timeout(HISTORY_TIMEOUT, crate::http::get(target, &path, &headers))
         .await

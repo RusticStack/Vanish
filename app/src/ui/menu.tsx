@@ -1,4 +1,4 @@
-import { Text, View, type JSX } from "nsh";
+import { signal, Text, View, type JSX } from "nsh";
 import { ContextMenu as BaseContext, Menu as Base, MenuItem as BaseItem, MenuSeparator as BaseSeparator, Submenu as BaseSubmenu } from "nsh/base";
 import { cx, popupFrom, popupSheet, popupSurface, popupTransition, sheetGrabber } from "./cx";
 import { onPhone, phone } from "./form";
@@ -35,6 +35,10 @@ export type MenuEntry =
   | false
   | null
   | undefined;
+
+/** Counts the menus that opened, for the hover cards that give way to them. */
+export const menusOpened = signal(0);
+const counted = (open: boolean) => open && menusOpened.update((count) => count + 1);
 
 const popup = onPhone() ? popupSheet : cx(popupSurface, popupTransition, "min-w-40 p-1");
 /** On a phone every menu is a sheet at the bottom. */
@@ -134,7 +138,10 @@ export function Menu(props: MenuProps) {
       popupClass={cx(popup, props.class)}
       popupStartingClass={popupFrom}
       popupEndingClass="opacity-0"
-      onOpenChange={(event) => props.onOpenChange?.(event.open)}
+      onOpenChange={(event) => {
+        counted(event.open);
+        props.onOpenChange?.(event.open);
+      }}
     >
       {entries(props.items)}
     </Base>
@@ -152,6 +159,7 @@ export function ContextMenu(props: { trigger: JSX.Element; items: readonly MenuE
       popupClass={popup}
       popupStartingClass={popupFrom}
       popupEndingClass="opacity-0"
+      onOpenChange={(event) => counted(event.open)}
     >
       {entries(props.items)}
     </BaseContext>

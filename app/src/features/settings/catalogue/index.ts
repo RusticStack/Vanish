@@ -1,5 +1,6 @@
 // Every setting of every page, in the order the pages show them.
 import { appearance } from "./appearance";
+import { browser } from "./browser";
 import { chat, diffs, general } from "./device";
 import { labs, maintenance, sourceControl, threads, worktrees } from "./server";
 import { onPhone } from "../../../ui";
@@ -18,7 +19,7 @@ const forPhone = (pages: readonly PageCatalogue[]): readonly PageCatalogue[] =>
     sections: page.sections.map((section) => ({ ...section, entries: section.entries.filter((entry) => !deskOnly.has(entry.id)) })).filter((section) => section.entries.length > 0),
   }));
 
-const all: readonly PageCatalogue[] = [general, appearance, chat, diffs, threads, sourceControl, worktrees, maintenance, labs];
+const all: readonly PageCatalogue[] = [general, appearance, chat, diffs, threads, browser, sourceControl, worktrees, maintenance, labs];
 export const catalogue = onPhone() ? forPhone(all) : all;
 
 /** The entry with this id. A wrong id is a mistake in the code. */
