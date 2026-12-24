@@ -5,10 +5,10 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 use vanish_contracts::{
-    Empty, KeybindingsConfigError, Never, ServerGetConfigError, ServerProvider, ServerRemoveKeybindingInput,
-    ServerRemoveKeybindingResult, ServerSettings, ServerSettingsError,
-    ServerSettingsOperation, ServerSettingsPatch, ServerUpdateSettingsInput, ServerUpsertKeybindingInput, SubscribeServerConfigInput, lit,
-    methods as m,
+    Empty, KeybindingsConfigError, Never, ServerGetConfigError, ServerProvider,
+    ServerRemoveKeybindingInput, ServerRemoveKeybindingResult, ServerSettings, ServerSettingsError,
+    ServerSettingsOperation, ServerSettingsPatch, ServerUpdateSettingsInput,
+    ServerUpsertKeybindingInput, SubscribeServerConfigInput, lit, methods as m,
 };
 use vanish_machine::InstalledEditors;
 use vanish_providers::view::ConfigView;
@@ -125,8 +125,8 @@ pub(super) async fn subscribe(
 
     let mut statuses = server.providers.statuses(ConfigView::from(&input));
     let providers = statuses.first().to_vec();
-    let mut pressure = (input.host_pressure == Some(true))
-        .then(|| server.machine.resources.watch_pressure());
+    let mut pressure =
+        (input.host_pressure == Some(true)).then(|| server.machine.resources.watch_pressure());
     let installed = server.machine.editors.installed().await;
     let known = input.known_config_digest;
     let first = blocking({

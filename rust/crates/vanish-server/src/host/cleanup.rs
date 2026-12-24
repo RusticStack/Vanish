@@ -13,8 +13,8 @@ use vanish_contracts::{
     OrchestrationV2AppThreadLineageRelationshipToParent as Relation,
     OrchestrationV2AppThreadSettledOverride as Settled, OrchestrationV2CheckpointScope,
     OrchestrationV2ProviderFailureClass as FailureClass, OrchestrationV2ProviderSession,
-    OrchestrationV2ShellThreadStatus as ShellStatus, OrchestrationV2ThreadShell,
-    ServerSettings, ThreadId,
+    OrchestrationV2ShellThreadStatus as ShellStatus, OrchestrationV2ThreadShell, ServerSettings,
+    ThreadId,
 };
 use vanish_core::effects::checkpoint_refs_of;
 use vanish_core::model::{DomainEvent, Error, EventExt as _, SettingsSource as _};
@@ -59,7 +59,9 @@ pub(crate) async fn follow_deletions(server: Arc<Server>) {
                 DomainEvent::ProviderSessionAttached(update)
                     if matches!(update.payload.status.as_str(), "stopped" | "error") =>
                 {
-                    server.cleanup.session_stopped(Path::new(&update.payload.cwd));
+                    server
+                        .cleanup
+                        .session_stopped(Path::new(&update.payload.cwd));
                 }
                 event if event.event_type() == "thread.deleted" => {
                     let (thread_id, after) = (event.event_thread_id().clone(), Arc::clone(&server));
@@ -232,11 +234,14 @@ fn rows(conn: &Connection, settings: &ServerSettings) -> Result<Rows, Error> {
     let mut limited_ids = Vec::new();
     while let Some(row) = found.next()? {
         let id = text(row, 0)?;
-        let shell: Option<OrchestrationV2ThreadShell> =
-            match row.get_ref(2)?.as_str_or_null().map_err(rusqlite::Error::from)? {
-                Some(body) => Some(stored(body)?),
-                None => None,
-            };
+        let shell: Option<OrchestrationV2ThreadShell> = match row
+            .get_ref(2)?
+            .as_str_or_null()
+            .map_err(rusqlite::Error::from)?
+        {
+            Some(body) => Some(stored(body)?),
+            None => None,
+        };
         let app_thread: OrchestrationV2AppThread = stored(text(row, 1)?)?;
         if limited(&app_thread, shell.as_ref()) {
             limited_ids.push(app_thread.id.clone());
@@ -294,8 +299,8 @@ impl CleanupHost {
             .collect();
         for thread in &mut threads {
             thread.scheduled_task = scheduled.contains(&thread.id);
-            thread.settle_script_queued = ThreadId::new(thread.id.clone())
-                .is_ok_and(|id| self.settling.script_waits(&id));
+            thread.settle_script_queued =
+                ThreadId::new(thread.id.clone()).is_ok_and(|id| self.settling.script_waits(&id));
         }
         let task_folders = task_folders::all(&self.records).await.map_err(failed)?;
         Ok(Snapshot {

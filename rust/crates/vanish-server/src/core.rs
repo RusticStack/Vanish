@@ -93,9 +93,9 @@ impl Core {
             launches,
             _offers: offers,
             streams: Arc::new(
-                CoreStreams::new(env.clone(), live).with_opened(opened).with_repository_identities(move |folder| {
-                    repositories.known(folder)
-                }),
+                CoreStreams::new(env.clone(), live)
+                    .with_opened(opened)
+                    .with_repository_identities(move |folder| repositories.known(folder)),
             ),
             sessions,
             env,
