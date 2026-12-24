@@ -98,7 +98,7 @@ impl ChatFolder {
     }
 
     /// Hears that it changed.
-    pub fn on_change(&self, #[args()] listener: Callback<()>) -> Stop {
+    pub fn on_change(&self, listener: Callback<()>) -> Stop {
         self.0.follow();
         self.0.listeners.add(listener)
     }

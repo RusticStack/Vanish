@@ -361,7 +361,7 @@ impl Comparison {
     }
 
     /// Hears that the state changed.
-    pub fn on_change(&self, #[args()] listener: Callback<()>) -> Stop {
+    pub fn on_change(&self, listener: Callback<()>) -> Stop {
         self.0.listeners.add(listener)
     }
 
