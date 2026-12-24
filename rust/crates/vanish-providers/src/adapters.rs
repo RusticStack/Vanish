@@ -22,8 +22,11 @@ use vanish_core::model::{
     BoxFuture, OpenSession, Opened, ProviderAdapter, ProviderError, ProviderErrorKind, ProviderResult,
 };
 use vanish_core::sessions::Sessions;
+use vanish_acp::{Agent, SessionInfo, SessionOptions};
+use vanish_core::sessions::acp::{AcpAdapter, AcpConfig, AcpHost};
 use vanish_core::sessions::claude::{ClaudeAdapter, ClaudeApp, ClaudeConfig, CompiledModel, Skill};
 use vanish_core::sessions::codex::{CodexAdapter, CodexConfig, CodexHost};
+use vanish_core::store::Store;
 use vanish_core::sessions::mcp::{McpSession, McpSessions, McpStartupFailure};
 
 use crate::claude::launch::Chat;
@@ -97,6 +100,39 @@ impl McpSessions for Link {
 
     fn has_pending_wake<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, bool> {
         self.host.has_pending_wake(thread_id)
+    }
+}
+
+impl AcpHost for Link {
+    fn connect<'a>(
+        &'a self,
+        options: &'a SessionOptions,
+    ) -> BoxFuture<'a, Result<(Agent, SessionInfo), vanish_acp::Error>> {
+        Box::pin(async move {
+            let result = Agent::start(options).await;
+            if let Some(antigravity) = self.account.antigravity() {
+                match &result {
+                    Ok((_, info)) => {
+                        let resumed = options.resume.is_some() || options.fork.is_some();
+                        antigravity.session_started(Some(&options.cwd), info, resumed);
+                    }
+                    Err(vanish_acp::Error::AuthRequired(_)) => antigravity.signed_out(),
+                    Err(_) => return result,
+                }
+                self.providers.show_antigravity(&self.account);
+            }
+            result
+        })
+    }
+
+    fn attachments_dir(&self) -> PathBuf {
+        self.host.attachments_dir()
+    }
+
+    fn session_changed(&self, cwd: &Path, info: &SessionInfo) {
+        if self.account.antigravity().is_some_and(|antigravity| antigravity.session_changed(cwd, info)) {
+            self.providers.show_antigravity(&self.account);
+        }
     }
 }
 
@@ -235,6 +271,8 @@ fn bridge(link: Link, env: vanish_core::Env, cwd: Option<&Path>, chat: Chat) -> 
                 instance_id: id,
                 launch: codex.launch(&link.providers.0.options.folder),
                 subscription_sharing: codex.plan().is_some(),
+                continuation_key: codex.continuation_key(),
+                enabled: account.enabled(),
             };
             return Ok(Arc::new(CodexAdapter::new(env, Arc::new(link), config)));
         }
@@ -258,6 +296,16 @@ fn bridge(link: Link, env: vanish_core::Env, cwd: Option<&Path>, chat: Chat) -> 
             let bridge = ClaudeAdapter::new(env, config, app).map_err(|error| refused(error.to_string()))?;
             return Ok(Arc::new(bridge));
         }
+        if let Some(antigravity) = account.antigravity() {
+            let config = AcpConfig {
+                instance_id: id,
+                launch: antigravity.launch().map_err(refused)?,
+                default_model: antigravity.default_model(),
+                continuation_key: Some(antigravity.continuation_key()),
+                enabled: account.enabled(),
+            };
+            return Ok(Arc::new(AcpAdapter::new(env, Arc::new(link), config)));
+        }
         if account.replay().is_some()
             && let Some(agent) = link.host.replay()
         {
@@ -280,6 +328,10 @@ impl Chats {
         if let Some(claude) = account.claude() {
             let chat = claude.chat(cwd).map_err(|error| refused(error.to_string()))?;
             return bridge(self.link(account), self.env.clone(), cwd, chat);
+        }
+        if account.antigravity().is_some() {
+            // The default model is known better after each chat.
+            return bridge(self.link(account), self.env.clone(), None, Chat::default());
         }
         let mut kept = lock(&self.bridge);
         if let Some((_, bridge)) = kept.as_ref().filter(|(known, _)| Arc::ptr_eq(known, account)) {
@@ -334,16 +386,41 @@ impl ProviderAdapter for Chats {
     }
 }
 
-struct Open(std::sync::Weak<Sessions>);
+/// Chats that work: a turn runs, or something it started goes on after it.
+struct Open {
+    sessions: std::sync::Weak<Sessions>,
+    store: Store,
+}
+
+impl Open {
+    async fn is_working(&self, instances: &[ProviderInstanceId]) -> bool {
+        let Some(sessions) = self.sessions.upgrade() else { return false };
+        let running = self.store.read(|conn| {
+            let mut statement = conn.prepare_cached(
+                "SELECT DISTINCT json_extract(body, '$.providerInstanceId') FROM runs
+                 WHERE status IN ('preparing', 'starting', 'running', 'waiting')",
+            )?;
+            let ids = statement.query_map([], |row| row.get::<_, String>(0))?;
+            Ok(ids.collect::<Result<Vec<_>, _>>()?)
+        });
+        match running.await {
+            Ok(ids) if !ids.iter().any(|id| instances.iter().any(|known| known.as_str() == id)) => {}
+            Ok(_) => return true,
+            Err(error) => {
+                tracing::warn!(%error, "could not tell whether chats are working");
+                return true;
+            }
+        }
+        let (_, sessions) = sessions.facts().await;
+        sessions.values().any(|session| {
+            session.has_background_work && instances.contains(&session.provider_session.provider_instance_id)
+        })
+    }
+}
 
 impl OpenSessions for Open {
     fn working<'a>(&'a self, instances: &'a [ProviderInstanceId]) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
-        Box::pin(async move {
-            match self.0.upgrade() {
-                Some(sessions) => sessions.are_working(instances).await,
-                None => false,
-            }
-        })
+        Box::pin(self.is_working(instances))
     }
 
     fn close<'a>(
@@ -352,7 +429,7 @@ impl OpenSessions for Open {
         detail: &'a str,
     ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
         Box::pin(async move {
-            if let Some(sessions) = self.0.upgrade() {
+            if let Some(sessions) = self.sessions.upgrade() {
                 sessions.close_instances(instances, detail).await;
             }
         })
@@ -389,7 +466,7 @@ impl Providers {
     pub fn serve_chats(&self, sessions: &Arc<Sessions>, env: vanish_core::Env, host: Arc<dyn ChatHost>) -> JoinHandle<()> {
         let providers = self.clone();
         sessions.use_runtime_modes(Arc::new(move |id| providers.runtime_modes(id)));
-        self.use_sessions(Arc::new(Open(Arc::downgrade(sessions))));
+        self.use_sessions(Arc::new(Open { sessions: Arc::downgrade(sessions), store: env.store.clone() }));
         let mut changes = self.account_changes();
         let known = |providers: &Providers| -> BTreeSet<(ProviderInstanceId, &'static str)> {
             providers.accounts().iter().map(|account| (account.id().clone(), account.driver().kind())).collect()

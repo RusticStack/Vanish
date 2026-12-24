@@ -188,7 +188,7 @@ pub(crate) fn claude(checked_at: String, answer: &Value) -> ServerProviderUsageL
 /// The window a session of Claude Code reported. A limit of one model has no name of its own there:
 /// it is the one the last full reading listed.
 pub(crate) fn claude_event(
-    limit: &vanish_claude::RateLimit,
+    limit: &vanish_claude::event::RateLimit,
     shown: Option<&ServerProviderUsageLimits>,
 ) -> Option<ServerProviderUsageWindow> {
     let percent = limit.utilization? * 100.0;
