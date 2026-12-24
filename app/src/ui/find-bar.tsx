@@ -1,4 +1,4 @@
-import { Text, View, type InputRef } from "nsh";
+import { computed, Text, View, type InputRef } from "nsh";
 import { Button } from "./button";
 import { popupSurface } from "./cx";
 import { focusKeys } from "./focus-keys";
@@ -38,6 +38,8 @@ export function FindBar(props: {
   onPrevious: () => void;
   onClose: () => void;
 }) {
+  // Not the text itself: the field would be made anew with every letter.
+  const replacing = computed(() => props.replacement !== undefined);
   const keys = focusKeys(
     {
       enter: () => props.onNext(),
@@ -84,20 +86,20 @@ export function FindBar(props: {
         <Button variant="ghost" size="icon-xs" icon="arrow-down" accessibilityLabel="Next match" hint="Next match" keys="enter" onPress={() => props.onNext()} />
         <Button variant="ghost" size="icon-xs" icon="x" accessibilityLabel="Close search" hint="Close" keys="escape" onPress={() => props.onClose()} />
       </View>
-      {props.replacement === undefined ? null : (
+      <If when={replacing()}>
         <View class="flex-row items-center gap-1">
           <Input
             size="compact"
             class="min-w-0 flex-1"
             accessibilityLabel="Replace with"
             placeholder="Replace"
-            value={props.replacement}
+            value={props.replacement ?? ""}
             onChange={(text) => props.onReplacementChange?.(text)}
           />
           <Button variant="ghost" size="xs" icon="replace" label="Replace" onPress={() => props.onReplace?.()} />
           <Button variant="ghost" size="xs" icon="replace-all" label="All" accessibilityLabel="Replace all" onPress={() => props.onReplaceAll?.()} />
         </View>
-      )}
+      </If>
     </View>
   );
 }
