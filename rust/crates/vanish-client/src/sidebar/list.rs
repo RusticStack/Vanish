@@ -495,7 +495,9 @@ impl<'a> Builder<'a> {
                 in_worktree: shell.worktree_path.is_some(),
                 accounts: accounts(thread),
                 status: display.status,
-                status_since: display.since,
+                status_since: display
+                    .since
+                    .map(|since| since - world.servers[thread.server].clock_ahead),
                 recedes: display.recedes,
                 unread: display.unread,
                 time: Some(if section == Section::Settled {
@@ -589,7 +591,7 @@ fn subagents(thread: &Thread) -> u32 {
 mod tests {
     use serde_json::json;
 
-    use super::super::sample::{HOUR, NOW, at, home, with_projects};
+    use super::super::sample::{HOUR, NOW, at, chat, home, with_projects};
     use super::super::{GroupingMode, ProjectGrouping, projects};
     use super::*;
 
@@ -640,5 +642,54 @@ mod tests {
             ..options
         };
         assert_eq!(empty(&done, &hidden), Some(Empty::NoneOnServers));
+    }
+
+    #[test]
+    fn the_pull_request_of_a_branch_shows_what_the_server_last_read() {
+        let state = |snapshot: serde_json::Value| {
+            let branch = json!({
+                "projectId": "app",
+                "repository": "owner/app",
+                "number": 7,
+                "url": "https://github.com/owner/app/pull/7",
+                "snapshot": snapshot,
+            });
+            let thread = (
+                "one",
+                json!({ "projectId": "app", "branchPullRequest": branch }),
+            );
+            let server = with_projects(home(&[thread]), &[("app", json!({}))]);
+            let options = ListOptions {
+                now: NOW,
+                ..ListOptions::default()
+            };
+            let list = build(&[server], &options);
+            let key = row_key(&chat("one"));
+            let row = list.rows.iter().find(|row| *row.key == *key).unwrap();
+            let RowBody::Thread(row) = &row.body else {
+                panic!("a thread has a thread's row");
+            };
+            row.pull_requests.state
+        };
+        let read = |state: &str, is_draft: bool| {
+            json!({
+                "state": state,
+                "title": "Limit the public routes",
+                "headBranch": "limits",
+                "baseBranch": "main",
+                "isDraft": is_draft,
+                "updatedAt": null,
+                "syncedAt": at(-HOUR),
+            })
+        };
+        assert_eq!(state(json!(null)), super::super::PullRequestState::Open);
+        assert_eq!(
+            state(read("open", true)),
+            super::super::PullRequestState::Draft
+        );
+        assert_eq!(
+            state(read("merged", false)),
+            super::super::PullRequestState::Merged
+        );
     }
 }

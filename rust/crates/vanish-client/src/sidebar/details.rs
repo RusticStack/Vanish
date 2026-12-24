@@ -122,8 +122,8 @@ pub fn details(
                     .map(|snapshot| snapshot.title.clone()),
                 state: link
                     .snapshot
-                    .is_some()
-                    .then(|| pull_requests::state_of(link)),
+                    .as_ref()
+                    .map(|snapshot| pull_requests::state_of(Some(snapshot))),
             })
             .collect(),
     })
