@@ -58,7 +58,7 @@ use crate::disk::{Disk, Folders};
 use crate::environment::Environment;
 use crate::host::assets::AssetHost;
 use crate::host::chats::ChatHost;
-use crate::host::cleanup::CleanupHost;
+use crate::host::cleanup::{CleanupHost, follow_deletions};
 use crate::host::computer::Computer;
 use crate::host::core::{CoreHost, Policy, Preparing};
 use crate::host::launch::ChatStarts;
@@ -715,6 +715,10 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     });
     server.keep("the clean-up of worktrees", |server| async move {
         server.cleanup.run().await;
+        Ok(())
+    });
+    server.keep("the folders of deleted chats", |server| async move {
+        follow_deletions(server).await;
         Ok(())
     });
     server.spawn({

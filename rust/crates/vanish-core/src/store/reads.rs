@@ -824,6 +824,15 @@ pub fn unsettled_steer_ids(
     )
 }
 
+/// The work of a thread that still waits or runs.
+pub(super) fn open_effect_ids(conn: &Connection, thread_id: &ThreadId) -> Result<Vec<String>, Error> {
+    ids(
+        conn,
+        "SELECT id FROM outbox WHERE thread_id = ?1 AND status IN ('pending', 'running')",
+        [thread_id.as_str()],
+    )
+}
+
 pub(super) fn unsettled_continuation_ids(
     conn: &Connection,
     thread_id: &ThreadId,
