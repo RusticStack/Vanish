@@ -3,7 +3,6 @@
 // Clippy allows these only inside test functions; the helpers here are test code too.
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
-use serde::Deserialize as _;
 use serde_json::{Value, json};
 use vanish_contracts::{
     Method, ServerConfig, ServerSettings, ServerSettingsWirePatch, canonical_json_digest,
