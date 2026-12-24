@@ -1,6 +1,6 @@
 // The lines after the last row: who waits for the user, a stop that takes long, work in the
 // background, and that the chat is snoozed or settled.
-import { announce, cleanup, computed, effect, Scroll, signal, Text, View, type JSX } from "nsh";
+import { announce, computed, effect, lifecycle, Scroll, signal, Text, View, type JSX } from "nsh";
 import type { ChatAgent, ChatNeeds, ChatRest, ChatStop, ChatTask, ChatWaiting, ChatWatched } from "vanish-native";
 import { attempt, client, timeAgo } from "../../shell/api";
 import { Button, ContextMenu, cx, focusRing, HoverCard, Icon, toast, tooltip, type IconName } from "../../ui";
@@ -329,8 +329,12 @@ const actions = {
 
 function Resting(props: { view: ChatView; rest: ChatRest }) {
   const now = signal(Date.now());
-  const timer = setInterval(() => now.set(Date.now()), 60_000);
-  cleanup(() => clearInterval(timer));
+  effect(() => {
+    if (lifecycle() === "background") return;
+    now.set(Date.now());
+    const timer = setInterval(() => now.set(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  });
   effect(() => {
     const until = props.rest.kind === "snoozed" && props.rest.at != null ? props.rest.at - Date.now() : null;
     if (until === null || until > 60_000) return;
