@@ -1,6 +1,6 @@
 // Stand-in for app/ext/vanish-native/src/git.rs: the same names and types, over invented repositories.
 import type { ListChange } from "./types";
-import { changes, menu, notices, question, quickAction, quiet, type Status } from "./git-logic";
+import { changes, menu, NO_ORIGIN, notices, question, quickAction, quiet, type Status } from "./git-logic";
 
 /** Where Git works: the folder of a chat, or of the new chat of a project. */
 export interface GitPlace {
@@ -40,6 +40,8 @@ export interface CheckoutState {
   holdsRepositories: boolean;
   /** Nothing to do yet: a chat that never ran in a clean folder. */
   quiet: boolean;
+  /** The changes are counted, also while it is quiet. */
+  counts: boolean;
   initializing: boolean;
   /** A branch is being checked out. */
   switching: boolean;
@@ -85,6 +87,8 @@ export interface WorkspaceState {
   offered: boolean;
   /** The project's own folder is a repository. */
   repository: boolean;
+  /** The branch that is checked out where the chat would work. */
+  branch?: string | null;
   /** Where a chat works that has begun. */
   fixedName?: string | null;
   fixedPath?: string | null;
@@ -98,7 +102,7 @@ export interface WorkspaceState {
   reading: boolean;
 }
 export interface ChatRepository { path: string; name: string; /** Its branch, or what is wrong. */ detail: string; failed: boolean; insertions: number; deletions: number; pinned: boolean }
-export interface RepositoriesState { shown: ChatRepository[]; others: TrackedRepository[]; reading: boolean; /** The chat has a folder of its own with a worktree of each. */ ownFolder: boolean; adding?: string | null; /** Whether there is anything to list. */ offered: boolean }
+export interface RepositoriesState { shown: ChatRepository[]; others: TrackedRepository[]; /** Others can be added at all. */ open: boolean; /** There is none yet, and the chat's own folder is no repository either. */ explains: boolean; reading: boolean; /** The chat has a folder of its own with a worktree of each. */ ownFolder: boolean; adding?: string | null; /** Whether there is anything to list. */ offered: boolean }
 export interface WorktreeCommand { kind: "create" | "remove"; command: string; approved: boolean }
 export interface LeftWorktree { folder: string; path: string; /** Deleting it loses changes. */ uncommitted: boolean }
 
@@ -167,7 +171,8 @@ function stateOf(place: GitPlace): CheckoutState {
     isDefault: status?.isDefault ?? false, movedFrom: chat && !chat.worktree && !place.folder && chat.branch && status?.branch && chat.branch !== status.branch ? chat.branch : null, uncommitted: (status?.files.length ?? 0) > 0,
     holdsRepositories: status?.repository === false && (projectOf(place)?.repositories.length ?? 0) > 0, initializing: initializing.has(key), switching: switching.has(key), action: quickAction(status, busy, !away), menu: menu(status, busy, !away), notices: notices(status, error), changes: changes(status), error, running: running.get(key) ?? null, done: done.get(key) ?? null,
   };
-  return { ...state, quiet: quiet(chat?.ran ?? false, state) };
+  const still = quiet(chat?.ran ?? false, state);
+  return { ...state, quiet: still, counts: !still || state.action.reason === NO_ORIGIN };
 }
 /** What was done stays in the place of the button for ten seconds. */
 const finished = (key: string, title: string, description: string | null) => { const at = Date.now(); done.set(key, { title, description, at }); setTimeout(() => { if (done.get(key)?.at === at && done.delete(key)) post(); }, 10_000); post(); };
@@ -245,7 +250,7 @@ export class Workspace {
     const last = [...chats.values()].filter((item) => item.server === this.place.server && item.project === project?.project && item.worktree && !samePath(item.worktree, used)).sort((a, b) => b.updatedAt - a.updatedAt)[0];
     const repository = at?.repository ?? project !== undefined;
     return {
-      ready: !unread && at !== undefined, offered: !chat && project !== undefined && (repository || project.repositories.length > 0), repository, fixedName: chat && folderOf(this.place) ? (chat.worktree ? nameOf(chat.worktree) : "Local checkout") : null, fixedPath: chat ? folderOf(this.place) : null,
+      ready: !unread && at !== undefined, offered: !chat && project !== undefined && (repository || project.repositories.length > 0), repository, branch: repositories.get(keyOf(this.place))?.branch ?? null, fixedName: chat && folderOf(this.place) ? (chat.worktree ? nameOf(chat.worktree) : "Local checkout") : null, fixedPath: chat ? folderOf(this.place) : null,
       previous: last ? { branch: last.branch, path: last.worktree! } : null, worktreeByDefault: project?.worktreeByDefault ?? false, fromOriginByDefault: project?.fromOriginByDefault ?? true,
       base: at?.repository ? (at.branches.some((b) => b.name === at.defaultBranch) ? at.defaultBranch : at.branch) : null, repositories: project?.repositories ?? [], reading: unread,
     };
@@ -254,21 +259,24 @@ export class Workspace {
 }
 export class ChatRepositories {
   dispose() {}
-  constructor(private server: string, private thread: string) {}
+  private key: string;
+  constructor(private place: GitPlace) { this.key = place.server + "/" + (place.thread ?? "new/" + place.project); }
   now(): RepositoriesState {
-    const chat = chats.get(this.server + "/" + this.thread), project = chat ? projects.get(this.server + "/" + chat.project) : undefined, pinned = pins.get(this.server + "/" + this.thread) ?? new Set<string>();
-    const rows = (project?.repositories ?? []).map((tracked) => ({ tracked, at: repositories.get(this.server + "/" + tracked.path) }));
-    const shown = rows.filter(({ tracked, at }) => pinned.has(tracked.path) || (at?.files.length ?? 0) > 0);
+    const project = projectOf(this.place), pinned = pins.get(this.key) ?? new Set<string>();
+    const rows = (project?.repositories ?? []).map((tracked) => ({ tracked, at: repositories.get(this.place.server + "/" + tracked.path) }));
+    // A chat in a worktree of one repository reaches the others only where it changed them.
+    const inPlace = !(chatOf(this.place) ? chatOf(this.place)!.worktree : this.place.worktree), open = inPlace && rows.length > 0;
+    const shown = rows.filter(({ tracked, at }) => (inPlace && pinned.has(tracked.path)) || (!!this.place.thread && (at?.files.length ?? 0) > 0));
     return {
-      offered: rows.length > 0, reading: unread, ownFolder: false, adding: adding.get(this.server + "/" + this.thread) ?? null,
+      offered: open || shown.length > 0, open, explains: shown.length === 0 && open && statusOf(this.place)?.repository === false, reading: unread, ownFolder: false, adding: adding.get(this.key) ?? null,
       shown: shown.map(({ tracked, at }) => ({ ...tracked, detail: !at?.repository ? "Not a Git repository" : (at.branch ?? "Detached HEAD"), failed: false, insertions: at?.files.reduce((n, f) => n + f.insertions, 0) ?? 0, deletions: at?.files.reduce((n, f) => n + f.deletions, 0) ?? 0, pinned: pinned.has(tracked.path) })),
-      others: rows.filter((item) => !shown.includes(item)).map(({ tracked }) => tracked),
+      others: (inPlace ? rows : []).filter((item) => !shown.includes(item)).map(({ tracked }) => tracked),
     };
   }
   onChange(listener: (state: RepositoriesState) => void): () => void { return watch(() => this.now(), listener); }
   /** Shows it with the chat. */
-  async add(path: string) { const key = this.server + "/" + this.thread; pins.set(key, new Set([...(pins.get(key) ?? []), path])); post(); }
-  remove(path: string) { const key = this.server + "/" + this.thread; pins.set(key, new Set([...(pins.get(key) ?? [])].filter((item) => item !== path))); post(); }
+  async add(path: string) { pins.set(this.key, new Set([...(pins.get(this.key) ?? []), path])); post(); }
+  remove(path: string) { pins.set(this.key, new Set([...(pins.get(this.key) ?? [])].filter((item) => item !== path))); post(); }
 }
 const step = async (key: string, text: string, cancellable: boolean) => { now += 1; running.set(key, { text, output: null, startedAt: Date.now(), cancellable }); post(); if (pauseAt && text.startsWith(pauseAt) && pauseOutput) running.set(key, { text: "Running pre-commit...", output: pauseOutput, startedAt: Date.now(), cancellable }); await paused(text, key); };
 async function pick(place: GitPlace, name: string, remote: boolean, make: boolean): Promise<PickedBranch> {

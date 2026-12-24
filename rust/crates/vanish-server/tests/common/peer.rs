@@ -95,10 +95,13 @@ impl Peer {
 
     pub fn wait_for_answer(&self, key: &ChatKey) {
         let answered = |chat: &ChatSnapshot| {
-            chat.data.iter().flat_map(|data| data.turn_items.values()).any(|item| {
-                matches!(&**item, TurnItem::AssistantMessage(answer)
+            chat.data
+                .iter()
+                .flat_map(|data| data.turn_items.values())
+                .any(|item| {
+                    matches!(&**item, TurnItem::AssistantMessage(answer)
                     if !answer.streaming && answer.text.contains("Good morning"))
-            })
+                })
         };
         let began = Instant::now();
         while !self.client.chat(key).is_some_and(|chat| answered(&chat)) {

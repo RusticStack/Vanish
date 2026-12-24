@@ -27,6 +27,9 @@ pub struct Member {
 pub struct OwnFolder {
     pub root: String,
     pub project_root: String,
+    /// The project's own directory in it is a worktree too. A plain one can lie inside a
+    /// repository of somebody else, so it gets no Git.
+    pub project: bool,
     pub members: Vec<Member>,
 }
 
@@ -158,12 +161,16 @@ impl Reach<'_> {
             .collect()
     }
 
+    /// Whether one can be added by hand.
+    #[must_use]
+    pub fn open(&self) -> bool {
+        self.own.is_some() || (self.in_place && self.tracked.iter().any(|item| item.git))
+    }
+
     /// Whether the card has a part for them at all.
     #[must_use]
     pub fn offered(&self) -> bool {
-        self.own.is_some()
-            || (self.in_place && self.tracked.iter().any(|item| item.git))
-            || !self.touched.is_empty()
+        self.open() || !self.touched.is_empty()
     }
 }
 
@@ -237,6 +244,7 @@ mod tests {
         let own = OwnFolder {
             root: "/t".into(),
             project_root: "/p".into(),
+            project: false,
             members: vec![member("api"), member("web")],
         };
         let inside = Touched {
@@ -268,7 +276,14 @@ mod tests {
             ..Reach::default()
         };
         assert!(reach.shown().is_empty() && reach.others().is_empty());
-        assert!(!reach.offered());
+        assert!(!reach.offered() && !reach.open());
+        // What it changed all the same is listed.
+        let changed = [touched("api")];
+        let reach = Reach {
+            touched: &changed,
+            ..reach
+        };
+        assert!(reach.offered() && !reach.open());
     }
 
     #[test]

@@ -62,8 +62,7 @@ pub(super) async fn import(
     let busy = || End::Failed(failed("An import is already running."));
     let _alone = server.orca.try_lock().map_err(|_| busy())?;
     let found = look(&server).await.map_err(End::Failed)?;
-    let found = found
-        .ok_or_else(|| End::Failed(failed("Orca was not found on this computer.")))?;
+    let found = found.ok_or_else(|| End::Failed(failed("Orca was not found on this computer.")))?;
     let host = OrcaHost::open(Arc::clone(&server)).await;
 
     let mut progress = OrcaImportProgress {

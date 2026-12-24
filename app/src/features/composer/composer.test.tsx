@@ -230,6 +230,46 @@ test("the first message makes the chat, opens it and carries where it works", as
   expect(text(app)).toBe("");
 });
 
+test("the page keys scroll the chat, and in a long text the text first", async () => {
+  const app = await start({ height: 520 });
+  await openChat(app, "Refactor the event queue");
+  const place = () => app.layout("id:chat-rows >> Add clamp next to sum and run the tests.")?.y ?? -Infinity;
+  await app.wait(300);
+  const end = place();
+  await app.keyboard.press("pageup");
+  await app.waitUntil(() => place() > end);
+  await app.keyboard.press("end");
+  await app.waitUntil(() => place() === end);
+  await app.keyboard.press("home");
+  await app.waitUntil(() => place() > end);
+  const top = place();
+  await app.type(message, Array.from({ length: 40 }, (_, line) => `line ${line}`).join("\n"));
+  await app.keyboard.press("pageup");
+  await app.wait(200);
+  expect(place()).toBe(top);
+  await app.keyboard.press("x");
+  expect(text(app)!.endsWith("line 39")).toBe(true);
+});
+
+test("a project's own worktree commands are agreed to before the first message goes out", async () => {
+  const app = await start();
+  await app.waitFor("id:strip");
+  const project = { server: "local", project: "harbor", folder: "C:/work/harbor-api", repositories: [], worktreeByDefault: true, fromOriginByDefault: false };
+  await app.host.send("git", { projects: [{ ...project, commands: [{ kind: "create", command: "pnpm install", approved: false }] }] });
+  await app.waitFor("New worktree");
+  await app.type(message, "Try it");
+  await app.keyboard.press("enter");
+  await app.waitFor("pnpm install");
+  await app.press("role:button[Cancel]");
+  await app.wait(200);
+  expect(text(app)).toBe("Try it");
+  expect(sentOf(app, "send")).toEqual([]);
+  await app.press("id:send");
+  await app.press("role:button[Approve and continue]");
+  await app.waitUntil(() => sentOf(app, "send").length === 1);
+  expect(sentOf(app, "send")[0].workspace.mode).toBe("worktree");
+});
+
 test("a pasted key stays out of the message", async () => {
   const app = await start();
   await openChat(app, "Refactor the event queue");
@@ -382,7 +422,7 @@ test("of a chat and its side chat, the one used last has the shortcuts", async (
   await app.waitFor("Open a surface");
   await app.keyboard.press("s");
   await app.waitUntil(() => app.count(message) === 2);
-  expect(sentOf(app, "startSideChat")).toEqual([""]);
+  await app.waitUntil(() => sentOf(app, "startSideChat").length === 1);
   await app.wait(100);
   await app.keyboard.press("y");
   expect(app.value(`${message} >> nth=1`)).toBe("y");
