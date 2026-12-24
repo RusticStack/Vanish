@@ -33,6 +33,7 @@ function openChat(chat: ChatRef) {
 const words: Record<Exclude<Alert["kind"], "cleared">, { title: string; tone: ToastType }> = {
   finished: { title: "Thread completed", tone: "success" },
   failed: { title: "Thread failed", tone: "error" },
+  limited: { title: "Usage limit reached", tone: "warning" },
   approval: { title: "Approval needed", tone: "warning" },
   question: { title: "Input needed", tone: "warning" },
 };
