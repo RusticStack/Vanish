@@ -293,6 +293,24 @@ test("a new chat goes on in the mode of the open one", async () => {
   await app.waitFor("label:Mode: plan");
 });
 
+test("beside a wide panel the footer gives way, and what it lost is in one menu", async () => {
+  const app = await start({ storage: { "vanish.settings": JSON.stringify({ introSeen: true, sidebarOpen: false, rightPanelWidth: 620 }) } });
+  await app.waitFor(message);
+  await app.keyboard.press("ctrl+b");
+  await openChat(app, "Fix the flaky upload test");
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("ctrl+alt+b");
+  await app.setViewport(982, 700);
+  await app.type(message, "Look again");
+  await app.waitFor("id:more");
+  const row = ["label:Attach", "id:more", "id:model", "id:stop", "id:send"].map((control) => app.layout(control)!);
+  for (const [index, box] of row.entries()) if (index > 0) expect(box.x >= row[index - 1]!.x + row[index - 1]!.width).toBe(true);
+  await app.press("id:more");
+  await app.press("role:radio[Supervised]");
+  await app.waitUntil(() => !app.shows("role:radio[Supervised]"));
+  expect(app.shows("id:permissions")).toBe(false);
+});
+
 test("without a connection nothing is sent and the text stays", async () => {
   const app = await start();
   await openChat(app, "Refactor the event queue");
