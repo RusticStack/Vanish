@@ -21,6 +21,8 @@ const start = async (settings: Record<string, unknown> = {}, thread = "Refactor 
 type App = Awaited<ReturnType<typeof start>>;
 
 const unfold = async (app: App, path: string) => {
+  // New files are read last, and the headers are made anew then.
+  await app.waitFor("label:Expand src/queue/retry.ts");
   await app.waitFor(`label:Expand ${path}`);
   await app.press(`label:Expand ${path}`);
   await app.waitFor(`label:Collapse ${path}`);
