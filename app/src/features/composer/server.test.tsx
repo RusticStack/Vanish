@@ -1,5 +1,5 @@
-// The composer with the real server and its replay agent: `bash scripts/server-test.sh
-// src/features/composer/server.test.tsx`. A plain `nsh test` skips it.
+// The composer with the real server and its replay agent, as scripts/server-test.sh starts them.
+// A plain `nsh test` skips it.
 import { expect, open, test, type OpenOptions } from "nsh/test";
 import { Live } from "vanish-native";
 
@@ -127,10 +127,10 @@ real("a question is answered and the agent goes on", async () => {
 real("files, threads and commands come from the server", async () => {
   const app = await start();
   await newChat(app, "Reply");
-  await app.type(message, "@notes");
-  await app.waitFor("label:notes.md");
+  await app.type(message, "@math");
+  await app.waitFor("label:math.ts");
   await app.keyboard.press("tab");
-  await app.waitUntil(() => app.value(message)?.includes("docs/notes.md") === true);
+  await app.waitUntil(() => app.value(message)?.includes("src/math.ts") === true);
   await app.clear(message);
   await app.type(message, "/");
   await app.waitFor("label:Suggestions");
