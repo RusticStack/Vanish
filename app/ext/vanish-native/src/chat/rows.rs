@@ -239,6 +239,8 @@ pub struct ChatAnswerMeta {
     pub can_copy: bool,
     /// The turn to fork from.
     pub fork_run: Option<SharedString>,
+    /// The chat that has the turn, when this one took it over.
+    pub fork_chat: Option<SharedString>,
     pub can_reply: bool,
 }
 
@@ -700,10 +702,9 @@ impl Context<'_> {
                 }
             }
             Kind::Message(message) => ChatRowBody::Answer(self.answer(message)),
-            Kind::AssistantMeta(meta) => ChatRowBody::AnswerMeta(self.meta(
-                &meta.source.item,
-                meta.show_copy_button && !meta.copy_streaming,
-            )),
+            Kind::AssistantMeta(meta) => ChatRowBody::AnswerMeta(
+                self.meta(&meta.source, meta.show_copy_button && !meta.copy_streaming),
+            ),
             Kind::SentMessage(text) => ChatRowBody::Sent(ChatSent { text: shared(text) }),
             Kind::Work(work) => match self.failure(work) {
                 Some(failure) => ChatRowBody::Failure(failure),
@@ -901,7 +902,7 @@ impl Context<'_> {
         let interrupted = matches!(&message.source.item, Item::AssistantMessage(item) if wire(&item.status) == "interrupted");
         let meta = if message.show_assistant_meta && !message.assistant_meta_below {
             Some(self.meta(
-                &message.source.item,
+                &message.source,
                 message.show_copy_button && !message.copy_streaming,
             ))
         } else if interrupted && !message.assistant_meta_below {
@@ -911,6 +912,7 @@ impl Context<'_> {
                 time: None,
                 can_copy: false,
                 fork_run: None,
+                fork_chat: None,
                 can_reply: false,
             })
         } else {
@@ -937,17 +939,40 @@ impl Context<'_> {
         }
     }
 
-    fn meta(&self, item: &Item, can_copy: bool) -> ChatAnswerMeta {
-        let Item::AssistantMessage(answer) = item else {
+    /// Whether a new chat can go on after this answer. A provider nobody knows about any more may.
+    fn can_fork(&self, provider_thread: Option<&contracts::ProviderThreadId>) -> bool {
+        let context = self.timeline.context();
+        let mut threads = context.provider_threads.iter();
+        let thread = threads.find(|one| Some(&one.id) == provider_thread);
+        let session = thread.and_then(|thread| thread.provider_session_id.as_ref());
+        let session = context
+            .provider_sessions
+            .iter()
+            .find(|one| Some(&one.id) == session);
+        session.is_none_or(|session| {
+            let can = &session.capabilities;
+            can.context.supports_full_thread_handoff
+                || can.threads.can_fork_thread
+                    && can.threads.can_fork_from_turn
+                    && can.identity.native_thread_ids
+                        == contracts::OrchestrationV2NativeRefStrength::Strong
+        })
+    }
+
+    fn meta(&self, source: &timeline::Source, can_copy: bool) -> ChatAnswerMeta {
+        let Item::AssistantMessage(answer) = &source.item else {
             return ChatAnswerMeta {
                 id: SharedString::default(),
                 badge: None,
                 time: None,
                 can_copy: false,
                 fork_run: None,
+                fork_chat: None,
                 can_reply: false,
             };
         };
+        let own = self.timeline.context().thread.as_ref();
+        let inherited = own.is_some_and(|own| own.id != source.source_thread_id);
         let status = wire(&answer.status);
         let has_text = !answer.text.trim().is_empty();
         ChatAnswerMeta {
@@ -958,8 +983,11 @@ impl Context<'_> {
             fork_run: answer
                 .run_id
                 .as_ref()
-                .filter(|_| status == "completed")
+                .filter(|_| {
+                    status == "completed" && self.can_fork(answer.provider_thread_id.as_ref())
+                })
                 .map(|run| shared(run.as_str())),
+            fork_chat: inherited.then(|| shared(source.source_thread_id.as_str())),
             can_reply: has_text && !answer.streaming,
         }
     }

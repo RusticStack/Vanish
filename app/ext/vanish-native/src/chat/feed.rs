@@ -1346,6 +1346,7 @@ impl ChatFeed {
         this: Instance<Self>,
         run: Option<String>,
         aside: bool,
+        from: Option<String>,
     ) -> Result<String, String> {
         let chat = this.with(ChatFeed::command)?.0;
         let target = vanish_client::new_id();
@@ -1353,16 +1354,19 @@ impl ChatFeed {
             || serde_json::json!({ "type": "latest_stable" }),
             |run| serde_json::json!({ "type": "run", "runId": run }),
         );
-        let command = serde_json::json!({
+        let mut command = serde_json::json!({
             "type": "thread.fork",
             "commandId": &*vanish_client::new_id(),
             "createdBy": "user",
             "creationSource": "web",
-            "sourceThreadId": &*chat.thread,
+            "sourceThreadId": from.as_deref().unwrap_or(&chat.thread),
             "targetThreadId": &*target,
             "sourcePoint": point,
-            "sideChat": aside,
         });
+        if aside {
+            command["sideChat"] = true.into();
+            command["title"] = "Side chat".into();
+        }
         let command: OrchestrationV2Command =
             serde_json::from_value(command).map_err(|error| error.to_string())?;
         live::command(|client| {

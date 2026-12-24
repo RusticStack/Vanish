@@ -69,6 +69,7 @@ export interface ChatAnswerMeta {
   time?: ChatTime | null;
   canCopy: boolean;
   forkRun?: string | null;
+  forkChat?: string | null;
   canReply: boolean;
 }
 export interface ChatSent {
@@ -738,7 +739,7 @@ export class ChatFeed {
     this.build();
     return { text, parts: [], kept: [] };
   }
-  async fork(_run: string | null, _aside: boolean) { return "queue"; }
+  async fork(_run: string | null, _aside: boolean, _from: string | null) { return "queue"; }
   append(item: string, text: string) {
     const held = this.items.find((one) => one.id === item);
     if (held) held.text += text;

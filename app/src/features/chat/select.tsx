@@ -47,7 +47,7 @@ export function selection(view: ChatView, area: () => ViewRef | null) {
     if (said === null || said.length > LONGEST || !view.chat) return;
     area()?.clearSelection();
     let thread = "";
-    if (!(await attempt("Could not start a side chat", view.feed.fork(null, true).then((made) => (thread = made))))) return;
+    if (!(await attempt("Could not start a side chat", view.feed.fork(null, true, null).then((made) => (thread = made))))) return;
     quote({ server: view.chat.server, thread }, said);
     openChat(view, { thread, title: "Side chat" }, true);
   };

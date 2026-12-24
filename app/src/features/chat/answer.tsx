@@ -19,9 +19,11 @@ const START = 300;
 
 export function Meta(props: { view: ChatView; meta: ChatAnswerMeta; always?: boolean }) {
   const text = () => props.view.feed.text(props.meta.id) ?? "";
+  // An agent's chat in the panel is only looked at.
+  const forks = () => (!props.view.embedded || props.view.state().origin?.kind === "side" ? props.meta.forkRun : null);
   const fork = async (run: string) => {
     let made = "";
-    const done = attempt("Failed to fork this response", props.view.feed.fork(run, false).then((thread) => (made = thread)));
+    const done = attempt("Failed to fork this response", props.view.feed.fork(run, false, props.meta.forkChat ?? null).then((thread) => (made = thread)));
     if (!(await done) || !made || !props.view.chat) return;
     // Whoever went elsewhere meanwhile stays there.
     if (props.view.embedded || sameChat(once(currentChat), props.view.chat)) navigate({ name: "chat", chat: { server: props.view.chat.server, thread: made } });
@@ -37,7 +39,7 @@ export function Meta(props: { view: ChatView; meta: ChatAnswerMeta; always?: boo
       </If>
       <View class="flex-row gap-0.5">
         <If when={props.meta.canCopy}><CopyButton text={text} label="Copy message" /></If>
-        <If when={props.meta.forkRun}>
+        <If when={forks()}>
           {(forkRun) => <Button variant="ghost-muted" size="icon-xs" icon="git-fork" accessibilityLabel="Fork from this response" hint="Fork from this response" onPress={() => void fork(forkRun())} />}
         </If>
         <If when={props.meta.canReply}>
