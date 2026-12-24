@@ -1118,10 +1118,32 @@ impl Providers {
             if !hidden {
                 self.advise(account, Want::Show).await;
             }
+            if !failed {
+                self.first_models(account).await;
+            }
             if !failed || attempt == 3 || !self.shown().is_current(account) {
                 break;
             }
             tokio::time::sleep(REPEAT_AFTER).await;
+        }
+    }
+
+    /// Reads the models of an account that nobody signed in to here, once, when none are known
+    /// from an earlier start.
+    async fn first_models(&self, account: &Arc<Account>) {
+        let is_unknown = self.snapshot(account.id()).is_some_and(|provider| {
+            provider.installed
+                && provider.status != State::Error
+                && provider.auth.status == Auth::Unknown
+        });
+        if is_unknown
+            && self.shown().is_current(account)
+            && account
+                .antigravity()
+                .is_some_and(AntigravityAccount::wants_models)
+        {
+            // The account shows what went wrong.
+            let _ = self.refresh_models(account.id()).await;
         }
     }
 

@@ -18,6 +18,7 @@ use vanish_contracts::{
     ProviderInstanceId, ProviderSetupError, ServerProvider, ServerProviderAuthStatus as Auth,
 };
 
+use crate::antigravity::AntigravityAccount;
 use crate::registry::{Account, Kind, Providers, lock};
 use crate::snapshot::clock;
 
@@ -630,6 +631,16 @@ impl Providers {
         id: &ProviderInstanceId,
     ) -> Result<ProviderAuthState, ProviderSetupError> {
         let account = self.sign_in_account(id, "logout")?;
+        if account
+            .antigravity()
+            .is_some_and(AntigravityAccount::is_shared)
+        {
+            return Err(setup_error(
+                id,
+                "logout",
+                "This account uses the sign-in of Antigravity on this computer. Sign out there, or sign in here to give Vanish a sign-in of its own.",
+            ));
+        }
         let sharing = {
             let _turn = lock(&self.0.signing_in);
             let sharing = self.sharing_sign_in(&account);
