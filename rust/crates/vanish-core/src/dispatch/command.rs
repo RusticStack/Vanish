@@ -337,7 +337,7 @@ impl Dispatcher {
             .store
             .read(move |conn| {
                 Ok(View::new(conn).thread(&thread_id)?.map(|thread| {
-                    (thread.runtime_mode.clone(), thread.interaction_mode.clone())
+                    (thread.runtime_mode, thread.interaction_mode)
                 }))
             })
             .await?;
@@ -576,14 +576,11 @@ impl Dispatcher {
         let thread_id = command.thread_id();
         // Before the thread lock is released: a Stop revokes waiting retries, and a move drops
         // the launch failure of the workspace it left.
-        match client(command) {
-            Some(Client::ThreadStop(_)) => {
-                self.rewinds().remove(thread_id);
-                if let Some(setups) = self.state.setups.get() {
-                    setups.stop_workspace_retries(thread_id);
-                }
+        if matches!(client(command), Some(Client::ThreadStop(_))) {
+            self.rewinds().remove(thread_id);
+            if let Some(setups) = self.state.setups.get() {
+                setups.stop_workspace_retries(thread_id);
             }
-            _ => {}
         }
         if matches!(server(command), Some(ServerCommand::ThreadWorkspaceMove { .. }))
             && let Some(setups) = self.state.setups.get()

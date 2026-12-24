@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use vanish_contracts::{
-    ContextTransferId, OrchestrationV2ContextHandoffStrategy,
+    ContextTransferId,
     OrchestrationV2ContextTransfer, OrchestrationV2ContextTransferResolution as Resolution,
     OrchestrationV2ContextTransferResolutionMember1,
     OrchestrationV2ContextTransferStatus as TransferStatus,
@@ -13,8 +13,7 @@ use vanish_contracts::{
     OrchestrationV2RunAttempt, OrchestrationV2RunAttemptReason as AttemptReason,
     OrchestrationV2RunAttemptStatus as AttemptStatus,
     OrchestrationV2RuntimeRequestResponseCapability as Capability,
-    OrchestrationV2SecretRequestStatus as SecretStatus, OrchestrationV2TurnItemHandoff, TurnItemId,
-    ProviderInteractionMode, RuntimeMode, lit,
+    OrchestrationV2SecretRequestStatus as SecretStatus, OrchestrationV2TurnItemHandoff, ProviderInteractionMode, RuntimeMode, lit,
 };
 
 use super::*;
@@ -195,7 +194,7 @@ pub(crate) fn steer_into_run(
             .and_then(|attempt| attempt.started_modes.as_ref())
             .map_or(
                 (RuntimeMode::FullAccess, ProviderInteractionMode::Default),
-                |modes| (modes.runtime_mode.clone(), modes.interaction_mode.clone()),
+                |modes| (modes.runtime_mode, modes.interaction_mode),
             );
         policy::ensure_within_mode_limit(
             plan.decision(),
@@ -585,7 +584,7 @@ pub(crate) fn steer_into_run(
                 to_provider_instance_id: instance.clone(),
                 from_model_selections: Some(selections.into_values().collect()),
                 to_model: Some(selection.model.clone()),
-                strategy: handoff.strategy.clone(),
+                strategy: handoff.strategy,
                 summary: Some(handoff.summary_text.clone()),
             })
         }

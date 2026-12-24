@@ -1097,7 +1097,7 @@ fn grouped(value: usize) -> String {
     let digits = value.to_string();
     let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
     for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index) % 3 == 0 {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
             grouped.push(',');
         }
         grouped.push(digit);
@@ -1273,7 +1273,7 @@ fn conversation_message(
         follows_thread_selection: None,
         sender_thread_id: command.sender_thread_id.clone(),
         linked_sender: command.linked_sender.clone(),
-        idle_compaction: command.idle_compaction.clone(),
+        idle_compaction: command.idle_compaction,
         workflow_script: None,
         id: command.message_id.clone(),
         thread_id: command.thread_id.clone(),
@@ -1351,7 +1351,7 @@ pub(super) fn user_message_item(
         scheduled_task_id: message.scheduled_task_id.clone(),
         sender_thread_id: message.sender_thread_id.clone(),
         linked_sender: message.linked_sender.clone(),
-        idle_compaction: message.idle_compaction.clone(),
+        idle_compaction: message.idle_compaction,
         workflow_script: None,
         fresh_context: None,
         input_intent: intent,
@@ -1463,7 +1463,7 @@ fn accept_notification(
         Some(run_id) => view.run(thread_id, &run_id)?,
         None => None,
     };
-    let unread_after_end = match host.filter(|run| is_terminal(run)) {
+    let unread_after_end = match host.filter(is_terminal) {
         Some(host) => view
             .turn_item(&ids::user_turn_item(&command.message_id))?
             .is_some_and(|item| {

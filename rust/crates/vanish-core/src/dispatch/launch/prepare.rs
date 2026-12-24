@@ -267,7 +267,7 @@ impl Launches {
                 Ok(publication) => {
                     let stopped = publication.events.iter().any(|stored| {
                         matches!(&stored.event, DomainEvent::RunUpdated(event)
-                            if event.payload.id == run_id && ended(event.payload.status.clone()))
+                            if event.payload.id == run_id && ended(event.payload.status))
                     });
                     if stopped {
                         break;
@@ -688,8 +688,8 @@ impl Launches {
         let project = settings.project_settings_overrides.get(project_id);
         (
             project
-                .and_then(|project| project.branch_naming_mode.clone())
-                .unwrap_or_else(|| settings.branch_naming_mode.clone()),
+                .and_then(|project| project.branch_naming_mode)
+                .unwrap_or(settings.branch_naming_mode),
             project
                 .and_then(|project| project.branch_name_prefix.clone())
                 .unwrap_or_else(|| settings.branch_name_prefix.clone()),

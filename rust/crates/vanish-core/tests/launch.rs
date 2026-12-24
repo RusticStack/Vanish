@@ -3,26 +3,30 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command as Process;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use vanish_contracts::{ProjectId, ServerSettings, ThreadId};
-use vanish_core::dispatch::Dispatcher;
+use vanish_contracts::{
+    CommandId, ProjectId, ServerSettings, TaskFolder, ThreadId, WorktreeLayoutCommandKind,
+};
+use vanish_core::Env;
+use vanish_core::dispatch::{CommandSink, Dispatcher};
 use vanish_core::dispatch::launch::{
     BranchNameRequest, InitialMessage, LaunchHost, LaunchInput, Launched, Launches, SetupScript,
     SetupScriptRequest,
 };
 use vanish_core::ids::RandomIds;
-use vanish_core::model::{BoxFuture, Env};
-use vanish_core::sessions::{Live, Sessions};
+use vanish_core::model::BoxFuture;
+use vanish_core::sessions::Sessions;
+use vanish_core::sessions::replay::{self, ReplayConfig};
+use vanish_core::streams::Live;
 use vanish_core::testing::{FixedClock, FixedSettings, empty_store};
 use vanish_git::{DriverPaths, Git, GitDriver, GitOptions};
 use vanish_setup::WorktreeSetups;
 use vanish_workspace::lease::Leases;
 use vanish_workspace::taskfolders::{
-    Claimed, Failure, Kind, NewWorktree, Project, TaskFolder, TaskFolders, TaskHost, Thread,
-    Worktrees,
+    Claimed, Failure, NewWorktree, Project, TaskFolders, TaskHost, Thread, Worktrees,
 };
 use vanish_workspace::types::Cancel;
 
@@ -69,7 +73,11 @@ impl TaskHost for NoFolders {
     fn start_from_origin(&self, _: &ProjectId) -> Result<bool, String> {
         Ok(false)
     }
-    fn approved_command_hash(&self, _: &ProjectId, _: Kind) -> Result<Option<String>, String> {
+    fn approved_command_hash(
+        &self,
+        _: &ProjectId,
+        _: WorktreeLayoutCommandKind,
+    ) -> Result<Option<String>, String> {
         Ok(None)
     }
     fn layout_commands_denied(&self) -> Option<String> {
@@ -145,6 +153,9 @@ impl Worktrees for NoFolders {
     fn remote_tracking_commit(&self, _: &str, _: &str, _: &str) -> Result<String, Failure> {
         unimplemented!()
     }
+    fn update_submodules(&self, _: &str, _: &str) -> Result<(), Failure> {
+        unimplemented!()
+    }
 }
 
 struct Host {
@@ -196,7 +207,7 @@ impl LaunchHost for Host {
     fn close_terminal<'a>(&'a self, _: &'a ThreadId, terminal_id: &'a str) -> BoxFuture<'a, ()> {
         self.closed
             .lock()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .push(terminal_id.to_owned());
         Box::pin(async {})
     }
@@ -249,7 +260,16 @@ async fn world(endless_script: bool) -> Outcome<World> {
         clock,
         settings: Arc::new(FixedSettings(Arc::new(ServerSettings::default()))),
     };
-    let sessions = Sessions::new(env.clone(), Arc::new(Live::default()), Vec::new());
+    // Only asked whether the instance exists: no worker starts a turn here.
+    let agent = replay::adapter(
+        env.clone(),
+        ReplayConfig {
+            instance_id: serde_json::from_value(json!("replay"))?,
+            attachments_dir: folder.path().join("attachments"),
+            longest_pause: Some(Duration::ZERO),
+        },
+    );
+    let sessions = Sessions::new(env.clone(), Arc::new(Live::default()), vec![Arc::new(agent)]);
     let dispatcher = Dispatcher::new(env.clone(), sessions);
     let records = Arc::new(NoFolders {
         root: repository.to_string_lossy().into_owned(),
@@ -300,17 +320,17 @@ async fn world(endless_script: bool) -> Outcome<World> {
 impl World {
     async fn launch(&self) -> Outcome<Launched> {
         let input = LaunchInput {
-            command_id: "command:launch".parse()?,
+            command_id: CommandId::new("command:launch")?,
             thread_id: None,
             reuse_existing_thread: false,
             project_check_started_at: None,
-            project_id: "project-1".parse()?,
+            project_id: ProjectId::new("project-1")?,
             title: "Add login".to_owned(),
             review_pull_request: None,
             generate_title: false,
             title_renamed: false,
             model_selection: serde_json::from_value(
-                json!({ "instanceId": "claudeAgent", "model": "claude-sonnet-4-6" }),
+                json!({ "instanceId": "replay", "model": "default" }),
             )?,
             runtime_mode: serde_json::from_value(json!("full-access"))?,
             interaction_mode: serde_json::from_value(json!("default"))?,
@@ -320,7 +340,7 @@ impl World {
                 json!({ "type": "worktree", "baseRef": "main" }),
             )?,
             initial_message: Some(InitialMessage {
-                message_id: "message-1".parse()?,
+                message_id: serde_json::from_value(json!("message-1"))?,
                 scheduled_task_id: None,
                 sender_thread_id: None,
                 linked_sender: None,
@@ -436,7 +456,13 @@ async fn an_interrupted_setup_takes_the_worktree_and_branch_back() -> Outcome {
     assert_eq!(thread["branch"], Value::Null);
     assert!(!worktree.exists());
     assert_eq!(git(&world.repository, &["branch", "--format=%(refname:short)"])?, "main");
-    assert_eq!(*world.host.closed.lock().unwrap(), ["setup-terminal"]);
+    let closed = world
+        .host
+        .closed
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    assert_eq!(closed, ["setup-terminal"]);
     assert_eq!(world.row("runs", &run_id).await?["status"], "interrupted");
     Ok(())
 }
