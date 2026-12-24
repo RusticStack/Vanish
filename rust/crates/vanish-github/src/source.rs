@@ -29,13 +29,60 @@ const HELD_BRANCHES: usize = 2_048;
 
 /// The last answer for one branch, shown while GitHub cannot be asked.
 #[derive(Debug, Default)]
-struct Lookup {
+pub(crate) struct Lookup {
     found: Option<PullRequest>,
     fresh_until: Option<Instant>,
     failures: u32,
+    /// Why the last request failed.
+    error: Option<Error>,
 }
 
-type Lookups = HashMap<String, Arc<tokio::sync::Mutex<Lookup>>>;
+type Slot = Arc<tokio::sync::Mutex<Lookup>>;
+type Lookups = HashMap<String, Slot>;
+
+impl Lookup {
+    pub(crate) fn is_fresh(&self, input: &ChangeRequestLookup<'_>) -> bool {
+        let none = self.found.is_none() && self.failures == 0;
+        self.fresh_until.is_some_and(|until| Instant::now() < until)
+            && !(input.refresh_missing && none)
+    }
+
+    pub(crate) fn take_in(&mut self, answer: Result<Option<PullRequest>>, branch: &str) {
+        let ttl = match answer {
+            Ok(found) => {
+                let open = found.as_ref().is_some_and(|pull| pull.state == State::Open);
+                self.found = found;
+                self.failures = 0;
+                self.error = None;
+                if open { OPEN_TTL } else { NO_OPEN_TTL }
+            }
+            Err(error) => {
+                tracing::warn!(branch, %error, "pull request lookup failed");
+                self.error = Some(error);
+                self.failures = self.failures.saturating_add(1);
+                FAILURE_BASE_TTL
+                    .saturating_mul(1 << (self.failures - 1).min(10))
+                    .min(FAILURE_MAX_TTL)
+            }
+        };
+        self.fresh_until = Some(Instant::now() + ttl);
+    }
+
+    /// The last answer, also when it is an old one.
+    fn found(&self, input: &ChangeRequestLookup<'_>) -> Option<PullRequest> {
+        self.found
+            .clone()
+            .filter(|pull| !input.is_default_branch || pull.state == State::Open)
+    }
+
+    /// The answer, or why there is none now.
+    pub(crate) fn answer(&self, input: &ChangeRequestLookup<'_>) -> Result<Option<PullRequest>> {
+        match &self.error {
+            Some(error) => Err(error.clone()),
+            None => Ok(self.found(input)),
+        }
+    }
+}
 
 /// GitHub for one checkout or another. Clones share the branch answers.
 #[derive(Clone)]
@@ -48,10 +95,10 @@ pub struct SourceControl {
 
 /// The branch and repository a pull request's head would be.
 #[derive(Debug, Default)]
-struct Head {
+pub(crate) struct Head {
     branch: String,
     /// The head names to ask GitHub for.
-    names: Vec<String>,
+    pub(crate) names: Vec<String>,
     remote: Option<String>,
     repository: Option<String>,
     owner: Option<String>,
@@ -79,6 +126,14 @@ fn matches_head(pull: &PullRequest, head: &Head) -> bool {
     } else {
         !pull.is_cross_repository || (known && theirs_known)
     }
+}
+
+/// The open pull request of the head among those with its name, or the most recently updated one.
+pub(crate) fn of_head(mut found: Vec<PullRequest>, head: &Head) -> Option<PullRequest> {
+    found.retain(|pull| pull.head_branch == head.branch && matches_head(pull, head));
+    found.sort_by(|left, right| right.updated_at.cmp(&left.updated_at));
+    let open = found.iter().position(|pull| pull.state == State::Open);
+    found.into_iter().nth(open.unwrap_or(0))
 }
 
 fn pull_request_worktree_branch(branch: &str) -> bool {
@@ -187,6 +242,37 @@ impl SourceControl {
         cwd: &Path,
         input: &ChangeRequestLookup<'_>,
     ) -> Option<PullRequest> {
+        // Held across the request, so that one branch is asked for once.
+        let slot = self.slot(cwd, input);
+        let mut lookup = slot.lock().await;
+        if !lookup.is_fresh(input) {
+            let answer = self.look(cwd, input).await;
+            lookup.take_in(answer, input.branch);
+        }
+        lookup.found(input)
+    }
+
+    /// The branch checked out in `cwd`, unless it is the repository's default one.
+    pub async fn own_branch(&self, cwd: &Path) -> Option<String> {
+        let head = self
+            .read_git(cwd, &["symbolic-ref", "--quiet", "HEAD"])
+            .await;
+        let branch = head.trim().strip_prefix("refs/heads/")?.to_owned();
+        let default = self
+            .read_git(
+                cwd,
+                &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
+            )
+            .await;
+        let is_default = match default.trim().strip_prefix("refs/remotes/origin/") {
+            Some(default) => branch == default,
+            None => matches!(branch.as_str(), "main" | "master"),
+        };
+        (!is_default).then_some(branch)
+    }
+
+    /// Where the answer for a branch is kept.
+    pub(crate) fn slot(&self, cwd: &Path, input: &ChangeRequestLookup<'_>) -> Slot {
         let key = format!(
             "{}\0{}\0{}\0{}",
             cwd.display(),
@@ -194,42 +280,11 @@ impl SourceControl {
             input.upstream_ref.unwrap_or_default(),
             input.default_branch.unwrap_or_default()
         );
-        let slot = {
-            let mut lookups = lock(&self.lookups);
-            if lookups.len() >= HELD_BRANCHES {
-                lookups.clear();
-            }
-            lookups.entry(key).or_default().clone()
-        };
-        // Held across the request, so that one branch is asked for once.
-        let mut lookup = slot.lock().await;
-        let none = lookup.found.is_none() && lookup.failures == 0;
-        let fresh = lookup
-            .fresh_until
-            .is_some_and(|until| Instant::now() < until)
-            && !(input.refresh_missing && none);
-        if !fresh {
-            let ttl = match self.look(cwd, input).await {
-                Ok(found) => {
-                    let open = found.as_ref().is_some_and(|pull| pull.state == State::Open);
-                    lookup.found = found;
-                    lookup.failures = 0;
-                    if open { OPEN_TTL } else { NO_OPEN_TTL }
-                }
-                Err(error) => {
-                    tracing::warn!(branch = input.branch, %error, "pull request lookup failed");
-                    lookup.failures = lookup.failures.saturating_add(1);
-                    FAILURE_BASE_TTL
-                        .saturating_mul(1 << (lookup.failures - 1).min(10))
-                        .min(FAILURE_MAX_TTL)
-                }
-            };
-            lookup.fresh_until = Some(Instant::now() + ttl);
+        let mut lookups = lock(&self.lookups);
+        if lookups.len() >= HELD_BRANCHES {
+            lookups.clear();
         }
-        lookup
-            .found
-            .clone()
-            .filter(|pull| !input.is_default_branch || pull.state == State::Open)
+        lookups.entry(key).or_default().clone()
     }
 
     /// Makes the next [`Self::branch_pull_request`] of this checkout ask GitHub again.
@@ -272,33 +327,37 @@ impl SourceControl {
             .collect())
     }
 
-    /// The open pull request of the head, or the most recently updated one.
-    async fn look(
+    /// The head to ask GitHub for and where, or `None` when the branch has no pull request for
+    /// sure.
+    pub(crate) async fn asked_head(
         &self,
         cwd: &Path,
         input: &ChangeRequestLookup<'_>,
-    ) -> Result<Option<PullRequest>> {
+    ) -> Option<(Head, Locator)> {
         let (head, lookup) = self.lookup_head(cwd, input).await;
         if !lookup
             || ((input.upstream_ref.is_none() || head.remote.is_none())
                 && self.unpublished(cwd, input.branch, &head).await)
         {
-            return Ok(None);
+            return None;
         }
-        let Some(repository) = self.locate(cwd, None).await else {
+        let repository = self.locate(cwd, None).await?;
+        Some((head, repository))
+    }
+
+    async fn look(
+        &self,
+        cwd: &Path,
+        input: &ChangeRequestLookup<'_>,
+    ) -> Result<Option<PullRequest>> {
+        let Some((head, repository)) = self.asked_head(cwd, input).await else {
             return Ok(None);
         };
         let mut found: Vec<PullRequest> = Vec::new();
         for name in &head.names {
-            for pull in self.heads(&repository, name).await? {
-                if pull.head_branch == head.branch && matches_head(&pull, &head) {
-                    found.push(pull);
-                }
-            }
+            found.extend(self.heads(&repository, name).await?);
         }
-        found.sort_by(|left, right| right.updated_at.cmp(&left.updated_at));
-        let open = found.iter().position(|pull| pull.state == State::Open);
-        Ok(found.into_iter().nth(open.unwrap_or(0)))
+        Ok(of_head(found, &head))
     }
 
     async fn config(&self, cwd: &Path, key: &str) -> Option<String> {

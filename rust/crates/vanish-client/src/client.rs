@@ -237,7 +237,10 @@ impl Client {
         }
     }
 
-    fn answer<T, F>(&self, work: impl FnOnce(Rc<Core>) -> F + Send + 'static) -> Pending<T>
+    pub(crate) fn answer<T, F>(
+        &self,
+        work: impl FnOnce(Rc<Core>) -> F + Send + 'static,
+    ) -> Pending<T>
     where
         T: Send + 'static,
         F: Future<Output = Result<T, CommandError>> + 'static,
@@ -457,7 +460,7 @@ impl Client {
 
     /// Unlike a subscription it is not stopped from outside: it notices when nobody listens and
     /// then cleans up.
-    fn transfer<T, F>(
+    pub(crate) fn transfer<T, F>(
         &self,
         work: impl FnOnce(Rc<Core>, u64, mpsc::Sender<FeedEvent<T>>) -> F + Send + 'static,
     ) -> Feed<T>
@@ -557,6 +560,7 @@ fn add_server(core: &Rc<Core>, target: ServerTarget) {
                 target: target.clone(),
                 connection: ConnectionStatus::default(),
                 config: None,
+                clock_ahead: 0,
                 shell: ShellStore::default(),
                 session: watch::Sender::new(None),
                 control,

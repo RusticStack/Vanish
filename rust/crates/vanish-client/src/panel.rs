@@ -3,3 +3,4 @@
 pub mod editors;
 pub mod family;
 pub mod limits;
+pub mod machine;

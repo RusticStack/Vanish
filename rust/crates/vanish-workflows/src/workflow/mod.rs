@@ -24,7 +24,6 @@ use tokio::sync::{Notify, watch};
 use tokio::task::AbortHandle;
 use vanish_contracts as wire;
 use vanish_db::{Database, rusqlite};
-use vanish_github::GitHub;
 use wire::WorkflowRunStatus as Status;
 
 pub use files::FileWatch;
@@ -77,7 +76,6 @@ impl From<rusqlite::Error> for Error {
 pub struct Config {
     /// The `workflows` folder of the home, or what `VANISH_WORKFLOWS` names: a folder or one file.
     pub directory: PathBuf,
-    pub github: GitHub,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -114,7 +112,8 @@ struct Memory {
     working: HashMap<(String, String), AbortHandle>,
     /// Files kept for runs whose workflow has changed, by their hash.
     kept: HashMap<String, Arc<Definition>>,
-    timer: timer::Looks,
+    /// The tasks of open waits on a pull request, by run and step.
+    following: HashMap<(String, String), AbortHandle>,
     hook_starts: HashMap<String, Vec<i64>>,
     recovered: bool,
 }
@@ -528,7 +527,10 @@ impl Workflows {
 
     /// Stops whatever this service is doing in the background, as a stopping server does.
     pub fn close(&self) {
-        for (_, task) in self.memory().working.drain() {
+        let mut memory = self.memory();
+        let working = std::mem::take(&mut memory.working);
+        let following = std::mem::take(&mut memory.following);
+        for task in working.values().chain(following.values()) {
             task.abort();
         }
     }

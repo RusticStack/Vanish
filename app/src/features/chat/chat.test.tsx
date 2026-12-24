@@ -99,7 +99,7 @@ test("who types in the list writes to the agent", async () => {
   await app.keyboard.press("f6");
   await app.keyboard.press("f6");
   await app.keyboard.press("h");
-  await app.waitUntil(() => app.storage()["vanish.draft.local/setup"] === "h");
+  await app.waitUntil(() => app.storage()["vanish.draft.local/docs"] === "h");
 });
 
 test("the turn before is one step away", async () => {
@@ -108,7 +108,7 @@ test("the turn before is one step away", async () => {
   await app.press("role:button[Previous turn]");
   await app.waitFor("role:button[Scroll to end]");
   await app.press("role:button[Next turn]");
-  await app.press("role:button[Next turn]");
+  await app.waitFor("role:button[Scroll to end]", { state: "gone" });
   await app.waitFor("Go on with part 698.");
 });
 

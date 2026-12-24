@@ -4,6 +4,7 @@ export * from "./composer";
 export * from "./git";
 export * from "./files";
 export * from "./native";
+export * from "./preview";
 export * from "./settings";
 export * from "./accounts";
 export * from "./sidebar";

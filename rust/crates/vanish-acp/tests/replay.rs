@@ -19,7 +19,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use vanish_acp::{
     Agent, ApiKey, Error, Form, Home, Incoming, Login, Profile, SessionOptions, SignIn,
-    answered_option, launch, logout, read_text_file,
+    answered_option, configured_mcp_servers, launch, logout, read_text_file,
 };
 
 /// Generous: the tests run beside builds.
@@ -52,6 +52,7 @@ fn main() {
         an_api_key_authenticates_through_the_environment,
         a_refused_api_key_is_not_repeated,
         agent_platform_project_goes_to_the_settings,
+        servers_of_the_profile_are_known,
         sign_out_uses_the_agents_logout
     );
 }
@@ -590,6 +591,19 @@ async fn agent_platform_project_goes_to_the_settings() {
     };
     assert!(Profile::create(folder.path(), "blank", blank).is_err());
     assert!(ApiKey::new("  ").is_err());
+}
+
+async fn servers_of_the_profile_are_known() {
+    let folder = tempfile::tempdir().unwrap();
+    let profile = Profile::create(folder.path(), "mcp", SignIn::Google).unwrap();
+    let launch = launch("agy", Vec::new(), Home::Profile(&profile));
+    assert!(configured_mcp_servers(&launch).is_empty());
+    let config = profile.directory().join("config");
+    std::fs::create_dir_all(&config).unwrap();
+    let servers = r#"{"mcpServers": {"docs": {"serverUrl": "http://127.0.0.1:1"},
+        "off": {"command": "x", "disabled": true}}}"#;
+    std::fs::write(config.join("mcp_config.json"), servers).unwrap();
+    assert_eq!(configured_mcp_servers(&launch), ["docs".to_owned()].into());
 }
 
 async fn sign_out_uses_the_agents_logout() {

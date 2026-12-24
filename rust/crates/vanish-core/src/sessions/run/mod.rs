@@ -22,8 +22,8 @@ use vanish_contracts::{
     DateTimeUtc, OrchestrationV2ContextHandoff, OrchestrationV2ProviderFailureClass,
     OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn, OrchestrationV2ProviderTurnStatus,
     OrchestrationV2RunStatus, OrchestrationV2SubagentOrigin, OrchestrationV2TurnItem,
-    ProviderDriverKind, ProviderInstanceId, ProviderSessionId, ProviderTurnId, ThreadId,
-    TurnItemId,
+    OrchestrationV2TurnItemStatus, ProviderDriverKind, ProviderInstanceId, ProviderSessionId,
+    ProviderTurnId, ServerProviderAuth, ThreadId, TurnItemId,
 };
 use vanish_git::driver::GitDriver;
 
@@ -36,6 +36,7 @@ use self::track::{OpenSubagents, Tracked};
 use super::batch::{Batcher, Lane, Priority, is_snapshot};
 use super::bridge::{self, Failure};
 use super::ingest::Ingest;
+use super::shared::Account;
 use crate::effects::Launches;
 use crate::effects::launches::{Observation, TimedRetries};
 use crate::model::{
@@ -62,6 +63,30 @@ fn error_item(update: &Update) -> Option<(Option<bool>, Option<&str>)> {
         }
         _ => None,
     }
+}
+
+/// Whether the update ends work at a usage limit. An agent's own children report theirs as an
+/// error item with the model it was tried on, and no end of a turn follows.
+fn reached_limit(update: &Update) -> bool {
+    let failure = match update {
+        Update::TurnTerminal(terminal) if terminal.status == TerminalStatus::Failed => {
+            terminal.failure.as_deref()
+        }
+        Update::TurnItemUpdated {
+            turn_item,
+            retry_model: Some(_),
+            ..
+        } => match turn_item.as_ref() {
+            OrchestrationV2TurnItem::Error(item)
+                if item.status == OrchestrationV2TurnItemStatus::Failed =>
+            {
+                Some(&item.failure)
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    failure.is_some_and(|failure| failure.class == OrchestrationV2ProviderFailureClass::UsageLimit)
 }
 
 const NO_TERMINAL: &str = "Provider event stream ended without a root terminal.";
@@ -113,6 +138,7 @@ impl Lost {
 pub(super) struct Run {
     deps: Deps,
     session: Arc<dyn ProviderSession>,
+    account: Account,
     session_id: ProviderSessionId,
     instance_id: ProviderInstanceId,
     /// The model of the turn, for reports to the launch queue.
@@ -156,6 +182,7 @@ impl Run {
         deps: Deps,
         settings: Arc<vanish_contracts::ServerSettings>,
         session: Arc<dyn ProviderSession>,
+        account: Account,
         session_id: ProviderSessionId,
         turn: &TurnInput,
         inline_handoffs: Vec<OrchestrationV2ContextHandoff>,
@@ -285,6 +312,7 @@ impl Run {
             inline_handoffs,
             deps,
             session,
+            account,
             session_id,
         }))
     }
@@ -585,8 +613,12 @@ impl Run {
         Ok(stored.len())
     }
 
-    /// Tells the launch queue about the errors the turn stored: they may be an account's limit.
+    /// Tells the account and the launch queue about the errors the turn stored: they may be the
+    /// account's limit.
     fn report_errors(&mut self, update: &Update, stored: &[StoredEvent]) {
+        if !stored.is_empty() && reached_limit(update) {
+            self.account.adapter.limit_reached();
+        }
         let Some(launches) = self.deps.launches.get() else {
             return;
         };
@@ -600,6 +632,10 @@ impl Run {
             },
         };
         let model = retry_model.unwrap_or(&self.model);
+        let login = self.account.login.clone();
+        let is_current = |retry_login: Option<&ServerProviderAuth>| {
+            Some(login.as_ref()?.is_current(retry_login))
+        };
         for stored in stored {
             let DomainEvent::TurnItemUpdated(event) = &stored.event else {
                 continue;
@@ -618,8 +654,7 @@ impl Run {
                     model,
                     rate_limited: rate_limited == Some(true),
                     model_cooldown,
-                    // No session can tell yet whether its sign-in is still the account's.
-                    login_is_current: None,
+                    login_is_current: Some(&is_current),
                 },
                 &mut self.timed_retries,
             );

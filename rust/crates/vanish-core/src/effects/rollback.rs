@@ -786,7 +786,7 @@ impl Effects {
             if !self
                 .inner
                 .checkpoints
-                .has_ref(cwd, &checkpoint.r#ref.as_ref())
+                .has_ref(cwd, checkpoint.r#ref.as_ref())
                 .await?
             {
                 return Err(Failure::Execution(

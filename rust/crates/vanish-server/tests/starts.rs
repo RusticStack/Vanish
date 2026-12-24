@@ -45,7 +45,7 @@ fn git(folder: &Path, arguments: &[&str]) {
 }
 
 #[test]
-fn the_agent_waits_for_the_setup_script_of_its_worktree() {
+fn a_worktree_runs_its_setup_script_before_the_agent_and_its_settle_script_at_the_end() {
     let folders = Folders::new();
     let project = folders.path("project");
     git(&project, &["init", "-q", "-b", "main"]);
@@ -65,6 +65,13 @@ fn the_agent_waits_for_the_setup_script_of_its_worktree() {
             "icon": "configure",
             "runOnWorktreeCreate": true,
             "async": false,
+        }, {
+            "id": "tidy",
+            "name": "Tidy",
+            "command": "echo done > settled.txt",
+            "icon": "configure",
+            "runOnWorktreeCreate": false,
+            "runOnSettle": true,
         }],
     }))
     .unwrap();
@@ -89,6 +96,15 @@ fn the_agent_waits_for_the_setup_script_of_its_worktree() {
     let worktree = Path::new(chat["thread"]["worktreePath"].as_str().unwrap());
     assert!(worktree.join("prepared.txt").exists(), "the agent did not wait");
     assert!(!project.join("prepared.txt").exists());
+
+    assert!(!worktree.join("settled.txt").exists());
+    peer.call::<m::DispatchCommand>(json!({
+        "type": "thread.settle",
+        "commandId": "command:settle",
+        "threadId": "thread-one",
+    }))
+    .unwrap();
+    wait("the settle script does not run", || worktree.join("settled.txt").exists().then_some(()));
     program.end();
 }
 

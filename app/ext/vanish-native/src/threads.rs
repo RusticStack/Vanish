@@ -11,6 +11,7 @@ use vanish_client::contracts::{
 };
 use vanish_client::{
     Changes, ChatKey, Client, SendMessage, ServerConfig, ServerKey, ThreadCommand, ThreadShell,
+    sidebar,
 };
 
 use crate::live::{self, ListChange, LiveList, LiveValue, Rows, Same};
@@ -64,10 +65,30 @@ pub struct PullRequestState {
     pub number: u32,
     /// Where it stands.
     pub state: PullRequestStatus,
-    /// Null when the repository has none, or they no longer matter.
+    /// Null when nobody watches them, or the repository has none.
     pub checks: Option<Checks>,
     /// Its address on GitHub.
     pub url: String,
+}
+
+impl From<sidebar::ThreadPullRequest> for PullRequestState {
+    fn from(linked: sidebar::ThreadPullRequest) -> Self {
+        Self {
+            number: u32::try_from(linked.shown.number).unwrap_or(u32::MAX),
+            state: match linked.state {
+                sidebar::PullRequestState::Open => PullRequestStatus::Open,
+                sidebar::PullRequestState::Draft => PullRequestStatus::Draft,
+                sidebar::PullRequestState::Merged => PullRequestStatus::Merged,
+                sidebar::PullRequestState::Closed => PullRequestStatus::Closed,
+            },
+            checks: linked.checks.map(|checks| match checks {
+                sidebar::PullRequestChecks::Passing => Checks::Passing,
+                sidebar::PullRequestChecks::Failing => Checks::Failing,
+                sidebar::PullRequestChecks::Pending => Checks::Pending,
+            }),
+            url: linked.shown.url,
+        }
+    }
 }
 
 /// A thread as lists and titles show it.
@@ -241,7 +262,7 @@ impl From<&Row> for Thread {
             settled: thread.settled_override == Some(Settled::Settled),
             unread: unread(thread),
             attention: attention(thread),
-            pull_request: None,
+            pull_request: sidebar::pull_request(thread).map(PullRequestState::from),
         }
     }
 }

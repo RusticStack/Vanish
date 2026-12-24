@@ -2,7 +2,7 @@
 import { signal, Text, View, type ViewRef } from "nsh";
 import { attempt, runCommand, type Command } from "../../shell/api";
 import { Button } from "../../ui";
-import { quote } from "./answer";
+import { quote, quoteHere } from "./answer";
 import { openChat } from "./links";
 import { once, type ChatView } from "./view";
 
@@ -37,7 +37,7 @@ export function selection(view: ChatView, area: () => ViewRef | null) {
   const cite = () => {
     const said = once(text);
     if (said === null || said.length > LONGEST) return;
-    quote(view.chat, said);
+    if (!quoteHere(view, said, "citing the selection")) return;
     area()?.clearSelection();
     runCommand("composer.focus");
   };

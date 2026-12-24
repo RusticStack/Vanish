@@ -121,14 +121,23 @@ mod tests {
         let fakes = (FAKE_PROGRAMS, folder);
         assert_eq!(decide(true, &[]), Accounts::Replay);
         assert_eq!(decide(true, &[(REAL_ACCOUNTS, "1")]), Accounts::Real);
-        assert_eq!(decide(true, &[(ENV, "1"), (REAL_ACCOUNTS, "1")]), Accounts::Replay);
-        assert_eq!(decide(true, &[(ENV, "0"), (REAL_ACCOUNTS, "0")]), Accounts::Replay);
+        assert_eq!(
+            decide(true, &[(ENV, "1"), (REAL_ACCOUNTS, "1")]),
+            Accounts::Replay
+        );
+        assert_eq!(
+            decide(true, &[(ENV, "0"), (REAL_ACCOUNTS, "0")]),
+            Accounts::Replay
+        );
         assert_eq!(decide(false, &[]), Accounts::Real);
         assert_eq!(decide(false, &[(ENV, "1")]), Accounts::Replay);
         assert_eq!(decide(false, &[(ENV, "0")]), Accounts::Real);
 
         assert_eq!(decide(true, &[fakes]), Accounts::Fakes(folder.into()));
-        assert_eq!(decide(true, &[fakes, (REAL_ACCOUNTS, "1")]), Accounts::Fakes(folder.into()));
+        assert_eq!(
+            decide(true, &[fakes, (REAL_ACCOUNTS, "1")]),
+            Accounts::Fakes(folder.into())
+        );
         assert_eq!(decide(true, &[fakes, (ENV, "1")]), Accounts::Replay);
         assert_eq!(decide(false, &[fakes]), Accounts::Real);
         // Not a folder, but not a wish for real accounts either.

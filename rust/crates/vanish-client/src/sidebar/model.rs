@@ -203,7 +203,7 @@ pub struct ThreadRow {
     /// The account, then those it was handed off from, newest first.
     pub accounts: Vec<Id>,
     pub status: RowStatus,
-    /// Since when it works or waits, for a running clock.
+    /// Since when it works or waits on the clock of this computer, for a running clock.
     pub status_since: Option<Millis>,
     /// Quiet: nothing here needs a look.
     pub recedes: bool,
