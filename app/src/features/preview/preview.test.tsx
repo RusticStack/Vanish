@@ -3,7 +3,7 @@ import { placed, resized, sized } from "./float";
 import { problem } from "./problems";
 import { drawn } from "./sizes";
 
-const SHOTS = "C:/Projects/Vanish-port-audit/shots/preview";
+const SHOTS = ".nsh/test";
 const start = (settings: object = {}, options: OpenOptions = {}) =>
   open("../../../App.tsx", { platform: "windows", width: 1440, height: 900, storage: { "vanish.settings": JSON.stringify({ introSeen: true, ...settings }) }, ...options });
 type App = Awaited<ReturnType<typeof start>>;

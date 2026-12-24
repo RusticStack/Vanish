@@ -1,4 +1,4 @@
-//! What the menu of a thread, or of several selected ones, offers (`threadActionMenu.logic.ts`).
+//! What the menu of a thread, or of several selected ones, offers.
 
 use std::collections::HashMap;
 

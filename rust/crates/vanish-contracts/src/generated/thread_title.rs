@@ -1,5 +1,3 @@
-//! Types of `packages/contracts/src/threadTitle.ts`.
-
 #[allow(unused_imports)]
 use crate::*;
 use serde::Serialize;

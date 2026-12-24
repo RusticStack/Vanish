@@ -15,7 +15,7 @@ use vanish_contracts::{
 use vanish_office::Format;
 use vanish_workspace::attachments::{
     Attachments, chat_stable_key, deterministic_attachment_id, file_extension, id_extension,
-    id_thread_segment, image_extension, parse_base64_data_url,
+    id_thread_segment, image_extension, new_attachment_id, parse_base64_data_url,
 };
 
 use crate::images::LENIENT;
@@ -384,6 +384,32 @@ fn place(
         .inspect_err(|_| {
             let _ = fs::remove_file(&part);
         })
+}
+
+/// Stores what the server made for a thread, all or nothing: extension and content. The ids name
+/// nothing yet; an id with the extension in it marks a file that is no picture.
+pub(crate) fn store(
+    store: &Attachments,
+    thread_id: &str,
+    files: &[(&str, Vec<u8>)],
+) -> io::Result<Vec<String>> {
+    let mut ids = Vec::with_capacity(files.len());
+    for (extension, bytes) in files {
+        let marked = (*extension != "png").then_some(*extension);
+        let stored = new_attachment_id(thread_id, marked)
+            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidFilename))
+            .and_then(|id| write(store, &format!("{id}.{extension}"), bytes).map(|()| id));
+        match stored {
+            Ok(id) => ids.push(id),
+            Err(error) => {
+                if let Err(error) = remove(store, &ids) {
+                    tracing::warn!(%error, "could not remove files that were stored in part");
+                }
+                return Err(error);
+            }
+        }
+    }
+    Ok(ids)
 }
 
 pub(crate) fn persist(

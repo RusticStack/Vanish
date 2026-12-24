@@ -1,5 +1,4 @@
-//! How many chunks of a stream the server sends before it waits for an `Ack`. Mirrors Effect's
-//! one-chunk latch and `apps/server/src/terminal/OutputProtocol.ts`.
+//! How many chunks of a stream the server sends before it waits for an `Ack`.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -143,7 +142,6 @@ impl Window {
 mod tests {
     use super::*;
 
-    /// The window case of `OutputProtocol.test.ts` that needs exact timing.
     #[test]
     fn grows_a_byte_window_on_prompt_acks_and_shrinks_it_on_late_ones_or_a_pause() {
         const CHUNK: usize = 32 * 1024;

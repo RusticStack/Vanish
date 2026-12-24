@@ -1,4 +1,4 @@
-//! Generated from the Effect schemas of `packages/contracts`, then maintained by hand.
+//! Generated once, then maintained by hand.
 #![allow(
     clippy::enum_variant_names,
     clippy::struct_field_names,
@@ -30,8 +30,6 @@ mod filesystem;
 mod git;
 mod ipc;
 mod keybindings;
-#[cfg(feature = "legacy-client")]
-mod legacy_client;
 pub mod lit;
 mod managed_policy;
 mod mcp_apps;
@@ -105,8 +103,6 @@ pub use filesystem::*;
 pub use git::*;
 pub use ipc::*;
 pub use keybindings::*;
-#[cfg(feature = "legacy-client")]
-pub use legacy_client::*;
 pub use managed_policy::*;
 pub use mcp_apps::*;
 pub use method_table::{Method, methods};

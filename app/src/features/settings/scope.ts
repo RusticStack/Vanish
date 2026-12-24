@@ -20,6 +20,9 @@ export const projectName = (at: SettingsScope) => (at.server && at.project ? fin
 export const serverName = (server: string) =>
   client().connections().find((connection) => connection.server === server)?.label ?? "the server";
 
+/** Its name in the middle of a sentence. */
+export const serverInText = (server: string) => serverName(server).replace(/^This computer$/, "this computer");
+
 /** Follows one server setting; null while no server told it. */
 export function settingAt(at: () => SettingsScope, path: string) {
   const read = () => serverSettings().now(at(), path);

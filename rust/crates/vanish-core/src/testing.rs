@@ -42,7 +42,7 @@ pub fn time(value: &Value) -> Result<DateTimeUtc, LoadError> {
 }
 
 /// What the texts for models said about features that are gone.
-const GONE: [&str; 9] = [
+const GONE: [&str; 8] = [
     r#" When pull_request_* tools are listed, use them, ci_logs and ci_rerun for PRs and checks, not forge CLIs, unless the user asks. pull_request_create links for you.
 If available, call link_issue for each issue you take on or file, even via CLI; skip issues you only read."#,
     r#"- Another machine: `vanish_environment_links` lists linked ones. Pass its `environmentId` and that machine's `threadId` to Vanish tools. Continuing this thread there: `vanish_thread_handoff`, not a delegate.
@@ -56,13 +56,7 @@ If available, call link_issue for each issue you take on or file, even via CLI; 
     r#"- `vanish_theme_set` also arranges Vanish's own sidebar thread rows. Asked by name to change what they show: use it"#,
     r#", never settings.json, and Vanish's source only when asked to edit it. Any other sidebar is the project's: edit its files.
 "#,
-    r#"
-
-### Visuals and preview
-
-- Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to `html_preview`, then `html_render`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a `.png` file path, never `html_render`.
-- Never use `preview_*` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it."#,
-    "`preview_*`, `device_*`, `html_preview`, `html_render`, ",
+    "`device_*`, ",
 ];
 
 /// Recorded JSON text with the names the product, its MCP server and its tools have now, and
@@ -73,11 +67,6 @@ pub fn renamed(recorded: &str) -> String {
     for gone in GONE {
         let written = Value::from(gone).to_string();
         let written = &written[1..written.len() - 1];
-        // Codex got the last section as an entry of its own.
-        if let Some(section) = written.strip_prefix("\\n\\n###") {
-            let entry = "\"vanish_orchestration_03\":{\"kind\":\"application\",\"value\":\"###";
-            out = out.replace(&format!(",{entry}{section}\"}}"), "");
-        }
         out = out.replace(written, "");
     }
     out

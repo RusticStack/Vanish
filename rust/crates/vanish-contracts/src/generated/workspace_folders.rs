@@ -1,5 +1,3 @@
-//! Types of `packages/contracts/src/workspaceFolders.ts`.
-
 use crate::check::{self, Rule};
 use crate::de;
 use crate::lit;

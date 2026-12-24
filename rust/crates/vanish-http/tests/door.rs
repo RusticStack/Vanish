@@ -127,7 +127,6 @@ async fn a_web_page_from_elsewhere_is_refused() {
     refused(&reply, "origin_refused", "Web pages");
 }
 
-#[cfg(not(feature = "ts-client"))]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_request_without_the_app_header_is_refused() {
     let live = live().await;

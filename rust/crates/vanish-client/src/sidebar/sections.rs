@@ -1,4 +1,4 @@
-//! Which section each visible thread lists in, and in what order (`threadList.ts`).
+//! Which section each visible thread lists in, and in what order.
 
 use std::collections::HashSet;
 
