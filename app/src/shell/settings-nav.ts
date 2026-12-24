@@ -58,5 +58,11 @@ export const settingsNav: readonly { heading: string; items: readonly SettingsNa
   },
 ];
 
+/** Pages without an entry of their own, and the entry that leads to them. */
+export const settingsDetails: Partial<Record<SettingsPage, { label: string; parent: SettingsPage }>> = {
+  diagnostics: { label: "Diagnostics", parent: "maintenance" },
+  licenses: { label: "Open source licenses", parent: "about" },
+};
+
 export const settingsLabel = (page: SettingsPage) =>
-  settingsNav.flatMap((group) => group.items).find((item) => item.page === page)!.label;
+  settingsDetails[page]?.label ?? settingsNav.flatMap((group) => group.items).find((item) => item.page === page)!.label;
