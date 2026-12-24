@@ -1,5 +1,5 @@
 // vanish:// links. Anyone can make one, so nothing but these shapes opens anything,
-// and opening only ever navigates.
+// and opening only ever navigates. `prompt-links.ts` opens those that carry a text.
 import { hasSettingsPage, settingsPages, type Route, type SettingsPage } from "./navigation";
 
 const id = /^[A-Za-z0-9_.-]{1,128}$/;

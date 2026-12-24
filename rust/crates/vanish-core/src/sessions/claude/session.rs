@@ -13,7 +13,8 @@ use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use vanish_claude::event::{
-    AskKind, Channel, Event, PermissionRequest, RateLimit, Status, Subagent, TodoStatus, ToolCall,
+    AskKind, Channel, Event, PEER_HOLD, PermissionRequest, RateLimit, Status, Subagent, TodoStatus,
+    ToolCall,
 };
 use vanish_claude::message::AttachmentBudget;
 use vanish_claude::{Control, PermissionMode, RESUME_PROMPT, SessionStart};
@@ -39,12 +40,13 @@ use super::usage::{self, Ledger};
 use super::{Shared, protocol, uuid_v4};
 use crate::ids;
 use crate::model::{
-    ForkInput, ProviderError, ProviderErrorKind, ProviderResult, RequestAnswer, RollbackTarget,
-    SteerInput, StoppedOutcome, TurnInput, TurnMessage, Update,
+    ForkInput, ModelChange, ProviderError, ProviderErrorKind, ProviderResult, RequestAnswer,
+    RollbackTarget, SteerInput, StoppedOutcome, TurnInput, TurnMessage, Update,
 };
 use crate::sessions::bridge::{strong_ref, weak_ref};
 use crate::sessions::mcp::McpStartupFailure;
 use crate::sessions::sign_in::{self, not_reconnected};
+use crate::sessions::suggestion::{can_suggest, offerable};
 
 /// How long a stop or an interrupt may take to be confirmed.
 const STOP_CONFIRM: Duration = Duration::from_secs(10);
@@ -89,6 +91,8 @@ struct Query {
     model: CompiledModel,
     /// An MCP server may still be starting.
     check_mcp: bool,
+    /// Predicts the next message; fixed when the process starts.
+    suggestions: bool,
 }
 
 /// The subscription windows that refuse requests, with when they reset.
@@ -152,6 +156,24 @@ struct Gate {
     held: Vec<Event>,
 }
 
+/// Claude can enter plan mode by itself and stays in it when its exit is refused. Only that is
+/// put back: another difference may be a policy's, which forbids the way back.
+async fn leave_plan_mode(query: &mut Query, opened: PermissionMode) -> ProviderResult<()> {
+    if opened == PermissionMode::Plan || !query.session.planning() {
+        return Ok(());
+    }
+    let mut set = query
+        .session
+        .control(Control::SetPermissionMode(opened))
+        .await;
+    if set.is_err() && opened == PermissionMode::BypassPermissions {
+        let ask = Control::SetPermissionMode(PermissionMode::Default);
+        set = query.session.control(ask).await;
+    }
+    set.map(drop)
+        .map_err(|cause| error(ProviderErrorKind::TurnStart, cause.to_string()))
+}
+
 /// Whether an event is the main conversation's output.
 fn answers(event: &Event) -> bool {
     matches!(
@@ -185,6 +207,8 @@ pub(super) struct Actor {
     turn: Option<Turn>,
     /// The last finished turn: what a late report or a background subagent's request hangs on.
     last: Option<Turn>,
+    /// What the last turn was asked, where a guess at the next message may follow it.
+    offer: Option<Box<TurnInput>>,
     requests: Requests,
     subagents: Subagents,
     background: Background,
@@ -291,6 +315,7 @@ impl Actor {
             query: None,
             turn: None,
             last: None,
+            offer: None,
             requests: Requests::default(),
             subagents: Subagents::default(),
             background: Background::default(),
@@ -541,6 +566,7 @@ impl Actor {
         }
         self.selection = input.model_selection.clone();
         self.app_thread = Some(input.app_thread.clone());
+        self.offer = can_suggest(&input, None).then(|| Box::new(input.clone()));
         self.record = (*input.provider_thread).clone();
         self.record.provider_session_id = Some(self.session_id.clone());
         // What the program last named holds over what the core has stored.
@@ -629,16 +655,17 @@ impl Actor {
                 .additional_directories
                 .clone_from(&query.launch.additional_directories);
         }
+        let suggestions = self.suggestions_enabled() && can_suggest(input, None);
+        // Only a new process takes the other answer, and none is started at the cost of work.
+        let keeps = input.resume || self.keeps_process();
         if let Some(query) = &mut self.query
             && query.launch == launch
+            && (query.suggestions == suggestions || keeps)
             && (query.model == model || query.model.applies_live(&model))
+            && (query.model == model || apply_model(query, &model).await.is_ok())
         {
-            if query.model != model && apply_model(query, &model).await.is_ok() {
-                return Ok(());
-            }
-            if query.model == model {
-                return Ok(());
-            }
+            let opened = config.permission_mode.unwrap_or(query.launch.policy.mode);
+            return leave_plan_mode(query, opened).await;
         }
         if let Some(query) = &self.query
             && self.would_end_work(&query.launch, &launch)
@@ -652,6 +679,7 @@ impl Actor {
         let title = matches!(start, SessionStart::New { .. } | SessionStart::Fork { .. })
             .then(|| input.app_thread.title.clone());
         let mut options = session_options(config, &launch, &model, start, title.as_deref());
+        options.prompt_suggestions = suggestions;
         if goes_on {
             options.env.extend(
                 [
@@ -673,6 +701,7 @@ impl Actor {
             launch,
             model,
             check_mcp,
+            suggestions,
         });
         if self.fork_from.take().is_none()
             && self.persisted
@@ -686,6 +715,91 @@ impl Actor {
             self.title = Some(input.app_thread.title.clone());
         }
         Ok(())
+    }
+
+    fn suggestions_enabled(&self) -> bool {
+        self.shared
+            .env
+            .settings
+            .settings()
+            .prompt_suggestions_enabled
+    }
+
+    /// Whether the process holds something a new one would not.
+    fn keeps_process(&self) -> bool {
+        !self.background.is_empty()
+            || self.background.owes_report()
+            || self.subagents.has_running()
+            || !self.wake.is_empty()
+            || self.goal.is_active()
+    }
+
+    /// Offers the program's guess at the next message, while the turn it followed is the latest.
+    fn suggest(&mut self, suggested: &str) {
+        if self.turn.is_some()
+            || !self.query.as_ref().is_some_and(|q| q.suggestions)
+            || !self.suggestions_enabled()
+        {
+            return;
+        }
+        let Some(input) = &self.offer else { return };
+        if let Some(text) = offerable(
+            input,
+            &input.message,
+            input.inline_context_length,
+            suggested,
+        ) {
+            self.outbox.push_back(Update::PromptSuggestionUpdated {
+                driver: self.driver.clone(),
+                thread_id: input.app_thread.id.clone(),
+                run_id: input.run_id.clone(),
+                text,
+            });
+        }
+    }
+
+    /// A plugin holds the turn until the user acts in a terminal pane, which is not shown here.
+    async fn pane_focus(&mut self, plugin: &str) {
+        if self.turn.is_none() {
+            return;
+        }
+        tracing::warn!("the Claude Code mod {plugin} waits for input in its pane");
+        let message = format!(
+            "The Claude Code mod \"{plugin}\" is waiting for input in its terminal pane, which \
+             Vanish cannot show. Disable the mod for sessions run from Vanish, or run the task in \
+             the Claude Code terminal."
+        );
+        let failure = vanish_claude::event::Failure {
+            class: vanish_claude::event::FailureClass::Provider,
+            message,
+            code: Some("claude_mod_ui_unsupported".to_owned()),
+            retryable: None,
+            resets_at: None,
+        };
+        self.finish(Status::Failed, Some(failure)).await;
+        // Closing abandons the held call without answering it; an interrupt may never be taken.
+        self.process_gone(None).await;
+    }
+
+    /// The program went over to another model by itself: the thread shows that one from here on.
+    fn model_switched(&mut self, from: &str, to: &str) {
+        let app = &self.shared.app;
+        let slug = |id: &str| app.model_slug(id.trim().trim_end_matches("[1m]"));
+        let (from, to) = (slug(from), slug(to));
+        let Some(query) = &mut self.query else { return };
+        if from.is_empty() || to.is_empty() || from == to || from != slug(&query.model.api_model) {
+            return;
+        }
+        let mut selection = self.selection.clone();
+        selection.model.clone_from(&to);
+        query.model = app.model(&selection);
+        self.outbox.push_back(Update::ThreadModelSelectionUpdated {
+            driver: self.driver.clone(),
+            thread_id: self.thread_id.clone(),
+            instance_id: self.selection.instance_id.clone(),
+            model_change: Some(ModelChange { from, to }),
+            changes: Vec::new(),
+        });
     }
 
     /// Whether replacing the process would end something the agent left running in it: a
@@ -1044,6 +1158,18 @@ impl Actor {
                 self.adopt(id);
                 return;
             }
+            Event::PromptSuggestion { text } => {
+                self.suggest(text);
+                return;
+            }
+            Event::ModelSwitched { from, to } => {
+                self.model_switched(from, to);
+                return;
+            }
+            Event::PaneFocus { plugin } => {
+                self.pane_focus(plugin).await;
+                return;
+            }
             Event::Started => {
                 if let Some(cwd) = self.query.as_ref().and_then(|q| q.launch.cwd.as_deref()) {
                     self.shared.app.session_started(cwd);
@@ -1262,7 +1388,18 @@ impl Actor {
                     turn.compaction(&id, status, before_tokens, after_tokens, now, &mut out);
                 }
             }
-            Event::Notice { id, message } => self.notice(&id, &message, &mut out),
+            Event::Notice { id, message } => {
+                let from = out.len();
+                self.notice(&id, &message, &mut out);
+                // The receiver of a held message is usually idle, with no run left to store it.
+                if self.turn.is_none() && id.starts_with(PEER_HOLD) {
+                    for update in out.iter_mut().skip(from) {
+                        if let Update::TurnItemUpdated { session_scoped, .. } = update {
+                            *session_scoped = Some(true);
+                        }
+                    }
+                }
+            }
             Event::Retry {
                 attempt,
                 max_attempts,
@@ -1302,7 +1439,13 @@ impl Actor {
                 self.process_gone(error).await;
             }
             // Handled as they arrive; see `event`.
-            Event::OtherTurn | Event::Session { .. } | Event::Started | Event::Unknown { .. } => {}
+            Event::OtherTurn
+            | Event::PromptSuggestion { .. }
+            | Event::ModelSwitched { .. }
+            | Event::PaneFocus { .. }
+            | Event::Session { .. }
+            | Event::Started
+            | Event::Unknown { .. } => {}
             Event::StopHookGaveUp => self.goal.unchecked(),
         }
         self.outbox.extend(out);
@@ -1889,6 +2032,9 @@ impl Actor {
         self.outbox.extend(out);
 
         let completed = status == Status::Completed;
+        if !completed {
+            self.offer = None;
+        }
         // A turn cut short, such as by its limit of steps, has checked no goal.
         let ran_out = turn.results.last().is_some_and(|result| {
             result["terminal_reason"]

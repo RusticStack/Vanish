@@ -21,12 +21,13 @@ http-body-util = "0.1.5"
 hmac = "0.13.0"
 percent-encoding = "2"
 hyper = { version = "1.13.1", features = ["http1", "server"] }
+hyper-util = { version = "0.1.22", features = ["tokio"] }
 indexmap = { version = "2", features = ["serde"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order", "raw_value"] }
 sha2 = "0.11.0"
 thiserror = "2.0.24"
-tokio = { version = "1.55.0", features = ["macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { version = "1.55.0", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "registry", "std"] }
@@ -41,6 +42,7 @@ vanish-http = { path = "../vanish-http" }
 vanish-mcp = { path = "../vanish-mcp" }
 vanish-machine = { path = "../vanish-machine" }
 vanish-orca = { path = "../vanish-orca" }
+vanish-peers = { path = "../vanish-peers" }
 vanish-preview = { path = "../vanish-preview" }
 vanish-preview-wire = { path = "../vanish-preview-wire" }
 vanish-providers = { path = "../vanish-providers" }

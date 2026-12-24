@@ -1,5 +1,4 @@
-//! How each provider's program signs in and out. Replaces `ClaudeAuth.ts`, `CodexCliAuth.ts` and
-//! `AntigravityAuth.ts`.
+//! How each provider's program signs in and out.
 
 use std::path::Path;
 use std::time::Duration;

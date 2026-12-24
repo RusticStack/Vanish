@@ -559,21 +559,23 @@ async fn the_one_timer_wakes_for_what_is_due_and_for_what_changes() {
 }
 
 #[test]
-fn every_example_in_the_format_document_reads() {
-    let text = include_str!("../FORMAT.md");
+fn every_example_in_the_workflow_skill_reads() {
+    let text = include_str!("../../../../skills/vanish-workflows/SKILL.md");
     let blocks: Vec<&str> = text
         .split("```yaml\n")
         .skip(1)
         .map(|rest| rest.split("```").next().unwrap())
         .collect();
-    let [whole, steps] = blocks.as_slice() else {
+    let [example, whole, steps] = blocks.as_slice() else {
         panic!("{} blocks", blocks.len());
     };
     let source = whole.replace("steps: [...]\n", &format!("steps:\n{steps}"));
     assert!(source.len() > whole.len());
-    if let Err(problem) = vanish_workflows::workflow::def::parse(&source, "release") {
-        let line = source.lines().nth(problem.pos.line - 1).unwrap_or_default();
-        panic!("{problem}: {line}");
+    for (name, source) in [("fix-tests", *example), ("release", source.as_str())] {
+        if let Err(problem) = vanish_workflows::workflow::def::parse(source, name) {
+            let line = source.lines().nth(problem.pos.line - 1).unwrap_or_default();
+            panic!("{problem}: {line}");
+        }
     }
 }
 

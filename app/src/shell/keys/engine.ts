@@ -4,7 +4,6 @@ import { client, type KeyRule } from "../client";
 import { command, runCommand } from "../commands";
 import { popoutInFront } from "../front";
 import { focusMain } from "../notify";
-import { setting } from "../settings";
 import { keyContext } from "./context";
 import { DEFAULT_KEYBINDINGS } from "./defaults";
 import { parseWhen, type When } from "./when";
@@ -15,7 +14,7 @@ interface Compiled {
   when: When | null;
 }
 
-// With "composer requires a modifier" plain Enter adds a line, so these move to Shift.
+// Where Ctrl+Enter sends a message, what it does otherwise moves to Shift.
 const SHIFTED = new Set(["composer.sendAlternate", "composer.sendBackground", "composer.sendAndNextThread"]);
 
 let compiled: { source: readonly KeyRule[]; shift: boolean; rules: Compiled[] } | null = null;
@@ -23,7 +22,7 @@ let compiled: { source: readonly KeyRule[]; shift: boolean; rules: Compiled[] } 
 /** The rules in force, later ones winning. Reactive. */
 function rules(): Compiled[] {
   const source: readonly KeyRule[] = client().keybindings() ?? DEFAULT_KEYBINDINGS;
-  const shift = setting("composerRequiresModifier");
+  const shift = keyContext("composerRequiresModifier");
   if (compiled?.source !== source || compiled.shift !== shift) {
     compiled = {
       source,
@@ -38,7 +37,9 @@ function rules(): Compiled[] {
   return compiled.rules;
 }
 
-const applies = (rule: Compiled) => rule.when?.(keyContext) ?? false;
+// A focused terminal owns the Control chords, such as the prefix of tmux, whatever the user's file says.
+const inTheWay = (rule: Compiled) => rule.command === "sidebar.toggle" && keyContext("terminalFocus");
+const applies = (rule: Compiled) => (rule.when?.(keyContext) ?? false) && !inTheWay(rule);
 
 /** Which command each keystroke runs right now. */
 export function activeBindings(): Map<string, string> {

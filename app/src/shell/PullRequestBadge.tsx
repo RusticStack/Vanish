@@ -1,9 +1,22 @@
 // The state of a thread's pull request, wherever the thread is shown. It opens GitHub.
 import { openUrl } from "nsh";
-import { Badge, toast, type BadgeVariant } from "../ui";
+import { Badge, toast, type BadgeVariant, type IconName, type IconTone } from "../ui";
 import type { PullRequestState } from "./client";
 
-function shown(pullRequest: PullRequestState): { variant: BadgeVariant; words: string } {
+type Shown = Pick<PullRequestState, "state" | "checks">;
+
+const marks: Record<PullRequestState["state"], { icon: IconName; tone: IconTone }> = {
+  open: { icon: "git-pull-request", tone: "success" },
+  draft: { icon: "git-pull-request-draft", tone: "muted" },
+  merged: { icon: "git-merge", tone: "info" },
+  closed: { icon: "git-pull-request-closed", tone: "destructive" },
+};
+/** Its state as an icon, for a list. */
+export const pullRequestMark = (state: PullRequestState["state"]) => marks[state];
+/** "open, checks failing". */
+export const pullRequestWords = (pullRequest: Shown) => shown(pullRequest).words;
+
+function shown(pullRequest: Shown): { variant: BadgeVariant; words: string } {
   if (pullRequest.state === "merged") return { variant: "info", words: "merged" };
   if (pullRequest.state === "closed") return { variant: "outline", words: "closed" };
   const open = pullRequest.state === "draft" ? "draft" : "open";
@@ -13,7 +26,7 @@ function shown(pullRequest: PullRequestState): { variant: BadgeVariant; words: s
   return { variant: "success", words: pullRequest.checks === "passing" ? "open, checks passed" : "open" };
 }
 
-export async function openPullRequest(pullRequest: PullRequestState) {
+export async function openPullRequest(pullRequest: Pick<PullRequestState, "url">) {
   // The address comes from the server: only a web page is opened.
   const opened = /^https:\/\/[^\s]+$/.test(pullRequest.url) && (await openUrl(pullRequest.url).catch(() => ({ opened: false }))).opened;
   if (!opened) toast({ type: "error", title: "Could not open the pull request" });

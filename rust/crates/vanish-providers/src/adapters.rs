@@ -1,8 +1,7 @@
-//! The accounts as `vanish-core` runs chats on them. Replaces the adapter parts of the drivers and
-//! `ProviderAdapterRegistry.ts`.
+//! The accounts as `vanish-core` runs chats on them.
 //!
-//! An adapter belongs to an id of the settings, not to an account: it asks for the account each time
-//! a chat opens, so a changed account is used from the next chat on.
+//! An adapter belongs to an id of the settings, not to an account: it asks for the account each
+//! time a chat opens, so a changed account is used from the next chat on.
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -287,6 +286,13 @@ impl ClaudeApp for ClaudeLink {
             ultracode: found.ultracode,
             pinned_alias: found.pinned_alias,
             context_window: found.context_window,
+        }
+    }
+
+    fn model_slug(&self, reported: &str) -> String {
+        match self.link.account.claude() {
+            Some(account) => account.catalog(self.cwd.as_deref()).reported_slug(reported),
+            None => reported.to_owned(),
         }
     }
 

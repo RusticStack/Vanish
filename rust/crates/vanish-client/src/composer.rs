@@ -34,7 +34,8 @@ mod words;
 mod tests;
 
 pub use actions::{
-    GoalStep, act, answer_handoff, change_goal, find_files, handoff_options, set_favorite,
+    GoalStep, act, answer_handoff, change_goal, find_files, handoff_options, mode_limits,
+    set_favorite, skill_text,
 };
 pub use answers::AnswerBook;
 pub use context::{CompactionOffer, ContextUse, compaction_offer, context_use};
@@ -44,9 +45,10 @@ pub use files::{
 };
 pub use goal::{Goal, goal, token_text};
 pub use history::written_before;
-pub use kept::{Kept, read_kept, write_kept};
+pub use kept::{Kept, Unsent, read_kept, write_kept};
 pub use links::file_link;
-pub use machines::{Machine, machines};
+pub(crate) use links::without_context_links;
+pub use machines::{Machine, least_busy, machines};
 pub use models::{
     Driver, Model, ModelOption, OptionChoice, OptionKind, OptionRole, OptionValue,
     ProviderInstance, Selection, UsageWindow, allowed_interaction_mode, allowed_runtime_mode,
@@ -75,10 +77,10 @@ pub use send::{
 };
 pub use stash::{MAX_STASHED, Stashed, put_aside, read_stash, take_back};
 pub use suggest::{
-    AppAction, MAX_FILES, Marker, Place, Suggestion, SuggestionKind, suggest, suggest_files,
-    suggest_threads,
+    AppAction, MAX_FILES, Marker, Place, Suggestion, SuggestionKind, skill_file, suggest,
+    suggest_files, suggest_models, suggest_projects, suggest_threads,
 };
-pub use turn::{StopPress, Turn, TurnPhase, turn};
+pub use turn::{StopPress, Turn, TurnPhase, is_last_answer, turn};
 pub(crate) use turn::{active_run, session};
 pub use upload::{Upload, remove_upload, upload};
 pub use visible_text::{TextMark, VisibleText, visible_text};

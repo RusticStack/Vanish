@@ -54,7 +54,10 @@ function rowsOf(scan: OrcaScan, query: string, opened: ReadonlySet<string>, outc
     const open = narrowed ? found.length > 0 : opened.has(key);
     groups.push({ key: `group:${key}`, kind: "project", project, chats: all.length, open });
     if (!open) return;
-    for (const chat of found) groups.push({ key: chat.key, kind: "chat", chat, blocked: obstacle(project ?? undefined), reason: chat.historyOnly === undefined ? null : (scan.reasons[chat.historyOnly] ?? null) });
+    for (const chat of found) {
+      const reason = chat.historyOnly === undefined ? null : (scan.reasons[chat.historyOnly] ?? null);
+      groups.push({ key: chat.key, kind: "chat", chat, blocked: obstacle(project ?? undefined, reason), reason });
+    }
   };
   for (const project of scan.projects) addGroup(project, project.key);
   if (chats.has(HOMELESS)) addGroup(null, HOMELESS);
@@ -294,13 +297,13 @@ function Items(props: { scan: OrcaScan }) {
                         class={cx("min-h-8 min-w-0 flex-1 flex-row items-center gap-2 rounded-md px-1 hover:bg-accent", focusRing)}
                         expanded={at("project").open}
                         disabled={at("project").chats === 0}
-                        accessibilityLabel={`Chats of ${at("project").project?.name ?? "no known folder"}`}
+                        accessibilityLabel={`Chats of ${at("project").project?.name ?? "no project"}`}
                         onPress={() => toggleOpen(at("project").project?.key ?? HOMELESS)}
                       >
                         <Icon name={at("project").open ? "chevron-down" : "chevron-right"} size="sm" class={at("project").chats === 0 ? "opacity-0" : ""} />
                         <View class="min-w-0 flex-1">
                           <View class="flex-row items-center gap-2">
-                            <Text class="min-w-0 shrink text-sm font-medium text-foreground truncate">{at("project").project?.name ?? "Folder not known"}</Text>
+                            <Text class="min-w-0 shrink text-sm font-medium text-foreground truncate">{at("project").project?.name ?? "Not in a project"}</Text>
                             <Text class="min-w-0 flex-1 text-xs text-muted-foreground truncate">{at("project").project?.path ?? ""}</Text>
                           </View>
                           <Note
@@ -309,7 +312,7 @@ function Items(props: { scan: OrcaScan }) {
                               const project = at("project").project;
                               const became = project && outcome(project.key);
                               if (became) return outcomeText(became);
-                              if (!project) return "These chats ran in no folder that can be found.";
+                              if (!project) return "These chats cannot be taken over. Each says why.";
                               if (standing(project.key)) return standing(project.key);
                               if (project.missing) return "Its folder no longer exists.";
                               if (project.hidden) return "Hidden in Orca.";
@@ -331,7 +334,9 @@ function Items(props: { scan: OrcaScan }) {
                     </View>
                   ) : kind() === "chat" ? (
                     <View class="min-h-9 flex-row items-center gap-3 py-1 pl-7">
-                      <Mark taken={plan().taken.has(row().key)} present={plan().present.has(row().key)} disabled={moving() || at("chat").blocked !== null} outcome={outcome(row().key)} label={`Take the chat ${at("chat").chat.title}`} onChange={(on) => turnChat(at("chat").chat, on)} />
+                      <If when={at("chat").blocked === null || outcome(row().key) || plan().present.has(row().key)} else={<View class="size-4" />}>
+                        <Mark taken={plan().taken.has(row().key)} present={plan().present.has(row().key)} disabled={moving()} outcome={outcome(row().key)} label={`Take the chat ${at("chat").chat.title}`} onChange={(on) => turnChat(at("chat").chat, on)} />
+                      </If>
                       <ProviderIcon provider={at("chat").chat.provider} size="sm" />
                       <View class="min-w-0 flex-1">
                         <Text class={cx("text-sm truncate", at("chat").blocked ? "text-muted-foreground" : "text-foreground")}>{at("chat").chat.title}</Text>

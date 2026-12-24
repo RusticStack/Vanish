@@ -35,7 +35,15 @@ const SETTLE_TIMEOUT: Duration = Duration::from_secs(2);
 const PICTURE_TIMEOUT: Duration = Duration::from_secs(3);
 const FINAL_TIMEOUT: Duration = Duration::from_secs(1);
 
+/// Who began a recording; the other one neither ends it nor gets its video.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Recorder {
+    Agent,
+    User,
+}
+
 pub(crate) struct Recording {
+    pub(crate) by: Recorder,
     encoder: Page,
     _lease: Lease,
     _needed: Needed,
@@ -129,10 +137,19 @@ impl Recording {
     pub(crate) async fn start(
         service: &Service,
         tab: &Arc<Tab>,
+        by: Recorder,
     ) -> Result<Arc<Self>, OperationError> {
         let _turn = tab.capture.lock().await;
         let running = tab.state().recording.clone();
         if let Some(running) = running {
+            if running.by != by {
+                return Err(OperationError::failed(match running.by {
+                    Recorder::Agent => "An agent records this tab already.",
+                    Recorder::User => {
+                        "The user is recording this tab. Open another tab to record it."
+                    }
+                }));
+            }
             if running.crashed.load(Ordering::Acquire) {
                 tab.state().recording = None;
                 running.discard();
@@ -142,7 +159,7 @@ impl Recording {
         }
         let lease = service.browsers.isolated().await?;
         let encoder = lease.new_page().await?;
-        let ready = Self::begin(service, tab, &encoder, lease).await;
+        let ready = Self::begin(service, tab, &encoder, lease, by).await;
         if ready.is_err() {
             encoder.close(false);
         }
@@ -154,6 +171,7 @@ impl Recording {
         tab: &Arc<Tab>,
         encoder: &Page,
         lease: Lease,
+        by: Recorder,
     ) -> Result<Arc<Self>, OperationError> {
         let options = json!({
             "frameRate": service.profiles.frame_rate(),
@@ -166,6 +184,7 @@ impl Recording {
             .await?;
         let session = tab.page.new_session().await?;
         let recording = Arc::new_cyclic(|this| Self {
+            by,
             encoder: encoder.clone(),
             _lease: lease,
             _needed: tab.painting.need(),
@@ -298,15 +317,16 @@ impl Recording {
         self.encoder.close(false);
     }
 
-    /// Ends the recording of a tab and saves it among the attachments, under a name that begins
-    /// with `owner`.
+    /// Ends the recording of a tab and saves it in a folder, under a name that begins with `owner`.
     pub(crate) async fn stop(
-        service: &Service,
         tab: &Tab,
+        by: Recorder,
+        folder: &Path,
         owner: &str,
     ) -> Result<PreviewAutomationRecordingArtifact, OperationError> {
         let _turn = tab.capture.lock().await;
-        let Some(recording) = tab.state().recording.clone() else {
+        let running = tab.state().recording.clone();
+        let Some(recording) = running.filter(|recording| recording.by == by) else {
             return Err(OperationError::NotRecording(
                 "No recording is active for this tab.".to_owned(),
             ));
@@ -315,7 +335,7 @@ impl Recording {
         let saved = if before {
             Err(crashed("during the recording"))
         } else {
-            recording.finish(service, tab, owner).await
+            recording.finish(tab, folder, owner).await
         };
         tab.state().recording = None;
         recording.discard();
@@ -329,8 +349,8 @@ impl Recording {
 
     async fn finish(
         &self,
-        service: &Service,
         tab: &Tab,
+        folder: &Path,
         owner: &str,
     ) -> Result<PreviewAutomationRecordingArtifact, OperationError> {
         let stopped = self
@@ -370,13 +390,11 @@ impl Recording {
             "webm"
         };
         let id = format!("{owner}-{}-{extension}", uuid::Uuid::new_v4());
-        let path = service.attachments.join(format!("{id}.{extension}"));
+        let path = folder.join(format!("{id}.{extension}"));
         let unsaved = |error: std::io::Error| {
             OperationError::failed(format!("The recording could not be saved: {error}"))
         };
-        tokio::fs::create_dir_all(&service.attachments)
-            .await
-            .map_err(unsaved)?;
+        tokio::fs::create_dir_all(folder).await.map_err(unsaved)?;
         if video.bytes >= DOWNLOAD_BYTES {
             self.download(&path, video.bytes).await?;
         } else {

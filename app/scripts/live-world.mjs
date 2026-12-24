@@ -96,7 +96,15 @@ export async function serve({ at, env }, program) {
     project: (id, folder) => call("projects.mutate", { type: "project.create", commandId: `p:${id}`, projectId: id, title: id, workspaceRoot: folder }),
     chat: (id, project, title, { model = "showcase", branch = null, worktree = null } = {}) =>
       dispatch("thread.create", { threadId: id, projectId: project, title, modelSelection: { instanceId: "devReplay", model }, runtimeMode: "full-access", interactionMode: "default", branch, worktreePath: worktree }),
-    say: (thread, text) => dispatch("message.dispatch", { threadId: thread, messageId: `m:${commands}`, text, attachments: [], dispatchMode: { type: "start_immediately" } }),
+    /** Uploads a text file for a message. */
+    async file(name, text) {
+      const about = { type: "file", name, mimeType: "text/plain", sizeBytes: Buffer.byteLength(text) };
+      const { attachmentId, relativeUrl } = await call("attachments.createUploadUrl", about);
+      const { ok, status } = await fetch(`http://127.0.0.1:${port}${relativeUrl}`, { method: "POST", headers: { "x-vanish-app": APP, "content-type": "text/plain" }, body: text });
+      if (!ok) throw new Error(`The upload of ${name} was refused with ${status}.`);
+      return { ...about, id: attachmentId };
+    },
+    say: (thread, text, more = {}) => dispatch("message.dispatch", { threadId: thread, messageId: `m:${commands}`, text, attachments: [], dispatchMode: { type: "start_immediately" }, ...more }),
     async stop() {
       socket.close();
       await fetch(`http://127.0.0.1:${port}/api/shutdown`, { method: "POST", headers: { "x-vanish-app": APP } });

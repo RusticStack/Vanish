@@ -2,16 +2,30 @@
 // made, so a key costs the same in a short text and in one of 100,000 characters.
 import { cleanup, computed, effect, keymap, signal, untracked, View, type PasteEvent } from "nsh";
 import { Editor, type EditorDecoration, type EditorPosition, type EditorRef } from "nsh/base";
-import { editableFocus, trackEditable } from "../../ui";
-import { draft, setDraft } from "../../shell/api";
+import { Button, editableFocus, trackEditable } from "../../ui";
+import { codeFont, draft, promptFont, setDraft, setting } from "../../shell/api";
 import type { ChatScroll } from "../../shell/chat-scroll";
 import type { Suggestion } from "./data";
-import { CHIP_BEFORE, chipsOf, continueList, isListItem, lineOf, triggerAt, type Trigger } from "./logic";
+import { CHIP_BEFORE, chipsOf, continueList, isListItem, lineOf, styledOf, triggerAt, type Styled, type Trigger } from "./logic";
 
-const FONT_SIZE = 14;
-const LINE = 22;
-/** Chips are found again this long after the last key: that reads the whole text. */
-const CHIPS_AFTER = 300;
+/** The height of a line, by the size of its text. */
+const LINE = 22 / 14;
+/** Chips and Markdown are found again this long after the last key: that reads the whole text. */
+const READ_AFTER = 300;
+/** A shorter text is read with every key. */
+const SHORT = 2_000;
+const MONO = "Consolas";
+
+const styles: Record<Styled["kind"], () => Partial<EditorDecoration>> = {
+  mark: () => ({ class: "text-muted-foreground/50" }),
+  strong: () => ({ fontWeight: 650 }),
+  emphasis: () => ({ class: "italic" }),
+  strike: () => ({ class: "text-muted-foreground line-through" }),
+  code: () => ({ class: "bg-muted", fontFamily: codeFont().fontFamily ?? MONO }),
+  heading: () => ({ fontWeight: 650, fontSize: promptFont().fontSize * 1.2 }),
+  quote: () => ({ class: "text-muted-foreground" }),
+  block: () => ({ lineClass: "bg-muted/50", fontFamily: codeFont().fontFamily ?? MONO }),
+};
 
 export interface FieldHandle {
   focus(): void;
@@ -35,10 +49,15 @@ export interface FieldProps {
   placeholder: string;
   accessibilityLabel: string;
   readOnly?: boolean;
-  /** Plain Enter makes a new line. */
+  /** Enter makes a new line, and Ctrl+Enter sends. */
   requiresModifier: boolean;
   /** Suggestions are off: the answer to a question that starts with a text. */
   literal?: boolean;
+  /** Markdown is drawn as it is typed, and its lists go on by themselves. */
+  rich: boolean;
+  /** What the user may want to write, shown while the field is empty. */
+  offered?: string | null;
+  onDismissOffered: () => void;
   /** The list of suggestions is on screen and takes the arrow keys. */
   menuOpen: boolean;
   onMenuKey: (key: "up" | "down" | "accept" | "close") => void;
@@ -68,7 +87,7 @@ export function Field(props: FieldProps) {
   const focused = signal(false);
   const selecting = signal(false);
   const empty = computed(() => draft(key) === "");
-  const chips = signal<EditorDecoration[]>([]);
+  const drawn = signal<EditorDecoration[]>([]);
   const chipBefore = signal(0);
   const recalled = signal<{ steps: number; text: string } | null>(null);
   let editor: EditorRef | undefined;
@@ -81,22 +100,25 @@ export function Field(props: FieldProps) {
   let plainPaste = false;
   let timer: number | null = null;
 
-  const readChips = () => {
-    timer = null;
-    chips.set(
-      chipsOf(text).map((chip) => ({
-        range: { start: { line: chip.line, column: chip.start }, end: { line: chip.line, column: chip.end } },
-        label: chip.label,
-        class: chip.label === null ? "text-info-foreground" : null,
-        labelClass: chip.label === null ? null : "rounded-sm bg-info/16 px-1 text-info-foreground",
-      })),
-    );
-  };
-  const chipsSoon = () => {
+  const read = () => {
     if (timer !== null) clearTimeout(timer);
-    timer = setTimeout(readChips, CHIPS_AFTER);
+    timer = null;
+    const range = (part: { line: number; start: number; end: number }) => ({ start: { line: part.line, column: part.start }, end: { line: part.line, column: part.end } });
+    const markdown = untracked(() => props.rich) ? styledOf(text).map((part): EditorDecoration => ({ range: range(part), ...untracked(styles[part.kind]) })) : [];
+    const chips = chipsOf(text).map((chip): EditorDecoration => ({
+      range: range(chip),
+      label: chip.label,
+      class: chip.label === null ? "text-info-foreground" : null,
+      labelClass: chip.label === null ? null : "rounded-sm bg-info/16 px-1 text-info-foreground",
+    }));
+    if (markdown.length + chips.length + untracked(drawn).length > 0) drawn.set([...markdown, ...chips]);
   };
-  readChips();
+  const readSoon = () => {
+    if (timer !== null) clearTimeout(timer);
+    if (text.length <= SHORT) read();
+    else timer = setTimeout(read, READ_AFTER);
+  };
+  read();
   cleanup(() => {
     if (timer !== null) clearTimeout(timer);
     props.ref(null);
@@ -112,7 +134,7 @@ export function Field(props: FieldProps) {
     editor?.run("moveDocumentEnd");
     // A quote of an answer, a message taken back: it is there to be gone on with.
     if (value && !untracked(editableFocus)) editor?.focus();
-    readChips();
+    read();
   });
 
   const look = (selected: boolean) => {
@@ -131,7 +153,7 @@ export function Field(props: FieldProps) {
 
   const newLine = () => {
     const line = lineOf(text, caret.line).slice(0, caret.column);
-    const { insert, clear } = continueList(line);
+    const { insert, clear } = untracked(() => props.rich) ? continueList(line) : { insert: "\n", clear: 0 };
     if (clear > 0) editor!.edit([{ range: { start: { line: caret.line, column: 0 }, end: caret }, text: "" }]);
     else editor!.insert(insert);
   };
@@ -172,6 +194,11 @@ export function Field(props: FieldProps) {
     recalled.set({ steps, text: found });
     setDraft(key, found);
   };
+  const offered = computed(() => (empty() && !props.readOnly ? (props.offered ?? null) : null));
+  const take = () => {
+    const value = untracked(offered);
+    if (value) editor!.insert(value);
+  };
   const recalling = computed(() => empty() || recalled()?.text === draft(key));
 
   /** The page keys move the text while it goes on in that direction, and then the chat. */
@@ -186,22 +213,25 @@ export function Field(props: FieldProps) {
     const bind = (keys: Record<string, () => void>, repeat = false) => cleanup(keymap.bind(keys, { when: "always", overFocused: true, repeat }));
     // Keys of a code editor that would surprise in a message.
     bind({ "mod+/": nothing, "shift+alt+a": nothing, "shift+alt+i": nothing, "mod+.": nothing, f12: nothing });
-    const mustModify = props.requiresModifier;
+    const mustModify = props.requiresModifier && !props.readOnly;
     bind({ enter: () => (mustModify ? newLine() : props.onEnter()), "shift+enter": newLine });
+    if (mustModify && !empty()) bind({ "mod+enter": props.onEnter });
     bind({
       "mod+shift+v": () => {
         plainPaste = true;
         editor!.run("paste");
       },
-      "mod+i": () => mark("*"),
-      "mod+e": () => mark("`"),
     });
+    const { rich } = props;
+    if (rich) bind({ "mod+i": () => mark("*"), "mod+e": () => mark("`") });
     // Without a selection it is the sidebar's.
-    if (selecting()) bind({ "mod+b": () => mark("**") });
+    if (rich && selecting()) bind({ "mod+b": () => mark("**") });
+    const inList = () => rich && isListItem(lineOf(text, caret.line));
     bind({
-      tab: () => (isListItem(lineOf(text, caret.line)) ? editor!.run("indent") : props.onLeave(1)),
-      "shift+tab": () => (isListItem(lineOf(text, caret.line)) ? editor!.run("outdent") : props.onLeave(-1)),
+      tab: () => (inList() ? editor!.run("indent") : props.onLeave(1)),
+      "shift+tab": () => (inList() ? editor!.run("outdent") : props.onLeave(-1)),
     });
+    if (offered()) bind({ tab: take, right: take, escape: props.onDismissOffered });
     bind({ pageup: () => void page(-1), pagedown: () => void page(1) }, true);
     if (empty()) bind({ home: () => void props.onScrollChat("start"), end: () => void props.onScrollChat("end") });
     if (chipBefore() > 0) {
@@ -230,14 +260,14 @@ export function Field(props: FieldProps) {
     insertWord: (value) => {
       const apart = /\S$/.test(lineOf(text, caret.line).slice(0, caret.column)) ? " " : "";
       editor?.insert(`${apart}${value} `);
-      queueMicrotask(readChips);
+      queueMicrotask(read);
     },
     toEnd: () => editor?.run("moveDocumentEnd"),
     accept: (suggestion, trigger) => {
       const end = { line: trigger.line, column: trigger.start + 1 + trigger.query.length };
       opened = null;
       editor!.edit([{ range: { start: { line: trigger.line, column: trigger.start }, end }, text: suggestion.insert && `${suggestion.insert} ` }]);
-      queueMicrotask(readChips);
+      queueMicrotask(read);
     },
   });
 
@@ -262,12 +292,12 @@ export function Field(props: FieldProps) {
         scrollBeyondLastLine={false}
         minRows={2}
         maxRows={9}
-        fontFamily="Inter"
-        fontSize={FONT_SIZE}
-        lineHeight={LINE}
-        placeholder={props.placeholder}
+        fontFamily={promptFont().fontFamily ?? (setting("fontFamilySans") || "Inter")}
+        fontSize={promptFont().fontSize}
+        lineHeight={Math.round(promptFont().fontSize * LINE)}
+        placeholder={offered() ?? props.placeholder}
         accessibilityLabel={props.accessibilityLabel}
-        decorations={chips()}
+        decorations={drawn()}
         classes={{ placeholder: "text-muted-foreground" }}
         pasteBehavior="report"
         testID="message"
@@ -292,7 +322,7 @@ export function Field(props: FieldProps) {
           text = value;
           edited = true;
           setDraft(key, value);
-          chipsSoon();
+          readSoon();
           props.onTyped(value);
         }}
         onSelectionChange={({ selections }) => {
@@ -304,6 +334,21 @@ export function Field(props: FieldProps) {
           look(some);
         }}
       />
+      <If when={offered()}>
+        <View class="absolute right-2 top-2.5">
+          <Button
+            variant="ghost-muted"
+            size="xs"
+            label="Tab"
+            accessibilityLabel="Use the suggested message"
+            hint="Write the suggested message (Tab)"
+            onPress={() => {
+              take();
+              editor?.focus();
+            }}
+          />
+        </View>
+      </If>
     </View>
   );
 }

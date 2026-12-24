@@ -1,14 +1,17 @@
 // A chat in a window of its own, as the web app's pop-out.
-import { effect, Text, View } from "nsh";
+import { effect, Text, untracked, View } from "nsh";
 import { currentWindow, Window, windows } from "nsh/desktop";
-import { Chat } from "../features/chat";
-import { Button, EmptyState } from "../ui";
+import { FileDialog } from "../features/files";
+import { Button, EmptyState, Split, SplitPanel, Toaster } from "../ui";
+import { CardToggle, ChatPane, MAIN_BESIDE_PANEL, PanelButtons, PanelSheet, useCard, usePanelPlace, WithDrawer, type Target } from "./chat-pane";
 import { client, findThread, type ChatRef } from "./client";
-import { showsChat } from "./front";
-import { navigate } from "./navigation";
+import { DialogHost } from "./dialogs";
+import { popoutInFront, showsChat } from "./front";
+import { GitDialogs } from "./git";
+import { navigate, route } from "./navigation";
 import { chatWindowId, focusMain } from "./notify";
-import { Reply } from "./Reply";
-import { Slot } from "./Slot";
+import { PanelsOf } from "./panels";
+import { RightPanel } from "./RightPanel";
 
 /** Reactive. */
 export const isPoppedOut = (chat: ChatRef) => windows().some((window) => window.id === chatWindowId(chat));
@@ -36,6 +39,70 @@ export function bringBack(chat: ChatRef) {
   Window.get(chatWindowId(chat))?.close();
 }
 
+/** What a press in a popped-out chat opens shows in the window that has it, else in the main one. Call once. */
+export function usePopouts() {
+  let started = false;
+  effect(() => {
+    const to = route();
+    untracked(() => {
+      if (started && popoutInFront()) {
+        const own = to.name === "chat" ? Window.get(chatWindowId(to.chat)) : null;
+        if (own) own.focus();
+        else focusMain();
+      }
+      started = true;
+    });
+  });
+}
+
+function Panes(props: { chat: ChatRef }) {
+  const { chat } = props;
+  const window = currentWindow();
+  const target = (): Target => ({ chat, server: chat.server, projectId: findThread(chat)?.projectId ?? null });
+  const card = useCard(() => true);
+  const place = usePanelPlace(() => 0);
+  return (
+    <>
+      <Split>
+        <SplitPanel minSize={MAIN_BESIDE_PANEL} visible={!place.maximized()}>
+          <View class="h-full min-w-0 flex-1 bg-background">
+            <View
+              class="h-10 flex-row items-center gap-2 pl-4"
+              desktop={{ windowDrag: true }}
+              style={{ paddingRight: place.beside() ? 8 : window.titleBar().right + 4 }}
+            >
+              <Text class="min-w-0 flex-1 truncate text-sm font-medium text-foreground" role="header">
+                {findThread(chat)?.title ?? "Chat"}
+              </Text>
+              <Button variant="ghost" size="icon-sm" icon="app-window" accessibilityLabel="Return to main window" hint="Return to main window" onPress={() => bringBack(chat)} />
+              <CardToggle card={card} target={target()} />
+              <If when={!place.beside()}>
+                <PanelButtons />
+              </If>
+            </View>
+            <WithDrawer chat={chat} there>
+              <ChatPane target={target()} card={card} />
+            </WithDrawer>
+          </View>
+        </SplitPanel>
+        <SplitPanel
+          size={place.size()}
+          minSize={place.least}
+          maxSize={place.most()}
+          fixed={!place.maximized()}
+          visible={place.beside()}
+          onResize={(event) => place.resized(event.size)}
+        >
+          <If when={place.beside()}>
+            <RightPanel />
+          </If>
+        </SplitPanel>
+      </Split>
+      <PanelSheet open={place.over()} />
+    </>
+  );
+}
+
 function PopoutContent(props: { chat: ChatRef }) {
   const window = currentWindow();
   const { chat } = props;
@@ -51,17 +118,14 @@ function PopoutContent(props: { chat: ChatRef }) {
     else if (listed && client().connections().some((one) => one.server === chat.server && one.connected)) window.close();
   });
   return (
-    <View class="flex-1 bg-background">
-      <View class="h-10 flex-row items-center gap-2 pl-4" desktop={{ windowDrag: true }} style={{ paddingRight: window.titleBar().right + 4 }}>
-        <Text class="min-w-0 flex-1 truncate text-sm font-medium text-foreground" role="header">
-          {findThread(props.chat)?.title ?? "Chat"}
-        </Text>
-        <Button variant="ghost" size="compact" icon="app-window" label="Return to main window" onPress={() => bringBack(chat)} />
-      </View>
-      <Slot name="Chat">
-        <Chat chat={props.chat} server={props.chat.server} projectId={findThread(props.chat)?.projectId ?? null} />
-        <Reply chat={props.chat} server={props.chat.server} projectId={findThread(props.chat)?.projectId ?? null} />
-      </Slot>
+    <View class="flex-1 bg-background text-foreground">
+      <PanelsOf value={{ chat }}>
+        <Panes chat={chat} />
+      </PanelsOf>
+      <GitDialogs />
+      <DialogHost />
+      <FileDialog />
+      <Toaster />
     </View>
   );
 }

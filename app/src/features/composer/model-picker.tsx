@@ -2,10 +2,10 @@
 import { batch, cleanup, computed, effect, keymap, Scroll, signal, Text, untracked, View, type InputRef, type JSX, type ListRef, List } from "nsh";
 import { Button as Press } from "nsh/base";
 import { Badge, Button, cx, focusRing, Icon, monogram, onPhone, phone, Popover, ProviderIcon, ScrollArea, SearchInput, Select, Switch, tooltip } from "../../ui";
-import { attempt, provideKeyContext, registerCommands, shortcutFor } from "../../shell/api";
+import { attempt, provideKeyContext, registerCommands, setting, shortcutFor } from "../../shell/api";
 import type { Composing, Model, ModelOption, ProviderInstance } from "./data";
 import { onModel, optionValue, reasoningOption, withOption } from "./logic";
-import { instanceOf, modelOf, optionsText } from "./modes";
+import { effortBars, instanceOf, modelOf, optionsText } from "./modes";
 import { hasKeys } from "./state";
 
 const FAVORITES = "favorites";
@@ -23,6 +23,16 @@ function ProviderMark(props: { instance: ProviderInstance; size: "md" | "lg" }) 
     <If when={props.instance.driver} else={<Text class="shrink-0 text-2xs font-semibold text-muted-foreground">{monogram(props.instance.label)}</Text>}>
       {(driver) => <ProviderIcon provider={driver()} size={props.size} />}
     </If>
+  );
+}
+
+function EffortBars(props: { count: number; filled: number }) {
+  return (
+    <View class="h-3 shrink-0 flex-row items-end gap-0.5" accessible={false}>
+      <Each of={Array.from({ length: props.count }, (_, index) => index)}>
+        {(index) => <View class={cx("w-0.5 bg-muted-foreground", index() >= props.filled && "opacity-40")} style={{ height: 12 - (props.count - 1 - index()) * Math.max(1, Math.round(6 / Math.max(1, props.count - 1))) }} />}
+      </Each>
+    </View>
   );
 }
 
@@ -189,6 +199,7 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
 
   const name = () => model()?.name ?? selection()?.model ?? "Choose model";
   const reasoning = () => reasoningOption(model());
+  const bars = computed(() => (setting("effortDisplay") === "bars" ? effortBars(providers(), selection()) : null));
   const others = () => model()?.options.filter((option) => option !== reasoning()) ?? [];
 
   return (
@@ -213,7 +224,8 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
         >
           <If when={instance()}>{(account) => <ProviderMark instance={account()} size="md" />}</If>
           <Text class="min-w-0 truncate text-sm font-medium text-foreground/80">{name()}</Text>
-          <If when={optionsText(providers(), selection())}><Text class="shrink-0 text-sm text-muted-foreground">{optionsText(providers(), selection())}</Text></If>
+          <If when={bars()}>{(effort) => <EffortBars count={effort().count} filled={effort().filled} />}</If>
+          <If when={optionsText(providers(), selection(), !bars())}>{(options) => <Text class="shrink-0 text-sm text-muted-foreground">{options()}</Text>}</If>
         </Button>
       }
     >

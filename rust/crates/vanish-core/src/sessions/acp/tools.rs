@@ -18,6 +18,7 @@ use vanish_contracts::{
 use super::grep;
 use super::records::Records;
 use super::settings::OWN_SERVER;
+use super::swarm;
 use crate::model::Update;
 use crate::sessions::bridge::{ItemBase, Position, turn_item};
 use crate::sessions::presentation::{
@@ -105,7 +106,7 @@ impl Call {
         }
         let shown = Shown {
             status: self.status(),
-            title: self.state.text_field("title").map(str::to_owned),
+            title: title(&self.state),
             output: output.finish(),
         };
         let changed = !self.is_open() || self.shown.as_ref() != Some(&shown);
@@ -156,9 +157,13 @@ fn target(state: &ToolState) -> Option<(String, bool)> {
     first_text(state.input(), &["query", "pattern"]).map(|query| (query.trim().to_owned(), true))
 }
 
+/// The call's title, with the swarm's tools by what they do.
+fn title(state: &ToolState) -> Option<String> {
+    swarm::title(state).or_else(|| state.text_field("title").map(str::to_owned))
+}
+
 /// The row's heading, by the kind of work.
 fn heading(state: &ToolState) -> Option<String> {
-    let title = state.text_field("title").map(str::to_owned);
     match state.kind() {
         Some("execute") => Some("Ran command".to_owned()),
         Some("read") => Some(target(state).filter(|(_, query)| !query).map_or_else(
@@ -172,7 +177,7 @@ fn heading(state: &ToolState) -> Option<String> {
                 .and_then(search_label)
                 .unwrap_or_else(|| "Searched files".to_owned()),
         ),
-        _ => title,
+        _ => title(state),
     }
 }
 
@@ -196,6 +201,10 @@ pub(super) fn rows(
 fn item(mut base: ItemBase, state: &ToolState, cwd: &Path) -> OrchestrationV2TurnItem {
     if let Some((server, tool, input)) = mcp_call(state) {
         return mcp(base, &server, &tool, input, state.output());
+    }
+    if let Some(title) = swarm::title(state) {
+        base.title = Some(title.clone());
+        return other(base, state, Some(title));
     }
     base.title = heading(state);
     let changes = structured_changes(state);
@@ -228,17 +237,21 @@ fn item(mut base: ItemBase, state: &ToolState, cwd: &Path) -> OrchestrationV2Tur
                 return command(base, state, monitor.then_some(true));
             }
             let name = state.text_field("title").or(state.kind());
-            turn_item!(base, DynamicTool(OrchestrationV2TurnItemDynamicTool) {
-                tool_name: name.map(str::to_owned),
-                viewed_image_path: None,
-                viewed_image_dimensions: None,
-                input: state.input().cloned().unwrap_or_else(|| json!({})),
-                output: state.output().cloned(),
-                output_omitted: None,
-                output_expired: None,
-            })
+            other(base, state, name.map(str::to_owned))
         }
     }
+}
+
+fn other(base: ItemBase, state: &ToolState, name: Option<String>) -> OrchestrationV2TurnItem {
+    turn_item!(base, DynamicTool(OrchestrationV2TurnItemDynamicTool) {
+        tool_name: name,
+        viewed_image_path: None,
+        viewed_image_dimensions: None,
+        input: state.input().cloned().unwrap_or_else(|| json!({})),
+        output: state.output().cloned(),
+        output_omitted: None,
+        output_expired: None,
+    })
 }
 
 /// The server, tool and arguments of an MCP call. A title has server and tool in one word, which

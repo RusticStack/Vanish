@@ -2,6 +2,7 @@
 import { hasSettingsPage, settingsLabel } from "../../shell/api";
 import { catalogue } from "./catalogue";
 import { places, type Place } from "./catalogue/pages";
+import { namesCommand } from "./keybindings/search";
 
 interface Entry {
   place: Place;
@@ -37,9 +38,11 @@ export function searchSettings(query: string): Place[] {
   if (!phrase) return [];
   const words = phrase.split(" ");
   index ??= entries();
-  return index
+  const found = index
     .filter((entry) => words.every((word) => entry.all.includes(word)))
     .map((entry) => ({ entry, rank: rank(entry, phrase, words) }))
     .sort((a, b) => b.rank - a.rank)
     .map(({ entry }) => entry.place);
+  if (hasSettingsPage("keybindings") && namesCommand(words)) found.push({ page: "keybindings", title: `Shortcuts for “${query.trim()}”`, search: phrase });
+  return found;
 }

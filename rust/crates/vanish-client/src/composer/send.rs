@@ -56,7 +56,8 @@ pub enum OutgoingTarget {
     New {
         /// The id it gets.
         thread: Id,
-        project: Id,
+        /// `None`: the server keeps a project for chats that have none.
+        project: Option<Id>,
         workspace: Workspace,
         /// The thread group it starts in.
         group: Option<ThreadGroup>,
@@ -168,7 +169,10 @@ async fn deliver(
             title,
         } => {
             new_chat = Some(NewChat {
-                project,
+                project: match project {
+                    Some(project) => project,
+                    None => project_of_none(core, &chat.server).await?,
+                },
                 title,
                 generate_title: true,
                 model_selection: message
@@ -215,6 +219,12 @@ async fn deliver(
         new_chat,
     };
     commands::send_message(core.clone(), chat.server, send, crate::new_id()).await
+}
+
+/// The project of chats without a project. The server makes it with the first of them.
+async fn project_of_none(core: &Core, server: &ServerKey) -> Result<Id, CommandError> {
+    let made = call::<methods::ProjectsEnsureScratch>(core, server, &json!({}), true).await?;
+    Ok(made.project_id.as_str().into())
 }
 
 /// Goes on with the turn that was cut off, or with the messages that wait behind it.
@@ -632,6 +642,7 @@ mod tests {
                 cache_dir: None,
                 frame: std::time::Duration::ZERO,
                 creation_source: "web",
+                saves_power: || None,
             },
         )
     }

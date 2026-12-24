@@ -1,12 +1,10 @@
-//! Runs one scenario through the TypeScript driver and then through the Rust one, at the same
-//! path, and compares every answer and the complete state after every step.
+//! Runs a scenario through the driver and compares every answer, and the complete state after every
+//! step, with the recording.
 
 #![allow(dead_code)]
 
 use std::fmt::Write as _;
-use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 use serde::de::DeserializeOwned;
@@ -15,74 +13,7 @@ use tokio_util::sync::CancellationToken;
 use vanish_git::worktree::{CreateWorktreeOptions, ProgressSink, SubmoduleMode, WorktreeProgress};
 use vanish_git::{DriverError, DriverPaths, Git, GitDriver, GitOptions};
 
-use crate::support;
-
-pub fn ts_server() -> Option<PathBuf> {
-    let server = std::env::var_os("VANISH_TS_SERVER").map_or_else(
-        || {
-            let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-            dunce::canonicalize(manifest)
-                .unwrap_or_else(|_| manifest.to_path_buf())
-                .join("../../../apps/server")
-        },
-        PathBuf::from,
-    );
-    server.join("node_modules").exists().then_some(server)
-}
-
-pub struct Oracle {
-    child: Child,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
-    _base: tempfile::TempDir,
-}
-
-impl Oracle {
-    /// `None` when the TypeScript code is not there to compare with.
-    pub fn start() -> Option<Self> {
-        let Some(server) = ts_server() else {
-            eprintln!("skipped: no TypeScript server to compare with (set VANISH_TS_SERVER)");
-            return None;
-        };
-        let base = tempfile::tempdir().unwrap();
-        let script = dunce::canonicalize(env!("CARGO_MANIFEST_DIR"))
-            .unwrap()
-            .join("tests/oracle/driver.mjs");
-        let mut child = Command::new("node")
-            .arg(script)
-            .current_dir(&server)
-            .envs(support::git_env())
-            .env(ALLOW_PROTOCOL.0, ALLOW_PROTOCOL.1)
-            .env("VANISH_TS_SERVER", &server)
-            .env("VANISH_ORACLE_BASE", base.path())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let stdin = child.stdin.take().unwrap();
-        let stdout = BufReader::new(child.stdout.take().unwrap());
-        Some(Self {
-            child,
-            stdin,
-            stdout,
-            _base: base,
-        })
-    }
-
-    pub fn call(&mut self, op: &str, args: &Value) -> Value {
-        writeln!(self.stdin, "{}", json!({ "op": op, "args": args })).unwrap();
-        let mut line = String::new();
-        self.stdout.read_line(&mut line).unwrap();
-        serde_json::from_str(&line).unwrap_or_else(|_| panic!("oracle answered {line:?} to {op}"))
-    }
-}
-
-impl Drop for Oracle {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
+use crate::support::{self, Recording};
 
 pub enum Step<'a> {
     /// A driver call, with `$ROOT` in string arguments standing for the scenario's directory.
@@ -135,10 +66,6 @@ fn substitute(value: &Value, root: &Path) -> Value {
     }
 }
 
-fn normalized(root: &Path, value: &Value) -> Value {
-    serde_json::from_str(&support::normalize_root(root, &value.to_string())).unwrap()
-}
-
 /// The shared snapshot plus the worktree registrations, which live inside git directories.
 pub fn snapshot(root: &Path) -> String {
     // An index inside a bare repository holds file times.
@@ -151,7 +78,7 @@ pub fn snapshot(root: &Path) -> String {
         .collect();
     let mut admin = String::new();
     registrations(root, root, &mut admin);
-    out.push_str(&support::normalize_root(root, &admin));
+    out.push_str(&support::normalize_root(root, &admin, "\\\\"));
     out
 }
 
@@ -196,9 +123,8 @@ fn registrations(root: &Path, directory: &Path, out: &mut String) {
                     "info/sparse-checkout",
                 ] {
                     if let Ok(content) = std::fs::read_to_string(admin.join(file)) {
-                        let content = vanish_recordings::renamed(&content);
                         let content = match file {
-                            // Each side makes its own lock identity.
+                            // Each lock has an identity of its own.
                             "locked" if content.starts_with("vanish-create-") => {
                                 "vanish-create-*".to_owned()
                             }
@@ -214,94 +140,35 @@ fn registrations(root: &Path, directory: &Path, out: &mut String) {
     }
 }
 
-struct Recorded {
-    answer: Value,
-    state: String,
-}
-
-fn scenario_root() -> (tempfile::TempDir, PathBuf) {
-    let base = tempfile::tempdir().unwrap();
-    let root = dunce::canonicalize(base.path()).unwrap().join("root");
-    (base, root)
-}
-
-/// Returns the answers, after checking that both implementations gave them and left the same
-/// state behind.
+/// Returns the answers.
 pub async fn compare(
-    oracle: &mut Oracle,
+    recording: &Recording,
     name: &str,
     setup: &dyn Fn(&Path),
     steps: &[Step<'_>],
 ) -> Vec<Value> {
-    let (base, root) = scenario_root();
-    let build = || {
-        std::fs::create_dir_all(&root).unwrap();
-        setup(&root);
-    };
-
-    build();
-    let mut expected = Vec::new();
-    for step in steps {
-        match step {
-            Step::Do(change) => change(&root),
-            Step::Call(op, args) => {
-                let answer = oracle.call(op, &substitute(args, &root));
-                expected.push(Recorded {
-                    answer: normalized(&root, &answer),
-                    state: snapshot(&root),
-                });
-            }
-        }
-    }
-    std::fs::rename(&root, root.with_file_name("by-typescript")).unwrap();
-
-    build();
-    let rust = driver(&root);
+    let base = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(base.path()).unwrap().join("root");
+    std::fs::create_dir_all(&root).unwrap();
+    setup(&root);
+    let driver = driver(&root);
+    let mut scenario = recording.scenario(name);
     let mut answers = Vec::new();
-    let mut expected = expected.into_iter();
     for step in steps {
         match step {
             Step::Do(change) => change(&root),
             Step::Call(op, args) => {
-                let answer = dispatch(&rust, op, &substitute(args, &root)).await;
-                let answer = normalized(&root, &answer);
-                let want = expected.next().unwrap();
-                let number = answers.len();
-                assert_eq!(
-                    answer, want.answer,
-                    "{name}: answer to step {number} ({op} {args})"
-                );
-                rust.finish_index_refreshes().await;
-                assert_same_state(
-                    &snapshot(&root),
-                    &want.state,
-                    &format!("{name}: step {number} ({op} {args})"),
-                );
+                let answer = dispatch(&driver, op, &substitute(args, &root)).await;
+                let answer = support::normalized(&root, &answer);
+                let step = format!("{op} {args}");
+                scenario.answer(&step, &answer);
+                driver.finish_index_refreshes().await;
+                scenario.state(&step, snapshot(&root));
                 answers.push(answer);
             }
         }
     }
-    drop(base);
     answers
-}
-
-fn assert_same_state(rust: &str, typescript: &str, context: &str) {
-    if rust == typescript {
-        return;
-    }
-    let (rust, typescript): (Vec<&str>, Vec<&str>) =
-        (rust.lines().collect(), typescript.lines().collect());
-    let at = rust
-        .iter()
-        .zip(&typescript)
-        .position(|(a, b)| a != b)
-        .unwrap_or_else(|| rust.len().min(typescript.len()));
-    let around = |lines: &[&str]| lines[at.saturating_sub(3)..lines.len().min(at + 8)].join("\n");
-    panic!(
-        "{context}: state differs at line {at}\n--- typescript\n{}\n--- rust\n{}",
-        around(&typescript),
-        around(&rust)
-    );
 }
 
 fn input<T: DeserializeOwned>(value: &Value) -> T {
@@ -520,7 +387,7 @@ pub async fn dispatch(driver: &GitDriver, op: &str, args: &Value) -> Value {
     }
 }
 
-/// The TypeScript side answers `null` for operations that return nothing.
+/// `null` stands for the answer of an operation that returns nothing.
 fn void(result: Result<(), DriverError>) -> Result<Value, DriverError> {
     result.map(|()| Value::Null)
 }

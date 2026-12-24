@@ -5,7 +5,7 @@ import { fixtureAdding } from "./add-fixture";
 
 export type { NewProjectFolder, NewProjectListing } from "vanish-native";
 
-export type Adding = Pick<typeof NewProjects, "home" | "newProjectsFolder" | "browse" | "addFolder" | "cloneRepository" | "create">;
+export type Adding = Pick<typeof NewProjects, "home" | "newProjectsFolder" | "browse" | "addFolder" | "cloneRepository" | "create" | "here" | "folders">;
 
 let data: Adding | null = null;
 export const adding = () => (data ??= Live.fixtures() ? fixtureAdding() : NewProjects);

@@ -14,6 +14,7 @@ mod diffs;
 mod disk;
 mod environment;
 mod errors;
+mod files_door;
 mod host;
 mod ids;
 mod intake;
@@ -21,7 +22,9 @@ mod lifecycle;
 #[cfg(unix)]
 mod login;
 mod logs;
+mod mcp_starts;
 mod methods;
+mod ports;
 mod preview;
 mod replay;
 mod repositories;

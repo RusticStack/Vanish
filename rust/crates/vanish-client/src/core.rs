@@ -12,9 +12,11 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use vanish_rpc::PingGroup;
 
+use crate::activity::Looking;
 use crate::changes::{Changes, ChatChanges, ServerChanges};
 use crate::chat_sync::ChatEntry;
 use crate::mode::Mode;
+use crate::ports::{self, Forward};
 use crate::shell::{ChatList, ShellStore};
 use crate::snapshot::{ChatSnapshot, PendingMessage, ServerSnapshot};
 use crate::{ChatKey, ConnectionStatus, Id, ServerConfig, ServerKey, ServerTarget, Wake};
@@ -70,6 +72,8 @@ pub(crate) struct Server {
     /// Notifications up to this sequence were seen.
     pub attention_cursor: Option<u64>,
     pub notifications_error: Option<String>,
+    /// Ports of its computer that are open here.
+    pub forwards: Vec<Forward>,
     pub tasks: Vec<Task>,
 }
 
@@ -134,6 +138,7 @@ pub(crate) struct Settings {
     pub cache_dir: Option<PathBuf>,
     pub frame: Duration,
     pub creation_source: &'static str,
+    pub saves_power: fn() -> Option<bool>,
 }
 
 pub(crate) struct Core {
@@ -146,6 +151,8 @@ pub(crate) struct Core {
     pub alerts: Cell<bool>,
     /// Whether the attention streams are followed: asked for, or nobody is looking.
     pub attention: watch::Sender<bool>,
+    /// Who looks at the app, for the servers.
+    pub looking: watch::Sender<Looking>,
     /// The quiet connections ping together, so the radio wakes once for all of them.
     pub pings: PingGroup,
 }
@@ -160,6 +167,7 @@ impl Core {
             mode: watch::Sender::new(Mode::default()),
             alerts: Cell::new(false),
             attention: watch::Sender::new(false),
+            looking: watch::Sender::default(),
             pings: PingGroup::default(),
         }
     }
@@ -233,6 +241,12 @@ impl Core {
 }
 
 impl Server {
+    /// What the server calls itself, once it has answered.
+    pub fn environment_id(&self) -> Option<String> {
+        let config = self.config.as_ref()?;
+        Some(config.environment.environment_id.to_string())
+    }
+
     fn snapshot(&self) -> ServerSnapshot {
         ServerSnapshot {
             key: self.target.key.clone(),
@@ -244,6 +258,7 @@ impl Server {
             clock_ahead: self.clock_ahead,
             chats: ChatList::clone(&self.shell.view),
             notifications_error: self.notifications_error.clone(),
+            ports: ports::list(&self.target.key, &self.forwards),
         }
     }
 }

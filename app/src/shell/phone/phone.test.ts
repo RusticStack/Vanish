@@ -66,7 +66,8 @@ test("several chats are selected and settled at once", async () => {
   await app.rightClick("role:button[Refactor the event queue]");
   await app.press("Select");
   await app.waitFor("role:header[1 selected]");
-  await app.waitUntil(() => !app.shows("Rename…"));
+  // The menu fades out over the list.
+  await app.waitUntil(() => !app.shows("Archive"));
   await app.press("role:button[Fix the flaky upload test]");
   await app.waitFor("role:header[2 selected]");
   await app.press("label:Settle them");
