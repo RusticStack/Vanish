@@ -60,7 +60,7 @@ export const Machines = new Proxy({}, { get: () => { throw new Error("Machines i
 
 // Stands in for ext/vanish-native/src/orca.rs in the same way.
 export interface OrcaFinding {
-  accounts: { key: string; provider: Agent; label: string; organization?: string | null; needsSignIn: boolean; selected: boolean }[];
+  accounts: { key: string; provider: Agent; label: string; organization?: string | null; needsSignIn: boolean; inOrcaFolder: boolean; selected: boolean }[];
   servers: { key: string; label: string; configHost?: string | null; host: string; port: number; user?: string | null }[];
   projects: { key: string; name: string; path: string; git: boolean; hidden: boolean; fromChats: boolean; missing: boolean; worktrees: string[] }[];
   chats: { key: string; provider: Agent; title: string; project?: string | null; updatedAt: string; open: boolean; historyOnly?: number | null }[];

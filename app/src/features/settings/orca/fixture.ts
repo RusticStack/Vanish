@@ -19,11 +19,11 @@ function small(now: number): OrcaScan {
   const chat = (id: number, provider: Provider, of: string | undefined, title: string, hours: number, rest: Partial<OrcaChat> = {}): OrcaChat => ({ key: `${provider}:chat-${id}`, provider, title, ...(of ? { project: `project:${of}` } : {}), updatedAt: at(hours), ...rest });
   return {
     accounts: [
-      { key: "claude:default", provider: "claude", label: "Default", needsSignIn: false, selected: true },
-      { key: "claude:work", provider: "claude", label: "ada@harbor.example", organization: "Harbor", needsSignIn: false, selected: false },
-      { key: "claude:studio", provider: "claude", label: "studio@lantern.example", needsSignIn: false, selected: false },
-      { key: "codex:default", provider: "codex", label: "ada@lantern.example", needsSignIn: false, selected: true },
-      { key: "antigravity:second", provider: "antigravity", label: "ada.second@lantern.example", needsSignIn: true, selected: false },
+      { key: "claude:default", provider: "claude", label: "Default", needsSignIn: false, inOrcaFolder: false, selected: true },
+      { key: "claude:work", provider: "claude", label: "ada@harbor.example", organization: "Harbor", needsSignIn: false, inOrcaFolder: true, selected: false },
+      { key: "claude:studio", provider: "claude", label: "studio@lantern.example", needsSignIn: false, inOrcaFolder: true, selected: false },
+      { key: "codex:default", provider: "codex", label: "ada@lantern.example", needsSignIn: false, inOrcaFolder: false, selected: true },
+      { key: "antigravity:second", provider: "antigravity", label: "ada.second@lantern.example", needsSignIn: true, inOrcaFolder: false, selected: false },
     ],
     servers: [
       { key: "server:build", label: "build", configHost: "build", host: "build.harbor.example", port: 2222, user: "ada" },

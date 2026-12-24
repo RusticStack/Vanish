@@ -10,6 +10,8 @@ export interface OrcaAccount {
   organization?: string;
   /** Its sign-in is in Orca's own vault, which nobody else opens. */
   needsSignIn: boolean;
+  /** Its folder is in Orca's data: with that folder the account is gone too. */
+  inOrcaFolder: boolean;
   selected: boolean;
 }
 

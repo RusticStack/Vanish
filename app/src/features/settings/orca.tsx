@@ -162,8 +162,10 @@ function Items(props: { scan: OrcaScan }) {
   };
   const accountNote = (account: OrcaAccount) => {
     const became = outcome(account.key);
-    if (!became) return standing(account.key) ?? (account.needsSignIn ? "Needs one sign-in in Vanish: Orca keeps this one to itself." : null);
-    return became.type === "added" && account.needsSignIn ? "Added. Sign in to it once, under Providers." : outcomeText(became);
+    const lent = "Its folder is in Orca's data. Keep that folder if you ever remove Orca.";
+    if (!became) return standing(account.key) ?? (account.needsSignIn ? "Needs one sign-in in Vanish: Orca keeps this one to itself." : account.inOrcaFolder ? lent : null);
+    if (became.type !== "added") return outcomeText(became);
+    return account.needsSignIn ? "Added. Sign in to it once, under Providers." : account.inOrcaFolder ? `Added. ${lent}` : "Added";
   };
   const share = () => {
     const progress = data.progress();
