@@ -901,7 +901,13 @@ async fn a_program_installed_later_is_found_without_a_clock() {
         std::fs::write(bin.join(format!("{NAME}.cmd")), script).unwrap();
     }
     #[cfg(unix)]
-    std::os::unix::fs::symlink(&program, bin.join(NAME)).unwrap();
+    {
+        // Not a link: the invented program looks for the rest of itself beside its own name.
+        use std::os::unix::fs::PermissionsExt as _;
+        let script = bin.join(NAME);
+        std::fs::write(&script, format!("#!/bin/sh\nexec '{program}' \"$@\"\n")).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
     providers.look_again(true).await;
     let found = until(&providers, "later", |provider| provider.installed).await;
     assert_eq!(found.version.as_deref(), Some("0.179.0"));
