@@ -11,7 +11,8 @@ use std::time::UNIX_EPOCH;
 use nsh_core::prelude::*;
 use tokio::sync::Notify;
 use vanish_client::contracts::{
-    ClientServerSettingsPatch, EnvironmentMachineKind, ServerUpdateSettingsInput, methods,
+    ClientServerSettingsPatch, EnvironmentMachineKind, ServerRefreshProvidersInput,
+    ServerUpdateSettingsInput, methods,
 };
 use vanish_client::{
     Client, ConnectionStatus, Phase, ServerChanges, ServerConfig, ServerKey, ServerTarget,
@@ -265,12 +266,47 @@ pub async fn run() {
             if server.connection && key.as_str() != LOCAL && lost() {
                 all.check(key.to_string());
             }
+            if server.config && key.as_str() != LOCAL && uses_claude(client, key) {
+                live::keep_running(ensure_claude(all.clone(), key.clone()));
+            }
         }
     });
     while all().is_some() {
         settle();
         SHOWN.with(LiveValue::refresh);
         woken.notified().await;
+    }
+}
+
+fn uses_claude(client: &Client, server: &ServerKey) -> bool {
+    let Some(config) = client
+        .server(server)
+        .and_then(|server| server.config.clone())
+    else {
+        return false;
+    };
+    config.providers.iter().any(|account| {
+        account.driver.as_str() == "claudeAgent" && account.enabled && account.installed
+    })
+}
+
+/// What Claude needs is too big to send to every server at once.
+async fn ensure_claude(all: Rc<machines::Machines>, server: ServerKey) {
+    let sent = all.ensure_claude(server.to_string());
+    drop(all);
+    match sent.await {
+        Ok(true) => {}
+        Ok(false) | Err(machines::MachineError::NotSsh) => return,
+        Err(error) => return eprintln!("vanish: Claude was not set up on a server: {error}"),
+    }
+    let input = ServerRefreshProvidersInput {
+        fresh: Some(true),
+        ..ServerRefreshProvidersInput::default()
+    };
+    let looked =
+        live::command(|client| client.call::<methods::ServerRefreshProviders>(server, &input));
+    if let Err(error) = looked.await {
+        eprintln!("vanish: a server did not look at its accounts again: {error}");
     }
 }
 
@@ -473,7 +509,11 @@ fn read(client: &Client) -> MachineList {
             enabled: machine.enabled,
             pinned: machine.pinned,
             phase: standing.phase,
-            activity: standing.activity,
+            activity: standing.activity.or_else(|| {
+                machine
+                    .sending_claude
+                    .then(|| "Setting up Claude there…".to_owned())
+            }),
             attempt: standing.attempt,
             retry_at: standing.retry_at,
             diagnosis: standing.diagnosis,
