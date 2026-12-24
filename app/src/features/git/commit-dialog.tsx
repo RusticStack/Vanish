@@ -106,7 +106,7 @@ export function CommitDialog(props: { place: GitPlace; folder: string | null; on
             <Text class="text-sm text-muted-foreground">none</Text>
           </If>
           <If when={part() === "files"}>
-              <List each={rows.keys()} keyExtractor={(path) => path} estimatedItemSize={ROW} style={{ height: Math.min(176, state().total * ROW + 8) }} class="rounded-lg border border-border bg-card" contentClass="p-1" accessibilityLabel="Files">
+              <List keyboardShouldPersistTaps="handled" each={rows.keys()} keyExtractor={(path) => path} estimatedItemSize={ROW} style={{ height: Math.min(176, state().total * ROW + 8) }} class="rounded-lg border border-border bg-card" contentClass="p-1" accessibilityLabel="Files">
                 {(path) => (
                   <Press
                     class={cx("h-6.5 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent/50", phone("h-12"), focusRing)}

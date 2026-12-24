@@ -59,7 +59,7 @@ function Form(props: { asked: Asked }) {
       }
     >
       <SearchInput autoFocus placeholder="Search projects…" accessibilityLabel="Search projects" value={filter()} onChange={filter.set} onSubmit={() => void move()} />
-      <Scroll class="h-56 rounded-lg border border-border p-1" role="radiogroup" accessibilityLabel="Projects">
+      <Scroll keyboardShouldPersistTaps="handled" class="h-56 rounded-lg border border-border p-1" role="radiogroup" accessibilityLabel="Projects">
         <Each of={found()} key={(project) => project.key}>
           {(project) => (
             <View

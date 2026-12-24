@@ -42,7 +42,7 @@ function Pictures(props: { at: At; value: string | null; onChange: (path: string
         <If when={error()}>{(text) => <FailedRow title="Could not read the project's files" error={text()} onRetry={() => void look()} />}</If>
         <If when={files()} else={<If when={error() === null}><LoadingRows rows={3} /></If>}>
           {(shown) => (
-            <List each={shown()} keyExtractor={(file) => file.path} estimatedItemSize={40} class="min-h-0 flex-1" accessibilityLabel="Pictures" empty={() => <Text class="py-6 text-center text-sm text-muted-foreground">{query().trim() ? "No picture has this name." : "The project has no pictures."}</Text>}>
+            <List keyboardShouldPersistTaps="handled" each={shown()} keyExtractor={(file) => file.path} estimatedItemSize={40} class="min-h-0 flex-1" accessibilityLabel="Pictures" empty={() => <Text class="py-6 text-center text-sm text-muted-foreground">{query().trim() ? "No picture has this name." : "The project has no pictures."}</Text>}>
               {(file) => (
                 <Press class={cx("min-h-10 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", props.value === file().path && "bg-accent", focusRing)} accessibilityLabel={file().path} selected={props.value === file().path} onPress={() => props.onChange(file().path)}>
                   <Icon name="file-image" />

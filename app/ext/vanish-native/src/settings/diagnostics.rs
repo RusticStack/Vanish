@@ -3,7 +3,8 @@
 
 use nsh_core::prelude::*;
 use vanish_client::contracts::{
-    Empty, ResourceTelemetryHistory, ResourceTelemetrySnapshot, methods,
+    BackgroundService, BackgroundServiceChange, BackgroundServiceState, Empty,
+    ResourceTelemetryHistory, ResourceTelemetrySnapshot, methods,
 };
 use vanish_client::settings::diagnostics;
 use vanish_client::{FeedEvent, ServerKey};
@@ -298,7 +299,43 @@ impl ServerDiagnostics {
     }
 }
 
-/// Which version a server is and where its log is.
+/// Whether a server starts with its computer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum ServiceState {
+    /// This computer cannot do it.
+    Unavailable,
+    /// Nobody chose it.
+    Off,
+    /// It does.
+    On,
+    /// It was chosen and does not work as it should.
+    Broken,
+}
+
+/// What a server's computer says about starting it.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ServerService {
+    /// Whether it does.
+    pub state: ServiceState,
+    /// Why this computer cannot do it, or what helps.
+    pub problem: Option<String>,
+}
+
+impl From<BackgroundService> for ServerService {
+    fn from(service: BackgroundService) -> Self {
+        Self {
+            state: match service.state {
+                BackgroundServiceState::Unavailable => ServiceState::Unavailable,
+                BackgroundServiceState::Off => ServiceState::Off,
+                BackgroundServiceState::On => ServiceState::On,
+                BackgroundServiceState::Broken => ServiceState::Broken,
+            },
+            problem: service.problem,
+        }
+    }
+}
+
+/// Which version a server is, where its log is, and whether it starts with its computer.
 #[module]
 pub struct ServerInfo;
 
@@ -307,6 +344,24 @@ impl ServerInfo {
     /// Null until the server has told it.
     pub fn now(server: String) -> Option<ServerFacts> {
         area::now(&FACTS, &At::server(server))
+    }
+
+    /// Whether it starts with its computer.
+    pub async fn service(server: String) -> Result<ServerService, String> {
+        let server = ServerKey::new(server);
+        live::command(|client| {
+            client.call::<methods::ServerGetBackgroundService>(server, &Empty {})
+        })
+        .await
+        .map(ServerService::from)
+    }
+
+    /// Makes it start with its computer, or not. The server that runs goes on either way.
+    pub async fn set_service(server: String, enabled: bool) -> Result<ServerService, String> {
+        let (server, input) = (ServerKey::new(server), BackgroundServiceChange { enabled });
+        live::command(|client| client.call::<methods::ServerSetBackgroundService>(server, &input))
+            .await
+            .map(ServerService::from)
     }
 
     /// Hears every later state.

@@ -37,7 +37,7 @@ The menu of a server has **Try now**, **Stop Vanish there…** and **Remove…**
 
 ## Linux on a Windows PC
 
-Windows can run Linux in a WSL distribution. **Settings → Environments** lists yours under **Linux on this computer**. Switch one on to use projects and agents in it. Vanish copies its program there, as it does on a server. When you quit the app while nothing works in it, Vanish ends there too, and Windows gets the memory back. Switching it off stops the agents in it. **Remove Vanish from it…** in the menu also deletes the program and leaves your projects and chats.
+Windows can run Linux in a WSL distribution. **Settings → Environments** lists yours under **Linux on this computer**. Switch one on to use projects and agents in it. Vanish copies its program there, as it does on a server. Switching it off stops the agents in it. When you quit Vanish, its server there ends too and Windows gets the memory back; if something still runs in it, Vanish asks first. **Remove Vanish from it…** in the menu also deletes the program and leaves your projects and chats.
 
 ## Move a chat to another computer
 

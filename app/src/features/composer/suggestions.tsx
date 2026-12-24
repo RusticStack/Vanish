@@ -96,6 +96,7 @@ export function SuggestionList(props: { suggestions: Suggestions; anchor: ViewRe
           }
         >
           <List
+            keyboardShouldPersistTaps="handled"
             ref={list.list}
             each={list.found()}
             keyExtractor={(item) => item.id}

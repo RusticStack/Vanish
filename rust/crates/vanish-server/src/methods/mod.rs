@@ -21,6 +21,7 @@ mod projects;
 pub(crate) mod providers;
 mod quit;
 mod secrets;
+mod service;
 mod setup;
 mod source_control;
 mod storage;
@@ -284,6 +285,8 @@ pub(crate) fn call(
         Method::PeersOffer => many!(PeersOffer, peers::offer),
         Method::PeersPassOn => one!(PeersPassOn, peers::pass_on),
         Method::ServerGetQuitEffects => own!(ServerGetQuitEffects, quit::effects),
+        Method::ServerGetBackgroundService => one!(ServerGetBackgroundService, service::state),
+        Method::ServerSetBackgroundService => one!(ServerSetBackgroundService, service::change),
         Method::OrcaScan => one!(OrcaScan, orca::scan),
         Method::OrcaImport => many!(OrcaImport, orca::import),
         Method::ProgramsScan => one!(ProgramsScan, orca::scan_programs),

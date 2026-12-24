@@ -30,7 +30,7 @@ export function ApprovalCard(props: RequestCardProps) {
       onFold={props.onFold}
       note={approval().appName}
       problem={props.request.problem ?? props.state.failures().get(props.request.id)}
-      actions={
+      actions={(tight) => (
         <>
           <If when={approval().whyAsked}>
             <Popover
@@ -38,7 +38,16 @@ export function ApprovalCard(props: RequestCardProps) {
               align="end"
               width="md"
               padding="compact"
-              trigger={<Button variant="ghost-muted" size="xs" label="Why am I being asked this?" />}
+              trigger={
+                <Button
+                  variant="ghost-muted"
+                  size={tight() ? "icon-xs" : "xs"}
+                  icon={tight() ? "circle-question-mark" : undefined}
+                  label={tight() ? undefined : "Why am I being asked this?"}
+                  accessibilityLabel="Why am I being asked this?"
+                  hint={tight() ? "Why am I being asked this?" : undefined}
+                />
+              }
             >
               <Text class="text-xs text-popover-foreground">{approval().whyAsked}</Text>
             </Popover>
@@ -54,7 +63,7 @@ export function ApprovalCard(props: RequestCardProps) {
             />
           </If>
         </>
-      }
+      )}
       footer={
         <If when={!props.request.problem}>
             <Each of={visible()} key={(option) => option.decision}>

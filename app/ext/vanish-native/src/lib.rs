@@ -190,6 +190,8 @@ impl Live {
 
     /// Whether the app has the keyboard. Servers do less for a window that was left a while ago.
     pub fn set_focused(focused: bool) {
+        #[cfg(target_os = "android")]
+        android::set_in_front(focused);
         if let Some(client) = live::client() {
             client.set_focused(focused);
         }

@@ -45,7 +45,7 @@ pub fn preview_with(idle: Option<Duration>, unwatched: Option<Duration>) -> Runn
             folder: folder.path().join("server-browser"),
             // {base}/tools/chrome-headless-shell/{platform}/{version}/{program}
             install: Install::new(executable().ancestors().nth(5).unwrap()),
-            setup_command: "vanish browser-setup".to_owned(),
+            setup_command: "vanish browser setup".to_owned(),
             launcher: None,
             scripts: Vec::new(),
             idle,
