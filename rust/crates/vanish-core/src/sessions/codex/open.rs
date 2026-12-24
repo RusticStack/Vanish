@@ -38,7 +38,7 @@ pub(super) struct LoadedConfig {
     /// The user's MCP servers the thread has overrides for.
     pub servers: HashSet<String>,
     pub background_compaction: bool,
-    pub has_t3_mcp: bool,
+    pub has_vanish_mcp: bool,
 }
 
 /// Keeps the process while a session opens in it, even with no session yet.
@@ -228,7 +228,7 @@ pub(super) async fn open(shared: Arc<Shared>, request: OpenSession) -> ProviderR
     let loaded = LoadedConfig {
         servers: names.all().iter().cloned().collect(),
         background_compaction,
-        has_t3_mcp: mcp.is_some(),
+        has_vanish_mcp: mcp.is_some(),
     };
     let restart = request
         .restart_continuation_run_id

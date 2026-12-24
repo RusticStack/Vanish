@@ -275,7 +275,7 @@ fn omitted(lines: &mut Vec<String>, total: usize) {
 pub(crate) fn restart_cancelled_background_work_note(work: &[Work], cause: LossCause) -> String {
     let cause = match cause {
         LossCause::ProviderExit => "the agent runtime process exited",
-        LossCause::ServerRestart => "the T3 server restarted",
+        LossCause::ServerRestart => "the Vanish server restarted",
     };
     let mut lines = vec![format!(
         "Note: {cause}, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:"
@@ -462,7 +462,7 @@ pub(crate) fn pending_stopped_pull_request_watches<'a>(
 
 pub(crate) fn stopped_pull_request_watches_note(links: &[&ThreadPullRequestLink]) -> String {
     let mut lines = vec![
-        "Note: Stop on this thread also stopped watching these pull requests. T3 Code will not wake you on their changes unless you call watch_pull_request again:".to_owned(),
+        "Note: Stop on this thread also stopped watching these pull requests. Vanish will not wake you on their changes unless you call watch_pull_request again:".to_owned(),
     ];
     lines.extend(
         links
@@ -493,7 +493,7 @@ pub(crate) fn previous_turn_interrupted_on_failure(
 }
 
 /// Told to a turn after [`previous_turn_interrupted_on_failure`].
-pub(crate) const SERVER_FAILURE_INTERRUPT_NOTE: &str = "Note: T3 Code stopped your previous turn because of a server error, not because of the user. A tool call reported as rejected or interrupted by the user in that turn was cut short by that error; no person asked you to stop.";
+pub(crate) const SERVER_FAILURE_INTERRUPT_NOTE: &str = "Note: Vanish stopped your previous turn because of a server error, not because of the user. A tool call reported as rejected or interrupted by the user in that turn was cut short by that error; no person asked you to stop.";
 
 /// Unstarted runs have no lost work to continue, except prepared continuations.
 pub(crate) fn never_started(run: &OrchestrationV2Run) -> bool {

@@ -12,7 +12,9 @@ mod ask;
 mod chat;
 mod composer;
 mod connections;
+mod dev_servers;
 mod editors;
+mod family;
 mod files;
 mod git;
 pub mod live;
@@ -64,6 +66,10 @@ fn native(registry: &mut Registry) {
         .class::<new_project::ProjectClones>()
         .module::<sidebar::Sidebar>()
         .class::<thread_panel::ThreadPanelFeed>()
+        .class::<dev_servers::DevServers>()
+        .class::<family::FamilyFeed>()
+        .class::<family::AgentsFeed>()
+        .class::<family::SideThreadFeed>()
         .module::<server::LocalServer>()
         .module::<threads::Threads>();
     accounts::register(registry);

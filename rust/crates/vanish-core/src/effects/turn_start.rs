@@ -34,7 +34,7 @@ use super::{Effects, Failure, LaunchSlot, prompt};
 const MAX_INPUT_CHARS: usize = 120_000;
 const INTERRUPT_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
 const RESUME_PROMPT: &str = "Continue where you left off.";
-pub(super) const START_GAVE_UP: &str = "T3 Code could not start this turn. Send the message again; if it keeps failing, check the server logs.";
+pub(super) const START_GAVE_UP: &str = "Vanish could not start this turn. Send the message again; if it keeps failing, check the server logs.";
 const WORKSPACE_MISSING: &str = "t3_workspace_missing";
 
 /// How a start ends before a provider turn.
