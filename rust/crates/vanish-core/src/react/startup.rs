@@ -9,6 +9,7 @@ use vanish_contracts::{
 };
 use vanish_db::rusqlite::Connection;
 
+use super::delegation::dismiss_questions;
 use super::{Reactors, Waiting, warned};
 use crate::decide::task_result::is_terminal_run;
 use crate::dispatch::StartQueued;
@@ -83,6 +84,7 @@ impl Reactors {
     }
 
     pub(super) async fn startup(&self, waiting: &mut Waiting) {
+        waiting.limits.look_again();
         // Unread steers first: a discarded one has no other run update to tell the parent.
         for (thread_id, _) in self.rows(UNREAD_STEERS).await {
             warned(
@@ -238,7 +240,7 @@ impl Reactors {
         };
         match stopped_run {
             Some(run_id) if matches!(request.response_capability, Capability::Message(_)) => {
-                self.dismiss_questions(thread_id, &run_id).await
+                dismiss_questions(&self.env, self.dispatcher.as_ref(), thread_id, &run_id).await
             }
             _ => self.question_changed(thread_id, &request).await,
         }

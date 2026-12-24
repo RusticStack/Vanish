@@ -19,3 +19,4 @@ vanish-contracts = { path = "../vanish-contracts" }
 [dev-dependencies]
 flate2 = "1"
 jiff = "1"
+vanish-recordings = { path = "../vanish-recordings" }

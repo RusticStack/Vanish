@@ -160,6 +160,14 @@ impl Output {
     }
 }
 
+async fn remove_folders(folders: &[PathBuf]) {
+    for folder in folders {
+        if let Err(error) = remove_folder(folder).await {
+            tracing::debug!(%error, "a folder of the preview browser stays until the next start");
+        }
+    }
+}
+
 /// Starts the browser and waits until it answers.
 ///
 /// # Errors
@@ -174,13 +182,18 @@ pub async fn start(
         message,
         output: output.text(),
     };
-    let (child, from_browser, to_browser, errors) =
-        spawn(executable, arguments).map_err(|error| failed(error.to_string()))?;
-    output
-        .follow(errors)
-        .map_err(|error| failed(error.to_string()))?;
-    let connection =
-        Connection::open(from_browser, to_browser).map_err(|error| failed(error.to_string()))?;
+    let begin = || {
+        let (child, from_browser, to_browser, errors) = spawn(executable, arguments)?;
+        output.follow(errors)?;
+        Ok::<_, std::io::Error>((child, Connection::open(from_browser, to_browser)?))
+    };
+    let (child, connection) = match begin() {
+        Ok(begun) => begun,
+        Err(error) => {
+            remove_folders(&temporary).await;
+            return Err(failed(error.to_string()));
+        }
+    };
     let mut process = Process::watch(child, connection, temporary);
     let version = process
         .connection
@@ -225,11 +238,7 @@ impl Process {
                 }
             };
             pipes.close();
-            for folder in temporary {
-                if let Err(error) = remove_folder(&folder).await {
-                    tracing::debug!(%error, "a folder of the preview browser stays until the next start");
-                }
-            }
+            remove_folders(&temporary).await;
             sender.send_replace(Some(status));
         });
         Self {

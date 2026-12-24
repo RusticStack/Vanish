@@ -12,13 +12,13 @@ use tokio::task::JoinSet;
 use tokio::time::Instant;
 use vanish_contracts::{ProviderInstanceId, ProviderSessionId, ProviderTurnId, RunId, ThreadId};
 
-use super::release::{self, LostWork, Reason, Released};
+use super::release::{self, Delivery, LostWork, Reason, Released};
 use super::run::{Flow, Lost, Run};
 use super::stall::Stall;
-use super::{Key, Shared, bridge};
+use super::{Key, Shared, bridge, media};
 use crate::model::{
-    IngestInput, ProviderError, ProviderResult, ProviderSession, TerminalStatus, TurnTerminal,
-    Update,
+    IngestInput, ProviderError, ProviderResult, ProviderSession, SessionLogin, TerminalStatus,
+    TurnTerminal, Update,
 };
 
 /// Today's limits.
@@ -50,6 +50,9 @@ pub(super) enum Command {
     Touch,
     /// A client opened the thread.
     Viewed,
+    /// The network the session is connected through is gone: the idle limit counts as reached.
+    /// Answers whether the session closed. The sender holds the session's open lock.
+    Disconnected(oneshot::Sender<bool>),
     /// Answers whether a turn of the session is running.
     Working(oneshot::Sender<bool>),
     /// Answers whether the session closed. The sender holds the session's open lock.
@@ -61,19 +64,26 @@ pub(super) struct Pump {
     key: Key,
     instance_id: ProviderInstanceId,
     session: Arc<dyn ProviderSession>,
+    /// The sign-in the session was opened with.
+    login: Option<Arc<dyn SessionLogin>>,
     updates: mpsc::Receiver<ProviderResult<Update>>,
     commands: mpsc::UnboundedReceiver<Command>,
     #[allow(clippy::vec_box)] // A run is large and arrives boxed.
     runs: Vec<Box<Run>>,
     /// Ordinals of the turns the provider has not ended.
     busy: HashSet<u64>,
+    /// When to look whether the session can close.
     idle_at: Option<Instant>,
+    idle_since: Instant,
+    /// The session is past its limit and stays open for the client that shows its thread.
+    kept_for_viewer: bool,
     pinned_since: Option<Instant>,
     stall: Stall,
 }
 
 /// Why the pump stops.
 enum End {
+    /// Somebody who holds the open lock waits for it.
     Close(Close, oneshot::Sender<bool>),
     Idle,
     /// The stream failed; the runtime is gone.
@@ -86,6 +96,8 @@ enum Wake {
     Command(Option<Command>),
     Update(Option<ProviderResult<Update>>),
     Timer,
+    /// The account was signed in to anew.
+    LoginChanged,
 }
 
 impl Pump {
@@ -94,6 +106,7 @@ impl Pump {
         key: Key,
         instance_id: ProviderInstanceId,
         session: Arc<dyn ProviderSession>,
+        login: Option<Arc<dyn SessionLogin>>,
         updates: mpsc::Receiver<ProviderResult<Update>>,
         commands: mpsc::UnboundedReceiver<Command>,
     ) -> Self {
@@ -102,11 +115,14 @@ impl Pump {
             key,
             instance_id,
             session,
+            login,
             updates,
             commands,
             runs: Vec::new(),
             busy: HashSet::new(),
             idle_at: None,
+            idle_since: Instant::now(),
+            kept_for_viewer: false,
             pinned_since: None,
             stall: Stall::default(),
         };
@@ -130,11 +146,19 @@ impl Pump {
                     None => pending().await,
                 }
             };
+            let login = self.login.as_ref().filter(|_| self.kept_for_viewer);
+            let login_changed = async {
+                match login {
+                    Some(login) => login.changed().await,
+                    None => pending().await,
+                }
+            };
             let wake = tokio::select! {
                 biased;
                 command = self.commands.recv() => Wake::Command(command),
                 update = self.updates.recv() => Wake::Update(update),
                 () = timer => Wake::Timer,
+                () = login_changed => Wake::LoginChanged,
             };
             let end = match wake {
                 // Every handle is gone: the server is going down.
@@ -147,6 +171,7 @@ impl Pump {
                 Wake::Update(Some(Err(error))) => Some(End::Failed(error)),
                 Wake::Update(None) => Some(End::Closed),
                 Wake::Timer => self.timer().await,
+                Wake::LoginChanged => self.idle(Instant::now()).await,
             };
             if let Some(end) = end {
                 break end;
@@ -160,6 +185,7 @@ impl Pump {
             Command::Start(run, reply) => {
                 self.busy.insert(run.ordinal());
                 self.idle_at = None;
+                self.kept_for_viewer = false;
                 self.pinned_since = None;
                 self.runs.push(run);
                 let _ = reply.send(());
@@ -177,6 +203,12 @@ impl Pump {
                 let _ = reply.send(run);
             }
             Command::Touch => self.arm_idle(),
+            Command::Disconnected(reply) => {
+                if self.busy.is_empty() && self.idle(Instant::now()).await.is_some() {
+                    return Some(End::Close(Close::new(Reason::IdleTimeout, None), reply));
+                }
+                let _ = reply.send(false);
+            }
             Command::Working(reply) => {
                 let _ = reply.send(!self.busy.is_empty());
             }
@@ -210,10 +242,28 @@ impl Pump {
 
     /// The idle limit starts over, unless a turn is running.
     fn arm_idle(&mut self) {
+        self.idle_since = Instant::now();
+        self.rest();
+    }
+
+    /// Looks again after another idle limit, unless a turn is running.
+    fn rest(&mut self) {
+        self.kept_for_viewer = false;
         self.idle_at = self
             .busy
             .is_empty()
             .then(|| Instant::now() + self.timeout());
+    }
+
+    /// How much longer a client that shows the thread keeps the session open at most.
+    fn viewed_until(&self, now: Instant) -> Option<Instant> {
+        let limit = self.session.viewed_idle_timeout()?;
+        let until = self.idle_since + limit;
+        (self.session.idle_timeout().is_none()
+            && self.session.can_resume_after_restart()
+            && now < until
+            && self.shared.deps.batcher.is_viewed(&self.key.1))
+        .then_some(until)
     }
 
     async fn timer(&mut self) -> Option<End> {
@@ -234,6 +284,11 @@ impl Pump {
             }
         }
         if self.idle_at.is_some_and(|at| at <= now) {
+            if let Some(until) = self.viewed_until(now) {
+                self.idle_at = Some(until.min(now + self.timeout()));
+                self.kept_for_viewer = true;
+                return None;
+            }
             return self.idle(now).await;
         }
         None
@@ -242,22 +297,55 @@ impl Pump {
     /// Closes the session, unless something still needs it.
     async fn idle(&mut self, now: Instant) -> Option<End> {
         if self.shared.held(&self.key) {
-            self.arm_idle();
+            self.rest();
             return None;
         }
         let working =
             tokio::time::timeout(PROBE_TIMEOUT, self.session.has_pending_background_work())
                 .await
                 .unwrap_or(false);
-        if working {
+        // Closing would kill work that ends with the process, and a server the agent started.
+        let ends_with_process = if working {
+            self.session.background_tasks_end_with_process()
+        } else {
+            self.has_agent_server().await
+        };
+        // Closed now, the task's conversation could no longer be archived once it is delivered.
+        if working || ends_with_process || self.delivery().await == Some(Delivery::Awaited) {
             let since = *self.pinned_since.get_or_insert(now);
-            // Closing would kill work that ends with the process.
-            if self.session.background_tasks_end_with_process() || now - since < MAX_PIN {
-                self.arm_idle();
+            if ends_with_process || now - since < MAX_PIN {
+                self.rest();
                 return None;
             }
         }
         Some(End::Idle)
+    }
+
+    async fn has_agent_server(&self) -> bool {
+        let Some(machine) = self.shared.machine.get() else {
+            return false;
+        };
+        tokio::time::timeout(PROBE_TIMEOUT, machine.has_agent_server(&self.key.1))
+            .await
+            .unwrap_or(false)
+    }
+
+    /// Where the result of the delegated task this thread worked on is, for a session whose
+    /// conversation can be archived.
+    async fn delivery(&self) -> Option<Delivery> {
+        if !self.session.can_archive() {
+            return None;
+        }
+        let thread_id = self.key.1.clone();
+        self.shared
+            .deps
+            .store
+            .read(move |conn| release::task_delivery(conn, &thread_id))
+            .await
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, "failed to read the task of an idle session");
+                None
+            })
     }
 
     fn interrupt(&self, turn_id: ProviderTurnId) {
@@ -343,6 +431,11 @@ impl Pump {
             } => self.shared.provider_thread(&self.key, provider_thread),
             _ => {}
         }
+        media::measure(&mut update, || {
+            let registry = self.shared.registry();
+            registry.sessions.get(&self.key)?.cwd.clone()
+        })
+        .await;
         self.stall.track(&mut update, Instant::now());
         if session_scoped(&update) {
             self.store(update.clone()).await;
@@ -495,10 +588,19 @@ impl Pump {
             lost.detached_thread = close.detach.then(|| self.key.1.clone());
             settling.spawn(run.fail(lost));
         }
+        // The provider's programs list a delegated task like any conversation, so a finished one is
+        // put away once its parent has the result.
+        let archive = (close.reason == Reason::IdleTimeout || close.detach)
+            && self.delivery().await == Some(Delivery::Done);
         // The stream is dropped first, so that a bridge writing to it cannot hold up its close.
         drop(self.updates);
+        let closing = if archive {
+            self.session.close_and_archive()
+        } else {
+            self.session.close()
+        };
         if !matches!(
-            tokio::time::timeout(CLOSE_TIMEOUT, self.session.close()).await,
+            tokio::time::timeout(CLOSE_TIMEOUT, closing).await,
             Ok(Ok(()))
         ) {
             tracing::warn!("a provider session did not close cleanly");

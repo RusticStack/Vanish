@@ -8,7 +8,7 @@ Replaces `apps/server/src/preview`, `apps/server/src/mcp/PreviewAutomationBroker
 
 - **Install** (`install`): one pinned version of the headless shell from Chrome for Testing, checked by size and SHA-256, on first use. Linux setup (`setup`, `vanish browser setup`): AppArmor profile, libraries, fonts.
 - **Browsers** (`browsers`): one process for each profile, because Chromium locks a profile's folder, and one shared process with a context of its own for each incognito tab. A process starts with its first tab and ends five minutes after its last.
-- **Tabs** (`tabs`, `manager`): navigation, dialogs, sign-ins, downloads, file pickers, windows a page opens, sizes, zoom, light and dark, crashes. At most 8 tabs of one agent and 32 of all agents; an agent's tab nobody looks at closes when it was not used for 30 minutes.
+- **Tabs** (`tabs`, `manager`): navigation, dialogs, sign-ins, downloads, file pickers, windows a page opens, sizes, zoom, light and dark, crashes. At most 8 tabs of one agent and 32 of all agents, and 20 windows that the user's pages open in one chat; an agent's tab nobody looks at closes when it was not used for 30 minutes.
 - **Tools** (`agent`, `tools`): `Preview::tool` answers the 14 tools as the TypeScript server did, `tests/tools.rs` compares.
 - **Stream** (`viewer`): JPEG pictures over a WebSocket, only while somebody looks and something changes, each one acknowledged; the user's mouse, wheel, keys, text, dropdowns and control of the tab.
 - **Notes** (`viewer/note`): the viewer marks elements, regions and drawings over the page, tries other styles on them, and gets what is marked with a picture. A script of ours draws the marks in a world the page does not see; the page hears nothing of that input and has its styles back afterwards. What a component is called and where its source is comes from `react-grab` (0.1.44, MIT, `src/react-grab`), which reads the page's own React and is told as the page's word.
@@ -36,9 +36,10 @@ Pages are untrusted. Each line names its test.
 | An agent acts only in its own tabs of its own chat, and not while the user has control | `protect::an_agent_acts_only_in_its_own_tabs`, `stream::the_user_clicks_types_scrolls_and_navigates` |
 | Profiles share nothing, incognito tabs neither, and leave nothing behind | `protect::profiles_do_not_share_cookies_and_can_be_cleared`, `protect::nothing_is_left_after_the_end` |
 | Passwords appear neither in texts nor in pictures for agents | `protect::a_password_is_neither_told_nor_drawn` |
-| Downloads go into a folder of their tab with a safe name, at most 20 of 1 GB, and end with the tab | `protect::a_download_stays_in_its_folder_and_goes_with_its_tab` |
+| Downloads go into a folder of their tab with a safe name, at most 10 at once and 20 of 1 GB kept, and end with the tab | `protect::a_download_stays_in_its_folder_and_goes_with_its_tab`, `protect::a_download_that_goes_on_ends_with_its_tab` |
 | Files from the user's computer: only for a picker that is open, at most 20 and 100 MB | `preview::names_of_uploads_stay_in_their_folder`, `stream::questions_files_windows_and_lists_reach_the_user` |
-| Limits for tabs, texts, results, console and network entries | `protect::tabs_are_limited`, `tools` |
+| Limits for tabs, windows, texts, results, console and network entries | `protect::tabs_are_limited`, `protect::a_page_cannot_flood_a_chat_with_windows`, `tools` |
+| A page that hangs, or says too much at once, ends neither an agent's turn nor the browser | `protect::a_page_that_hangs_holds_no_action_and_keeps_no_key`, `cdp::a_message_that_is_too_long_fails_alone` |
 
 ## Tests
 

@@ -1,9 +1,10 @@
 //! One running browser: its contexts, pages and downloads.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -12,7 +13,7 @@ use tokio::sync::watch;
 
 use crate::cdp::{CdpError, Events, Ignored, Session};
 use crate::launch::{self, LaunchError, Process};
-use crate::page::{Attached, Detached, Page, PageError, PageEvent, PageOptions, ended};
+use crate::page::{Attached, Detached, NewWindow, Page, PageError, PageEvent, PageOptions, ended};
 
 /// The headless shell has no badge service and kills the renderer of a service worker that calls
 /// `setAppBadge`.
@@ -21,6 +22,11 @@ const BADGE_STUB: &str = r#"if (typeof WorkerNavigator === "function") for (cons
 /// What pages may do without asking. Only this computer's own servers count as loopback; other
 /// addresses of the local network stay closed.
 const PERMISSIONS: [&str; 2] = ["clipboardSanitizedWrite", "loopbackNetwork"];
+
+/// Windows of one page that nobody took yet. A page can open them without end.
+const NEW_WINDOWS: usize = 10;
+/// A window whose first document does not come is closed.
+const NEW_WINDOW_WITHIN: Duration = Duration::from_secs(120);
 
 #[derive(Clone)]
 pub struct Browser(Arc<Inner>);
@@ -39,6 +45,9 @@ struct Inner {
 
 #[derive(Default)]
 struct State {
+    /// Those made here. The browser names its default one in its events too, but takes no command
+    /// with that name.
+    contexts: HashSet<Arc<str>>,
     pages: HashMap<Arc<str>, Page>,
     downloads: HashMap<Arc<str>, watch::Sender<Transfer>>,
 }
@@ -75,10 +84,7 @@ impl std::fmt::Debug for Download {
 
 impl Download {
     pub fn cancel(&self) {
-        self.root.post(
-            "Browser.cancelDownload",
-            with_context(json!({ "guid": &*self.id }), self.context.as_deref()),
-        );
+        cancel_download(&self.root, &self.id, self.context.as_deref());
     }
 
     /// Waits for the next change; nothing more comes once `ended` is set or the browser is gone.
@@ -102,6 +108,13 @@ pub struct BrowserOptions<'a> {
     pub downloads: PathBuf,
     /// Made from the browser's own version.
     pub page: Box<dyn FnOnce(&launch::Version) -> PageOptions + Send + 'a>,
+}
+
+fn cancel_download(root: &Session, id: &str, context: Option<&str>) {
+    root.post(
+        "Browser.cancelDownload",
+        with_context(json!({ "guid": id }), context),
+    );
 }
 
 fn with_context(mut params: Value, context: Option<&str>) -> Value {
@@ -257,12 +270,14 @@ impl Browser {
                 json!({ "disposeOnDetach": true }),
             )
             .await?;
+        self.state().contexts.insert(Arc::clone(&created.id));
         self.prepare(Some(&created.id)).await?;
         Ok(created.id)
     }
 
     /// Ends a context with its pages.
     pub fn close_context(&self, context: &str) {
+        self.state().contexts.remove(context);
         self.0.root.post(
             "Target.disposeBrowserContext",
             json!({ "browserContextId": context }),
@@ -327,12 +342,16 @@ impl Browser {
                         // A second session we asked for.
                         return;
                     }
+                    let context = info
+                        .browser_context_id
+                        .as_deref()
+                        .filter(|context| state.contexts.contains(*context));
                     let page = Page::attach(
                         session,
                         self.0.root.clone(),
                         &info.target_id,
                         info.opener_id.as_deref(),
-                        info.browser_context_id.as_deref(),
+                        context,
                         self.0.options.clone(),
                     );
                     state
@@ -341,18 +360,8 @@ impl Browser {
                     page
                 };
                 self.touch();
-                let opener = info
-                    .opener_id
-                    .as_ref()
-                    .and_then(|opener| self.state().pages.get(opener).cloned());
-                if let Some(opener) = opener {
-                    self.0.runtime.spawn(async move {
-                        if page.ready().await.is_ok() {
-                            opener.report(PageEvent::Popup(page));
-                        } else {
-                            page.close(false);
-                        }
-                    });
+                if let Some(opener) = &info.opener_id {
+                    self.window_opened(opener, NewWindow::new(page));
                 }
             }
             "browser" => {}
@@ -369,6 +378,31 @@ impl Browser {
                 );
             }
         }
+    }
+
+    /// Tells the opener of a window once it can be used.
+    fn window_opened(&self, opener: &str, window: NewWindow) {
+        let opener = {
+            let state = self.state();
+            let new = state
+                .pages
+                .values()
+                .filter(|page| page.opener() == Some(opener) && !page.is_observed())
+                .count();
+            state
+                .pages
+                .get(opener)
+                .filter(|_| new <= NEW_WINDOWS)
+                .cloned()
+        };
+        // Without an opener nobody would ever close it.
+        let Some(opener) = opener else { return };
+        self.0.runtime.spawn(async move {
+            let ready = tokio::time::timeout(NEW_WINDOW_WITHIN, window.page().ready()).await;
+            if let Ok(Ok(())) = ready {
+                opener.report(PageEvent::Popup(window));
+            }
+        });
     }
 
     fn detached(&self, event: &Detached) {
@@ -388,31 +422,45 @@ impl Browser {
     }
 
     fn download_began(&self, event: DownloadBegan) {
-        let (owner, transfer) = {
+        let begun = {
             let mut state = self.state();
             let page = state
                 .pages
                 .values()
-                .find(|page| page.frame_by_id(&event.frame_id).is_some())
-                .cloned();
-            let Some(page) = page else {
-                return;
-            };
+                .find(|page| page.frame_by_id(&event.frame_id).is_some());
             // A window opened only for the download never shows a page: it counts as its opener's.
-            let owner = if page.set_ready(Err(PageError::Navigation(
-                "Starting new page download".to_owned(),
-            ))) {
-                let opener = page.opener().and_then(|opener| state.pages.get(opener));
-                let Some(opener) = opener.cloned() else {
-                    return;
-                };
-                opener
-            } else {
-                page
-            };
-            let (sender, transfer) = watch::channel(Transfer::default());
-            state.downloads.insert(Arc::clone(&event.guid), sender);
-            (owner, transfer)
+            let owner = page.and_then(|page| {
+                let only = page.set_ready(Err(PageError::Navigation(
+                    "Starting new page download".to_owned(),
+                )));
+                if only {
+                    state.pages.get(page.opener()?)
+                } else {
+                    Some(page)
+                }
+            });
+            match owner.cloned() {
+                Some(owner) => {
+                    let (sender, transfer) = watch::channel(Transfer::default());
+                    state.downloads.insert(Arc::clone(&event.guid), sender);
+                    Ok((owner, transfer))
+                }
+                None => Err(state.contexts.iter().cloned().collect::<Vec<_>>()),
+            }
+        };
+        let (owner, transfer) = match begun {
+            Ok(begun) => begun,
+            // Its page is gone, and which context that was in is not told.
+            Err(contexts) => {
+                for context in contexts
+                    .iter()
+                    .map(|context| Some(&**context))
+                    .chain([None])
+                {
+                    cancel_download(&self.0.root, &event.guid, context);
+                }
+                return;
+            }
         };
         let download = Download {
             path: self.0.downloads.join(&*event.guid),

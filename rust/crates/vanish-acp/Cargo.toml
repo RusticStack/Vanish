@@ -30,3 +30,4 @@ rustix = { version = "1.1.7", features = ["process"] }
 [dev-dependencies]
 tempfile = "3.27.0"
 tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread"] }
+vanish-recordings = { path = "../vanish-recordings" }
