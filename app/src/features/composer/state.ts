@@ -3,8 +3,16 @@
 import { batch, cleanup, signal, untracked, type Signal } from "nsh";
 import { currentWindow } from "nsh/desktop";
 import { draft, setDraft } from "../../shell/api";
-import type { AgentRequest, Composing, Question } from "./data";
+import type { AgentRequest, Composing, ModelSelection, Question, QueuedEdit } from "./data";
 import { EMPTY_ANSWER, TYPING_PAUSE, type AnswerDraft } from "./logic";
+
+export interface Editing {
+  runId: string;
+  /** As it waits. */
+  before: QueuedEdit;
+  /** The model it is to have. */
+  selection: ModelSelection | null;
+}
 
 export interface ComposerState {
   key: string;
@@ -21,7 +29,9 @@ export interface ComposerState {
   /** Long requests shown tall. */
   expanded: Signal<boolean>;
   /** The queued message whose text is in the field. */
-  editing: Signal<string | null>;
+  editing: Signal<Editing | null>;
+  /** Of a new chat: every one of these gets the first message. None means the chosen model. */
+  models: Signal<readonly ModelSelection[]>;
   /** The request folded away. */
   folded: Signal<string | null>;
   /** The next message starts the agent without the earlier ones. */
@@ -73,7 +83,8 @@ export function composerState(key: string): ComposerState {
       questionAt: signal<ReadonlyMap<string, number>>(new Map()),
       selected: signal<ReadonlyMap<string, readonly string[]>>(new Map()),
       expanded: signal(false),
-      editing: signal<string | null>(null),
+      editing: signal<Editing | null>(null),
+      models: signal<readonly ModelSelection[]>([]),
       folded: signal<string | null>(null),
       fresh: signal(false),
       keepHistory: signal(false),
@@ -125,10 +136,12 @@ export async function answerOnce(state: ComposerState, request: AgentRequest, se
 export const answerKey = (request: AgentRequest, question: Question) => `answer/${request.id}/${question.id}`;
 const selectionKey = (request: AgentRequest, question: Question) => `${request.id}/${question.id}`;
 
-export function answerDraft(state: ComposerState, request: AgentRequest, question: Question): AnswerDraft {
+export function answerDraft(data: Composing, state: ComposerState, request: AgentRequest, question: Question): AnswerDraft {
+  const key = answerKey(request, question);
   const selected = state.selected().get(selectionKey(request, question));
-  const text = draft(answerKey(request, question));
-  return selected || text ? { selected: selected ?? [], text } : EMPTY_ANSWER;
+  const text = draft(key);
+  const files = question.allowCustomAnswer && data.filesOf(key).attachments().length > 0;
+  return selected || text || files ? { selected: selected ?? [], text, files } : EMPTY_ANSWER;
 }
 
 export const questionIndex = (state: ComposerState, request: AgentRequest) => state.questionAt().get(request.id) ?? 0;
@@ -148,10 +161,11 @@ export function clearSelection(state: ComposerState, request: AgentRequest, ques
   if (untracked(state.selected).has(key)) state.selected.update((all) => withEntry(all, key, undefined));
 }
 
-/** Typed answers that were not sent go back to the chat's own text. */
-export function keepTypedAnswers(state: ComposerState, request: AgentRequest) {
+/** Typed answers that were not sent go back to the chat's own text, and their files with them. */
+export function keepTypedAnswers(data: Composing, state: ComposerState, request: AgentRequest) {
   for (const question of request.question?.questions ?? []) {
     const key = answerKey(request, question);
+    if (question.allowCustomAnswer) data.filesOf(key).moveToMessage();
     const text = untracked(() => draft(key)).trim();
     if (text && text !== question.initialAnswer?.trim()) appendDraft(state.key, text);
     setDraft(key, "");

@@ -119,7 +119,7 @@ function MachineMenu(props: { target: Target; data: Composing; onClosed: () => v
 }
 
 /** Under a chat that has begun it only names the place; the branch can still change. */
-export function Strip(props: { target: Target; data: Composing; onClosed: () => void }) {
+export function Strip(props: { target: Target; data: Composing; several: boolean; onClosed: () => void }) {
   const { chat, server } = props.target;
   const projectId = () => (chat ? (findThread(chat)?.projectId ?? null) : props.target.projectId);
   const machine = () => (props.data.machines().length > 1 ? props.data.machines().find((one) => one.server === server) : undefined);
@@ -137,7 +137,15 @@ export function Strip(props: { target: Target; data: Composing; onClosed: () => 
       ) : (
         <MachineMenu target={props.target} data={props.data} onClosed={props.onClosed} />
       )}
-      <If when={projectId()}>{(project) => <WorkspacePicker chat={chat} server={server} projectId={project()} layout="composer" onClose={props.onClosed} />}</If>
+      <If
+        when={props.several}
+        else={<If when={projectId()}>{(project) => <WorkspacePicker chat={chat} server={server} projectId={project()} layout="composer" onClose={props.onClosed} />}</If>}
+      >
+        <View class="flex-row items-center gap-1.5 px-1.5">
+          <Icon name="folder-git-2" size="sm" />
+          <Text class="text-xs text-muted-foreground">New worktree for each model</Text>
+        </View>
+      </If>
       <View class="flex-1" />
       <If when={projectId()}>{(project) => <BranchPicker chat={chat} server={server} projectId={project()} layout="composer" onClose={props.onClosed} />}</If>
       {chat ? null : <PermissionMenu data={props.data} size="xs" disabled={false} onClosed={props.onClosed} />}

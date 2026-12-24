@@ -35,7 +35,7 @@ async function pickFolders(): Promise<NewFile[]> {
   return (await FileDialog.openFolders()).map((path) => ({ path }));
 }
 
-export function AttachButton(props: { data: Composing; disabled: boolean; ref: (view: ViewRef) => void; onFiles: (files: readonly NewFile[]) => void; onSecret: () => void; onClosed: () => void }) {
+export function AttachButton(props: { data: Composing; disabled: boolean; ref: (view: ViewRef) => void; onFiles: (files: readonly NewFile[]) => void; onSecret: (() => void) | null; onClosed: () => void }) {
   const picking = signal(false);
   const pick = async (from: () => Promise<NewFile[]>, failure: string) => {
     if (picking()) return;
@@ -59,7 +59,7 @@ export function AttachButton(props: { data: Composing; disabled: boolean; ref: (
           { label: "Photos", icon: "image", onSelect: () => void pick(pickPhotos, "Could not open the photos") },
           { label: "Camera", icon: "camera", onSelect: () => void pick(takePhoto, "Could not open the camera") },
           { label: "Files", icon: "file", onSelect: files },
-          { label: "Secret", icon: "key-round", onSelect: props.onSecret },
+          props.onSecret && { label: "Secret", icon: "key-round", onSelect: props.onSecret },
         ]}
         trigger={<Button ref={props.ref} variant="ghost-muted" size="icon-sm" icon="paperclip" accessibilityLabel="Attach" disabled={props.disabled} />}
       />
@@ -73,9 +73,9 @@ export function AttachButton(props: { data: Composing; disabled: boolean; ref: (
         { label: "Files…", icon: "paperclip", onSelect: files },
         // An agent on another computer cannot open a folder of this one.
         !props.data.server().remote && { label: "Folder…", icon: "folder", onSelect: () => void pick(pickFolders, "Could not open the folder picker") },
-        { label: "Secret…", icon: "key-round", onSelect: props.onSecret },
+        props.onSecret && { label: "Secret…", icon: "key-round", onSelect: props.onSecret },
       ]}
-      trigger={<Button ref={props.ref} variant="ghost-muted" size="icon-sm" icon="paperclip" accessibilityLabel="Attach" hint="Attach files, a folder or a secret" disabled={props.disabled} />}
+      trigger={<Button ref={props.ref} variant="ghost-muted" size="icon-sm" icon="paperclip" accessibilityLabel="Attach" hint={props.onSecret ? "Attach files, a folder or a secret" : "Attach files or a folder"} disabled={props.disabled} />}
     />
   );
 }
