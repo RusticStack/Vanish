@@ -14,6 +14,9 @@ export interface Group {
 export interface Layout {
   groups: readonly Group[];
   active: string | null;
+  /** What the server listed last, and in which of its runs. Kept with the tabs: a terminal can
+   *  close while its chat is not on screen. */
+  seen?: { run: string; terminals: readonly string[] };
 }
 
 export const EMPTY: Layout = { groups: [], active: null };
@@ -31,7 +34,7 @@ export function activate(layout: Layout, terminal: string): Layout {
 export function add(layout: Layout, terminal: string, quiet = false): Layout {
   if (terminalsOf(layout).includes(terminal)) return quiet ? layout : activate(layout, terminal);
   const groups = [...layout.groups, { id: terminal, terminals: [terminal], stacked: false }];
-  return { groups, active: quiet && layout.active !== null ? layout.active : terminal };
+  return { ...layout, groups, active: quiet && layout.active !== null ? layout.active : terminal };
 }
 
 export const canSplit = (layout: Layout) => (activeGroup(layout)?.terminals.length ?? 0) < MAX_PER_GROUP;
@@ -43,7 +46,7 @@ export function split(layout: Layout, terminal: string, stacked: boolean): Layou
   if (!canSplit(layout) || terminalsOf(layout).includes(terminal)) return layout;
   const at = layout.active === null ? group.terminals.length : group.terminals.indexOf(layout.active) + 1;
   const next = { ...group, stacked, terminals: group.terminals.toSpliced(at, 0, terminal) };
-  return { groups: layout.groups.map((item) => (item === group ? next : item)), active: terminal };
+  return { ...layout, groups: layout.groups.map((item) => (item === group ? next : item)), active: terminal };
 }
 
 /** The neighbor in its group takes over, else the one at its place in the list. */
@@ -58,7 +61,7 @@ export function close(layout: Layout, terminal: string): Layout {
     .filter((item) => item.terminals.length > 0);
   const rest = all.filter((id) => id !== terminal);
   const heir = group.terminals[inGroup + 1] ?? group.terminals[inGroup - 1] ?? rest[Math.min(at, rest.length - 1)] ?? null;
-  return { groups, active: layout.active === terminal ? heir : layout.active };
+  return { ...layout, groups, active: layout.active === terminal ? heir : layout.active };
 }
 
 /** The terminal before or after the active one, around the end. */
@@ -68,26 +71,24 @@ export function step(layout: Layout, by: 1 | -1): Layout {
   return at < 0 ? layout : { ...layout, active: all[(at + by + all.length) % all.length]! };
 }
 
-/** What the server says since the last time: `before` is null at the first listing. */
-export function follow(
-  layout: Layout,
-  before: TerminalListing | null,
-  now: TerminalListing,
-  options: { elsewhere: ReadonlySet<string>; adopt: boolean },
-): Layout {
-  const listed = new Set(now.terminals.map((terminal) => terminal.id));
+/** The layout after what the server lists now. */
+export function follow(layout: Layout, now: TerminalListing, options: { elsewhere: ReadonlySet<string>; adopt: boolean }): Layout {
+  const listed = now.terminals.map((terminal) => terminal.id);
+  const { seen } = layout;
   let next = layout;
   // Closed by somebody else. A server that started anew has forgotten all of them, and they
   // start again with their history.
-  if (before && before.run === now.run) {
-    for (const { id } of before.terminals) if (!listed.has(id)) next = close(next, id);
+  if (seen?.run === now.run) {
+    for (const id of seen.terminals) if (!listed.includes(id)) next = close(next, id);
   }
   for (const { id } of ended(now)) next = close(next, id);
-  if (!options.adopt) return next;
-  for (const terminal of now.terminals) {
-    if (!options.elsewhere.has(terminal.id) && terminal.exitCode !== 0) next = add(next, terminal.id, true);
+  if (options.adopt) {
+    for (const terminal of now.terminals) {
+      if (!options.elsewhere.has(terminal.id) && terminal.exitCode !== 0) next = add(next, terminal.id, true);
+    }
   }
-  return next;
+  const same = seen?.run === now.run && seen.terminals.length === listed.length && listed.every((id) => seen.terminals.includes(id));
+  return same || next.groups.length === 0 ? next : { ...next, seen: { run: now.run, terminals: listed } };
 }
 
 /** Shells that ended as they should: their terminal goes away by itself. */

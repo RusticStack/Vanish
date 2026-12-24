@@ -1,8 +1,8 @@
 // What can be done with text selected in an answer: a bar beside the selection.
-import { signal, Text, View, type ViewRef } from "nsh";
-import { attempt, runCommand, type Command } from "../../shell/api";
-import { Button } from "../../ui";
-import { quote, quoteHere } from "./answer";
+import { cleanup, Clipboard, effect, keymap, signal, Text, View, type ViewRef } from "nsh";
+import { attempt, runCommand, setting, type Command } from "../../shell/api";
+import { Button, toast } from "../../ui";
+import { append, ready } from "./answer";
 import { openChat } from "./links";
 import { once, type ChatView } from "./view";
 
@@ -17,15 +17,17 @@ interface Box {
 interface Selected {
   text: string;
   bounds?: Box | null;
-  anchor?: { key: string } | null;
-  focus?: { key: string } | null;
+  anchor?: { key: string; offset: number } | null;
+  focus?: { key: string; offset: number } | null;
   dragging: boolean;
 }
 
 const citable = new Set(["answer", "sent", "plan"]);
+/** Where it begins in its row. */
+const placeOf = (selected: Selected) => Math.min(selected.anchor!.offset, selected.focus!.offset);
 
-/** Follows the selection of the chat's rows. */
-export function selection(view: ChatView, area: () => ViewRef | null) {
+/** Follows the selection of the chat's rows. `focused`: the keyboard is in them. */
+export function selection(view: ChatView, area: () => ViewRef | null, focused: () => boolean) {
   const selected = signal<Selected | null>(null);
   /** The text, when it lies in one answer. */
   const text = () => {
@@ -34,25 +36,55 @@ export function selection(view: ChatView, area: () => ViewRef | null) {
     if (!now || !key || now.focus?.key !== key || !now.text.trim()) return null;
     return citable.has(view.rows.find(key)?.body.kind ?? "") ? now.text : null;
   };
+  /** The row that all of it lies in. */
+  const row = () => {
+    const now = selected();
+    return now?.anchor && now.anchor.key === now.focus?.key ? view.rows.find(now.anchor.key) : undefined;
+  };
+  /** With its lists, links and bold. */
+  const copy = async () => {
+    const now = once(selected);
+    const body = once(row)?.body;
+    if (!now || !body) return;
+    const own = body.kind === "user";
+    const made = own || citable.has(body.kind) ? view.feed.copied((body.data as { text: string }).text, now.text, placeOf(now), !own && setting("mathRenderingEnabled")) : null;
+    if ((await Clipboard.write(made ?? { text: now.text })) === "failed") toast({ type: "error", title: "Failed to copy" });
+  };
+  // Of several rows the platform copies what it shows. So it does while the keyboard is elsewhere.
+  effect(() => {
+    if (focused() && row()) cleanup(keymap.bind("mod+c", () => void copy()));
+  });
+  /** What a draft has for the selection: a link that names its place in the answer. */
+  const link = () => {
+    const now = once(selected);
+    const from = once(row);
+    if (!now || !from || now.text.length > LONGEST) return null;
+    const { id = from.key, text: whole } = from.body.data as { id?: string; text: string };
+    const made = view.feed.cite(id, whole, now.text, placeOf(now));
+    if (!made) toast({ type: "error", title: "Could not cite the selection" });
+    return made && `${made} `;
+  };
   const cite = () => {
-    const said = once(text);
-    if (said === null || said.length > LONGEST) return;
-    if (!quoteHere(view, said, "citing the selection")) return;
+    if (once(text) === null || !ready(view, "citing the selection") || !view.chat) return;
+    const quoted = link();
+    if (!quoted) return;
+    append(view.chat, quoted);
     area()?.clearSelection();
     runCommand("composer.focus");
   };
   /** A chat of its own beside this one that knows it and starts with the quote. */
   const aside = async () => {
-    const said = once(text);
-    if (said === null || said.length > LONGEST || !view.chat) return;
+    if (once(text) === null || !view.chat) return;
+    const quoted = link();
+    if (!quoted) return;
     area()?.clearSelection();
     let thread = "";
     if (!(await attempt("Could not start a side chat", view.feed.fork(null, true, null).then((made) => (thread = made))))) return;
-    quote({ server: view.chat.server, thread }, said);
+    append({ server: view.chat.server, thread }, quoted);
     openChat(view, { thread, title: "Side chat" }, true);
   };
   const command: Command = { id: "chat.citeSelection", title: "Cite selection in composer", icon: "quote", enabled: () => text() !== null, run: cite };
-  return { selected, text, cite, aside, command };
+  return { selected, text, copy, cite, aside, command };
 }
 
 export function SelectionBar(props: { of: ReturnType<typeof selection>; width: number; height: number }) {
