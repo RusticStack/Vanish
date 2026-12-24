@@ -185,6 +185,36 @@ pub(crate) fn claude(checked_at: String, answer: &Value) -> ServerProviderUsageL
     }
 }
 
+/// The window a session of Claude Code reported. A limit of one model has no name of its own there:
+/// it is the one the last full reading listed.
+pub(crate) fn claude_event(
+    limit: &vanish_claude::RateLimit,
+    shown: Option<&ServerProviderUsageLimits>,
+) -> Option<ServerProviderUsageWindow> {
+    let percent = limit.utilization? * 100.0;
+    let resets_at = limit
+        .resets_at
+        .and_then(|seconds| DateTimeUtc::from_epoch_millis(seconds.checked_mul(1000)?).ok())
+        .map(|at| at.to_string());
+    let window = |kind, label: &str, mins| ServerProviderUsageWindow {
+        id: limit.window.clone().unwrap_or_default(),
+        kind,
+        label: label.to_owned(),
+        used_percent: clamp(percent),
+        resets_at: resets_at.clone(),
+        window_duration_mins: Some(mins),
+    };
+    match limit.window.as_deref()? {
+        "five_hour" => Some(window(Kind::Session, "Session", SESSION_MINS)),
+        "seven_day" => Some(window(Kind::Weekly, "Weekly", WEEK_MINS)),
+        "seven_day_overage_included" => {
+            let model = shown?.windows.iter().find(|window| window.id.starts_with("seven_day_"))?;
+            Some(scoped(&model.label, percent, resets_at))
+        }
+        _ => None,
+    }
+}
+
 fn scoped_id(name: &str) -> String {
     let mut id = "seven_day_".to_owned();
     let mut gap = false;

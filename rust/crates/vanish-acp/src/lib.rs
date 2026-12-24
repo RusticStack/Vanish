@@ -25,12 +25,14 @@ mod transcript;
 
 pub use agent::Agent;
 pub use antigravity::{
-    ApiKey, Home, OwnMcpTools, Profile, SignIn, answered_option, approval_options, launch,
-    option_of_kind, parse_version, permission_disposition, question, session_mode,
+    ApiKey, Home, MINIMUM_VERSION, OwnMcpTools, Profile, SignIn, Steps, UpdateSteps,
+    answered_option, approval_options, launch, option_of_kind, parse_version,
+    permission_disposition, question, session_mode,
 };
 pub use attachments::{Attachment, AttachmentKind, prompt_blocks};
 pub use elicitation::{Answers, Form};
 pub use error::Error;
+pub use event::{Decision, Question, StepStatus, TodoStep};
 pub use files::read_text_file;
 pub use login::{Login, logout};
 pub use policy::{ApprovalPolicy, ChangedPaths, Disposition, RuntimeMode, RuntimePolicy, Sandbox};
@@ -39,3 +41,7 @@ pub use rpc::{Incoming, RpcError};
 pub use session::{
     ClientInfo, Model, Session, SessionInfo, SessionOptions, Timeouts, select_values,
 };
+pub use tool::{
+    Progress, ToolState, bounded, first_text, is_forwarded_child_call, output_text, unified,
+};
+pub use transcript::{display_text, ends_inside_code};

@@ -62,7 +62,6 @@ export interface Account {
   /** Hex, chosen by the owner. */
   color: string | null;
   enabled: boolean;
-  /** New chats with this provider use it. */
   /** The model new chats start with, when they start with this account; null for the other accounts. */
   defaultModel: string | null;
   /** The provider's own first account: always there, so it is reset and not removed. */

@@ -610,7 +610,7 @@ pub(crate) fn delegated_task_result_run<'a>(
     runs: &[&'a OrchestrationV2Run],
 ) -> Option<&'a OrchestrationV2Run> {
     let mut task_runs = runs.to_vec();
-    task_runs.sort_by(|left, right| right.ordinal.cmp(&left.ordinal));
+    task_runs.sort_by_key(|run| std::cmp::Reverse(run.ordinal));
     let awaited: Vec<&OrchestrationV2Run> = task_runs
         .iter()
         .copied()
