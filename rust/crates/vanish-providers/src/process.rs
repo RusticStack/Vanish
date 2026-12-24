@@ -80,7 +80,29 @@ pub(crate) fn locate(name: &str, env: &Env) -> Option<PathBuf> {
     }
     std::env::split_paths(crate::env::get(env, "PATH")?)
         .map(|folder| folder.join(&found))
-        .find(|program| program.is_file())
+        .find(|program| is_program(program))
+}
+
+#[cfg(unix)]
+fn is_program(file: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    file.metadata()
+        .is_ok_and(|data| data.is_file() && data.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn is_program(file: &Path) -> bool {
+    file.is_file()
+}
+
+#[cfg(test)]
+pub(crate) fn write_empty_program(file: &Path) {
+    std::fs::write(file, "").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
 }
 
 /// A command of a provider's program with exactly the variables of `env`.
@@ -220,25 +242,34 @@ impl Drop for Tree {
     fn drop(&mut self) {
         // There is no id any more once the end was waited for.
         let Some(id) = self.child.id() else { return };
-        let mut kill = if cfg!(windows) {
-            let root = std::env::var_os("SystemRoot")
-                .map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
-            let mut kill = std::process::Command::new(root.join("System32").join("taskkill.exe"));
-            kill.args(["/T", "/F", "/PID", &id.to_string()]);
-            kill
-        } else {
-            let mut kill = std::process::Command::new("/bin/kill");
-            kill.args(["-KILL", "--", &format!("-{id}")]);
-            kill
-        };
-        kill.stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        #[cfg(windows)]
-        std::os::windows::process::CommandExt::creation_flags(&mut kill, 0x0800_0000);
         // Waited for, because the children are only found while their parent still runs.
-        if let Err(error) = kill.status() {
+        if let Err(error) = kill_tree(id) {
             tracing::warn!(%error, "could not stop a program and its children");
         }
+    }
+}
+
+#[cfg(windows)]
+fn kill_tree(id: u32) -> io::Result<()> {
+    use std::os::windows::process::CommandExt as _;
+    let root =
+        std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
+    std::process::Command::new(root.join("System32").join("taskkill.exe"))
+        .args(["/T", "/F", "/PID", &id.to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(0x0800_0000)
+        .status()
+        .map(drop)
+}
+
+/// The program leads the process group of everything it starts.
+#[cfg(unix)]
+fn kill_tree(id: u32) -> io::Result<()> {
+    use rustix::process::{Pid, Signal, kill_process_group};
+    match i32::try_from(id).ok().and_then(Pid::from_raw) {
+        Some(group) => Ok(kill_process_group(group, Signal::KILL)?),
+        None => Ok(()),
     }
 }
