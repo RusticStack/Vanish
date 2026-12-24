@@ -4,17 +4,24 @@ use std::borrow::Cow;
 
 use vanish_contracts::{
     BooleanProviderOptionDescriptor, ModelCapabilities, ProviderOptionDescriptor,
-    ProviderOptionSelection, ProviderOptionSelectionValue as Choice, SelectProviderOptionDescriptor,
+    ProviderOptionSelection, ProviderOptionSelectionValue as Choice,
+    SelectProviderOptionDescriptor,
 };
 
-pub(crate) fn selected<'a>(selections: &'a [ProviderOptionSelection], id: &str) -> Option<&'a Choice> {
+pub(crate) fn selected<'a>(
+    selections: &'a [ProviderOptionSelection],
+    id: &str,
+) -> Option<&'a Choice> {
     selections
         .iter()
         .find(|selection| selection.id == id)
         .map(|selection| &selection.value)
 }
 
-pub(crate) fn selected_text<'a>(selections: &'a [ProviderOptionSelection], id: &str) -> Option<&'a str> {
+pub(crate) fn selected_text<'a>(
+    selections: &'a [ProviderOptionSelection],
+    id: &str,
+) -> Option<&'a str> {
     match selected(selections, id)? {
         Choice::Text(text) => Some(text),
         Choice::Flag(_) => None,
@@ -29,7 +36,10 @@ pub(crate) fn selected_flag(selections: &[ProviderOptionSelection], id: &str) ->
 }
 
 fn preset(descriptor: &SelectProviderOptionDescriptor) -> Option<&str> {
-    descriptor.current_value.as_deref().or_else(|| default_choice(descriptor))
+    descriptor
+        .current_value
+        .as_deref()
+        .or_else(|| default_choice(descriptor))
 }
 
 fn default_choice(descriptor: &SelectProviderOptionDescriptor) -> Option<&str> {
@@ -41,7 +51,10 @@ fn default_choice(descriptor: &SelectProviderOptionDescriptor) -> Option<&str> {
 }
 
 /// The choice a value stands for: itself if the model offers it, else the model's own.
-fn resolve<'a>(descriptor: &'a SelectProviderOptionDescriptor, raw: Option<&'a str>) -> Option<&'a str> {
+fn resolve<'a>(
+    descriptor: &'a SelectProviderOptionDescriptor,
+    raw: Option<&'a str>,
+) -> Option<&'a str> {
     let Some(raw) = raw.map(str::trim).filter(|raw| !raw.is_empty()) else {
         return preset(descriptor);
     };
@@ -56,7 +69,11 @@ fn resolve<'a>(descriptor: &'a SelectProviderOptionDescriptor, raw: Option<&'a s
         .prompt_injected_values
         .as_ref()
         .is_some_and(|values| values.iter().any(|value| value == raw));
-    if injected { default_choice(descriptor) } else { Some(raw) }
+    if injected {
+        default_choice(descriptor)
+    } else {
+        Some(raw)
+    }
 }
 
 pub(crate) fn descriptors(capabilities: Option<&ModelCapabilities>) -> &[ProviderOptionDescriptor] {

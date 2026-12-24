@@ -262,6 +262,7 @@ fn workspace(choice: Option<types::ComposerWorkspace>) -> Workspace {
                 branch: None,
                 start_from_origin: Some(choice.start_from_origin),
                 repositories: choice.repositories,
+                repositories_branch: choice.repositories_branch,
             },
             (ComposerWorkspaceMode::Local, Some(path)) => Workspace::ExistingWorktree {
                 path,

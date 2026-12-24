@@ -26,7 +26,11 @@ use crate::snapshot::clock;
 const LIMIT: Duration = Duration::from_secs(300);
 const NOT_ACTIVE: &str = "This sign-in is no longer active in this client.";
 
-pub(crate) fn setup_error(id: &ProviderInstanceId, operation: &str, detail: impl Into<String>) -> ProviderSetupError {
+pub(crate) fn setup_error(
+    id: &ProviderInstanceId,
+    operation: &str,
+    detail: impl Into<String>,
+) -> ProviderSetupError {
     ProviderSetupError {
         tag: Default::default(),
         instance_id: id.clone(),
@@ -91,8 +95,16 @@ impl Flow {
             interaction: Some(None),
             credential_owner: Some(ProviderAuthStateCredentialOwner::Provider),
         };
-        let view = View { owner: None, state: empty.clone(), signed_out_before: false };
-        Self { empty, view: watch::Sender::new(view), operation: Mutex::new(Operation::Idle) }
+        let view = View {
+            owner: None,
+            state: empty.clone(),
+            signed_out_before: false,
+        };
+        Self {
+            empty,
+            view: watch::Sender::new(view),
+            operation: Mutex::new(Operation::Idle),
+        }
     }
 
     fn operation(&self) -> MutexGuard<'_, Operation> {
@@ -106,7 +118,8 @@ impl Flow {
 
     /// Ends the flow of an account that was replaced.
     pub(crate) fn close(&self) {
-        if let Operation::Running(active) = std::mem::replace(&mut *self.operation(), Operation::Stopping)
+        if let Operation::Running(active) =
+            std::mem::replace(&mut *self.operation(), Operation::Stopping)
             && let Some(task) = active.task
         {
             task.abort();
@@ -124,7 +137,11 @@ impl Flow {
     }
 
     fn settle(&self, phase: Phase, message: String) -> ProviderAuthState {
-        let state = ProviderAuthState { phase, message: Some(message), ..self.empty.clone() };
+        let state = ProviderAuthState {
+            phase,
+            message: Some(message),
+            ..self.empty.clone()
+        };
         self.view.send_modify(|view| {
             view.owner = None;
             view.state = state.clone();
@@ -132,7 +149,12 @@ impl Flow {
         state
     }
 
-    fn active<'a>(&self, operation: &'a Operation, owner: &str, flow: &str) -> Result<&'a Active, String> {
+    fn active<'a>(
+        &self,
+        operation: &'a Operation,
+        owner: &str,
+        flow: &str,
+    ) -> Result<&'a Active, String> {
         match operation {
             Operation::Running(active)
                 if active.owner == owner && active.id == flow && Instant::now() < active.ends =>
@@ -144,15 +166,25 @@ impl Flow {
     }
 
     /// Hands what the user typed to the program that waits for it.
-    async fn answer(&self, owner: &str, flow: &str, text: String) -> Result<ProviderAuthState, String> {
+    async fn answer(
+        &self,
+        owner: &str,
+        flow: &str,
+        text: String,
+    ) -> Result<ProviderAuthState, String> {
         let (reply, done) = oneshot::channel();
         {
             let operation = self.operation();
             let active = self.active(&operation, owner, flow)?;
-            active.answers.try_send(Answer { text, reply }).map_err(|error| match error {
-                mpsc::error::TrySendError::Full(_) => "A sign-in response is already in progress.".to_owned(),
-                mpsc::error::TrySendError::Closed(_) => NOT_ACTIVE.to_owned(),
-            })?;
+            active
+                .answers
+                .try_send(Answer { text, reply })
+                .map_err(|error| match error {
+                    mpsc::error::TrySendError::Full(_) => {
+                        "A sign-in response is already in progress.".to_owned()
+                    }
+                    mpsc::error::TrySendError::Closed(_) => NOT_ACTIVE.to_owned(),
+                })?;
         }
         done.await.map_err(|_| NOT_ACTIVE.to_owned())??;
         Ok(self.view.borrow().state.clone())
@@ -265,7 +297,12 @@ impl SignInStates {
                 provider.instance_id == self.id && provider.auth.status == Auth::Authenticated
             });
         Ok(if outdated {
-            ProviderAuthState { phase: Phase::Idle, flow_id: None, message: None, ..state }
+            ProviderAuthState {
+                phase: Phase::Idle,
+                flow_id: None,
+                message: None,
+                ..state
+            }
         } else {
             state
         })
@@ -273,10 +310,18 @@ impl SignInStates {
 }
 
 impl Providers {
-    fn sign_in_account(&self, id: &ProviderInstanceId, operation: &str) -> Result<Arc<Account>, ProviderSetupError> {
-        let account = self
-            .account(id)
-            .ok_or_else(|| setup_error(id, operation, "This provider instance is no longer available."))?;
+    fn sign_in_account(
+        &self,
+        id: &ProviderInstanceId,
+        operation: &str,
+    ) -> Result<Arc<Account>, ProviderSetupError> {
+        let account = self.account(id).ok_or_else(|| {
+            setup_error(
+                id,
+                operation,
+                "This provider instance is no longer available.",
+            )
+        })?;
         let can = match &account.kind {
             Kind::Codex(_) | Kind::Claude(_) => account.enabled(),
             Kind::Antigravity(antigravity) => account.enabled() && antigravity.can_authenticate(),
@@ -285,16 +330,21 @@ impl Providers {
         if can {
             Ok(account)
         } else {
-            Err(setup_error(id, operation, "This provider does not support sign-in in Vanish."))
+            Err(setup_error(
+                id,
+                operation,
+                "This provider does not support sign-in in Vanish.",
+            ))
         }
     }
 
     /// The accounts that use the same sign-in, this one first.
     fn sharing_sign_in(&self, account: &Arc<Account>) -> Vec<Arc<Account>> {
         let key = account.sign_in_key();
-        let others = self.accounts().into_iter().filter(|other| {
-            !Arc::ptr_eq(other, account) && other.sign_in_key() == key
-        });
+        let others = self
+            .accounts()
+            .into_iter()
+            .filter(|other| !Arc::ptr_eq(other, account) && other.sign_in_key() == key);
         [account.clone()].into_iter().chain(others).collect()
     }
 
@@ -318,7 +368,11 @@ impl Providers {
     /// # Errors
     ///
     /// What to tell the user.
-    pub fn start_sign_in(&self, input: &ProviderAuthStartInput, client: &str) -> Result<ProviderAuthState, ProviderSetupError> {
+    pub fn start_sign_in(
+        &self,
+        input: &ProviderAuthStartInput,
+        client: &str,
+    ) -> Result<ProviderAuthState, ProviderSetupError> {
         let id = &input.instance_id;
         let account = self.sign_in_account(id, "start")?;
         let _turn = lock(&self.0.signing_in);
@@ -328,8 +382,16 @@ impl Providers {
         let mut operation = flow.operation();
         match &*operation {
             Operation::Idle => {}
-            Operation::Running(active) if active.owner == client => return Ok(flow.view.borrow().state.clone()),
-            _ => return Err(setup_error(id, "start", "Provider setup is already in progress.")),
+            Operation::Running(active) if active.owner == client => {
+                return Ok(flow.view.borrow().state.clone());
+            }
+            _ => {
+                return Err(setup_error(
+                    id,
+                    "start",
+                    "Provider setup is already in progress.",
+                ));
+            }
         }
         let flow_id = crate::random_id().map_err(|error| {
             tracing::error!(%error, "no random numbers");
@@ -339,11 +401,15 @@ impl Providers {
         let state = ProviderAuthState {
             phase: Phase::Starting,
             flow_id: Some(flow_id.clone()),
-            expires_at: vanish_contracts::DateTimeUtc::from_epoch_millis(expires).ok().map(|at| at.to_string()),
+            expires_at: vanish_contracts::DateTimeUtc::from_epoch_millis(expires)
+                .ok()
+                .map(|at| at.to_string()),
             message: Some("Starting sign-in.".to_owned()),
             ..flow.empty.clone()
         };
-        let signed_out = self.snapshot(id).is_some_and(|provider| provider.auth.status == Auth::Unauthenticated);
+        let signed_out = self
+            .snapshot(id)
+            .is_some_and(|provider| provider.auth.status == Auth::Unauthenticated);
         flow.view.send_replace(View {
             owner: Some(client.to_owned()),
             state: state.clone(),
@@ -379,11 +445,18 @@ impl Providers {
     ) {
         let flow = &account.sign_in;
         let methods = flow.empty.methods.as_deref().unwrap_or_default();
-        let method = method.or_else(|| methods.first().map(|method| method.id.clone())).unwrap_or_default();
+        let method = method
+            .or_else(|| methods.first().map(|method| method.id.clone()))
+            .unwrap_or_default();
         let result = if !methods.is_empty() && !methods.iter().any(|known| known.id == method) {
             Err("The provider did not advertise this sign-in method.".to_owned())
         } else {
-            let mut context = Context { flow, id: &flow_id, here, answers };
+            let mut context = Context {
+                flow,
+                id: &flow_id,
+                here,
+                answers,
+            };
             let work = async {
                 // The program must not be replaced while it signs in.
                 let _using = self.use_program(account.id()).await;
@@ -413,7 +486,8 @@ impl Providers {
 
     /// Closes the open sessions of a sign-in and the processes that answer questions about it.
     async fn stop_using(&self, sharing: &[Arc<Account>]) {
-        let ids: Vec<ProviderInstanceId> = sharing.iter().map(|account| account.id().clone()).collect();
+        let ids: Vec<ProviderInstanceId> =
+            sharing.iter().map(|account| account.id().clone()).collect();
         self.close_sessions(&ids, "Provider sign-in changed.").await;
         for account in sharing {
             account.release().await;
@@ -459,11 +533,20 @@ impl Providers {
             &account.sign_in.view.borrow().state.interaction,
             Some(Some(Interaction::Browser(browser))) if browser.accepts_callback == Some(true)
         );
-        account.sign_in.active(&account.sign_in.operation(), client, flow_id).map_err(failed)?;
+        account
+            .sign_in
+            .active(&account.sign_in.operation(), client, flow_id)
+            .map_err(failed)?;
         if !accepts {
-            return Err(failed("This sign-in does not accept a redirect URL.".to_owned()));
+            return Err(failed(
+                "This sign-in does not accept a redirect URL.".to_owned(),
+            ));
         }
-        account.sign_in.answer(client, flow_id, code.to_owned()).await.map_err(failed)
+        account
+            .sign_in
+            .answer(client, flow_id, code.to_owned())
+            .await
+            .map_err(failed)
     }
 
     /// Gives a key or code the user typed to the program.
@@ -479,7 +562,10 @@ impl Providers {
         let id = &input.instance_id;
         let failed = |detail: String| setup_error(id, "respond", detail);
         let account = self.sign_in_account(id, "respond")?;
-        account.sign_in.active(&account.sign_in.operation(), client, &input.flow_id).map_err(failed)?;
+        account
+            .sign_in
+            .active(&account.sign_in.operation(), client, &input.flow_id)
+            .map_err(failed)?;
         let field = match &account.sign_in.view.borrow().state.interaction {
             Some(Some(Interaction::Credentials(asked))) if asked.id == input.interaction_id => {
                 asked.fields.first().map(|field| field.name.clone())
@@ -487,10 +573,16 @@ impl Providers {
             _ => None,
         };
         let (Some(field), Response::Credentials(mut credentials)) = (field, input.response) else {
-            return Err(failed("This sign-in interaction is no longer available.".to_owned()));
+            return Err(failed(
+                "This sign-in interaction is no longer available.".to_owned(),
+            ));
         };
         let text = credentials.values.swap_remove(&field).unwrap_or_default();
-        account.sign_in.answer(client, &input.flow_id, text).await.map_err(failed)
+        account
+            .sign_in
+            .answer(client, &input.flow_id, text)
+            .await
+            .map_err(failed)
     }
 
     /// Stops a sign-in the client started.
@@ -498,11 +590,18 @@ impl Providers {
     /// # Errors
     ///
     /// When it is not running any more.
-    pub fn cancel_sign_in(&self, id: &ProviderInstanceId, flow_id: &str, client: &str) -> Result<ProviderAuthState, ProviderSetupError> {
+    pub fn cancel_sign_in(
+        &self,
+        id: &ProviderInstanceId,
+        flow_id: &str,
+        client: &str,
+    ) -> Result<ProviderAuthState, ProviderSetupError> {
         let account = self.sign_in_account(id, "cancel")?;
         let flow = &account.sign_in;
         let mut operation = flow.operation();
-        let active = flow.active(&operation, client, flow_id).map_err(|detail| setup_error(id, "cancel", detail))?;
+        let active = flow
+            .active(&operation, client, flow_id)
+            .map_err(|detail| setup_error(id, "cancel", detail))?;
         if let Some(task) = &active.task {
             task.abort();
         }
@@ -527,7 +626,10 @@ impl Providers {
     /// # Errors
     ///
     /// What to tell the user.
-    pub async fn sign_out(&self, id: &ProviderInstanceId) -> Result<ProviderAuthState, ProviderSetupError> {
+    pub async fn sign_out(
+        &self,
+        id: &ProviderInstanceId,
+    ) -> Result<ProviderAuthState, ProviderSetupError> {
         let account = self.sign_in_account(id, "logout")?;
         let sharing = {
             let _turn = lock(&self.0.signing_in);
@@ -538,7 +640,11 @@ impl Providers {
                 Operation::Idle => {}
                 Operation::Running(active) => active.task.iter().for_each(AbortHandle::abort),
                 Operation::Stopping => {
-                    return Err(setup_error(id, "logout", "Provider setup is already stopping."));
+                    return Err(setup_error(
+                        id,
+                        "logout",
+                        "Provider setup is already stopping.",
+                    ));
                 }
             }
             sharing
@@ -554,7 +660,9 @@ impl Providers {
             providers.check_again(&account, &sharing).await;
             let state = match &result {
                 Ok(message) => account.sign_in.settle(Phase::Idle, (*message).to_owned()),
-                Err(_) => account.sign_in.settle(Phase::Failed, "Could not sign out. Try again.".to_owned()),
+                Err(_) => account
+                    .sign_in
+                    .settle(Phase::Failed, "Could not sign out. Try again.".to_owned()),
             };
             *account.sign_in.operation() = Operation::Idle;
             result.map(|_| state)
@@ -568,16 +676,32 @@ impl Providers {
 
     /// Whether a message to an account is the command to sign it out, which its agent cannot do.
     #[must_use]
-    pub fn is_sign_out_command(&self, id: &ProviderInstanceId, text: &str, has_attachments: bool) -> bool {
+    pub fn is_sign_out_command(
+        &self,
+        id: &ProviderInstanceId,
+        text: &str,
+        has_attachments: bool,
+    ) -> bool {
         !has_attachments
             && text.trim() == "/logout"
-            && self.sign_in_account(id, "logout").is_ok_and(|account| account.antigravity().is_some())
+            && self
+                .sign_in_account(id, "logout")
+                .is_ok_and(|account| account.antigravity().is_some())
     }
 }
 
-fn check_shared(id: &ProviderInstanceId, operation: &str, sharing: &[Arc<Account>]) -> Result<(), ProviderSetupError> {
-    if sharing.iter().skip(1).any(|other| other.sign_in.is_changing()) {
-        let detail = "Another provider instance is changing this shared sign-in. Finish or cancel it first.";
+fn check_shared(
+    id: &ProviderInstanceId,
+    operation: &str,
+    sharing: &[Arc<Account>],
+) -> Result<(), ProviderSetupError> {
+    if sharing
+        .iter()
+        .skip(1)
+        .any(|other| other.sign_in.is_changing())
+    {
+        let detail =
+            "Another provider instance is changing this shared sign-in. Finish or cancel it first.";
         return Err(setup_error(id, operation, detail));
     }
     Ok(())

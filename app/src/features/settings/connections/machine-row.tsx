@@ -2,13 +2,12 @@
 import { cleanup, computed, signal, Text, View } from "nsh";
 import { Button as Press } from "nsh/base";
 import { prompt } from "../../../shell/api";
-import { Button, Checkbox, cx, Dialog, focusRing, Icon, Menu, Spinner, Switch, type IconName } from "../../../ui";
+import { Button, Checkbox, cx, Dialog, focusRing, Icon, Menu, Spinner, Switch } from "../../../ui";
 import { attempt, useCopy } from "../accounts/parts";
 import { versionLabel } from "../accounts/words";
 import type { Diagnosis, Machine } from "./data";
+import { iconEntry, machineIcon } from "./machine-icon";
 import { connectionsData } from "./source";
-
-export const machineIcon = (machine: Machine): IconName => (machine.kind === "ssh" ? "server" : machine.os === "android" ? "smartphone" : machine.kind === "local" ? "monitor" : "laptop");
 
 /** The connection in a word or two. */
 export function phaseLabel(machine: Machine) {
@@ -167,8 +166,8 @@ export function MachineRow(props: { machine: Machine }) {
     [phaseLabel(at()), at().address, at().phase === "connected" && at().updateAvailable ? versionLabel(at().version) : null].filter(Boolean).join(" · ");
   const rename = async () => {
     const { id, label } = at();
-    const name = await prompt({ title: `Rename “${label}”`, label: "Name", value: label, confirmLabel: "Rename" });
-    if (name) void attempt("Could not rename the computer", () => data.rename(id, name));
+    const name = await prompt({ title: `Rename “${label}”`, label: "Name", value: label, emptyMeans: "Its own name", confirmLabel: "Rename" });
+    if (name !== null) void attempt("Could not rename the computer", () => data.rename(id, name));
   };
   return (
     <View class="gap-2 border-t border-border px-4 py-2.5 first:border-t-0">
@@ -192,6 +191,7 @@ export function MachineRow(props: { machine: Machine }) {
           trigger={<Button size="icon-xs" variant="ghost-muted" icon="ellipsis" accessibilityLabel={`More for ${at().label}`} hint="More" />}
           items={[
             { label: at().pinned ? "Unpin" : "Pin", icon: at().pinned ? "pin-off" : "pin", onSelect: () => void attempt("Could not change the order", () => data.setPinned(at().id, !at().pinned)) },
+            iconEntry(at(), data),
             { label: "Rename…", icon: "pencil", onSelect: () => void rename() },
             at().enabled && at().phase !== "connected" && { label: "Try now", icon: "refresh-cw", onSelect: () => void attempt("Could not connect", () => data.retry(at().id)) },
             ssh() && "separator",
