@@ -104,6 +104,29 @@ async fn one_worker_serves_accounts_side_by_side() {
     );
 }
 
+#[tokio::test]
+async fn a_program_that_says_nothing_after_starting_is_given_up() {
+    let claude = common::fake_worker(Duration::from_secs(60));
+    let mut session = open(&claude, common::account(&[]), |o| {
+        o.start_timeout = Duration::from_millis(500);
+    })
+    .await;
+    send(&mut session, "silent").await;
+    let failure = loop {
+        match common::next(&mut session).await.expect("the turn to end") {
+            Event::TurnEnd {
+                status, failure, ..
+            } => {
+                assert_eq!(status, Status::Failed);
+                break failure.expect("a failure");
+            }
+            Event::Closed { error } => panic!("closed early: {error:?}"),
+            _ => {}
+        }
+    };
+    assert!(failure.message.contains("timed out while starting up"));
+}
+
 /// The SDK puts a settings object on the command line, where other programs can read it.
 #[tokio::test]
 async fn settings_reach_the_program_in_a_file_that_leaves_with_the_session() {

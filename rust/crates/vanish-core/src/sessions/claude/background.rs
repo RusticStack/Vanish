@@ -18,6 +18,9 @@ use super::turn::rfc3339;
 use crate::sessions::notification::{Report, Work, background_work};
 
 const WAKEUP_ID: &str = "claude-scheduled-wakeup";
+/// The program fires a wakeup early by up to a minute before the time it reports; the rest is
+/// slack.
+const EARLY_WAKE_MS: i64 = 120_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -42,8 +45,9 @@ struct Task {
 #[derive(Default)]
 pub(super) struct Background {
     tasks: IndexMap<String, Task>,
-    /// `ScheduleWakeup` reports no task: its result is the only sign of one.
-    wakeup: bool,
+    /// `ScheduleWakeup` reports no task: its result is the only sign of one. The time it names,
+    /// in milliseconds.
+    wakeup: Option<i64>,
     /// Id and schedule of the session's cron jobs.
     crons: Vec<(String, String)>,
     monitor_calls: HashSet<String>,
@@ -96,7 +100,8 @@ impl Background {
                 // A stopped loop reports 0; a failed call also ends the hold.
                 self.wakeup = output
                     .as_ref()
-                    .is_some_and(|o| o["scheduledFor"].as_f64().is_some_and(|at| at > 0.0));
+                    .and_then(|o| o["scheduledFor"].as_i64())
+                    .filter(|at| *at > 0);
             }
             _ => {}
         }
@@ -230,7 +235,7 @@ impl Background {
                 },
             )
         };
-        if self.wakeup {
+        if self.wakeup.is_some() {
             out.push(fixed(
                 WAKEUP_ID.to_owned(),
                 Kind::Other,
@@ -270,7 +275,37 @@ impl Background {
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.tasks.is_empty() && !self.wakeup && self.crons.is_empty()
+        self.tasks.is_empty() && self.wakeup.is_none() && self.crons.is_empty()
+    }
+
+    /// The commands and monitors that run in the process.
+    pub(super) fn task_ids(&self) -> impl Iterator<Item = &str> {
+        self.tasks.keys().map(String::as_str)
+    }
+
+    /// Something the program will go on for by itself later.
+    pub(super) fn waits(&self) -> bool {
+        self.wakeup.is_some() || !self.crons.is_empty() || self.owes_report()
+    }
+
+    /// A turn begins: a wakeup whose time has come has fired. Whether it was cleared.
+    pub(super) fn wakeup_due(&mut self, now: DateTimeUtc) -> bool {
+        let due = self.wakeup.is_some_and(|at| now.epoch_millis() >= at);
+        if due {
+            self.wakeup = None;
+        }
+        due
+    }
+
+    /// A turn the program begins now may be the wakeup, fired early.
+    pub(super) fn may_be_wakeup(&self, now: DateTimeUtc) -> bool {
+        self.wakeup
+            .is_some_and(|at| now.epoch_millis() >= at - EARLY_WAKE_MS)
+    }
+
+    /// The wakeup turned out to have fired. Whether one was pending.
+    pub(super) fn wakeup_fired(&mut self) -> bool {
+        self.wakeup.take().is_some()
     }
 
     /// Something ended that the program will react to.
@@ -286,7 +321,7 @@ impl Background {
             .collect();
         // A running monitor's output wakes the program with nothing ended.
         let watched = self.tasks.values().any(|t| matches!(t.kind, Kind::Monitor));
-        if reports.is_empty() && watched && !self.wakeup && self.crons.is_empty() {
+        if reports.is_empty() && watched && self.wakeup.is_none() && self.crons.is_empty() {
             reports.push(Report {
                 work: Work::Monitor,
                 label: None,
