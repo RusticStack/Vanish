@@ -111,7 +111,7 @@ function linuxPackage() {
   const servers = given ?? at("linux");
   if (existsSync(at(names.linux)) && existsSync(servers)) return servers;
   const source = at("source.tar");
-  git("archive", "--format=tar", `--output=${source}`, "HEAD", "app", "rust");
+  git("archive", "--format=tar", `--output=${source}`, "HEAD", "app", "rust", "skills");
   onLinux("rm -rf ~/vanish-release/src ~/vanish-release/out && mkdir -p ~/vanish-release/src && tar -x -C ~/vanish-release/src", { from: source });
   rmSync(source);
   onLinux("cd ~/vanish-release && CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-3} CARGO_TARGET_DIR=$HOME/vanish-release/target nice node src/app/scripts/package.mjs linux --out $HOME/vanish-release/out");
