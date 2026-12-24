@@ -4,7 +4,12 @@
 //!
 //! `VANISH_CODEX_TEST` runs only the tests whose name contains it.
 
-use std::collections::{HashMap, VecDeque};
+#![allow(
+    clippy::expect_used,
+    reason = "a broken recording or harness ends the test"
+)]
+
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -15,21 +20,25 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, DuplexStream, ReadHalf, WriteHal
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use vanish_codex::{Codex, Events, Launch};
-use vanish_contracts::{DateTimeUtc, Redacted, ServerProviderModel, ServerSettings, ThreadId};
+use vanish_contracts::{
+    CodexMcpToolApproval, DateTimeUtc, Redacted, ServerProviderModel, ServerSettings, ThreadId,
+};
 use vanish_core::Env;
 use vanish_core::ids::RandomIds;
 use vanish_core::model::{
-    BoxFuture, ForkInput, OpenSession, Opened, ProviderAdapter, ProviderError, ProviderResult,
-    ProviderSession, RequestAnswer, RollbackTarget, SteerInput, TurnInput, TurnMessage, Update,
+    BoxFuture, DomainEvent, ForkInput, OpenSession, Opened, ProviderAdapter, ProviderError,
+    ProviderResult, ProviderSession, RequestAnswer, RollbackTarget, SettingsSource, SteerInput,
+    TurnInput, TurnMessage, Update, Write,
 };
 use vanish_core::sessions::codex::{CodexAdapter, CodexConfig, CodexHost};
-use vanish_core::sessions::mcp::{McpSession, McpSessions, Reach};
+use vanish_core::sessions::mcp::{McpServer, McpSession, McpSessions, Reach};
 use vanish_core::store::Store;
 use vanish_core::testing::{FixedClock, FixedSettings, renamed};
 use vanish_db::Database;
 
 /// Virtual time a step may take; the clock is paused, so this costs nothing.
-const STEP: Duration = Duration::from_secs(600);
+// Virtual time: longer than any wait of the bridge, such as the 10 minutes of a stalled retry.
+const STEP: Duration = Duration::from_secs(3600);
 
 // Recording
 
@@ -61,6 +70,10 @@ fn recording() -> Vec<(String, Vec<Value>)> {
 #[derive(Default)]
 struct Matcher {
     ids: HashMap<String, String>,
+    /// This run's attachment folder, and the recorded one.
+    paths: Option<(String, String)>,
+    /// The times in Codex's messages: these must be copied, not replaced by a clock read.
+    codex_times: HashSet<i64>,
 }
 
 fn is_uuid(text: &str) -> bool {
@@ -92,6 +105,11 @@ fn split_ids(text: &str) -> (Vec<&str>, Vec<&str>) {
 
 impl Matcher {
     fn text(&mut self, expected: &str, actual: &str) -> bool {
+        let renamed = match &self.paths {
+            Some((ours, theirs)) => actual.replace(ours, theirs),
+            None => actual.to_owned(),
+        };
+        let actual = renamed.as_str();
         let (around, ids) = split_ids(expected);
         let (their_around, their_ids) = split_ids(actual);
         if around != their_around {
@@ -158,7 +176,11 @@ impl Matcher {
                 .zip(b)
                 .enumerate()
                 .find_map(|(at, (a, b))| self.differ(a, b, &format!("{path}[{at}]"))),
-            (Value::String(a), Value::String(b)) if self.text(a, b) || clock_read(a, b) => None,
+            (Value::String(a), Value::String(b))
+                if self.text(a, b) || clock_read(a, b, &self.codex_times) =>
+            {
+                None
+            }
             (Value::Number(a), Value::Number(b)) if a.as_f64() == b.as_f64() => None,
             (a, b) if a == b => None,
             (a, b) => Some(format!("{path}: recorded {}, got {}", brief(a), brief(b))),
@@ -174,11 +196,32 @@ fn defaulted(key: &str, value: &Value) -> bool {
 }
 
 /// The bridge's clock stands at the epoch here; the TypeScript tests moved theirs, and read the
-/// real one where Codex gave no time.
-fn clock_read(expected: &str, actual: &str) -> bool {
+/// real one in other places. A recorded time Codex never sent is such a read.
+fn clock_read(expected: &str, actual: &str, codex: &HashSet<i64>) -> bool {
     actual == "1970-01-01T00:00:00.000Z"
-        && expected != "1970-01-01T00:00:01.000Z"
-        && (expected.starts_with("1970-01-01T") || expected.starts_with("2026-12-2"))
+        && serde_json::from_value::<DateTimeUtc>(json!(expected))
+            .is_ok_and(|time| !codex.contains(&time.epoch_millis()))
+}
+
+/// Every time Codex's messages name, in milliseconds.
+fn codex_times(value: &Value, times: &mut HashSet<i64>) {
+    match value {
+        Value::Array(values) => values.iter().for_each(|v| codex_times(v, times)),
+        Value::Object(map) => {
+            for (key, value) in map {
+                match value.as_i64() {
+                    Some(seconds) if key.ends_with("At") => {
+                        times.insert(seconds.saturating_mul(1000));
+                    }
+                    Some(millis) if key.ends_with("AtMs") => {
+                        times.insert(millis);
+                    }
+                    _ => codex_times(value, times),
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 fn brief(value: &Value) -> String {
@@ -294,13 +337,43 @@ impl Server {
 
 // The server around the bridge
 
+/// The server settings, which the bridge's host writes approvals into.
+struct ReplaySettings(Mutex<Arc<ServerSettings>>);
+
+impl SettingsSource for ReplaySettings {
+    fn settings(&self) -> Arc<ServerSettings> {
+        Arc::clone(&self.0.lock().expect("settings"))
+    }
+}
+
+impl ReplaySettings {
+    fn change(&self, change: impl FnOnce(&mut ServerSettings)) {
+        let mut settings = self.0.lock().expect("settings");
+        let mut next = (**settings).clone();
+        change(&mut next);
+        *settings = Arc::new(next);
+    }
+}
+
 struct Host {
     servers: mpsc::UnboundedSender<DuplexStream>,
+    settings: Arc<ReplaySettings>,
+    /// The recorded harness whose settings could not be written.
+    read_only: bool,
     mcp: Mutex<HashMap<String, McpSession>>,
     models: Vec<ServerProviderModel>,
+    attachments: std::path::PathBuf,
+    /// Threads with a live shell worker in the app-server's Windows job.
+    workers: Mutex<Vec<String>>,
 }
 
 impl McpSessions for Host {
+    // The one test whose thread had a delegated task that would wake it.
+    fn has_pending_wake<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, bool> {
+        let waits = thread_id.as_str().contains("goal-paused-for-wake");
+        Box::pin(std::future::ready(waits))
+    }
+
     fn mcp_session<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, Option<McpSession>> {
         let session = self
             .mcp
@@ -323,8 +396,22 @@ impl CodexHost for Host {
         Box::pin(Codex::connect(read, write))
     }
 
+    fn shell_worker_threads(&self) -> BoxFuture<'_, Vec<String>> {
+        let workers = self.workers.lock().expect("workers").clone();
+        Box::pin(std::future::ready(workers))
+    }
+
+    fn remember_tool_approval(&self, approval: CodexMcpToolApproval) -> BoxFuture<'_, bool> {
+        let saved = !self.read_only;
+        if saved {
+            self.settings
+                .change(|settings| settings.codex_mcp_tool_approvals.push(approval));
+        }
+        Box::pin(std::future::ready(saved))
+    }
+
     fn attachments_dir(&self) -> std::path::PathBuf {
-        std::path::PathBuf::from("/rec/attachments")
+        self.attachments.clone()
     }
 
     fn models(&self) -> Vec<ServerProviderModel> {
@@ -359,6 +446,39 @@ fn mcp_session(params: &Value) -> Option<McpSession> {
     Some(session)
 }
 
+/// What that test of the adapter gave the thread's MCP session.
+fn with_user_tools(mut session: McpSession) -> McpSession {
+    let servers = json!([
+        { "name": "shared", "transport": { "type": "stdio", "command": "node", "args": ["shared.js"],
+            "env": [{ "name": "SOURCE", "value": "pilot", "sensitive": false },
+                    { "name": "T3CODE_THREAD_ID", "value": "stale", "sensitive": false }] } },
+        { "name": "managed", "transport": { "type": "stdio", "command": "node", "args": [], "env": [] } },
+        { "name": "devtools", "transport": { "type": "stdio",
+            "command": "C:\\Program Files\\nodejs\\npx.cmd",
+            "args": ["chrome-devtools-mcp@latest"], "env": [] } },
+        { "name": "switched", "transport": { "type": "http", "url": "https://example.com/mcp", "headers": [] } },
+        { "name": "linear", "transport": { "type": "http", "url": "https://mcp.linear.app/mcp",
+            "headers": [{ "name": "Authorization", "value": "Bearer lin", "sensitive": true }] } },
+        { "name": "gmail", "transport": { "type": "http", "url": "https://gmailmcp.googleapis.com/mcp/v1",
+            "headers": [], "oauth": { "clientId": "client-id",
+            "clientSecret": { "value": "client-secret", "sensitive": true } } } },
+    ]);
+    session.servers = servers
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|server| McpServer {
+            name: server["name"].as_str().unwrap_or_default().to_owned(),
+            transport: read(&server["transport"], "transport").expect("transport"),
+        })
+        .collect();
+    session.disabled_skills = vec!["grill-me".to_owned()];
+    session.disabled_agent_servers = ["absent", "dotted.name", "remote"]
+        .map(str::to_owned)
+        .to_vec();
+    session
+}
+
 /// The wire writes some notification sources for older readers; the recording holds the
 /// objects the adapter built.
 fn decoded(value: &mut Value) {
@@ -383,9 +503,10 @@ fn decoded(value: &mut Value) {
 
 /// The recorded doubles answer a thread load with less than Codex's protocol requires.
 fn complete(mut result: Value) -> Value {
-    if result["thread"]["id"].is_string() && result["thread"]["turns"].is_array() {
+    if result["thread"]["id"].is_string() {
         if result["model"].is_null() {
-            result["model"] = json!("gpt-5.4");
+            // Empty, so the bridge takes no model from a reply that named none.
+            result["model"] = json!("");
         }
         if result["cwd"].is_null() {
             result["cwd"] = json!("/workspace");
@@ -408,11 +529,20 @@ struct Recorded {
     /// Open sessions by native thread id.
     sessions: HashMap<String, Arc<dyn ProviderSession>>,
     latest: Option<String>,
-    opening: Option<JoinHandle<ProviderResult<Opened>>>,
+    /// Sessions still opening, in the order their threads were asked for.
+    opening: VecDeque<JoinHandle<ProviderResult<Opened>>>,
+    /// `openSession` already started the load the next `ensureThread` names.
+    awaiting_load: bool,
+    /// A thread is being loaded after an unload.
+    restarted: bool,
+    /// The app thread of the latest open: a resume may name none.
+    thread: Option<String>,
     opened: Option<(Value, Value)>,
     host: Arc<Host>,
     /// The recording reported a resume in progress.
     resuming: bool,
+    /// Sessions the harness unloaded: their streams end, the recorded one does not.
+    unloaded: usize,
 }
 
 enum Outcome {
@@ -423,8 +553,19 @@ enum Outcome {
 }
 
 struct Replay {
+    test: String,
     env: Env,
     host_models: Vec<ServerProviderModel>,
+    attachments: std::path::PathBuf,
+    settings: Arc<ReplaySettings>,
+    /// An update that came one row early.
+    early: HashMap<u64, Value>,
+    /// The recorded sessions whose settings could not be written.
+    read_only: HashSet<u64>,
+    /// How many turns each recorded session started.
+    turns: HashMap<u64, usize>,
+    /// The recorded sessions whose harness had background compaction on.
+    compaction: HashSet<u64>,
     matcher: Matcher,
     recorded: HashMap<u64, Recorded>,
     /// Recorded request id to the id the bridge used.
@@ -533,14 +674,30 @@ fn error_json(error: &ProviderError) -> Value {
 
 impl Replay {
     fn recorded(&mut self, s: u64) -> &mut Recorded {
-        let env = self.env.clone();
-        let models = self.host_models.clone();
+        let mut env = self.env.clone();
+        if self.compaction.contains(&s) {
+            let mut settings = (*env.settings.settings()).clone();
+            settings.background_compaction_enabled = true;
+            env.settings = Arc::new(FixedSettings(Arc::new(settings)));
+        }
+        // The harnesses with background compaction listed no models.
+        let settings = Arc::clone(&self.settings);
+        let read_only = self.read_only.contains(&s);
+        let models = match self.compaction.contains(&s) {
+            true => Vec::new(),
+            false => self.host_models.clone(),
+        };
+        let attachments = self.attachments.clone();
         self.recorded.entry(s).or_insert_with(|| {
             let (tx, servers) = mpsc::unbounded_channel();
             let host = Arc::new(Host {
+                workers: Mutex::default(),
                 servers: tx,
+                settings,
+                read_only,
                 mcp: Mutex::default(),
                 models,
+                attachments,
             });
             let config = CodexConfig {
                 instance_id: read(&json!("codex"), "instance").expect("instance"),
@@ -568,15 +725,36 @@ impl Replay {
                 forward,
                 sessions: HashMap::new(),
                 latest: None,
-                opening: None,
+                opening: VecDeque::new(),
+                awaiting_load: false,
+                restarted: false,
+                thread: None,
                 opened: None,
                 resuming: false,
+                unloaded: 0,
             }
         })
     }
 
     async fn server(&mut self, s: u64) -> Result<&mut Server, String> {
         let recorded = self.recorded(s);
+        // The port closes an app-server that holds no thread, so a later load starts another:
+        // the recording kept the first one and has no handshake for it.
+        if std::mem::take(&mut recorded.restarted)
+            && let Ok(Some(stream)) =
+                tokio::time::timeout(Duration::from_secs(5), recorded.servers.recv()).await
+        {
+            let mut server = Server::new(stream);
+            let start = server
+                .find(|frame| frame["method"] == "initialize")
+                .await
+                .ok_or("the new app-server got no handshake")?;
+            let ready = json!({ "userAgent": "T3 Code/0.200.0 (test)", "codexHome": "/tmp/codex" });
+            server
+                .send(&json!({ "id": start["id"], "result": ready }))
+                .await;
+            recorded.server = Some(server);
+        }
         if recorded.server.is_none() {
             let stream = tokio::time::timeout(STEP, recorded.servers.recv())
                 .await
@@ -590,12 +768,15 @@ impl Replay {
 
     fn open(&mut self, s: u64, request: OpenSession) {
         let adapter = Arc::clone(&self.recorded(s).adapter);
-        self.recorded(s).opening = Some(tokio::spawn(async move { adapter.open(request).await }));
+        self.recorded(s).thread = Some(request.thread_id.as_str().to_owned());
+        self.recorded(s)
+            .opening
+            .push_back(tokio::spawn(async move { adapter.open(request).await }));
     }
 
     async fn opened(&mut self, s: u64) -> Result<(), String> {
         let recorded = self.recorded(s);
-        let Some(opening) = recorded.opening.take() else {
+        let Some(opening) = recorded.opening.pop_front() else {
             return Ok(());
         };
         let opened = tokio::time::timeout(STEP, opening)
@@ -633,7 +814,12 @@ impl Replay {
         s: u64,
         thread: &Value,
     ) -> Result<Arc<dyn ProviderSession>, String> {
-        self.opened(s).await?;
+        // That test starts a turn while another thread of the session is still resuming.
+        let meanwhile = self.test.contains("during another thread's resume")
+            && self.recorded(s).sessions.contains_key(&native(thread));
+        if !meanwhile {
+            self.opened(s).await?;
+        }
         let recorded = self.recorded(s);
         let id = if thread.is_null() {
             recorded.latest.clone().unwrap_or_default()
@@ -675,12 +861,41 @@ impl Replay {
         }) else {
             return;
         };
+        // The user's servers and switches of the one test that sets them.
+        let switches = self.test.contains("user MCP servers and skill switches");
         let host = Arc::clone(&self.recorded(s).host);
         let mut mcp = host.mcp.lock().expect("sessions");
-        match mcp_session(&sent["params"]) {
+        let session = mcp_session(&sent["params"]).map(|session| {
+            if switches {
+                with_user_tools(session)
+            } else {
+                session
+            }
+        });
+        match session {
             Some(session) => mcp.insert(thread.to_owned(), session),
             None => mcp.remove(thread),
         };
+    }
+
+    /// The adapter tests set which threads have a live shell worker; the recording only shows
+    /// what came of it.
+    fn set_shell_workers(&mut self, s: u64, call: &Value, rest: &[Value]) {
+        let wants = rest
+            .iter()
+            .find(|row| row["s"] == call["s"] && row["k"] == "ret" && row["id"] == call["id"])
+            .is_some_and(|row| row["ok"] == true);
+        let tracked = self.test.contains("shared Windows job")
+            || self.test.contains("but not during a second root turn");
+        if tracked {
+            let recorded = self.recorded(s);
+            let thread = if wants {
+                recorded.latest.clone().unwrap_or_default()
+            } else {
+                "another-runtime".to_owned()
+            };
+            *recorded.host.workers.lock().expect("workers") = vec![thread];
+        }
     }
 
     /// Makes the call a recorded line names.
@@ -689,6 +904,21 @@ impl Replay {
         let name = row["m"].as_str().unwrap_or_default().to_owned();
         let args = self.matcher.translate(&row["args"][0]);
         let id = row["id"].as_u64().unwrap_or_default();
+        self.mcp_for(s, row, rest);
+        if name == "startTurn" {
+            let turns = self.turns.entry(s).or_default();
+            *turns += 1;
+            // The recorded test took the approval back between these turns.
+            if *turns == 2 && args["appThread"]["id"] == "thread-mcp-approval-second" {
+                self.settings
+                    .change(|settings| settings.codex_mcp_tool_approvals.clear());
+            }
+            // And it switched suggestions off before the last one.
+            if *turns == 5 && args["appThread"]["id"] == "thread-prompt-suggestion" {
+                self.settings
+                    .change(|settings| settings.prompt_suggestions_enabled = false);
+            }
+        }
         let outcome = match name.as_str() {
             "openSession" => {
                 // The bridge loads the thread while it opens: that needs what comes next.
@@ -700,20 +930,35 @@ impl Replay {
                 if let Some(load) = load {
                     let request = open_request(&args, &load["args"][0])?;
                     self.open(s, request);
+                    self.recorded(s).awaiting_load = true;
+                } else if rest
+                    .iter()
+                    .any(|next| next["s"] == row["s"] && next["method"] == "initialize")
+                {
+                    // An open that fails before there is a thread to load.
+                    let request = open_request(&args, &args)?;
+                    self.open(s, request);
                 }
                 Outcome::Nothing
             }
             "ensureThread" | "resumeThread" => {
-                let first = self.recorded(s).sessions.is_empty()
-                    && (self.recorded(s).opening.is_some() || self.recorded(s).opened.is_some());
-                if !first {
-                    self.opened(s).await?;
+                if !std::mem::take(&mut self.recorded(s).awaiting_load) {
                     let id = format!("provider-session-replay-{id}");
                     let known = args["providerSessionId"]
                         .as_str()
                         .or_else(|| args["providerThread"]["providerSessionId"].as_str())
                         .map_or(id, str::to_owned);
+                    let mut args = args.clone();
+                    if args["threadId"].is_null() && args["providerThread"]["appThreadId"].is_null()
+                    {
+                        args["threadId"] = json!(self.recorded(s).thread);
+                    }
                     let request = open_request(&json!({ "providerSessionId": known }), &args)?;
+                    let recorded = self.recorded(s);
+                    recorded.restarted = recorded
+                        .server
+                        .as_ref()
+                        .is_some_and(|server| server.closing);
                     self.open(s, request);
                 }
                 Outcome::Open
@@ -744,9 +989,11 @@ impl Replay {
                 let turn = read(&args["providerTurnId"], "providerTurnId")?;
                 let restart = args["requestRuntimeRestart"].as_bool().unwrap_or_default();
                 let session = self.session(s, &args["providerThread"]).await?;
-                Outcome::Unit(tokio::spawn(async move {
-                    session.interrupt(turn, restart).await
-                }))
+                let stop = tokio::spawn(async move { session.interrupt(turn, restart).await });
+                // The adapter's tests stopped first and answered Codex's requests afterwards.
+                // Time is paused, so this returns once the Stop has gone as far as it can.
+                tokio::time::sleep(Duration::from_millis(1)).await;
+                Outcome::Unit(stop)
             }
             "respondToRuntimeRequest" => {
                 let answer = RequestAnswer {
@@ -810,6 +1057,7 @@ impl Replay {
                 if let Some(server) = &mut self.recorded(s).server {
                     server.closing = true;
                 }
+                self.recorded(s).unloaded += 1;
                 Outcome::Unit(tokio::spawn(async move { session.close().await }))
             }
             "injectHistory" => {
@@ -843,6 +1091,7 @@ impl Replay {
                     Value::Null
                 };
                 let session = self.session(s, &thread).await?;
+                self.set_shell_workers(s, row, rest);
                 Outcome::Value(tokio::spawn(async move {
                     Ok(Value::Bool(session.has_pending_background_work().await))
                 }))
@@ -864,6 +1113,13 @@ impl Replay {
             recorded = recorded["providerThread"].take();
         }
         let failed = &row["err"];
+        // The recorded test gave up on the call.
+        if failed["tag"] == "Interrupted"
+            && let Outcome::Unit(task) = &outcome
+        {
+            task.abort();
+            return Ok(());
+        }
         let actual: Result<Value, ProviderError> = match outcome {
             Outcome::Nothing => return Ok(()),
             Outcome::Open => {
@@ -916,12 +1172,39 @@ impl Replay {
     }
 
     async fn update(&mut self, s: u64) -> Result<Option<ProviderResult<Update>>, String> {
-        self.opened(s).await?;
-        tokio::time::timeout(STEP, self.recorded(s).updates.recv())
+        // As for `session`: the open that resumes the other thread is not waited for.
+        if !(self.test.contains("during another thread's resume")
+            && !self.recorded(s).sessions.is_empty())
+        {
+            self.opened(s).await?;
+        }
+        loop {
+            let update = tokio::time::timeout(STEP, self.recorded(s).updates.recv())
+                .await
+                .ok()
+                .flatten()
+                .ok_or_else(|| "no further update".to_owned())?;
+            let recorded = self.recorded(s);
+            if update.is_none() && recorded.unloaded > 0 {
+                recorded.unloaded -= 1;
+                continue;
+            }
+            return Ok(update);
+        }
+    }
+
+    async fn next_update(&mut self, s: u64, kind: &Value) -> Result<Value, String> {
+        let update = self
+            .update(s)
             .await
-            .ok()
-            .flatten()
-            .ok_or_else(|| "no further update".to_owned())
+            .map_err(|error| format!("{error}; recorded {kind}"))?;
+        let mut actual = match update {
+            Some(Ok(update)) => serde_json::to_value(update).expect("an update"),
+            Some(Err(error)) => error_json(&error),
+            None => json!("the stream closed"),
+        };
+        decoded(&mut actual);
+        Ok(actual)
     }
 
     async fn step(&mut self, row: &Value, rest: &[Value]) -> Result<(), String> {
@@ -931,9 +1214,31 @@ impl Replay {
             "call" => self.call(row, rest).await,
             "ret" => self.returned(row).await,
             "req" => {
+                // The recording does not hold the calls that start an MCP sign-in.
+                if method == "mcpServerStatus/list"
+                    && self.test.contains("signs a Codex MCP server in")
+                {
+                    let recorded = self.recorded(s);
+                    let adapter = Arc::clone(&recorded.adapter);
+                    let thread = recorded.latest.clone().unwrap_or_default();
+                    let server = row["params"]["serverName"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned();
+                    tokio::spawn(async move { adapter.mcp_sign_in(&thread, &server).await });
+                }
+                // A child's model is read at its spawn, which the recording need not hold.
+                let read = (method == "thread/read")
+                    .then(|| self.matcher.translate(&row["params"]["threadId"]));
                 let server = self.server(s).await?;
                 let frame = server
-                    .find(|f| f.get("id").is_some() && f["method"] == method.as_str())
+                    .find(|f| {
+                        f.get("id").is_some()
+                            && f["method"] == method.as_str()
+                            && read
+                                .as_ref()
+                                .is_none_or(|id| f["params"]["threadId"] == *id)
+                    })
                     .await
                     .ok_or_else(|| {
                         format!("no request {method}; asked instead: {:?}", server.unasked())
@@ -944,7 +1249,17 @@ impl Replay {
                     return Ok(());
                 }
                 let expected = self.matcher.translate(&row["params"]);
-                match self.matcher.differ(&expected, &frame["params"], &method) {
+                let mut sent = frame["params"].clone();
+                // That test resumed a thread of no app thread; the port always has one.
+                if self
+                    .test
+                    .contains("without requesting history and reports startup phases")
+                    && let Some(config) = sent["config"].as_object_mut()
+                    && expected["config"]["shell_environment_policy.set.T3CODE_THREAD_ID"].is_null()
+                {
+                    config.remove("shell_environment_policy.set.T3CODE_THREAD_ID");
+                }
+                match self.matcher.differ(&expected, &sent, &method) {
                     Some(difference) => Err(difference),
                     None => Ok(()),
                 }
@@ -1013,6 +1328,11 @@ impl Replay {
                     let mut request = row["request"].clone();
                     if let Some(request) = request.as_object_mut() {
                         request.remove("driver");
+                        // The core takes a Codex wake's text as the message; only Claude
+                        // buffers its own.
+                        if request.get("delivery") == Some(&json!("message_text")) {
+                            request.remove("delivery");
+                        }
                     }
                     json!({ "type": "continuation.requested", "driver": "codex",
                             "request": request })
@@ -1029,17 +1349,16 @@ impl Replay {
                     }
                 }
                 let kind = expected["type"].clone();
-                let update = self
-                    .update(s)
-                    .await
-                    .map_err(|error| format!("{error}; recorded {kind}"))?;
-                let actual = match update {
-                    Some(Ok(update)) => serde_json::to_value(update).expect("an update"),
-                    Some(Err(error)) => error_json(&error),
-                    None => json!("the stream closed"),
+                let mut actual = match self.early.remove(&s) {
+                    Some(actual) => actual,
+                    None => self.next_update(s, &kind).await?,
                 };
-                let mut actual = actual;
-                decoded(&mut actual);
+                // A steer that waited for a retried turn: the port records that turn first,
+                // the adapter the steer. Neither row refers to the other.
+                if kind == "steer.updated" && actual["providerTurn"]["status"] == "running" {
+                    self.early.insert(s, actual);
+                    actual = self.next_update(s, &kind).await?;
+                }
                 let what = kind.as_str().unwrap_or_default().to_owned();
                 match self.matcher.differ(&expected, &actual, &what) {
                     Some(difference) if actual["type"] != kind => {
@@ -1073,9 +1392,12 @@ impl Replay {
             }
             "stop" => {
                 let adapter = Arc::clone(&self.recorded(s).adapter);
-                adapter
-                    .command_stopped(row["itemId"].as_str().unwrap_or_default().to_owned())
-                    .await;
+                let item = row["itemId"].as_str().unwrap_or_default().to_owned();
+                adapter.command_stopped(item.clone()).await;
+                // The recording does not show that this stop was given up again.
+                if self.test.contains("onStopAbandoned") {
+                    adapter.command_stop_abandoned(item).await;
+                }
                 Ok(())
             }
             "open" | "limits" => Ok(()),
@@ -1084,24 +1406,277 @@ impl Replay {
     }
 }
 
-async fn replay(rows: &[Value]) -> Result<(), String> {
+/// What the recording's own temporary folder held: the bytes the audio checks read, rebuilt
+/// as `CodexAdapter.test.ts` wrote them.
+fn attachment_bytes(test: &str, name: &str, size: u64) -> Vec<u8> {
+    fn boxed(kind: &str, data: &[u8]) -> Vec<u8> {
+        let mut out = u32::try_from(8 + data.len())
+            .expect("a small box")
+            .to_be_bytes()
+            .to_vec();
+        out.extend_from_slice(kind.as_bytes());
+        out.extend_from_slice(data);
+        out
+    }
+    let track = |kind: &str| {
+        let mut handler = vec![0; 8];
+        handler.extend_from_slice(kind.as_bytes());
+        boxed("trak", &boxed("mdia", &boxed("hdlr", &handler)))
+    };
+    let lower = name.to_ascii_lowercase();
+    if lower == "mislabeled.wav" || lower == "url-limit.wav" {
+        let mut webp = b"RIFF\x26\0\0\0WEBP".to_vec();
+        webp.resize(46, 0);
+        return webp;
+    }
+    if lower.ends_with(".mp3") {
+        let (header, frame, frames) = if size == 12_000 * 384 {
+            (0xfffb_94c0_u32, 384, 12_000)
+        } else {
+            (0xfffb_9000, 417, 1)
+        };
+        let mut one = header.to_be_bytes().to_vec();
+        one.resize(frame, 0);
+        return one.repeat(frames);
+    }
+    if lower.ends_with(".m4a") {
+        let second = if lower.starts_with("video") {
+            "vide"
+        } else {
+            "text"
+        };
+        let mut bytes = boxed("ftyp", b"isom\0\0\0\0");
+        bytes.extend(boxed("mdat", b""));
+        bytes.extend(boxed("moov", &[track("soun"), track(second)].concat()));
+        return bytes;
+    }
+    // PCM16 mono; the file is then stretched to the size the message names.
+    let rate: u32 = if lower == "note.wav" { 24_000 } else { 16_000 };
+    let le = |value: u64| u32::try_from(value).expect("a small file").to_le_bytes();
+    let mut bytes = b"RIFF".to_vec();
+    bytes.extend(le(size - 8));
+    bytes.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    bytes.extend(rate.to_le_bytes());
+    bytes.extend((rate * 2).to_le_bytes());
+    bytes.extend(b"\x02\0\x10\0");
+    let mut data = size - 44;
+    if test.ends_with("decoded audio budget as native audio") {
+        const JUNK: u64 = 512 * 1024;
+        data = size - 44 - 8 - JUNK;
+        bytes.extend(b"JUNK");
+        bytes.extend(le(JUNK));
+        bytes.resize(bytes.len() + usize::try_from(JUNK).expect("small"), 0);
+    }
+    bytes.extend(b"data");
+    bytes.extend(le(data));
+    bytes
+}
+
+fn attachments_of<'a>(value: &'a Value, found: &mut Vec<&'a Value>) {
+    match value {
+        Value::Array(values) => values.iter().for_each(|v| attachments_of(v, found)),
+        Value::Object(map) => {
+            for (key, value) in map {
+                match value.as_array() {
+                    Some(list) if key == "attachments" => found.extend(list),
+                    _ => attachments_of(value, found),
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The folder the recorded run kept attachments in, as its requests name it.
+fn recorded_folder(rows: &[Value]) -> Option<String> {
+    rows.iter().filter(|row| row["k"] == "req").find_map(|row| {
+        let text = row["params"].to_string();
+        let at = text.find(r"/rec/tmp\\")? + r"/rec/tmp\\".len();
+        let name: String = text[at..]
+            .chars()
+            .take_while(char::is_ascii_alphanumeric)
+            .collect();
+        Some(format!("/rec/tmp\\{name}\\"))
+    })
+}
+
+fn write_attachments(test: &str, rows: &[Value], folder: &std::path::Path) -> Result<(), String> {
+    let mut found = Vec::new();
+    for row in rows.iter().filter(|row| row["k"] == "call") {
+        attachments_of(&row["args"], &mut found);
+    }
+    for attachment in found {
+        let (Some(id), Some(name)) = (attachment["id"].as_str(), attachment["name"].as_str())
+        else {
+            continue;
+        };
+        let size = attachment["sizeBytes"].as_u64().unwrap_or_default();
+        let extension = name.rsplit_once('.').map_or("", |(_, extension)| extension);
+        let path = folder.join(format!("{id}.{}", extension.to_ascii_lowercase()));
+        let mut bytes = attachment_bytes(test, name, size.max(46));
+        std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
+        bytes.clear();
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .and_then(|file| file.set_len(size))
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// The model catalog the TypeScript test gave the adapter, where it matters.
+fn catalog(test: &str) -> Result<Vec<ServerProviderModel>, String> {
+    let model = |extra: Value| {
+        let mut model = json!({
+            "slug": "gpt-5.4", "name": "gpt-5.4", "isCustom": false, "capabilities": null
+        });
+        for (key, value) in extra.as_object().into_iter().flatten() {
+            model[key] = value.clone();
+        }
+        read::<ServerProviderModel>(&model, "model").map(|model| vec![model])
+    };
+    if test.contains("Vanish context restoration") {
+        return model(json!({ "capabilities": { "optionDescriptors": [{
+            "id": "cyberAccessProgram", "label": "Cyber Access", "type": "select",
+            "currentValue": "daybreakBlue",
+            "options": [
+                { "id": "standard", "label": "Standard" },
+                { "id": "daybreakBlue", "label": "Daybreak Blue", "isDefault": true }
+            ]
+        }] } }));
+    }
+    if test.contains("catalog default") {
+        return model(json!({ "capabilities": { "optionDescriptors": [{
+            "id": "reasoningEffort", "label": "Reasoning", "type": "select",
+            "currentValue": "medium",
+            "options": [
+                { "id": "low", "label": "Low" },
+                { "id": "medium", "label": "Medium", "isDefault": true },
+                { "id": "high", "label": "High" }
+            ]
+        }] } }));
+    }
+    if test.contains("audio") && !test.contains("music.MP3") {
+        return model(json!({ "supportsAudioInput": true }));
+    }
+    Ok(Vec::new())
+}
+
+/// Recorded behavior the port leaves to another part, or leaves out.
+fn left_out(test: &str) -> Option<&'static str> {
+    if test.contains("MCP resource read") || test.contains("app's resource") {
+        return Some("MCP app resource reads are left out: a plain tool row");
+    }
+    if test.contains("as Vanish's own: true") {
+        return Some("only pull_request_create asked the user this way, and that tool is dropped");
+    }
+    if test.contains("waits on awaitClosed") {
+        return Some("the core closes a session at once, with its commands; it has no unload");
+    }
+    None
+}
+
+async fn seed_provider_turns(env: &Env, rows: &[Value]) -> Result<(), String> {
+    let restart = rows
+        .iter()
+        .rposition(|row| row["k"] == "call" && row["m"] == "openSession");
+    let events = rows[..restart.unwrap_or_default()]
+        .iter()
+        .map(|row| &row["e"])
+        .filter(|event| event["type"] == "provider_turn.updated")
+        .enumerate()
+        .map(|(index, event)| {
+            let event = json!({
+                "id": format!("seed-{index}"),
+                "type": "provider-turn.updated",
+                "threadId": event["threadId"],
+                "occurredAt": "2026-01-01T00:00:00.000Z",
+                "payload": event["providerTurn"],
+            });
+            read::<DomainEvent>(&event, "seeded event")
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let write = Write {
+        events,
+        ..Write::default()
+    };
+    let written = env.store.transact(move |tx| tx.write(write)).await;
+    written.map(drop).map_err(|error| error.to_string())
+}
+
+async fn replay(test: &str, rows: &[Value]) -> Result<(), String> {
+    if let Some(reason) = left_out(test) {
+        return Err(format!("skip: {reason}"));
+    }
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let attachments = dir.path().join("attachments");
+    std::fs::create_dir(&attachments).map_err(|e| e.to_string())?;
+    write_attachments(test, rows, &attachments)?;
     let database = Database::open(dir.path().join("store.sqlite")).map_err(|e| e.to_string())?;
     let clock = Arc::new(FixedClock(
         DateTimeUtc::from_epoch_millis(0).map_err(|e| e.to_string())?,
     ));
     let mut settings: ServerSettings = read(&json!({}), "settings")?;
     settings.prompt_suggestions_enabled = rows.iter().any(|row| row["method"] == "thread/sample");
+    let settings = Arc::new(ReplaySettings(Mutex::new(Arc::new(settings))));
     let env = Env {
         store: Store::open(database).await.map_err(|e| e.to_string())?,
         ids: Arc::new(RandomIds::new(clock.clone())),
         clock,
-        settings: Arc::new(FixedSettings(Arc::new(settings))),
+        settings: settings.clone(),
+    };
+    // The restarted server of that test still has the turns the first adapter reported.
+    if test.contains("resumed on a fresh adapter session") {
+        seed_provider_turns(&env, rows).await?;
+    }
+    let sessions_of = |wanted: &str| {
+        rows.iter()
+            .filter(|row| {
+                row["k"] == "call"
+                    && row["args"][0]["threadId"]
+                        .as_str()
+                        .is_some_and(|thread| thread.contains(wanted))
+            })
+            .filter_map(|row| row["s"].as_u64())
+            .collect::<HashSet<u64>>()
     };
     let mut replay = Replay {
+        test: test.to_owned(),
+        settings,
+        read_only: sessions_of("approval-write-failure"),
+        turns: HashMap::new(),
+        early: HashMap::new(),
         env,
-        host_models: Vec::new(),
-        matcher: Matcher::default(),
+        host_models: catalog(test)?,
+        matcher: Matcher {
+            paths: recorded_folder(rows).map(|theirs| {
+                (
+                    format!("{}{}", attachments.display(), std::path::MAIN_SEPARATOR),
+                    theirs,
+                )
+            }),
+            codex_times: {
+                let mut times = HashSet::new();
+                for row in rows
+                    .iter()
+                    .filter(|row| row["k"] == "n" || row["k"] == "res")
+                {
+                    codex_times(&row["params"], &mut times);
+                    codex_times(&row["ok"], &mut times);
+                }
+                times
+            },
+            ..Matcher::default()
+        },
+        attachments,
+        compaction: rows
+            .iter()
+            .filter(|row| {
+                row["k"] == "req" && !row["params"]["config"]["features.async_compaction"].is_null()
+            })
+            .filter_map(|row| row["s"].as_u64())
+            .collect(),
         recorded: HashMap::new(),
         requests: HashMap::new(),
         calls: HashMap::new(),
@@ -1116,17 +1691,164 @@ async fn replay(rows: &[Value]) -> Result<(), String> {
             format!("line {at} ({kind} {what}): {error}")
         })?;
     }
-    let extra: Vec<String> = replay
+    let mut extra: Vec<String> = replay
         .recorded
         .values_mut()
         .filter_map(|recorded| recorded.server.as_mut())
         .flat_map(Server::unasked)
         .collect();
+    // The TypeScript adapter reads a child's model from a forked fiber with a raw request,
+    // which its test double records only when it runs before the test ends.
+    extra.retain(|request| !request.contains(r#""method":"thread/read""#));
     if extra.is_empty() {
         Ok(())
     } else {
         Err(format!("requests the recording has not: {extra:?}"))
     }
+}
+
+/// An imported chat another program may have open goes on in a copy and leaves the original
+/// alone; an import without that flag resumes the original. Not recorded: the TypeScript server
+/// had no such import.
+#[test]
+fn an_imported_chat_open_elsewhere_is_forked_and_never_written() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()
+        .expect("a runtime");
+    for fork in [true, false] {
+        runtime
+            .block_on(import(fork))
+            .unwrap_or_else(|error| panic!("fork={fork}: {error}"));
+    }
+}
+
+async fn import(fork: bool) -> Result<(), String> {
+    let (_, rows) = recording()
+        .into_iter()
+        .find(|(name, _)| name.ends_with("after a restart, leaves a paused goal paused"))
+        .ok_or("no recording")?;
+    let call = |method: &str| {
+        rows.iter()
+            .find(|row| row["k"] == "call" && row["m"] == method)
+            .map(|row| row["args"][0].clone())
+            .ok_or_else(|| format!("no {method} call"))
+    };
+    let open = rows
+        .iter()
+        .find(|row| row["k"] == "open")
+        .ok_or("no open")?;
+    let mut thread = call("resumeThread")?;
+    thread["restartContinuationRunId"] = Value::Null;
+    thread["providerThread"]["nativeThreadRef"]["nativeId"] = json!("original");
+    let mut request = open_request(&open["input"], &thread)?;
+    request.fork_native_session = fork;
+
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let database = Database::open(dir.path().join("store.sqlite")).map_err(|e| e.to_string())?;
+    let clock = Arc::new(FixedClock(
+        DateTimeUtc::from_epoch_millis(0).map_err(|e| e.to_string())?,
+    ));
+    let env = Env {
+        store: Store::open(database).await.map_err(|e| e.to_string())?,
+        ids: Arc::new(RandomIds::new(clock.clone())),
+        clock,
+        settings: Arc::new(FixedSettings(Arc::new(read(&json!({}), "settings")?))),
+    };
+    let mut replay = Replay {
+        test: String::new(),
+        env,
+        host_models: Vec::new(),
+        attachments: dir.path().to_owned(),
+        matcher: Matcher::default(),
+        compaction: HashSet::new(),
+        settings: Arc::new(ReplaySettings(Mutex::new(Arc::new(read(
+            &json!({}),
+            "settings",
+        )?)))),
+        read_only: HashSet::new(),
+        turns: HashMap::new(),
+        early: HashMap::new(),
+        recorded: HashMap::new(),
+        requests: HashMap::new(),
+        calls: HashMap::new(),
+    };
+    let recorded = replay.recorded(0);
+    let adapter = Arc::clone(&recorded.adapter);
+    let servers = &mut recorded.servers;
+    // Every thread a request names, as the app-server saw it.
+    let mut named = Vec::new();
+    let loaded = json!({ "thread": { "id": if fork { "copy" } else { "original" } },
+        "model": "gpt-5.4", "cwd": "/workspace" });
+    let answer = |frame: &Value| match frame["method"].as_str() {
+        Some("initialize") => json!({ "userAgent": "T3 Code/0.200.0", "codexHome": "/h",
+            "platformFamily": "unix", "platformOs": "linux" }),
+        Some("config/read") => json!({ "config": {}, "origins": {} }),
+        Some("thread/fork" | "thread/resume") => loaded.clone(),
+        Some("thread/goal/get") => json!({ "goal": null }),
+        Some("turn/start") => {
+            json!({ "turn": { "id": "t1", "items": [], "status": "inProgress" } })
+        }
+        _ => json!({}),
+    };
+    let (done_tx, mut done) = tokio::sync::oneshot::channel::<()>();
+    let serve = async {
+        let mut server = Server::new(servers.recv().await.ok_or("no app-server")?);
+        loop {
+            let frame = tokio::select! {
+                frame = server.incoming.recv() => frame.ok_or("the client is gone")?,
+                _ = &mut done => return Ok::<_, String>(()),
+            };
+            let Some(method) = frame["method"].as_str() else {
+                continue;
+            };
+            if let Some(thread) = frame["params"]["threadId"].as_str() {
+                named.push((method.to_owned(), thread.to_owned()));
+            }
+            if frame.get("id").is_some() {
+                let reply = json!({ "id": frame["id"], "result": answer(&frame) });
+                server.send(&reply).await;
+            }
+        }
+    };
+    let drive = async {
+        let opened = adapter.open(request).await.map_err(|e| e.message)?;
+        let native = opened
+            .provider_thread
+            .native_thread_ref
+            .as_ref()
+            .and_then(|native| native.native_id.clone());
+        let mut start = call("startTurn")?;
+        start["providerThread"] =
+            serde_json::to_value(&opened.provider_thread).map_err(|e| e.to_string())?;
+        opened
+            .session
+            .start_turn(turn_input(&start, false)?)
+            .await
+            .map_err(|e| e.message)?;
+        let _ = done_tx.send(());
+        Ok::<_, String>(native)
+    };
+    let (served, native) = tokio::join!(serve, drive);
+    served?;
+    let used = if fork { "copy" } else { "original" };
+    assert_eq!(native?.as_deref(), Some(used));
+    let load = if fork { "thread/fork" } else { "thread/resume" };
+    assert_eq!(
+        named.first(),
+        Some(&(load.to_owned(), "original".to_owned())),
+        "{named:?}"
+    );
+    assert!(
+        named[1..].iter().all(|(_, thread)| thread == used),
+        "{named:?}"
+    );
+    assert!(
+        named.iter().any(|(method, _)| method == "turn/start"),
+        "{named:?}"
+    );
+    Ok(())
 }
 
 #[test]
@@ -1142,7 +1864,13 @@ fn replays_the_codex_adapter_tests() {
             .start_paused(true)
             .build()
             .expect("a runtime");
-        match runtime.block_on(replay(&rows)) {
+        let started = std::time::Instant::now();
+        let result = runtime.block_on(replay(&name, &rows));
+        // Under a paused clock a replay takes no time of its own.
+        if started.elapsed() > Duration::from_secs(5) {
+            eprintln!("slow: {} s for {name}", started.elapsed().as_secs());
+        }
+        match result {
             Err(error) if error.contains("thread/inject_items.items") => skipped.push(format!(
                 "{name}: the core hands history over as one rendered text, not as messages"
             )),

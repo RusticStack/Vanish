@@ -38,7 +38,7 @@ The tools Vanish gives to the agents of Claude Code, Codex and Antigravity, as o
 
 ## Later
 
-`preview_*`, `html_preview`, `html_render`, `device_*`; other machines (`environmentId` and
+`html_preview`, `html_render`, `device_*`; other machines (`environmentId` and
 `vanish_environment_link*`, `vanish_thread_handoff`); signing in to the user's MCP servers for the
 agents (the gateway). `user_tools` hands these servers to the programs as they are.
 
