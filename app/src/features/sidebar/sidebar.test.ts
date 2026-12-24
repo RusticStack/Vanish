@@ -43,7 +43,7 @@ test("a thread's details go when it is opened, and come back with the pointer", 
   // Longer than a resting pointer takes to open them.
   await app.wait(1000);
   expect(app.shows("Error occurred")).toBe(false);
-  await app.hover("role:button[Search]");
+  await app.hover("role:button[Write the setup guide]");
   await app.hover(row);
   await app.waitFor("Error occurred");
 });
