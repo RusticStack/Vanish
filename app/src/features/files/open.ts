@@ -185,7 +185,6 @@ export const editorEntries = (server: string, path: string, place: FilePlace = {
       },
     }));
 
-/** The entries of the menu on a file's name or link, in the original's order. */
 /** What the file manager is called where the chat's files are, when that is this computer. */
 export function revealLabelOf(chat: ChatRef | null) {
   const folder = folderNow(workspaceOf(chat));

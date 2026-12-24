@@ -754,7 +754,7 @@ fn worktree_files(
 }
 
 /// A workspace too large for one listing keeps its links and newest files, with the
-/// folders that lead to them, as the original's ranking did.
+/// folders that lead to them.
 fn whole_listing(view: &View) -> Entries {
     let index = &*view.index;
     let over = index.files.len() + index.dirs.len() > LIST_MAX_ENTRIES;

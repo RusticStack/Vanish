@@ -1,4 +1,4 @@
-//! Listing, searching and browsing, with the cases of `WorkspaceEntries.test.ts`.
+//! Listing, searching and browsing.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 

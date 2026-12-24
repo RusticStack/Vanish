@@ -1,4 +1,4 @@
-// What the composer reads and asks, by names of packages/contracts. A module of vanish-native
+// What the composer reads and asks, by the names of vanish-contracts. A module of vanish-native
 // fills it in; `fixture.ts` does with invented data for tests and pictures.
 import type { ChatRef, DraftContext, DraftFile, Provider } from "../../shell/api";
 import type { DraftGroup } from "../../shell/draft-group";

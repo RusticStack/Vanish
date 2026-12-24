@@ -1,4 +1,4 @@
-//! The process runner against real commands: the behaviors of `processRunner.test.ts`.
+//! The process runner against real commands.
 // Clippy allows these in tests, but not in their helper functions.
 #![allow(clippy::unwrap_used, clippy::panic)]
 

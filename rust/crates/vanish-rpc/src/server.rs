@@ -452,7 +452,7 @@ impl<S: Service> Connection<S> {
         let full = {
             let mut requests = lock(&self.requests);
             if requests.contains_key(&id) {
-                // Effect interrupts the whole connection here.
+                // The protocol ends the whole connection here.
                 return Err((close_code::GOING_AWAY, "request id already in use"));
             }
             let full = requests.len() >= self.options.max_requests;

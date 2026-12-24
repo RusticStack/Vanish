@@ -1,4 +1,4 @@
-//! Reading and writing JSON the way the JavaScript peers do.
+//! Reading and writing JSON as JavaScript does, whose numbers and strings the wire has.
 
 use std::borrow::Cow;
 
@@ -7,7 +7,7 @@ use serde::{Serialize, Serializer};
 
 use crate::types::EffectOption;
 
-/// Parses JSON from a JavaScript peer.
+/// Parses JSON that JavaScript may have written.
 ///
 /// JavaScript strings may hold half of a surrogate pair, which Rust strings cannot.
 /// Such a half becomes U+FFFD instead of failing the whole message.

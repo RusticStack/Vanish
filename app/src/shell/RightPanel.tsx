@@ -116,7 +116,7 @@ export function RightPanel(props: { sheet?: boolean }) {
   const active = computed(() => panel().surfaces.find((surface) => surface.id === panel().active) ?? null);
   const addItems = (): MenuEntry[] =>
     offered.map(([kind, info]) => ({ label: info.title, icon: info.icon, disabled: kind === "thread" && !sideChats(), onSelect: () => openKind(kind) }));
-  // Shortcuts go to the panel once it was pressed, as in the original: find, zoom of a page.
+  // Shortcuts go to the panel once it was pressed: find, zoom of a page.
   const area = focusWithin();
   let body: ViewRef | undefined;
   provideKeyContext("previewFocus", () => area.focused() && active() !== null && active()!.kind !== "thread");

@@ -1,4 +1,4 @@
-// Pictures of every state, to compare with the web app. They need `--target`.
+// Pictures of every state. They need `--target`.
 import { open, test, type OpenOptions } from "nsh/test";
 
 // Under builds the drawing is slow.

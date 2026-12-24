@@ -45,7 +45,7 @@ fn elicitations() {
     }
 }
 
-/// Our windows as the TypeScript contract writes numbers.
+/// Our windows with numbers written as in the recordings.
 fn windows_json(windows: &[crate::event::UsageWindow]) -> Value {
     let mut value = serde_json::to_value(windows).unwrap();
     for window in value.as_array_mut().unwrap() {

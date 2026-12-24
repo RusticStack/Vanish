@@ -1,6 +1,6 @@
-//! The client against a fake Vanish server, for what today's server cannot show: the quiet
-//! background connection, counted in wake-ups and frames, and measurements under load. The
-//! server's payloads are recordings of the TypeScript server (tests/fixtures).
+//! The client against a fake Vanish server, for what a real one cannot show: the quiet background
+//! connection, counted in wake-ups and frames, and measurements under load. The server's payloads
+//! are recordings (tests/fixtures).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::net::SocketAddr;

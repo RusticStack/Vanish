@@ -1,5 +1,4 @@
-//! What an action does to the chosen chats, and what takes it back (`Sidebar.tsx`,
-//! `useThreadActions.ts`, `threadUndo.ts`).
+//! What an action does to the chosen chats, and what takes it back.
 
 use crate::contracts::DateTimeUtc;
 use crate::{ChatKey, ServerSnapshot, ThreadCommand};

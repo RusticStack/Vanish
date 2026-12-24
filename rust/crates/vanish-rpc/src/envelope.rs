@@ -1,4 +1,4 @@
-//! The Effect RPC envelopes, as `RpcSerialization.layerJson` puts them on the wire.
+//! The Effect RPC envelopes as they are on the wire, in JSON.
 
 use std::fmt;
 use std::sync::Arc;

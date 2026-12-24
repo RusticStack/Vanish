@@ -1,5 +1,5 @@
-//! Who calls a tool and what they may do (`McpToolAccess.ts`, `threadAccess.ts`). An agent may
-//! do what its chat may: with full access that is everything the user may.
+//! Who calls a tool and what they may do. An agent may do what its chat may: with full access that
+//! is everything the user may.
 
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};

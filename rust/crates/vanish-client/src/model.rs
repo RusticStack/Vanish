@@ -165,7 +165,7 @@ impl Default for ConnectionStatus {
 }
 
 impl ConnectionStatus {
-    /// The line the original shows for this state.
+    /// The line shown for this state.
     #[must_use]
     pub fn text(&self) -> String {
         let error = self

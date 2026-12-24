@@ -1,6 +1,5 @@
-//! Which action a folder offers, why one is off, and what is asked before it runs. The rules of
-//! `GitActionsControl.logic.ts` for an app that makes no pull requests and publishes no
-//! repository.
+//! Which action a folder offers, why one is off, and what is asked before it runs. The app makes no
+//! pull requests and publishes no repository, so neither is among them.
 
 use super::status::Status;
 use crate::files::kind::{self, Kind};

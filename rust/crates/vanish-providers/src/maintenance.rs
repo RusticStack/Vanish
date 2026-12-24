@@ -1,5 +1,4 @@
-//! Whether a program has a newer version, and updating it when the user asks. Replaces
-//! `maintenanceResolver.ts`, `providerMaintenanceRunner.ts` and what drivers added to them.
+//! Whether a program has a newer version, and updating it when the user asks.
 //!
 //! A program is updated by its owner only: by itself when it is the vendor's own installation, by
 //! npm when npm installed it. Everything else is left to the user, with the reason shown.

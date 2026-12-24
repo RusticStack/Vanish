@@ -1,9 +1,8 @@
-//! Told when a file or folder changes, also after it was replaced or its link moved
-//! (`watchDirectoryReplacements.ts`).
+//! Told when a file or folder changes, also after it was replaced or its link moved.
 //!
 //! A watch follows a folder's inode, so the parents are watched too and the watches are set up
-//! again when one of them now names something else. Only a path that is a link is also probed
-//! once a second, because no watch sees its ancestors change.
+//! again when one of them now names something else. Only a path that is a link is also probed once
+//! a second, because no watch sees its ancestors change.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};

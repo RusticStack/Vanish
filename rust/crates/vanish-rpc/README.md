@@ -26,7 +26,8 @@ Payloads stay encoded JSON; the crate knows no contract types.
 - Reconnecting and backoff belong to the connection supervisor; a `Client` is one socket.
 - Notification (`discard`) requests; trace fields are ignored.
 
-At most 4096 requests run at once per connection. Heartbeats and pongs are sent uncompressed, and an idle connection's compressor is freed.
+At most 4096 requests run at once per connection. Heartbeats and pongs are sent uncompressed, and an
+idle connection's compressor is freed.
 
 ## Tests
 

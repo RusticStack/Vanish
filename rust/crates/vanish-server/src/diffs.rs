@@ -1,5 +1,5 @@
-//! What the turns of a chat changed (`CheckpointDiffQuery.ts`): the patch between two checkpoints
-//! of its folder, and one for each further repository.
+//! What the turns of a chat changed: the patch between two checkpoints of its folder, and one for
+//! each further repository.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};

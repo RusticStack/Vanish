@@ -44,7 +44,7 @@ impl Tokens {
         }
     }
 
-    /// What repeated calls of one chat are told apart by (`requestNamespace`).
+    /// What repeated calls of one chat are told apart by.
     #[must_use]
     pub fn namespace(&self, origin: &Origin) -> String {
         format!("{}:{}", self.run, origin.thread_id)

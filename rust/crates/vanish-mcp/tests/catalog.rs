@@ -1,5 +1,5 @@
-//! The texts models read: the tools are the TypeScript server's in name and wording, every tool a
-//! text names exists, and the lists keep their size.
+//! The texts models read: the tools keep their recorded names and wording
+//! (`fixtures/catalog.json`), every tool a text names exists, and the lists keep their size.
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::collections::BTreeSet;

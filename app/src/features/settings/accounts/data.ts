@@ -1,5 +1,5 @@
 // What the providers page and the first run know about the owner's accounts, and what they can ask
-// for. Names follow packages/contracts (ServerProvider, ProviderAuthState, ProviderInstallState,
+// for. Names follow vanish-contracts (ServerProvider, ProviderAuthState, ProviderInstallState,
 // ServerProviderUsageLimits). Times are epoch milliseconds.
 import type { Accessor } from "nsh";
 import type { Provider } from "../../../shell/api";

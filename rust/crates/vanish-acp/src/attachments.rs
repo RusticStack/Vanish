@@ -1,6 +1,4 @@
 //! Turns a user's text and files into the content blocks of `session/prompt`.
-//!
-//! Replaces `buildAntigravityPrompt` in `AntigravityAcpSupport.ts`.
 
 use std::io;
 use std::path::{Path, PathBuf};

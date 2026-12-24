@@ -1,4 +1,4 @@
-//! Generated from the Effect schemas of `packages/contracts`, then maintained by hand.
+//! Generated once, then maintained by hand.
 #![allow(
     clippy::enum_variant_names,
     clippy::struct_field_names,

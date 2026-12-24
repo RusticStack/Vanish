@@ -74,7 +74,7 @@ pub fn account(driver: &str, more: Value) -> ServerProvider {
     serde_json::from_value(account).unwrap()
 }
 
-/// The user's settings, with `changes` to today's defaults.
+/// The user's settings, with `changes` to the defaults.
 pub fn settings(changes: Value) -> ServerSettings {
     let mut settings = serde_json::to_value(vanish_settings_defaults()).unwrap();
     let fields = settings.as_object_mut().unwrap();

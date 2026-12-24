@@ -1,5 +1,4 @@
-//! The pull requests of a chat: linking, listing and watching them (`toolkits/pullRequests`,
-//! `PullRequestWatchService.ts`).
+//! The pull requests of a chat: linking, listing and watching them.
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;

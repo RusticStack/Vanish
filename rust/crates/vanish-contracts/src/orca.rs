@@ -1,4 +1,4 @@
-//! Moving over from Orca ADE. Not in the TypeScript contracts.
+//! Moving over from Orca ADE.
 //!
 //! A scan stays small with hundreds of chats: no transcript paths, a session id only inside its
 //! key, a folder only where it differs from the project's, and titles cut.

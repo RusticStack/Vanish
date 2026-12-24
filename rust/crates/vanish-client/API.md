@@ -13,7 +13,7 @@ let client = Client::start(Options {
 })?;
 
 let server = ServerKey::new("this-pc");
-client.add_server(ServerTarget::new(server.clone(), "This PC", "ws://127.0.0.1:3773"));
+client.add_server(ServerTarget::new(server.clone(), "This PC", "ws://127.0.0.1:8264"));
 
 // On the UI thread, after on_changes:
 let changes = client.take_changes();

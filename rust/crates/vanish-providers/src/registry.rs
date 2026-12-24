@@ -1,5 +1,4 @@
-//! The accounts of the settings, how each is doing, and who hears about it. Replaces
-//! `ProviderRegistry.ts`, `ProviderInstanceRegistry.ts` and `managedProvider.ts`.
+//! The accounts of the settings, how each is doing, and who hears about it.
 //!
 //! Nothing runs by itself: an account is checked when it appears, when the user asks, and after
 //! something about it changed.

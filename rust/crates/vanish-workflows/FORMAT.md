@@ -129,8 +129,7 @@ Functions: `contains(a, b)`, `starts_with`, `ends_with`, `length`, `lower`, `jso
 Put these in a command step, or split the workflow:
 
 - arbitrary code between steps, arithmetic, sorting or reshaping data (`jq` in a command);
-- a shared key-value store with atomic updates (the old `store`), and queries over other runs
-  (the old `runs()`);
+- a shared key-value store with atomic updates, and queries over other runs;
 - starting on a new issue or pull request (a schedule and `gh`), and reading, commenting or
   merging them (`gh` in a command or an agent step);
 - loops without an upper bound, recursion on a computed step list, catching a failure of `ask`,

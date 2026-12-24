@@ -1,4 +1,4 @@
-//! The watch against what `pullRequestWatch.ts` answered for the same random histories.
+//! The watch against recorded answers for the same random histories.
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -79,7 +79,7 @@ fn matches_the_typescript_watch() -> Result<(), serde_json::Error> {
             let kinds: Vec<&str> = report.changes.iter().map(Change::kind).collect();
             assert_eq!(kinds, step.kinds, "sequence {s} step {i}");
             assert_eq!(report.exhausted, step.exhausted, "sequence {s} step {i}");
-            // The fixture leaves out what TypeScript leaves undefined; both read as the default.
+            // The fixture leaves out what is undefined; both read as the default.
             assert_eq!(report.next, step.next, "sequence {s} step {i}");
             if let Some(expected) = step.message {
                 let wake = message(

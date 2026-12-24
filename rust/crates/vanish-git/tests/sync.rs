@@ -297,7 +297,7 @@ async fn adds_remotes_as_recorded() {
 async fn refreshes_a_checked_out_branch_as_recorded() {
     let recording = &Recording::open("refresh_checked_out_branch");
 
-    // `target` is where `origin/main` moved to; both sides compute it from the same history.
+    // `target` is where `origin/main` moved to.
     type Change = fn(&Path);
     let cases: Vec<(&str, Change, Value)> = vec![
         ("fast forward", |_| {}, json!({})),

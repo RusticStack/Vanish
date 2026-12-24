@@ -1,5 +1,4 @@
-//! Keybinding rules: parsing, the defaults, and what is sent to clients
-//! (`packages/shared/src/keybindings.ts`).
+//! Keybinding rules: parsing, the defaults, and what is sent to clients.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;

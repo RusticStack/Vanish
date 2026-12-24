@@ -1,4 +1,4 @@
-//! Digests and sparse settings against `fixtures/extra.json`, produced by the TypeScript.
+//! Digests and sparse settings against the recorded ones of `fixtures/extra.json`.
 
 // Clippy allows these only inside test functions; the helpers here are test code too.
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]

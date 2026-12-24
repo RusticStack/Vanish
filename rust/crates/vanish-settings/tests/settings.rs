@@ -1,4 +1,4 @@
-//! The settings service on a temporary folder, and patches compared with the TypeScript.
+//! The settings service on a temporary folder, and patches compared with recorded ones.
 
 #![allow(
     clippy::unwrap_used,
