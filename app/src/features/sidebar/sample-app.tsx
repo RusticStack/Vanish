@@ -5,7 +5,9 @@ import "../../shell/provide";
 import { mount } from "nsh";
 import { Shell } from "../../shell/Shell";
 import { provideSidebarData } from "./data";
-import { sampleSidebar } from "./sample";
+import { provideMachines } from "./machines";
+import { sampleMachines, sampleSidebar } from "./sample";
 
 provideSidebarData(sampleSidebar());
+provideMachines(sampleMachines());
 mount(Shell);

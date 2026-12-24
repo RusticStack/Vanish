@@ -103,6 +103,9 @@ pub(super) async fn open(shared: Arc<Shared>, request: OpenSession) -> ProviderR
     let opening = process(&shared).await.map_err(|e| open_failed(&e))?;
     let process = Arc::clone(&opening.0);
     let codex = process.codex().map_err(|e| open_failed(&e))?;
+    if let Some(refusal) = codex.version().and_then(vanish_codex::broken_version) {
+        return Err(open_failed(&refusal));
+    }
 
     let policy = &request.runtime_policy;
     let mcp = shared.host.mcp_session(&request.thread_id).await;
@@ -137,28 +140,30 @@ pub(super) async fn open(shared: Arc<Shared>, request: OpenSession) -> ProviderR
         let loaded = if request.fork_native_session {
             codex.fork_thread(native, None, &options).await
         } else {
-            codex.resume_thread(native, &options).await
+            let resuming = process.resuming();
+            let resumed = codex.resume_thread(native, &options).await;
+            drop(resuming);
+            resumed
         };
-        loaded
-            .map_err(|error| {
-                let text = error.to_string();
-                if text.contains("already has an active writer") {
-                    failed(
-                        ProviderErrorKind::ThreadInUse,
-                        THREAD_IN_USE.to_owned(),
-                        &error,
-                    )
-                } else {
-                    failed(
-                        ProviderErrorKind::ResumeThread,
-                        format!(
-                            "Failed to resume codex provider thread {}.",
-                            provider_thread.id.as_str()
-                        ),
-                        &error,
-                    )
-                }
-            })?
+        loaded.map_err(|error| {
+            let text = error.to_string();
+            if text.contains("already has an active writer") {
+                failed(
+                    ProviderErrorKind::ThreadInUse,
+                    THREAD_IN_USE.to_owned(),
+                    &error,
+                )
+            } else {
+                failed(
+                    ProviderErrorKind::ResumeThread,
+                    format!(
+                        "Failed to resume codex provider thread {}.",
+                        provider_thread.id.as_str()
+                    ),
+                    &error,
+                )
+            }
+        })?
     } else {
         let delegated = request
             .thread_id

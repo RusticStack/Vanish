@@ -25,6 +25,7 @@ mod tools;
 mod turns;
 mod usage;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 
@@ -86,10 +87,34 @@ pub trait CodexHost: McpSessions + 'static {
     /// The instance's published models.
     fn models(&self) -> Vec<ServerProviderModel>;
 
+    /// Native thread ids with a live shell worker in the app-server's Windows job (their
+    /// processes carry `CODEX_THREAD_ID`). `Start-Process` can end while such a worker still
+    /// runs, and closing the app-server would kill it.
+    fn shell_worker_threads(&self) -> BoxFuture<'_, Vec<String>> {
+        Box::pin(std::future::ready(Vec::new()))
+    }
+
     /// Allowance windows Codex reported.
     fn usage_limits(&self, windows: &[UsageWindow]) {
         let _ = windows;
     }
+
+    /// A `thread/sample` answer. The call leaves no rollout, so its token counts are
+    /// only in this answer.
+    fn sample_usage(&self, sample: SampleUsage<'_>) {
+        let _ = sample;
+    }
+}
+
+/// One `thread/sample` answer, for the usage records.
+#[derive(Debug, Clone, Copy)]
+pub struct SampleUsage<'a> {
+    pub native_thread_id: &'a str,
+    pub native_turn_id: &'a str,
+    pub model: &'a str,
+    pub service_tier: Option<&'a str>,
+    /// With `responseId`, `inputTokens`, `cachedInputTokens` and `outputTokens`.
+    pub response: &'a serde_json::Value,
 }
 
 /// The Codex instance's adapter.
@@ -105,6 +130,17 @@ struct Shared {
     driver: ProviderDriverKind,
     /// The running app-server.
     process: Mutex<Option<Arc<Process>>>,
+    /// The name Codex last took for each native thread. It outlives the app-server, which is
+    /// closed whenever no thread is open.
+    thread_names: std::sync::Mutex<HashMap<String, String>>,
+}
+
+impl Shared {
+    fn thread_names(&self) -> std::sync::MutexGuard<'_, HashMap<String, String>> {
+        self.thread_names
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 }
 
 impl CodexAdapter {
@@ -117,8 +153,53 @@ impl CodexAdapter {
                 config,
                 driver: driver(),
                 process: Mutex::new(None),
+                thread_names: std::sync::Mutex::default(),
             }),
         }
+    }
+
+    /// Signs an MCP server of a thread in through Codex: the page to open, or `None` when it is
+    /// connected already. Codex takes the browser's answer itself and then reconnects the server.
+    ///
+    /// # Errors
+    ///
+    /// Fails when no app-server runs or Codex refuses the sign-in.
+    pub async fn mcp_sign_in(
+        &self,
+        native_thread_id: &str,
+        server: &str,
+    ) -> Result<Option<String>, vanish_codex::Error> {
+        let process = self.shared.process.lock().await.clone();
+        let codex = process
+            .and_then(|process| process.codex().ok())
+            .ok_or(vanish_codex::Error::InputEnded)?;
+        // A notice can outlive its problem, as when another client signed the server in.
+        let status = codex
+            .request(
+                "mcpServerStatus/list",
+                serde_json::json!({
+                    "serverName": server,
+                    "threadId": native_thread_id,
+                    "detail": "toolsAndAuthOnly",
+                }),
+            )
+            .await
+            .unwrap_or_default();
+        let connected = status["data"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|entry| entry["runtimeStatus"] == "connected");
+        if connected {
+            return Ok(None);
+        }
+        let login = codex
+            .request(
+                "mcpServer/oauth/login",
+                serde_json::json!({ "name": server, "threadId": native_thread_id }),
+            )
+            .await?;
+        Ok(login["authorizationUrl"].as_str().map(str::to_owned))
     }
 
     /// The host saw the user stop the command of this item, outside a turn's interrupt.
@@ -128,6 +209,17 @@ impl CodexAdapter {
             // A process that just ended has no command left to mark.
             let _ = process
                 .with(move |state| state.command_stopped(&item_id))
+                .await;
+        }
+    }
+
+    /// That stop did not happen: the command's end asks for a new turn again.
+    pub async fn command_stop_abandoned(&self, item_id: String) {
+        let process = self.shared.process.lock().await.clone();
+        if let Some(process) = process {
+            // A process that just ended has no command left to mark.
+            let _ = process
+                .with(move |state| state.user_stopped.remove(&item_id))
                 .await;
         }
     }

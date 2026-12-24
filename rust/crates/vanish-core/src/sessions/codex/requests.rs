@@ -235,10 +235,16 @@ impl State {
         {
             return None;
         }
+        // The saved setting still names our server as older settings files do.
+        let server = match tool.server.as_str() {
+            "vanish" => "vanish",
+            "vanish-direct" => "vanish-direct",
+            _ => return None,
+        };
         read(json!({
             "projectId": turn.app_thread.project_id,
             "instanceId": self.shared.config.instance_id,
-            "server": tool.server,
+            "server": server,
             "tool": tool.tool,
         }))
     }
@@ -328,7 +334,7 @@ impl State {
             .filter(|reason| !reason.is_empty())
             .map(str::to_owned);
         let request_kind = read(json!(request_kind(request.kind)))?;
-        let app_name = request.app_name.clone().filter(|_| !own_server);
+        let app_name = request.app_name.clone();
         let base = ItemBase {
             parent_item_id: None,
             title: None,
@@ -535,7 +541,8 @@ impl State {
                     .into_iter()
                     .flatten()
                     .filter_map(Value::as_str)
-                    .map(|label| json!({ "label": label, "description": "" }))
+                    // A label without a description describes itself.
+                    .map(|label| json!({ "label": label, "description": label }))
                     .collect();
                 json!({
                     "id": index.to_string(),
