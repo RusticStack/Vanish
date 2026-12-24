@@ -70,7 +70,7 @@ impl Setup {
             cache: path("cache"),
             profiles: path("profiles"),
             plans: path("plans"),
-            development: true,
+            replay: Some(Vec::new()),
         };
         Self { folder, options }
     }
