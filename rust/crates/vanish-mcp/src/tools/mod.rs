@@ -6,6 +6,7 @@ mod launch;
 mod projects;
 mod pulls;
 mod read;
+mod search;
 mod secrets;
 mod tasks;
 mod threads;
@@ -138,6 +139,8 @@ impl Call<'_> {
             "vanish_submit_output" => self.submit_output(self.input(input)?).await,
             "send_to_user" => self.send_to_user(self.input(input)?).await,
             "vanish_thread_launch" => self.launch_thread(self.input(input)?).await,
+            "vanish_thread_list" => answer(self.list_threads(self.input(input)?).await?),
+            "vanish_thread_search" => self.search_threads(self.input(input)?).await,
             "vanish_thread_read" => answer(self.read_thread(self.input(input)?).await?),
             "vanish_thread_update" => answer(self.update_thread(self.input(input)?).await?),
             "vanish_thread_send" => answer(self.send_message(self.input(input)?).await?),

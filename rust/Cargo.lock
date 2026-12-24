@@ -2551,6 +2551,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "indexmap",
+ "regex",
  "serde",
  "serde_json",
  "sha2",

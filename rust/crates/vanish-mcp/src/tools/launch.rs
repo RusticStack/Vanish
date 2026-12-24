@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use vanish_contracts::{
-    ChatAttachment, GitRefName, MessageId, ModelSelection, OrchestrationV2Actor as Actor,
+    ChatAttachment, MessageId, ModelSelection, OrchestrationV2Actor as Actor,
     OrchestrationV2CreationSource as Source,
     OrchestrationV2ThreadLaunchWorkspaceStrategy as Strategy,
     OrchestrationV2ThreadReference as Reference, OrchestrationV2ThreadShell as Shell,
@@ -216,7 +216,7 @@ impl Call<'_> {
                         Some(project) => self.default_base(&project.workspace_root).await?,
                         None => "HEAD".to_owned(),
                     };
-                    asked["baseRef"] = json!(made(GitRefName::new(base))?);
+                    asked["baseRef"] = json!(base);
                 }
                 // Otherwise a stale local branch would silently be the base.
                 if project.is_some() && asked.get("startFromOrigin").is_none() {
