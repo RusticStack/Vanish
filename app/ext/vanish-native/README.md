@@ -119,6 +119,10 @@ impl Terminals {
 
 `live::client()` is the client, `live::listen` calls a function with every set of changes, `live::open_chat` opens one chat and calls a function with its changes until the returned value is dropped. All on NSH's thread: do nothing slow there. A thread of your own may hold a `Feed`.
 
+### Listeners of your own
+
+Call them with `live::tell(&listener, value)`, never with `listener.post(value)`; clippy refuses that. nsh puts what a function without a result posts in front of what a later call of the same turn posted, so TSX could hear the new value first and keep the old one. `tell` keeps the order in which things were said. The parts above use it.
+
 ### Work that goes on after a call
 
 `live::keep_running(work)` for whatever must go on after a function called from TSX has returned: await what it gives, `cancel()` it, or drop it and the work goes on. nsh's `spawn` is for native components and panics in such a call.

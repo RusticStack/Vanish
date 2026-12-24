@@ -9,6 +9,8 @@ use std::task::{Poll, Waker};
 
 use nsh_core::prelude::*;
 
+use crate::live;
+
 type Task = Pin<Box<dyn Future<Output = ()>>>;
 
 /// Tasks of one instance. They run while its `run` is awaited and are dropped by [`Work::end`],
@@ -86,7 +88,7 @@ impl Listeners {
 
     pub fn post(&self) {
         for (_, listener) in self.all.borrow().iter() {
-            listener.post(());
+            live::tell(listener, ());
         }
     }
 }

@@ -28,6 +28,9 @@ thread_local! {
     /// Handed over and not taken up yet.
     static HANDED: RefCell<Vec<Work>> = const { RefCell::new(Vec::new()) };
     static WORKER: RefCell<Option<Waker>> = const { RefCell::new(None) };
+    /// Said by [`tell`] and not handed to nsh yet.
+    static TOLD: RefCell<Vec<Box<dyn FnOnce()>>> = const { RefCell::new(Vec::new()) };
+    static TELLER: RefCell<Option<Waker>> = const { RefCell::new(None) };
 }
 
 type Work = Pin<Box<dyn Future<Output = ()>>>;
@@ -98,7 +101,52 @@ pub async fn run() {
             deliver();
         }
     };
-    tokio::join!(deliveries, work());
+    tokio::join!(deliveries, work(), teller());
+}
+
+/// Calls a function of TSX with a value. Everything Rust says goes through here, because TSX must
+/// hear it in the order it was said: the last value it hears is the one it keeps, and a change of
+/// a list builds on the one before.
+///
+/// `Callback::post` alone does not keep that order. What a module function posts that TSX called
+/// without waiting for a result comes in front of what a later call of the same turn posted. So
+/// nothing is posted from inside such a call: a task of its own hands everything over.
+pub(crate) fn tell<T: Ret + 'static>(listener: &Callback<T>, value: T) {
+    let listener = listener.clone();
+    #[expect(clippy::disallowed_methods, reason = "the one place that may")]
+    let say = move || listener.post(value);
+    TELLER.with_borrow(|teller| match teller {
+        Some(teller) => {
+            TOLD.with_borrow_mut(|told| told.push(Box::new(say)));
+            teller.wake_by_ref();
+        }
+        // Invented data: nobody runs the task.
+        None => say(),
+    });
+}
+
+/// Hands over what [`tell`] was given.
+async fn teller() {
+    struct Ends;
+    impl Drop for Ends {
+        fn drop(&mut self) {
+            TELLER.take();
+            hand_over();
+        }
+    }
+    let _ends = Ends;
+    std::future::poll_fn(|cx| {
+        TELLER.replace(Some(cx.waker().clone()));
+        hand_over();
+        Poll::<()>::Pending
+    })
+    .await;
+}
+
+fn hand_over() {
+    for say in TOLD.take() {
+        say();
+    }
 }
 
 /// Work handed to [`keep_running`]; awaiting it gives what comes of it. Dropping it lets the
@@ -276,7 +324,7 @@ impl<T: JsValue + Clone + 'static> Listeners<T> {
 
     pub(crate) fn post(&self, value: &T) {
         for (_, listener) in self.all.borrow().iter() {
-            listener.post(value.clone());
+            tell(listener, value.clone());
         }
     }
 }

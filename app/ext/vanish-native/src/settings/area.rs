@@ -236,7 +236,7 @@ impl<S: 'static, T: JsValue + Clone + PartialEq + 'static> Open<S, T> {
             return;
         }
         for (_, listener) in &self.listeners {
-            listener.post(value.clone());
+            live::tell(listener, value.clone());
         }
         self.shown = value;
     }
