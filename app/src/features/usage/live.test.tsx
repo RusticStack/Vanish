@@ -12,7 +12,9 @@ live(
     await app.openWithUrl("vanish://usage");
     await app.waitFor("role:tab[Tokens]", { timeout: 60_000 });
     await app.press("role:tab[Tokens]");
-    await app.waitFor("Total tokens", { timeout: 60_000 });
+    await app.waitFor("Show agent usage?", { timeout: 60_000 });
+    await app.press("role:button[Allow]");
+    await app.waitFor("Processed tokens", { timeout: 60_000 });
     console.log("USAGE", app.texts().join(" | "));
     await app.press("role:tab[Cost]");
     await app.waitFor("claude-sonnet-5-6", { timeout: 60_000 });

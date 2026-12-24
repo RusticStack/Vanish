@@ -5,6 +5,7 @@
 
 mod paint;
 mod sample;
+mod shapes;
 mod shell;
 mod view;
 

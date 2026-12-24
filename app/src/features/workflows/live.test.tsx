@@ -5,16 +5,13 @@ import { Live } from "vanish-native";
 
 const live = Live.fixtures() ? test.skip : test;
 
-// Without indentation: the editor adds its own to what is typed.
+// Every bracket ends on its line: the editor indents and closes what is typed.
 const FILE = `name: greet
 version: 1
 title: Greet the world
 on: { every: 1m }
 concurrency: 1
-steps: [
-{ id: look, run: echo looked-around },
-{ id: ok, ask: "Say hello?", choices: [yes, { value: no, require_reason: true }] },
-{ id: hello, run: [cmd, /c, "echo said \${{ steps.ok.output.choice }}"] }]`;
+steps: [{ id: look, run: echo looked-around }, { id: ok, ask: "Say hello?", choices: [yes, { value: no, require_reason: true }] }, { id: hello, run: [cmd, /c, "echo said \${{ steps.ok.output.choice }}"] }]`;
 
 live(
   "a file written here runs, asks and goes on with the answer",
