@@ -9,6 +9,7 @@ export {
   clearWorkspaceChoice,
   GitHost,
   GitSection,
+  keepRepositories,
   setWorkspaceChoice,
   workspaceChoice,
   WorkspacePicker,

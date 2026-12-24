@@ -3,7 +3,7 @@ import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
 import { onPhone, toast } from "../../ui";
 import { attempt, clearContexts, currentChat, draft, draftContexts, draftKey, findProject, navigate, openSurface, putContext, runCommand, sameChat, setDraft, type DraftContext } from "../../shell/api";
 import { draftGroup, setDraftGroup } from "../../shell/draft-group";
-import { approveWorktreeCommands, clearWorkspaceChoice, workspaceChoice } from "../../shell/git";
+import { approveWorktreeCommands, clearWorkspaceChoice, keepRepositories, workspaceChoice } from "../../shell/git";
 import { nextNewChat } from "../../shell/new-chat";
 import type { AgentRequest, Composing, Outgoing, Target } from "./data";
 import { sendLater } from "./later";
@@ -134,6 +134,7 @@ export function outbox(options: {
       batch(() => {
         if (target.chat === null) {
           clearWorkspaceChoice(target.server, target.projectId);
+          keepRepositories(target.projectId, chat);
           setDraftGroup(key, null);
           nextNewChat(target);
         }
