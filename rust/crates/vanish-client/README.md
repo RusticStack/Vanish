@@ -22,20 +22,14 @@ Vanish servers and every piece of their state, kept once. Plain Rust, no UI. API
   connection per server for notifications; its keep-alive and retry pauses come from the app, and
   going offline stops everything).
 
-Replaces, from `packages/client-runtime/src`: `connection/{supervisor,driver,wakeups,model,errors}`,
-`rpc/{session,client,protocol,http}` (above `vanish-rpc`), `operations/commands` and `projects`,
-`state/{shellReducer,threadReducer,orchestrationV2Projection,environmentShells,environmentThreads,
-environmentStreams,threadShellUpdates,threadHistoryMerge,threadCommands,boundedThreadSnapshotHttp}`
-and `platform/{persistence,orchestrationCache,shellCacheEncoding,threadCacheEncoding}`.
-
 ## Background mode and the server
 
 - Notifications come from `orchestration.subscribeAttention`, Vanish's own stream (see
-  `vanish-core/DESIGN.md`); `vanish-contracts` does not have it yet. Today's TypeScript server does
-  not either: the server snapshot then carries `notifications_error`.
+  `vanish-core/DESIGN.md`). When the server refuses it, the server snapshot carries
+  `notifications_error`.
 - The quiet socket asks for `heartbeatSeconds` in its URL: twice the keep-alive, so the server's
   never fires while the client pings, or 0 (none) past the 30 minute limit. `vanish-rpc`'s
-  `ServeOptions::from_query` honours it; the TypeScript server does not and sends every 20 s.
+  `ServeOptions::from_query` honours it.
 - What "no wake-ups" means here is measured by `src/tests.rs`: the client thread's wake-up count
   and the frames on the wire do not move over 12 s in the background.
 
@@ -52,13 +46,9 @@ and `platform/{persistence,orchestrationCache,shellCacheEncoding,threadCacheEnco
 
 ## Testing
 
-`cargo test` runs against a fake server with recordings of the TypeScript server
-(`tests/fixtures`). `cargo test --features ts-server --test ts_server` starts that server from this
-repository on a temporary folder with only `Replay (dev)` (set `VANISH_RECORD` to renew the
-fixtures). The feature also adds `ServerTarget::bearer`, which the TypeScript server demands.
-`--test sidebar` compares the sidebar with the web app's own modules on random servers. It is skipped
-without Node or the web app; `VANISH_TS_SERVER` says where the TypeScript server lies, and
-`VANISH_SIDEBAR_CASES` and `VANISH_SIDEBAR_SEED` choose the cases.
+`cargo test` runs against a fake server with recorded payloads (`tests/fixtures`). `--test sidebar`
+compares the sidebar with recorded random servers. The client against the real server is tested in
+`vanish-server` (`tests/client.rs`).
 Measurements: `cargo test --release -- --ignored measure --nocapture`.
 
 ## Measured

@@ -1,9 +1,6 @@
-//! Runs the sidebar's logic and the TypeScript it comes from on the same random servers, and
-//! compares what they list, offer, find and send. Skipped without Node or the web app.
-//!
-//! `VANISH_TS_SERVER` names the TypeScript server when the crate is not beside it, as for the other
-//! crates; the web app lies beside that. `VANISH_SIDEBAR_CASES` and `VANISH_SIDEBAR_SEED` choose how
-//! many cases run and from which seed.
+//! Compares what the sidebar lists, offers, finds and sends with recorded cases
+//! (`fixtures/sidebar.jsonl.gz`): random servers and choices, picked so that every kind of row,
+//! menu and move is among them. A line holds what goes in and, by part, what must come out.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -17,33 +14,15 @@ mod measure;
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
+use flate2::read::GzDecoder;
 use serde_json::Value;
 
 use case::Case;
 
-const WORKERS: u64 = 3;
-
-fn web_app() -> Option<PathBuf> {
-    let server = std::env::var_os("VANISH_TS_SERVER").map_or_else(
-        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../apps/server"),
-        PathBuf::from,
-    );
-    let web = server.parent()?.join("web");
-    let has_node = || Command::new("node").arg("--version").output().is_ok();
-    (web.join("node_modules").exists() && has_node()).then_some(web)
-}
-
-fn number(name: &str, default: u64) -> u64 {
-    let set = std::env::var(name).ok();
-    set.map_or(default, |value| value.parse().unwrap())
-}
-
 /// Every place where two values differ, with the way there.
-fn differences(at: &str, ours: &Value, theirs: &Value, found: &mut Vec<(String, String)>) {
-    match (ours, theirs) {
+fn differences(at: &str, ours: &Value, recorded: &Value, found: &mut Vec<(String, String)>) {
+    match (ours, recorded) {
         (Value::Object(left), Value::Object(right)) => {
             let names = left
                 .keys()
@@ -60,8 +39,8 @@ fn differences(at: &str, ours: &Value, theirs: &Value, found: &mut Vec<(String, 
                 differences(&format!("{at}[{place}]"), left, right, found);
             }
         }
-        _ if ours == theirs => {}
-        _ => found.push((at.to_owned(), format!("ours {ours}\n  theirs {theirs}"))),
+        _ if ours == recorded => {}
+        _ => found.push((at.to_owned(), format!("ours {ours}\n  recorded {recorded}"))),
     }
 }
 
@@ -80,81 +59,47 @@ fn kind(at: &str) -> String {
     kind
 }
 
-struct Report {
-    cases: u64,
-    /// Per kind of difference: how many, and the first one.
-    different: BTreeMap<String, (u64, String)>,
-}
+/// Per kind of difference: how many, and the first one.
+type Differences = BTreeMap<String, (u64, String)>;
 
-fn compare(script: &Path, web: &Path, first: u64, count: u64) -> Report {
-    let mut node = Command::new("node")
-        .args(["--import", "./loader.mjs", "evaluate.mjs"])
-        .args([first, count].map(|value| value.to_string()))
-        .current_dir(script)
-        .env("VANISH_TS_WEB", web)
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut report = Report {
-        cases: 0,
-        different: BTreeMap::new(),
-    };
-    for line in BufReader::new(node.stdout.take().unwrap()).lines() {
-        let theirs: Value = serde_json::from_str(&line.unwrap()).unwrap();
-        let case = Case::read(&theirs);
+fn compare(lines: &[String]) -> Differences {
+    let mut different = Differences::new();
+    for line in lines {
+        let recorded: Value = serde_json::from_str(line).unwrap();
+        let case = Case::read(&recorded);
         let mut found = Vec::new();
         if let Some(early) = answer::changed_early(&case) {
             found.push(("changes_at".to_owned(), early));
         }
         for (part, ours) in answer::all(&case) {
-            differences(part, &ours, &theirs[part], &mut found);
+            differences(part, &ours, &recorded[part], &mut found);
         }
         for (at, difference) in found {
             let first = || format!("seed {}: {at}\n  {difference}", case.seed);
-            let known = report.different.entry(kind(&at));
+            let known = different.entry(kind(&at));
             known.or_insert_with(|| (0, first())).0 += 1;
         }
-        report.cases += 1;
     }
-    assert!(node.wait().unwrap().success(), "the original failed");
-    report
+    different
 }
 
 #[test]
-fn the_sidebar_agrees_with_the_original() {
-    let Some(web) = web_app() else {
-        assert!(
-            std::env::var_os("VANISH_TS_SERVER").is_none(),
-            "VANISH_TS_SERVER is set but the web app beside it cannot run"
-        );
-        eprintln!("skipped: the TypeScript code is not available");
-        return;
-    };
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sidebar/original");
-    let first = number("VANISH_SIDEBAR_SEED", 1);
-    let each = number("VANISH_SIDEBAR_CASES", 600).div_ceil(WORKERS);
-    let reports: Vec<Report> = std::thread::scope(|scope| {
-        let workers: Vec<_> = (0..WORKERS)
-            .map(|worker| {
-                let (script, web) = (&script, &web);
-                scope.spawn(move || compare(script, web, first + worker * each, each))
-            })
+fn the_sidebar_agrees_with_the_recorded_cases() {
+    let recording = include_bytes!("../fixtures/sidebar.jsonl.gz");
+    let lines = BufReader::new(GzDecoder::new(&recording[..])).lines();
+    let lines: Vec<String> = lines.collect::<Result<_, _>>().unwrap();
+    assert!(lines.len() > 300, "{} cases", lines.len());
+    let parts: Vec<Differences> = std::thread::scope(|scope| {
+        let workers: Vec<_> = lines
+            .chunks(lines.len().div_ceil(4))
+            .map(|part| scope.spawn(|| compare(part)))
             .collect();
-        workers
-            .into_iter()
-            .map(|worker| worker.join().unwrap())
-            .collect()
+        workers.into_iter().map(|worker| worker.join().unwrap()).collect()
     });
-    let mut different: BTreeMap<String, (u64, String)> = BTreeMap::new();
-    let mut cases = 0;
-    for report in reports {
-        cases += report.cases;
-        for (kind, (count, example)) in report.different {
-            different.entry(kind).or_insert((0, example)).0 += count;
-        }
+    let mut different = Differences::new();
+    for (kind, (count, example)) in parts.into_iter().flatten() {
+        different.entry(kind).or_insert((0, example)).0 += count;
     }
-    let last = first + each * WORKERS - 1;
-    eprintln!("compared {cases} cases, seeds {first} to {last}");
     let differences: Vec<String> = different
         .iter()
         .map(|(kind, (count, example))| format!("{count} x {kind}\n  {example}"))

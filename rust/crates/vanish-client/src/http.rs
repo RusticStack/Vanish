@@ -117,12 +117,9 @@ pub(crate) async fn get(
 pub(crate) async fn open(server: &ServerTarget, path: &str) -> Result<Answer, HttpError> {
     let authority = authority(&server.url).ok_or(HttpError::Address)?;
     let (name, value) = crate::connection::APP_HEADER;
-    let mut request = Request::get(path)
+    let request = Request::get(path)
         .header("host", authority)
         .header(name, value);
-    for (name, value) in server.credential_headers() {
-        request = request.header(name, value);
-    }
     send(authority, request).await
 }
 

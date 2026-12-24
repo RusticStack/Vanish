@@ -633,14 +633,13 @@ async fn fetch_page(
         path.push_str("&throughEntryId=");
         path.push_str(&crate::http::encode(id));
     }
-    let mut headers = vec![
+    let headers = vec![
         (
             crate::connection::APP_HEADER.0.to_owned(),
             crate::connection::APP_HEADER.1.to_owned(),
         ),
         (THREAD_PROTOCOL.0.to_owned(), THREAD_PROTOCOL.1.to_owned()),
     ];
-    headers.extend(target.credential_headers());
     let body = tokio::time::timeout(
         HISTORY_TIMEOUT,
         crate::http::get(authority, &path, &headers),

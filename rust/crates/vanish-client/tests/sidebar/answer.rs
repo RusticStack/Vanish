@@ -1,4 +1,4 @@
-//! What our logic makes of a case, in the shape the original's answers are printed in.
+//! What our logic makes of a case, in the shape of the recording.
 
 use serde_json::{Value, json};
 use vanish_client::sidebar::drop::{self, Drag};

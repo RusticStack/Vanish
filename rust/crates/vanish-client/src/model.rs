@@ -56,8 +56,6 @@ pub struct ServerTarget {
     pub this_machine: bool,
     /// Refuse a host that is a different server than the one saved.
     pub environment_id: Option<String>,
-    #[cfg(feature = "ts-server")]
-    pub bearer: Option<String>,
 }
 
 impl ServerTarget {
@@ -68,17 +66,7 @@ impl ServerTarget {
             url: url.into(),
             this_machine: false,
             environment_id: None,
-            #[cfg(feature = "ts-server")]
-            bearer: None,
         }
-    }
-
-    pub(crate) fn credential_headers(&self) -> Vec<(String, String)> {
-        #[cfg(feature = "ts-server")]
-        if let Some(token) = &self.bearer {
-            return vec![("authorization".to_owned(), format!("Bearer {token}"))];
-        }
-        Vec::new()
     }
 }
 
