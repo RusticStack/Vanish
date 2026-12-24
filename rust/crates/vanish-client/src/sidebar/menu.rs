@@ -16,7 +16,7 @@ use super::world::World;
 pub struct Menu {
     pub count: u32,
     pub pinned: u32,
-    /// Settled and not snoozed: "Un-settle" is for these, "Settle" for the others.
+    /// "Un-settle" is for these, "Settle" for the others. A snoozed thread can be among them.
     pub settled: u32,
     pub snoozed: u32,
     /// All of them can be snoozed now.
@@ -72,16 +72,13 @@ pub fn menu(servers: &[ServerSnapshot], chats: &[ChatKey], now: Millis) -> Optio
     });
     Some(Menu {
         count: count(&|_| true),
-        pinned: count(&Thread::is_pinned),
-        settled: count(&|thread| thread.is_settled() && !thread.is_snoozed(now)),
+        pinned: count(&|thread| thread.is_pinned()),
+        settled: count(&|thread| thread.is_settled()),
         snoozed: count(&|thread| thread.is_snoozed(now)),
         can_snooze: threads.iter().all(|thread| thread.can_snooze(now).0),
         running: count(&|thread| !thread.can_archive()),
         can_mark_unread: count(&|thread| thread.can_mark_unread() && thread.can_archive()),
-        retitling: count(&|thread| {
-            let regeneration = &thread.shell.title_regeneration;
-            regeneration.as_ref().is_some_and(Option::is_some)
-        }),
+        retitling: count(&|thread| thread.is_retitling()),
         grouped: count(&|thread| thread.group.is_some()),
         groups: has_groups.then(|| {
             joinable_groups(&world)

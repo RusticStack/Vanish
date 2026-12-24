@@ -10,13 +10,12 @@ use std::collections::BTreeSet;
 use crate::contracts::{DateTimeUtc, ProjectIconOverride, ThreadGroup};
 use crate::{ChatKey, ServerKey, ServerSnapshot, ThreadCommand};
 
+use super::act::Commands;
 use super::menu::joinable_groups;
 use super::model::{GroupRow, Millis, Section};
 use super::pins;
 use super::thread::Thread;
 use super::world::World;
-
-type Commands = Vec<(ChatKey, ThreadCommand)>;
 
 /// A typed group name as servers take it; None when nothing is left of it.
 #[must_use]

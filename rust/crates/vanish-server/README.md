@@ -36,6 +36,22 @@ log, the database, the lock. Whoever started the server can wait for the lock.
 
 While nobody is connected and no chat works, only file watches and the next due task are waited for.
 
+## Which accounts it uses
+
+A release build uses the accounts of the settings. A development build runs only the replay agent,
+a made-up one that starts no program, and refuses every other account; `VANISH_REAL_ACCOUNTS=1`
+lifts that, and only the owner of the accounts decides to set it. `VANISH_REPLAY=1` does the same to
+any build and wins. Tests and screenshots therefore never reach a real account.
+
+`VANISH_FAKE_PROGRAMS=<absolute folder>` lets a development build run fakes of the vendors' programs:
+`codex`, `claude` and `agy` directly in the folder, and `claude-worker/worker.mjs` in place of
+Claude's worker. `<folder>/home` is the home folder of the server and of every account. Of its own
+variables it hands on none that could name a program, a folder or a key; an account that leads
+outside of the folder is refused; nothing is fetched by itself. `tests/orca.rs` shows how to use it.
+
+Agents get Vanish's own tools at `/mcp` on 127.0.0.1 with a token of their chat. Behind a socket
+file there is no such address, and no other one is opened for it.
+
 ## A method that is not there
 
 It answers one error, "`name` is not available yet in this version of the Vanish server.", and a

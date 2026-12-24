@@ -10,6 +10,7 @@ use vanish_core::dispatch::launch::{
 use vanish_core::model::{BoxFuture, SettingsSource as _};
 use vanish_git::GitDriver;
 use vanish_github::clone::{ClonePhase, CloneTracker};
+use vanish_providers::registry::Providers;
 use vanish_setup::{Observe, Outcome, Run, SetupScripts, Trigger, resolve_scripts};
 use vanish_terminal::TerminalManager;
 use vanish_terminal::types::CloseInput;
@@ -27,6 +28,7 @@ pub(crate) struct ChatStarts {
     pub(crate) managed: Arc<ManagedFolders>,
     pub(crate) setup_scripts: SetupScripts,
     pub(crate) terminals: TerminalManager,
+    pub(crate) providers: Providers,
     pub(crate) stop: CancellationToken,
 }
 
@@ -155,7 +157,7 @@ impl LaunchHost for ChatStarts {
         }))
     }
 
-    fn rescan_workspace<'a>(&'a self, _cwd: &'a str) -> BoxFuture<'a, ()> {
-        Box::pin(std::future::ready(()))
+    fn rescan_workspace<'a>(&'a self, cwd: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(self.providers.rescan_folder(cwd))
     }
 }

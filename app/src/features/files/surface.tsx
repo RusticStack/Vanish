@@ -19,7 +19,10 @@ export interface FileSurfaceControl {
   find: () => void;
 }
 
-type Shown = "loading" | "failed" | "folder" | "image" | "none" | "tooLarge" | "markdown" | "table" | "text";
+/** As much of a file as the server sends at once. */
+const READ = 1024 * 1024;
+
+type Shown = "loading" | "failed" | "folder" | "image" | "none" | "markdown" | "table" | "text";
 
 export function FileSurface(props: {
   at: Workspace;
@@ -38,7 +41,7 @@ export function FileSurface(props: {
     () => props.at.projectId,
     () => props.at.server,
   );
-  const folder = computed(() => (place()?.access ? null : (place()?.path ?? null)));
+  const folder = computed(() => place()?.path ?? null);
   const project = computed(() => findProject(props.at.server, props.at.projectId)?.title ?? (folder() ? fileName(folder()!) : "Files"));
   const outside = computed(() => props.path !== null && isAbsolute(props.path));
   const alone = computed(() => props.path === null);
@@ -117,13 +120,6 @@ export function FileSurface(props: {
             </If>
           </NoPreview>
         );
-      case "tooLarge":
-        return (
-          <NoPreview title="This file is large" text={`${sizeText(state()?.bytes ?? 0)}. It takes a moment to open and more memory while it is shown.`}>
-            <Button variant="outline" size="sm" label="Load anyway" onPress={() => rust.loadAnyway()} />
-            <Button variant="outline" size="sm" label="Save a copy…" onPress={save} />
-          </NoPreview>
-        );
       case "markdown":
         return (
           <MarkdownView
@@ -147,7 +143,6 @@ export function FileSurface(props: {
   const problem = computed(() => {
     const now = place();
     if (!now) return null;
-    if (now.access) return now.access;
     return now.path === null || now.path === undefined ? "Files are only available when a project is open." : null;
   });
   const keys = focusKeys(props.dialog ? { "mod+f": find } : {});
@@ -230,15 +225,16 @@ function Strips(props: { document: Document | null; place: { local: boolean }; s
   };
   return (
     <View>
-      <If when={state()?.phase === "text" && state()?.canWrite === false}>
-        <Strip text="Read-only connection. Unsaved edits are kept until write access returns." />
-      </If>
-      <If when={state()?.phase === "text" && state()?.readOnly && state()?.canWrite}>
-        <Strip text={state()?.partial ? `The first ${sizeText(1_000_000)} of a file of ${sizeText(state()?.bytes ?? 0)}. It can only be read here.` : "This file can only be read here."} />
+      <If when={state()?.phase === "text" && state()?.readOnly}>
+        <Strip text={state()?.partial ? `The first ${sizeText(READ)} of a file of ${sizeText(state()?.bytes ?? 0)}. It can only be read here.` : "This file can only be read here."}>
+          <If when={state()?.offered}>
+            <Button variant="outline" size="xs" label="Load all" onPress={() => props.document?.rust.loadAll()} />
+          </If>
+        </Strip>
       </If>
       <If when={state()?.conflict}>
         <Strip tone="warning" text="The file changed on disk while you were editing. Saving replaces that change.">
-          <Button variant="outline" size="xs" label="Save" disabled={state()?.saving || !state()?.canWrite} onPress={() => props.document?.rust.overwrite()} />
+          <Button variant="outline" size="xs" label="Save" disabled={state()?.saving} onPress={() => props.document?.rust.overwrite()} />
           <Button variant="outline" size="xs" label="Load the file and drop my changes" disabled={state()?.saving} onPress={() => props.document?.rust.discard()} />
         </Strip>
       </If>

@@ -16,6 +16,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use vanish_contracts::{RunId, ThreadId};
+use vanish_setup::WorktreeSetups;
 
 pub use context::decide_context;
 use locks::KeyedLocks;
@@ -71,6 +72,8 @@ struct State {
     rewind_tokens: AtomicU64,
     completions: OnceLock<Weak<dyn Completions>>,
     host: OnceLock<Arc<dyn PolicyHost>>,
+    /// The workspaces being set up, once launches exist.
+    setups: OnceLock<WorktreeSetups>,
 }
 
 /// Clones share their locks.
@@ -94,6 +97,19 @@ impl Dispatcher {
     /// The reactions, once they exist. A second call changes nothing.
     pub fn use_completions(&self, completions: Weak<dyn Completions>) {
         let _ = self.state.completions.set(completions);
+    }
+
+    /// Set by [`launch::Launches::new`].
+    fn use_setups(&self, setups: WorktreeSetups) {
+        let _ = self.state.setups.set(setups);
+    }
+
+    /// Something still prepares or removes the thread's worktree.
+    fn workspace_is_held(&self, thread_id: &ThreadId) -> bool {
+        self.state
+            .setups
+            .get()
+            .is_some_and(|setups| setups.workspace_is_held(thread_id))
     }
 
     /// What the runtime policy asks the server about instances and workspaces.

@@ -169,7 +169,7 @@ export function MarkdownView(props: {
               classes={parts}
               selectable
               searchMatches={marks()}
-              currentSearchMatch={found().ranges.length > MARKS ? 0 : current()}
+              currentSearchMatch={found().ranges.length === 0 ? undefined : found().ranges.length > MARKS ? 0 : current()}
               renderCodeBlock={(block) => <CodeBlock code={block.code} language={block.language} />}
               renderImage={(image) => <Picture src={image.src} name={image.alt ?? ""} document={path} server={props.server} folder={props.folder} />}
               onLinkPress={(event) => void open(event.url)}

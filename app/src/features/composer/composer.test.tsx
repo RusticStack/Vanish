@@ -260,6 +260,7 @@ test("a plan starts in a new chat by its key", async () => {
   await app.keyboard.press("alt+2");
   await app.waitUntil(() => sentOf(app, "implement").length === 1);
   expect(sentOf(app, "implement")[0].value.newChat).toBe(true);
+  await app.waitUntil(() => !app.shows("role:header[Refactor the event queue]"));
 });
 
 test("a secret goes out once and never through the text", async () => {

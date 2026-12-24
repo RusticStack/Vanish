@@ -13,6 +13,7 @@ use vanish_contracts::{
     ProviderInstanceId, ThreadId,
     UserInputAttachmentAnswerPayloadAttachmentsByQuestionIdValueItem as AnswerFile,
 };
+use vanish_core::dispatch::launch::{LaunchError, LaunchInput, Launched, Launches};
 use vanish_core::dispatch::{CommandSink as _, Dispatcher};
 use vanish_core::model::{DispatchResult, Error, SettingsSource as _};
 use vanish_core::store::reads;
@@ -27,6 +28,8 @@ pub(crate) enum IntakeError {
     Core(#[from] Error),
     #[error(transparent)]
     Files(#[from] ClaimError),
+    #[error(transparent)]
+    Launch(#[from] LaunchError),
     #[error("{0}")]
     Refused(String),
 }
@@ -36,6 +39,7 @@ pub(crate) struct Intake {
     pub(crate) records: Records,
     pub(crate) dispatcher: Dispatcher,
     pub(crate) assets: Assets,
+    pub(crate) launches: Launches,
 }
 
 /// Refused before anything was written, so the copies have no owner. Other failures can follow
@@ -57,6 +61,7 @@ fn was_not_accepted(error: &IntakeError) -> bool {
                 | Error::ProviderSelectionBusy { .. }
                 | Error::SteerBlockedByQuestion { .. }
         ),
+        IntakeError::Launch(error) => error.not_accepted,
         _ => true,
     }
 }
@@ -163,6 +168,12 @@ impl Intake {
                         .await?;
                 }
                 self.with_files(Client::QueuedRunEdit(edit)).await
+            }
+            Client::PreparedRunRetry(retry) => {
+                let retried = self
+                    .launches
+                    .retry_preparation(retry.command_id, retry.thread_id, retry.run_id);
+                Ok(retried.await?)
             }
             other => Ok(self.dispatcher.dispatch(other.into()).await?),
         }
@@ -419,6 +430,50 @@ impl Intake {
             answers.insert(question.clone(), whole);
         }
         Ok(answers)
+    }
+
+    /// Starts a chat with the uploads of its first message taken into it.
+    pub(crate) async fn launch(&self, mut input: LaunchInput) -> Result<Launched, IntakeError> {
+        let launches = &self.launches;
+        let Some(message) = &mut input.initial_message else {
+            return Ok(launches.launch(input).await?);
+        };
+        let is_upload = |file| id_thread_segment(id_of(file)).as_deref() == Some("pending");
+        if !message.attachments.iter().any(is_upload) {
+            return Ok(launches.launch(input).await?);
+        }
+        let Some(thread_id) = &input.thread_id else {
+            let why = "Uploaded attachments need a thread id at launch.";
+            return Err(IntakeError::Refused(why.to_owned()));
+        };
+        let claimed = self.assets.claim(thread_id, message.attachments.clone()).await?;
+        if let Some(context) = &mut message.context {
+            follow(context, &message.attachments, &claimed.attachments);
+        }
+        message.attachments = claimed.attachments;
+        let result = launches.launch(input).await.map_err(IntakeError::from);
+        let unused = match &result {
+            // Answered from its receipt: the chat has its own copies.
+            Ok(launched) if launched.resumed => {
+                let thread_id = launched.thread_id.clone();
+                let messages = self
+                    .records
+                    .store
+                    .read(move |conn| reads::messages(conn, &thread_id))
+                    .await;
+                let Ok(messages) = messages else { return result };
+                let kept: HashSet<String> = messages
+                    .iter()
+                    .flat_map(|message| &message.attachments)
+                    .filter_map(|file| self.assets.attachment_path(id_of(file)))
+                    .collect();
+                claimed.paths.into_iter().filter(|copy| !kept.contains(copy)).collect()
+            }
+            Err(error) if was_not_accepted(error) => claimed.paths,
+            _ => Vec::new(),
+        };
+        self.assets.release(unused).await;
+        result
     }
 
     /// Removes the copies the stored events do not name: a repeated command was answered from

@@ -17,6 +17,7 @@ use vanish_contracts::{
 
 use super::turn::active_run;
 use super::visible_text::{VisibleText, visible_text};
+use super::words::server_words;
 use crate::chat::{ChatData, Plan, RuntimeRequest, TurnItem};
 use crate::{Id, Threads};
 
@@ -400,7 +401,7 @@ pub fn handoff_places(options: &ThreadHandoffOptionsOutput) -> Vec<HandoffPlace>
         .map(|option| HandoffPlace {
             environment: option.environment_id.as_str().to_owned(),
             label: option.label.clone(),
-            problem: option.reason.clone(),
+            problem: option.reason.as_deref().map(server_words),
             projects: option
                 .project_choices
                 .iter()
@@ -492,6 +493,20 @@ pub fn requests(data: &ChatData, places: &HashMap<Id, Vec<HandoffPlace>>) -> Vec
     }
     found.extend(plan(data).map(|(id, plan)| own(id, Ask::Plan(plan))));
     found
+}
+
+/// Whether an item of the chat is one that asks the user something.
+#[must_use]
+pub fn is_request(data: &ChatData, item: &str) -> bool {
+    data.turn_items.get(item).is_some_and(|item| {
+        matches!(
+            &**item,
+            TurnItem::ApprovalRequest(_)
+                | TurnItem::UserInputRequest(_)
+                | TurnItem::SecretRequest(_)
+                | TurnItem::HandoffRequest(_)
+        )
+    })
 }
 
 /// The child chats that wait for an approval, with their titles.

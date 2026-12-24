@@ -198,7 +198,7 @@ impl Shared {
 
     pub fn record(&self, key: &Key, record: &OrchestrationV2ProviderSession) {
         if let Some(entry) = self.registry().sessions.get_mut(key) {
-            entry.record = Box::new(record.clone());
+            *entry.record = record.clone();
         }
     }
 
@@ -206,7 +206,7 @@ impl Shared {
         if let Some(entry) = self.registry().sessions.get_mut(key)
             && entry.provider_thread.id == thread.id
         {
-            entry.provider_thread = Box::new(thread.clone());
+            *entry.provider_thread = thread.clone();
         }
     }
 }

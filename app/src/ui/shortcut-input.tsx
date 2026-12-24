@@ -2,7 +2,7 @@ import type { ViewRef } from "nsh";
 import { ShortcutInput as Base } from "nsh/base";
 import { cx, focusRing } from "./cx";
 
-/** Records a shortcut: focused, the next keys pressed are its value (`"ctrl+shift+t"`, `""` for none). Escape stops it. */
+/** Records a shortcut: focused, the next keys pressed are its value (`"mod+shift+t"`, `""` for none). Escape stops it. */
 export function ShortcutInput(props: {
   value: string;
   placeholder?: string;
@@ -26,7 +26,8 @@ export function ShortcutInput(props: {
         focusRing,
         props.class,
       )}
-      onChange={(event) => props.onChange(event.value)}
+      // Ctrl is saved as the key that is Cmd on a Mac, so that a shortcut works on every computer.
+      onChange={(event) => props.onChange(event.value.replace(/\bctrl\b/, "mod"))}
       onFocus={() => props.onFocus?.()}
       onBlur={() => props.onBlur?.()}
     />

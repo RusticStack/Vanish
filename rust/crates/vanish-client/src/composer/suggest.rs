@@ -228,7 +228,7 @@ fn app_command(name: &str, detail: &str, action: AppAction) -> Suggestion {
         detail: Some(detail.to_owned()),
         badge: None,
         insert: match action {
-            AppAction::Side => "/side ".to_owned(),
+            AppAction::Side => "/side".to_owned(),
             _ => String::new(),
         },
         action: Some(action),

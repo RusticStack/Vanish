@@ -137,7 +137,7 @@ mod tests {
     fn names_become_ids() {
         let manifest = std::fs::read_to_string(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../../apps/server/src/provider/model-manifest.json"
+            "/../vanish-providers/model-manifest.json"
         ))
         .unwrap();
         let mut models = Models::from_manifest(&manifest).unwrap();

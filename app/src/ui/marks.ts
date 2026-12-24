@@ -1,5 +1,5 @@
-// The symbols and emojis offered for a project.
-import type { IconName } from "../../../ui";
+// The symbols and emojis offered for a project or a group.
+import type { IconName } from "./icon";
 
 export const symbols: readonly { title: string; names: readonly IconName[] }[] = [
   { title: "Work", names: ["briefcase", "kanban", "list-todo", "clipboard-list", "calendar", "target", "flag", "trophy", "presentation", "chart-line", "chart-pie", "users", "message-square", "mail", "inbox", "megaphone", "handshake"] },
