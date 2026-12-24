@@ -6,10 +6,10 @@ use std::collections::{HashMap, HashSet};
 use vanish_contracts::{
     CommandId, DateTimeUtc, OrchestrationV2CommandThreadStop,
     OrchestrationV2DelegatedCompletionCohortDisposition as Disposition,
-    OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, OrchestrationV2ProviderFailureClass,
+    OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, OrchestrationV2LimitRecovery,
+    OrchestrationV2LinkRequestStatus as LinkStatus, OrchestrationV2ProviderFailureClass,
     OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus, OrchestrationV2Subagent,
-    OrchestrationV2SubagentOrigin, OrchestrationV2LimitRecovery, OrchestrationV2TurnItem,
-    OrchestrationV2LinkRequestStatus as LinkStatus,
+    OrchestrationV2SubagentOrigin, OrchestrationV2TurnItem,
     OrchestrationV2TurnItemRunInterruptRequest, OrchestrationV2TurnItemStatus as ItemStatus, RunId,
     lit,
 };
@@ -111,7 +111,10 @@ pub(super) fn thread_stop(
     )?;
     let executed = limit_recovery::latest_executed_run(view.conn(), thread_id)?;
     let pending = view.pending_restart_continuations(thread_id)?;
-    let mut named: Vec<RunId> = items.iter().filter_map(|item| item.item_run_id().cloned()).collect();
+    let mut named: Vec<RunId> = items
+        .iter()
+        .filter_map(|item| item.item_run_id().cloned())
+        .collect();
     named.extend(executed.iter().map(|run| run.id.clone()));
     for id in &pending {
         named.extend(RunId::new(id.as_str()).ok());
@@ -339,13 +342,14 @@ fn hold_limit_recovery(
         for run in &chain {
             items.extend(view.run_items_of_type(&thread.id, &run.id, "error")?);
         }
-        let reset = thread_state::usage_limit_recovery_reset_at(&latest, &chain, &items).or_else(|| {
-            thread_state::latest_root_provider_failure(&latest, &items)
-                .filter(|failure| {
-                    failure.class == OrchestrationV2ProviderFailureClass::UsageLimit
-                })
-                .and_then(|failure| failure.reset_at.clone().flatten())
-        });
+        let reset =
+            thread_state::usage_limit_recovery_reset_at(&latest, &chain, &items).or_else(|| {
+                thread_state::latest_root_provider_failure(&latest, &items)
+                    .filter(|failure| {
+                        failure.class == OrchestrationV2ProviderFailureClass::UsageLimit
+                    })
+                    .and_then(|failure| failure.reset_at.clone().flatten())
+            });
         if let Some(reset) = reset
             && DateTimeUtc::parse(&reset).is_some()
             && recovery
@@ -361,7 +365,8 @@ fn hold_limit_recovery(
             });
         }
     }
-    let Some(mut recovery) = recovery.filter(|next| Some(next) != stored.as_ref() || next.auto_resume)
+    let Some(mut recovery) =
+        recovery.filter(|next| Some(next) != stored.as_ref() || next.auto_resume)
     else {
         return Ok(());
     };
@@ -394,7 +399,12 @@ fn stop_watches(
         }
     }
     let instance = thread.provider_instance_id.clone();
-    update_thread(plan, ThreadEvent::ThreadPullRequestSynced, &updated, Some(&instance))
+    update_thread(
+        plan,
+        ThreadEvent::ThreadPullRequestSynced,
+        &updated,
+        Some(&instance),
+    )
 }
 
 fn cancel_link_requests(

@@ -125,13 +125,15 @@ test("cleaning up shows what the last run did, and needs a rule", async () => {
   await app.waitFor("0 removed, 1 kept");
 });
 
-// The recorder itself hears keys only on a real window: `keys.test.tsx` runs with --target windows.
+// The recorder hears keys only with --target windows, so this one changes shortcuts through the menu.
 test("keybindings: a command loses its keys, says so, and gets the default back", async () => {
   const app = await page("keybindings");
   await app.type("label:Search keybindings", "diff toggle");
   await app.press("role:button[More for Diff: Toggle Ctrl+D]");
   await app.press("role:menuitem[Unassign]");
   await app.waitUntil(() => !app.shows("role:button[Shortcut of Diff: Toggle: Ctrl+D. Change it]"));
+  // Opened within a moment of the change, the menu still has its old lines.
+  await app.wait(300);
   await app.press("role:button[More for Diff: Toggle]");
   await app.press("role:menuitem[Reset to default]");
   await app.waitFor("role:button[Shortcut of Diff: Toggle: Ctrl+D. Change it]");

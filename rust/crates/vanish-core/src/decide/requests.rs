@@ -173,7 +173,9 @@ fn cancel_link_card(
     meta.node_id.clone_from(&card.node_id);
     plan.push(
         meta,
-        EventBody::TurnItemUpdated(Box::new(OrchestrationV2TurnItem::LinkRequest(Box::new(card)))),
+        EventBody::TurnItemUpdated(Box::new(OrchestrationV2TurnItem::LinkRequest(Box::new(
+            card,
+        )))),
     );
     Ok(())
 }
@@ -267,9 +269,14 @@ impl Asked {
 /// gets the answer by an effect, or, when nothing waits for it, as a message.
 pub(super) fn respond(plan: &mut PlanBuilder<'_>, command: &Respond) -> Result<(), Error> {
     let thread_id = &command.thread_id;
-    let refuse = |cause: String| policy::refused(&command.command_id, "runtime-request.respond", cause);
-    let request = stored_request(plan, thread_id, &command.request_id)?
-        .ok_or_else(|| refuse(format!("Runtime request {} was not found.", command.request_id)))?;
+    let refuse =
+        |cause: String| policy::refused(&command.command_id, "runtime-request.respond", cause);
+    let request = stored_request(plan, thread_id, &command.request_id)?.ok_or_else(|| {
+        refuse(format!(
+            "Runtime request {} was not found.",
+            command.request_id
+        ))
+    })?;
     if request.status != RequestStatus::Pending {
         return Err(refuse(format!(
             "Runtime request {} is {}.",
@@ -346,7 +353,8 @@ pub(super) fn respond(plan: &mut PlanBuilder<'_>, command: &Respond) -> Result<(
             let card = card
                 .ok_or_else(|| refuse("The question for this request was not found.".to_owned()))?;
             answer_model = message_answer_model(plan, command)?;
-            message_replies(command, card, answers.as_ref()).map_err(|cause| refuse(cause.to_owned()))?
+            message_replies(command, card, answers.as_ref())
+                .map_err(|cause| refuse(cause.to_owned()))?
         }
     };
     record_reply(plan, command, &asked, live.is_some(), &replies)?;
@@ -420,20 +428,21 @@ fn message_answer_model(
         &command.thread_id,
     )?;
     change.ensure_not_moved()?;
-    let idle = decision
-        .view
-        .live_runs(&command.thread_id)?
-        .is_empty();
+    let idle = decision.view.live_runs(&command.thread_id)?.is_empty();
     let model = command.model_selection.clone().filter(|_| idle);
     let instance = model
         .as_ref()
-        .map_or(&change.thread.provider_instance_id, |model| &model.instance_id);
+        .map_or(&change.thread.provider_instance_id, |model| {
+            &model.instance_id
+        });
     let facts = decision.facts;
     // Without settings of its own an instance is on or off as its driver is by default.
     let off_by_default = !facts.settings.provider_instances.contains_key(instance)
-        && facts.providers.get(instance).is_some_and(|provider| !provider.enabled);
-    if off_by_default
-        || disabled_for_project(&facts.settings, &change.thread.project_id, instance)
+        && facts
+            .providers
+            .get(instance)
+            .is_some_and(|provider| !provider.enabled);
+    if off_by_default || disabled_for_project(&facts.settings, &change.thread.project_id, instance)
     {
         return Err(change.refuse("The provider for this project is disabled."));
     }
@@ -550,7 +559,11 @@ fn plain_answers(answers: &ProviderUserInputAnswers) -> Result<ProviderUserInput
     Ok(plain)
 }
 
-fn message_id(thread_id: &ThreadId, prefix: &str, request_id: &RuntimeRequestId) -> Result<MessageId, Error> {
+fn message_id(
+    thread_id: &ThreadId,
+    prefix: &str,
+    request_id: &RuntimeRequestId,
+) -> Result<MessageId, Error> {
     let id = format!("{prefix}:{request_id}");
     MessageId::new(id.as_str()).map_err(|_| invalid_id(thread_id, "message", &id))
 }
@@ -631,8 +644,8 @@ fn record_reply(
     meta.run_id.clone_from(&run_id);
     plan.push(
         meta,
-        EventBody::TurnItemUpdated(Box::new(OrchestrationV2TurnItem::UserMessage(
-            Box::new(OrchestrationV2TurnItemUserMessage {
+        EventBody::TurnItemUpdated(Box::new(OrchestrationV2TurnItem::UserMessage(Box::new(
+            OrchestrationV2TurnItemUserMessage {
                 deferred_work: None,
                 tool_non_execution_kind: None,
                 tool_surface: None,
@@ -668,8 +681,8 @@ fn record_reply(
                 context: None,
                 attachments: Vec::new(),
                 model_switch: None,
-            }),
-        ))),
+            },
+        )))),
     );
     Ok(())
 }
@@ -690,7 +703,9 @@ fn close(
     request.decision = command.decision.clone().or(request.decision);
     request.feedback = command.feedback.clone().or(request.feedback);
     request.answers = answers.cloned().or(request.answers);
-    let mut meta = asked.of_session(plan.meta(thread_id)?).node(&request.node_id);
+    let mut meta = asked
+        .of_session(plan.meta(thread_id)?)
+        .node(&request.node_id);
     meta.run_id = asked.run_id().cloned();
     plan.push(meta, EventBody::RuntimeRequestUpdated(Box::new(request)));
     if let Some(node) = &asked.node {
