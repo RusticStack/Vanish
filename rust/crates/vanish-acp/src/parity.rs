@@ -1,5 +1,5 @@
-//! Compares this crate with what the TypeScript code answers for the same input.
-//! `tests/fixtures/generate.ts` wrote `expected.json` from `cases.json`.
+//! Compares this crate with the recorded answers (`expected.json`) for the same input
+//! (`cases.json`).
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use std::path::Path;
@@ -21,7 +21,7 @@ struct Fixtures {
 }
 
 fn fixtures() -> Fixtures {
-    let read = |text: &str| serde_json::from_str(&vanish_recordings::renamed(text)).unwrap();
+    let read = |text: &str| serde_json::from_str(text).unwrap();
     Fixtures {
         cases: read(include_str!("../tests/fixtures/cases.json")),
         expected: read(include_str!("../tests/fixtures/expected.json")),
@@ -172,7 +172,7 @@ fn text_updates() {
 
 #[test]
 fn tool_calls() {
-    // The adapter's output text is not exported by the TypeScript code.
+    // The recordings leave out the output text.
     let outputs = [
         Some("after\n"),
         Some("out\nbad"),

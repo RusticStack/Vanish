@@ -1,4 +1,4 @@
-//! Wrapper commands and shell flags (`work-log/commandArguments`).
+//! Wrapper commands and shell flags.
 
 use crate::re::Matches as _;
 

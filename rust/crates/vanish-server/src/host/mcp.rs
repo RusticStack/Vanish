@@ -134,7 +134,9 @@ impl Host for ToolHost {
     fn checkout_changed(&self, path: &str) {
         let (source, path) = (Arc::downgrade(&self.source), path.to_owned());
         self.runtime.spawn(async move {
-            let Some(source) = Weak::upgrade(&source) else { return };
+            let Some(source) = Weak::upgrade(&source) else {
+                return;
+            };
             if let Err(error) = source.broadcaster.refresh_status(&path, true).await {
                 tracing::debug!(%error, path, "could not read a changed checkout");
             }
@@ -173,7 +175,12 @@ impl Host for ToolHost {
             let snapshot = self.providers.snapshot(account.id());
             let known = configs.iter().any(|own| own.path == path);
             if let Some(snapshot) = snapshot.filter(|_| !known) {
-                configs.push(AgentConfig { agent, driver: snapshot.driver, path, format });
+                configs.push(AgentConfig {
+                    agent,
+                    driver: snapshot.driver,
+                    path,
+                    format,
+                });
             }
         }
         (configs, self.environment.home.clone())
@@ -245,7 +252,10 @@ impl Host for ToolHost {
         value: &'a str,
     ) -> BoxFuture<'a, Result<String, SecretError>> {
         Box::pin(async move {
-            let saved = self.secrets.save_pasted(thread, namespace, key, value.to_owned()).await;
+            let saved = self
+                .secrets
+                .save_pasted(thread, namespace, key, value.to_owned())
+                .await;
             saved.map_err(|error| told(&error))
         })
     }

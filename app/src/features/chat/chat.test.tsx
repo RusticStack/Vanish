@@ -53,7 +53,9 @@ test("a finished turn opens under its header, which stays where it is", async ()
 test("a command shows its output and its exit code", async () => {
   const app = await chat(finished);
   await app.press("role:button[Worked for 1m 4s]");
-  await app.press("role:button[/^Changed 1 file and ran 1 command/]");
+  // The stand-in shows each line of work by itself.
+  const group = "role:button[/^Changed 1 file and ran 1 command/]";
+  if (app.shows(group)) await app.press(group);
   await app.press("role:button[/^bun test/]");
   await app.waitFor("exit 1");
   await app.waitFor("text:/expected 100, got 101/");

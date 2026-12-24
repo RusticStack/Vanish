@@ -1,7 +1,4 @@
 //! What is specific to Google's `agy acp`.
-//!
-//! Replaces `AntigravityAcpSupport.ts`, the permission and plan parts of
-//! `AntigravityProtocol.ts` and the version parts of `AntigravityConfig.ts`.
 
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::{OsStr, OsString};

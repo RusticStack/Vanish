@@ -1,5 +1,5 @@
-//! Plays every recorded Claude transcript through the worker (with the fake SDK) and compares
-//! the events with what the TypeScript adapter made of the same transcript.
+//! Plays every recorded Claude transcript through the worker (with the fake SDK) and compares the
+//! events with those recorded for it (`fixtures/adapter`).
 
 #![allow(
     clippy::expect_used,
@@ -16,10 +16,10 @@ use serde_json::{Map, Value, json};
 use vanish_claude::event::{Channel, Event, FailureClass, FileOperation, Status, ToolDetail};
 use vanish_claude::{Claude, Decision, PermissionMode, SessionOptions, SessionStart};
 
-/// Needs the adapter's restart harness, so it was not recorded; see the test of its own below.
+/// Needs a restart, so it was not recorded; see the test of its own below.
 const UNRECORDED: &str = "claude_subagent_resume_after_restart";
 
-/// The adapter shows a turn another session or a background task started after the user's queued
+/// The original shows a turn another session or a background task started after the user's queued
 /// turn; these events arrive in the order the CLI produced them.
 const REORDERED: [&str; 2] = [
     "claude_background_wake_before_queued_prompt",
@@ -471,9 +471,7 @@ async fn play(
     problems
 }
 
-/// The checks of the adapter's restart test (`Recovery.replay.test.ts`) that are about the
-/// provider: after a restart the resumed subagent keeps its identity, and what it says stays
-/// its own.
+/// After a restart the resumed subagent keeps its identity, and what it says stays its own.
 #[tokio::test]
 async fn a_subagent_resumed_after_a_restart_is_the_same_subagent() {
     let claude = common::fake_worker(Duration::from_secs(60));

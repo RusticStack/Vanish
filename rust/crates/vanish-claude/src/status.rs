@@ -1,6 +1,5 @@
 //! What the user's `claude` says about itself when it starts: who is signed in, its commands and
-//! models, and the usage of the plan. Nothing is prompted, so no model is asked. Replaces the
-//! probe of `ClaudeProvider.ts`.
+//! models, and the usage of the plan. Nothing is prompted, so no model is asked.
 
 use std::path::PathBuf;
 use std::time::Duration;

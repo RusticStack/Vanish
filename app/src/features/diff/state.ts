@@ -1,6 +1,7 @@
 // What the diff panel remembers: per chat what it compares, per device how it looks.
 import { signal, untracked } from "nsh";
 import { chatKey, remembered, type ChatRef } from "../../shell/api";
+import { onePage } from "../../ui";
 
 /** Which changes the diff panel shows. */
 export type DiffScope =
@@ -40,8 +41,10 @@ const store = view.change;
 
 export const hideTests = () => stored().hideTests;
 export const setHideTests = (hide: boolean) => store({ hideTests: hide });
-export const treeOpen = () => stored().tree;
-export const setTreeOpen = (open: boolean) => store({ tree: open });
+/** A phone shows the files first and a file's lines in their place. */
+const filesShown = signal(true);
+export const treeOpen = () => (onePage() ? filesShown() : stored().tree);
+export const setTreeOpen = (open: boolean) => (onePage() ? filesShown.set(open) : store({ tree: open }));
 export const treeWidth = () => stored().treeWidth;
 export const setTreeWidth = (width: number) => store({ treeWidth: Math.round(Math.min(TREE.max, Math.max(TREE.min, width))) });
 

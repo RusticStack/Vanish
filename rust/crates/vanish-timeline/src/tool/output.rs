@@ -1,5 +1,5 @@
-//! What a tool's output says (`shared/toolOutput`): failure signals and the
-//! few fields the timeline reads from a result envelope.
+//! What a tool's output says: failure signals and the few fields the timeline reads from a result
+//! envelope.
 
 use serde_json::{Map, Value};
 

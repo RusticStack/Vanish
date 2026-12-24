@@ -20,7 +20,7 @@
      "type": "error",
      "failure": {
       "class": "provider_error",
-      "message": "Claude could not authenticate. Sign in to Claude Code in this provider's settings, or run `claude auth login` on this environment's machine from \"C:\\\\dev-overflow\\\\claude-tmp\\\\t3-orchestrator-v2-claude_result_is_error-hkjwGH\", with CLAUDE_CONFIG_DIR set to \"C:\\\\dev-overflow\\\\claude-tmp\\\\vanish-claude-record-peXnOL\\\\.claude\", then start a new thread. For API-key authentication, check this instance's configured credentials.",
+      "message": "Claude could not authenticate. Sign in to Claude Code in this provider's settings, or run `claude auth login` on this environment's machine from \"C:\\\\dev-overflow\\\\claude-tmp\\\\vanish-orchestrator-v2-claude_result_is_error-hkjwGH\", with CLAUDE_CONFIG_DIR set to \"C:\\\\dev-overflow\\\\claude-tmp\\\\vanish-claude-record-peXnOL\\\\.claude\", then start a new thread. For API-key authentication, check this instance's configured credentials.",
       "code": "api_error_401",
       "retryable": null
      }
