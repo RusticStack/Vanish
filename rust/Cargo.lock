@@ -3822,7 +3822,6 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
- "vanish-recordings",
 ]
 
 [[package]]
@@ -3962,6 +3961,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "flate2",
+ "fs4",
  "getrandom 0.4.4",
  "indexmap",
  "pulldown-cmark",
@@ -4045,7 +4045,6 @@ dependencies = [
  "tracing",
  "url",
  "vanish-git",
- "vanish-recordings",
 ]
 
 [[package]]
@@ -4398,7 +4397,6 @@ dependencies = [
  "vanish-db",
  "vanish-git",
  "vanish-http",
- "vanish-recordings",
  "vanish-workspace",
  "winapi-util",
 ]
@@ -4504,7 +4502,6 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.24",
  "vanish-contracts",
- "vanish-recordings",
 ]
 
 [[package]]

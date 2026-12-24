@@ -159,7 +159,10 @@ fn a_task_is_done_on_the_other_computer() {
         let messages = chat["messages"].as_array()?.clone();
         messages
             .iter()
-            .any(|message| message["notification"].is_object())
+            .any(|message| {
+                let text = message["text"].as_str().unwrap();
+                text.starts_with("Delegated task \"Counting\" [completed]")
+            })
             .then_some(())
     });
 }
@@ -257,15 +260,13 @@ fn a_task_the_user_stops_here_is_stopped_there() {
         let run = world.there.thread(child)["runs"][0].clone();
         (run["status"] == "running").then_some(run)
     });
-    let own = world.here.thread("thread-one")["runs"][0]["id"].clone();
     world
         .here
         .peer()
         .call::<m::DispatchCommand>(json!({
-            "type": "run.interrupt",
+            "type": "thread.stop",
             "commandId": "command:stop",
             "threadId": "thread-one",
-            "runId": own,
         }))
         .unwrap();
     let task = wait("the task does not end", || {
@@ -362,7 +363,10 @@ fn a_dev_server_there_is_opened_here() {
     let hidden = private.local_addr().unwrap().port();
 
     let (client, key) = (&there.client, &there.key);
-    let opened = client.open_port(key.clone(), port).wait().unwrap();
+    // The server looks after what runs in its terminals from time to time.
+    let opened = wait("the dev server is not found", || {
+        client.open_port(key.clone(), port).wait().ok()
+    });
     assert_eq!(opened.port, port);
     let get = |path: &str| {
         let mut stream = TcpStream::connect(("127.0.0.1", opened.local_port))?;

@@ -213,7 +213,8 @@ impl Call<'_> {
             .properties()
             .is_some_and(|all| all.contains_key("clientRequestId"));
         let own_key = arguments.contains_key("clientRequestId");
-        if takes_key && !own_key {
+        // A list takes the key as a filter.
+        if takes_key && !own_key && !self.tool.read_only {
             arguments.insert("clientRequestId".to_owned(), uuid().into());
         }
         if self.tool.name == WAIT {
