@@ -331,7 +331,8 @@ fn repository_state(root: &Path, out: &mut String) {
     let mut names: Vec<String> = std::fs::read_dir(&git_dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|name| name != "index")
+        // Windows still lists a folder that is being deleted while a virus scanner looks into it.
+        .filter(|name| name != "index" && !name.starts_with("vanish-checkpoint-prep-"))
         // A split index's name hashes the file times inside it.
         .map(|name| match name.strip_prefix("sharedindex.") {
             Some(_) => "sharedindex.*".to_owned(),
