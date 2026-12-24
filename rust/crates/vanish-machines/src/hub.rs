@@ -75,7 +75,7 @@ pub(crate) struct Hub {
     ssh: SshServers,
     file: PathBuf,
     home: Option<PathBuf>,
-    tailscale: PathBuf,
+    tailscale: Option<PathBuf>,
     app_version: String,
 }
 
@@ -500,7 +500,13 @@ fn open(hub: &Rc<Hub>, id: String, target: SshTarget, port: Option<u16>) {
     });
 }
 
-async fn follow(hub: Rc<Hub>, id: String, target: SshTarget, port: Option<u16>, retry: Arc<Notify>) {
+async fn follow(
+    hub: Rc<Hub>,
+    id: String,
+    target: SshTarget,
+    port: Option<u16>,
+    retry: Arc<Notify>,
+) {
     let explain = |error: &SshError| {
         let label = hub.find(&id).map_or_else(
             |_| target.alias.clone(),
@@ -621,7 +627,9 @@ pub(crate) async fn refresh(hub: Rc<Hub>) -> Result<(), MachineError> {
     if let Some(error) = &hub.state.borrow().error {
         return Err(MachineError::Read(error.clone()));
     }
-    let tailnet = tailnet::look(&hub.tailscale).await.unwrap_or(Tailnet::Off);
+    let tailnet = tailnet::look(hub.tailscale.as_deref())
+        .await
+        .unwrap_or(Tailnet::Off);
     let peers = match &tailnet {
         Tailnet::On { peers, .. } => peers.clone(),
         Tailnet::Missing | Tailnet::Off => Vec::new(),
