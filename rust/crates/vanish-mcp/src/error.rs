@@ -164,7 +164,14 @@ impl From<ThreadError> for Failure {
                 cause: Some(cause),
                 ..
             } => {
-                let cause: String = cause.chars().take(2000).collect();
+                let mut units = 0;
+                let cause: String = cause
+                    .chars()
+                    .take_while(|letter| {
+                        units += letter.len_utf16();
+                        units <= 2000
+                    })
+                    .collect();
                 return Self::invalid(format!("{problem}\n{cause}"));
             }
             ThreadError::OutputRejected { .. } | ThreadError::InstanceDisabled { .. } => {
