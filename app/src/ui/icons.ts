@@ -15,6 +15,7 @@ import icon_arrow_up_right from "./icons/arrow-up-right.svg";
 import icon_bookmark from "./icons/bookmark.svg";
 import icon_bot from "./icons/bot.svg";
 import icon_braces from "./icons/braces.svg";
+import icon_brain from "./icons/brain.svg";
 import icon_calendar from "./icons/calendar.svg";
 import icon_calendar_clock from "./icons/calendar-clock.svg";
 import icon_camera from "./icons/camera.svg";
@@ -27,6 +28,7 @@ import icon_chevron_right from "./icons/chevron-right.svg";
 import icon_chevron_up from "./icons/chevron-up.svg";
 import icon_chevrons_down_up from "./icons/chevrons-down-up.svg";
 import icon_chevrons_up_down from "./icons/chevrons-up-down.svg";
+import icon_circle from "./icons/circle.svg";
 import icon_circle_alert from "./icons/circle-alert.svg";
 import icon_circle_alert_filled from "./icons/circle-alert-filled.svg";
 import icon_circle_arrow_up from "./icons/circle-arrow-up.svg";
@@ -43,6 +45,7 @@ import icon_circle_x from "./icons/circle-x.svg";
 import icon_clock from "./icons/clock.svg";
 import icon_cloud_download from "./icons/cloud-download.svg";
 import icon_cloud_upload from "./icons/cloud-upload.svg";
+import icon_code_2 from "./icons/code-2.svg";
 import icon_code_xml from "./icons/code-xml.svg";
 import icon_columns_2 from "./icons/columns-2.svg";
 import icon_copy from "./icons/copy.svg";
@@ -61,6 +64,7 @@ import icon_file_code from "./icons/file-code.svg";
 import icon_file_diff from "./icons/file-diff.svg";
 import icon_file_image from "./icons/file-image.svg";
 import icon_file_json from "./icons/file-json.svg";
+import icon_file_pen from "./icons/file-pen.svg";
 import icon_file_search from "./icons/file-search.svg";
 import icon_file_text from "./icons/file-text.svg";
 import icon_files from "./icons/files.svg";
@@ -131,10 +135,13 @@ import icon_plug from "./icons/plug.svg";
 import icon_plus from "./icons/plus.svg";
 import icon_power from "./icons/power.svg";
 import icon_quote from "./icons/quote.svg";
+import icon_redo_2 from "./icons/redo-2.svg";
 import icon_refresh_cw from "./icons/refresh-cw.svg";
 import icon_regex from "./icons/regex.svg";
 import icon_replace from "./icons/replace.svg";
 import icon_replace_all from "./icons/replace-all.svg";
+import icon_reply from "./icons/reply.svg";
+import icon_rotate_ccw from "./icons/rotate-ccw.svg";
 import icon_rotate_cw from "./icons/rotate-cw.svg";
 import icon_rows_3 from "./icons/rows-3.svg";
 import icon_save from "./icons/save.svg";
@@ -147,9 +154,11 @@ import icon_shield from "./icons/shield.svg";
 import icon_shield_alert_filled from "./icons/shield-alert-filled.svg";
 import icon_shield_check from "./icons/shield-check.svg";
 import icon_shield_off from "./icons/shield-off.svg";
+import icon_shield_question from "./icons/shield-question.svg";
 import icon_sliders_horizontal from "./icons/sliders-horizontal.svg";
 import icon_smartphone from "./icons/smartphone.svg";
 import icon_sparkles from "./icons/sparkles.svg";
+import icon_square from "./icons/square.svg";
 import icon_square_arrow_out_up_right from "./icons/square-arrow-out-up-right.svg";
 import icon_square_arrow_right from "./icons/square-arrow-right.svg";
 import icon_square_dot from "./icons/square-dot.svg";
@@ -161,6 +170,7 @@ import icon_star from "./icons/star.svg";
 import icon_star_filled from "./icons/star-filled.svg";
 import icon_table_2 from "./icons/table-2.svg";
 import icon_target from "./icons/target.svg";
+import icon_terminal from "./icons/terminal.svg";
 import icon_text_search from "./icons/text-search.svg";
 import icon_text_wrap from "./icons/text-wrap.svg";
 import icon_trash_2 from "./icons/trash-2.svg";
@@ -174,6 +184,7 @@ import icon_user_round from "./icons/user-round.svg";
 import icon_users from "./icons/users.svg";
 import icon_whole_word from "./icons/whole-word.svg";
 import icon_workflow from "./icons/workflow.svg";
+import icon_wrap_text from "./icons/wrap-text.svg";
 import icon_wrench from "./icons/wrench.svg";
 import icon_x from "./icons/x.svg";
 import icon_zap from "./icons/zap.svg";
@@ -195,6 +206,7 @@ export const icons = {
   "bookmark": icon_bookmark,
   "bot": icon_bot,
   "braces": icon_braces,
+  "brain": icon_brain,
   "calendar": icon_calendar,
   "calendar-clock": icon_calendar_clock,
   "camera": icon_camera,
@@ -207,6 +219,7 @@ export const icons = {
   "chevron-up": icon_chevron_up,
   "chevrons-down-up": icon_chevrons_down_up,
   "chevrons-up-down": icon_chevrons_up_down,
+  "circle": icon_circle,
   "circle-alert": icon_circle_alert,
   "circle-alert-filled": icon_circle_alert_filled,
   "circle-arrow-up": icon_circle_arrow_up,
@@ -223,6 +236,7 @@ export const icons = {
   "clock": icon_clock,
   "cloud-download": icon_cloud_download,
   "cloud-upload": icon_cloud_upload,
+  "code-2": icon_code_2,
   "code-xml": icon_code_xml,
   "columns-2": icon_columns_2,
   "copy": icon_copy,
@@ -241,6 +255,7 @@ export const icons = {
   "file-diff": icon_file_diff,
   "file-image": icon_file_image,
   "file-json": icon_file_json,
+  "file-pen": icon_file_pen,
   "file-search": icon_file_search,
   "file-text": icon_file_text,
   "files": icon_files,
@@ -311,10 +326,13 @@ export const icons = {
   "plus": icon_plus,
   "power": icon_power,
   "quote": icon_quote,
+  "redo-2": icon_redo_2,
   "refresh-cw": icon_refresh_cw,
   "regex": icon_regex,
   "replace": icon_replace,
   "replace-all": icon_replace_all,
+  "reply": icon_reply,
+  "rotate-ccw": icon_rotate_ccw,
   "rotate-cw": icon_rotate_cw,
   "rows-3": icon_rows_3,
   "save": icon_save,
@@ -327,9 +345,11 @@ export const icons = {
   "shield-alert-filled": icon_shield_alert_filled,
   "shield-check": icon_shield_check,
   "shield-off": icon_shield_off,
+  "shield-question": icon_shield_question,
   "sliders-horizontal": icon_sliders_horizontal,
   "smartphone": icon_smartphone,
   "sparkles": icon_sparkles,
+  "square": icon_square,
   "square-arrow-out-up-right": icon_square_arrow_out_up_right,
   "square-arrow-right": icon_square_arrow_right,
   "square-dot": icon_square_dot,
@@ -341,6 +361,7 @@ export const icons = {
   "star-filled": icon_star_filled,
   "table-2": icon_table_2,
   "target": icon_target,
+  "terminal": icon_terminal,
   "text-search": icon_text_search,
   "text-wrap": icon_text_wrap,
   "trash-2": icon_trash_2,
@@ -354,6 +375,7 @@ export const icons = {
   "users": icon_users,
   "whole-word": icon_whole_word,
   "workflow": icon_workflow,
+  "wrap-text": icon_wrap_text,
   "wrench": icon_wrench,
   "x": icon_x,
   "zap": icon_zap,
