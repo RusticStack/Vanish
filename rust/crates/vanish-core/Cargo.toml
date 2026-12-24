@@ -34,6 +34,7 @@ vanish-contracts = { path = "../vanish-contracts" }
 vanish-db = { path = "../vanish-db" }
 vanish-git = { path = "../vanish-git" }
 vanish-github = { path = "../vanish-github" }
+vanish-workspace = { path = "../vanish-workspace" }
 vanish-rpc = { path = "../vanish-rpc" }
 
 [dev-dependencies]
