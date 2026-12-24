@@ -21,19 +21,20 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use vanish_git::Git;
-use vanish_contracts::{ModelSelection, OrchestrationV2AppThread};
+use vanish_contracts::{ModelSelection, OrchestrationV2AppThread, RunId, ThreadId};
 use vanish_git::checkpoint::Checkpoints;
 
 pub use checkpoint::nested_paths as nested_checkpoint_paths;
+pub use launches::Launches;
 pub use host::{
     Hold, Host, PromptCommandResult, RepositoryFolder, TitleForkSource, TitleRequest,
     WorkspaceFailure,
 };
-pub use launches::Launches;
 pub use worker::{Failure, LaunchSlot};
 
 use crate::Env;
 use crate::dispatch::CommandSink;
+use crate::{react, recovery};
 use crate::model::{
     BoxFuture, Command, Effect, EffectLane, EffectRequest, Error, PolicyInput, ProjectRecord,
     ResolveRuntimePolicy, RuntimePolicy,
@@ -85,6 +86,7 @@ struct Inner {
     checkpoints: Checkpoints,
     git: Git,
     folders: checkpoint::Folders,
+    launches: Arc<Launches>,
     passes: Arc<AtomicU64>,
 }
 
@@ -98,6 +100,7 @@ impl Effects {
         policy: Arc<dyn ResolveRuntimePolicy>,
         checkpoints: Checkpoints,
         git: Git,
+        launches: Arc<Launches>,
     ) -> Self {
         Self {
             inner: Arc::new(Inner {
@@ -109,6 +112,7 @@ impl Effects {
                 checkpoints,
                 git,
                 folders: checkpoint::Folders::default(),
+                launches,
                 passes: Arc::default(),
             }),
         }
@@ -173,12 +177,41 @@ impl Effects {
         let thread_id = &effect.thread_id;
         match &effect.request {
             EffectRequest::ProviderTurnStart { run_id } => {
-                self.start_run(thread_id, run_id, will_retry).await
+                self.start_run(thread_id, run_id, will_retry, slot).await
             }
             EffectRequest::ProviderTurnRestart { run_id, .. } => {
                 self.interrupt_for_restart(effect).await?;
-                self.start_run(thread_id, run_id, will_retry).await
+                self.start_run(thread_id, run_id, will_retry, slot).await
             }
+            EffectRequest::ProviderRuntimeContinue {
+                source_run_id,
+                process_loss_count,
+                cause,
+            } => {
+                let sent = recovery::continue_restarted_run(
+                    &self.inner.env,
+                    self.inner.commands.as_ref(),
+                    thread_id,
+                    source_run_id,
+                    *process_loss_count,
+                    cause.as_deref(),
+                )
+                .await;
+                // The parent of a delegated task hears of it, unless another attempt follows.
+                if sent.is_ok() || !will_retry {
+                    self.recover_delegated(thread_id, Some(source_run_id), None)
+                        .await?;
+                }
+                Ok(sent?)
+            }
+            EffectRequest::DelegatedTasksStop { reason } => Ok(react::stop_delegated_tasks(
+                &self.inner.env,
+                self.inner.commands.as_ref(),
+                thread_id,
+                &effect.command_id,
+                reason.as_deref(),
+            )
+            .await?),
             EffectRequest::ThreadTitleGenerate { kind } => self.generate_title(effect, kind).await,
             EffectRequest::ProviderSessionDetach {
                 provider_session_id,
@@ -236,7 +269,11 @@ impl Effects {
             EffectRequest::RuntimeRequestRespond { .. } => self.respond(effect, will_retry).await,
             EffectRequest::ProviderTurnSteer { .. } => self.steer(effect).await,
             EffectRequest::CheckpointCapture { run_id, scope_id } => {
-                self.capture_checkpoint(thread_id, run_id, scope_id).await
+                self.capture_checkpoint(thread_id, run_id, scope_id).await?;
+                // Also after a retry, so that a missed run update cannot lose the completion.
+                Ok(self
+                    .recover_delegated(thread_id, None, Some(run_id))
+                    .await?)
             }
             EffectRequest::ScheduledTasksCleanup {} => {
                 Ok(self.inner.host.cleanup_scheduled_tasks(thread_id).await?)
@@ -247,11 +284,24 @@ impl Effects {
             EffectRequest::PreviewCleanup {} => {
                 Ok(self.inner.host.cleanup_previews(thread_id).await?)
             }
-            _ => Err(Failure::Execution(format!(
-                "{} is not supported yet.",
-                effect.request.effect_type().as_str()
-            ))),
         }
+    }
+
+    async fn recover_delegated(
+        &self,
+        thread_id: &ThreadId,
+        source_run_id: Option<&RunId>,
+        completed_run_id: Option<&RunId>,
+    ) -> Result<(), Error> {
+        react::recover_delegated_task(
+            &self.inner.env,
+            &self.inner.sessions,
+            self.inner.commands.as_ref(),
+            thread_id,
+            source_run_id,
+            completed_run_id,
+        )
+        .await
     }
 
     async fn dispatch(&self, command: serde_json::Value) -> Result<(), Error> {
@@ -273,6 +323,15 @@ impl worker::Execute for Effects {
         slot: Option<LaunchSlot>,
     ) -> BoxFuture<'a, Result<(), Failure>> {
         Box::pin(self.run_one(effect, will_retry, slot))
+    }
+
+    fn quota_blocks(&self) -> BoxFuture<'_, Vec<(String, Option<String>)>> {
+        let blocks = self.inner.launches.quota_blocks();
+        Box::pin(async move { blocks })
+    }
+
+    fn quota_changed(&self) -> BoxFuture<'_, ()> {
+        Box::pin(self.inner.launches.quota_changed())
     }
 
     fn fail_starting_run<'a>(&'a self, effect: &'a Effect) -> BoxFuture<'a, Result<(), Failure>> {

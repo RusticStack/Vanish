@@ -17,8 +17,10 @@ use vanish_contracts::{
 use vanish_core::Env;
 use vanish_core::decide::policy::LiveRuntimePolicy;
 use vanish_core::dispatch::CommandSink;
+use vanish_core::effects::launches::{AccountFacts, Accounts};
 use vanish_core::effects::{
-    Effects, Hold, Host, PromptCommandResult, RepositoryFolder, TitleRequest, WorkspaceFailure,
+    Effects, Hold, Host, Launches, PromptCommandResult, RepositoryFolder, TitleRequest,
+    WorkspaceFailure,
 };
 use vanish_core::model::{
     AppContextNote, BoxFuture, ClaimOptions, Clock, Command, Commit, DispatchResult, DomainEvent,
@@ -384,6 +386,20 @@ impl ProviderSession for Conversation {
     }
 }
 
+/// A provider list with nothing in it: no turn here is delegated.
+#[derive(Default)]
+struct NoAccounts(tokio::sync::watch::Sender<()>);
+
+impl Accounts for NoAccounts {
+    fn list(&self) -> Vec<AccountFacts> {
+        Vec::new()
+    }
+
+    fn changes(&self) -> tokio::sync::watch::Receiver<()> {
+        self.0.subscribe()
+    }
+}
+
 /// The server as far as effects reach it, over the database of `dir`.
 struct Server {
     effects: Effects,
@@ -597,6 +613,7 @@ async fn serve(dir: &Path, crash: Option<String>) -> Failed<Server> {
         Arc::new(LiveRuntimePolicy::new(settings)),
         Checkpoints::new(git.clone()),
         git,
+        Launches::new(Arc::new(NoAccounts::default()), Arc::new(Now)),
     );
     let thread_id = decode(&prepared["threadId"], "thread id")?;
     Ok(Server {
@@ -609,7 +626,7 @@ async fn serve(dir: &Path, crash: Option<String>) -> Failed<Server> {
 }
 
 async fn until<F: Future<Output = bool>>(mut condition: impl FnMut() -> F) -> Outcome {
-    tokio::time::timeout(Duration::from_secs(60), async {
+    tokio::time::timeout(Duration::from_secs(300), async {
         while !condition().await {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }

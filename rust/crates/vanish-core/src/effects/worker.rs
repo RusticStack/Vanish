@@ -43,6 +43,9 @@ pub enum Failure {
     TimedOut(Duration),
     /// What the effect could not do, in today's words.
     Execution(String),
+    /// A delegated start whose account lost its room before the prompt went out. It waits
+    /// again inside the same attempt and never reaches the outbox.
+    NotAdmitted,
 }
 
 impl From<Error> for Failure {
@@ -70,6 +73,7 @@ impl Failure {
         match self {
             Self::RunStateMissing(message) | Self::Execution(message) => message.clone(),
             Self::TimedOut(limit) => format!("Timed out after {}s.", limit.as_secs()),
+            Self::NotAdmitted => "The turn has to wait for its account.".to_owned(),
             Self::Error(error) => describe(error),
         }
     }
