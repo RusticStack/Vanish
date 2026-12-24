@@ -98,8 +98,8 @@ export function WorktreeSetupCard(props: {
               <View class="flex-row flex-wrap gap-1">
                 <Button variant="ghost-muted" size="xs" icon={details() ? "chevron-down" : "chevron-right"} label="Details" expanded={details()} onPress={() => details.update((on) => !on)} />
                 {setup().terminal ? <Button variant="ghost-muted" size="xs" icon="square-terminal" label="Open terminal" onPress={() => setTerminalOpen(true)} /> : null}
-                {props.onWorkLocally && (setup().running || setup().title) && !setup().finished ? <Button variant="ghost-muted" size="xs" icon="laptop" label="Work locally" onPress={locally} /> : null}
-                {setup().running ? <Button variant="ghost-muted" size="xs" icon="x" label="Cancel" onPress={() => void attempt("Could not cancel the setup", source.cancel())} /> : null}
+                {props.onWorkLocally && setup().begun && !setup().finished ? <Button variant="ghost-muted" size="xs" icon="laptop" label="Work locally" onPress={locally} /> : null}
+                {setup().running && setup().begun ? <Button variant="ghost-muted" size="xs" icon="x" label="Cancel" onPress={() => void attempt("Could not cancel the setup", source.cancel())} /> : null}
               </View>
             </>
           )}

@@ -12,7 +12,7 @@ export interface WorkspaceChoice {
   worktreePath: string | null;
   /** A new worktree starts from the branch as it is on the remote. */
   startFromOrigin: boolean;
-  /** Of a project with several repositories: the folders that get a worktree. Null: the project has none to choose. */
+  /** Of a project with several repositories: the folders that get a worktree. Null: the user chose none, the server decides. */
   repositories: readonly string[] | null;
 }
 
@@ -26,7 +26,7 @@ export interface WorkspaceDefaults {
   repositories: readonly string[];
 }
 
-/** Of more repositories than this none is chosen by itself. */
+/** Of more repositories than this the server takes none by itself. */
 const ALL_UP_TO = 8;
 const KEPT = "vanish.worktree-repositories";
 
@@ -46,8 +46,13 @@ const known = (key: string) => defaults().get(key);
 export function chosenRepositories(server: string, projectId: string | null): readonly string[] | null {
   const key = keyOf(server, projectId);
   const all = known(key)?.repositories ?? [];
-  const before = kept()[key]?.filter((path) => all.includes(path));
-  return choices().get(key)?.repositories ?? before ?? (all.length > ALL_UP_TO ? null : all);
+  return picked(key) ?? (all.length > ALL_UP_TO ? null : all);
+}
+
+/** What the user chose, now or for the last chat of the project, as far as it is still there. */
+function picked(key: string): readonly string[] | null {
+  const all = known(key)?.repositories ?? [];
+  return choices().get(key)?.repositories ?? kept()[key]?.filter((path) => all.includes(path)) ?? null;
 }
 
 /** What the first message of a new chat is sent with. Reactive. */
@@ -62,7 +67,7 @@ export function workspaceChoice(server: string, projectId: string | null): Works
     remoteBranch: own?.remoteBranch ?? false,
     worktreePath: own?.worktreePath ?? null,
     startFromOrigin: own?.startFromOrigin ?? from?.startFromOrigin ?? false,
-    repositories: mode === "worktree" && from && from.repositories.length > 0 ? (chosenRepositories(server, projectId) ?? []) : null,
+    repositories: mode === "worktree" ? picked(key) : null,
   };
 }
 

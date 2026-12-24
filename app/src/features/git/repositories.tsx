@@ -23,8 +23,8 @@ export function RepositoryChoice(props: { server: string; projectId: string | nu
     const some = chosen();
     if (some === null) return "Choose repositories";
     if (some.length === 0) return "No repositories";
-    if (some.length === all().length) return "All repositories";
-    return some.length === 1 ? "1 repository" : `${some.length} repositories`;
+    if (some.length === 1) return "1 repository";
+    return some.length === all().length ? "All repositories" : `${some.length} repositories`;
   };
   const found = () => all().filter((item) => `${item.name} ${item.path}`.toLowerCase().includes(query().trim().toLowerCase()));
   const choose = (paths: readonly string[]) => chooseRepositories(props.server, props.projectId, paths);

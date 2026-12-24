@@ -102,7 +102,7 @@ export interface RepositoriesState { shown: ChatRepository[]; others: TrackedRep
 export type SetupStepState = "waiting" | "running" | "done" | "skipped" | "warning" | "failed";
 export interface SetupStep { id: string; label: string; state: SetupStepState; note?: string | null; startedAt?: number | null; endedAt?: number | null; output: string[] }
 export interface SetupFact { label: string; value: string }
-export interface SetupState { title?: string | null; failed: boolean; running: boolean; finished: boolean; summary: string; steps: SetupStep[]; facts: SetupFact[]; error?: string | null; terminal?: string | null; startedAt: number; endedAt?: number | null }
+export interface SetupState { title?: string | null; failed: boolean; running: boolean; /** Past the first check: it can be stopped. */ begun: boolean; /** The agent has the worktree. */ finished: boolean; summary: string; steps: SetupStep[]; facts: SetupFact[]; error?: string | null; terminal?: string | null; startedAt: number; endedAt?: number | null }
 export interface LayoutCommand { kind: "create" | "remove"; command: string; approved: boolean }
 export interface LeftWorktree { folder: string; path: string; /** Deleting it loses changes. */ uncommitted: boolean }
 
