@@ -50,7 +50,7 @@ re!(
 );
 re!(
     HOUSEKEEPING_TOOL,
-    r"(?i)(?:^|[._:/-])(?:watch_pull_request|unwatch_pull_request|link_pull_requests?|link_issue|t3_background_wait|taskstop|manage_task|t3_preview_close|preview_close|device_close|t3_thread_organize)$"
+    r"(?i)(?:^|[._:/-])(?:watch_pull_request|unwatch_pull_request|link_pull_requests?|link_issue|vanish_background_wait|taskstop|manage_task|vanish_preview_close|preview_close|device_close|vanish_thread_organize)$"
 );
 re!(
     INTERIM,

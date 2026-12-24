@@ -62,7 +62,7 @@ use crate::store::reads;
 use crate::streams::Live;
 
 /// Names the thread in the environment of its agent's processes, for the search for local servers.
-const THREAD_ENV: &str = "T3CODE_THREAD_ID";
+const THREAD_ENV: &str = "VANISH_THREAD_ID";
 
 /// What [`Sessions::open`] gives back.
 #[derive(Clone)]

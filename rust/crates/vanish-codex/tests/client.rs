@@ -139,13 +139,15 @@ async fn reverting_after_a_kept_turn_starts_at_the_turn_just_newer() {
 #[tokio::test]
 async fn reverting_known_turns_keeps_older_turns_on_retry() {
     let (codex, _events, mut server) = connect().await;
-    let known = ["first-t3".to_owned(), "second-t3".to_owned()];
+    let known = ["first-sent".to_owned(), "second-sent".to_owned()];
     let script = async {
-        server.page(None, 100, &["second-t3"], Some("first")).await;
         server
-            .page(Some("first"), 100, &["first-t3"], Some("prefix"))
+            .page(None, 100, &["second-sent"], Some("first"))
             .await;
-        server.refuse_revert("first-t3", "reverted").await;
+        server
+            .page(Some("first"), 100, &["first-sent"], Some("prefix"))
+            .await;
+        server.refuse_revert("first-sent", "reverted").await;
     };
     let (result, ()) = tokio::join!(codex.revert_known("thread", &known), script);
     assert_eq!(result.unwrap_err().to_string(), "reverted");

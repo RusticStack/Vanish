@@ -221,8 +221,8 @@ fn defuse(text: &str) -> String {
                 breaks.push(at + 1);
             }
         }
-        if starts("t3-context:") {
-            breaks.push(at + "t3-context".len());
+        if starts("vanish-context:") {
+            breaks.push(at + "vanish-context".len());
         }
         if starts("webhook-data") {
             breaks.push(at + "webhook".len());
