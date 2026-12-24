@@ -123,6 +123,7 @@ test("deleting a thread asks first", async () => {
   await app.keyboard.press("enter");
   await app.waitFor("role:alertdialog[Delete “Refactor the event queue”?]");
   await app.press("role:button[Delete]");
+  await app.press("role:alertdialog[Delete the worktree too?] >> role:button[Keep worktree]");
   await app.waitUntil(() => !app.shows("Refactor the event queue"));
 });
 

@@ -419,45 +419,11 @@ impl Source {
     }
 
     async fn stop(self, key: String) -> Result<(), String> {
-        let stop = self.held.borrow().stops.get(&key).cloned();
-        let server = self.chat.server;
-        match stop {
+        let target = self.held.borrow().stops.get(&key).cloned();
+        match target {
+            Some(target) => stop(self.chat.server, target).await,
             // It ended in the meantime.
             None => Ok(()),
-            Some(StopTarget::Chat { thread }) => stop_chat(server, thread).await,
-            Some(StopTarget::Agent {
-                thread,
-                agent,
-                run,
-                child,
-            }) => {
-                if let Some(run) = run {
-                    let stopped = dispatch(
-                        &server,
-                        json!({
-                            "type": "subagent.stop",
-                            "commandId": &*vanish_client::new_id(),
-                            "threadId": &*thread,
-                            "runId": &*run,
-                            "subagentId": &*agent,
-                        }),
-                    )
-                    .await;
-                    // The agent's own chat stops below, also when its parent lost track of it.
-                    if child.is_none() {
-                        stopped?;
-                    }
-                }
-                match child {
-                    Some(child) => stop_chat(server, child).await,
-                    None => Ok(()),
-                }
-            }
-            Some(StopTarget::Workflow { thread, agent }) => {
-                let input: OrchestrationV2StopWorkflowInput =
-                    input(json!({ "threadId": &*thread, "subagentId": &*agent }))?;
-                live::command(|client| client.call::<methods::StopWorkflow>(server, &input)).await
-            }
         }
     }
 }
@@ -489,6 +455,45 @@ async fn stop_chat(server: ServerKey, thread: Id) -> Result<(), String> {
     live::command(|client| client.thread_command(ChatKey { server, thread }, command))
         .await
         .map(|_| ())
+}
+
+async fn stop(server: ServerKey, target: StopTarget) -> Result<(), String> {
+    match target {
+        StopTarget::Chat { thread } => stop_chat(server, thread).await,
+        StopTarget::Agent {
+            thread,
+            agent,
+            run,
+            child,
+        } => {
+            if let Some(run) = run {
+                let stopped = dispatch(
+                    &server,
+                    json!({
+                        "type": "subagent.stop",
+                        "commandId": &*vanish_client::new_id(),
+                        "threadId": &*thread,
+                        "runId": &*run,
+                        "subagentId": &*agent,
+                    }),
+                )
+                .await;
+                // The agent's own chat stops below, also when its parent lost track of it.
+                if child.is_none() {
+                    stopped?;
+                }
+            }
+            match child {
+                Some(child) => stop_chat(server, child).await,
+                None => Ok(()),
+            }
+        }
+        StopTarget::Workflow { thread, agent } => {
+            let input: OrchestrationV2StopWorkflowInput =
+                input(json!({ "threadId": &*thread, "subagentId": &*agent }))?;
+            live::command(|client| client.call::<methods::StopWorkflow>(server, &input)).await
+        }
+    }
 }
 
 /// Whether a change can alter the rows of a chat's family.
@@ -686,5 +691,119 @@ impl AgentsFeed {
     /// Stops the agent or the workflow of a row.
     pub async fn stop(this: Instance<Self>, key: String) -> Result<(), String> {
         this.with(|feed| feed.source.clone()).stop(key).await
+    }
+}
+
+/// A chat that belongs to another one, as the tab with it shows it.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SideThread {
+    /// As the chat it belongs to would list it.
+    pub row: FamilyRow,
+    /// The provider's agent works in it alone, so it takes no messages.
+    pub read_only: bool,
+    /// The chat it belongs to.
+    pub parent: String,
+    pub parent_title: Option<String>,
+    /// Somebody wrote in it.
+    pub used: bool,
+}
+
+/// What the feed of a side thread holds besides its value.
+#[derive(Default)]
+struct Belonging {
+    /// Open here, so that its agents are known.
+    parent: Option<ChatKey>,
+    stop: Option<StopTarget>,
+}
+
+impl Drop for Belonging {
+    fn drop(&mut self) {
+        if let (Some(client), Some(parent)) = (live::client(), self.parent.take()) {
+            client.close_chat(parent);
+        }
+    }
+}
+
+fn side_thread(client: &Client, chat: &ChatKey, held: &RefCell<Belonging>) -> Option<SideThread> {
+    let server = client.server(&chat.server)?;
+    let data = |key: &ChatKey| client.chat(key).and_then(|chat| chat.data);
+    let mut held = held.borrow_mut();
+    let parent = held.parent.as_ref().and_then(data);
+    let subject = family::subject(
+        &server,
+        &chat.thread,
+        data(chat).as_deref(),
+        parent.as_deref(),
+    )?;
+    if held.parent.is_none() {
+        let parent = ChatKey {
+            server: chat.server.clone(),
+            thread: subject.parent.clone(),
+        };
+        client.open_chat(parent.clone());
+        held.parent = Some(parent);
+    }
+    held.stop = subject.row.stop.clone();
+    Some(SideThread {
+        row: FamilyRow::from(&subject.row),
+        read_only: subject.read_only,
+        parent: subject.parent.to_string(),
+        parent_title: subject.parent_title,
+        used: subject.used,
+    })
+}
+
+/// Follows what a chat is to the one it belongs to.
+#[class]
+pub struct SideThreadFeed {
+    server: ServerKey,
+    state: LiveValue<Option<SideThread>>,
+    held: Rc<RefCell<Belonging>>,
+    /// Keeps the chat's own data coming.
+    _open: Listening,
+}
+
+#[class]
+impl SideThreadFeed {
+    /// Follows a chat of a server.
+    pub fn new(server: String, thread: String) -> Self {
+        let chat = ChatKey::new(ServerKey::new(server), thread);
+        let held: Rc<RefCell<Belonging>> = Rc::default();
+        let (touching, parent) = (chat.clone(), Rc::clone(&held));
+        let (read, belonging) = (chat.clone(), Rc::clone(&held));
+        Self {
+            server: chat.server.clone(),
+            state: LiveValue::new(
+                move |changes| {
+                    let held = parent.borrow();
+                    touched(&touching, changes)
+                        || held.parent.as_ref().is_some_and(|key| touched(key, changes))
+                },
+                move |client| side_thread(client, &read, &belonging),
+            ),
+            held,
+            _open: live::open_chat(chat, |_, _| {}),
+        }
+    }
+
+    /// Null for a chat that belongs to no other.
+    pub fn now(&self) -> Option<SideThread> {
+        self.state.now()
+    }
+
+    /// Hears every later state.
+    pub fn on_change(&self, #[args(state)] listener: Callback<Option<SideThread>>) -> Stop {
+        self.state.on_change(listener)
+    }
+
+    /// Stops the agent or its workflow.
+    pub async fn stop(this: Instance<Self>) -> Result<(), String> {
+        let (server, target) =
+            this.with(|feed| (feed.server.clone(), feed.held.borrow().stop.clone()));
+        match target {
+            Some(target) => stop(server, target).await,
+            // It ended in the meantime.
+            None => Ok(()),
+        }
     }
 }

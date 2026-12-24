@@ -37,6 +37,7 @@ test("the agents and side chats of a chat show beside it, and one can be stopped
   await app.waitFor("role:button[Check]", { state: "gone" });
   await app.press("role:button[Why a ring buffer?]");
   await app.waitFor("role:tab[Why a ring buffer?]");
+  await app.waitFor("role:button[Delete side chat]");
 });
 
 test("the tab Subagents lists the agents of agents and folds workflows", async () => {
@@ -45,6 +46,9 @@ test("the tab Subagents lists the agents of agents and folds workflows", async (
   await app.press("role:button[Open subagents in panel]");
   await app.waitFor("role:button[Check the migration]");
   await app.waitFor("4 working · 3 done · 1 failed · 8 subagents");
+  await app.press("role:button[Review the public API]");
+  await app.waitFor("Runs on its own and takes no messages");
+  await app.press("role:button[Back to subagents]");
   await app.press("role:button[Check]");
   await app.waitFor("role:button[Ring buffer]", { state: "gone" });
 });

@@ -12,6 +12,7 @@ import { Button, ContextMenu, ProjectIcon, Split, SplitPanel } from "../ui";
 import { client, findProject, findThread, sameChat, type ChatRef } from "./client";
 import { runCommand } from "./commands";
 import { GalleryPage } from "./GalleryPage";
+import { AgentBar, followSide } from "./family";
 import { shortcutFor } from "./keys/engine";
 import { PullRequestBadge } from "./PullRequestBadge";
 import { commandEntry } from "./menu";
@@ -165,6 +166,7 @@ function Body() {
   const card = computed(() => Boolean(chatTarget()?.chat) && setting("threadPanelOpen") && !panel().open && windowSize().width >= 1100);
   // Nothing to write to yet; a chat without a project has a route of its own.
   const bare = computed(() => route().name === "home" && hasNoProjects());
+  const side = followSide(() => chatTarget()?.chat ?? null);
   return (
     <If when={bare() ? null : chatTarget()} else={<If when={bare()} else={<Page />}><NoProjects /></If>}>
       {(target) => (
@@ -185,7 +187,9 @@ function Body() {
             </Slot>
           </If>
           <Slot name="Composer">
-            <Composer chat={target().chat} server={target().server} projectId={target().projectId} />
+            <If when={side.state()?.readOnly ? side.state() : null} else={<Composer chat={target().chat} server={target().server} projectId={target().projectId} />}>
+              {(agent) => <AgentBar chat={target().chat!} side={agent()} />}
+            </If>
           </Slot>
           {/* A new chat keeps its question and composer in the middle. */}
           <If when={target().chat === null}>

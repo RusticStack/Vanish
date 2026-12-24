@@ -37,4 +37,7 @@ test("the tab Subagents", async () => {
   await app.hover("role:button[Read the queue's callers]");
   await app.wait(700);
   await app.screenshot(`${SHOTS}/subagents-hover.png`);
+  await app.press("role:button[Write tests for retries]");
+  await app.waitFor("Runs on its own and takes no messages");
+  await app.screenshot(`${SHOTS}/agent-chat.png`);
 }, SLOW);

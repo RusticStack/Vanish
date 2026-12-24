@@ -878,6 +878,19 @@ export interface AgentsSummary {
   incomplete: boolean;
 }
 
+/** A chat that belongs to another one, as the tab with it shows it. */
+export interface SideThread {
+  /** As the chat it belongs to would list it. */
+  row: FamilyRow;
+  /** The provider's agent works in it alone, so it takes no messages. */
+  readOnly: boolean;
+  /** The chat it belongs to. */
+  parent: string;
+  parentTitle?: string | null;
+  /** Somebody wrote in it. */
+  used: boolean;
+}
+
 /** A server that a terminal or the agent of the chat started. */
 export interface DevServer {
   /** The same for as long as it runs. */
@@ -927,5 +940,14 @@ export class AgentsFeed {
   complete(): Promise<void> { return no(); }
   toggle(_key: string, _open: boolean) {}
   stop(_key: string): Promise<void> { return no(); }
+  dispose() {}
+}
+
+/** Follows what a chat is to the one it belongs to. */
+export class SideThreadFeed {
+  constructor(_server: string, _thread: string) {}
+  now(): SideThread | null { return null; }
+  onChange(_listener: (state: SideThread | null) => void): () => void { return () => {}; }
+  stop(): Promise<void> { return no(); }
   dispose() {}
 }
