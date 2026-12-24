@@ -422,11 +422,6 @@ fn projects_are_pulled_when_the_user_wants_it() {
         peer.call::<m::ServerUpdateSettings>(json!({ "patch": patch }))
             .unwrap();
     };
-    // The computer that runs the tests may be locked.
-    set(json!({ "backgroundActivity": {
-        "profile": "custom",
-        "overrides": { "pauseWhenHostLocked": false, "pauseWhenHostLowPower": false },
-    } }));
     let subject = || git(&project, &["log", "-1", "--format=%s"]);
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(subject(), "first", "nobody asked for it");

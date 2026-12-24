@@ -440,7 +440,12 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         },
         &records,
     );
-    let background = Arc::new(Background::default());
+    // Tests must not depend on whether somebody locked the computer they run on.
+    let background = Arc::new(if whose == Accounts::Real {
+        Background::new(vanish_machine::power_state)
+    } else {
+        Background::default()
+    });
     let mut gh = GhProgram::default();
     if let Some(folder) = whose.fakes() {
         gh.program = folder.join("gh");
