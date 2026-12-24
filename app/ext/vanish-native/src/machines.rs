@@ -326,6 +326,20 @@ pub fn shares() -> Option<HashMap<String, u8>> {
         .then(|| list.machines.iter().map(share).collect())
 }
 
+/// The distributions of this computer that are connected to a server which this app can end, as id
+/// and name.
+pub fn distributions() -> Vec<(String, String)> {
+    let Some(all) = all() else {
+        return Vec::new();
+    };
+    let list = all.snapshot();
+    let ours = |machine: &&machines::Machine| {
+        machine.kind == machines::MachineKind::Wsl && machine.managed && machine.way == Way::Open
+    };
+    let named = |machine: &machines::Machine| (machine.id.clone(), machine.label.clone());
+    list.machines.iter().filter(ours).map(named).collect()
+}
+
 /// Makes the client's servers those that there is a way to.
 fn settle() {
     let (Some(all), Some(client)) = (all(), live::client()) else {
@@ -741,6 +755,12 @@ impl Machines {
     /// Stops the server there, and the agents it runs.
     pub async fn stop(id: String) -> Result<(), String> {
         ask(|all| all.stop(id)).await
+    }
+
+    /// Stops the server there, and the agents it runs, before the app quits. The next start of the
+    /// app starts it again.
+    pub async fn end(id: String) -> Result<(), String> {
+        ask(|all| all.end(id)).await
     }
 
     /// Takes it from the list, with `uninstall` also Vanish from the computer. Projects and
