@@ -4,6 +4,7 @@
 //! says something changed. See API.md.
 
 pub mod accounts;
+mod activity;
 pub mod adding;
 mod attention;
 mod backoff;

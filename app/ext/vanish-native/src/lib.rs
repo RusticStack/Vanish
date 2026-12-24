@@ -132,6 +132,7 @@ impl Live {
         }
         let client = live::start(Options {
             cache_dir: folder(nsh_core::cache_dir()).map(|dir| dir.join("client")),
+            saves_power: vanish_launch::saves_power,
             ..Options::default()
         })?;
         if cfg!(target_os = "android") {
@@ -168,6 +169,13 @@ impl Live {
             } else {
                 Mode::Minimized
             });
+        }
+    }
+
+    /// Whether the app has the keyboard. Servers do less for a window that was left a while ago.
+    pub fn set_focused(focused: bool) {
+        if let Some(client) = live::client() {
+            client.set_focused(focused);
         }
     }
 
