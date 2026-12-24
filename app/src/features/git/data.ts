@@ -51,7 +51,7 @@ export function follow<K, T>(place: () => K, make: (place: K) => Source<T>): Acc
 
 /** The repositories a chat works in beside its own folder. */
 export function chatRepositories(chat: Accessor<ChatRef>): Accessor<readonly ChatRepository[]> {
-  const state = follow(chat, (at) => new ChatRepositories(at.server, at.thread));
+  const state = follow(() => placeOf(chat()), (at) => new ChatRepositories(at));
   return () => state().shown;
 }
 

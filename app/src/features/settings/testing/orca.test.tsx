@@ -53,6 +53,18 @@ test("search finds a chat inside a closed project", async () => {
   expect(app.shows("Login page keeps the old session")).toBe(false);
 });
 
+test("a long list keeps its rows apart while it is searched, scrolled and shown whole again", async () => {
+  const app = await page("orca", { orca: "large" });
+  await app.waitFor("role:button[Chats of project-001]");
+  await app.type("label:Search projects and chats", "fix");
+  await app.waitFor("Fix the importer (1)");
+  await app.wheel("Fix the importer (1)", { y: 3000 });
+  await app.clear("label:Search projects and chats");
+  await app.waitFor("Accounts");
+  await app.press("role:checkbox[Take the project project-001]");
+  await app.waitFor("0 of 7 chats");
+});
+
 test("addresses of accounts stay hidden, and one that Orca keeps needs a sign-in", async () => {
   const app = await page("orca");
   await app.waitFor("Needs one sign-in in Vanish: Orca keeps this one to itself.");

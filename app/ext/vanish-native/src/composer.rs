@@ -9,6 +9,7 @@ mod types;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use nsh_core::JsonValue;
@@ -23,10 +24,11 @@ use self::part::Part;
 use self::state::{Shared, Stale, Target, keep_running, now};
 use self::types::{
     ComposerApprovalDecision, ComposerAttachment, ComposerChat, ComposerChoice, ComposerContextUse,
-    ComposerDelivery, ComposerFile, ComposerGoal, ComposerGoalAction, ComposerInteractionMode,
-    ComposerMachine, ComposerMessage, ComposerModelSelection, ComposerNotice, ComposerProvider,
-    ComposerQueuedMessage, ComposerRequest, ComposerRuntimeMode, ComposerStashed, ComposerStatus,
-    ComposerSuggestion, ComposerSuggestionMarker, ComposerTurn, ComposerWorkspaceMode,
+    ComposerDelivery, ComposerFile, ComposerGoal, ComposerGoalAction, ComposerGroup,
+    ComposerInteractionMode, ComposerMachine, ComposerMessage, ComposerModelSelection,
+    ComposerNotice, ComposerProvider, ComposerQueuedMessage, ComposerRequest, ComposerRuntimeMode,
+    ComposerStashed, ComposerStatus, ComposerSuggestion, ComposerSuggestionMarker, ComposerTurn,
+    ComposerWorkspaceMode,
 };
 use crate::live;
 
@@ -59,7 +61,7 @@ impl Drop for Composer {
     }
 }
 
-fn client() -> Result<Rc<Client>, String> {
+fn client() -> Result<Arc<Client>, String> {
     live::client().ok_or_else(|| OFFLINE.to_owned())
 }
 
@@ -100,7 +102,7 @@ impl Composer {
         self.shared.chat().ok_or_else(|| NO_CHAT.to_owned())
     }
 
-    fn server(&self) -> Result<(Rc<Client>, std::sync::Arc<ServerSnapshot>), String> {
+    fn server(&self) -> Result<(Arc<Client>, Arc<ServerSnapshot>), String> {
         let client = client()?;
         let server = client.server(&self.shared.target.server);
         server
@@ -156,7 +158,7 @@ impl Composer {
         request: String,
         command: Id,
         reply: logic::Reply<()>,
-    ) -> Spawned<Result<(), String>> {
+    ) -> live::Kept<Result<(), String>> {
         let shared = Rc::clone(&self.shared);
         keep_running(async move {
             let outcome = reply.await;
@@ -175,7 +177,7 @@ impl Composer {
         thread: &str,
         request: String,
         answer: logic::RequestAnswer,
-    ) -> Result<Option<Spawned<Result<(), String>>>, String> {
+    ) -> Result<Option<live::Kept<Result<(), String>>>, String> {
         let client = client()?;
         let Some(command) = self.begin(&request, Some(answer.value())) else {
             return Ok(None);
@@ -215,6 +217,7 @@ impl Composer {
                 thread: chat.thread,
                 project,
                 workspace: workspace(message.workspace),
+                group: message.group.map(ComposerGroup::chosen).transpose()?,
                 title: logic::title_seed(&message.text, &contexts, files.first_name().as_deref()),
             },
         };
@@ -258,6 +261,7 @@ fn workspace(choice: Option<types::ComposerWorkspace>) -> Workspace {
                 base_ref: choice.branch,
                 branch: None,
                 start_from_origin: Some(choice.start_from_origin),
+                repositories: choice.repositories,
             },
             (ComposerWorkspaceMode::Local, Some(path)) => Workspace::ExistingWorktree {
                 path,
@@ -287,6 +291,11 @@ impl Composer {
             shared,
             shown: Cell::new(true),
         }
+    }
+
+    /// A chat as a part of a message to another one, as picking it after @ puts it there.
+    pub fn chat_link(thread: String, title: String) -> String {
+        logic::thread_link(&thread, &title)
     }
 
     /// The screen goes away. What the user attached and chose stays for the next one.

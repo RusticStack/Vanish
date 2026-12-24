@@ -6,6 +6,7 @@ pub enum Viewer {
     Text,
     Markdown,
     Table,
+    Notebook,
     Html,
     Diagram,
     Image,
@@ -21,18 +22,25 @@ pub enum Viewer {
 const ENDINGS: &[(Viewer, &[&str])] = &[
     (Viewer::Markdown, &["md", "mdx", "markdown", "mdown", "mkd"]),
     (Viewer::Table, &["csv", "tsv"]),
+    (Viewer::Notebook, &["ipynb"]),
     (Viewer::Html, &["html", "htm"]),
     (Viewer::Diagram, &["mmd", "mermaid"]),
     (
         Viewer::Image,
         &[
-            "apng", "avif", "bmp", "gif", "ico", "jfif", "jpg", "jpeg", "png", "svg", "webp",
+            "apng", "avif", "bmp", "gif", "ico", "jfif", "jpg", "jpeg", "png", "svg", "tif",
+            "tiff", "webp",
         ],
     ),
-    (Viewer::Video, &["mp4", "webm", "mov", "mkv", "avi", "m4v"]),
+    (
+        Viewer::Video,
+        &["mp4", "webm", "mov", "mkv", "avi", "m4v", "ogv"],
+    ),
     (
         Viewer::Audio,
-        &["mp3", "wav", "ogg", "flac", "aac", "m4a", "opus"],
+        &[
+            "mp3", "wav", "ogg", "oga", "flac", "aac", "m4a", "opus", "aiff", "weba",
+        ],
     ),
     (Viewer::Archive, &["zip", "jar", "tar", "gz", "tgz"]),
     (Viewer::Database, &["sqlite", "sqlite3", "db"]),
@@ -58,7 +66,7 @@ impl Viewer {
     pub fn reads_text(self) -> bool {
         matches!(
             self,
-            Self::Text | Self::Markdown | Self::Table | Self::Html | Self::Diagram
+            Self::Text | Self::Markdown | Self::Table | Self::Notebook | Self::Html | Self::Diagram
         )
     }
 }

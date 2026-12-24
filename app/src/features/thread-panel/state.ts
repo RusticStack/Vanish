@@ -6,6 +6,9 @@ export const parts = [
   { id: "editor", label: "Open in editor" },
   { id: "scripts", label: "Project scripts" },
   { id: "git", label: "Branch and changes" },
+  { id: "servers", label: "Servers" },
+  { id: "lineage", label: "Lineage" },
+  { id: "sideChats", label: "Side chats" },
   { id: "usage", label: "Usage limits" },
   { id: "context", label: "Context window" },
 ] as const;

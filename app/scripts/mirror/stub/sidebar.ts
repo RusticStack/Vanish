@@ -777,3 +777,155 @@ export const Sidebar: SidebarModule = {
   dropTarget: () => null, drop: done, dropProject: () => null, canSnoozeGroup: () => false, runGroup: done, editGroup: done, iconProblem: () => null, lookForPicture: done, pictureFailed() {},
   search: () => [], recent: () => [], latest: () => null, searchProjects: () => [], rank: () => [], moveToProject: done, becomeProject: done, searchesMessages: () => false, searchMessages: async () => true, setProjectPinned: done,
 };
+
+// The chats, agents and servers beside a chat.
+/** What a row of the family is. */
+export type FamilyKind = "parent" | "parentAgent" | "fork" | "sideChat" | "transfer" | "agent" | "workflow" | "phase" | "member";
+
+/** The color of a row's dot. */
+export type FamilyTone = "busy" | "failed" | "done" | "quiet";
+
+/** What the Stop of a row ends. */
+export type FamilyStop = "agent" | "workflow";
+
+/** Where an agent works, when that differs from its chat. */
+export interface FamilyPlace {
+  /** "Project", "Branch" or "Worktree". */
+  label: string;
+  value: string;
+}
+
+/** A chat or an agent that belongs to a chat. */
+export interface FamilyRow {
+  /** The same for as long as the row lives. */
+  key: string;
+  /** How far it is indented. */
+  depth: number;
+  kind: FamilyKind;
+  /** The chat a press opens; null when there is none. */
+  thread?: string | null;
+  title: string;
+  /** Whose agent it is. */
+  provider?: Provider | null;
+  /** "Running", "Done". */
+  status: string;
+  tone: FamilyTone;
+  /** "Needs approval" or "Needs input". */
+  attention?: string | null;
+  /** Since when it works, in epoch milliseconds. */
+  started?: number | null;
+  /** Until when it worked; null while it does. */
+  ended?: number | null;
+  /** Its answer comes from an earlier run of the workflow. */
+  cached: boolean;
+  updated?: number | null;
+  /** How many agents it started itself. */
+  children: number;
+  /** The end of its work or its result, on one line. */
+  detail?: string | null;
+  branch?: string | null;
+  model?: string | null;
+  effort?: string | null;
+  places: FamilyPlace[];
+  /** For a workflow or a phase: what is below it shows. */
+  open?: boolean | null;
+  /** For a phase: how many of its agents are done. */
+  settled: number;
+  /** For a phase: how many agents it has. */
+  members: number;
+  /** Null when it cannot be stopped from here. */
+  stops?: FamilyStop | null;
+}
+
+/** Merges a fork back into the chat it came from. */
+export interface FamilyMerge {
+  /** The chat it came from. */
+  thread: string;
+  /** Its title, when it is known here. */
+  title?: string | null;
+  /** A turn of the fork is complete, so it can be merged. */
+  ready: boolean;
+}
+
+/** What belongs to a chat. */
+export interface ChatFamily {
+  /** The chat it came from and its forks. */
+  chats: FamilyRow[];
+  /** Agents that work, wait or can go on. */
+  active: FamilyRow[];
+  /** Agents that are done. */
+  previous: FamilyRow[];
+  sideChats: FamilyRow[];
+  /** How many agents work. */
+  running: number;
+  runningSideChats: number;
+  merge?: FamilyMerge | null;
+  /** The agent's process can be let go; the next message starts it again. */
+  canDisconnect: boolean;
+  /** The tab Subagents has something to show. */
+  hasAgents: boolean;
+  /** The server has more about some rows: call `complete`. */
+  incomplete: boolean;
+}
+
+/** The tab Subagents as a whole. */
+export interface AgentsSummary {
+  /** "2 working · 5 done". */
+  text: string;
+  /** How many agents there are. */
+  total: number;
+  /** The server has more about some rows: call `complete`. */
+  incomplete: boolean;
+}
+
+/** A server that a terminal or the agent of the chat started. */
+export interface DevServer {
+  /** The same for as long as it runs. */
+  key: string;
+  /** Where it listens. */
+  port: number;
+  /** Its address on that computer. */
+  url: string;
+  /** The program behind it. */
+  process?: string | null;
+  /** The agent started it; otherwise it runs in a terminal. */
+  byAgent: boolean;
+  /** The process to stop; null when it cannot be stopped from here. */
+  pid?: number | null;
+}
+
+/** The servers of one chat. */
+export class DevServers {
+  constructor(_server: string, _thread: string) {}
+  now(): DevServer[] { return []; }
+  onChange(_listener: (servers: DevServer[]) => void): () => void { return () => {}; }
+  dispose() {}
+  static stop(_server: string, _pid: number, _port: number): Promise<void> { return no(); }
+}
+
+/** The chats and agents beside one chat. */
+export class FamilyFeed {
+  constructor(_server: string, _thread: string) {}
+  now(): ChatFamily { return { chats: [], active: [], previous: [], sideChats: [], running: 0, runningSideChats: 0, canDisconnect: false, hasAgents: false, incomplete: false }; }
+  onChange(_listener: (state: ChatFamily) => void): () => void { return () => {}; }
+  complete(): Promise<void> { return no(); }
+  toggle(_key: string, _open: boolean) {}
+  stop(_key: string): Promise<void> { return no(); }
+  mergeBack(): Promise<void> { return no(); }
+  disconnect(): Promise<void> { return no(); }
+  dispose() {}
+}
+
+/** The agents a chat started, for the tab Subagents. */
+export class AgentsFeed {
+  constructor(_server: string, _thread: string) {}
+  keys(): string[] { return []; }
+  row(_key: string): FamilyRow | null { return null; }
+  onChange(_listener: (change: ListChange) => void): () => void { return () => {}; }
+  summary(): AgentsSummary { return { text: "", total: 0, incomplete: false }; }
+  onSummary(_listener: (summary: AgentsSummary) => void): () => void { return () => {}; }
+  complete(): Promise<void> { return no(); }
+  toggle(_key: string, _open: boolean) {}
+  stop(_key: string): Promise<void> { return no(); }
+  dispose() {}
+}

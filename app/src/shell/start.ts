@@ -3,3 +3,5 @@
 import { Live } from "vanish-native";
 
 if (!Live.fixtures()) Live.start();
+// With invented data too: it also does what calls into Rust leave to be done.
+void Live.run();
