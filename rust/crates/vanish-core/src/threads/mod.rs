@@ -29,8 +29,10 @@ pub use error::{BackgroundWaitProblem, StopWorkflowProblem, ThreadError};
 pub use send::{Delivery, Send, SendMode, Sent};
 pub use settle::Settled;
 pub use stop::{Interrupt, Interrupted, StopTasks};
-pub use task::{TaskRead, TaskState};
+pub use task::{TaskRead, TaskReport, TaskState};
 pub use wait::{Wait, Waited};
+
+pub use crate::recovery::notes::run_outcome;
 
 /// The way every command goes: the [`Dispatcher`], or a double of it in tests.
 pub trait Commands: std::marker::Send + Sync {

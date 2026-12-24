@@ -2,8 +2,10 @@
 //! items (`CodexAdapter.ts`).
 
 use std::collections::HashSet;
+use std::sync::LazyLock;
 
 use indexmap::IndexMap;
+use regex::Regex;
 use serde_json::{Value, json};
 use tokio::time::Instant;
 use vanish_contracts::{
@@ -1545,32 +1547,46 @@ impl State {
                 .and_then(Value::as_array)
                 .map(Vec::as_slice)
                 .unwrap_or_default();
+            let text_of = |kind: &str| {
+                entries
+                    .iter()
+                    .filter(|entry| str_of(entry, "kind") == Some(kind))
+                    .filter_map(|entry| str_of(entry, "text"))
+                    .map(|text| plain_text(text).trim().to_owned())
+                    .filter(|text| !text.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            };
             let mut updates = Vec::new();
-            for entry in entries {
-                if str_of(entry, "kind") != Some("warning") {
-                    continue;
-                }
+            let warning = text_of("warning");
+            if !warning.is_empty() {
+                // The run id names the handler, not the run: a hook firing twice needs two items.
                 let id = format!(
                     "hook-warning:{}:{}:{}",
                     turn.scope.provider_turn_id,
                     str_of(run, "id").unwrap_or_default(),
                     turn.positions.len(),
                 );
-                let text = owned(entry, "text").unwrap_or_default();
-                updates.push(turn.notice(&id, label.clone(), text, Some(Level::Warning), now));
+                updates.push(turn.notice(&id, label.clone(), warning, None, now));
             }
-            if str_of(run, "status") == Some("stopped") {
-                let reason = entries
-                    .iter()
-                    .find(|entry| str_of(entry, "kind") == Some("stop"))
-                    .and_then(|entry| str_of(entry, "text"))
-                    .or_else(|| str_of(run, "statusMessage"))
-                    .unwrap_or("Stopped by a hook");
+            let reason = text_of("stop");
+            if str_of(run, "status") == Some("stopped") && !reason.is_empty() {
                 turn.hook_stop_reason = Some(format!("{label}: {reason}"));
             }
             updates
         });
     }
+}
+
+/// Colours and the cursor, erase and mode controls a saved transcript cannot replay, plus charset
+/// designations and cursor save/restore and keypad modes (`terminalOutputPlainText`).
+static ESCAPES: LazyLock<Regex> = LazyLock::new(|| {
+    #[allow(clippy::expect_used)]
+    Regex::new(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|[ -/]+[0-~]|[78=>])").expect("constant pattern")
+});
+
+fn plain_text(text: &str) -> std::borrow::Cow<'_, str> {
+    ESCAPES.replace_all(text, "")
 }
 
 impl Turn {

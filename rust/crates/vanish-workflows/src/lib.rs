@@ -8,7 +8,7 @@ mod expr;
 pub mod hook;
 pub mod host;
 pub mod schedule;
-mod schema;
+pub mod schema;
 pub mod tasks;
 pub mod time;
 pub mod workflow;

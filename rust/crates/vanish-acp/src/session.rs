@@ -197,6 +197,37 @@ impl SessionInfo {
         self.option("model")?["currentValue"].as_str()
     }
 
+    /// The setting that chooses the mode, on agents that have it as an option.
+    fn mode_option(&self) -> Option<&Value> {
+        let options = self.config_options.as_array()?;
+        options
+            .iter()
+            .find(|option| option["category"] == "mode" && option["type"] == "select")
+    }
+
+    /// The ids of the modes the session can be put in.
+    #[must_use]
+    pub fn mode_ids(&self) -> Vec<&str> {
+        match self.mode_option() {
+            Some(option) => select_values(option).map(|(value, _)| value).collect(),
+            None => self.modes["availableModes"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|mode| mode["id"].as_str())
+                .collect(),
+        }
+    }
+
+    /// The id of the option that chooses the mode, when it is one, and the current mode.
+    #[must_use]
+    pub fn current_mode(&self) -> (Option<&str>, Option<&str>) {
+        match self.mode_option() {
+            Some(option) => (option["id"].as_str(), option["currentValue"].as_str()),
+            None => (None, self.modes["currentModeId"].as_str()),
+        }
+    }
+
     /// Takes over the settings a `session/update` reports.
     pub fn apply(&mut self, update: &Value) {
         match update["sessionUpdate"].as_str() {
@@ -220,24 +251,11 @@ impl SessionInfo {
     /// mode. `None` when it is already there.
     #[must_use]
     pub fn mode_request(&self, wanted: &str) -> Option<(&'static str, Value)> {
-        let option = self.config_options.as_array().and_then(|options| {
-            options
-                .iter()
-                .find(|option| option["category"] == "mode" && option["type"] == "select")
-        });
-        let available: Vec<&str> = match option {
-            Some(option) => select_values(option).map(|(value, _)| value).collect(),
-            None => self.modes["availableModes"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|mode| mode["id"].as_str())
-                .collect(),
-        };
+        let available = self.mode_ids();
         let target = [wanted, "default"]
             .into_iter()
             .find(|mode| available.contains(mode))?;
-        match option {
+        match self.mode_option() {
             Some(option) => (option["currentValue"] != target).then(|| {
                 (
                     "session/set_config_option",

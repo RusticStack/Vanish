@@ -1,7 +1,7 @@
 //! What Git status, reviews and commits ask of the rest of the server.
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use tokio::runtime::Handle;
@@ -26,7 +26,7 @@ use vanish_git::status::{
 };
 use vanish_git::{CommitDriver, DriverError, Git, GitCommandError, GitDriver};
 use vanish_github::source::SourceControl;
-use vanish_github::{GhProgram, GitHub};
+use vanish_github::GitHub;
 use vanish_workspace::lease::{Lease, Leases};
 use vanish_workspace::paths;
 use vanish_workspace::taskfolders::TaskFolders;
@@ -47,13 +47,13 @@ pub(crate) struct Source {
 
 impl Source {
     pub(crate) fn new(
+        github: GitHub,
         disk: &Disk,
         records: &Records,
         background: Arc<Background>,
         state_dir: &Path,
         secrets_dir: &Path,
     ) -> Self {
-        let github = GitHub::new(GhProgram::default());
         let control = SourceControl::new(github, disk.git.clone(), disk.driver.clone());
         let host = Arc::new(GitHost {
             records: records.clone(),
@@ -585,13 +585,23 @@ impl GitHost {
         }
     }
 
+    /// The pull request of a branch, as far as it is known.
+    pub(crate) async fn branch_pull_request(
+        &self,
+        cwd: &Path,
+        lookup: &ChangeRequestLookup<'_>,
+    ) -> Option<vanish_github::pull::PullRequest> {
+        self.control.branch_pull_request(cwd, lookup).await
+    }
+
+    /// The GitHub repository a folder is a clone of.
+    pub(crate) async fn repository(&self, cwd: &Path) -> Option<vanish_github::repo::Locator> {
+        self.control.repository(cwd, None).await
+    }
+
     pub(crate) async fn changed(&self, cwd: &Path) {
         self.status
             .invalidate_repository(cwd, &CancellationToken::new())
             .await;
     }
-}
-
-pub(crate) fn path(cwd: &str) -> PathBuf {
-    PathBuf::from(cwd)
 }

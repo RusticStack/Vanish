@@ -136,7 +136,7 @@ pub(crate) struct TaskResult {
 }
 
 /// The message of the notice carrying a provider's stop reason for a run.
-fn stop_notice<'a>(output: &ChildOutput<'a>, run: &OrchestrationV2Run) -> Option<&'a str> {
+pub(crate) fn stop_notice<'a>(output: &ChildOutput<'a>, run: &OrchestrationV2Run) -> Option<&'a str> {
     let ids = [
         ids::run_signal_turn_item(&run.id, PROVIDER_STOP_REASON_SIGNAL),
         ids::run_signal_turn_item(&run.id, "interrupt-result"),

@@ -524,7 +524,12 @@ async fn handle<A: App>(
     match (request.method(), request.uri().path()) {
         (&Method::GET, "/ws") => socket::upgrade(&*state.app, local, from, &mut request),
         (&Method::GET, "/.well-known/t3/environment") => descriptor(state.app.environment()),
-        _ => state.app.route(request).await,
+        _ => {
+            if local {
+                request.extensions_mut().insert(crate::FromThisPc);
+            }
+            state.app.route(request).await
+        }
     }
 }
 

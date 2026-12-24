@@ -10,7 +10,8 @@ use nsh_core::prelude::*;
 use vanish_client::chat::ChatData;
 use vanish_client::contracts::{
     OrchestrationV2Command, OrchestrationV2GetTurnItemInput, OrchestrationV2ThreadProjection,
-    OrchestrationV2TurnItem as Item, WorktreeSetupSnapshot, WorktreeSetupSubscribeInput, methods,
+    OrchestrationV2TurnItem as Item, WorktreeSetupCancelInput, WorktreeSetupSnapshot,
+    WorktreeSetupSubscribeInput, methods,
 };
 use vanish_client::{
     ChatChanges, ChatKey, ChatSnapshot, Client, Feed, FeedEvent, ServerKey, SyncStatus, TextTarget,
@@ -21,6 +22,7 @@ use vanish_timeline::{
 };
 
 use super::detail::{self, ChatDetail, ChatMissing};
+use super::overview::{self, ChatHit, ChatMark, ChatWaiting};
 use super::rows::{self, ChatRow, ChatTurn, shared, wire};
 use super::source;
 use crate::live::{self, ListChange, Listening, Splice};
@@ -75,6 +77,10 @@ pub struct ChatState {
     pub session_error: Option<SharedString>,
     /// Another agent's chat: the user cannot write in it.
     pub parent: Option<SharedString>,
+    /// The newest message of the user, and the newest finished answer, by item id.
+    pub last_prompt: Option<SharedString>,
+    pub last_answer: Option<SharedString>,
+    pub waiting: Option<ChatWaiting>,
 }
 
 /// Something the server left out of an item, asked for when its line is opened.
@@ -424,6 +430,21 @@ impl Open {
         }
     }
 
+    fn sample_state(&self) -> ChatState {
+        let working = self.timeline.working();
+        let (last_prompt, last_answer) = overview::latest(&self.timeline);
+        ChatState {
+            loaded: true,
+            live: true,
+            working: working.is_working,
+            running_run: working.running_run_id.as_ref().map(shared),
+            waiting: overview::waiting(&self.timeline),
+            last_prompt,
+            last_answer,
+            ..ChatState::default()
+        }
+    }
+
     fn state(&self, snapshot: &ChatSnapshot) -> ChatState {
         let working = self.timeline.working();
         let data = snapshot.data.as_deref();
@@ -432,7 +453,11 @@ impl Open {
             let mut sessions = data.provider_sessions.values().rev();
             sessions.find(|session| session.provider_instance_id == *instance)
         });
+        let (last_prompt, last_answer) = overview::latest(&self.timeline);
         ChatState {
+            last_prompt,
+            last_answer,
+            waiting: overview::waiting(&self.timeline),
             loaded: data.is_some(),
             live: snapshot.status == SyncStatus::Live,
             deleted: snapshot.status == SyncStatus::Deleted,
@@ -546,14 +571,7 @@ impl ChatFeed {
             let update = open.timeline.load_projection(&projection);
             open.apply(&update, change);
             open.loaded = true;
-            let working = open.timeline.working();
-            open.state = ChatState {
-                loaded: true,
-                live: true,
-                working: working.is_working,
-                running_run: working.running_run_id.as_ref().map(rows::shared),
-                ..ChatState::default()
-            };
+            open.state = open.sample_state();
         });
         Ok(ChatFeed {
             shared,
@@ -696,6 +714,59 @@ impl ChatFeed {
         if let (Some(client), Some(chat)) = (live::client(), chat) {
             client.load_earlier(chat);
         }
+    }
+
+    /// Tries again to read the chat.
+    pub fn reload(&self) {
+        let chat = self.shared.open.borrow().chat.clone();
+        if let (Some(client), Some(chat)) = (live::client(), chat) {
+            client.retry(chat.server.clone());
+            client.open_chat(chat);
+        }
+    }
+
+    /// The whole text of a message or a plan.
+    pub fn text(&self, item: String) -> Option<SharedString> {
+        let open = self.shared.open.borrow();
+        match &open.timeline.item(&item)?.item {
+            Item::UserMessage(prompt) => Some(shared(&prompt.text)),
+            item => source::text(item).map(shared),
+        }
+    }
+
+    /// The user's messages among the rows.
+    pub fn marks(&self) -> Vec<ChatMark> {
+        overview::marks(&self.shared.open.borrow().timeline)
+    }
+
+    /// Looks for a text in the whole chat: the match `step` after the one of an item.
+    pub async fn find(
+        this: Instance<Self>,
+        query: String,
+        item: Option<String>,
+        occurrence: f64,
+        step: f64,
+    ) -> Result<ChatHit, String> {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let (from, step) = (item.map(|item| (item, occurrence as u64)), step as i64);
+        let chat = this.with(|feed| feed.shared.open.borrow().chat.clone());
+        match chat {
+            Some(chat) => overview::search(chat, &query, from.as_ref(), step).await,
+            None => Ok(this.with(|feed| {
+                let open = feed.shared.open.borrow();
+                overview::search_rows(&open.timeline, &query, from.as_ref(), step)
+            })),
+        }
+    }
+
+    /// Ends the preparation of the chat's new worktree.
+    pub async fn cancel_setup(this: Instance<Self>) -> Result<(), String> {
+        let chat = this.with(ChatFeed::command)?.0;
+        let input = serde_json::json!({ "threadId": &*chat.thread });
+        let input: WorktreeSetupCancelInput =
+            serde_json::from_value(input).map_err(|error| error.to_string())?;
+        live::command(|client| client.call::<methods::WorktreeSetupCancel>(chat.server.clone(), &input)).await?;
+        Ok(())
     }
 
     /// Stops the work in progress.
