@@ -16,6 +16,8 @@ const CHIPS_AFTER = 300;
 export interface FieldHandle {
   focus(): void;
   insert(text: string): void;
+  /** The same, with a space on each side. */
+  insertWord(text: string): void;
   /** Puts a suggestion in the place of the word that asked for it. */
   accept(suggestion: Suggestion, trigger: OpenTrigger): void;
   /** Puts the caret behind the text. */
@@ -222,6 +224,11 @@ export function Field(props: FieldProps) {
   props.ref({
     focus: () => editor?.focus(),
     insert: (value) => editor?.insert(value),
+    insertWord: (value) => {
+      const apart = /\S$/.test(lineOf(text, caret.line).slice(0, caret.column)) ? " " : "";
+      editor?.insert(`${apart}${value} `);
+      queueMicrotask(readChips);
+    },
     toEnd: () => editor?.run("moveDocumentEnd"),
     accept: (suggestion, trigger) => {
       const end = { line: trigger.line, column: trigger.start + 1 + trigger.query.length };
