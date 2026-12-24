@@ -34,6 +34,7 @@ unicode-normalization = "0.1.26"
 unicode-segmentation = "1.14.0"
 url = "2.5.9"
 vanish-contracts = { path = "../vanish-contracts" }
+vanish-device-wire = { path = "../vanish-device-wire" }
 vanish-preview-wire = { path = "../vanish-preview-wire" }
 vanish-rpc = { path = "../vanish-rpc" }
 zip = { version = "9.10", default-features = false, features = ["aes-crypto", "deflate-flate2-zlib-rs"] }

@@ -14,10 +14,10 @@ thread_local! {
 }
 
 /// Keeps few pictures while a page is shown.
-pub(super) struct FewPictures(());
+pub(crate) struct FewPictures(());
 
 impl FewPictures {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let (pages, usual) = PAGES.get();
         let usual = if pages == 0 { budget().limit() } else { usual };
         PAGES.set((pages + 1, usual));

@@ -264,7 +264,10 @@ fn host(fake: &Arc<Fake>) -> Host {
                 else {
                     return;
                 };
-                if request.target.starts_with(preview::PATH) {
+                if [preview::PATH, device::PATH]
+                    .iter()
+                    .any(|path| request.target.starts_with(path))
+                {
                     return preview::serve(&request.target, socket, &fake).await;
                 }
                 assert!(
@@ -635,6 +638,7 @@ fn a_server_that_moves_keeps_its_list_and_connects_at_the_new_address() {
     assert_eq!(list.1["afterSequence"], 100, "from where it was");
 }
 
+mod device;
 mod measure;
 mod preview;
 mod transfers;

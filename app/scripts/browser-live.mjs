@@ -40,7 +40,8 @@ try {
   await server.chat("thread-harbor", "harbor", "Look at the harbor", { branch: "main" });
   await server.chat("thread-crews", "harbor", "Look at the crews", { branch: "main" });
   console.log(`server ${server.url}, process ${server.pid}`);
-  result = await test("BrowserLive.test.tsx", server, options);
+  // A program without a window has no folder for its own files unless it is told one.
+  result = await test("BrowserLive.test.tsx", { ...server, env: { ...server.env, VANISH_HOME: here.at("app") } }, options);
 } finally {
   await server.stop();
   site.close();

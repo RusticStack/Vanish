@@ -42,7 +42,7 @@ export function PlanCard(props: RequestCardProps) {
       title={plan().title}
       onFold={props.onFold}
       problem={props.request.problem ?? props.state.failures().get(props.request.id)}
-      actions={
+      actions={() => (
         <>
           <Button
             variant="ghost-muted"
@@ -54,7 +54,7 @@ export function PlanCard(props: RequestCardProps) {
           />
           <Button variant="ghost-muted" size="icon-xs" icon="x" accessibilityLabel="Close the plan" hint="Close the plan; it stays in the chat" disabled={props.disabled} onPress={dismiss} />
         </>
-      }
+      )}
       footer={
         <>
           {CHOICES.map((choice, index) => (

@@ -10,6 +10,7 @@ pub mod cli;
 mod clock;
 mod core;
 mod database;
+mod device;
 mod diffs;
 mod disk;
 mod environment;

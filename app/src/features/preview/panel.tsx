@@ -1,10 +1,9 @@
 // A browser tab in the right panel: its bar, the page, and what stands in for a page.
 import { effect, linkedSignal, signal, Text, untracked, View, type InputRef } from "nsh";
 import { Browser, type BrowserNote, type BrowserSize, type BrowserTab } from "vanish-native";
-import { browserProfileName, browserProfiles, DEFAULT_PROFILE, fitPageSize, registerCommands, setPanelOpen, setting, type Box, type Surface } from "../../shell/api";
+import { browserProfileName, browserProfiles, DEFAULT_PROFILE, drag, fitPageSize, registerCommands, setPanelOpen, setting, type Box, type Surface } from "../../shell/api";
 import { Button, cx, EmptyState, emptyQuery, FindBar, Icon, Input, Menu, onPhone, Progress, Spinner, toast, type MenuEntry } from "../../ui";
 import { DeviceBar } from "./device-bar";
-import { drag } from "./drag";
 import { keepNote, keepShot, NoteBar } from "./note";
 import { drawn, filling, sameSize } from "./sizes";
 import { ControlBar, Stage, usePage, type Page } from "./stage";

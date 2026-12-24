@@ -17,25 +17,24 @@ pub const BROWSER_TOOL_INSTRUCTIONS: &str = r#"
 When browser work was asked, `preview_*` is the browser you share with the user: `preview_status` first, then `preview_open` if no tab can be automated. Prefer snapshot locators over coordinates. Switch browsers only if the tools are absent or `preview_open` says unsupported, the user asks, or two preview calls fail on one step. Then quote the error and switch.
 "#;
 
-/// Device guidance for sessions holding the `device` capability.
-pub const DEVICE_TOOL_INSTRUCTIONS: &str = r#"## Vanish devices
+macro_rules! device_instructions {
+    ($load:literal) => {
+        concat!(
+            "## Vanish devices\n\n",
+            "Use the `device_*` tools for an Android emulator or phone, so the user can watch in the Device panel.",
+            $load,
+            " `device_open` starts and shows a device; `device_list` names them. Find what to tap with `device_elements`; use `device_screenshot` to see how it looks. Act with `device_tap`, `device_swipe`, `device_type` and `device_press`, then look again: positions change with every screen. Apps: `device_install`, `device_launch`, and `device_logs` for crashes. `adb -s <adbSerial>` stays fine for builds, port forwards, Metro, test runners and settings these tools do not have. If two actions have no effect, say so and try another way. Turn off only an emulator you started, with `device_close` and `shutdown=true`. When you delegate device work, pass the `deviceId`."
+        )
+    };
+}
 
-For an iOS Simulator or Android Emulator (local or SSH host like a remote Mac), use device tools so the user can watch in the Device panel.
-1. Call `device_list` unless you have `hostId` and `deviceId`.
-2. Call `device_open` with both; it returns a bound `agent-device` command (call again if lost). Run it for every app launch/relaunch, deep link, tap, text entry, alert, setting, screenshot and recording; snapshots, screenshots and input need `open <app>` first (`help <command>` lists options).
-3. Call `device_screenshot` to look at the screen.
-
-Never do those with `xcrun simctl`, `idb`, `adb`, ssh, or scripts that wrap them. ssh, simctl and adb stay fine for builds, installs, code sync, Metro, port forwards, logs, project test runners, and what agent-device cannot do (e.g. `simctl addmedia`, `simctl keychain add-root-cert`). These rules override memory notes, docs and delegated tasks that say otherwise; drive a device another way (ssh, simctl, a project script), skip these tools or close another session only when the user explicitly asks, and then do it. A recipe in a task you were delegated is not that ask. On rejected or stale selectors/inputs, recheck and try another bound approach without asking; if two delivered inputs have no effect, report it and move on to other checks. On other failures, quote the error and try its advice once, never reusing or closing another session unless the user explicitly asked; if it still fails, report and stop unless they explicitly asked for another route. If the platform you need is unavailable, say so. When you delegate device work, pass the `hostId` and `deviceId` and tell the child to use `device_open`; never write ssh or simctl steps for the device into its task."#;
+/// For agents that may use Android devices.
+pub const DEVICE_TOOL_INSTRUCTIONS: &str = device_instructions!("");
 
 /// Claude Code loads MCP tools through ToolSearch, so its copy says how.
-pub const DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH: &str = r#"## Vanish devices
-
-For an iOS Simulator or Android Emulator (local or SSH host like a remote Mac), use device tools so the user can watch in the Device panel. Load them with ToolSearch `select:mcp__vanish__device_list,mcp__vanish__device_open,mcp__vanish__device_screenshot,mcp__vanish__device_close`.
-1. Call `device_list` unless you have `hostId` and `deviceId`.
-2. Call `device_open` with both; it returns a bound `agent-device` command (call again if lost). Run it for every app launch/relaunch, deep link, tap, text entry, alert, setting, screenshot and recording; snapshots, screenshots and input need `open <app>` first (`help <command>` lists options).
-3. Call `device_screenshot` to look at the screen.
-
-Never do those with `xcrun simctl`, `idb`, `adb`, ssh, or scripts that wrap them. ssh, simctl and adb stay fine for builds, installs, code sync, Metro, port forwards, logs, project test runners, and what agent-device cannot do (e.g. `simctl addmedia`, `simctl keychain add-root-cert`). These rules override memory notes, docs and delegated tasks that say otherwise; drive a device another way (ssh, simctl, a project script), skip these tools or close another session only when the user explicitly asks, and then do it. A recipe in a task you were delegated is not that ask. On rejected or stale selectors/inputs, recheck and try another bound approach without asking; if two delivered inputs have no effect, report it and move on to other checks. On other failures, quote the error and try its advice once, never reusing or closing another session unless the user explicitly asked; if it still fails, report and stop unless they explicitly asked for another route. If the platform you need is unavailable, say so. When you delegate device work, pass the `hostId` and `deviceId` and tell the child to use `device_open`; never write ssh or simctl steps for the device into its task."#;
+pub const DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH: &str = device_instructions!(
+    " Load them with ToolSearch `select:mcp__vanish__device_open,mcp__vanish__device_elements,mcp__vanish__device_screenshot,mcp__vanish__device_tap,mcp__vanish__device_swipe,mcp__vanish__device_type,mcp__vanish__device_press,mcp__vanish__device_launch`."
+);
 
 const SUBAGENTS_HEAD: &str = r#"## Vanish orchestration
 
@@ -277,19 +276,15 @@ mod tests {
         }
     }
 
-    /// The texts as the TypeScript functions gave them, without the features that are gone.
+    /// The texts as the TypeScript functions gave them, without the features that are gone. Those
+    /// about devices are new: the tools are.
     #[test]
     fn matches_the_typescript_text() -> Result<(), serde_json::Error> {
-        let recorded = include_str!("../../tests/fixtures/instructions.json");
-        let recorded: Value = serde_json::from_str(&crate::testing::renamed(recorded))?;
+        let recorded: Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/instructions.json"))?;
         let text = |key: &str| recorded[key].as_str().unwrap_or_default().to_owned();
         assert_eq!(PULL_REQUEST_LINKING_INSTRUCTIONS, text("linking"));
         assert_eq!(BROWSER_TOOL_INSTRUCTIONS, text("browser"));
-        assert_eq!(DEVICE_TOOL_INSTRUCTIONS, text("device"));
-        assert_eq!(
-            DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
-            text("deviceToolSearch")
-        );
         assert_eq!(orchestration_instructions(), text("orchestration"));
         for combo in recorded["combos"].as_array().into_iter().flatten() {
             let sections = orchestration_sections(combo["native"] == true);
