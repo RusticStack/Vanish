@@ -153,6 +153,9 @@ impl Start<'_> {
         command
             .args(["-avd", self.avd, "-port", &console.to_string()])
             .args(["-no-window", "-no-audio", "-no-boot-anim"])
+            // From a saved state it is there sooner, but often without its sensors or with a black
+            // screen, and it saves that again.
+            .arg("-no-snapshot-load")
             // Without a port of its own it neither has the interface nor says that it runs.
             .args(["-grpc", &control.to_string(), "-grpc-use-token"])
             .stdin(Stdio::null())

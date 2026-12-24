@@ -316,7 +316,7 @@ async fn starts_an_emulator_and_turns_it_off() {
     let args = fake::started_with(android.dir.path());
     let port = serial.strip_prefix("emulator-").unwrap();
     assert!(args.starts_with(&format!(
-        "-avd Pixel_9 -port {port} -no-window -no-audio -no-boot-anim -grpc "
+        "-avd Pixel_9 -port {port} -no-window -no-audio -no-boot-anim -no-snapshot-load -grpc "
     )));
     assert!(args.contains("-grpc-use-token"));
 

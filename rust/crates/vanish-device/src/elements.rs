@@ -12,6 +12,8 @@ use crate::settings::screen;
 
 const MOST: usize = 500;
 const LONGEST_LABEL: usize = 300;
+/// How often it is asked again while an app opens: until its window has the focus there is no tree.
+const TRIES: usize = 4;
 
 impl Devices {
     pub async fn elements(&self, device: &str) -> Result<DeviceElements, DeviceError> {
@@ -23,11 +25,17 @@ impl Devices {
 pub(crate) async fn read(target: &Target) -> Result<DeviceElements, DeviceError> {
     const WHAT: &str = "read the elements of the screen";
     let command = "uiautomator dump /dev/tty";
-    let output = target.adb.exec(&target.serial, command).await;
-    let output = output.map_err(|error| failed(WHAT, &error))?;
+    let mut text = String::new();
+    for _ in 0..TRIES {
+        let output = target.adb.exec(&target.serial, command).await;
+        let output = output.map_err(|error| failed(WHAT, &error))?;
+        text = String::from_utf8_lossy(&output).into_owned();
+        if !text.contains("null root node") {
+            break;
+        }
+    }
     // It waits until nothing moves: the screen may have turned meanwhile.
     let screen = screen(target).await;
-    let text = String::from_utf8_lossy(&output);
     let Some(start) = text.find("<?xml") else {
         let message = if text.contains("idle state") {
             "The screen never stands still, so its elements cannot be read. Use a screenshot."

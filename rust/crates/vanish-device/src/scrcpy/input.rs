@@ -19,6 +19,7 @@ const MOVE: u8 = 2;
 const CANCEL: u8 = 3;
 
 const SHIFT: u32 = 0x41;
+const SHIFT_KEY: u32 = 59;
 const CONTROL: u32 = 0x3000;
 
 /// Lines that one step of a mouse wheel scrolls.
@@ -77,23 +78,29 @@ pub(crate) fn messages(act: &Act, (width, height): (u16, u16)) -> Vec<Vec<u8>> {
         Act::Button(button) => press(button_code(*button), 0),
         Act::Key { key, shift } => {
             let (code, meta) = key_code(*key);
-            press(code, if *shift { meta | SHIFT } else { meta })
+            if !shift {
+                return press(code, meta);
+            }
+            // A text is only selected while the key itself is held.
+            let mut messages = vec![key_event(DOWN, SHIFT_KEY, SHIFT)];
+            messages.extend(press(code, meta | SHIFT));
+            messages.push(key_event(UP, SHIFT_KEY, 0));
+            messages
         }
         Act::Text(text) => write(text),
     }
 }
 
 fn press(code: u32, meta: u32) -> Vec<Vec<u8>> {
-    [DOWN, UP]
-        .into_iter()
-        .map(|action| {
-            let mut message = vec![KEYCODE, action];
-            for number in [code, 0, meta] {
-                message.extend(number.to_be_bytes());
-            }
-            message
-        })
-        .collect()
+    vec![key_event(DOWN, code, meta), key_event(UP, code, meta)]
+}
+
+fn key_event(action: u8, code: u32, meta: u32) -> Vec<u8> {
+    let mut message = vec![KEYCODE, action];
+    for number in [code, 0, meta] {
+        message.extend(number.to_be_bytes());
+    }
+    message
 }
 
 fn write(text: &str) -> Vec<Vec<u8>> {

@@ -26,7 +26,8 @@ pub(crate) use track::{Listed, Track};
 const DEFAULT_PORT: u16 = 5037;
 /// A first start looks for USB devices and makes a key.
 const START_WITHIN: Duration = Duration::from_secs(20);
-const ANSWER_WITHIN: Duration = Duration::from_secs(20);
+/// On a busy computer an emulator that has just started takes more than 20 to open an app.
+const ANSWER_WITHIN: Duration = Duration::from_secs(60);
 /// No answer that is read as a whole is larger: a picture of a large screen has about 5 MB.
 const LARGEST: usize = 64 << 20;
 

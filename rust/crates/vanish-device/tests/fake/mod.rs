@@ -503,8 +503,12 @@ impl Fake {
         if command.contains("configuration_changed") {
             return self.turns(stream).await;
         }
+        let first = !lock(&self.calls).iter().any(|call| call == command);
         lock(&self.calls).push(command.to_owned());
-        let answer = if command.starts_with("screencap -p") {
+        let answer = if first && command.starts_with("uiautomator") {
+            // An app that opens has no window in front yet.
+            b"ERROR: null root node returned by UiTestAutomationBridge.\n".to_vec()
+        } else if command.starts_with("screencap -p") {
             [PNG, b" of adb"].concat()
         } else if command.starts_with("screencap") {
             let mut raw = Vec::new();

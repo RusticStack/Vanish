@@ -37,6 +37,7 @@ The messages of the emulator's gRPC are the few that are used, by hand from the 
 ## Traps
 
 - An emulator has gRPC only when it was started with `-grpc`, and its token only in the file it writes for itself.
+- Emulators start without their saved state (`-no-snapshot-load`, 40 s instead of 10): of five starts from one, two had no working sensors, so the screen did not turn, and one drew nothing but black. It is still saved at the end, because Android Studio would otherwise go back to an older one.
 - Events of `streamInputEvent` arrive but texts and wheels do nothing, so a wheel is a finger that drags. A list only starts to scroll with the finger's first movement and moves with the next one, so one step of a wheel is a way of several.
 - Android forgets what an emulator's keyboard sends at once beyond about eight letters: of 43 letters none arrived, in bursts of six every second time not all. So longer text is pasted, which also takes the device's clipboard. `input text` took 11 s for 200 letters.
 - The first text field on a new emulator can bring up an introduction to the stylus. It takes the keys, and `uiautomator` does not list it.
