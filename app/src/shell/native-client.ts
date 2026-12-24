@@ -1,12 +1,11 @@
 // The `Client` over vanish-client, which runs in Rust.
 import { computed } from "nsh";
-import { Alerts, Connections, Keybindings, Live, LocalServer, Projects, Threads } from "vanish-native";
+import { Alerts, Connections, Keybindings, LocalServer, Projects, Threads } from "vanish-native";
 import type { Client } from "./client";
 import { APP_KEYBINDINGS } from "./keys/defaults";
 import { liveList, liveValue } from "./live";
 
 export function nativeClient(): Client {
-  void Live.run();
   void LocalServer.keep();
   const shortcuts = liveValue({ now: Keybindings.inUse, onChange: Keybindings.onInUse });
   return {

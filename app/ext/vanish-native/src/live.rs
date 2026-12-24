@@ -6,11 +6,13 @@
 //! while nothing changes, and a part no screen listens to is not even read.
 
 use std::cell::{Cell, RefCell};
+use std::pin::Pin;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
+use std::task::{Context, Poll, Waker};
 
 use nsh_core::prelude::*;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, oneshot};
 use vanish_client::contracts::Rpc;
 use vanish_client::{
     Changes, ChatChanges, ChatKey, Client, Feed, FeedEvent, Options, Pending, ServerKey,
@@ -20,7 +22,12 @@ thread_local! {
     static CLIENT: RefCell<Option<Rc<Client>>> = const { RefCell::new(None) };
     static PARTS: RefCell<Vec<Weak<dyn Part>>> = const { RefCell::new(Vec::new()) };
     static WOKEN: Arc<Notify> = Arc::new(Notify::new());
+    /// Handed over and not taken up yet.
+    static HANDED: RefCell<Vec<Work>> = const { RefCell::new(Vec::new()) };
+    static WORKER: RefCell<Option<Waker>> = const { RefCell::new(None) };
 }
+
+type Work = Pin<Box<dyn Future<Output = ()>>>;
 
 /// Something that shows a piece of the client's state.
 trait Part {
@@ -67,10 +74,79 @@ pub async fn command<T>(ask: impl FnOnce(&Client) -> Pending<T>) -> Result<T, St
 /// Hands changes to the parts, for as long as the app runs.
 pub async fn run() {
     let woken = WOKEN.with(Arc::clone);
-    loop {
-        woken.notified().await;
-        deliver();
+    let deliveries = async {
+        loop {
+            woken.notified().await;
+            deliver();
+        }
+    };
+    tokio::join!(deliveries, work());
+}
+
+/// Work handed to [`keep_running`]; awaiting it gives what comes of it. Dropping it lets the
+/// work go on.
+pub struct Kept<T> {
+    output: oneshot::Receiver<T>,
+    cancel: oneshot::Sender<()>,
+}
+
+impl<T> Kept<T> {
+    /// Ends the work now. Whoever waits for it waits forever.
+    pub fn cancel(self) {
+        // Refused only when the work is over already.
+        let _ = self.cancel.send(());
     }
+}
+
+impl<T> Future for Kept<T> {
+    type Output = T;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<T> {
+        match Pin::new(&mut self.output).poll(cx) {
+            Poll::Ready(Ok(value)) => Poll::Ready(value),
+            Poll::Ready(Err(_)) | Poll::Pending => Poll::Pending,
+        }
+    }
+}
+
+/// Runs work that goes on after a call from TSX, whatever becomes of the screen that asked.
+/// Use this and not nsh's `spawn`, which panics there: it needs a component that runs.
+pub fn keep_running<T: 'static>(work: impl Future<Output = T> + 'static) -> Kept<T> {
+    let (done, output) = oneshot::channel();
+    let (cancel, cancelled) = oneshot::channel();
+    let work = async move {
+        tokio::select! {
+            biased;
+            Ok(()) = cancelled => {}
+            value = work => {
+                // Nobody may be waiting for it.
+                let _ = done.send(value);
+            }
+        }
+    };
+    HANDED.with(|handed| handed.borrow_mut().push(Box::pin(work)));
+    if let Some(worker) = WORKER.with(RefCell::take) {
+        worker.wake();
+    }
+    Kept { output, cancel }
+}
+
+/// Does what [`keep_running`] is given. There is never much of it at once, so all of it is
+/// polled when any of it can go on.
+async fn work() {
+    let mut running: Vec<Work> = Vec::new();
+    std::future::poll_fn(|cx| {
+        WORKER.with(|worker| worker.replace(Some(cx.waker().clone())));
+        loop {
+            running.extend(HANDED.with(RefCell::take));
+            running.retain_mut(|work| work.as_mut().poll(cx).is_pending());
+            // Work may hand over more.
+            if HANDED.with(|handed| handed.borrow().is_empty()) {
+                return Poll::<()>::Pending;
+            }
+        }
+    })
+    .await;
 }
 
 fn deliver() {
@@ -691,6 +767,40 @@ mod tests {
             let keys: usize = change.splices.iter().map(|splice| splice.keys.len()).sum();
             assert_eq!(keys, *sent, "keys sent for {old:?} to {new:?}");
         }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn work_goes_on_without_its_caller_until_it_is_cancelled() {
+        let said: Rc<RefCell<Vec<&str>>> = Rc::default();
+        let heard = said.clone();
+        // Handed over before anything runs it, and it hands over more itself.
+        drop(keep_running(async move {
+            tokio::task::yield_now().await;
+            heard.borrow_mut().push("first");
+            let more = heard.clone();
+            keep_running(async move { more.borrow_mut().push("second") }).await;
+            heard.borrow_mut().push("third");
+        }));
+        let heard = said.clone();
+        let (open, gate) = oneshot::channel::<()>();
+        let stopped = keep_running(async move {
+            let _ = gate.await;
+            heard.borrow_mut().push("never");
+        });
+        let caller = async {
+            assert_eq!(keep_running(async { 7 }).await, 7);
+            stopped.cancel();
+            tokio::task::yield_now().await;
+            assert!(open.send(()).is_err(), "the cancelled work is gone");
+            while said.borrow().len() < 3 {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::select! {
+            () = work() => {}
+            () = caller => {}
+        }
+        assert_eq!(*said.borrow(), ["first", "second", "third"]);
     }
 
     #[test]

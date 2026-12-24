@@ -7,6 +7,7 @@ publish = false
 [workspace]
 
 [dependencies]
+base64 = "0.22"
 fontdb = "0.23.0"
 indexmap = "2"
 jiff = "1"

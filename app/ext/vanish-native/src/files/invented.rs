@@ -69,6 +69,8 @@ enum Content {
     Base64(String),
     #[serde(skip)]
     Binary,
+    #[serde(skip)]
+    Bytes(&'static [u8]),
 }
 
 #[derive(Deserialize)]
@@ -113,12 +115,39 @@ fn harbor() -> Disk {
         (0..5_000).map(tide).collect::<String>()
     );
     files.extend([
+        ("assets/broken.ttf".to_owned(), Content::Bytes(b"no font")),
         ("assets/harbor.bin".to_owned(), Content::Binary),
+        ("assets/horn.wav".to_owned(), Content::Bytes(b"no sound")),
+        (
+            "assets/private.zip".to_owned(),
+            Content::Bytes(include_bytes!("invented/private.zip")),
+        ),
+        (
+            "assets/release.zip".to_owned(),
+            Content::Bytes(include_bytes!("invented/release.zip")),
+        ),
+        ("assets/tour.mp4".to_owned(), Content::Bytes(b"no film")),
+        (
+            "data/harbor.sqlite".to_owned(),
+            Content::Bytes(include_bytes!("invented/harbor.sqlite")),
+        ),
         (
             "data/events.log".to_owned(),
             Content::Text((0..30_000).map(line).collect()),
         ),
         ("data/tides.csv".to_owned(), Content::Text(tides)),
+        (
+            "docs/arrival.mmd".to_owned(),
+            Content::Text("flowchart LR\n  Ship --> Berth\n  Berth --> Unload\n".to_owned()),
+        ),
+        (
+            "docs/broken.mmd".to_owned(),
+            Content::Text("flowchart LR\n  Ship[Never closed --> Berth\n".to_owned()),
+        ),
+        (
+            "data/tides.ipynb".to_owned(),
+            Content::Text(include_str!("invented/tides.ipynb").to_owned()),
+        ),
         (
             "docs/locked.md".to_owned(),
             Content::Text("# Locked\n\nThis file may only be read.\n".to_owned()),
@@ -203,6 +232,7 @@ pub fn turns(thread: Option<&str>) -> Vec<Turn> {
 pub fn bytes(folder: &str, path: &str) -> Option<Vec<u8>> {
     disk(folder, |files| match files.get(path)? {
         Content::Text(text) => Some(text.clone().into_bytes()),
+        Content::Bytes(bytes) => Some(bytes.to_vec()),
         Content::Base64(_) | Content::Binary => Some(vec![0; 48_213]),
     })
 }
@@ -405,6 +435,9 @@ fn address(resource: &Value) -> Result<Value, String> {
         match files.get(field(resource, "path")) {
             Some(Content::Base64(image)) => Ok(
                 json!({ "relativeUrl": format!("data:image/png;base64,{image}"), "expiresAt": 0 }),
+            ),
+            Some(Content::Bytes(bytes)) => Ok(
+                json!({ "relativeUrl": super::as_url("application/octet-stream", bytes), "expiresAt": 0 }),
             ),
             _ => Err("The file could not be loaded.".to_owned()),
         }

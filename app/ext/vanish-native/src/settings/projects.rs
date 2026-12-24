@@ -241,14 +241,11 @@ pub fn picture(
     };
     let known = pictures::known(std::slice::from_ref(&place));
     if known.open {
-        // A page that closes must not end it: others wait for the same answer.
-        Owner::detached().run(|| {
-            spawn(async move {
-                pictures::look_for(vec![place.clone()]).await;
-                if !pictures::known(&[place]).open {
-                    then();
-                }
-            });
+        live::keep_running(async move {
+            pictures::look_for(vec![place.clone()]).await;
+            if !pictures::known(&[place]).open {
+                then();
+            }
         });
     }
     known.url

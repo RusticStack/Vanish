@@ -6,14 +6,13 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use nsh_core::prelude::*;
 use vanish_client::composer::{self as logic, FileKind, Intake, NewFile, Prepared, ServerPlace};
 use vanish_client::contracts::ChatAttachment;
 use vanish_client::{Id, Phase};
 
 use super::state::{Shared, keep_running, now};
 use super::types::{ComposerAttachment, ComposerAttachmentKind, ComposerAttachmentState};
-use crate::live;
+use crate::live::{self, Kept};
 
 thread_local! {
     /// The files of all composers as they are on disk, and how often they changed. None until
@@ -42,7 +41,7 @@ pub struct Item {
     pub prepared: Option<Prepared>,
     pub stage: Stage,
     /// Dropping it ends the upload.
-    work: Option<Spawned<()>>,
+    work: Option<Kept<()>>,
 }
 
 impl Item {
