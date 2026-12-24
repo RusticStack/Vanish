@@ -34,6 +34,7 @@ pub use stop::{Interrupt, Interrupted, StopTasks};
 pub use task::{TaskRead, TaskReport, TaskState};
 pub use wait::{Wait, Waited};
 
+pub use crate::decide::task_result::is_terminal_run;
 pub use crate::recovery::notes::run_outcome;
 
 /// The way every command goes: the [`Dispatcher`], or a double of it in tests.

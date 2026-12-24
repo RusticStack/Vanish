@@ -10,9 +10,7 @@ use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
-use vanish_contracts::{
-    ProviderInstanceId, ProviderSessionId, ProviderTurnId, RunId, ThreadId,
-};
+use vanish_contracts::{ProviderInstanceId, ProviderSessionId, ProviderTurnId, RunId, ThreadId};
 
 use super::release::{self, LostWork, Reason, Released};
 use super::run::{Flow, Lost, Run};
@@ -246,9 +244,10 @@ impl Pump {
             self.arm_idle();
             return None;
         }
-        let working = tokio::time::timeout(PROBE_TIMEOUT, self.session.has_pending_background_work())
-            .await
-            .unwrap_or(false);
+        let working =
+            tokio::time::timeout(PROBE_TIMEOUT, self.session.has_pending_background_work())
+                .await
+                .unwrap_or(false);
         if working {
             let since = *self.pinned_since.get_or_insert(now);
             // Closing would kill work that ends with the process.
@@ -332,7 +331,10 @@ impl Pump {
                 provider_session, ..
             } => {
                 self.shared.record(&self.key, provider_session);
-                self.store(update).await;
+                // Every thread of the session shows its status.
+                for thread_id in self.shared.attached(&self.key.0) {
+                    self.store_for(thread_id, update.clone()).await;
+                }
                 return;
             }
             Update::ProviderThreadUpdated {
@@ -378,11 +380,15 @@ impl Pump {
 
     /// Stores an update that belongs to the session rather than to a run.
     async fn store(&mut self, update: Update) {
+        self.store_for(self.key.1.clone(), update).await;
+    }
+
+    async fn store_for(&mut self, thread_id: ThreadId, update: Update) {
         let input = IngestInput {
             provider_session_id: self.key.0.clone(),
             provider_instance_id: self.instance_id.clone(),
             command_id: None,
-            thread_id: self.key.1.clone(),
+            thread_id,
             run_id: None,
             node_id: None,
             raw_event_id: None,
@@ -479,9 +485,10 @@ impl Pump {
                 }
                 continue;
             }
-            let message = close.detail.clone().unwrap_or_else(|| {
-                format!("Provider session released: {}.", close.reason.text())
-            });
+            let message = close
+                .detail
+                .clone()
+                .unwrap_or_else(|| format!("Provider session released: {}.", close.reason.text()));
             let mut lost = Lost::new(message);
             lost.runtime_lost = runtime_lost;
             lost.detached_thread = close.detach.then(|| self.key.1.clone());
@@ -496,9 +503,11 @@ impl Pump {
             tracing::warn!("a provider session did not close cleanly");
         }
         // Runs still retrying go on by themselves.
-        if tokio::time::timeout(SETTLE_TIMEOUT, async { while settling.join_next().await.is_some() {} })
-            .await
-            .is_err()
+        if tokio::time::timeout(SETTLE_TIMEOUT, async {
+            while settling.join_next().await.is_some() {}
+        })
+        .await
+        .is_err()
         {
             settling.detach_all();
         }
@@ -510,7 +519,7 @@ impl Pump {
             released_at,
             ends_with_process,
             detached: close.detach,
-            others_live: self.shared.is_live(&self.key.0),
+            status_threads: self.shared.released(&self.key, close.detach),
         };
         self.shared.deps.batcher.barrier(&self.key.1).await;
         release::write_records(&self.shared.deps.store, &self.shared.deps.ingest, released).await;

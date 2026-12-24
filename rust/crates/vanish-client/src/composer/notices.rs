@@ -65,7 +65,7 @@ impl Action {
 }
 
 fn millis(at: &str) -> Option<i64> {
-    DateTimeUtc::parse(at).ok().map(|at| at.epoch_millis())
+    DateTimeUtc::parse(at).map(|at| at.epoch_millis())
 }
 
 /// The agent does not react to a stop.

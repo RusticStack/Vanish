@@ -6,11 +6,12 @@ import { attempt, registerCommands, shortcutFor } from "../../shell/api";
 import type { Composing, NewFile, RuntimeMode, UsageWindow } from "./data";
 import { tokenText, untilText } from "./logic";
 import { instanceOf, runtimeModes } from "./modes";
+import { hasKeys } from "./state";
 
 /** The most one file can have; a larger one is refused before it is read. */
 const MAX_FILE = 50 * 1024 * 1024;
 
-export function AttachButton(props: { disabled: boolean; ref: (view: ViewRef) => void; onFiles: (files: readonly NewFile[]) => void; onClosed: () => void }) {
+export function AttachButton(props: { data: Composing; disabled: boolean; ref: (view: ViewRef) => void; onFiles: (files: readonly NewFile[]) => void; onClosed: () => void }) {
   const picking = signal(false);
   const pick = async () => {
     if (picking()) return;
@@ -27,7 +28,7 @@ export function AttachButton(props: { disabled: boolean; ref: (view: ViewRef) =>
       props.onClosed();
     }
   };
-  registerCommands([{ id: "composer.attach", title: "Attach files", icon: "paperclip", enabled: () => !props.disabled, run: () => void pick() }]);
+  registerCommands([{ id: "composer.attach", title: "Attach files", icon: "paperclip", enabled: () => !props.disabled, run: () => void pick() }], hasKeys(props.data));
   return <Button ref={props.ref} variant="ghost-muted" size="icon-sm" icon="paperclip" accessibilityLabel="Attach files" hint="Attach files" disabled={props.disabled} onPress={() => void pick()} />;
 }
 
@@ -36,7 +37,7 @@ export function PlanSwitch(props: { data: Composing; disabled: boolean }) {
   const planning = () => props.data.interactionMode() === "plan";
   const offered = () => instanceOf(props.data.providers(), props.data.selection())?.supportsPlan ?? false;
   const change = () => void attempt("Could not change the mode", props.data.setInteractionMode(planning() ? "default" : "plan"));
-  registerCommands([{ id: "composer.plan", title: "Switch between build and plan", icon: "list-todo", enabled: () => offered() && !props.disabled, run: change }]);
+  registerCommands([{ id: "composer.plan", title: "Switch between build and plan", icon: "list-todo", enabled: () => offered() && !props.disabled, run: change }], hasKeys(props.data));
   return (
     <If when={offered()}>
       <Button
@@ -60,7 +61,7 @@ export function PermissionMenu(props: { data: Composing; size: "sm" | "xs"; disa
   const mode = () => runtimeModes[props.data.runtimeMode()];
   const offered = (): readonly RuntimeMode[] => instanceOf(props.data.providers(), props.data.selection())?.runtimeModes ?? [];
   const usual = () => props.data.runtimeMode() === "full-access";
-  registerCommands([{ id: "composer.mode", title: "Choose permissions", icon: "shield", enabled: () => !props.disabled, run: () => open.update((on) => !on) }]);
+  registerCommands([{ id: "composer.mode", title: "Choose permissions", icon: "shield", enabled: () => !props.disabled, run: () => open.update((on) => !on) }], hasKeys(props.data));
   const change = (value: RuntimeMode) => {
     open.set(false);
     void attempt("Could not change the permissions", props.data.setRuntimeMode(value)).then(props.onClosed);
@@ -110,7 +111,7 @@ export function PermissionMenu(props: { data: Composing; size: "sm" | "xs"; disa
                 <Text class="text-sm text-popover-foreground">{runtimeModes[value()].label}</Text>
                 <Text class="text-xs text-muted-foreground">{runtimeModes[value()].description}</Text>
               </View>
-              {value() === props.data.runtimeMode() ? <Icon name="check" size="sm" tone="foreground" /> : null}
+              <If when={value() === props.data.runtimeMode()}><Icon name="check" size="sm" tone="foreground" /></If>
             </Press>
           )}
         </Each>
@@ -157,22 +158,24 @@ export function UsageMeter(props: { data: Composing }) {
         trigger={
           <Button variant="ghost-muted" size="sm" accessibilityLabel={summary()} hint={summary()} testID="usage">
             <Icon name="gauge" tone={iconTone(worst())} />
-            {percent() !== null ? <Text class="text-xs text-muted-foreground">{`${percent()}%`}</Text> : null}
+            <If when={percent() !== null}><Text class="text-xs text-muted-foreground">{`${percent()}%`}</Text></If>
           </Button>
         }
       >
         <View class="gap-3">
-          {context() ? (
-            <View class="gap-1">
-              <View class="flex-row items-center justify-between gap-3">
-                <Text class="text-xs text-popover-foreground">Context</Text>
-                <Text class="text-xs text-muted-foreground">
-                  {context()!.maxTokens ? `${tokenText(context()!.usedTokens)} of ${tokenText(context()!.maxTokens!)} tokens` : `${tokenText(context()!.usedTokens)} tokens`}
-                </Text>
+          <If when={context()}>
+            {(used) => (
+              <View class="gap-1">
+                <View class="flex-row items-center justify-between gap-3">
+                  <Text class="text-xs text-popover-foreground">Context</Text>
+                  <Text class="text-xs text-muted-foreground">
+                    {used().maxTokens ? `${tokenText(used().usedTokens)} of ${tokenText(used().maxTokens!)} tokens` : `${tokenText(used().usedTokens)} tokens`}
+                  </Text>
+                </View>
+                <If when={percent() !== null}><Progress accessibilityLabel="Context" value={percent() ?? 0} tone={tone(percent() ?? 0)} /></If>
               </View>
-              {percent() !== null ? <Progress accessibilityLabel="Context" value={percent()!} tone={tone(percent()!)} /> : null}
-            </View>
-          ) : null}
+            )}
+          </If>
           <Each of={limits()} key={(limit) => limit.id}>
             {(limit) => <LimitLine limit={limit()} />}
           </Each>
@@ -206,7 +209,7 @@ export function RoundButton(props: {
         if (!props.disabled) props.onPress(event.modifiers.control || event.modifiers.platform);
       }}
     >
-      {props.busy ? <Spinner size="sm" tone="primary-foreground" /> : <Icon name={props.icon} tone="primary-foreground" />}
+      <If when={props.busy} else={<Icon name={props.icon} tone="primary-foreground" />}><Spinner size="sm" tone="primary-foreground" /></If>
     </View>
   );
 }

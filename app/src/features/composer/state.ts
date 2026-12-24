@@ -1,8 +1,9 @@
 // What a composer knows beside its text, for each chat, kept while the app runs: switching
 // chats or panels loses nothing.
-import { batch, signal, untracked, type Signal } from "nsh";
+import { batch, cleanup, signal, untracked, type Signal } from "nsh";
+import { currentWindow } from "nsh/desktop";
 import { draft, setDraft } from "../../shell/api";
-import type { AgentRequest, Question } from "./data";
+import type { AgentRequest, Composing, Question } from "./data";
 import { EMPTY_ANSWER, TYPING_PAUSE, type AnswerDraft } from "./logic";
 
 export interface ComposerState {
@@ -28,6 +29,35 @@ export interface ComposerState {
   /** A long conversation goes out whole although summarizing it first is offered. */
   keepHistory: Signal<boolean>;
   sending: Signal<boolean>;
+}
+
+/** The composers of each window, the one used last at the end. */
+const windows = new Map<string, Signal<readonly Composing[]>>();
+const inWindow = () => {
+  const window = currentWindow().id;
+  let list = windows.get(window);
+  if (!list) windows.set(window, (list = signal<readonly Composing[]>([])));
+  return list;
+};
+
+/** A chat and its side chat each have a composer. The shortcuts belong to the one used last. */
+export function hasKeys(data: Composing): () => boolean {
+  const list = inWindow();
+  return () => list().at(-1) === data;
+}
+
+/** Counts a composer in, as the one used last or not, until its component goes away. What it
+ *  returns makes it the one used last. */
+export function takeKeys(data: Composing, now: boolean): () => void {
+  const list = inWindow();
+  const others = () => untracked(list).filter((other) => other !== data);
+  const take = () => {
+    if (untracked(list).at(-1) !== data) list.set([...others(), data]);
+  };
+  if (now) take();
+  else list.set([data, ...others()]);
+  cleanup(() => list.set(others()));
+  return take;
 }
 
 const states = new Map<string, ComposerState>();

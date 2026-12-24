@@ -3,6 +3,8 @@ import type { CleanupRun, CleanupState, DatabaseSpace, GitHubState, KeybindingsS
 import { DEFAULT_KEYBINDINGS } from "../../shell/api";
 import type { SettingsData } from "./source";
 import { fixtureDiagnostics, type DiagnosticsScenario } from "./diagnostics/fixture";
+import { fixtureArchive, fixtureLicenses, type ArchiveScenario } from "./archive-fixture";
+import { fixtureProjects, type ProjectsScenario } from "./projects/fixture";
 import { fixtureTasks, type TasksScenario } from "./scheduled/fixture";
 import { fixtureMcp, type McpScenario } from "./tools/fixture";
 
@@ -82,6 +84,8 @@ export interface SettingsScenario {
   mcp?: McpScenario;
   tasks?: TasksScenario;
   diagnostics?: DiagnosticsScenario;
+  projects?: ProjectsScenario;
+  archive?: ArchiveScenario;
   secretStores?: SecretStore[];
 }
 
@@ -124,6 +128,9 @@ export function fixtureSettings(scenario: SettingsScenario = {}): SettingsData {
       },
     },
     ServerDiagnostics: fixtureDiagnostics(scenario.diagnostics),
+    ...fixtureProjects(scenario.projects),
+    Archive: fixtureArchive(scenario.archive),
+    Licenses: fixtureLicenses(),
     Mcp: fixtureMcp(scenario.mcp),
     Tasks: fixtureTasks(scenario.tasks),
     Keybindings: {

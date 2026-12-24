@@ -1,0 +1,5 @@
+{"prompt":true}
+{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"I will start with the tests."}}}
+{"update":{"sessionUpdate":"tool_call","toolCallId":"failure-test","kind":"execute","title":"cargo test","status":"in_progress","rawInput":{"CommandLine":"cargo test","Cwd":"<workspace>"}}}
+{"update":{"sessionUpdate":"tool_call_update","toolCallId":"failure-test","status":"failed","rawOutput":{"output":"error: could not compile `demo` (lib) due to 1 previous error\n","exit_code":101}}}
+{"fail":"The model is overloaded. Try again later."}
