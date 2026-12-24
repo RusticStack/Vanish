@@ -283,3 +283,21 @@ test("dropped files are attached and Tab leaves the field", async () => {
   await app.keyboard.press("x");
   expect(text(app)).toBe("");
 });
+
+test("a digit in another field or a menu answers nothing", async () => {
+  const app = await start();
+  await openChat(app, "Add rate limits to the public routes");
+  await app.waitFor("Allow once");
+  await app.wait(500);
+  await app.press("id:model");
+  await app.waitFor("label:Models");
+  await app.keyboard.press("1");
+  await app.keyboard.press("alt+1");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("label:Models"));
+  await app.press("id:permissions");
+  await app.waitFor("Supervised");
+  await app.keyboard.press("1");
+  await app.wait(100);
+  expect(sentOf(app, "decide").length).toBe(0);
+});

@@ -1,6 +1,7 @@
 // What the cards of the agent's requests share.
 import { cleanup, effect, keymap, Text, View, type JSX } from "nsh";
 import { Button, Icon, Kbd, type ButtonVariant, type IconName } from "../../ui";
+import { keyContext } from "../../shell/api";
 import type { AgentRequest, Composing } from "./data";
 import type { ComposerState } from "./state";
 
@@ -20,23 +21,20 @@ export interface RequestCardProps {
   onFold: () => void;
 }
 
-/** Runs `choose` for the keys 1 to 9 outside text fields, and with Alt inside them. */
+/** Runs `choose` for the keys 1 to 9 while no text is written anywhere, and with Alt in the
+ *  message field. A digit typed into a terminal or another field never answers. */
 export function useNumberKeys(count: () => number, choose: (index: number) => void) {
   effect(() => {
     const keys = Math.min(9, count());
-    if (keys === 0) return;
+    const inField = keyContext("composerFocus");
+    if (keys === 0 || (!inField && ["editableFocus", "terminalFocus", "previewFocus", "modelPickerOpen"].some(keyContext))) return;
     const shown = Date.now();
     const press = (index: number) => () => {
       if (Date.now() - shown >= SETTLE) choose(index);
     };
-    const plain: Record<string, () => void> = {};
-    const inField: Record<string, () => void> = {};
-    for (let index = 0; index < keys; index++) {
-      plain[String(index + 1)] = press(index);
-      inField[`alt+${index + 1}`] = press(index);
-    }
-    cleanup(keymap.bind(plain, { when: "notEditing" }));
-    cleanup(keymap.bind(inField, { when: "always", overFocused: true }));
+    const bindings: Record<string, () => void> = {};
+    for (let index = 0; index < keys; index++) bindings[`${inField ? "alt+" : ""}${index + 1}`] = press(index);
+    cleanup(keymap.bind(bindings, inField ? { when: "always", overFocused: true } : { when: "notEditing" }));
   });
 }
 
