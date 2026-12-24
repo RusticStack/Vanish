@@ -1,13 +1,13 @@
 //! A data folder with one answered chat, made by the real server and its replay agent:
-//! `VANISH_REPLAY=1 VANISH_SERVER_BIN=…/vanish first_chat <data folder> <project folder>`, and
-//! `first_chat stop <data folder>` to end a server that is still there.
+//! `VANISH_REPLAY=1 VANISH_SERVER_BIN=…/vanish first_chat <data folder> <project folder> [scene]`,
+//! and `first_chat stop <data folder>` to end a server that is still there. The scenes are the
+//! replay agent's models; without one it answers with what it was told.
 #![allow(clippy::expect_used)]
 
 use std::error::Error;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use vanish_client::chat::TurnItem;
 use vanish_client::contracts::{self, methods};
 use vanish_client::{
     ChatKey, Client, NewChat, Options, Phase, SendMessage, ServerKey, ServerTarget, Workspace,
@@ -31,8 +31,14 @@ fn until(what: &str, mut ready: impl FnMut() -> bool) -> Result<(), String> {
 
 fn main() -> Result<(), Box<dyn Error>> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let [first, second] = arguments.as_slice() else {
-        return Err("first_chat <data folder> <project folder> | stop <data folder>".into());
+    let (first, second, scene) = match arguments.as_slice() {
+        [first, second] => (first, second, "reply"),
+        [first, second, scene] => (first, second, scene.as_str()),
+        _ => {
+            return Err(
+                "first_chat <data folder> <project folder> [scene] | stop <data folder>".into(),
+            );
+        }
     };
     let stop = first == "stop";
     if !stop && std::env::var("VANISH_REPLAY").as_deref() != Ok("1") {
@@ -77,7 +83,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         title: TITLE.to_owned(),
         generate_title: false,
         model_selection: serde_json::from_value(
-            json!({ "instanceId": "devReplay", "model": "reply" }),
+            json!({ "instanceId": "devReplay", "model": scene }),
         )?,
         runtime_mode: contracts::RuntimeMode::FullAccess,
         interaction_mode: contracts::ProviderInteractionMode::Default,
@@ -90,15 +96,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         new_chat: Some(new_chat),
         ..SendMessage::default()
     };
-    client.send_message(key, message).1.wait()?;
+    client.send_message(key.clone(), message).1.wait()?;
     until("answered", || {
-        let snapshot = client.chat(&chat);
-        let data = snapshot.as_ref().and_then(|chat| chat.data.as_ref());
-        data.is_some_and(|data| {
-            data.turn_items.values().any(
-                |item| matches!(&**item, TurnItem::AssistantMessage(answer) if !answer.streaming),
-            )
-        })
+        let Some(server) = client.server(&key) else {
+            return false;
+        };
+        let mut threads = server.chats.threads.values();
+        threads.any(|thread| thread.latest_run_completed_at.flatten().is_some())
     })?;
     drop(client);
     let stopping = Instant::now();

@@ -584,6 +584,7 @@ impl Machines {
         ask(|all| all.set_enabled(id, enabled)).await
     }
 
+    /// At the top of the list, or among the others again.
     pub async fn set_pinned(id: String, pinned: bool) -> Result<(), String> {
         ask(|all| all.set_pinned(id, pinned)).await
     }

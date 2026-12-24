@@ -37,3 +37,4 @@ pub(crate) use model_name::model_name;
 pub use parking::{after_parking, after_sending};
 pub use pins::pin;
 pub use projects::{Favicon, NO_PROJECT, ProjectEntry, ProjectMember, projects};
+pub use pull_requests::{Checks as PullRequestChecks, ThreadPullRequest, pull_request};
