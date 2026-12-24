@@ -8,7 +8,9 @@ use std::collections::HashMap;
 
 use nsh_core::color::rgb;
 use nsh_core::css_font_families;
-use nsh_core::element::{FONT_MONO, font_scale, measure_text, pixel_ratio, text_metrics, tokens};
+use nsh_core::element::{
+    FONT_MONO, Os, font_scale, measure_text, os, pixel_ratio, text_metrics, tokens,
+};
 use nsh_core::prelude::*;
 use vanish_client::terminal::{
     Cursor, CursorShape, Frame, FrameRow, LinkHit, Look, Rgb, Size, Theme, Underline,
@@ -64,6 +66,7 @@ impl Metrics {
     /// Measures the font. Reactive: the display's scale and the theme's font are read.
     pub fn read(family: Option<&str>, size: f32) -> Self {
         let size = size * font_scale();
+        let pixel = 1.0 / pixel_ratio().max(0.1);
         let families = family.map(css_font_families).unwrap_or_default();
         let own = tokens().font(FONT_MONO).map(|font| css_font_families(font));
         // A font that is not installed falls back to the app's own, not to a proportional one.
@@ -72,6 +75,14 @@ impl Metrics {
             .filter(|family| !family.is_empty())
             .collect::<Vec<_>>()
             .join(", ");
+        // Android draws every letter a whole number of pixels wide and measures it as if it did not
+        // (NSH-ISSUES.md): the size is taken at which both are the same.
+        let size = if os() == Os::Android {
+            let cell = advance(&format!("{size}px {families}"), "0", 1000) / pixel;
+            size * cell.round().max(1.0) / cell.max(0.1)
+        } else {
+            size
+        };
         let fonts = ["", "bold ", "italic ", "italic bold "]
             .map(|style| format!("{style}{size}px {families}"));
         let cell = advance(&fonts[0], "0", 1000);
@@ -80,7 +91,6 @@ impl Metrics {
             (drawn - cell).abs() <= cell * 0.01
         });
         let text = text_metrics(&fonts[0], "0");
-        let pixel = 1.0 / pixel_ratio().max(0.1);
         let height = text.ascent.0 + text.descent.0;
         let line = (height / pixel).ceil().max(1.0) * pixel;
         let baseline = ((line - height) / 2.0 + text.ascent.0) / pixel;

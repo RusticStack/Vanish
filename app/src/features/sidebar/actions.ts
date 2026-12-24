@@ -6,7 +6,7 @@ import { draftGroup, setDraftGroup } from "../../shell/draft-group";
 import { askedToFind } from "../../shell/find";
 import { askAboutWorktree } from "../../shell/git";
 import { openPalette } from "../../shell/Palette";
-import { toast } from "../../ui";
+import { onPhone, toast } from "../../ui";
 import { sidebarData, type Action, type ProjectEntry, type SearchHit, type Verb } from "./data";
 import { rowsWillMove } from "./motion";
 import { clearSelection, scoped } from "./state";
@@ -70,7 +70,9 @@ export async function carryOut(chats: readonly ChatRef[], verb: Verb | null, sen
   rowsWillMove();
   const done = send(step);
   if (leaves) {
-    if (next) navigate({ name: "chat", chat: next });
+    // On a phone the list is what a chat was opened from.
+    if (onPhone()) navigate({ name: "home" });
+    else if (next) navigate({ name: "chat", chat: next });
     else newThread();
   }
   if (verb && places.has(verb)) forgetUndo(keys);
@@ -169,6 +171,8 @@ export function newThread() {
   const only = untracked(scoped);
   if (only.length === 1) return startIn(only[0]!);
   const here = projectInUse();
-  if (here) openDraft(here.server, here.projectId);
-  else navigate({ name: "home" });
+  if (here) return openDraft(here.server, here.projectId);
+  // The first screen of a phone is the list itself, not a new chat.
+  if (onPhone()) return openDraft(untracked(() => client().connections()[0]?.server) ?? "local", null);
+  navigate({ name: "home" });
 }

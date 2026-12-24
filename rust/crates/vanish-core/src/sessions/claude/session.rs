@@ -40,7 +40,7 @@ use super::{Shared, protocol, uuid_v4};
 use crate::ids;
 use crate::model::{
     ForkInput, ProviderError, ProviderErrorKind, ProviderResult, RequestAnswer, RollbackTarget,
-    SteerInput, StoppedOutcome, TurnInput, Update,
+    SteerInput, StoppedOutcome, TurnInput, TurnMessage, Update,
 };
 use crate::sessions::bridge::{strong_ref, weak_ref};
 use crate::sessions::mcp::McpStartupFailure;
@@ -49,6 +49,9 @@ use crate::sessions::mcp::McpStartupFailure;
 const STOP_CONFIRM: Duration = Duration::from_secs(10);
 /// How long a stopped subagent may take to report it.
 const STOP_SUBAGENT: Duration = Duration::from_secs(2);
+/// How long the program may take to say whether it moved a command.
+const MOVE_ANSWER: Duration = Duration::from_secs(2);
+const WORK_WOULD_END: &str = "Claude has background or scheduled work that this model or setting change would cancel. Wait for it to finish, or press Stop, then send the message again.";
 /// Records waiting for the reader before the program is read no further.
 const OUTBOX: usize = 256;
 
@@ -72,6 +75,7 @@ pub(super) enum Command {
     ApplySelection(Box<ModelSelection>, Answer<()>),
     ApplyTitle(String, Answer<()>),
     AwaitTasks(Vec<String>, bool, bool, Answer<Vec<String>>),
+    NeedsOwnTurn(String, Answer<bool>),
 }
 
 /// The running `claude` process.
@@ -191,6 +195,8 @@ pub(super) struct Actor {
     /// What the program said after a turn without being asked: the continuation's output.
     wake: Vec<Event>,
     wake_requested: bool,
+    /// The turn the program began may be its wakeup, fired early.
+    early_wake: bool,
     /// The message the program writes now is one it made up itself.
     synthetic: bool,
     /// Set while the process is being stopped, with who waits for it.
@@ -223,6 +229,16 @@ fn outcome(status: Status) -> &'static str {
 fn is_continuation(turn: &TurnInput) -> bool {
     turn.message.origin.created_by == OrchestrationV2Actor::Agent
         && turn.message.origin.creation_source == OrchestrationV2CreationSource::Provider
+}
+
+/// Whether a person typed the message just now.
+fn is_direct(message: &TurnMessage) -> bool {
+    message.origin.scheduled_task_id.is_none()
+        && message.origin.created_by == OrchestrationV2Actor::User
+        && matches!(
+            message.origin.creation_source,
+            OrchestrationV2CreationSource::Web | OrchestrationV2CreationSource::Mobile
+        )
 }
 
 pub(super) struct Opening {
@@ -282,6 +298,7 @@ impl Actor {
             budget,
             wake: Vec::new(),
             wake_requested: false,
+            early_wake: false,
             synthetic: false,
             stopping: None,
             subagent_stops: Vec::new(),
@@ -300,9 +317,13 @@ impl Actor {
 
     fn deadline(&self) -> Option<Instant> {
         let flush = self.turn.as_ref().and_then(Turn::due);
+        let moves = match &self.stopping {
+            Some(_) => None,
+            None => self.turn.as_ref().and_then(Turn::move_due),
+        };
         let stop = self.stopping.as_ref().map(|(_, at)| *at);
         let subagent = self.subagent_stops.iter().map(|(_, _, at)| *at).min();
-        [flush, stop, subagent].into_iter().flatten().min()
+        [flush, moves, stop, subagent].into_iter().flatten().min()
     }
 
     pub(super) async fn run(mut self, mut commands: mpsc::Receiver<Command>) {
@@ -328,7 +349,7 @@ impl Actor {
                 },
                 event = next(&mut self.query), if reading => self.event(event).await,
                 () = tokio::time::sleep_until(deadline.unwrap_or_else(Instant::now)),
-                    if deadline.is_some() => self.expire(),
+                    if deadline.is_some() => self.expire().await,
             }
             self.pending_work.store(
                 !self.background.is_empty()
@@ -349,7 +370,8 @@ impl Actor {
         }
     }
 
-    fn expire(&mut self) {
+    async fn expire(&mut self) {
+        self.move_commands().await;
         let instant = Instant::now();
         let now = self.now();
         let mut out = Vec::new();
@@ -380,6 +402,35 @@ impl Actor {
         }
         self.outbox.extend(out);
         self.settle_stops();
+    }
+
+    /// Moves the commands a message waits on to the background, so that Claude reads it.
+    async fn move_commands(&mut self) {
+        if self.stopping.is_some() {
+            return;
+        }
+        let Some(turn) = &mut self.turn else {
+            return;
+        };
+        for id in turn.moves(Instant::now()) {
+            let moved = match &mut self.query {
+                Some(query) => {
+                    let control = Control::BackgroundTasks(Some(id.clone()));
+                    let answer = query.session.control(control);
+                    match tokio::time::timeout(MOVE_ANSWER, answer).await {
+                        // No: the program may not have registered the command yet.
+                        Ok(Ok(value)) => value == true,
+                        Ok(Err(cause)) => {
+                            tracing::warn!("moving a command to the background: {cause}");
+                            false
+                        }
+                        Err(_) => false,
+                    }
+                }
+                None => false,
+            };
+            turn.moved(&id, moved, Instant::now());
+        }
     }
 
     fn settle_stops(&mut self) {
@@ -446,6 +497,10 @@ impl Actor {
                 let result = self.apply_title(title).await;
                 let _ = answer.send(result);
             }
+            Command::NeedsOwnTurn(text, answer) => {
+                let needed = self.turn.is_some() && self.names_skill(&text).await;
+                let _ = answer.send(Ok(needed));
+            }
             Command::AwaitTasks(ids, awaited, needs_user_action, answer) => {
                 let now = self.now();
                 let matched = self
@@ -501,6 +556,9 @@ impl Actor {
         self.goal.turn_started();
         self.continuing = continuation;
         if !continuation {
+            if self.background.wakeup_due(now) {
+                self.thread_update(None);
+            }
             self.background.prompted();
             self.prompt(&input).await?;
         }
@@ -544,7 +602,15 @@ impl Actor {
             _ => None,
         };
         let policy = query_policy(runtime, availability.as_ref());
-        let launch = launch(config, runtime, &input.app_thread, mcp.as_ref(), policy);
+        let mut launch = launch(config, runtime, &input.app_thread, mcp.as_ref(), policy);
+        // A changed folder list alone ends nothing; a later process picks the folders up.
+        if let Some(query) = &self.query
+            && self.would_end_work(&query.launch, &launch)
+        {
+            launch
+                .additional_directories
+                .clone_from(&query.launch.additional_directories);
+        }
         if let Some(query) = &mut self.query
             && query.launch == launch
             && (query.model == model || query.model.applies_live(&model))
@@ -555,6 +621,11 @@ impl Actor {
             if query.model == model {
                 return Ok(());
             }
+        }
+        if let Some(query) = &self.query
+            && self.would_end_work(&query.launch, &launch)
+        {
+            return Err(error(ProviderErrorKind::TurnStart, WORK_WOULD_END));
         }
         self.close_query();
 
@@ -597,6 +668,33 @@ impl Actor {
             self.title = Some(input.app_thread.title.clone());
         }
         Ok(())
+    }
+
+    /// Whether replacing the process would end something the agent left running in it: a
+    /// command, a monitor, a subagent or a workflow; with other tool servers also what the
+    /// program waits to go on for.
+    fn would_end_work(&self, running: &Launch, next: &Launch) -> bool {
+        // What the program has reported as ended, in a turn of its own that has not run yet.
+        let ended: Vec<&str> = self
+            .wake
+            .iter()
+            .filter_map(|event| match event {
+                Event::BackgroundTask(task) if task.status != Status::Running => {
+                    Some(task.task_id.as_str())
+                }
+                Event::Subagent(task) if task.status != Status::Running => {
+                    Some(task.task_id.as_str())
+                }
+                _ => None,
+            })
+            .collect();
+        let subagents = self.subagents.running(|_, _| true);
+        let works = self
+            .background
+            .task_ids()
+            .chain(subagents.iter().map(String::as_str))
+            .any(|id| !ended.contains(&id));
+        works || (running.mcp_servers != next.mcp_servers && self.background.waits())
     }
 
     /// Whether the program is to take up the turn a restart cut off, and where its history then
@@ -751,6 +849,21 @@ impl Actor {
         Ok(())
     }
 
+    /// Whether the text calls a skill. A skill expands only from a `/name` block, which the
+    /// program holds for a turn of its own, so a steer naming one would sit unread until the
+    /// running turn ends.
+    async fn names_skill(&self, text: &str) -> bool {
+        if !message::mentions_skill(text) {
+            return false;
+        }
+        let Some(query) = &self.query else {
+            return false;
+        };
+        let cwd = query.launch.cwd.clone();
+        let skills = self.shared.app.skills(cwd.as_deref()).await;
+        message::calls_skill(text, &skills)
+    }
+
     async fn steer(&mut self, input: SteerInput) -> ProviderResult<()> {
         let ended = || {
             error(
@@ -769,6 +882,13 @@ impl Actor {
         {
             return Err(ended());
         }
+        if self.names_skill(&input.message.text).await {
+            return Err(error(
+                ProviderErrorKind::SteerDeclined,
+                "The message calls a skill, which Claude runs only as a turn of its own."
+                    .to_owned(),
+            ));
+        }
         if let Some(selection) = &input.model_selection {
             self.apply_selection(selection.clone()).await?;
         }
@@ -782,12 +902,6 @@ impl Actor {
             None => uuid_v4()?,
         };
         let text = query.model.prompt(&message.text);
-        let skills = if message::mentions_skill(&message.text) {
-            let cwd = query.launch.cwd.clone();
-            Some(self.shared.app.skills(cwd.as_deref()).await)
-        } else {
-            None
-        };
         let seen = self
             .record
             .native_metadata
@@ -800,7 +914,8 @@ impl Actor {
                 user_text: &message.text,
                 attachments: &message.attachments,
                 attachments_dir: &config.attachments_dir,
-                skills: skills.as_ref(),
+                // One that is called was declined above.
+                skills: None,
                 notes: &notes,
                 uuid: Some(uuid.clone()),
                 priority: Some("next"),
@@ -822,6 +937,7 @@ impl Actor {
                     message_id: message.message_id.clone(),
                     text: message.text.clone(),
                     requeued_if_unread: input.requeued_if_unread,
+                    direct: is_direct(message),
                 },
                 &mut out,
             );
@@ -1174,12 +1290,26 @@ impl Actor {
 
     /// Keeps what woke the program for the run it asks the core for.
     fn hold(&mut self, event: Event) {
+        // A turn that began before its wakeup's time and was not started by a task's report was
+        // the wakeup.
+        if let Event::ResultMessage(result) = &event
+            && std::mem::take(&mut self.early_wake)
+            && result["origin"]["kind"] != "task-notification"
+            && self.background.wakeup_fired()
+        {
+            self.thread_update(None);
+        }
         self.wake.push(event);
         if self.wake_requested {
             return;
         }
         self.wake_requested = true;
         let notification = self.background.take_notification();
+        let now = self.now();
+        self.early_wake = self.background.may_be_wakeup(now);
+        if self.background.wakeup_due(now) {
+            self.thread_update(None);
+        }
         self.outbox.push_back(Update::ContinuationRequested {
             driver: self.driver.clone(),
             request: Box::new(crate::model::ContinuationRequest {

@@ -1,7 +1,7 @@
 // The list of projects and threads.
-import { cleanup, computed, List, Text, untracked, View, type Bounds, type ListRef } from "nsh";
+import { cleanup, computed, List, Text, untracked, View, type Bounds, type JSX, type ListRef } from "nsh";
 import { focusWithin, registerRegion } from "../../shell/api";
-import { Button, Skeleton } from "../../ui";
+import { Button, onPhone, Skeleton } from "../../ui";
 import { addProject } from "./add-project";
 import { sidebarData } from "./data";
 import { EmptyPlaces } from "./drag";
@@ -10,6 +10,7 @@ import { useRowMotion } from "./motion";
 import { focusRows, listKeys, useReveal } from "./places";
 import { RowView, shelfPush } from "./rows";
 import { query, RecentSearches, SearchResults } from "./search";
+import { SnoozeSheet } from "./swipe";
 import { scoped, scopeTo, setView, useOptions } from "./state";
 
 export { ChatTitle, Crumb, titleTyped } from "./chat-title";
@@ -84,7 +85,8 @@ function Threads(props: { onList: (list: ListRef | null) => void }) {
         keyExtractor={(key) => key}
         estimatedItemSize={78}
         class="min-h-0 flex-1"
-        contentClass="px-2 pb-2"
+        // The last row can go above a phone's round button.
+        contentClass={onPhone() ? "px-1 pb-24 pt-2" : "px-2 pb-2"}
         onLayout={push.onLayout}
         onContentSizeChange={push.onContentSizeChange}
         accessibilityLabel="Threads"
@@ -97,7 +99,10 @@ function Threads(props: { onList: (list: ListRef | null) => void }) {
   );
 }
 
-export function Sidebar() {
+export const Sidebar = () => <ThreadList header={<Header />} />;
+
+/** The threads, or what a search for them finds. A phone has a header of its own above it. */
+export function ThreadList(props: { header?: JSX.Element }) {
   let list: ListRef | null = null;
   useOptions();
   useRowMotion();
@@ -105,11 +110,17 @@ export function Sidebar() {
   registerRegion("sidebar", () => (list ? focusRows(list) : focusSearch()), inside.focused);
   return (
     <View class="min-h-0 flex-1" {...inside.handlers}>
-      <Header />
+      {props.header}
       <RecentSearches />
       <If when={query().trim() === ""} else={<SearchResults />}>
         <Threads onList={(made) => (list = made)} />
       </If>
+      {onPhone() ? (
+        <>
+          <View class="flex-row px-3"><UndoNotice /></View>
+          <SnoozeSheet />
+        </>
+      ) : null}
     </View>
   );
 }

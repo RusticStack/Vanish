@@ -1,7 +1,7 @@
 // Gives a thread to another project of its server.
 import { computed, Scroll, signal, Text, untracked, View } from "nsh";
 import type { ChatRef } from "../../shell/api";
-import { Button, cx, Dialog, focusRing, Icon, SearchInput, toast } from "../../ui";
+import { Button, cx, Dialog, focusRing, Icon, phone, SearchInput, toast } from "../../ui";
 import { sidebarData, type ProjectEntry } from "./data";
 import { ProjectBadge } from "./project-badge";
 
@@ -63,7 +63,7 @@ function Form(props: { asked: Asked }) {
         <Each of={found()} key={(project) => project.key}>
           {(project) => (
             <View
-              class={cx("min-h-9 flex-row items-center gap-2 rounded-md px-2", chosen() === project().key ? "bg-accent" : "hover:bg-accent", focusRing)}
+              class={cx("min-h-9 flex-row items-center gap-2 rounded-md px-2", phone("min-h-12"), chosen() === project().key ? "bg-accent" : "hover:bg-accent", focusRing)}
               role="radio"
               focusable
               accessible

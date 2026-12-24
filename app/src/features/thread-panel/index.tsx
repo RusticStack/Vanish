@@ -5,7 +5,7 @@ import { client } from "../../shell/api";
 import { FamilySections } from "../../shell/family";
 import { chooseEditor, editorsOf, openInEditor, preferredEditor } from "../../shell/files";
 import { GitSection, workspaceChoice, WorkspacePicker } from "../../shell/git";
-import { ContextMenu, EditorIcon, Icon, type MenuEntry } from "../../ui";
+import { ContextMenu, cx, EditorIcon, Icon, onPhone, type MenuEntry } from "../../ui";
 import { Automations } from "./automations";
 import { Blocks } from "./blocks";
 import { followPanel, type Beside, type ThreadPanelState } from "./data";
@@ -23,7 +23,7 @@ const connectionOf = (server: string) => client().connections().find((connection
 function Server(props: { server: string; thisMachine: boolean }) {
   const trouble = () => (connectionOf(props.server)?.connected ? null : connectionOf(props.server)?.text);
   return (
-    <View class="min-h-8 flex-row items-center gap-2 px-2">
+    <View class={cx("flex-row items-center gap-2 px-2", onPhone() ? "min-h-12" : "min-h-8")}>
       <Icon name={props.thisMachine ? "laptop" : "server"} size="sm" />
       <Text class="min-w-0 flex-1 truncate text-sm text-muted-foreground">{connectionOf(props.server)?.label ?? ""}</Text>
       <If when={trouble()}>
@@ -76,7 +76,7 @@ export function ThreadPanel(props: Beside) {
   const content = (panel: () => ThreadPanelState): Record<BlockId, () => JSX.Element> => ({
     server: () => <If when={shows("server")}><Server server={props.server} thisMachine={panel().thisMachine} /></If>,
     workspace: () => <If when={git()}>{(project) => <WorkspacePicker chat={props.chat} server={props.server} projectId={project()} layout="panel" />}</If>,
-    editor: () => <If when={shows("editor") ? folder(panel()) : null}>{(path) => <OpenIn server={props.server} folder={path()} reachable={panel().reachable} />}</If>,
+    editor: () => <If when={shows("editor") && !onPhone() ? folder(panel()) : null}>{(path) => <OpenIn server={props.server} folder={path()} reachable={panel().reachable} />}</If>,
     scripts: () => <If when={shows("scripts") && panel().folder}><Scripts chat={props.chat} server={props.server} projectId={props.projectId} panel={panel()} /></If>,
     git: () => {
       const pulls = () => <If when={shows("git") && panel().pullRequests.length > 0 ? props.chat : null}>{(chat) => <PullRequests chat={chat()} pullRequests={panel().pullRequests} />}</If>;
@@ -96,7 +96,7 @@ export function ThreadPanel(props: Beside) {
         <ContextMenu
           items={choices()}
           trigger={
-            <View class="max-h-full w-70 rounded-2xl border border-border bg-card" accessibilityLabel="Thread details" role="group">
+            <View class={cx("max-h-full", onPhone() ? "w-full" : "w-70 rounded-2xl border border-border bg-card")} accessibilityLabel="Thread details" role="group">
               <Scroll class="min-h-0 shrink" contentClass="p-2">
                 <Blocks render={content(panel)} />
                 <If when={nothing()}><Text class="px-2 py-1 text-xs text-muted-foreground">Right-click to choose what to show</Text></If>

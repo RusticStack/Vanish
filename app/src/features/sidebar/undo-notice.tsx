@@ -1,11 +1,11 @@
 // The way back from the last settle, snooze, unpin, archive or discard, in the sidebar's last row.
 import { keymap, Text, View } from "nsh";
 import { shortcutFor } from "../../shell/api";
-import { Button } from "../../ui";
+import { Button, onPhone } from "../../ui";
 import { lastUndo, undo } from "./undo";
 
 export function UndoNotice() {
-  const keys = () => shortcutFor("thread.undo");
+  const keys = () => (onPhone() ? null : shortcutFor("thread.undo"));
   return (
     <If when={lastUndo()}>
       {(last) => (

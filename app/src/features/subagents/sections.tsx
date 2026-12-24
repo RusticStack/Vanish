@@ -3,13 +3,13 @@ import { Scroll, signal, Text, untracked, View } from "nsh";
 import { attempt, chatKey, navigate, type ChatRef } from "../../shell/api";
 import { openSurface, panel, setPanelOpen } from "../../shell/panels";
 import { sideThreadPlace } from "../../shell/side-threads";
-import { Button, cx, focusRing, Icon, Menu, Spinner } from "../../ui";
+import { Button, cx, focusRing, Icon, Menu, onPhone, phone, Spinner } from "../../ui";
 import { openFamily, type ChatFamily, type Family, type FamilyRow } from "./data";
 import { Elapsed, isAgent, Mark, openRow, RowExtras, stopLabel, stopRow, timed } from "./parts";
 
 const FIRST = 6;
 const PAGE = 12;
-const line = "min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent";
+const line = cx("flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", onPhone() ? "min-h-12" : "min-h-8");
 
 /** Gives what a fork found out to the chat it came from, and goes there. */
 function MergeBack(props: { server: string; family: Family; merge: NonNullable<ChatFamily["merge"]> }) {
@@ -95,7 +95,7 @@ function Relative(props: { server: string; row: FamilyRow; family: Family; merge
 function Phase(props: { row: FamilyRow; family: Family }) {
   return (
     <View
-      class={cx("min-h-7 flex-row items-center gap-1.5 rounded-md px-2 hover:bg-accent", focusRing)}
+      class={cx("min-h-7 flex-row items-center gap-1.5 rounded-md px-2 hover:bg-accent", phone("min-h-12"), focusRing)}
       style={{ marginLeft: props.row.depth * 16 }}
       role="button"
       focusable

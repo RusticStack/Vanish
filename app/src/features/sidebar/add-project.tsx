@@ -1,7 +1,7 @@
 // Adding a project: a folder of a server, a clone of a repository, or a new folder.
 import { List, signal, Text, untracked, View } from "nsh";
 import { client, navigate, registerCommands } from "../../shell/api";
-import { Button, cx, Dialog, Field, focusRing, Icon, Input, Select, Spinner, Tabs, toast } from "../../ui";
+import { Button, cx, Dialog, Field, focusRing, Icon, Input, phone, Select, Spinner, Tabs, toast } from "../../ui";
 import { adding, type NewProjectListing } from "./add-data";
 
 export interface AddedProject {
@@ -37,7 +37,7 @@ const REST = 120;
 function FolderLine(props: { name: string; up?: boolean; onPress: () => void }) {
   return (
     <View
-      class={cx("min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)}
+      class={cx("min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", phone("min-h-12"), focusRing)}
       role="button"
       focusable
       accessible

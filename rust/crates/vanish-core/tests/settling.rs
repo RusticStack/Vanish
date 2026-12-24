@@ -205,7 +205,7 @@ async fn changed_settings_count_at_once() {
 
 #[tokio::test]
 async fn a_merge_settles_the_chat_that_waited_for_it() {
-    let chats = chats(vec![
+    let server = server(vec![
         thread("thread:1", json!({ "pullRequests": [link("o/r", 1)] })),
         thread(
             "thread:2",
@@ -213,7 +213,8 @@ async fn a_merge_settles_the_chat_that_waited_for_it() {
         ),
     ])
     .await;
-    chats.server.world(&[("o/r", pull("o/r", 1))]);
+    server.world(&[("o/r", pull("o/r", 1))]);
+    let chats = settle(server, 0).await;
     chats.quiet().await;
     assert_eq!(chats.settled("thread:1").await, None);
     chats

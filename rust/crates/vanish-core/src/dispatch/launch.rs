@@ -36,6 +36,7 @@ use crate::model::{
     ProjectRecord, ReceiptStatus,
 };
 use crate::threads::instance_enabled;
+pub(super) use check::blocking;
 use prepare::{Preparation, PreparedMessage};
 #[derive(Debug, Clone)]
 pub struct InitialMessage {
@@ -207,7 +208,7 @@ fn created_run(result: &DispatchResult) -> Option<RunId> {
 impl Launches {
     #[must_use]
     pub fn new(dispatcher: Dispatcher, host: Arc<dyn LaunchHost>, setups: WorktreeSetups) -> Self {
-        dispatcher.use_setups(setups.clone());
+        dispatcher.use_workspaces(setups.clone(), host.task_folders());
         Self {
             dispatcher,
             host,
@@ -250,9 +251,7 @@ impl Launches {
         self.dispatcher
             .env
             .store
-            .read(move |conn| {
-                View::new(conn).run(&thread_id, &run_id)
-            })
+            .read(move |conn| View::new(conn).run(&thread_id, &run_id))
             .await
     }
 

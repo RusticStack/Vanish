@@ -1,6 +1,7 @@
 import { Text, View, type JSX } from "nsh";
 import { Button as Base, Tree as BaseTree, type TreeItem } from "nsh/base";
 import { cx, focusRing } from "./cx";
+import { onPhone, phone } from "./form";
 import { Icon, type IconName } from "./icon";
 
 export interface ListRowProps {
@@ -27,8 +28,8 @@ export function ListRow(props: ListRowProps) {
   return (
     <Base
       class={cx(
-        "flex-row items-center gap-2 rounded-md px-2.5",
-        props.size === "compact" ? "min-h-7 py-0.5" : "min-h-8 py-1",
+        "flex-row items-center",
+        onPhone() ? "min-h-12 gap-3 rounded-lg px-3 py-2 active:bg-accent" : cx("gap-2 rounded-md px-2.5", props.size === "compact" ? "min-h-7 py-0.5" : "min-h-8 py-1"),
         sidebar() ? "text-sidebar-foreground hover:bg-sidebar-hover selected:bg-sidebar-selected" : "text-foreground hover:bg-accent selected:bg-accent",
         focusRing,
         props.class,
@@ -41,7 +42,7 @@ export function ListRow(props: ListRowProps) {
       {props.leading}
       <If when={props.leading ? undefined : props.icon}>{(icon) => <Icon name={icon()} tone={sidebar() ? "sidebar-muted" : "muted"} />}</If>
       <View class="min-w-0 flex-1">
-        <Text class="text-sm truncate">
+        <Text class={cx("truncate", onPhone() ? "text-base" : "text-sm")}>
           {props.title}
         </Text>
         <If when={props.subtitle}>
@@ -102,7 +103,7 @@ export function Tree(props: {
       selected={props.selected ?? null}
       accessibilityLabel={props.accessibilityLabel}
       class={cx("min-h-0 flex-1", props.class)}
-      itemClass="min-h-7 flex-row items-center rounded-md px-2 hover:bg-accent selected:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+      itemClass={cx("min-h-7 flex-row items-center rounded-md px-2 hover:bg-accent selected:bg-accent focus-visible:ring-2 focus-visible:ring-ring", phone("min-h-12 px-3 active:bg-accent"))}
       renderItem={(entry) => (
         <TreeRow
           label={entry.label}
