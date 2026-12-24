@@ -118,7 +118,7 @@ function When(props: { when: string; label: string; disabled: boolean; onChange:
         <Button
           variant={props.when ? "ghost" : "ghost-muted"}
           size="micro"
-          class="min-w-0 shrink"
+          class="min-w-0 shrink font-mono"
           disabled={props.disabled}
           label={props.when || "Always"}
           accessibilityLabel={`When ${props.label} works: ${props.when || "always"}. Change it`}
@@ -158,7 +158,7 @@ function ShortcutRow(props: { row: KeyRow; editor: Editor; locked: boolean }) {
   return (
     <SettingsRow
       title={row().label}
-      mark={row().source === "custom" || row().source === "project" ? <Badge variant="outline" label={row().source === "custom" ? "Custom" : "Project"} /> : null}
+      mark={row().source === "custom" || row().source === "project" ? <Badge class="self-center" variant="outline" label={row().source === "custom" ? "Custom" : "Project"} /> : null}
       note={
         <View class="gap-0.5">
           {about() === "fixed" ? (
