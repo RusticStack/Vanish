@@ -2,6 +2,7 @@ import { keyboardFrame, safeArea, Text, View, type JSX } from "nsh";
 import { Sheet as Base } from "nsh/base";
 import { Button } from "./button";
 import { cx, sheetGrabber } from "./cx";
+import { CoversWindow } from "./focus";
 import { onPhone } from "./form";
 
 /** A sheet from the bottom, as wide as the phone. It ends above the keyboard and goes with a swipe down or back. */
@@ -37,6 +38,7 @@ export function BottomSheet(props: {
       backdropClass="bg-backdrop"
       popupClass={cx("mx-auto w-full max-w-160 overflow-hidden rounded-t-2xl border-t border-border bg-popover text-popover-foreground", props.tall ? "h-[92%]" : "max-h-[92%]")}
     >
+      <CoversWindow />
       <If when={leave()} else={<View class="h-4" />}>
         <View class={sheetGrabber} />
       </If>
@@ -98,6 +100,7 @@ function SideSheet(props: SheetProps) {
         props.class,
       )}
     >
+      <CoversWindow />
       <If when={!props.bare}>
         <View class="flex-row items-center gap-3 border-b border-border px-4 py-3">
           <Text class="min-w-0 flex-1 text-base font-semibold truncate" role="header">

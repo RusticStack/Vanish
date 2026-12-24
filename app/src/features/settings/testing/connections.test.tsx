@@ -113,6 +113,30 @@ test("removing a server asks first and says what stays", async () => {
   await app.waitUntil(() => !app.shows("role:switch[Connect to build]"));
 });
 
+test("a WSL distribution is off until it is switched on, and switching it off asks first", async () => {
+  const app = await page("connections");
+  await app.waitFor("Linux on this computer");
+  const on = () => app.accessibility("role:switch[Connect to Ubuntu]")?.checked;
+  expect(on()).toBe("false");
+  await app.press("role:switch[Connect to Ubuntu]");
+  await app.waitFor("Starting Vanish there…");
+  await app.waitUntil(() => !app.shows("Starting Vanish there…"));
+  await app.press("role:switch[Connect to Ubuntu]");
+  await app.waitFor("Stop running agents in Ubuntu?");
+  await app.press("role:button[Turn off]");
+  await app.waitUntil(() => on() === "false");
+});
+
+test("Vanish is removed from a WSL distribution, which stays in the list", async () => {
+  const app = await page("connections");
+  await app.press("role:switch[Connect to Ubuntu]");
+  await app.press("role:button[More for Ubuntu]");
+  await app.press("role:menuitem[Remove Vanish from it…]");
+  await app.waitFor("Remove Vanish from Ubuntu?");
+  await app.press("role:button[Remove]");
+  await app.waitUntil(() => app.accessibility("role:switch[Connect to Ubuntu]")?.checked === "false");
+});
+
 test("without Tailscale the page says how to get it", async () => {
   const app = await page("connections", { connections: "no-tailscale" });
   await app.waitFor("role:button[Get Tailscale]");

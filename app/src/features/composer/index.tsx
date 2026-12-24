@@ -1,5 +1,5 @@
 // Where the user writes to the agents, and where the agents' requests are answered.
-import { computed, cleanup, effect, Keyboard, signal, Text, untracked, View, type PasteEvent, type ViewRef } from "nsh";
+import { computed, cleanup, effect, Keyboard, keyboardFrame, signal, Text, untracked, View, type PasteEvent, type ViewRef } from "nsh";
 import { currentWindow } from "nsh/desktop";
 import { Live } from "vanish-native";
 import { Button, cx, editableFocus, Icon, onPhone, phone, toast } from "../../ui";
@@ -425,6 +425,8 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
   if (target.chat && !beside)
     registerCommands([{ id: "composer.sideChat", title: "Start a side chat", icon: "messages-square", enabled: data.started, run: () => void out.sideChat("") }]);
 
+  // A phone without a keyboard on the screen has a real one, whose Enter sends as on a computer.
+  const newLineOnEnter = () => (onPhone() ? keyboardFrame().height > 0 : mustModify());
   const onEnter = () => {
     if (untracked(holds)) return;
     send("send");
@@ -497,7 +499,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
                 placeholder={question()?.placeholder() ?? hint()}
                 accessibilityLabel={question() ? "Your answer" : "Message"}
                 readOnly={question() !== null && !question()!.question().allowCustomAnswer}
-                requiresModifier={onPhone() || mustModify()}
+                requiresModifier={newLineOnEnter()}
                 rich={setting("composerRichTextEnabled")}
                 offered={literal() || asking() ? null : data.nextPrompt()}
                 onDismissOffered={data.dismissNextPrompt}

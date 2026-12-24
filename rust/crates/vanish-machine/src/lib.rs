@@ -34,3 +34,5 @@ pub use network::{are_on_network_cards, internet_address};
 pub use ports::{AgentRun, LocalServers, LocalServersWatch};
 pub use power::{PowerState, power_state};
 pub use processes::Processes;
+#[cfg(windows)]
+pub use sys::saved_paths;

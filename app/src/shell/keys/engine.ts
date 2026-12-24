@@ -1,5 +1,6 @@
 // Binds, for the situation on screen, the keystrokes that would run something now.
 import { cleanup, computed, effect, keymap, untracked } from "nsh";
+import { dialogOpen } from "../../ui";
 import { client, type KeyRule } from "../client";
 import { command, runCommand } from "../commands";
 import { popoutInFront } from "../front";
@@ -38,7 +39,8 @@ function rules(): Compiled[] {
 }
 
 // A focused terminal owns the Control chords, such as the prefix of tmux, whatever the user's file says.
-const inTheWay = (rule: Compiled) => rule.command === "sidebar.toggle" && keyContext("terminalFocus");
+// Escape belongs to an open dialog, which gets its keys after these.
+const inTheWay = (rule: Compiled) => (rule.command === "sidebar.toggle" && keyContext("terminalFocus")) || (rule.keys === "escape" && dialogOpen());
 const applies = (rule: Compiled) => (rule.when?.(keyContext) ?? false) && !inTheWay(rule);
 
 /** Which command each keystroke runs right now. */
