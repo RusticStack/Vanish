@@ -16,7 +16,7 @@ The browser that agents and the user share: Chrome's headless shell, driven by t
 - **Right click** (`viewer/place`): what is there (a link, a picture, selected text, a field), for the app's menu, unless the page keeps the click for a menu of its own.
 - **For the user** (`viewer/keep`): a picture of what is drawn for the message, and a recording that ends when the user says so or the tab closes. Agents neither stop nor replace it.
 - **At rest** (`tabs/painting`): a page nobody looks at or works with for two minutes is hidden like a tab in the background. It draws no more; its timers and connections go on.
-- **Recording** (`recording`): a page of its own turns the pictures into a WebM video, at most 50 MB.
+- **Recording** (`recording`): a page of its own turns the pictures into a video, MP4 or WebM as the browser can, at most 50 MB.
 - **Pictures of pages that agents write** (`shot`, `Preview::picture`): HTML in, a PNG and what the page said out. A process apart from the tabs, two at once, gone 30 seconds after the last one.
 
 ## How it talks to the browser
@@ -67,6 +67,8 @@ Measured on 2026-12-24 with the release build of the server and one page at 1280
 | Still page, nobody looks | 94 MB, 0.1 % | 12 MB, 0.0 % | none |
 | Still page, one viewer | 126 MB, 0.4 % | 13 MB, 0.0 % | none |
 | A page that scrolls with every frame, one viewer | 139 MB, 109 % | 14 MB, 5.4 % | 51 a second, 0.7 MB/s |
+
+The app that shows this last page (development host on Windows, a window that is not on screen) works 3 to 4 ms for a frame, 95 of 100 below 10 ms, and takes 20 to 40 % of a core; with a still page it draws nothing but its caret.
 
 ## Missing
 

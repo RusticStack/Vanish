@@ -46,6 +46,8 @@ const NO_WEBRTC: &str = "delete window.RTCPeerConnection; delete window.webkitRT
 
 /// Fonts, and two frames for a layout that comes late.
 const SETTLED: &str = "document.fonts.ready.then(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))";
+/// For a page that was stopped while it loaded: the promise of its fonts may never come true.
+const STOPPED: &str = "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.fonts.status === 'loading' ? document.fonts.ready.then(() => true) : true))))";
 /// `scrollHeight` is at least the height of the window; a shorter page has the box of its root.
 const HEIGHT: &str = "(() => { const root = document.documentElement; return root.scrollHeight > root.clientHeight ? root.scrollHeight : root.getBoundingClientRect().height; })()";
 
@@ -370,7 +372,9 @@ async fn draw(connection: &Connection, shot: &PageShot) -> Result<PagePicture, P
         return Err(PictureError::Page(error));
     }
     loading.await.map_err(|_| CdpError::Crashed)?;
-    let settled = json!({ "expression": SETTLED, "awaitPromise": true });
+    let stopped = watcher.refused.load(Ordering::Relaxed);
+    let settled = if stopped { STOPPED } else { SETTLED };
+    let settled = json!({ "expression": settled, "awaitPromise": true });
     page.call::<Ignored>("Runtime.evaluate", settled).await?;
     let height = json!({ "expression": HEIGHT, "returnByValue": true });
     let height: Evaluated = page.call("Runtime.evaluate", height).await?;

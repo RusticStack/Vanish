@@ -92,6 +92,8 @@ live("two tabs, one floats when the panel closes, and closing ends them", async 
   await picture(app, "live-orders");
   await app.keyboard.press("ctrl+shift+j");
   await app.waitFor("role:region[Floating browser preview]", LONG);
+  // The panel's viewer lets go of the page as it closes.
+  await app.waitUntil(() => !app.shows("Another viewer has control"), LONG);
   await picture(app, "live-player");
   await app.press("role:button[Open in right panel]");
   await app.press("role:button[Close Orders]");
@@ -122,7 +124,8 @@ live("a text is found, and a picture and a video of the page are taken along", a
   await app.wait(1000);
   await picture(app, "live-recording");
   await app.press("role:button[Stop recording]");
-  await app.waitFor("Downloaded recording.webm", LONG);
+  // The browser says which kind of video it can make.
+  await app.waitUntil(() => app.shows("Downloaded recording.mp4") || app.shows("Downloaded recording.webm"), LONG);
 });
 
 live("a right click on a link opens it in a tab of its own", async () => {
