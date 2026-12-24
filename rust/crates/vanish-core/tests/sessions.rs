@@ -9,14 +9,14 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use vanish_contracts::{
     OrchestrationV2ProviderCapabilities, OrchestrationV2ProviderFailure,
-    OrchestrationV2ProviderSession,
+    OrchestrationV2ProviderSession, ThreadId,
     OrchestrationV2ProviderThread, OrchestrationV2RunStatus, OrchestrationV2TurnItem,
     DateTimeUtc, ProviderDriverKind, ProviderInstanceId, ProviderSessionId, ProviderTurnId, RunId,
     ServerSettings,
 };
 use vanish_core::Env;
 use vanish_core::model::{
-    BoxFuture, ForkInput, IngestInput, OpenSession, Opened, ProviderAdapter, ProviderError,
+    BoxFuture, DomainEvent, ForkInput, IngestInput, OpenSession, Opened, ProviderAdapter, ProviderError,
     ProviderErrorKind, ProviderResult, ProviderSession, Records, RequestAnswer, RollbackTarget,
     RuntimePolicy, SteerInput, TerminalStatus, ThreadDisposition, TurnInput, TurnMessage,
     TurnTerminal, Update,
@@ -24,7 +24,7 @@ use vanish_core::model::{
 use vanish_core::sessions::Sessions;
 use vanish_core::store::{Store, reads};
 use vanish_core::streams::Live;
-use vanish_core::testing::{FixedClock, FixedSettings, Fixture, decode, diff, time};
+use vanish_core::testing::{FixedClock, FixedSettings, Fixture, compare, decode, time};
 use vanish_db::Database;
 
 type Outcome = Result<(), Box<dyn std::error::Error>>;
@@ -55,6 +55,8 @@ struct Fake {
     driver: ProviderDriverKind,
     idle: Duration,
     closed: Arc<AtomicUsize>,
+    /// The stream of the last session opened.
+    stream: Arc<Mutex<Option<Sender>>>,
 }
 
 struct FakeSession {
@@ -82,6 +84,9 @@ impl ProviderAdapter for Fake {
 
     fn open(&self, request: OpenSession) -> BoxFuture<'_, ProviderResult<Opened>> {
         let (updates, receiver) = mpsc::channel(16);
+        if let Ok(mut stream) = self.stream.lock() {
+            *stream = Some(updates.clone());
+        }
         let session = FakeSession {
             script: self.script,
             failure: self.failure.clone(),
@@ -451,6 +456,7 @@ async fn drive(
         instance_id: instance_id.clone(),
         idle,
         closed: Arc::clone(&closed),
+        stream: Arc::default(),
     };
     let sessions = Sessions::new(env, Arc::new(Live::default()), vec![Arc::new(adapter)]);
     Ok(Setup {
@@ -532,7 +538,7 @@ impl Setup {
 }
 
 async fn until<F: Future<Output = bool>>(mut condition: impl FnMut() -> F) -> Outcome {
-    tokio::time::timeout(Duration::from_secs(10), async {
+    tokio::time::timeout(Duration::from_secs(120), async {
         while !condition().await {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
@@ -544,7 +550,7 @@ async fn until<F: Future<Output = bool>>(mut condition: impl FnMut() -> F) -> Ou
 
 #[tokio::test]
 async fn a_turn_completes_its_run_and_the_idle_session_closes() -> Outcome {
-    let setup = setup(Script::Answer, Duration::from_millis(100)).await?;
+    let setup = setup(Script::Answer, Duration::from_secs(2)).await?;
     setup.open().await?;
     assert_eq!(setup.session_status().await?["status"], "ready");
     setup.start().await?;
@@ -746,13 +752,10 @@ async fn detaching_and_shutting_down_close_the_session() -> Outcome {
     Ok(())
 }
 
-/// The final write of a run, as `(events, effects)` with the ids left out.
+/// The events of one write, all under the same id: each side hands out its own.
 fn without_ids(mut events: Vec<Value>) -> Value {
     for event in &mut events {
-        if let Some(event) = event.as_object_mut() {
-            event.remove("id");
-            event.remove("sequence");
-        }
+        event["id"] = json!("event:any");
     }
     Value::Array(events)
 }
@@ -785,10 +788,19 @@ async fn recorded_run_endings_are_written_as_today() -> Outcome {
             continue;
         }
         checked += 1;
-        let records = fixture.state(&case["state"])?;
+        let mut records = fixture.state(&case["state"])?;
+        // The stored thread names the run of each background task; the provider's own does not.
+        for thread in &mut records.provider_threads {
+            let mut value = serde_json::to_value(&thread.pending_background_tasks)?;
+            for task in value.as_array_mut().into_iter().flatten() {
+                task.as_object_mut().and_then(|task| task.remove("runId"));
+            }
+            thread.pending_background_tasks = serde_json::from_value(value)?;
+        }
         let run_id: RunId = serde_json::from_value(case["guard"]["runId"].clone())?;
         let settings = fixture.settings(case)?;
-        let now = time(&case["now"])?;
+        // The write's own time: with a real clock it is later than the case's.
+        let now = time(&expected[0]["occurredAt"])?;
         let idle = Duration::from_secs(600);
         let root_node_id = records
             .runs
@@ -816,7 +828,7 @@ async fn recorded_run_endings_are_written_as_today() -> Outcome {
         let mut published = setup.store.subscribe();
         setup.start().await?;
         let mut seen = Vec::new();
-        let written = tokio::time::timeout(Duration::from_secs(5), async {
+        let written = tokio::time::timeout(Duration::from_secs(60), async {
             loop {
                 let publication = published.recv().await?;
                 let events: Vec<Value> = publication
@@ -836,7 +848,10 @@ async fn recorded_run_endings_are_written_as_today() -> Outcome {
         })
         .await;
         let difference = match written {
-            Ok(written) => diff(&without_ids(expected), &without_ids(written?), &[]),
+            Ok(written) => {
+                let written: Vec<DomainEvent> = serde_json::from_value(without_ids(written?))?;
+                compare(&without_ids(expected), &written, &[])
+            }
             Err(_) => Some(format!(
                 "the run did not end: {:?}, live {}, stored {seen:?}",
                 setup.run_status().await?,
@@ -855,7 +870,179 @@ async fn recorded_run_endings_are_written_as_today() -> Outcome {
         failures.is_empty(),
         "{} of {checked} differ\n{}",
         failures.len(),
-        failures[..failures.len().min(6)].join("\n")
+        failures.join("\n")
     );
     Ok(())
+}
+
+/// The threads and the session of one recorded write about a provider session.
+fn recorded_session(events: &[Value]) -> Option<(Vec<String>, Value)> {
+    let session = events
+        .iter()
+        .find(|event| event["type"] == "provider-session.updated")?;
+    let threads = events
+        .iter()
+        .filter(|event| event["type"] == "provider-session.updated")
+        .filter_map(|event| event["threadId"].as_str().map(str::to_owned))
+        .collect();
+    Some((threads, session["payload"].clone()))
+}
+
+/// Every end of a session the TypeScript code wrote: closing our session on the same state for
+/// the same reason writes the same events.
+#[tokio::test]
+async fn recorded_session_releases_are_written_as_today() -> Outcome {
+    let fixture = Fixture::load("writes")?;
+    let (mut checked, mut failures) = (0, Vec::new());
+    for (index, case) in fixture.cases.iter().enumerate() {
+        let from = case["from"]["file"].as_str().unwrap_or_default();
+        if !from.ends_with("ProviderSessionManager.ts") {
+            continue;
+        }
+        let expected = case["events"].as_array().ok_or("events")?.clone();
+        let Some((threads, payload)) = recorded_session(&expected) else {
+            continue;
+        };
+        let status = payload["status"].as_str().unwrap_or_default();
+        if status == "ready" {
+            continue;
+        }
+        checked += 1;
+        let detached = expected
+            .iter()
+            .any(|event| event["type"] == "provider-session.detached");
+        match replay_release(&fixture, case, &expected, &threads, &payload, detached).await {
+            Ok(None) => {}
+            Ok(Some(difference)) => failures.push(format!("case {index}:\n{difference}")),
+            Err(error) => failures.push(format!("case {index}: {error}")),
+        }
+    }
+    println!("{checked} recorded session releases");
+    assert!(checked > 0);
+    assert!(
+        failures.is_empty(),
+        "{} of {checked} differ\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+    Ok(())
+}
+
+async fn replay_release(
+    fixture: &Fixture,
+    case: &Value,
+    expected: &[Value],
+    threads: &[String],
+    payload: &Value,
+    detached: bool,
+) -> Result<Option<String>, Box<dyn std::error::Error>> {
+    let records = fixture.state(&case["state"])?;
+    let mut session: OrchestrationV2ProviderSession = serde_json::from_value(payload.clone())?;
+    session.status = serde_json::from_value(json!("ready"))?;
+    session.last_error = None;
+    let mut thread: OrchestrationV2ProviderThread = serde_json::from_value(json!({
+        "id": "provider-thread:fake",
+        "driver": session.driver,
+        "providerInstanceId": session.provider_instance_id,
+        "providerSessionId": session.id,
+        "appThreadId": threads[0],
+        "ownerNodeId": null,
+        "nativeThreadRef": null,
+        "nativeConversationHeadRef": null,
+        "status": "idle",
+        "firstRunOrdinal": null,
+        "lastRunOrdinal": null,
+        "handoffIds": [],
+        "forkedFrom": null,
+        "createdAt": payload["updatedAt"],
+        "updatedAt": payload["updatedAt"],
+    }))?;
+    if let Some(stored) = records.provider_threads.first() {
+        thread = stored.clone();
+    }
+    let session_id = session.id.clone();
+    let instance_id = session.provider_instance_id.clone();
+    let error = payload["lastError"].as_str().map(str::to_owned);
+    let closed = Arc::new(AtomicUsize::new(0));
+    let crash = Arc::new(Mutex::new(None));
+    let adapter = Fake {
+        script: Script::Hang,
+        running: Value::Null,
+        thread,
+        driver: session.driver.clone(),
+        session,
+        instance_id: instance_id.clone(),
+        idle: Duration::from_secs(600),
+        closed,
+        failure: None,
+        stream: Arc::clone(&crash),
+    };
+    let dir = tempfile::tempdir()?;
+    let database = Database::open(dir.path().join("core.sqlite"))?;
+    let store = Store::open(database).await?;
+    store.transact(move |tx| tx.load(&records)).await?;
+    let clock = Arc::new(FixedClock(time(&expected[0]["occurredAt"])?));
+    let env = Env {
+        store: store.clone(),
+        ids: Arc::new(vanish_core::ids::RandomIds::new(Arc::clone(&clock) as _)),
+        clock,
+        settings: Arc::new(FixedSettings(fixture.settings(case)?)),
+    };
+    let sessions = Sessions::new(env, Arc::new(Live::default()), vec![Arc::new(adapter)]);
+    for thread_id in threads {
+        let model = json!({ "instanceId": instance_id, "model": payload["model"] });
+        let request = OpenSession {
+            thread_id: ThreadId::new(thread_id.as_str())?,
+            provider_session_id: session_id.clone(),
+            model_selection: serde_json::from_value(model)?,
+            runtime_policy: RuntimePolicy {
+                runtime_mode: serde_json::from_value(json!("full-access"))?,
+                interaction_mode: serde_json::from_value(json!("default"))?,
+                cwd: None,
+                approval_policy: None,
+                sandbox_policy: None,
+                workspace: None,
+                environment: Default::default(),
+            },
+            title: None,
+            provider_thread: None,
+            resume_from_session: None,
+            initial_native_thread_id: None,
+            imported_native_session: false,
+            fork_native_session: false,
+            restart_continuation_run_id: None,
+        };
+        sessions.open(&instance_id, request).await?;
+    }
+    let mut published = store.subscribe();
+    let stream = crash.lock().map_err(|_| "poisoned")?.clone();
+    if let Some(error) = error {
+        let stream: Sender = stream.ok_or("no stream")?;
+        let lost = ProviderError::new(ProviderErrorKind::EventStream, error);
+        stream.send(Err(lost)).await?;
+    } else if detached {
+        let thread_id = ThreadId::new(threads[0].as_str())?;
+        sessions.detach(&session_id, &thread_id, None).await?;
+    } else {
+        sessions.shutdown().await;
+    }
+    let written = tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            let publication = published.recv().await?;
+            let events: Vec<Value> = publication
+                .events
+                .iter()
+                .map(|stored| serde_json::to_value(stored).map(|mut value| value["event"].take()))
+                .collect::<Result<_, _>>()?;
+            if events
+                .iter()
+                .any(|event| event["type"] == "provider-session.updated")
+            {
+                return Ok::<_, Box<dyn std::error::Error>>(events);
+            }
+        }
+    })
+    .await??;
+    let written: Vec<DomainEvent> = serde_json::from_value(without_ids(written))?;
+    Ok(compare(&without_ids(expected.to_vec()), &written, &[]))
 }

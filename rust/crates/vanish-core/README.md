@@ -14,6 +14,31 @@ state. `DESIGN.md` is the design; this page says what exists.
 - `testing` (feature `testing`): reads the recordings in `tests/fixtures` into the crate's types
   and compares a result with its recording (`compare`, `diff`).
 
+## Sessions (`sessions`)
+
+Open provider sessions and what comes out of them. One `ProviderSession` is one native thread;
+a live session is keyed by (session id, thread id), because Codex gives several threads one id.
+One task per live session reads its updates; an open, idle session waits on its channels and its
+one idle deadline.
+
+The server builds `Sessions::new(env, live, adapters)` and then calls:
+
+- `use_git`, `use_viewers`, `use_launches` (the same `Arc<Launches>` the effects hold),
+  `use_runtime_modes`;
+- `viewed(thread)` when a client opens a thread;
+- `use_adapters` when accounts change, with `are_working` and `close_instances` around it;
+- `continuation_requests` once, and `shutdown`.
+
+A command or effect that writes a thread's records first awaits `barrier(thread)`: provider
+snapshots that are still queued come before it.
+
+A bridge answers `has_pending_background_work` and `has_running_detached_command` without
+waiting for its update channel to be read.
+
+Proved by `tests/ingest.rs` (the recorded provider updates) and `tests/sessions.rs` (a scripted
+provider: turns, failures, close, detach, shutdown, lost work, an idle session's cost, and the
+recorded run endings and session releases).
+
 ## What is missing
 
 Everything that does work: storage, reading and streaming, decisions, reactions, recovery,

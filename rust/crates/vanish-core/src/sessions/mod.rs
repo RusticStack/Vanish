@@ -395,6 +395,7 @@ impl Sessions {
                 holds: Arc::new(()),
             },
         );
+        self.shared.attach(&key);
         let pump = Pump::new(
             Arc::clone(&self.shared),
             key,

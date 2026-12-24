@@ -332,7 +332,10 @@ impl Pump {
                 provider_session, ..
             } => {
                 self.shared.record(&self.key, provider_session);
-                self.store(update).await;
+                // Every thread of the session shows its status.
+                for thread_id in self.shared.attached(&self.key.0) {
+                    self.store_for(thread_id, update.clone()).await;
+                }
                 return;
             }
             Update::ProviderThreadUpdated {
@@ -378,11 +381,15 @@ impl Pump {
 
     /// Stores an update that belongs to the session rather than to a run.
     async fn store(&mut self, update: Update) {
+        self.store_for(self.key.1.clone(), update).await;
+    }
+
+    async fn store_for(&mut self, thread_id: ThreadId, update: Update) {
         let input = IngestInput {
             provider_session_id: self.key.0.clone(),
             provider_instance_id: self.instance_id.clone(),
             command_id: None,
-            thread_id: self.key.1.clone(),
+            thread_id,
             run_id: None,
             node_id: None,
             raw_event_id: None,
@@ -510,7 +517,7 @@ impl Pump {
             released_at,
             ends_with_process,
             detached: close.detach,
-            others_live: self.shared.is_live(&self.key.0),
+            status_threads: self.shared.released(&self.key, close.detach),
         };
         self.shared.deps.batcher.barrier(&self.key.1).await;
         release::write_records(&self.shared.deps.store, &self.shared.deps.ingest, released).await;
