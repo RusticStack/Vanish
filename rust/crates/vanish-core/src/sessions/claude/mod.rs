@@ -185,6 +185,10 @@ impl ClaudeAdapter {
                 thread.provider_session_id = Some(request.provider_session_id.clone());
                 thread.status = OrchestrationV2ProviderThreadStatus::Idle;
                 thread.updated_at = now;
+                // The core's record of a new chat names no conversation yet.
+                thread
+                    .native_thread_ref
+                    .get_or_insert_with(|| strong_ref(&self.driver, &native_id));
                 thread
             }
             None => new_thread(
