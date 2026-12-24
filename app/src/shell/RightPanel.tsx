@@ -13,7 +13,7 @@ import { WorkflowRunPanel } from "../features/workflows";
 import { Button, DocumentTabs, Kbd, ListRow, Menu, type MenuEntry } from "../ui";
 import type { PanelProps } from "./api";
 import { findThread } from "./client";
-import { runCommand } from "./commands";
+import { command, runCommand } from "./commands";
 import { shortcutFor } from "./keys/engine";
 import { currentChat, route } from "./navigation";
 import { activateSurface, closeSurface, openSurface, panel, surfaceKinds, type Surface, type SurfaceKind } from "./panels";
@@ -51,9 +51,13 @@ const bodies: Record<SurfaceKind, (props: PanelProps) => JSX.Element> = {
 
 const offered = (Object.entries(surfaceKinds) as [SurfaceKind, (typeof surfaceKinds)[SurfaceKind]][]).filter(([, info]) => info.key !== null);
 
+const sideChats = () => !!command("composer.sideChat");
+/** A side chat is started by the composer of the chat on screen; everything else just opens. */
+const openKind = (kind: SurfaceKind) => (kind === "thread" ? void runCommand("composer.sideChat") : openSurface(kind));
+
 function SurfaceList() {
   // Each letter opens its surface while the list is on screen.
-  for (const [kind, info] of offered) keymap.bind(info.key!, () => openSurface(kind), { when: "notEditing" });
+  for (const [kind, info] of offered) keymap.bind(info.key!, () => openKind(kind), { when: "notEditing" });
   // It takes the keyboard from the message field, where a letter would be text.
   let list: ViewRef | undefined;
   queueMicrotask(() => list?.focus());
@@ -69,7 +73,8 @@ function SurfaceList() {
               title={entry()[1].title}
               icon={entry()[1].icon}
               trailing={<Kbd label={entry()[1].key!.toUpperCase()} />}
-              onPress={() => openSurface(entry()[0])}
+              subtitle={entry()[0] === "thread" && !sideChats() ? "Available after the first message." : undefined}
+              onPress={() => openKind(entry()[0])}
             />
           )}
         </Each>
@@ -81,7 +86,7 @@ function SurfaceList() {
 export function RightPanel(props: { sheet?: boolean }) {
   const active = () => panel().surfaces.find((surface) => surface.id === panel().active) ?? null;
   const addItems = (): MenuEntry[] =>
-    offered.map(([kind, info]) => ({ label: info.title, icon: info.icon, onSelect: () => openSurface(kind) }));
+    offered.map(([kind, info]) => ({ label: info.title, icon: info.icon, disabled: kind === "thread" && !sideChats(), onSelect: () => openKind(kind) }));
   registerRegion("panel", () => {
     const surface = active();
     if (surface) activateSurface(surface.id);

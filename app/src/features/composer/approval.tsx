@@ -19,6 +19,7 @@ export function ApprovalCard(props: RequestCardProps) {
   const rest = () => approval().options.filter((option) => option.decision === "cancel");
   const long = computed(() => isLong(approval().text, approval().patch, TEXT_ROWS));
   useNumberKeys(
+    props.data,
     () => (props.disabled ? 0 : visible().length),
     (index) => decide(visible()[index]!.decision),
   );

@@ -1,7 +1,7 @@
 // Sending: every way a message leaves the field, and what happens when it does not arrive.
 import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
 import { toast } from "../../ui";
-import { attempt, clearContexts, draft, draftContexts, navigate, openSurface, putContext, runCommand, setDraft, type DraftContext } from "../../shell/api";
+import { attempt, clearContexts, draft, draftContexts, draftKey, navigate, openSurface, putContext, runCommand, setDraft, type DraftContext } from "../../shell/api";
 import { clearWorkspaceChoice, workspaceChoice } from "../../shell/git";
 import type { AgentRequest, Composing, Outgoing, Target } from "./data";
 import { deliveryFor, tooLong } from "./logic";
@@ -19,6 +19,14 @@ export const editKey = (runId: string) => `edit/${runId}`;
 const copyKey = (key: string) => `sending/${key}`;
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+let started: string | null = null;
+/** Whether a side chat was started here just now: its composer takes the focus, once. */
+export function sideChatStarted(key: string) {
+  const now = started === key;
+  if (now) started = null;
+  return now;
+}
 
 export function outbox(options: {
   target: Target;
@@ -119,14 +127,21 @@ export function outbox(options: {
     return untracked(() => draft(key)).trim() !== text;
   };
 
+  let startingSide = false;
+  /** Opens a side chat, with a first message or empty. Resolves to whether it started. */
   const sideChat = async (text: string) => {
-    const before = untracked(() => draft(key));
-    setDraft(key, "");
+    if (startingSide) return false;
+    startingSide = true;
     try {
-      openSurface("thread", { chat: await data.startSideChat(text) });
+      const chat = await data.startSideChat(text);
+      started = draftKey({ ...target, chat });
+      openSurface("thread", { chat });
+      return true;
     } catch (error) {
-      if (!untracked(() => draft(key))) setDraft(key, before);
       toast({ type: "error", title: "Side chat not started", description: errorText(error) });
+      return false;
+    } finally {
+      startingSide = false;
     }
   };
 
@@ -196,7 +211,10 @@ export function outbox(options: {
         switch (name!.toLowerCase()) {
           case "side":
           case "btw":
-            void sideChat(rest.trim());
+            setDraft(key, "");
+            void sideChat(rest.trim()).then((started) => {
+              if (!started && !untracked(() => draft(key))) setDraft(key, text);
+            });
             return;
           case "fork":
             if (rest) break;
@@ -228,7 +246,7 @@ export function outbox(options: {
     else if (!uploading()) send(intent);
   });
 
-  return { send, held, hasContent, fork, compacts };
+  return { send, held, hasContent, fork, sideChat, compacts };
 }
 
 export type Outbox = ReturnType<typeof outbox>;

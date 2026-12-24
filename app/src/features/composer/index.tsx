@@ -1,8 +1,10 @@
 // Where the user writes to the agents, and where the agents' requests are answered.
 import { computed, cleanup, effect, signal, Text, untracked, View, type PasteEvent, type ViewRef } from "nsh";
+import { currentWindow } from "nsh/desktop";
 import { Button, cx, editableFocus, Icon, toast } from "../../ui";
 import {
   attempt,
+  currentChat,
   draft,
   draftContexts,
   draftKey,
@@ -24,12 +26,12 @@ import { fixtureComposing } from "./fixture";
 import { AttachButton, PermissionMenu, PlanSwitch, RoundButton, StopButton, UsageMeter } from "./footer";
 import { deliveryFor, LARGE_PASTE, tokenText, tooLong } from "./logic";
 import { ModelPicker } from "./model-picker";
-import { editKey, outbox, type Intent } from "./outbox";
+import { editKey, outbox, sideChatStarted, type Intent } from "./outbox";
 import { questionFlow } from "./question";
 import { GoalLine, Notices, Queue } from "./queue";
 import { Requests } from "./requests";
 import { StashButton } from "./stash";
-import { appendDraft, composerState, frontRequest, typingGate } from "./state";
+import { appendDraft, composerState, frontRequest, hasKeys, takeKeys, typingGate } from "./state";
 import { Strip } from "./strip";
 import { SuggestionList, suggestions } from "./suggestions";
 
@@ -110,9 +112,15 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
     out.send(intent);
   };
 
+  // The composer of the page, not of the side chat beside it.
+  const main = untracked(currentChat);
+  const beside = currentWindow().id === "main" && main !== null && !(main.server === target.chat?.server && main.thread === target.chat.thread);
+  const justStarted = beside && sideChatStarted(key);
+
   // An open chat is ready to be written to, or its request to be answered.
   queueMicrotask(() => {
-    if (untracked(editableFocus)) return;
+    if (justStarted) return focusField();
+    if (beside || untracked(editableFocus)) return;
     if (card && untracked(front)) card.focus();
     else focusField();
   });
@@ -272,11 +280,15 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
     return { icon: "corner-up-right", label: "Steer", hint: why ?? "Send into the running turn. Ctrl-click sends it after the turn.", disabled };
   });
 
-  provideKeyContext("composerFocus", fieldFocused);
-  provideKeyContext("composerEmpty", () => fieldFocused() && !question() && !state.editing() && !out.hasContent());
-  provideKeyContext("turnRunning", running);
-  provideKeyContext("draftThreadRoute", () => fieldFocused() && target.chat === null);
-  registerRegion("composer", focusField);
+  const useKeys = takeKeys(data, !beside || justStarted);
+  const mine = hasKeys(data);
+  provideKeyContext("composerFocus", fieldFocused, mine);
+  provideKeyContext("composerEmpty", () => fieldFocused() && !question() && !state.editing() && !out.hasContent(), mine);
+  provideKeyContext("turnRunning", running, mine);
+  provideKeyContext("draftThreadRoute", () => fieldFocused() && target.chat === null, mine);
+  effect(() => {
+    if (mine()) registerRegion("composer", focusField);
+  });
   const stop = () => {
     if (!untracked(stopping)) void attempt("Could not stop the agent", data.stop());
   };
@@ -293,7 +305,10 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
     { id: "thread.editQueuedMessage", title: "Edit the last waiting message", icon: "pencil", enabled: () => data.queue().length > 0 && !question() && !state.editing(), run: () => edit(data.queue().at(-1)!) },
     { id: "composer.stash", title: "Put the prompt aside", icon: "bookmark", enabled: canStash, run: () => void stash() },
     { id: "composer.focus", title: "Write a message", icon: "square-pen", run: focusField },
-  ]);
+  ], mine);
+  // A side chat has none of its own.
+  if (target.chat && !beside)
+    registerCommands([{ id: "composer.sideChat", title: "Start a side chat", icon: "messages-square", enabled: data.started, run: () => void out.sideChat("") }]);
 
   const onEnter = () => {
     if (untracked(out.held)) return;
@@ -309,6 +324,7 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
         else if (event.links.length > 0) field?.insert(event.links.join(" "));
         focusField();
       }}
+      onFocusIn={useKeys}
       testID="composer"
     >
       <View class="w-full max-w-184">
@@ -385,7 +401,7 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
           </If>
           <View class="min-h-11 flex-row items-center gap-1 px-2 pb-2 pt-1">
             <If when={!question()}>
-              <AttachButton ref={(view) => (afterField = view)} disabled={state.editing() !== null} onFiles={attach} onClosed={focusField} />
+              <AttachButton data={data} ref={(view) => (afterField = view)} disabled={state.editing() !== null} onFiles={attach} onClosed={focusField} />
               <PlanSwitch data={data} disabled={false} />
               <StashButton data={data} onTake={(entry) => void unstash(entry)} onClosed={focusField} />
             </If>

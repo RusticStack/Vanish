@@ -94,7 +94,7 @@ export function QuestionCard(props: RequestCardProps) {
     chooseOption(props.state, props.request, question, option.value);
     if (!question.multiSelect) advancing = setTimeout(flow.forward, ADVANCE);
   };
-  useNumberKeys(() => (props.disabled ? 0 : flow.question().options.length), choose);
+  useNumberKeys(props.data, () => (props.disabled ? 0 : flow.question().options.length), choose);
 
   const dismissible = computed(() => props.request.question?.dismissible ?? false);
   const dismiss = () =>
@@ -152,7 +152,7 @@ export function QuestionCard(props: RequestCardProps) {
                             <Text class="text-sm font-medium text-foreground">{option().label}</Text>
                             <If when={option().description && option().description !== option().label}><Text class="text-xs text-muted-foreground">{option().description}</Text></If>
                           </View>
-                          <If when={at() < 9}><Kbd keys={props.keyFor(at())} /></If>
+                          <If when={at() < 9 ? props.keyFor(at()) : undefined}>{(keys) => <Kbd keys={keys()} />}</If>
                         </Press>
                         <If when={option().preview}>{(preview) => <TextView markdown={preview()} classes={prose} selectable class="px-2 pb-1 pl-8.5 text-xs" />}</If>
                       </View>

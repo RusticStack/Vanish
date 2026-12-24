@@ -6,6 +6,7 @@ import { attempt, provideKeyContext, registerCommands, shortcutFor } from "../..
 import type { Composing, Model, ModelOption, ProviderInstance } from "./data";
 import { onModel, optionValue, reasoningOption, withOption } from "./logic";
 import { instanceOf, modelOf, optionsText } from "./modes";
+import { hasKeys } from "./state";
 
 const FAVORITES = "favorites";
 const ROW = 32;
@@ -141,7 +142,8 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
     });
   };
 
-  provideKeyContext("modelPickerOpen", open);
+  const mine = hasKeys(props.data);
+  provideKeyContext("modelPickerOpen", open, mine);
   registerCommands([
     { id: "modelPicker.toggle", title: "Choose a model", icon: "sparkles", enabled: () => !props.disabled, run: () => (untracked(open) ? close() : show()) },
     { id: "composer.effort", title: "Choose the reasoning effort", icon: "gauge", enabled: () => !props.disabled && !!reasoningOption(model()), run: show },
@@ -150,7 +152,7 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
     { id: "modelPicker.previousProvider", enabled: open, run: () => stepTab(-1) },
     { id: "modelPicker.nextProvider", enabled: open, run: () => stepTab(1) },
     ...Array.from({ length: 9 }, (_, index) => ({ id: `modelPicker.jump.${index + 1}`, enabled: open, run: () => pick(untracked(rows)[index]) })),
-  ]);
+  ], mine);
   effect(() => {
     if (!open()) return;
     cleanup(keymap.bind({ up: () => move(-1), down: () => move(1) }, { when: "always", overFocused: true, repeat: true }));

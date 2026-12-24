@@ -6,11 +6,12 @@ import { attempt, registerCommands, shortcutFor } from "../../shell/api";
 import type { Composing, NewFile, RuntimeMode, UsageWindow } from "./data";
 import { tokenText, untilText } from "./logic";
 import { instanceOf, runtimeModes } from "./modes";
+import { hasKeys } from "./state";
 
 /** The most one file can have; a larger one is refused before it is read. */
 const MAX_FILE = 50 * 1024 * 1024;
 
-export function AttachButton(props: { disabled: boolean; ref: (view: ViewRef) => void; onFiles: (files: readonly NewFile[]) => void; onClosed: () => void }) {
+export function AttachButton(props: { data: Composing; disabled: boolean; ref: (view: ViewRef) => void; onFiles: (files: readonly NewFile[]) => void; onClosed: () => void }) {
   const picking = signal(false);
   const pick = async () => {
     if (picking()) return;
@@ -27,7 +28,7 @@ export function AttachButton(props: { disabled: boolean; ref: (view: ViewRef) =>
       props.onClosed();
     }
   };
-  registerCommands([{ id: "composer.attach", title: "Attach files", icon: "paperclip", enabled: () => !props.disabled, run: () => void pick() }]);
+  registerCommands([{ id: "composer.attach", title: "Attach files", icon: "paperclip", enabled: () => !props.disabled, run: () => void pick() }], hasKeys(props.data));
   return <Button ref={props.ref} variant="ghost-muted" size="icon-sm" icon="paperclip" accessibilityLabel="Attach files" hint="Attach files" disabled={props.disabled} onPress={() => void pick()} />;
 }
 
@@ -36,7 +37,7 @@ export function PlanSwitch(props: { data: Composing; disabled: boolean }) {
   const planning = () => props.data.interactionMode() === "plan";
   const offered = () => instanceOf(props.data.providers(), props.data.selection())?.supportsPlan ?? false;
   const change = () => void attempt("Could not change the mode", props.data.setInteractionMode(planning() ? "default" : "plan"));
-  registerCommands([{ id: "composer.plan", title: "Switch between build and plan", icon: "list-todo", enabled: () => offered() && !props.disabled, run: change }]);
+  registerCommands([{ id: "composer.plan", title: "Switch between build and plan", icon: "list-todo", enabled: () => offered() && !props.disabled, run: change }], hasKeys(props.data));
   return (
     <If when={offered()}>
       <Button
@@ -60,7 +61,7 @@ export function PermissionMenu(props: { data: Composing; size: "sm" | "xs"; disa
   const mode = () => runtimeModes[props.data.runtimeMode()];
   const offered = (): readonly RuntimeMode[] => instanceOf(props.data.providers(), props.data.selection())?.runtimeModes ?? [];
   const usual = () => props.data.runtimeMode() === "full-access";
-  registerCommands([{ id: "composer.mode", title: "Choose permissions", icon: "shield", enabled: () => !props.disabled, run: () => open.update((on) => !on) }]);
+  registerCommands([{ id: "composer.mode", title: "Choose permissions", icon: "shield", enabled: () => !props.disabled, run: () => open.update((on) => !on) }], hasKeys(props.data));
   const change = (value: RuntimeMode) => {
     open.set(false);
     void attempt("Could not change the permissions", props.data.setRuntimeMode(value)).then(props.onClosed);

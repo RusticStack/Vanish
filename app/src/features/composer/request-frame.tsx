@@ -3,7 +3,7 @@ import { cleanup, effect, keymap, Text, View, type JSX } from "nsh";
 import { Button, Icon, Kbd, type ButtonVariant, type IconName } from "../../ui";
 import { keyContext } from "../../shell/api";
 import type { AgentRequest, Composing } from "./data";
-import type { ComposerState } from "./state";
+import { hasKeys, type ComposerState } from "./state";
 
 /** After an answer the next request takes no number key for this long: a second press of the
  *  same key was meant for the first. */
@@ -15,17 +15,19 @@ export interface RequestCardProps {
   request: AgentRequest;
   /** An answer is on its way, or none can be given. */
   disabled: boolean;
-  /** How a number key reads now: "1", or "alt+1" while the text field has the focus. */
-  keyFor: (index: number) => string;
+  /** How a number key reads now: "1", or "alt+1" while the text field has the focus. None while
+   *  another composer of the window has the keys. */
+  keyFor: (index: number) => string | undefined;
   /** Folds the card away to read what is behind it. */
   onFold: () => void;
 }
 
 /** Runs `choose` for the keys 1 to 9 while no text is written anywhere, and with Alt in the
  *  message field. A digit typed into a terminal or another field never answers. */
-export function useNumberKeys(count: () => number, choose: (index: number) => void) {
+export function useNumberKeys(data: Composing, count: () => number, choose: (index: number) => void) {
+  const mine = hasKeys(data);
   effect(() => {
-    const keys = Math.min(9, count());
+    const keys = mine() ? Math.min(9, count()) : 0;
     const inField = keyContext("composerFocus");
     if (keys === 0 || (!inField && ["editableFocus", "terminalFocus", "previewFocus", "modelPickerOpen"].some(keyContext))) return;
     const shown = Date.now();
