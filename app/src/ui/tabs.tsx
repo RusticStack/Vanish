@@ -111,6 +111,7 @@ export function DocumentTabs(props: {
       <Scroll
         ref={(view: ScrollRef) => (strip = view)}
         horizontal
+        keyboardShouldPersistTaps="handled"
         scrollbar={false}
         class="min-w-0 shrink"
         onLayout={(event) => room.update((now) => ({ ...now, box: event.bounds.size.width }))}

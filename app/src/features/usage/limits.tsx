@@ -1,6 +1,7 @@
 // How far each account is into the limits of its plan, as its own program reports them.
-import { cleanup, signal, Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import { attempt, confirm, setting, timeAgo } from "../../shell/api";
+import { useClock } from "../../shell/time";
 import { Badge, Button, cx, Icon, ProviderIcon, toast } from "../../ui";
 import { usage, type UsageLimitAccount, type UsageLimits, type UsageLimitWindow } from "./data";
 import { openPage } from "./open";
@@ -111,9 +112,7 @@ function Account(props: { account: UsageLimitAccount; now: number; servers: numb
 }
 
 export function Limits(props: { limits: UsageLimits }) {
-  const now = signal(Date.now());
-  const clock = setInterval(() => now.set(Date.now()), 20_000);
-  cleanup(() => clearInterval(clock));
+  const now = useClock(20_000);
   return (
     <View class="mx-auto w-full max-w-160 gap-3">
       <Each of={props.limits.accounts} key={(account) => account.key}>
