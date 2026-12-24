@@ -70,6 +70,7 @@ export class WorkflowList {
   question(_key: string): WorkflowQuestion | null { return null; }
   answered(_key: string, _choice: string): void {}
   forgetAnswers(): void {}
+  dispose(): void {}
 }
 
 export class WorkflowStory {
@@ -81,6 +82,7 @@ export class WorkflowStory {
   onChange(_listener: (change: ListChange) => void): () => void { return none(); }
   card(_key: string): WorkflowCard | null { return null; }
   evidence(): WorkflowEvidence[] { return []; }
+  dispose(): void {}
 }
 
 export interface WorkflowsModule {

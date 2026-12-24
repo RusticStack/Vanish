@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use nsh_core::element::{Composition, Os, Spawned, clipboard_text, os, set_clipboard_text};
-use nsh_core::keymap::{Modifiers, When};
+use nsh_core::keymap::{Keystroke, Modifiers, When};
 use nsh_core::prelude::*;
 use tokio::sync::Notify;
 use vanish_client::terminal::{
@@ -261,6 +261,11 @@ fn control(modifiers: Modifiers) -> bool {
     modifiers.ctrl || modifiers.cmd
 }
 
+/// Not those the platform keeps for itself, such as Ctrl+Q: binding one is a panic.
+fn bindable(keys: &str, os: Os) -> bool {
+    Keystroke::parse(keys, os).is_ok_and(|keystroke| keystroke.reserved(os).is_none())
+}
+
 /// What a key does to the terminal it is typed into.
 type KeyAction = Box<dyn Fn(&Rc<View>)>;
 
@@ -473,6 +478,9 @@ impl View {
             on_key_with(keys, options, move |_| run(&view));
         };
         for (keys, bytes) in bindings() {
+            if !bindable(&keys, os()) {
+                continue;
+            }
             match keys.as_str() {
                 // Copies a selection; the next one interrupts.
                 "ctrl+c" => bind(
@@ -1076,4 +1084,21 @@ pub fn TerminalView(props: TerminalViewProps, cx: Scope<TerminalViewEvent>) -> i
         .overflow_hidden()
         .child(screen)
         .child(keys)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_keys_of_the_platform_are_not_bound() {
+        for os in [Os::Windows, Os::Linux] {
+            let kept: Vec<_> = bindings()
+                .into_iter()
+                .map(|(keys, _)| keys)
+                .filter(|keys| !bindable(keys, os))
+                .collect();
+            assert_eq!(kept, ["ctrl+q", "alt+f4", "f11"], "{os:?}");
+        }
+    }
 }

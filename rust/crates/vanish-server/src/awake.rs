@@ -1,9 +1,10 @@
-//! Keeps the computer from sleeping while agents work. One that waits for a person does not
+//! Keeps the computer from sleeping while agents work or checks of a watched pull request run. One that waits for a person does not
 //! count: it can stay open for days.
 
 use std::collections::HashSet;
 
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::watch;
 use vanish_contracts::ThreadId;
 use vanish_core::decide::background::task_holds_completion;
 use vanish_core::model::{Error, EventExt as _, SettingsSource as _};
@@ -50,7 +51,11 @@ fn working(conn: &Connection) -> Result<HashSet<ThreadId>, Error> {
 }
 
 /// Runs until the server stops.
-pub(crate) async fn run(records: Records, settings: std::sync::Arc<Settings>) {
+pub(crate) async fn run(
+    records: Records,
+    settings: std::sync::Arc<Settings>,
+    mut checks: watch::Receiver<bool>,
+) {
     let keep = KeepAwake::new();
     let mut commits = records.store.subscribe();
     let mut changes = settings.subscribe();
@@ -64,7 +69,7 @@ pub(crate) async fn run(records: Records, settings: std::sync::Arc<Settings>) {
                 Err(error) => tracing::warn!(%error, "could not tell which chats work"),
             }
         }
-        let wanted = !busy.is_empty() && records.settings.settings().keep_awake_while_agents_work;
+        let wanted = (!busy.is_empty() || *checks.borrow_and_update()) && records.settings.settings().keep_awake_while_agents_work;
         if !wanted {
             held = None;
         } else if held.is_none() {
@@ -97,6 +102,7 @@ pub(crate) async fn run(records: Records, settings: std::sync::Arc<Settings>) {
                 Err(RecvError::Lagged(_)) => look_again = true,
                 Err(RecvError::Closed) => return,
             },
+            Ok(()) = checks.changed() => {}
             change = changes.recv() => if matches!(change, Err(RecvError::Closed)) { return },
         }
     }

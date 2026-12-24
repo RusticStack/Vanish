@@ -52,6 +52,9 @@ Claude's worker. `<folder>/home` is the home folder of the server and of every a
 variables it hands on none that could name a program, a folder or a key; an account that leads
 outside of the folder is refused; nothing is fetched by itself. `tests/orca.rs` shows how to use it.
 
+With the replay agent alone the server does not follow the pull requests of chats either, so it leaves
+the GitHub account of its user alone.
+
 `VANISH_REPLAY_PAUSE=<milliseconds>` caps the pauses of the replay agent. Its models are its scenes:
 showcase, todo-list, approval, question, multi-turn, command-output, background, failure,
 bench-heavy and bench-stream.
