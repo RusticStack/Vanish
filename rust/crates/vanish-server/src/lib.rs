@@ -24,6 +24,8 @@ mod routes;
 mod rpc;
 mod stopping;
 mod server;
+#[cfg(target_os = "linux")]
+mod service;
 #[cfg(windows)]
 mod session_end;
 mod signals;

@@ -518,7 +518,11 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             runtime: tokio::runtime::Handle::current(),
         }),
     );
-    let preview = crate::preview::start(&paths);
+    let preview = crate::preview::start(
+        &paths,
+        #[cfg(target_os = "linux")]
+        &scopes,
+    );
     let stop = CancellationToken::new();
     let setup_scripts = SetupScripts::new(terminals.clone(), stop.clone());
     let core_host = CoreHost {
