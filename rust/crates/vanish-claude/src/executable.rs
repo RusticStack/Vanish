@@ -1,6 +1,5 @@
-//! Finds the user's `claude`. On Windows the SDK neither searches `PATH` nor runs launcher
-//! scripts, so both are followed here to the program behind them. Replaces
-//! `ClaudeExecutable.ts`.
+//! Finds the user's `claude`. On Windows the SDK neither searches `PATH` nor runs launcher scripts,
+//! so both are followed here to the program behind them.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

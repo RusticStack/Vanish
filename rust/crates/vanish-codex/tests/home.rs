@@ -1,4 +1,4 @@
-//! Cases ported from `CodexHomeLayout.test.ts`.
+//! The folders of accounts that share one history.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

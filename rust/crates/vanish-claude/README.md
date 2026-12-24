@@ -14,7 +14,8 @@ cargo test -p vanish-claude
 
 Tests need `node` on `PATH`. `tests/replay.rs` plays 38 recorded Claude transcripts through the
 worker with a fake SDK. 37 are compared item by item with what must become of them
-(`tests/fixtures/adapter`); the restart one is checked for what a restart must keep. No test starts `claude` or reads a real account.
+(`tests/fixtures/adapter`); the restart one is checked for what a restart must keep. No test starts
+`claude` or reads a real account.
 
 ## Shipping it
 
@@ -63,7 +64,7 @@ on the Claude Agent SDK." (https://code.claude.com/docs/en/agent-sdk/overview, r
 
 `src/modes.rs` also reads `<config>/remote-settings.json`.
 
-## Missing or different, and what the user notices
+## Missing, and what the user notices
 
 The SDK's private control requests and hidden `getSettings` are not used:
 
@@ -84,9 +85,3 @@ Also:
 - Orchestration (approval policy, queueing, rollback, skill dispatch, `/goal`, app context),
   updates, install and gateway-specific limit texts are not here.
 - Only tested on Windows.
-
-## Replaces
-
-`orchestration-v2/Adapters/ClaudeAdapter.ts` (the provider half), `ClaudeStdio.ts` spawning,
-`ClaudeModeAvailability.ts`, `claudeWorkflowProgress.ts`, `provider/ClaudeAuth.ts`,
-`provider/Drivers/{ClaudeHome,ClaudeExecutable,claudeUsage}.ts`, the listing in `ClaudeSkills.ts`.

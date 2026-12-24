@@ -172,7 +172,7 @@ fn text_updates() {
 
 #[test]
 fn tool_calls() {
-    // The adapter's output text is not exported by the TypeScript code.
+    // The recordings leave out the output text.
     let outputs = [
         Some("after\n"),
         Some("out\nbad"),

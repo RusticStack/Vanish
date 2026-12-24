@@ -1,5 +1,4 @@
-//! `vanish_thread_launch`: a chat of its own, in the project's folder or a new worktree
-//! (`toolkits/project/handlers.ts`).
+//! `vanish_thread_launch`: a chat of its own, in the project's folder or a new worktree.
 
 use std::path::Path;
 use std::time::Duration;

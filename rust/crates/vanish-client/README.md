@@ -5,12 +5,14 @@ Vanish servers and every piece of their state, kept once. Plain Rust, no UI. API
 
 ## Covers
 
-- Connection per server over `vanish-rpc`: the `x-vanish-app` header, liveness, the original's
-  backoff and status texts, resubscribing without loss or repeats, immediate retry on wake.
+- Connection per server over `vanish-rpc`: the `x-vanish-app` header, liveness, backoff and
+  status texts, resubscribing without loss or repeats, immediate retry on wake.
 - Chat list and projects (snapshot, updates, patches, resume), opened chats (reducer, streamed text,
   older history, release after five minutes), server config and settings.
-- Thread commands with the original's optimistic list changes and rollbacks, sending messages
-  (new chat, attachments, delivery modes), any request (`call`) and subscription (`watch`).
+- Thread commands with optimistic list changes and rollbacks, sending messages (new chat,
+  attachments, delivery modes), any request (`call`) and subscription (`watch`).
+- Uploads of attachments over HTTP, three at a time for each server, with their progress
+  (`composer/upload`).
 - The sidebar's logic (`src/sidebar`): rows, sections, order, groups, project folders, menus,
   drags, snooze times, hover cards and search, as pure functions over the snapshots.
 - What the file and diff panels show (`src/files`): the tree, text not yet saved and its conflicts,
@@ -24,25 +26,24 @@ Vanish servers and every piece of their state, kept once. Plain Rust, no UI. API
 
 ## Background mode and the server
 
-- Notifications come from `orchestration.subscribeAttention`, Vanish's own stream (see
-  `vanish-core/DESIGN.md`). When the server refuses it, the server snapshot carries
-  `notifications_error`.
+- Notifications come from `orchestration.subscribeAttention`, Vanish's own stream. When the
+  server refuses it, the server snapshot carries `notifications_error`.
 - The quiet socket asks for `heartbeatSeconds` in its URL: twice the keep-alive, so the server's
   never fires while the client pings, or 0 (none) past the 30 minute limit. `vanish-rpc`'s
   `ServeOptions::from_query` honours it.
 - What "no wake-ups" means here is measured by `src/tests.rs`: the client thread's wake-up count
   and the frames on the wire do not move over 12 s in the background.
 
-## Missing or different
+## Missing
 
 - No offline outbox for settle and snooze: without a connection the command fails.
-- The deferred-work, compact and dedupe wire options are not used (more bytes, same content).
+- Opened chats do not ask for deferred work, compact turn items or deduped bodies (more bytes, same
+  content).
 - No silent-socket HTTP check and no replacement race while resuming.
 - The list receives every settled and subagent row; the screen filters.
 - Saved connections and their order are the app's to keep; this crate takes `ServerTarget`s.
-- No state, commands or subscriptions for pull request and issue pages (dropped). A thread's linked
+- No state, commands or subscriptions for pull request and issue pages. A thread's linked
   pull request and its state are part of the thread and stay current.
-- Attachments are uploaded as base64 in one request, without progress.
 
 ## Testing
 
@@ -63,7 +64,3 @@ loopback, 2026-12-23:
 | Private memory: before / list / chat open / after streaming | 1.1 / 7.8 / 16.6 / 20.4 MB |
 | CPU at 200 streamed pieces per second | 3.8 % of one core, 1,007 notices in 20 s |
 | Idle CPU over 5 s | 0.016 s (one clock tick) |
-
-Against the TypeScript server (debug build): a usable list 2.7 to 7 s after the first connect to a
-server just started, about 200 ms after that; a cached chat was live again 1.7 s after its server
-came back.

@@ -1,4 +1,4 @@
-//! What a model's options mean for a selection (`shared/model.ts`).
+//! What a model's options mean for a selection.
 
 use std::borrow::Cow;
 

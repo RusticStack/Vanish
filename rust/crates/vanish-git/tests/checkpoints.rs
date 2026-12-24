@@ -502,7 +502,7 @@ fn merge_during_turn(root: &Path) {
     write(&repo, "local.txt", "local\n");
     commit_all(&repo, "local");
     run(&repo, &["fetch", "-q"]);
-    // A message without the upstream's path, which differs between the two sides.
+    // A message without the upstream's path, which differs from run to run.
     run(
         &repo,
         &["merge", "-q", "-m", "merge upstream", "origin/main"],

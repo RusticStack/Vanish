@@ -23,7 +23,7 @@ fn lines() -> impl Iterator<Item = Value> {
 }
 
 /// The recorded chat cut off part way, with the run of its last item still
-/// working. Mirrors `cut` in the generator.
+/// working. The expected rows were recorded for the same cut.
 fn cut(base: &Value, length: usize) -> Value {
     let mut projection = base.clone();
     let rows = base["visibleTurnItems"].as_array().unwrap()[..length].to_vec();

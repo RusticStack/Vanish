@@ -1,4 +1,4 @@
-//! The hover card of a thread (`SidebarThreadTooltip`).
+//! The hover card of a thread.
 
 use crate::contracts::{OrchestrationV2ProviderFailureClass as FailureClass, ServerProvider};
 use crate::{ChatKey, Id, ServerConfig, ServerSnapshot};

@@ -3,14 +3,14 @@
 The server's configuration, its data folder and the cleanup of what it stores.
 Attachments, image types and asset addresses are in `vanish-workspace`.
 
-| Module        | Replaces (`apps/server/src`)                                  |
-| ------------- | --------------------------------------------------------------- |
-| `paths`       | `config.ts` (folders and files)                                 |
-| `ownership`   | `serverOwnership.ts` (the lock itself is `vanish-db`'s)         |
-| `settings`    | `serverSettings.ts`, `applyServerSettingsPatch` (shared)        |
-| `keybindings` | `keybindings.ts` and `packages/shared/src/keybindings.ts`       |
-| `cleanup`     | `storageCleanup.ts`                                             |
-| `watch`       | `watchDirectoryReplacements.ts`                                 |
+| Module        | What it does                                                             |
+| ------------- | ------------------------------------------------------------------------ |
+| `paths`       | the data folder and everything in it                                     |
+| `ownership`   | one server per data folder, and where it listens (the lock: `vanish-db`) |
+| `settings`    | a sparse `settings.json`, its secrets, the patches clients send          |
+| `keybindings` | the user's rules over the defaults, and what is sent to clients          |
+| `cleanup`     | removes worktrees, browser artifacts, logs and checkpoint refs           |
+| `watch`       | tells when a file or folder changes, also after it was replaced          |
 
 ## Using it
 
@@ -23,18 +23,11 @@ Attachments, image types and asset addresses are in `vanish-workspace`.
   Its safety rests on the host: a `hold` must keep sessions, terminals and thread commands
   out until dropped, and `snapshot` must list every thread, deleted ones included.
 
-## Not ported
+## What cleanup leaves alone
 
-- Themes, language and telemetry settings, dropped providers and hosts, managed policy, and
-  every migration of old settings files.
 - Task folders (several checkouts side by side): their worktrees are kept and say so.
-- Theme shortcuts, so the defaults digest differs from the TypeScript client's.
-- Checkpoint refs under the old `refs/t3/checkpoints/` prefix (nothing writes them here).
-
-## Stricter than the original
-
-Cleanup never looks into, and a worktrees setting cannot open, a folder that is, holds or
-lies inside a T3 Code or Orca install.
+- Other programs: it never looks into, and a worktrees setting cannot open, a folder that is,
+  holds or lies inside a T3 Code or Orca install.
 
 ## Fixtures
 

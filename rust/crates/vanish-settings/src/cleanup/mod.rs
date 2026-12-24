@@ -1,6 +1,5 @@
-//! Storage cleanup (`storageCleanup.ts`): worktrees, browser artifacts, rotated logs and
-//! checkpoint refs that the user's rules let go. Only the server's own folders and the
-//! worktrees its threads use are touched.
+//! Storage cleanup: worktrees, browser artifacts, rotated logs and checkpoint refs that the user's
+//! rules let go. Only the server's own folders and the worktrees its threads use are touched.
 
 mod data;
 pub mod host;

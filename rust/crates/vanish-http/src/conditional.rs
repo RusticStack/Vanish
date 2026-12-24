@@ -1,4 +1,4 @@
-//! Conditional requests, as `httpConditional.ts` answers them.
+//! Conditional requests: whether the copy a client holds is still current.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 

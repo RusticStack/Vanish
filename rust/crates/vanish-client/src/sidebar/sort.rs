@@ -1,4 +1,4 @@
-//! The order inside each section (`threadSort.ts`, `threadInbox.ts`, `threadGroups.ts`).
+//! The order inside each section.
 
 use std::cmp::{Ordering, Reverse};
 use std::collections::{HashMap, HashSet};

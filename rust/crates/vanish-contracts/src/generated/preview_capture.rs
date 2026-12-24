@@ -1,5 +1,3 @@
-//! Types of `packages/contracts/src/previewCapture.ts`.
-
 use crate::lit;
 #[allow(unused_imports)]
 use crate::*;

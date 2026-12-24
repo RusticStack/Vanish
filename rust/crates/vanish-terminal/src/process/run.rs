@@ -1,5 +1,5 @@
-//! One command run to completion: bounded output, a deadline, and a kill that does not leave
-//! the tree behind. Mirrors `processRunner.ts`.
+//! One command run to completion: bounded output, a deadline, and a kill that does not leave the
+//! tree behind.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;

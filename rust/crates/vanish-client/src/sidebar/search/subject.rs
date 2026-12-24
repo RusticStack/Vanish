@@ -1,5 +1,5 @@
 //! How well a query fits a thread: its title first, then its pull requests, its branch, and the
-//! project and server it belongs to (`scoreThreadSearch` in `paletteSearch.ts`).
+//! project and server it belongs to.
 
 use std::cmp::{Ordering, Reverse};
 

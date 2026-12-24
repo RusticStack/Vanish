@@ -1,5 +1,4 @@
-//! Git worktrees of a project, and the move of the calling chat into a new one
-//! (`toolkits/worktree`, `WorktreeMcpService.ts`).
+//! Git worktrees of a project, and the move of the calling chat into a new one.
 
 use std::path::Path;
 use std::sync::Arc;

@@ -23,14 +23,14 @@ The client for the official `codex app-server`, and OpenAI's Sign in with ChatGP
 - `protocol`: types generated from the schema of codex-cli 0.179.0
   (`cargo run --example gen_protocol`).
 
-## What is missing or differs
+## What is missing
 
-- The managed token broker, CLIProxyAPI and direct vendor calls are not ported.
+- There is no managed token broker, no CLIProxyAPI and no direct call to the vendor.
 - Left to the orchestrator: per-thread MCP server config (pass it in `Config::raw`), goals,
   capacity and late-interrupt retries, stop confirmation and force stop, context restore
   after compaction, subagent cards, project-level MCP approvals, notices for background
   commands.
-- Installing and updating the Codex CLI is not ported.
+- Installing and updating the Codex CLI is in `vanish-providers`.
 - ChatGPT sign-in has only run against a fake OpenAI, never the real one.
 
 ## Proof
@@ -38,11 +38,3 @@ The client for the official `codex app-server`, and OpenAI's Sign in with ChatGP
 `cargo test -p vanish-codex`: 26 recorded transcripts replayed against the items and turns they
 must give (`tests/fixtures/projected`), pure functions against recorded answers
 (`tests/fixtures/functions`), and connection, revert, home layout and sign-in cases.
-
-## TypeScript it replaces
-
-- `packages/effect-codex-app-server`
-- `apps/server/src/provider`: `CodexProvider.ts`, `CodexMcpElicitation.ts`,
-  `CodexThreadRevert.ts`, `CodexCliAuth.ts`, `CodexChatGptAuth.ts`,
-  `codexUsageLimits.ts`, `codexLaunchArgs.ts`, `Drivers/CodexHomeLayout.ts`
-- The protocol and event mapping of `apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts`

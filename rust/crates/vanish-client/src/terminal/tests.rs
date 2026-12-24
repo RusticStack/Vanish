@@ -90,7 +90,7 @@ fn recordings_show_what_the_web_app_shows() {
             screen.select_all();
             let text = screen.selected_text().unwrap_or_default();
             let text: Vec<&str> = text.split('\n').map(str::trim_end).collect();
-            // The web app's "select all" starts at the first character.
+            // The recorded "select all" starts at the first character.
             let text = text.join("\n").trim().to_owned();
             if text != case.text && DIFFERENT.iter().any(|(name, _)| *name == case.name) {
                 differ.insert(case.name.as_str());

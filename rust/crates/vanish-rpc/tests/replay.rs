@@ -91,7 +91,7 @@ async fn the_server_answers_as_recorded() {
         for (index, step) in steps.iter().enumerate() {
             let context = format!("{name}, frame {index}");
             if step.from_client {
-                // The TypeScript server sent nothing more before this frame reached it.
+                // The recorded server sent nothing more before this frame reached it.
                 if step.text.contains("\"Ack\"") && !waiting_on_client {
                     assert_quiet(&mut served.raw, &context).await;
                 }
@@ -145,8 +145,8 @@ async fn the_server_handles_misbehaving_clients_as_recorded() {
     }
 }
 
-/// What the TypeScript client did to produce a recording, done with the Rust client. Returns what
-/// it observed, in the recording's shape.
+/// What the client of a recording did, done with this one. Returns what it observed, in the
+/// recording's shape.
 async fn act(client: &Client, name: &str, requests: &[(String, Box<RawValue>)]) -> Value {
     let (tag, payload) = requests[0].clone();
     let call = |tag: String, payload: Box<RawValue>| async move {
@@ -196,7 +196,7 @@ async fn act(client: &Client, name: &str, requests: &[(String, Box<RawValue>)]) 
 async fn the_client_behaves_as_recorded() {
     for name in SESSIONS {
         let (mut steps, observed) = session(name);
-        // Acks the TypeScript client sent for a request that had already ended.
+        // Acks the recorded client sent for a request that had already ended.
         let mut ended = Vec::new();
         steps.retain(|step| {
             let frame: Value = if step.text.starts_with('{') {

@@ -122,7 +122,7 @@ fn notice(reported: &Reported) -> Option<String> {
         .then(|| "No limits reported.".to_owned())
 }
 
-/// Rounds halves up, as the original does.
+/// Rounds halves up.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn percent(value: f64) -> u8 {
     (value.clamp(0.0, 100.0) + 0.5).floor() as u8
