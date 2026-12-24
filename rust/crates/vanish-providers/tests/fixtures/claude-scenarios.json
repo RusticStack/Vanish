@@ -1,0 +1,2085 @@
+[
+ {
+  "name": "max plan",
+  "init": {
+   "account": {
+    "email": "someone@example.invalid",
+    "subscriptionType": "max",
+    "tokenSource": "claude.ai",
+    "apiProvider": "firstParty"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "default",
+     "displayName": "Default (recommended)",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {
+   "rate_limits_available": true,
+   "rate_limits": {
+    "five_hour": {
+     "utilization": 12.5,
+     "resets_at": "2026-11-12T12:00:00.000+00:00"
+    },
+    "seven_day": {
+     "utilization": 140,
+     "resets_at": "nonsense"
+    },
+    "model_scoped": [
+     {
+      "display_name": "Opus 5",
+      "utilization": 3,
+      "resets_at": null
+     },
+     {
+      "display_name": null,
+      "utilization": 3
+     }
+    ],
+    "extra_usage": {
+     "is_enabled": true,
+     "monthly_limit": 0,
+     "used_credits": 0,
+     "utilization": null
+    }
+   }
+  }
+ },
+ {
+  "name": "pro plan without usage",
+  "init": {
+   "account": {
+    "email": "someone@example.invalid",
+    "subscriptionType": "pro",
+    "tokenSource": "claude.ai",
+    "apiProvider": "firstParty"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "default",
+     "displayName": "Default (recommended)",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {
+   "error": "unknown request"
+  }
+ },
+ {
+  "name": "usage late",
+  "init": {
+   "account": {
+    "email": "someone@example.invalid",
+    "subscriptionType": "claude_max_20x_subscription",
+    "tokenSource": "claude.ai",
+    "apiProvider": "firstParty"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "default",
+     "displayName": "Default (recommended)",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": "never"
+ },
+ {
+  "name": "usage not for this plan",
+  "init": {
+   "account": {
+    "email": "someone@example.invalid",
+    "subscriptionType": "max_20",
+    "tokenSource": "claude.ai",
+    "apiProvider": "firstParty"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "default",
+     "displayName": "Default (recommended)",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {
+   "rate_limits_available": false,
+   "rate_limits": null
+  }
+ },
+ {
+  "name": "usage broken",
+  "init": {
+   "account": {
+    "email": "someone@example.invalid",
+    "subscriptionType": "claude partner",
+    "tokenSource": "claude.ai",
+    "apiProvider": "firstParty"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "default",
+     "displayName": "Default (recommended)",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {
+   "rate_limits_available": true,
+   "rate_limits": null
+  }
+ },
+ {
+  "name": "unknown plan",
+  "init": {
+   "account": {
+    "email": "someone@example.invalid",
+    "subscriptionType": "some-new_plan",
+    "tokenSource": "claude.ai",
+    "apiProvider": "firstParty"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "default",
+     "displayName": "Default (recommended)",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {
+   "rate_limits_available": true,
+   "rate_limits": {
+    "five_hour": {
+     "utilization": 12.5,
+     "resets_at": "2026-11-12T12:00:00.000+00:00"
+    },
+    "seven_day": {
+     "utilization": 140,
+     "resets_at": "nonsense"
+    },
+    "model_scoped": [
+     {
+      "display_name": "Opus 5",
+      "utilization": 3,
+      "resets_at": null
+     },
+     {
+      "display_name": null,
+      "utilization": 3
+     }
+    ],
+    "extra_usage": {
+     "is_enabled": true,
+     "monthly_limit": 0,
+     "used_credits": 0,
+     "utilization": null
+    }
+   }
+  }
+ },
+ {
+  "name": "plan with its own words",
+  "init": {
+   "account": {
+    "email": "someone@example.invalid",
+    "subscriptionType": "startup subscription",
+    "tokenSource": "claude.ai",
+    "apiProvider": "firstParty"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "default",
+     "displayName": "Default (recommended)",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {
+   "rate_limits_available": true,
+   "rate_limits": {
+    "five_hour": {
+     "utilization": 12.5,
+     "resets_at": "2026-11-12T12:00:00.000+00:00"
+    },
+    "seven_day": {
+     "utilization": 140,
+     "resets_at": "nonsense"
+    },
+    "model_scoped": [
+     {
+      "display_name": "Opus 5",
+      "utilization": 3,
+      "resets_at": null
+     },
+     {
+      "display_name": null,
+      "utilization": 3
+     }
+    ],
+    "extra_usage": {
+     "is_enabled": true,
+     "monthly_limit": 0,
+     "used_credits": 0,
+     "utilization": null
+    }
+   }
+  }
+ },
+ {
+  "name": "enterprise",
+  "init": {
+   "account": {
+    "email": "someone@example.invalid",
+    "subscriptionType": "Enterprise",
+    "tokenSource": "claude.ai",
+    "apiProvider": "firstParty"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "default",
+     "displayName": "Default (recommended)",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {
+   "rate_limits_available": true,
+   "rate_limits": {
+    "five_hour": {
+     "utilization": 12.5,
+     "resets_at": "2026-11-12T12:00:00.000+00:00"
+    },
+    "seven_day": {
+     "utilization": 140,
+     "resets_at": "nonsense"
+    },
+    "model_scoped": [
+     {
+      "display_name": "Opus 5",
+      "utilization": 3,
+      "resets_at": null
+     },
+     {
+      "display_name": null,
+      "utilization": 3
+     }
+    ],
+    "extra_usage": {
+     "is_enabled": true,
+     "monthly_limit": 0,
+     "used_credits": 0,
+     "utilization": null
+    }
+   }
+  }
+ },
+ {
+  "name": "api key",
+  "init": {
+   "account": {
+    "tokenSource": "none",
+    "apiKeySource": "ANTHROPIC_API_KEY",
+    "apiProvider": "firstParty"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "default",
+     "displayName": "Default (recommended)",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {
+   "rate_limits_available": false
+  }
+ },
+ {
+  "name": "auth token",
+  "init": {
+   "account": {
+    "tokenSource": "ANTHROPIC_AUTH_TOKEN",
+    "apiKeySource": "none"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "default",
+     "displayName": "Default (recommended)",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {
+   "rate_limits_available": false
+  }
+ },
+ {
+  "name": "token without a plan",
+  "init": {
+   "account": {
+    "tokenSource": "other"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "default",
+     "displayName": "Default (recommended)",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {
+   "rate_limits_available": false
+  }
+ },
+ {
+  "name": "nothing said",
+  "init": {},
+  "usage": {}
+ },
+ {
+  "name": "signed out",
+  "init": {
+   "account": {
+    "tokenSource": "none",
+    "apiKeySource": "none"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "default",
+     "displayName": "Default (recommended)",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {}
+ },
+ {
+  "name": "signed out in a folder",
+  "settings": {
+   "homePath": "$HOME/work home"
+  },
+  "init": {
+   "account": {
+    "tokenSource": "none"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "default",
+     "displayName": "Default (recommended)",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {}
+ },
+ {
+  "name": "bedrock",
+  "init": {
+   "account": {
+    "apiProvider": "bedrock",
+    "tokenSource": "none"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "gpt-x",
+     "displayName": "GPT X",
+     "description": "d"
+    },
+    {
+     "value": "claude-custom-9",
+     "displayName": "Custom 9",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {
+   "rate_limits_available": false
+  }
+ },
+ {
+  "name": "vertex",
+  "init": {
+   "account": {
+    "apiProvider": "vertex"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "default",
+     "displayName": "Default (recommended)",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {
+   "rate_limits_available": false
+  }
+ },
+ {
+  "name": "gateway by the environment",
+  "env": {
+   "ANTHROPIC_BASE_URL": "http://127.0.0.1:8080/v1"
+  },
+  "init": {
+   "account": {
+    "tokenSource": "none"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "default",
+     "displayName": "Default (recommended)",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {}
+ },
+ {
+  "name": "gateway by the settings",
+  "files": {
+   ".claude/settings.json": "{\"env\":{\"ANTHROPIC_BASE_URL\":\"https://gate.example.invalid/x\"}}"
+  },
+  "init": {
+   "account": {
+    "tokenSource": "ANTHROPIC_AUTH_TOKEN"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "gpt-x",
+     "displayName": "GPT X",
+     "description": "d"
+    },
+    {
+     "value": "claude-custom-9",
+     "displayName": "Custom 9",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {}
+ },
+ {
+  "name": "gateway by the arguments",
+  "settings": {
+   "launchArgs": "--settings \"{\\\"env\\\":{\\\"ANTHROPIC_BASE_URL\\\":\\\"https://launch.example.invalid\\\",\\\"ANTHROPIC_API_KEY\\\":\\\"k\\\",\\\"PATH\\\":\\\"x\\\"}}\""
+  },
+  "files": {
+   ".claude/settings.json": "{\"env\":{\"ANTHROPIC_BASE_URL\":\"https://gate.example.invalid/x\"}}"
+  },
+  "init": {
+   "account": {
+    "tokenSource": "none"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "default",
+     "displayName": "Default (recommended)",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {}
+ },
+ {
+  "name": "own address of Anthropic",
+  "env": {
+   "ANTHROPIC_BASE_URL": "https://api.anthropic.com/"
+  },
+  "init": {
+   "account": {
+    "tokenSource": "none"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "default",
+     "displayName": "Default (recommended)",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {}
+ },
+ {
+  "name": "custom models",
+  "settings": {
+   "customModels": [
+    "mine",
+    {
+     "slug": "claude-opus-5",
+     "name": "My Opus"
+    },
+    "gpt-x"
+   ]
+  },
+  "init": {
+   "account": {
+    "email": "someone@example.invalid",
+    "subscriptionType": "max",
+    "tokenSource": "claude.ai",
+    "apiProvider": "firstParty"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "gpt-x",
+     "displayName": "GPT X",
+     "description": "d"
+    },
+    {
+     "value": "claude-custom-9",
+     "displayName": "Custom 9",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {
+   "rate_limits_available": true,
+   "rate_limits": {
+    "five_hour": {
+     "utilization": 12.5,
+     "resets_at": "2026-11-12T12:00:00.000+00:00"
+    },
+    "seven_day": {
+     "utilization": 140,
+     "resets_at": "nonsense"
+    },
+    "model_scoped": [
+     {
+      "display_name": "Opus 5",
+      "utilization": 3,
+      "resets_at": null
+     },
+     {
+      "display_name": null,
+      "utilization": 3
+     }
+    ],
+    "extra_usage": {
+     "is_enabled": true,
+     "monthly_limit": 0,
+     "used_credits": 0,
+     "utilization": null
+    }
+   }
+  }
+ },
+ {
+  "name": "effort limit",
+  "files": {
+   ".claude/settings.json": "{\"maxEffortLevel\":\"medium\",\"modelSettings\":{\"opus\":{\"maxEffortLevel\":\"high\"},\"claude-sonnet-5-20260101\":{\"maxEffortLevel\":\"max\"}}}"
+  },
+  "init": {
+   "account": {
+    "email": "someone@example.invalid",
+    "subscriptionType": "max",
+    "tokenSource": "claude.ai",
+    "apiProvider": "firstParty"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "default",
+     "displayName": "Default (recommended)",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {
+   "rate_limits_available": true,
+   "rate_limits": {
+    "five_hour": {
+     "utilization": 12.5,
+     "resets_at": "2026-11-12T12:00:00.000+00:00"
+    },
+    "seven_day": {
+     "utilization": 140,
+     "resets_at": "nonsense"
+    },
+    "model_scoped": [
+     {
+      "display_name": "Opus 5",
+      "utilization": 3,
+      "resets_at": null
+     },
+     {
+      "display_name": null,
+      "utilization": 3
+     }
+    ],
+    "extra_usage": {
+     "is_enabled": true,
+     "monthly_limit": 0,
+     "used_credits": 0,
+     "utilization": null
+    }
+   }
+  }
+ },
+ {
+  "name": "old version",
+  "version": {
+   "stdout": "1.0.33 (Claude Code)\n"
+  },
+  "init": {
+   "account": {
+    "email": "someone@example.invalid",
+    "subscriptionType": "max",
+    "tokenSource": "claude.ai",
+    "apiProvider": "firstParty"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "default",
+     "displayName": "Default (recommended)",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {
+   "rate_limits_available": true,
+   "rate_limits": {
+    "five_hour": {
+     "utilization": 12.5,
+     "resets_at": "2026-11-12T12:00:00.000+00:00"
+    },
+    "seven_day": {
+     "utilization": 140,
+     "resets_at": "nonsense"
+    },
+    "model_scoped": [
+     {
+      "display_name": "Opus 5",
+      "utilization": 3,
+      "resets_at": null
+     },
+     {
+      "display_name": null,
+      "utilization": 3
+     }
+    ],
+    "extra_usage": {
+     "is_enabled": true,
+     "monthly_limit": 0,
+     "used_credits": 0,
+     "utilization": null
+    }
+   }
+  }
+ },
+ {
+  "name": "middle version",
+  "version": {
+   "stdout": "2.1.100 (Claude Code)\n"
+  },
+  "init": {
+   "account": {
+    "email": "someone@example.invalid",
+    "subscriptionType": "max",
+    "tokenSource": "claude.ai",
+    "apiProvider": "firstParty"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "default",
+     "displayName": "Default (recommended)",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {
+   "rate_limits_available": true,
+   "rate_limits": {
+    "five_hour": {
+     "utilization": 12.5,
+     "resets_at": "2026-11-12T12:00:00.000+00:00"
+    },
+    "seven_day": {
+     "utilization": 140,
+     "resets_at": "nonsense"
+    },
+    "model_scoped": [
+     {
+      "display_name": "Opus 5",
+      "utilization": 3,
+      "resets_at": null
+     },
+     {
+      "display_name": null,
+      "utilization": 3
+     }
+    ],
+    "extra_usage": {
+     "is_enabled": true,
+     "monthly_limit": 0,
+     "used_credits": 0,
+     "utilization": null
+    }
+   }
+  }
+ },
+ {
+  "name": "no version",
+  "version": {
+   "stdout": "hello\n"
+  },
+  "init": {
+   "account": {
+    "email": "someone@example.invalid",
+    "subscriptionType": "max",
+    "tokenSource": "claude.ai",
+    "apiProvider": "firstParty"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "default",
+     "displayName": "Default (recommended)",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {
+   "rate_limits_available": true,
+   "rate_limits": {
+    "five_hour": {
+     "utilization": 12.5,
+     "resets_at": "2026-11-12T12:00:00.000+00:00"
+    },
+    "seven_day": {
+     "utilization": 140,
+     "resets_at": "nonsense"
+    },
+    "model_scoped": [
+     {
+      "display_name": "Opus 5",
+      "utilization": 3,
+      "resets_at": null
+     },
+     {
+      "display_name": null,
+      "utilization": 3
+     }
+    ],
+    "extra_usage": {
+     "is_enabled": true,
+     "monthly_limit": 0,
+     "used_credits": 0,
+     "utilization": null
+    }
+   }
+  }
+ },
+ {
+  "name": "version on stderr",
+  "version": {
+   "stdout": "",
+   "stderr": "v2.3.250\n"
+  },
+  "init": {
+   "account": {
+    "email": "someone@example.invalid",
+    "subscriptionType": "max",
+    "tokenSource": "claude.ai",
+    "apiProvider": "firstParty"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "default",
+     "displayName": "Default (recommended)",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {
+   "rate_limits_available": true,
+   "rate_limits": {
+    "five_hour": {
+     "utilization": 12.5,
+     "resets_at": "2026-11-12T12:00:00.000+00:00"
+    },
+    "seven_day": {
+     "utilization": 140,
+     "resets_at": "nonsense"
+    },
+    "model_scoped": [
+     {
+      "display_name": "Opus 5",
+      "utilization": 3,
+      "resets_at": null
+     },
+     {
+      "display_name": null,
+      "utilization": 3
+     }
+    ],
+    "extra_usage": {
+     "is_enabled": true,
+     "monthly_limit": 0,
+     "used_credits": 0,
+     "utilization": null
+    }
+   }
+  }
+ },
+ {
+  "name": "version fails",
+  "version": {
+   "stdout": "2.3.250\n",
+   "code": 2
+  },
+  "init": {
+   "account": {
+    "email": "someone@example.invalid",
+    "subscriptionType": "max",
+    "tokenSource": "claude.ai",
+    "apiProvider": "firstParty"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "default",
+     "displayName": "Default (recommended)",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {
+   "rate_limits_available": true,
+   "rate_limits": {
+    "five_hour": {
+     "utilization": 12.5,
+     "resets_at": "2026-11-12T12:00:00.000+00:00"
+    },
+    "seven_day": {
+     "utilization": 140,
+     "resets_at": "nonsense"
+    },
+    "model_scoped": [
+     {
+      "display_name": "Opus 5",
+      "utilization": 3,
+      "resets_at": null
+     },
+     {
+      "display_name": null,
+      "utilization": 3
+     }
+    ],
+    "extra_usage": {
+     "is_enabled": true,
+     "monthly_limit": 0,
+     "used_credits": 0,
+     "utilization": null
+    }
+   }
+  }
+ },
+ {
+  "name": "version hangs",
+  "version": {
+   "stdout": "",
+   "never": true
+  },
+  "init": {
+   "account": {
+    "email": "someone@example.invalid",
+    "subscriptionType": "max",
+    "tokenSource": "claude.ai",
+    "apiProvider": "firstParty"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "default",
+     "displayName": "Default (recommended)",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ]
+  },
+  "usage": {
+   "rate_limits_available": true,
+   "rate_limits": {
+    "five_hour": {
+     "utilization": 12.5,
+     "resets_at": "2026-11-12T12:00:00.000+00:00"
+    },
+    "seven_day": {
+     "utilization": 140,
+     "resets_at": "nonsense"
+    },
+    "model_scoped": [
+     {
+      "display_name": "Opus 5",
+      "utilization": 3,
+      "resets_at": null
+     },
+     {
+      "display_name": null,
+      "utilization": 3
+     }
+    ],
+    "extra_usage": {
+     "is_enabled": true,
+     "monthly_limit": 0,
+     "used_credits": 0,
+     "utilization": null
+    }
+   }
+  }
+ },
+ {
+  "name": "start fails",
+  "init": {
+   "error": "exited with code 1"
+  }
+ },
+ {
+  "name": "start hangs",
+  "init": "never"
+ },
+ {
+  "name": "missing program",
+  "settings": {
+   "binaryPath": "$HOME/none/claude"
+  },
+  "init": {
+   "error": "spawn ENOENT"
+  }
+ },
+ {
+  "name": "disabled",
+  "settings": {
+   "enabled": false,
+   "customModels": [
+    "mine"
+   ]
+  },
+  "init": {
+   "account": {
+    "email": "someone@example.invalid",
+    "subscriptionType": "max",
+    "tokenSource": "claude.ai",
+    "apiProvider": "firstParty"
+   },
+   "commands": [
+    {
+     "name": "init",
+     "description": "Set up CLAUDE.md",
+     "argumentHint": ""
+    },
+    {
+     "name": " review ",
+     "description": " Reviews ",
+     "argumentHint": "[pr]"
+    },
+    {
+     "name": "Review",
+     "description": "other",
+     "argumentHint": "x"
+    },
+    {
+     "name": "odd",
+     "description": null,
+     "argumentHint": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "name": "",
+     "description": "none"
+    },
+    {
+     "name": "compact",
+     "description": "theirs",
+     "argumentHint": "<how>"
+    }
+   ],
+   "models": [
+    {
+     "value": "default",
+     "displayName": "Default (recommended)",
+     "description": "",
+     "supportsEffort": true,
+     "supportedEffortLevels": [
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ]
+  }
+ }
+]

@@ -1,18 +1,25 @@
 // What features may use of the shell. Features never import each other.
 export * from "./client";
+export { DEFAULT_KEYBINDINGS } from "./keys/defaults";
 export { command, listedCommands, registerCommands, runCommand, type Command } from "./commands";
 export { confirm, prompt } from "./dialogs";
+export { diffColors, DiffStat, shortCount } from "./DiffStat";
 export * from "./contexts";
-export { draft, setDraft } from "./drafts";
+export { draft, moveDraft, setDraft, unsentChats, type UnsentChat } from "./drafts";
 export { PullRequestBadge } from "./PullRequestBadge";
-export { focusWithin, provideKeyContext, type KeyContext } from "./keys/context";
+export { focusWithin, keyContext, provideKeyContext, type KeyContext } from "./keys/context";
 export { shortcutFor } from "./keys/engine";
+export { modHeld } from "./keys/held";
 export { canGoBack, canGoForward, currentChat, goBack, goForward, navigate, replace, route, settingsPages, type Route, type SettingsPage } from "./navigation";
 export { notify } from "./notify";
 export { activateSurface, closeSurface, openSurface, setPanelOpen, setTerminalOpen, type Surface, type SurfaceKind } from "./panels";
 export { Placeholder } from "./Placeholder";
+export { attempt, liveList, liveText, liveValue, type LiveList } from "./live";
 export { registerRegion, type Region } from "./regions";
-export { setSetting, setting, type DeviceSettings } from "./settings";
+export { clockTime, timeAgo } from "./time";
+export { codeFont, promptFont, terminalFont, type TextFont } from "./appearance";
+export { settingsDetails, settingsLabel, settingsNav } from "./settings-nav";
+export { deviceDefaults, setSetting, setting, ZOOM, type DeviceSettings } from "./settings";
 
 import type { ChatRef } from "./client";
 import type { Surface } from "./panels";
@@ -28,4 +35,6 @@ export interface ChatProps {
   chat: ChatRef | null;
   server: string;
   projectId: string | null;
+  /** It stands in the right panel, beside the main chat. */
+  embedded?: boolean;
 }

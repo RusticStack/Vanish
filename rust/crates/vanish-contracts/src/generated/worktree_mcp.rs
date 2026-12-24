@@ -16,27 +16,27 @@ Failed(WorktreeMcpContinuationStatusFailed) = Some("failed"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeMcpContinuationStatusScheduled {
     pub status: lit::Scheduled,
     pub delivery: OrchestratorMcpThreadSendResultDelivery,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeMcpContinuationStatusSkipped {
     pub status: lit::Skipped,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeMcpContinuationStatusFailed {
     pub status: lit::Failed2,
     pub detail: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeMcpFailure {
     #[serde(rename = "_tag")]
@@ -58,7 +58,7 @@ ThreadCredentialRequired = "thread_credential_required",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeMcpHandoffInput {
     #[serde(deserialize_with = "de_string")]
@@ -81,7 +81,7 @@ pub struct WorktreeMcpHandoffInput {
     pub continuation_prompt: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeMcpHandoffResult {
     #[serde(deserialize_with = "de_string_2")]
@@ -105,7 +105,7 @@ Failed(WorktreeMcpSetupScriptStatusFailed) = Some("failed"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeMcpSetupScriptStatusStarted {
     pub status: lit::Started,
@@ -115,26 +115,17 @@ pub struct WorktreeMcpSetupScriptStatusStarted {
     pub terminal_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeMcpSetupScriptStatusNoScript {
     pub status: lit::NoScript,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorktreeMcpSetupScriptStatusSkipped {
-    pub status: lit::Skipped,
-}
+pub type WorktreeMcpSetupScriptStatusSkipped = WorktreeMcpContinuationStatusSkipped;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorktreeMcpSetupScriptStatusFailed {
-    pub status: lit::Failed2,
-    pub detail: String,
-}
+pub type WorktreeMcpSetupScriptStatusFailed = WorktreeMcpContinuationStatusFailed;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeMcpStatusResult {
     pub attached: bool,

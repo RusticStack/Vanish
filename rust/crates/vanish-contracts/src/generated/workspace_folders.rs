@@ -24,7 +24,7 @@ Remove = "remove",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskFolder {
     #[serde(deserialize_with = "de_string")]
@@ -46,7 +46,7 @@ pub struct TaskFolder {
     pub base_branch: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskFolderRepository {
     #[serde(deserialize_with = "de_string_2")]
@@ -57,7 +57,7 @@ pub struct TaskFolderRepository {
     pub name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskFolderError {
     #[serde(rename = "_tag")]
@@ -83,7 +83,7 @@ Approve = "approve",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceAddTaskFolderRepositoryInput {
     pub thread_id: ThreadId,
@@ -91,14 +91,14 @@ pub struct WorkspaceAddTaskFolderRepositoryInput {
     pub repository_path: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceApproveLayoutCommandsInput {
     pub project_id: ProjectId,
     pub approvals: Vec<WorkspaceApproveLayoutCommandsInputApprovalsItem>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceApproveLayoutCommandsInputApprovalsItem {
     pub kind: WorktreeLayoutCommandKind,
@@ -106,7 +106,7 @@ pub struct WorkspaceApproveLayoutCommandsInputApprovalsItem {
     pub command: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceFolder {
     #[serde(deserialize_with = "de_string")]
@@ -120,7 +120,7 @@ pub struct WorkspaceFolder {
     pub has_commits: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceFoldersError {
     #[serde(rename = "_tag")]
@@ -136,19 +136,15 @@ Scan = "scan",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkspaceLayoutCommandsInput {
-    pub project_id: ProjectId,
-}
+pub type WorkspaceLayoutCommandsInput = ProjectCreateFromThreadResult;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceLayoutCommandsResult {
     pub commands: Vec<WorktreeLayoutCommand>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeLayoutCommand {
     pub kind: WorktreeLayoutCommandKind,
@@ -156,26 +152,22 @@ pub struct WorktreeLayoutCommand {
     pub approved: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkspaceListFoldersInput {
-    pub project_id: ProjectId,
-}
+pub type WorkspaceListFoldersInput = ProjectCreateFromThreadResult;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceListFoldersResult {
     pub folders: Vec<WorkspaceFolder>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceScanFoldersInput {
     #[serde(deserialize_with = "de_string")]
     pub workspace_root: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceScanFoldersResult {
     #[serde(deserialize_with = "de_string")]
@@ -186,7 +178,7 @@ pub struct WorkspaceScanFoldersResult {
     pub folders: Vec<WorkspaceScannedFolder>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceScannedFolder {
     #[serde(deserialize_with = "de_string")]
@@ -204,14 +196,9 @@ CodeWorkspace = "code-workspace",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkspaceTaskFolderInput {
-    #[serde(deserialize_with = "de_string")]
-    pub worktree_path: String,
-}
+pub type WorkspaceTaskFolderInput = OrchestrationV2GetWorktreeThreadIdsInput;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceTaskFolderResult {
     #[serde(deserialize_with = "de::required")]

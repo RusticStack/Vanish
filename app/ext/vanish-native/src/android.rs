@@ -86,23 +86,20 @@ fn target(name: &str) -> ServerTarget {
     ServerTarget::new(ServerKey::new(SERVER), label, format!("ws://{address}"))
 }
 
-/// The process's client, started with the saved server. None when the system gives no thread.
-#[allow(dead_code, reason = "for the live binding, once it runs on Android")]
-pub fn client() -> Option<Arc<Client>> {
-    lock().start()
-}
-
-/// A screen takes the changes from now on: `wake` is called when some wait, and whoever takes
-/// them passes them to [`seen`].
-#[allow(dead_code, reason = "for the live binding, once it runs on Android")]
-pub fn on_screen(wake: impl Fn() + Send + 'static) {
+/// The process's client, for a screen that takes the changes from now on: `wake` is called
+/// when some wait, and whoever takes them passes them to [`seen`]. None when the system gives
+/// no thread.
+pub fn on_screen(wake: impl Fn() + Send + 'static) -> Option<Arc<Client>> {
     let mut host = lock();
+    // A client that starts with a screen follows everything from the first connection on.
+    host.visible |= host.client.is_none();
+    let client = host.start()?;
     host.screen = Some(Box::new(wake));
     host.visible(true);
+    Some(client)
 }
 
 /// What the screen's changes mean for the notifications.
-#[allow(dead_code, reason = "for the live binding, once it runs on Android")]
 pub fn seen(changes: &Changes) {
     lock().seen(changes);
 }
@@ -132,7 +129,9 @@ impl Host {
         let client = Client::start(Options {
             cache_dir: jni::dir().map(|dir| dir.join("client")),
             creation_source: "mobile",
-            on_changes: Box::new(move || drop(wake.send(()))),
+            on_changes: Box::new(move || {
+                let _ = wake.send(());
+            }),
             ..Options::default()
         })
         .inspect_err(|error| log::error!("vanish: {error}"))

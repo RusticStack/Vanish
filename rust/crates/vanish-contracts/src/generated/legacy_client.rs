@@ -60,7 +60,7 @@ DpopAccessToken = "dpop-access-token",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthAccessTokenResult {
     #[serde(rename = "access_token", deserialize_with = "de_string")]
@@ -82,14 +82,14 @@ DPoP = "DPoP",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthBrowserSessionRequest {
     #[serde(deserialize_with = "de_string")]
     pub credential: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthBrowserSessionResult {
     pub authenticated: lit::True,
@@ -104,7 +104,7 @@ pub struct AuthBrowserSessionResult {
     pub expires_at: DateTimeUtc,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthSessionState {
     pub authenticated: bool,
@@ -141,7 +141,7 @@ pub struct AuthSessionState {
     pub expires_at: Option<DateTimeUtc>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerAuthDescriptor {
     pub policy: ServerAuthPolicy,
@@ -157,7 +157,7 @@ pub struct ServerAuthDescriptor {
     pub server_update_scope: Option<lit::EnvironmentMaintain>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthTokenExchangeRequest {
     #[serde(rename = "grant_type")]
@@ -204,13 +204,13 @@ UrnIetfParamsOauthTokenTypeAccessToken = "urn:ietf:params:oauth:token-type:acces
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthWebSocketTicketParams {
     pub r#use: AuthWebSocketTicketUse,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthWebSocketTicketResult {
     #[serde(deserialize_with = "de_redacted_string")]

@@ -24,7 +24,11 @@ pub(super) fn records(conn: &Connection, records: &Records) -> Result<Vec<Thread
     }
     // Attempts, turns and requests name no thread themselves.
     for attempt in &records.run_attempts {
-        let thread_id = thread_of(conn, "SELECT thread_id FROM runs WHERE id = ?1", &attempt.run_id)?;
+        let thread_id = thread_of(
+            conn,
+            "SELECT thread_id FROM runs WHERE id = ?1",
+            &attempt.run_id,
+        )?;
         rows::attempt(conn, &thread_id, attempt)?;
     }
     for node in &records.nodes {
@@ -36,7 +40,7 @@ pub(super) fn records(conn: &Connection, records: &Records) -> Result<Vec<Thread
         threads.insert(task.thread_id.clone());
     }
     for session in &records.provider_sessions {
-        rows::provider_session(conn, session)?;
+        rows::provider_session(conn, None, session)?;
     }
     for binding in &records.session_bindings {
         rows::bind_session(
@@ -130,6 +134,10 @@ pub(super) fn newest(records: &Records) -> DateTimeUtc {
         .unwrap_or_default()
 }
 
-fn thread_of(conn: &Connection, sql: &str, id: &impl std::borrow::Borrow<str>) -> Result<String, Error> {
+fn thread_of(
+    conn: &Connection,
+    sql: &str,
+    id: &impl std::borrow::Borrow<str>,
+) -> Result<String, Error> {
     Ok(rows::text(conn, sql, [id.borrow()])?.unwrap_or_default())
 }

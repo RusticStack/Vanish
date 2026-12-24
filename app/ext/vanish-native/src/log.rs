@@ -19,7 +19,7 @@ const MAX_MESSAGE: usize = 300;
 const MAX_BACKTRACE: usize = 16 * 1024;
 
 /// The runner `nsh test` builds for the app: its runs are not runs of Vanish.
-fn headless_test() -> bool {
+pub(crate) fn headless_test() -> bool {
     std::env::current_exe().is_ok_and(|exe| {
         exe.file_stem()
             .and_then(|stem| stem.to_str())

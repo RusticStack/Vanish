@@ -1,0 +1,60 @@
+import { expect, test } from "nsh/test";
+import { page } from "./scenario";
+
+test("what Orca has is moved, each item says what became of it, and a second time adds nothing twice", async () => {
+  const app = await page("orca");
+  await app.waitFor("6 projects, 10 chats, 5 accounts and 2 servers");
+  await app.press("role:button[Move over]");
+  await app.waitFor("6 projects, 9 chats, 5 accounts and 2 servers added");
+  await app.press("Failed 1");
+  await app.waitFor("Its transcript: the file ends in the middle of a line.");
+  await app.press("role:button[Look again]");
+  await app.waitFor("role:button[Move over]");
+  await app.press("role:button[Move over]");
+  await app.waitFor("Nothing added");
+});
+
+test("a chat that is open in Orca is only taken as a copy", async () => {
+  const app = await page("orca");
+  await app.waitFor("1 chat is open in Orca");
+  await app.press("role:button[Chats of lantern]");
+  await app.waitFor("Open in Orca now. Vanish continues a copy: both go on, and neither sees what the other writes.");
+  await app.press("role:checkbox[Take copies]");
+  await app.waitFor("6 projects, 11 chats, 5 accounts and 2 servers");
+  await app.press("role:button[Move over]");
+  await app.waitFor("Added as a copy. The chat in Orca stays as it is.");
+});
+
+test("a project that is left out leaves its chats out too", async () => {
+  const app = await page("orca");
+  await app.waitFor("role:checkbox[Take the project orchard]");
+  await app.press("role:checkbox[Take the project orchard]");
+  await app.waitFor("5 projects, 7 chats, 5 accounts and 2 servers");
+  await app.waitFor("0 of 3 chats");
+});
+
+test("search finds a chat inside a closed project", async () => {
+  const app = await page("orca");
+  await app.waitFor("label:Search projects and chats");
+  await app.type("label:Search projects and chats", "importer");
+  await app.waitFor("Flaky test in the importer");
+  expect(app.shows("Login page keeps the old session")).toBe(false);
+});
+
+test("addresses of accounts stay hidden, and one that Orca keeps needs a sign-in", async () => {
+  const app = await page("orca");
+  await app.waitFor("Needs one sign-in in Vanish: Orca keeps this one to itself.");
+  expect(app.shows("ada@harbor.example")).toBe(false);
+});
+
+test("without Orca the page says so", async () => {
+  const app = await page("orca", { orca: "absent" });
+  await app.waitFor("Orca is not on this computer");
+});
+
+test("an Orca that could not be read is tried again", async () => {
+  const app = await page("orca", { orca: "failed" });
+  await app.waitFor("Orca could not be read");
+  await app.press("role:button[Try again]");
+  await app.waitFor("6 projects, 10 chats, 5 accounts and 2 servers");
+});

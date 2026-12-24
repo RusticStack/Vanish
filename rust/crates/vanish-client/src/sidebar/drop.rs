@@ -1,0 +1,217 @@
+//! Dragging a row to another place: where it may land and what that asks the servers
+//! (`Sidebar.logic.ts`, `planDrop` in `Sidebar.tsx`).
+//!
+//! A place in Pinned or Active is an order key on the thread. A drop writes the dragged thread's
+//! key, and those of others only when their keys leave no room.
+
+mod landing;
+mod plan;
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use crate::{ChatKey, Id, ServerSnapshot, ThreadCommand};
+
+use super::menu::can_change_project;
+use super::model::{
+    Folders, List, ListOptions, ProjectGrouping, ProjectKey, ProjectOrder, Section,
+};
+use super::projects::Directory;
+use super::sections::Sections;
+use super::world::World;
+
+/// The heading of Pinned. The screen shows it only while a row is dragged.
+pub const PINNED_LABEL: &str = "label:pinned";
+/// The heading of Active. The screen shows it only while a row is dragged.
+pub const ACTIVE_LABEL: &str = "label:active";
+
+/// A drag as the screen sees it. Rows go by their [`super::Row::key`]; the two labels count as
+/// rows too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Drag<'a> {
+    /// A thread or a group.
+    pub dragged: &'a str,
+    pub over: &'a str,
+    /// The pointer is in the lower half of the row.
+    pub lower: bool,
+}
+
+/// Where a drop would put the dragged row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Target {
+    /// `Pinned`, `Active` or `Settled`.
+    pub section: Section,
+    /// The visible row that would follow; None at the end of the section.
+    pub before: Option<Arc<str>>,
+    /// The group it would be in.
+    pub group: Option<Arc<str>>,
+    pub verb: Verb,
+}
+
+/// What a move to another section does to a thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Verb {
+    /// It stays in its section.
+    #[default]
+    None,
+    Pin,
+    Unpin,
+    Settle,
+    Unsettle,
+    Wake,
+}
+
+impl Verb {
+    fn new(from: Section, to: Section) -> Self {
+        match (from, to) {
+            _ if from == to => Self::None,
+            (_, Section::Pinned) => Self::Pin,
+            (_, Section::Settled) => Self::Settle,
+            (Section::Pinned, _) => Self::Unpin,
+            (Section::Settled, _) => Self::Unsettle,
+            _ => Self::Wake,
+        }
+    }
+}
+
+/// Where a drop would land; None where it would change nothing or is not possible.
+///
+/// `list` is the one on screen, made with `options`. A list with folders has no places to drag a
+/// thread to, only projects: see [`project`].
+#[must_use]
+pub fn target(
+    servers: &[ServerSnapshot],
+    options: &ListOptions,
+    list: &List,
+    drag: Drag,
+) -> Option<Target> {
+    resolve(servers, options, list, drag).map(|(target, _)| target)
+}
+
+/// What a drop does, in the order to send it: each command only after the one before it was
+/// taken. Empty where [`target`] is None.
+#[must_use]
+pub fn commands(
+    servers: &[ServerSnapshot],
+    options: &ListOptions,
+    list: &List,
+    drag: Drag,
+) -> Vec<(ChatKey, ThreadCommand)> {
+    resolve(servers, options, list, drag)
+        .map(|(_, commands)| commands)
+        .unwrap_or_default()
+}
+
+fn resolve(
+    servers: &[ServerSnapshot],
+    options: &ListOptions,
+    list: &List,
+    drag: Drag,
+) -> Option<(Target, Vec<(ChatKey, ThreadCommand)>)> {
+    if options.folders.is_some() {
+        return None;
+    }
+    let world = World::new(servers);
+    let items = landing::items(&world, list);
+    let landing = landing::landing(&items, drag)?;
+    let directory = Directory::new(servers, &options.hidden_servers, &options.grouping);
+    let scope = directory.scope(&options.scope, &options.grouping);
+    let sections = Sections::new(&world, &directory, scope.as_ref(), options);
+    let commands = plan::plan(&world, options, list, &items, &landing, &sections.grouped)?;
+    let target = Target {
+        section: landing.section,
+        before: landing.next.clone(),
+        group: landing.group.map(Into::into),
+        verb: Verb::new(landing.from, landing.section),
+    };
+    let commands = commands
+        .into_iter()
+        .map(|(thread, command)| (world.key(thread), command))
+        .collect();
+    Some((target, commands))
+}
+
+/// The project a thread would move to when it is dropped on a folder: the folder's checkout on
+/// the thread's server. None when it cannot move there.
+#[must_use]
+pub fn project(
+    servers: &[ServerSnapshot],
+    grouping: &ProjectGrouping,
+    chat: &ChatKey,
+    folder: &ProjectKey,
+) -> Option<Id> {
+    let world = World::new(servers);
+    let thread = &world.threads[world.find(chat)?];
+    if !can_change_project(thread) || !thread.can_archive() {
+        return None;
+    }
+    let directory = Directory::new(servers, &std::collections::BTreeSet::new(), grouping);
+    let group = directory.groups.iter().find(|group| group.key == *folder)?;
+    let here = || {
+        let members = group.members.iter();
+        members.filter(|((server, _), ..)| *server == thread.server)
+    };
+    if here().any(|(_, project, _)| project.id == thread.shell.project_id) {
+        return None;
+    }
+    here()
+        .find(|(_, project, _)| project.archived_at.as_ref().is_none_or(Option::is_none))
+        .filter(|_| !group.scratch)
+        .map(|(_, project, _)| Id::from(project.id.as_str()))
+}
+
+/// The manual order of projects after a folder was dropped on another: `Folders::manual` from
+/// then on. None where it cannot go: pinned, open and archived projects do not mix.
+///
+/// `dragged` and `over` are row keys of folders.
+#[must_use]
+pub fn folder(
+    servers: &[ServerSnapshot],
+    options: &ListOptions,
+    drag: Drag,
+) -> Option<Vec<ProjectKey>> {
+    let Folders { order, manual, .. } = options.folders.as_ref()?;
+    if *order != ProjectOrder::Manual {
+        return None;
+    }
+    let world = World::new(servers);
+    let directory = Directory::new(servers, &options.hidden_servers, &options.grouping);
+    let mut groups = directory.ordered(&world, ProjectOrder::Manual, manual);
+    let place = |row: &str| {
+        let key = row.strip_prefix("folder:")?;
+        groups
+            .iter()
+            .position(|group| *directory.groups[*group].key == *key)
+    };
+    let (from, over) = (place(drag.dragged)?, place(drag.over)?);
+    let kind = |at: usize| {
+        let group = &directory.groups[groups[at]];
+        (group.archived, group.pinned && !group.archived)
+    };
+    if from == over || kind(from) != kind(over) {
+        return None;
+    }
+    let to = over + usize::from(drag.lower) - usize::from(from < over);
+    if to == from {
+        return None;
+    }
+    let group = groups.remove(from);
+    groups.insert(to, group);
+    let ordered: Vec<ProjectKey> = (groups.iter())
+        .map(|group| directory.groups[*group].key.clone())
+        .collect();
+    // Projects that are not loaded keep their places among the others.
+    let loaded: HashSet<&ProjectKey> = ordered.iter().collect();
+    let mut seen = HashSet::new();
+    let mut next = ordered.iter();
+    let mut result: Vec<ProjectKey> = Vec::with_capacity(ordered.len());
+    for key in manual.iter().filter(|key| seen.insert(*key)) {
+        if loaded.contains(key) {
+            result.extend(next.next().cloned());
+        } else {
+            result.push(key.clone());
+        }
+    }
+    result.extend(next.cloned());
+    Some(result)
+}
