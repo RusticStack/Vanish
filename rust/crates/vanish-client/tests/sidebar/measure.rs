@@ -121,6 +121,7 @@ fn server() -> ServerSnapshot {
             ),
             ..ChatList::default()
         },
+        clock_ahead: 0,
         notifications_error: None,
     }
 }

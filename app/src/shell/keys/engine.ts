@@ -1,7 +1,9 @@
 // Binds, for the situation on screen, the keystrokes that would run something now.
-import { cleanup, computed, effect, keymap } from "nsh";
+import { cleanup, computed, effect, keymap, untracked } from "nsh";
 import { client, type KeyRule } from "../client";
 import { command, runCommand } from "../commands";
+import { popoutInFront } from "../front";
+import { focusMain } from "../notify";
 import { setting } from "../settings";
 import { keyContext } from "./context";
 import { DEFAULT_KEYBINDINGS } from "./defaults";
@@ -58,6 +60,14 @@ export function shortcutFor(id: string): string | undefined {
   return undefined;
 }
 
+// What a popped-out chat has no place for: its keys bring the main window forward.
+const IN_MAIN = new Set(["commandPalette.toggle", "filePicker.toggle", "projectSearch.toggle", "chat.new", "chat.newLocal", "chat.newWithoutProject", "usage.open"]);
+
+function press(id: string) {
+  const away = IN_MAIN.has(id) && untracked(popoutInFront) !== null;
+  if (runCommand(id) && away) focusMain();
+}
+
 /** Runs the shortcut engine while the caller lives. */
 export function useShortcuts() {
   const table = computed(() => [...activeBindings()].map(([keys, id]) => `${keys} ${id}`).join("\n"));
@@ -72,7 +82,7 @@ export function useShortcuts() {
       if (!line) continue;
       const [keys, id] = line.split(" ") as [string, string];
       try {
-        unbind.push(keymap.bind(keys, () => void runCommand(id), { overFocused: over, when, scope: "app" }));
+        unbind.push(keymap.bind(keys, () => press(id), { overFocused: over, when, scope: "app" }));
       } catch (error) {
         // A user's rule may name a key the platform keeps or does not know.
         console.warn(`shortcut "${keys}" for ${id} is not usable`, error);

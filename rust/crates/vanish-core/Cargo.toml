@@ -49,5 +49,10 @@ tokio = { version = "1.55.0", features = ["io-util", "macros", "rt-multi-thread"
 # Integration tests use `vanish_core::testing`.
 vanish-core = { path = ".", features = ["testing"] }
 
+# The tests of the pull requests start it instead of `gh`.
+[[example]]
+name = "core_fake_gh"
+path = "../vanish-github/examples/fake_gh.rs"
+
 [lints]
 workspace = true

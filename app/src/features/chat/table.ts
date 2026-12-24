@@ -74,6 +74,9 @@ export function asCsv(table: TextViewTable): string {
 const wide = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]|\p{Extended_Pictographic}/u;
 const columns = (text: string) => [...text].reduce((sum, char) => sum + (wide.test(char) ? 2 : 1), 0);
 
+/** The same for programs that take text with its form. */
+export const asPre = (table: TextViewTable) => `<pre>${escaped(asText(table).slice(4, -4))}</pre>`;
+
 /** Columns of equal width in a code fence. */
 export function asText(table: TextViewTable): string {
   const { head, rows } = grid(table);

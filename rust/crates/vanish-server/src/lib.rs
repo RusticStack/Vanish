@@ -17,6 +17,7 @@ mod lifecycle;
 mod login;
 mod logs;
 mod methods;
+mod preview;
 mod replay;
 mod repositories;
 mod routes;

@@ -8,7 +8,8 @@ const settings = (more: object = {}) => ({ "vanish.settings": JSON.stringify({ i
 const start = (options: OpenOptions = {}) => open("./sample-app.tsx", { platform: "windows", width: 1100, height: 1080, storage: settings(), ...options });
 
 test("every state as cards", async () => {
-  const app = await start();
+  const shelves = { "vanish.sidebar": JSON.stringify({ workingOpen: true, snoozedOpen: true, settledOpen: true }) };
+  const app = await start({ storage: { ...settings(), ...shelves } });
   await app.waitFor("role:button[Refactor the event queue]");
   await app.screenshot(`${SHOTS}/states-cards.png`);
   await app.hover("role:button[Add rate limits to the public routes]");
@@ -57,7 +58,7 @@ test("a group's dialog, and a new thread in it", async () => {
   await app.waitUntil(() => !app.shows("role:dialog[Edit group]"));
   await app.rightClick("role:button[Release 2.0]");
   await app.press("role:menuitem[New thread in group]");
-  await app.waitFor("In the group Release 2.0");
+  await app.waitFor("In group Release 2.0");
   await app.screenshot(`${SHOTS}/new-in-group.png`);
 }, SLOW);
 
@@ -88,9 +89,12 @@ test("the hover card", async () => {
 test("the picker of the new thread's project, and a time of one's own to snooze until", async () => {
   const app = await open("../../../App.tsx", { platform: "windows", width: 1100, height: 780, storage: settings() });
   await app.press("role:button[Project: harbor-api]");
-  await app.waitFor("No project");
+  await app.waitFor("Add project");
   await app.screenshot(`${SHOTS}/project-picker.png`);
   await app.keyboard.press("escape");
+  await app.press("role:button[or start without a project]");
+  await app.waitFor("What should we work on?");
+  await app.screenshot(`${SHOTS}/no-project.png`);
   await app.press("role:button[Refactor the event queue]");
   await app.keyboard.press("mod+k");
   await app.type("label:Commands", "snooze thread");
