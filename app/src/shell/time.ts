@@ -52,3 +52,11 @@ export function timeAgo(at: number, now = Date.now()): string {
   for (const [size, unit] of steps) if (past >= size) return `${Math.floor(past / size)}${unit} ago`;
   return "just now";
 }
+
+/** "in 20m", "in 3h", "in 2d": when a snoozed thread comes back. */
+export function timeUntil(time: number, now: number): string {
+  const minutes = Math.ceil(Math.max(0, time - now) / 60_000);
+  if (minutes < 60) return `in ${Math.max(1, minutes)}m`;
+  const hours = Math.round(minutes / 60);
+  return hours < 24 ? `in ${hours}h` : `in ${Math.round(hours / 24)}d`;
+}

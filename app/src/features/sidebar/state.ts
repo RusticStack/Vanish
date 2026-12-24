@@ -20,9 +20,9 @@ const KEY = "vanish.sidebar";
 const initial: View = {
   scope: [],
   hiddenServers: [],
-  workingOpen: true,
+  workingOpen: false,
   snoozedOpen: false,
-  settledOpen: true,
+  settledOpen: false,
   toggledGroups: [],
   manualOrder: [],
   collapsedProjects: [],

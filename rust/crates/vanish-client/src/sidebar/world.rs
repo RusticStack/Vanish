@@ -1,13 +1,13 @@
 //! All threads of all servers, with what depends on more than one of them: which have a row, what
 //! their children ask, and what runs for them elsewhere (`threadShell.ts`, `threadTagFilter.ts`).
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use crate::contracts::{
     OrchestrationV2PendingRuntimeRequestSummaryKind as RequestKind,
     OrchestrationV2ShellThreadStatus as Status, OrchestrationV2ThreadHandoff as Handoff,
 };
-use crate::{ChatKey, Phase, ServerSnapshot, SyncStatus, ThreadShell};
+use crate::{ChatKey, Phase, ServerKey, ServerSnapshot, SyncStatus, ThreadShell};
 
 use super::model::Millis;
 use super::thread::{ChildRequest, Thread, millis};
@@ -62,12 +62,22 @@ impl<'a> World<'a> {
         world
     }
 
-    /// The threads that have a row of their own.
-    pub fn listed(&self) -> impl Iterator<Item = (Index, &Thread<'a>)> {
-        self.threads
-            .iter()
-            .enumerate()
-            .filter(|(_, thread)| thread.listed)
+    /// The threads with a row of their own in a list of those that `takes` lets in. What a moved
+    /// thread left behind has one only while that list does not show where the conversation goes
+    /// on.
+    pub fn listed(
+        &self,
+        takes: impl Fn(&Thread<'a>) -> bool,
+    ) -> impl Iterator<Item = (Index, &Thread<'a>)> {
+        let shows = move |thread: &Thread<'a>| thread.listed && takes(thread);
+        self.threads.iter().enumerate().filter(move |(_, thread)| {
+            shows(thread) && !thread.moved_to.is_some_and(|to| shows(&self.threads[to]))
+        })
+    }
+
+    /// The threads a tag or a move does not hide, also those without a row.
+    pub fn visible(&self) -> impl Iterator<Item = &Thread<'a>> {
+        self.threads.iter().filter(|thread| thread.visible)
     }
 
     pub fn find(&self, chat: &ChatKey) -> Option<Index> {
@@ -235,21 +245,11 @@ impl<'a> World<'a> {
     }
 
     fn mark_listed(&mut self) {
-        let hidden = self.hidden_by_tags();
-        let mut listed: Vec<bool> = self
-            .threads
-            .iter()
-            .enumerate()
-            .map(|(index, thread)| {
-                thread.shell.archived_at.is_none()
-                    && thread.has_own_row()
-                    && !self.is_under_delegator(thread)
-                    && !hidden.contains(&index)
-            })
-            .collect();
-        // The copy a moved thread left behind shows only where the conversation goes on, and not
-        // at all once it is gone there.
-        let mut left_behind = Vec::new();
+        let mut visible = vec![true; self.threads.len()];
+        for index in self.hidden_by_tags() {
+            visible[index] = false;
+        }
+        let mut moved_to = vec![None; self.threads.len()];
         for (index, thread) in self.threads.iter().enumerate() {
             let Some(Handoff::Departed(moved)) = &thread.shell.handoff else {
                 continue;
@@ -258,23 +258,29 @@ impl<'a> World<'a> {
                 continue;
             };
             match self.on(server, moved.thread_id.as_str()) {
-                Some(copy) => left_behind.push((index, copy)),
+                Some(copy) => moved_to[index] = Some(copy),
+                // Gone there, so what is left here has nothing to say either.
                 None if self.servers[server].chats.status == SyncStatus::Live => {
-                    listed[index] = false;
+                    visible[index] = false;
                 }
                 None => {}
             }
         }
-        let gone: Vec<Index> = left_behind
-            .into_iter()
-            .filter(|(_, copy)| listed[*copy])
-            .map(|(index, _)| index)
+        let listed: Vec<bool> = self
+            .threads
+            .iter()
+            .zip(&visible)
+            .map(|(thread, visible)| {
+                *visible
+                    && thread.shell.archived_at.is_none()
+                    && thread.has_own_row()
+                    && !self.is_under_delegator(thread)
+            })
             .collect();
-        for index in gone {
-            listed[index] = false;
-        }
-        for (thread, listed) in self.threads.iter_mut().zip(listed) {
-            thread.listed = listed;
+        for (index, thread) in self.threads.iter_mut().enumerate() {
+            thread.listed = listed[index];
+            thread.visible = visible[index];
+            thread.moved_to = moved_to[index];
         }
     }
 
@@ -349,21 +355,28 @@ impl<'a> World<'a> {
 
     /// The row that stands for a chat: its own, or that of the nearest thread above it. A chain
     /// that breaks off leads back to the chat itself.
-    pub fn row_of(&self, chat: &ChatKey) -> Option<Index> {
-        let start = self.find(chat)?;
+    pub fn row_of(&self, chat: &ChatKey, hidden: &BTreeSet<ServerKey>) -> Option<Index> {
+        let is_there = |index: &Index| {
+            let thread = &self.threads[*index];
+            thread.visible && !hidden.contains(&self.servers[thread.server].key)
+        };
+        let start = self.find(chat).filter(is_there)?;
         let mut index = start;
         let mut seen = HashSet::new();
         loop {
             let thread = &self.threads[index];
             let above = if thread.has_own_row() {
                 match self.delegator(thread) {
-                    Some((_, Some(parent))) if self.threads[parent].shell.archived_at.is_none() => {
+                    Some((_, Some(parent)))
+                        if is_there(&parent)
+                            && self.threads[parent].shell.archived_at.is_none() =>
+                    {
                         Some(parent)
                     }
                     _ => return Some(index),
                 }
             } else {
-                self.parent(thread)
+                self.parent(thread).filter(is_there)
             };
             match above {
                 Some(parent) if seen.insert(index) => index = parent,
