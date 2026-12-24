@@ -4,13 +4,13 @@ import { Computers, type ComputerProblem } from "vanish-native";
 import { Button, cx, Field, Icon, Input, Spinner } from "../../ui";
 import { explain, steps } from "./computers";
 
-type Try = { host: string; port: string } & ({ state: "asking" } | { state: "failed"; problem: ComputerProblem });
+type Try = { host: string; port: string } & ({ state: "asking" } | { state: "failed"; problem: ComputerProblem; said?: string | null });
 
 function Steps(props: { attempt: Try }) {
   const attempt = () => props.attempt;
   const words = () => {
     const now = attempt();
-    return now.state === "failed" ? explain(now.problem, now.host, now.port) : null;
+    return now.state === "failed" ? explain(now, now.host, now.port) : null;
   };
   return (
     <View class="gap-4 rounded-2xl border border-border bg-card p-4" accessibilityLiveRegion="polite">
@@ -76,7 +76,7 @@ export function ComputerForm(props: { host?: string; port?: string; label?: stri
     attempt.set({ ...asked, state: "asking" });
     const answer = await Computers.ask(asked.host, asked.port);
     if (mine !== round) return;
-    if (answer.problem) return attempt.set({ ...asked, state: "failed", problem: answer.problem });
+    if (answer.problem) return attempt.set({ ...asked, state: "failed", problem: answer.problem, said: answer.said });
     attempt.set(null);
     await props.onReached({ ...asked, name: untracked(label).trim() || answer.name || asked.host });
   };

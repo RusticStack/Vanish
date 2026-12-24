@@ -416,7 +416,10 @@ async fn print(
     let mut woke = Instant::now();
     let mut due: Option<Instant> = None;
     loop {
-        let held = shared.lock().screen.held_until();
+        let (held, search) = {
+            let inner = shared.lock();
+            (inner.screen.held_until(), inner.screen.find_due())
+        };
         tokio::select! {
             message = messages.recv() => {
                 let Some(message) = message else {
@@ -431,6 +434,8 @@ async fn print(
                     inner.screen.release();
                 }
             }
+            // The last output can come right after a search, and then nothing wakes the view again.
+            () = until(search), if search.is_some() => shared.lock().screen.repeat_find(),
         }
         // The first change shows at once; a stream of them at the pace of the screen.
         let next = woke + WAKE_EVERY;
@@ -510,5 +515,48 @@ async fn take(shared: &Shared, message: Message, replies: &mpsc::UnboundedSender
         }
         // Other terminals print on this thread too.
         tokio::task::yield_now().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_search_sees_the_last_output_with_nobody_reading() {
+        let spec = TerminalSpec {
+            thread: Id::from("chat"),
+            terminal: "term-1".to_owned(),
+            ..TerminalSpec::default()
+        };
+        let shared = Arc::new(Shared::new(ServerKey::new("server"), spec));
+        let (messages, waiting) = mpsc::channel(WAITING_CHUNKS);
+        let (replies, _answers) = mpsc::unbounded_channel();
+        let printing = tokio::spawn(print(shared.clone(), waiting, replies));
+        shared.lock().screen.find("q");
+        // The second one comes too soon after the search of the first.
+        for text in ["q", "q"] {
+            let event = format!(
+                r#"{{"type":"output","threadId":"chat","terminalId":"term-1","data":"{text}"}}"#
+            );
+            let chunk = vec![serde_json::value::RawValue::from_string(event).unwrap()];
+            messages
+                .send(Message {
+                    attempt: 0,
+                    what: What::Chunk(chunk),
+                })
+                .await
+                .unwrap();
+        }
+        let found = async {
+            while shared.lock().screen.find_state().count < 2 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(60), found)
+            .await
+            .unwrap();
+        assert_eq!(shared.lock().screen.find_due(), None);
+        printing.abort();
     }
 }

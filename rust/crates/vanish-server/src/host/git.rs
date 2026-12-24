@@ -137,7 +137,10 @@ impl Worktrees for Checkouts {
     }
 
     fn local_branches(&self, cwd: &str) -> Result<Vec<String>, Failure> {
-        self.wait(self.driver.list_local_branch_names(Path::new(cwd), &never()))
+        self.wait(
+            self.driver
+                .list_local_branch_names(Path::new(cwd), &never()),
+        )
     }
 
     fn create_worktree(
@@ -259,9 +262,11 @@ impl Worktrees for Checkouts {
 
     fn update_submodules(&self, repository: &str, worktree: &str) -> Result<(), Failure> {
         let setting = self.options(repository).submodules;
-        self.wait(
-            self.driver
-                .update_worktree_submodules(Path::new(worktree), setting, None, &never()),
-        )
+        self.wait(self.driver.update_worktree_submodules(
+            Path::new(worktree),
+            setting,
+            None,
+            &never(),
+        ))
     }
 }

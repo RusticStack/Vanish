@@ -85,6 +85,8 @@ export function Toaster() {
       <ToastStack
         placement={place.anchor}
         class={place.width}
+        // Escape belongs to what has the keyboard. The stack would take it from everything while a notice shows.
+        closeOnEscape={false}
         onExpandedChange={(event) => {
           paused = event.expanded;
         }}

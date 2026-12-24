@@ -6,6 +6,8 @@
 //! only tells Java classes, and shows the notifications this module words.
 
 mod jni;
+mod memory;
+pub mod other_apps;
 mod tailnet;
 
 use std::sync::mpsc::{Receiver, channel};
@@ -224,6 +226,7 @@ impl Host {
                 }
             } else {
                 client.set_mode(Mode::Background(quiet()));
+                memory::give_back();
             }
         }
     }
@@ -281,6 +284,7 @@ impl Host {
             }
             let text = match (notice.text.as_str(), notice.attention) {
                 ("", Attention::Failed) => "The agent failed.",
+                ("", Attention::Limited) => "The usage limit is reached.",
                 ("", Attention::Approval) => "The agent needs your approval.",
                 ("", Attention::Question) => "The agent has a question.",
                 ("", _) => "The agent finished.",

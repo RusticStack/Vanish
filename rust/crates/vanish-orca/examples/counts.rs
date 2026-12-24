@@ -1,10 +1,11 @@
-//! Scans this PC and prints numbers only: no name, path, address or title.
+//! Scans this PC and prints numbers only: no name, path, address or title. With `--programs` only
+//! Claude Code's and Codex's own chats.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use vanish_contracts::OrcaScan;
-use vanish_orca::{Continuation, Models, Provider, ScanOptions, read_history, scan};
+use vanish_orca::{Continuation, Models, Provider, ScanOptions, read_history, scan, scan_programs};
 
 fn count(rows: impl IntoIterator<Item = String>) -> BTreeMap<String, usize> {
     rows.into_iter().fold(BTreeMap::new(), |mut map, row| {
@@ -17,7 +18,11 @@ fn count(rows: impl IntoIterator<Item = String>) -> BTreeMap<String, usize> {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = ScanOptions::for_this_user().ok_or("no home folder")?;
     let started = Instant::now();
-    let found = scan(options).await?;
+    let found = if std::env::args().any(|arg| arg == "--programs") {
+        scan_programs(options).await?.ok_or("no chats")?
+    } else {
+        scan(options).await?
+    };
     println!("scan: {:.2} s", started.elapsed().as_secs_f64());
     println!("orca {:?}", found.orca_version);
     println!(

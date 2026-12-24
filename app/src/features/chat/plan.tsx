@@ -1,11 +1,10 @@
 // A plan the agent proposes, on a card. It is accepted or changed in the message field.
 import { signal, Text, View } from "nsh";
-import { FileDialog } from "nsh/desktop";
 import type { ChatPlan } from "vanish-native";
-import { attempt } from "../../shell/api";
+import { attempt, saveAs, shareAs } from "../../shell/api";
 import { copyReference } from "../../shell/copy";
 import { folderNow, workspaceOf } from "../../shell/files";
-import { Button, Dialog, Field, Input, Menu, toast, type MenuEntry } from "../../ui";
+import { Button, Dialog, Field, Input, Menu, onPhone, toast, type MenuEntry } from "../../ui";
 import { Markdown } from "./markdown";
 import { once, type ChatView } from "./view";
 
@@ -77,15 +76,11 @@ export function Plan(props: { view: ChatView; plan: ChatPlan }) {
   const folder = () => (props.view.chat ? folderNow(workspaceOf(props.view.chat)).path : null);
   /** The folder it is saved in, while that is asked. */
   const saving = signal<string | null>(null);
-  const download = async () => {
-    const { feed } = props.view;
-    const { id, title } = props.plan;
-    const to = await FileDialog.saveFile({ fileName: planFile(title) });
-    if (to) await attempt("Could not save plan", feed.saveText(id, to, false));
-  };
+  const write = (path: string) => props.view.feed.saveText(props.plan.id, path, false);
   const items = (): MenuEntry[] => [
     { label: "Copy to clipboard", icon: "copy", onSelect: () => void copyReference(props.view.feed.text(props.plan.id) ?? "", "Plan") },
-    { label: "Download as markdown", icon: "download", onSelect: () => void download() },
+    { label: "Download as markdown", icon: "download", onSelect: () => void attempt("Could not save plan", saveAs(planFile(props.plan.title), write)) },
+    onPhone() && { label: "Share", icon: "share-2", onSelect: () => void attempt("Could not share plan", shareAs(planFile(props.plan.title), write)) },
     { label: "Save to workspace", icon: "folder", disabled: !props.view.chat, onSelect: () => {
       const at = once(folder);
       if (at) saving.set(at);

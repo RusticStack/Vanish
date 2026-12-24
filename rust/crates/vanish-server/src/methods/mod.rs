@@ -46,14 +46,18 @@ pub(crate) fn call(
     // state around.
     macro_rules! one {
         ($method:ident, $work:expr) => {
-            Box::pin(unary::<m::$method, _, _, _, _>(request, move |input| $work(server, input)))
+            Box::pin(unary::<m::$method, _, _, _, _>(request, move |input| {
+                $work(server, input)
+            }))
         };
     }
     macro_rules! many {
         ($method:ident, $work:expr) => {
-            Box::pin(stream::<m::$method, _, _, _>(request, sink, move |input, out| {
-                $work(server, input, out)
-            }))
+            Box::pin(stream::<m::$method, _, _, _>(
+                request,
+                sink,
+                move |input, out| $work(server, input, out),
+            ))
         };
     }
     // For methods that tell one window from another.
@@ -242,7 +246,10 @@ pub(crate) fn call(
             one!(ProviderConsumeResetCredit, providers::consume_reset_credit)
         }
         Method::ServerGetProviderRuntimeModeLimits => {
-            one!(ServerGetProviderRuntimeModeLimits, providers::runtime_mode_limits)
+            one!(
+                ServerGetProviderRuntimeModeLimits,
+                providers::runtime_mode_limits
+            )
         }
         Method::ProviderAuthStart => one!(ProviderAuthStart, providers::start_sign_in),
         Method::ProviderAuthComplete => one!(ProviderAuthComplete, providers::complete_sign_in),
@@ -263,6 +270,8 @@ pub(crate) fn call(
         Method::ServerGetQuitEffects => own!(ServerGetQuitEffects, quit::effects),
         Method::OrcaScan => one!(OrcaScan, orca::scan),
         Method::OrcaImport => many!(OrcaImport, orca::import),
+        Method::ProgramsScan => one!(ProgramsScan, orca::scan_programs),
+        Method::ProgramsImport => many!(ProgramsImport, orca::import_programs),
         Method::ToolsAgentMcpServers
         | Method::McpServerIcons
         | Method::McpGatewayServers

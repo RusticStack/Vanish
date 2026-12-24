@@ -9,6 +9,7 @@
 pub mod adapters;
 pub mod antigravity;
 pub mod auth;
+pub mod autoupdate;
 pub mod claude;
 pub mod codex;
 pub mod compat;

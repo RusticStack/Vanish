@@ -17,8 +17,8 @@
      "status": "completed",
      "title": null,
      "type": "file_change",
-     "fileName": "/tmp/t3-orchestrator-v2-claude-agent-sdk-record-claude_auto_mode-Lgap0D/auto-mode-fixture.txt",
-     "diffStr": "diff --git a//tmp/t3-orchestrator-v2-claude-agent-sdk-record-claude_auto_mode-Lgap0D/auto-mode-fixture.txt b//tmp/t3-orchestrator-v2-claude-agent-sdk-record-claude_auto_mode-Lgap0D/auto-mode-fixture.txt\nnew file mode 100644\n--- /dev/null\n+++ /tmp/t3-orchestrator-v2-claude-agent-sdk-record-claude_auto_mode-Lgap0D/auto-mode-fixture.txt\n@@ -0,0 +1,1 @@\n+auto mode fixture\n\\ No newline at end of file\n",
+     "fileName": "/tmp/vanish-orchestrator-v2-claude-agent-sdk-record-claude_auto_mode-Lgap0D/auto-mode-fixture.txt",
+     "diffStr": "diff --git a//tmp/vanish-orchestrator-v2-claude-agent-sdk-record-claude_auto_mode-Lgap0D/auto-mode-fixture.txt b//tmp/vanish-orchestrator-v2-claude-agent-sdk-record-claude_auto_mode-Lgap0D/auto-mode-fixture.txt\nnew file mode 100644\n--- /dev/null\n+++ /tmp/vanish-orchestrator-v2-claude-agent-sdk-record-claude_auto_mode-Lgap0D/auto-mode-fixture.txt\n@@ -0,0 +1,1 @@\n+auto mode fixture\n\\ No newline at end of file\n",
      "operation": "create"
     },
     {
