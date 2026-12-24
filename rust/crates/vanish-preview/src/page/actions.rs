@@ -94,9 +94,7 @@ impl Halt {
     fn fixed(self) -> PageError {
         match self {
             Self::Failed(error) => error,
-            Self::Refused(_) => {
-                PageError::Element("Element is not attached to the DOM".to_owned())
-            }
+            Self::Refused(_) => PageError::Element("Element is not attached to the DOM".to_owned()),
         }
     }
 }
@@ -397,9 +395,8 @@ impl Page {
             let root = {
                 let model = self.model();
                 let id = model.target_of(frame).map(|(id, _)| id.clone());
-                id.and_then(|id| model.frame_of(&id)).ok_or_else(|| {
-                    PageError::Other("Frame has been detached.".to_owned())
-                })?
+                id.and_then(|id| model.frame_of(&id))
+                    .ok_or_else(|| PageError::Other("Frame has been detached.".to_owned()))?
             };
             if root == MAIN {
                 return Ok(origin);
@@ -464,7 +461,10 @@ impl Page {
         }
         let quads = element
             .session()
-            .call::<Quads>("DOM.getContentQuads", json!({ "objectId": element.object() }))
+            .call::<Quads>(
+                "DOM.getContentQuads",
+                json!({ "objectId": element.object() }),
+            )
             .await;
         let quads = match quads {
             Ok(Quads { quads }) if !quads.is_empty() => quads,
@@ -488,19 +488,12 @@ impl Page {
 
     /// Whether nothing covers the frames around the element. Returns the point inside its frame,
     /// or nothing when a frame is turned or scaled.
-    async fn point_in_frame(
-        &self,
-        element: &Element,
-        point: Point,
-    ) -> Result<Option<Point>, Halt> {
+    async fn point_in_frame(&self, element: &Element, point: Point) -> Result<Option<Point>, Halt> {
         let mut around = Vec::new();
         let mut frame = element.frame();
         while frame != MAIN {
             let owner = self.frame_element(frame).await?;
-            let outside = self
-                .bounding_box(&owner)
-                .await?
-                .ok_or(Refusal::Detached)?;
+            let outside = self.bounding_box(&owner).await?.ok_or(Refusal::Detached)?;
             let style: Value = owner
                 .bridge
                 .value("frameStyle", vec![(&owner).into()])

@@ -428,7 +428,10 @@ mod tests {
             page: (800.0, 400.0),
         };
         assert_eq!(shown.frame(), Some((0.0, 100.0, 400.0, 200.0)));
-        assert_eq!(shown.on_page(at(200.0, 200.0), false), Some(at(400.0, 200.0)));
+        assert_eq!(
+            shown.on_page(at(200.0, 200.0), false),
+            Some(at(400.0, 200.0))
+        );
         assert_eq!(shown.on_page(at(200.0, 50.0), false), None);
         assert_eq!(shown.on_page(at(200.0, 50.0), true), Some(at(400.0, 0.0)));
         assert_eq!(shown.in_view(at(400.0, 200.0)), Some(at(200.0, 200.0)));
@@ -456,7 +459,13 @@ mod tests {
     #[test]
     fn a_drag_says_which_button_is_down() {
         let mut hand = Hand::default();
-        hand.down(Button::Right, at(0.0, 0.0), at(5.0, 5.0), PLAIN, Instant::now());
+        hand.down(
+            Button::Right,
+            at(0.0, 0.0),
+            at(5.0, 5.0),
+            PLAIN,
+            Instant::now(),
+        );
         assert_eq!(
             sent(&hand.moved(at(6.0, 7.0), PLAIN)),
             json!({
@@ -486,14 +495,20 @@ mod tests {
             })
         );
         let typed = press("ä", "Quote", PLAIN);
-        assert_eq!((&typed["text"], &typed["keyCode"]), (&json!("ä"), &json!(222)));
+        assert_eq!(
+            (&typed["text"], &typed["keyCode"]),
+            (&json!("ä"), &json!(222))
+        );
         let control = Modifiers {
             control: true,
             ..PLAIN
         };
         let copied = press("c", "KeyC", control);
         assert_eq!(copied.get("text"), None);
-        assert_eq!((&copied["keyCode"], &copied["modifiers"]), (&json!(67), &json!(2)));
+        assert_eq!(
+            (&copied["keyCode"], &copied["modifiers"]),
+            (&json!(67), &json!(2))
+        );
         assert_eq!(press("7", "Numpad7", PLAIN)["keyCode"], 103);
         assert_eq!(press("Home", "Numpad7", PLAIN)["keyCode"], 36);
         assert_eq!(press("F5", "F5", PLAIN)["keyCode"], 116);
@@ -504,7 +519,13 @@ mod tests {
     #[test]
     fn everything_held_is_let_go() {
         let mut hand = Hand::default();
-        hand.down(Button::Left, at(0.0, 0.0), at(3.0, 4.0), PLAIN, Instant::now());
+        hand.down(
+            Button::Left,
+            at(0.0, 0.0),
+            at(3.0, 4.0),
+            PLAIN,
+            Instant::now(),
+        );
         for _ in 0..3 {
             hand.key_down(KeyPress {
                 key: "Shift".to_owned(),
@@ -514,8 +535,14 @@ mod tests {
         }
         let released: Vec<_> = hand.release().iter().map(sent).collect();
         assert_eq!(released.len(), 2, "{released:?}");
-        assert_eq!((&released[0]["action"], &released[0]["buttons"]), (&json!("up"), &json!(0)));
-        assert_eq!((&released[1]["key"], &released[1]["action"]), (&json!("Shift"), &json!("up")));
+        assert_eq!(
+            (&released[0]["action"], &released[0]["buttons"]),
+            (&json!("up"), &json!(0))
+        );
+        assert_eq!(
+            (&released[1]["key"], &released[1]["action"]),
+            (&json!("Shift"), &json!("up"))
+        );
         assert!(hand.release().is_empty());
     }
 }

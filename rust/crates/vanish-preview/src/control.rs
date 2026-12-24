@@ -205,9 +205,9 @@ impl Control {
             return Err(CLOSED);
         }
         match owner.viewer {
-            Some(other) if other != viewer => Err(interrupted(
-                "Another viewer controls this browser tab.",
-            )),
+            Some(other) if other != viewer => {
+                Err(interrupted("Another viewer controls this browser tab."))
+            }
             Some(_) => Ok(false),
             None => {
                 owner.viewer = Some(viewer);
@@ -307,7 +307,10 @@ mod tests {
         drop(control.release(7, || {}).await.unwrap());
         assert!(control.agent_can_act_now("one"));
         control.shut();
-        assert_eq!(reason(control.agent("one", None).await), Some(Reason::Closed));
+        assert_eq!(
+            reason(control.agent("one", None).await),
+            Some(Reason::Closed)
+        );
     }
 
     #[tokio::test(start_paused = true)]

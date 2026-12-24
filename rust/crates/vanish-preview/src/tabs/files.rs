@@ -259,10 +259,7 @@ impl Tab {
     }
 
     pub(crate) fn close_chooser(&self, chooser: Chooser) {
-        let closed = self
-            .state()
-            .chooser
-            .take_if(|open| open.chooser == chooser);
+        let closed = self.state().chooser.take_if(|open| open.chooser == chooser);
         if let Some(closed) = closed {
             self.tell(&FromServer::FileChooserClosed { id: closed.id });
         }
@@ -285,9 +282,9 @@ impl Tab {
     pub(crate) async fn answer_chooser(&self, id: &str, files: &[String]) -> bool {
         let controller = self.control.controller();
         let open = self.state().chooser.clone();
-        let Some(open) = open.filter(|open| {
-            open.id == id && open.offered.is_some() && open.offered == controller
-        }) else {
+        let Some(open) = open
+            .filter(|open| open.id == id && open.offered.is_some() && open.offered == controller)
+        else {
             return false;
         };
         let files = if open.chooser.multiple {
@@ -311,7 +308,14 @@ mod tests {
     fn only_harmless_endings_reach_the_disk() {
         assert_eq!(extension("Report.PDF").as_deref(), Some("pdf"));
         assert_eq!(extension("archive.tar.gz").as_deref(), Some("gz"));
-        for name in ["none", ".profile", "a.", "a.b/c", "a.exe\u{202e}", "a.toolongending"] {
+        for name in [
+            "none",
+            ".profile",
+            "a.",
+            "a.b/c",
+            "a.exe\u{202e}",
+            "a.toolongending",
+        ] {
             assert_eq!(extension(name), None, "{name}");
         }
     }

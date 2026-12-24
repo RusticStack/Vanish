@@ -215,9 +215,13 @@ async fn connect(core: &Core, shared: &Shared, target: &ServerTarget, failures: 
     .await
 }
 
-async fn upgrade(target: &ServerTarget, path: &str) -> Result<WebSocket<TcpStream>, HandshakeError> {
-    let authority = http::authority(&target.url)
-        .ok_or(HandshakeError::Invalid("the server's address is not understood"))?;
+async fn upgrade(
+    target: &ServerTarget,
+    path: &str,
+) -> Result<WebSocket<TcpStream>, HandshakeError> {
+    let authority = http::authority(&target.url).ok_or(HandshakeError::Invalid(
+        "the server's address is not understood",
+    ))?;
     let stream = TcpStream::connect(authority).await?;
     stream.set_nodelay(true)?;
     let (name, value) = crate::connection::APP_HEADER;
@@ -389,7 +393,10 @@ impl<W: AsyncWrite + Unpin> Viewer<'_, W> {
             let keeps = wanted <= now && f64::from(wanted) > f64::from(now) * CAP_SHRINKS;
             if keeps { now } else { wanted }
         };
-        let cap = (side(self.cap.0, layout.cap.0), side(self.cap.1, layout.cap.1));
+        let cap = (
+            side(self.cap.0, layout.cap.0),
+            side(self.cap.1, layout.cap.1),
+        );
         if cap == self.cap {
             return Ok(true);
         }

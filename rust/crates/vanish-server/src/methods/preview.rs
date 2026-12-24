@@ -70,10 +70,12 @@ pub(super) async fn report_status(
     _: Arc<Server>,
     input: PreviewReportStatusInput,
 ) -> Result<(), PreviewError> {
-    Err(PreviewError::PreviewControlRequiredError(PreviewControlRequiredError {
-        tag: lit::PreviewControlRequiredError,
-        tab_id: input.tab_id,
-    }))
+    Err(PreviewError::PreviewControlRequiredError(
+        PreviewControlRequiredError {
+            tag: lit::PreviewControlRequiredError,
+            tab_id: input.tab_id,
+        },
+    ))
 }
 
 pub(super) async fn events(

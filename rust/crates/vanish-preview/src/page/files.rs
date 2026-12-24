@@ -48,7 +48,11 @@ impl Page {
     /// # Errors
     /// When its document is gone.
     pub async fn choose_files(&self, chooser: Chooser, files: &[String]) -> Result<(), PageError> {
-        let input = self.bridge(chooser.frame).await?.resolve(chooser.node).await?;
+        let input = self
+            .bridge(chooser.frame)
+            .await?
+            .resolve(chooser.node)
+            .await?;
         input
             .session()
             .call::<Ignored>(

@@ -103,7 +103,7 @@ test("a note about the page waits in the composer", async () => {
   await app.waitFor("You have control");
   await app.press("role:button[Note about the page]");
   await app.waitFor("Mark what the note is about");
-  await app.press("role:document[Page]");
+  await app.press("label:Picture of the page");
   await app.waitFor("button.primary");
   await app.press("role:button[Styles]");
   await app.clear("label:Font size");

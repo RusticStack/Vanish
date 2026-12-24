@@ -414,7 +414,11 @@ mod tests {
         manager.mark_headless("thread", &tab.tab_id).unwrap();
         assert!(manager.remove("thread", &tab.tab_id));
         assert!(!manager.remove("thread", &tab.tab_id));
-        assert!(manager.resize("thread", &tab.tab_id, viewport::fill()).is_err());
+        assert!(
+            manager
+                .resize("thread", &tab.tab_id, viewport::fill())
+                .is_err()
+        );
         let mut told = Vec::new();
         while let Ok(event) = events.try_recv() {
             let event = serde_json::to_value(event).unwrap();
@@ -429,6 +433,9 @@ mod tests {
 
     #[test]
     fn numbers_in_names_are_short() {
-        assert_eq!([0, 35, 36, 1_295, 1_296].map(base36), ["0", "z", "10", "zz", "100"]);
+        assert_eq!(
+            [0, 35, 36, 1_295, 1_296].map(base36),
+            ["0", "z", "10", "zz", "100"]
+        );
     }
 }

@@ -22,11 +22,7 @@ impl<'a> Inherited<'a> {
     fn set(&self, flags: u32) -> bool {
         // SAFETY: the borrow keeps the handle open, and the call only changes its flags.
         unsafe {
-            SetHandleInformation(
-                self.0.as_raw_handle() as HANDLE,
-                HANDLE_FLAG_INHERIT,
-                flags,
-            ) != 0
+            SetHandleInformation(self.0.as_raw_handle() as HANDLE, HANDLE_FLAG_INHERIT, flags) != 0
         }
     }
 }

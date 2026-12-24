@@ -262,7 +262,10 @@ impl Service {
                 .position(|pending| pending.tab.as_ref() == Some(&snapshot.tab_id));
             match known {
                 Some(at) => {
-                    let started = open.pending.get(at).and_then(|pending| pending.work.clone());
+                    let started = open
+                        .pending
+                        .get(at)
+                        .and_then(|pending| pending.work.clone());
                     match started {
                         Some(work) => work,
                         None => {
@@ -413,7 +416,11 @@ impl Service {
         Ok(tab)
     }
 
-    fn reserve(&self, agent: Option<&str>, reclaim: bool) -> Result<Reservation<'_>, OperationError> {
+    fn reserve(
+        &self,
+        agent: Option<&str>,
+        reclaim: bool,
+    ) -> Result<Reservation<'_>, OperationError> {
         let number = self.number();
         loop {
             let idle = {

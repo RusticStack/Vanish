@@ -113,7 +113,11 @@ pub async fn setup(base: &Path, command: &str, say: impl Fn(&str)) -> Result<(),
     let restricted = namespaces_restricted().await;
     // The kernel can lack a profile that is on the disk, and only root can read the loaded ones,
     // so root loads it again on every run.
-    let profile = if root { restricted } else { sandbox_blocked().await };
+    let profile = if root {
+        restricted
+    } else {
+        sandbox_blocked().await
+    };
     let browser = installed(base);
     let missing = match &browser {
         Some(browser) => missing_libraries(browser).await,
@@ -158,9 +162,11 @@ pub async fn setup(base: &Path, command: &str, say: impl Fn(&str)) -> Result<(),
         // An existing profile may carry an administrator's edits, so it is loaded as it is.
         let known = Path::new(APPARMOR_PROFILE_PATH).exists();
         if !known {
-            std::fs::write(APPARMOR_PROFILE_PATH, APPARMOR_PROFILE).map_err(|error| SetupError {
-                step: format!("write {APPARMOR_PROFILE_PATH}"),
-                detail: error.to_string(),
+            std::fs::write(APPARMOR_PROFILE_PATH, APPARMOR_PROFILE).map_err(|error| {
+                SetupError {
+                    step: format!("write {APPARMOR_PROFILE_PATH}"),
+                    detail: error.to_string(),
+                }
             })?;
         }
         step(
@@ -174,7 +180,9 @@ pub async fn setup(base: &Path, command: &str, say: impl Fn(&str)) -> Result<(),
         ));
     }
     if missing.is_empty() && !fonts {
-        say(warning.as_deref().unwrap_or("This computer is ready for Vanish's browser."));
+        say(warning
+            .as_deref()
+            .unwrap_or("This computer is ready for Vanish's browser."));
         return Ok(());
     }
     if !Path::new("/usr/bin/apt-get").exists() {
@@ -185,7 +193,9 @@ pub async fn setup(base: &Path, command: &str, say: impl Fn(&str)) -> Result<(),
             ));
         }
         if fonts {
-            say("Vanish's browser needs fontconfig and system fonts. Install them with your package manager, then run this again.");
+            say(
+                "Vanish's browser needs fontconfig and system fonts. Install them with your package manager, then run this again.",
+            );
         }
         return Ok(());
     }
@@ -210,12 +220,18 @@ pub async fn setup(base: &Path, command: &str, say: impl Fn(&str)) -> Result<(),
         let arguments: Vec<&str> = install.into_iter().chain(FONT_PACKAGES).collect();
         step("install the browser's fonts", "apt-get", &arguments).await?;
         if !has_font().await {
-            say("Font packages are installed, but Fontconfig still finds no system font. Check its configuration and run setup again.");
+            say(
+                "Font packages are installed, but Fontconfig still finds no system font. Check its configuration and run setup again.",
+            );
             return Ok(());
         }
-        say("Installed the browser's fonts. Restart the Vanish server if browser tabs were already open.");
+        say(
+            "Installed the browser's fonts. Restart the Vanish server if browser tabs were already open.",
+        );
     }
-    say(warning.as_deref().unwrap_or("This computer is ready for Vanish's browser."));
+    say(warning
+        .as_deref()
+        .unwrap_or("This computer is ready for Vanish's browser."));
     Ok(())
 }
 

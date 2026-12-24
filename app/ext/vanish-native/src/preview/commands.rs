@@ -185,8 +185,7 @@ impl Browser {
         };
         let server = ServerKey::new(server);
         let thread = thread.as_str().into();
-        let mut steps =
-            client.save_browser_download(server, &thread, &tab, &file, target.into());
+        let mut steps = client.save_browser_download(server, &thread, &tab, &file, target.into());
         while let Some(step) = steps.next().await {
             match step {
                 FeedEvent::Value(SaveStep::Saved) => return Ok(()),
@@ -282,6 +281,9 @@ fn row(server: preview::LocalServer) -> BrowserServer {
 fn addresses(client: &Client, server: &ServerKey, project: &str) -> Option<Vec<String>> {
     let server = client.server(server)?;
     let project = server.chats.projects.get(project)?;
-    let named = project.scripts.iter().filter_map(|script| script.preview_url.clone());
+    let named = project
+        .scripts
+        .iter()
+        .filter_map(|script| script.preview_url.clone());
     Some(named.collect())
 }

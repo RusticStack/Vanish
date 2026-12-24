@@ -168,7 +168,9 @@ impl BrowserTab {
     /// [`BrowserTab::take`]. With `follow_size` the page takes the size of the view while the user
     /// has it and its size is not fixed.
     pub fn show(&self, follow_size: bool, wake: impl Fn() + Send + Sync + 'static) {
-        self.shared.follow_size.store(follow_size, Ordering::Relaxed);
+        self.shared
+            .follow_size
+            .store(follow_size, Ordering::Relaxed);
         *self.shared.wake.lock() = Some(Arc::new(wake));
         self.shared.woken.store(false, Ordering::Release);
         self.shared.lock().state.link = Link::Connecting;
@@ -431,4 +433,3 @@ impl Inner {
         false
     }
 }
-

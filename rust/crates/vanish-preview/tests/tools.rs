@@ -27,7 +27,12 @@ fn page(page: &Value, port: u16) -> Reply {
     let kind = text("type").unwrap_or("text/html; charset=utf-8");
     let status = page.get("status").and_then(Value::as_u64).unwrap_or(200);
     let mut reply = Reply::of(kind, body.as_bytes()).status(u16::try_from(status).unwrap());
-    for (name, value) in page.get("headers").and_then(Value::as_object).into_iter().flatten() {
+    for (name, value) in page
+        .get("headers")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+    {
         reply = reply.header(name, value.as_str().unwrap());
     }
     reply
@@ -48,9 +53,8 @@ static REF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{ref(\d):([^}]+)\}"
 /// Every snapshot's references begin differently, and the actions have names of their own.
 static PREFIX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\bref=(?:t3|vn)-[0-9a-z]+-[0-9a-z]+-").unwrap());
-static UUID: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}").unwrap()
-});
+static UUID: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}").unwrap());
 
 impl Plain {
     fn text(&mut self, text: &str) -> String {
@@ -68,7 +72,9 @@ impl Plain {
     fn value(&mut self, value: &Value) -> Value {
         match value {
             Value::String(text) => match serde_json::from_str::<Value>(text) {
-                Ok(inner @ (Value::Object(_) | Value::Array(_))) => json!({ "json": self.value(&inner) }),
+                Ok(inner @ (Value::Object(_) | Value::Array(_))) => {
+                    json!({ "json": self.value(&inner) })
+                }
                 _ => self.text(text).into(),
             },
             Value::Array(items) => items.iter().map(|item| self.value(item)).collect(),
@@ -77,11 +83,18 @@ impl Plain {
                 let sorted: BTreeMap<&String, &Value> = fields.iter().collect();
                 sorted
                     .into_iter()
-                    .filter(|(name, _)| !matches!(name.as_str(), "durationMs" | "startedAt" | "completedAt" | "timestamp" | "createdAt"))
+                    .filter(|(name, _)| {
+                        !matches!(
+                            name.as_str(),
+                            "durationMs" | "startedAt" | "completedAt" | "timestamp" | "createdAt"
+                        )
+                    })
                     .map(|(name, value)| {
                         let mut value = self.value(value);
                         // Answers to requests made at once come in any order.
-                        if name == "networkEntries" && let Value::Array(entries) = &mut value {
+                        if name == "networkEntries"
+                            && let Value::Array(entries) = &mut value
+                        {
                             entries.sort_by_key(Value::to_string);
                         }
                         (name.clone(), value)
@@ -97,7 +110,10 @@ impl Plain {
 fn differences(at: &str, ours: &Value, theirs: &Value, out: &mut Vec<String>) {
     match (ours, theirs) {
         (Value::Object(a), Value::Object(b)) => {
-            for name in a.keys().chain(b.keys().filter(|name| !a.contains_key(*name))) {
+            for name in a
+                .keys()
+                .chain(b.keys().filter(|name| !a.contains_key(*name)))
+            {
                 let none = Value::String("(missing)".to_owned());
                 let (a, b) = (a.get(name).unwrap_or(&none), b.get(name).unwrap_or(&none));
                 differences(&format!("{at}.{name}"), a, b, out);
@@ -109,16 +125,30 @@ fn differences(at: &str, ours: &Value, theirs: &Value, out: &mut Vec<String>) {
             }
         }
         (Value::String(a), Value::String(b)) if a != b && a.contains('\n') && b.contains('\n') => {
-            for (line, (a, b)) in a.lines().zip(b.lines()).enumerate().filter(|(_, (a, b))| a != b).take(4) {
+            for (line, (a, b)) in a
+                .lines()
+                .zip(b.lines())
+                .enumerate()
+                .filter(|(_, (a, b))| a != b)
+                .take(4)
+            {
                 out.push(format!("{at} line {line}\n  ours   {a}\n  theirs {b}"));
             }
             if a.lines().count() != b.lines().count() {
-                out.push(format!("{at} has {} lines, theirs {}", a.lines().count(), b.lines().count()));
+                out.push(format!(
+                    "{at} has {} lines, theirs {}",
+                    a.lines().count(),
+                    b.lines().count()
+                ));
             }
         }
         _ if ours != theirs => {
             let short = |value: &Value| value.to_string().chars().take(600).collect::<String>();
-            out.push(format!("{at}\n  ours   {}\n  theirs {}", short(ours), short(theirs)));
+            out.push(format!(
+                "{at}\n  ours   {}\n  theirs {}",
+                short(ours),
+                short(theirs)
+            ));
         }
         _ => {}
     }
@@ -138,15 +168,26 @@ async fn the_tools_answer_as_the_typescript_server() {
         }
         let pages = pages.clone();
         let site = Site::new(move |asked| {
-            let port = asked.headers["host"].rsplit(':').next().unwrap().parse().unwrap();
+            let port = asked.headers["host"]
+                .rsplit(':')
+                .next()
+                .unwrap()
+                .parse()
+                .unwrap();
             let path = asked.path.split('?').next().unwrap();
-            pages.get(path).map_or_else(|| Reply::html("nothing here").status(404), |found| page(found, port))
+            pages.get(path).map_or_else(
+                || Reply::html("nothing here").status(404),
+                |found| page(found, port),
+            )
         })
         .await;
         let running = preview();
         let caller = caller("session-1");
         let port = site.port.to_string();
-        let mut ours = Plain { port: port.clone(), tabs: BTreeMap::new() };
+        let mut ours = Plain {
+            port: port.clone(),
+            tabs: BTreeMap::new(),
+        };
         let mut theirs = Plain {
             port: scenario["port"].as_str().unwrap().to_owned(),
             tabs: BTreeMap::new(),
@@ -165,20 +206,34 @@ async fn the_tools_answer_as_the_typescript_server() {
                 let nth = wanted[1].parse::<usize>().unwrap() - 1;
                 line.captures_iter(&tree).nth(nth).unwrap()[1].to_owned()
             });
-            let mut answer = running.preview.tool(&caller, tool, serde_json::from_str(&input).unwrap()).await;
+            let mut answer = running
+                .preview
+                .tool(&caller, tool, serde_json::from_str(&input).unwrap())
+                .await;
             if tool == "preview_snapshot"
                 && let Some(ToolContent::Text(text)) = answer.content.get(1)
             {
                 let page: Value = serde_json::from_str(text).unwrap();
-                page["accessibilityTree"].as_str().unwrap().clone_into(&mut tree);
+                page["accessibilityTree"]
+                    .as_str()
+                    .unwrap()
+                    .clone_into(&mut tree);
             }
-            if let Some(opened) = answer.structured.as_ref().and_then(|value| value["tabId"].as_str()) {
+            if let Some(opened) = answer
+                .structured
+                .as_ref()
+                .and_then(|value| value["tabId"].as_str())
+            {
                 opened.clone_into(&mut tab);
             }
             let at = format!("{name} {}. {tool} {}", index + 1, step["input"]);
             if let Some(refused) = step.get("refused").and_then(Value::as_str) {
-                let reason = refused.split_once(": ").map_or(refused, |(_, reason)| reason);
-                let ToolContent::Text(text) = &answer.content[0] else { panic!("{at}") };
+                let reason = refused
+                    .split_once(": ")
+                    .map_or(refused, |(_, reason)| reason);
+                let ToolContent::Text(text) = &answer.content[0] else {
+                    panic!("{at}")
+                };
                 if !answer.is_error || !text.contains(reason) {
                     found.push(format!("{at}\n  ours   {text}\n  theirs {refused}"));
                 }
@@ -204,7 +259,14 @@ async fn the_tools_answer_as_the_typescript_server() {
             let his = json!({ "isError": step["isError"], "content": step["content"], "structured": step["structured"] });
             differences(&at, &ours.value(&mine), &theirs.value(&his), &mut found);
         }
-        tokio::time::timeout(Duration::from_secs(10), running.preview.close()).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(10), running.preview.close())
+            .await
+            .unwrap();
     }
-    assert!(found.is_empty(), "{} differences:\n{}", found.len(), found.join("\n"));
+    assert!(
+        found.is_empty(),
+        "{} differences:\n{}",
+        found.len(),
+        found.join("\n")
+    );
 }

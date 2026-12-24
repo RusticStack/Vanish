@@ -215,7 +215,9 @@ impl Install {
                 *self.0.state() = State::Idle;
                 Err(failed("The install stopped."))
             }
-            Err(_) => Err(InstallError::Installing(self.0.progress.text(release.bytes))),
+            Err(_) => Err(InstallError::Installing(
+                self.0.progress.text(release.bytes),
+            )),
         }
     }
 }
@@ -286,7 +288,9 @@ impl Drop for Staging {
 fn download(release: &Release, archive: &Path, progress: &Progress) -> Result<(), InstallError> {
     let unreachable = |error: &dyn std::fmt::Display| {
         tracing::warn!(%error, "the preview browser could not be downloaded");
-        failed("The download from storage.googleapis.com failed. Check this machine's network access.")
+        failed(
+            "The download from storage.googleapis.com failed. Check this machine's network access.",
+        )
     };
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(DOWNLOAD_TIMEOUT))
@@ -416,9 +420,9 @@ fn unpack(release: &Release, archive: &Path, destination: &Path) -> Result<(), I
 fn is_plain(relative: &str) -> bool {
     let path = relative.strip_suffix('/').unwrap_or(relative);
     path.is_empty()
-        || path.split('/').all(|part| {
-            !matches!(part, "" | "." | "..") && !part.contains(['\\', ':', '\0'])
-        })
+        || path
+            .split('/')
+            .all(|part| !matches!(part, "" | "." | "..") && !part.contains(['\\', ':', '\0']))
 }
 
 /// Other servers of this computer may still use the newest other version, or a folder that was

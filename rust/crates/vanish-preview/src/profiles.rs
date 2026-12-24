@@ -116,7 +116,9 @@ impl Profiles {
             None
         } else {
             serde_json::from_str::<Saved>(&saved)
-                .inspect_err(|error| tracing::warn!(%error, "the saved browser profiles are unreadable"))
+                .inspect_err(
+                    |error| tracing::warn!(%error, "the saved browser profiles are unreadable"),
+                )
                 .ok()
                 .map(|saved| resolved(&saved.profiles, &saved.default_profile_id))
         };
@@ -298,6 +300,12 @@ mod tests {
         );
         let (shown, default) = again.status();
         assert_eq!(default.as_deref(), Some("default"));
-        assert_eq!(shown.iter().filter(|profile| profile.incognito == Some(true)).count(), 1);
+        assert_eq!(
+            shown
+                .iter()
+                .filter(|profile| profile.incognito == Some(true))
+                .count(),
+            1
+        );
     }
 }

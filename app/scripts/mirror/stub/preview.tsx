@@ -219,14 +219,13 @@ export function BrowserPageView(props: {
       class={props.class}
       focusable
       ref={(view) => void (box = view)}
-      role="document"
-      accessibilityLabel="Page"
+      accessibilityLabel="Browser page"
       onPressDown={() => {
         const { note } = untracked(state);
         if (note) update(props.tab!, { note: mark(note) });
       }}
     >
-      <Image src={picture} class="absolute inset-0 size-full" resizeMode="contain" style={{ opacity: state().drawn ? 1 : 0 }} />
+      <Image src={picture} accessibilityLabel="Picture of the page" class="absolute inset-0 size-full object-contain" style={{ opacity: state().drawn ? 1 : 0 }} />
     </View>
   );
 }

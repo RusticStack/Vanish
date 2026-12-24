@@ -173,7 +173,9 @@ impl Drop for Needed {
 async fn catch_up(page: &Page) {
     if page.settle(CATCH_UP_FRAMES).await.is_err() {
         // It loaded again, as Vite's pages do when their server comes back.
-        let _ = page.wait_for_load(WaitUntil::Load, NAVIGATION_TIMEOUT).await;
+        let _ = page
+            .wait_for_load(WaitUntil::Load, NAVIGATION_TIMEOUT)
+            .await;
         let _ = page.settle(2).await;
     }
 }

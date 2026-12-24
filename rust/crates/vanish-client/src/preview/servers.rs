@@ -62,9 +62,14 @@ fn same(held: &(String, u16, Url), host: &str, port: u16) -> bool {
 
 fn local(url: &str) -> Option<(String, u16, Url)> {
     let url = Url::parse(url).ok()?;
-    let host = url.host_str().filter(|host| is_this_computer(host))?.to_owned();
+    let host = url
+        .host_str()
+        .filter(|host| is_this_computer(host))?
+        .to_owned();
     let web = matches!(url.scheme(), "http" | "https");
-    let port = url.port_or_known_default().filter(|port| web && *port > 0)?;
+    let port = url
+        .port_or_known_default()
+        .filter(|port| web && *port > 0)?;
     Some((host, port, url))
 }
 

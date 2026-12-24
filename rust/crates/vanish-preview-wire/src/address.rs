@@ -139,11 +139,7 @@ pub fn normalize(raw: &str) -> Result<String, AddressError> {
     if let Some(named) = &named
         && NON_WEB_SCHEMES.contains(&named.as_str())
     {
-        return Err(error(
-            raw,
-            Reason::UnsupportedProtocol,
-            Some(named.clone()),
-        ));
+        return Err(error(raw, Reason::UnsupportedProtocol, Some(named.clone())));
     }
     let plain = LOOPBACK_PREFIX.is_match(trimmed);
     let explicit = WITH_AUTHORITY.is_match(trimmed)

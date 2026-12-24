@@ -127,9 +127,8 @@ impl Tabs {
         }
         self.revision = revision;
         let mut sessions = self.sessions.clone();
-        let place = |sessions: &[Session], tab: &str| {
-            sessions.iter().position(|held| held.tab_id == tab)
-        };
+        let place =
+            |sessions: &[Session], tab: &str| sessions.iter().position(|held| held.tab_id == tab);
         let snapshot = match event {
             PreviewEvent::Opened(event) => event.snapshot,
             PreviewEvent::Navigated(event) => event.snapshot,
@@ -164,7 +163,11 @@ impl Tabs {
 
     /// Takes a tab a command of this app answered with, which may come before its event.
     pub fn put(&mut self, tab: Session) {
-        match self.sessions.iter_mut().find(|held| held.tab_id == tab.tab_id) {
+        match self
+            .sessions
+            .iter_mut()
+            .find(|held| held.tab_id == tab.tab_id)
+        {
             Some(held) if held.updated_at <= tab.updated_at => *held = tab,
             Some(_) => {}
             None => self.sessions.push(tab),
@@ -200,7 +203,10 @@ impl Tabs {
             })
             .map(|tab| Reveal {
                 tab: tab.tab_id.clone(),
-                force: tab.reveal_request.as_ref().is_some_and(|request| request.force),
+                force: tab
+                    .reveal_request
+                    .as_ref()
+                    .is_some_and(|request| request.force),
             })
             .collect();
         let closed = before
@@ -278,7 +284,12 @@ mod tests {
     }
 
     fn opened(revision: u64, tab: &Value) -> PreviewEvent {
-        event("opened", revision, "e1", json!({ "tabId": tab["tabId"], "snapshot": tab }))
+        event(
+            "opened",
+            revision,
+            "e1",
+            json!({ "tabId": tab["tabId"], "snapshot": tab }),
+        )
     }
 
     fn ids(tabs: &Tabs) -> Vec<&str> {
@@ -300,21 +311,37 @@ mod tests {
         assert_eq!(first, Happened::default());
 
         let next = happened(tabs.event(opened(2, &tab("t2", shown.clone()))));
-        let reveal = |tab: &str, force| Reveal { tab: tab.to_owned(), force };
+        let reveal = |tab: &str, force| Reveal {
+            tab: tab.to_owned(),
+            force,
+        };
         assert_eq!(next.revealed, [reveal("t2", false)]);
         let quiet = json!({ "reveal": false });
-        assert!(happened(tabs.event(opened(3, &tab("t3", quiet)))).revealed.is_empty());
+        assert!(
+            happened(tabs.event(opened(3, &tab("t3", quiet))))
+                .revealed
+                .is_empty()
+        );
 
         // Asked for again, once each time.
-        let asked = tab("t1", json!({ "reveal": true, "revealRequest": { "id": "r", "force": true } }));
+        let asked = tab(
+            "t1",
+            json!({ "reveal": true, "revealRequest": { "id": "r", "force": true } }),
+        );
         let navigated = |revision| event("navigated", revision, "e1", json!({ "snapshot": asked }));
-        assert_eq!(happened(tabs.event(navigated(4))).revealed, [reveal("t1", true)]);
+        assert_eq!(
+            happened(tabs.event(navigated(4))).revealed,
+            [reveal("t1", true)]
+        );
         assert!(happened(tabs.event(navigated(5))).revealed.is_empty());
         assert_eq!(ids(&tabs), ["t1", "t2", "t3"]);
 
         // A tab opened while the connection was gone is new as well.
         tabs.disconnected();
-        assert_eq!(tabs.event(opened(9, &tab("t4", shown.clone()))), Step::Nothing);
+        assert_eq!(
+            tabs.event(opened(9, &tab("t4", shown.clone()))),
+            Step::Nothing
+        );
         assert_eq!(tabs.list(list(8, &[])), Step::Ask);
         let after = happened(tabs.list(list(9, &[asked.clone(), tab("t4", shown)])));
         assert_eq!(after.revealed, [reveal("t4", false)]);
@@ -333,7 +360,13 @@ mod tests {
         tabs.begin_close("t2");
         let gone = happened(tabs.event(event("closed", 2, "e1", json!({ "tabId": "t2" }))));
         let opener = Some("t1".to_owned());
-        assert_eq!(gone.closed, [Closed { tab: "t2".to_owned(), opener }]);
+        assert_eq!(
+            gone.closed,
+            [Closed {
+                tab: "t2".to_owned(),
+                opener
+            }]
+        );
         let gone = happened(tabs.event(event("closed", 3, "e1", json!({}))));
         assert_eq!(gone.closed[0].opener, None);
     }
@@ -348,13 +381,19 @@ mod tests {
         });
         happened(tabs.event(event("failed", 6, "e1", failed.clone())));
         let held = tabs.all().next().unwrap();
-        assert!(matches!(&held.nav_status, PreviewNavStatus::LoadFailed(failed) if failed.code == -102));
+        assert!(
+            matches!(&held.nav_status, PreviewNavStatus::LoadFailed(failed) if failed.code == -102)
+        );
         assert!(held.can_go_back);
 
         let mut other = failed;
         other["threadId"] = "b".into();
         assert_eq!(tabs.event(event("failed", 7, "e1", other)), Step::Nothing);
-        assert_eq!(tabs.event(event("closed", 1, "e1", json!({}))), Step::Nothing, "it is old");
+        assert_eq!(
+            tabs.event(event("closed", 1, "e1", json!({}))),
+            Step::Nothing,
+            "it is old"
+        );
         assert_eq!(tabs.event(event("closed", 1, "e2", json!({}))), Step::Ask);
         assert_eq!(ids(&tabs), ["t1"], "until the new list is there");
     }

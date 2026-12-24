@@ -14,6 +14,7 @@ use nsh_core::keymap::{Keystroke, Modifiers as Held};
 use nsh_core::prelude::*;
 use nsh_core::{JsonValue, KeyCapture, KeyEvent, PointerType, TouchEvent, TouchPhase};
 use tokio::sync::Notify;
+use vanish_client::ServerKey;
 use vanish_client::contracts::PreviewStreamHostSetupNeed;
 use vanish_client::preview::wire::{
     Controller, Dialog, DialogAnswer, FromViewer, Note, NoteTool, PointerPhase, SelectMenu,
@@ -22,7 +23,6 @@ use vanish_client::preview::{
     BrowserTab, Button, Hand, KeyPress, Link, Modifiers, Picture, Point, Shown, TabEvent, TabState,
     note_details, note_summary,
 };
-use vanish_client::ServerKey;
 
 use super::memory::FewPictures;
 use super::{sample, tabs};
@@ -346,8 +346,20 @@ fn blank() -> ImageSrc {
 /// not among them: only a key that is not taken can start a character of an input method.
 fn page_keys() -> KeyCapture {
     const KEYS: [&str; 14] = [
-        "tab", "enter", "escape", "space", "backspace", "delete", "up", "down", "left", "right",
-        "home", "end", "pageup", "pagedown",
+        "tab",
+        "enter",
+        "escape",
+        "space",
+        "backspace",
+        "delete",
+        "up",
+        "down",
+        "left",
+        "right",
+        "home",
+        "end",
+        "pageup",
+        "pagedown",
     ];
     let with = ["", "shift+", "ctrl+", "ctrl+shift+", "alt+"];
     KeyCapture::keys(KEYS.into_iter().flat_map(|key| {
@@ -438,7 +450,8 @@ impl View {
                 before: blank(),
             });
         }
-        self.ours.set(state.controller == Some(BrowserController::You));
+        self.ours
+            .set(state.controller == Some(BrowserController::You));
         self.tell(state);
     }
 
@@ -494,7 +507,11 @@ impl View {
                     PreviewStreamHostSetupNeed::Libraries => BrowserNeed::Libraries,
                 };
                 let command = setup.command.clone();
-                (BrowserLink::Setup, None, Some(BrowserSetup { need, command }))
+                (
+                    BrowserLink::Setup,
+                    None,
+                    Some(BrowserSetup { need, command }),
+                )
             }
         };
         BrowserPageState {
@@ -935,7 +952,10 @@ fn dialog(dialog: &Dialog) -> BrowserDialog {
 /// The endings in an `accept` attribute. Kinds such as `image/*` name no ending: then every file
 /// can be chosen, and the page decides.
 fn endings(accept: &str) -> Vec<String> {
-    let parts = accept.split(',').map(str::trim).filter(|part| !part.is_empty());
+    let parts = accept
+        .split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty());
     let endings: Option<Vec<String>> = parts
         .map(|part| part.strip_prefix('.').map(str::to_lowercase))
         .collect();
@@ -1107,6 +1127,8 @@ pub fn BrowserPageView(
     let screen = nsh_core::prelude::view()
         .absolute()
         .inset_0()
+        .role(AccessibilityRole::Image)
+        .label("Picture of the page")
         .child(
             image(move || pictures.with(|pictures| pictures.now.clone()))
                 .placeholder(move || pictures.with(|pictures| pictures.before.clone()))

@@ -158,8 +158,7 @@ impl Tab {
                 }
             }
             PageEvent::Download(download) => {
-                self.runtime
-                    .spawn(Arc::clone(self).save_download(download));
+                self.runtime.spawn(Arc::clone(self).save_download(download));
             }
             PageEvent::Closed => {
                 if let Some(service) = self.service.upgrade() {
@@ -211,8 +210,8 @@ impl Tab {
         let stopped = {
             let mut state = self.state();
             // The first request can come after the stop that was meant for it.
-            let stopped = state.stopped == Some(state.generation)
-                && state.first_url.as_deref() == Some(url);
+            let stopped =
+                state.stopped == Some(state.generation) && state.first_url.as_deref() == Some(url);
             state.first_url = None;
             state.generation += 1;
             state.navigation = number;

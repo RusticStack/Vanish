@@ -280,7 +280,8 @@ thread_local! {
 
 /// Shows an address in an invented tab.
 pub fn go_sample(tab: &str, url: &str) {
-    let chats = SAMPLES.with_borrow(|chats| chats.iter().filter_map(Weak::upgrade).collect::<Vec<_>>());
+    let chats =
+        SAMPLES.with_borrow(|chats| chats.iter().filter_map(Weak::upgrade).collect::<Vec<_>>());
     for chat in chats {
         // Only the chat that has the tab finds it.
         let _ = chat.sampled(tab, |session| sample::go(session, Some(url)));
@@ -382,7 +383,9 @@ impl BrowserTabs {
             viewport: BrowserSize::setting(size),
         };
         if live::client().is_none() {
-            return shared.sampled(&input.tab_id, |tab| tab.viewport = Some(input.viewport.clone()));
+            return shared.sampled(&input.tab_id, |tab| {
+                tab.viewport = Some(input.viewport.clone())
+            });
         }
         let server = shared.server.clone();
         let changed =
@@ -477,7 +480,12 @@ impl Shared {
 
     /// Changes an invented tab.
     fn sampled(&self, tab: &str, change: impl FnOnce(&mut Session)) -> Result<(), String> {
-        let found = self.tabs.borrow().all().find(|held| held.tab_id == tab).cloned();
+        let found = self
+            .tabs
+            .borrow()
+            .all()
+            .find(|held| held.tab_id == tab)
+            .cloned();
         let mut session = found.ok_or("This tab is closed.")?;
         change(&mut session);
         self.put(session);

@@ -1,0 +1,43 @@
+// Runs BrowserLive.test.tsx against the real server and its real browser, on invented pages:
+// node scripts/browser-live.mjs <vanish program> <chrome-headless-shell program> <empty folder>
+// NSH names the nsh program. ONLY=<words> runs the tests with these words.
+import { cpSync } from "node:fs";
+import { createServer } from "node:http";
+import { dirname, join } from "node:path";
+import { serve, test, world } from "./live-world.mjs";
+
+const [program, shell, folder] = process.argv.slice(2);
+if (!program || !shell || !folder) throw new Error("browser-live.mjs <vanish program> <chrome-headless-shell program> <empty folder>");
+const here = world(folder);
+// The server finds the browser where it would have installed it: tools/chrome-headless-shell/{platform}/{version}.
+const installed = dirname(shell);
+cpSync(installed, join(here.at("data"), "tools", ...installed.replaceAll("\\", "/").split("/").slice(-3)), { recursive: true });
+
+const page = (title, body) => `<!doctype html><meta name="viewport" content="width=device-width"><title>${title}</title>
+<style>body{font:16px system-ui;margin:24px;color:#1c1f24;background:#fff}button,input{font:inherit;padding:8px 12px}article{padding:16px 0;border-top:1px solid #ddd}@media(prefers-color-scheme:dark){body{background:#111;color:#eee}}</style>${body}`;
+const orders = Array.from({ length: 200 }, (_, i) => `<article><h2>Order ${i + 1}</h2><p>Three containers wait at the quay for their papers.</p></article>`).join("");
+const pages = {
+  "/": page("Harbor", '<h1>Harbor</h1><p><a href="/orders">All orders</a></p><form action="/found"><input name="q" aria-label="Search" placeholder="Search"> <button>Find</button></form><p><button onclick="document.title = prompt(\'Name the ship\') ?? \'Nothing\'">Name</button></p>'),
+  "/orders": page("Orders", `<h1>Orders</h1>${orders}`),
+  // The page scrolls by itself, a step with every frame it draws.
+  "/moving": page("Moving", `<h1>Moving</h1>${orders}<script>let y = 0;const step = () => { y = (y + 8) % 12000; scrollTo(0, y); requestAnimationFrame(step); };step();</script>`),
+};
+const site = createServer((request, response) => {
+  const url = new URL(request.url, "http://localhost");
+  const body = url.pathname === "/found" ? page(`Found ${url.searchParams.get("q")}`, "<h1>Found</h1>") : pages[url.pathname];
+  response.writeHead(body ? 200 : 404, { "content-type": "text/html; charset=utf-8" }).end(body ?? page("Nothing", "Nothing here"));
+});
+await new Promise((go, fail) => site.once("error", fail).listen(47632, "127.0.0.1", go));
+
+const server = await serve(here, program);
+let result = 1;
+try {
+  await server.project("harbor", here.repository("harbor", { "README.md": "# Harbor\n" }));
+  await server.chat("thread-harbor", "harbor", "Look at the harbor", { branch: "main" });
+  console.log(`server ${server.url}, process ${server.pid}`);
+  result = await test("BrowserLive.test.tsx", server.url, process.env.ONLY ? ["--filter", process.env.ONLY] : []);
+} finally {
+  await server.stop();
+  site.close();
+}
+process.exit(result);

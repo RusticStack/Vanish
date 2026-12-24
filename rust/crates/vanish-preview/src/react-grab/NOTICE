@@ -2,3 +2,6 @@ react-grab 0.1.44, https://github.com/aidenybai/react-grab
 
 elementContext.js is `getElementContext` of react-grab/primitives with what it needs, bundled by
 esbuild 0.28.2 (format iife, global name `context`, minified, target chrome140) and not changed.
+It holds bippy 0.5.41, https://github.com/aidenybai/bippy, Copyright 2024 Aiden Bai, and
+@jridgewell/sourcemap-codec 1.5, https://github.com/jridgewell/sourcemaps, Copyright 2024 Justin
+Ridgewell, both also MIT.

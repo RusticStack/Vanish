@@ -180,12 +180,8 @@ impl Recording {
         });
         encoder.observe(Arc::new(Listener(recording.this.clone())));
         // An idle page draws nothing, so the first picture is taken.
-        let first = capture_encoded(
-            tab.page.session(),
-            Format::Jpeg(QUALITY),
-            PICTURE_TIMEOUT,
-        )
-        .await?;
+        let first =
+            capture_encoded(tab.page.session(), Format::Jpeg(QUALITY), PICTURE_TIMEOUT).await?;
         recording.frame(&first, tab.page.layout().width).await?;
         recording
             .session
@@ -417,8 +413,11 @@ impl Recording {
         let (sender, receiver) = tokio::sync::oneshot::channel();
         *lock(&self.downloads) = Some(sender);
         let saved = async {
-            self.call::<()>("() => { __vanishRecorder.download(); return null; }", vec![])
-                .await?;
+            self.call::<()>(
+                "() => { __vanishRecorder.download(); return null; }",
+                vec![],
+            )
+            .await?;
             let mut download = receiver.await.map_err(|_| incomplete())?;
             let mut transfer = download.transfer();
             while transfer.ended.is_none() {

@@ -36,8 +36,7 @@ const PICTURE_TIMEOUT: Duration = Duration::from_secs(3);
 const FRAME_TIMEOUT: Duration = Duration::from_secs(1);
 /// Left for the second look at the hidden values.
 const AFTER_TREE: Duration = Duration::from_secs(2);
-const TOO_LONG: &str =
-    "A password field holds a value too long to hide, so no snapshot was taken.";
+const TOO_LONG: &str = "A password field holds a value too long to hide, so no snapshot was taken.";
 
 /// What a snapshot is for.
 #[derive(Debug, Clone, Copy)]
@@ -116,9 +115,7 @@ impl Stages {
 }
 
 fn page_changed() -> OperationError {
-    OperationError::failed(
-        "The page changed while capturing its snapshot. Take another snapshot.",
-    )
+    OperationError::failed("The page changed while capturing its snapshot. Take another snapshot.")
 }
 
 /// No moving pictures while it lives: they would slow the snapshot down and be slowed down by it.
@@ -191,7 +188,10 @@ async fn read_hidden(tab: &Tab, frames: &[FrameKey]) -> Result<Vec<Read>, Operat
         (*frame, values.ok().and_then(Result::ok))
     });
     let read = join_all(read).await;
-    if read.iter().any(|(frame, values)| *frame == MAIN && values.is_none()) {
+    if read
+        .iter()
+        .any(|(frame, values)| *frame == MAIN && values.is_none())
+    {
         return Err(page_changed());
     }
     Ok(read)
@@ -207,7 +207,11 @@ async fn take_picture(tab: &Tab, wanted: Wanted, scale: f64) -> Result<Picture, 
         let size = encoded_size(&data, format).ok_or_else(unreadable)?;
         return Ok(Picture {
             data: String::new(),
-            size: if scale < 1.0 { size.scaled(scale) } else { size },
+            size: if scale < 1.0 {
+                size.scaled(scale)
+            } else {
+                size
+            },
             full: None,
         });
     }
@@ -313,16 +317,20 @@ async fn capture(
     };
     let (state, picture, (tree, after)) = tokio::try_join!(state, picture, tree)?;
     // A value that changed meanwhile may be in the tree under neither reading.
-    let moved = before.iter().zip(&after).any(|((_, before), (_, after))| {
-        after.is_some() && before.is_some() && before != after
-    });
+    let moved = before
+        .iter()
+        .zip(&after)
+        .any(|((_, before), (_, after))| after.is_some() && before.is_some() && before != after);
     if moved {
         return Err(page_changed());
     }
-    let known = after.iter().zip(&before).map(|((frame, after), (_, before))| {
-        // One reading alone cannot say that nothing changed.
-        (*frame, before.as_ref().and(after.as_ref()))
-    });
+    let known = after
+        .iter()
+        .zip(&before)
+        .map(|((frame, after), (_, before))| {
+            // One reading alone cannot say that nothing changed.
+            (*frame, before.as_ref().and(after.as_ref()))
+        });
     let unread: Vec<FrameKey> = known
         .clone()
         .filter(|(_, values)| values.is_none())

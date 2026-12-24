@@ -141,22 +141,20 @@ pub(crate) struct Held {
 
 impl Held {
     pub(crate) fn mask(&self) -> u32 {
-        self.modifiers
-            .iter()
-            .map(|modifier| modifier.bit())
-            .sum()
+        self.modifiers.iter().map(|modifier| modifier.bit()).sum()
     }
 
     fn key(&self, name: &str) -> Result<Key, PageError> {
-        let name = if name == "ControlOrMeta" { "Control" } else { name };
+        let name = if name == "ControlOrMeta" {
+            "Control"
+        } else {
+            name
+        };
         let found = KEYS
             .get(name)
             .ok_or_else(|| PageError::Element(format!("Unknown key: \"{name}\"")))?;
         let shift = self.modifiers.contains(&Modifier::Shift);
-        let key = found
-            .shifted
-            .filter(|_| shift)
-            .unwrap_or(found.plain);
+        let key = found.shifted.filter(|_| shift).unwrap_or(found.plain);
         // With another modifier than Shift it is a shortcut, not a letter.
         if self.modifiers.iter().any(|held| *held != Modifier::Shift) {
             return Ok(Key { text: "", ..key });
@@ -312,12 +310,21 @@ mod tests {
     fn shift_changes_the_letter_and_control_takes_its_text() {
         let mut held = Held::default();
         assert_eq!(held.key("a").map(|key| key.text), Ok("a"));
-        assert_eq!(held.key("A").map(|key| (key.text, key.key_code)), Ok(("A", 65)));
+        assert_eq!(
+            held.key("A").map(|key| (key.text, key.key_code)),
+            Ok(("A", 65))
+        );
         held.modifiers.insert(Modifier::Shift);
         assert_eq!(held.key("Digit1").map(|key| key.key), Ok("!"));
-        assert_eq!(held.key("Numpad7").map(|key| (key.key, key.key_code)), Ok(("7", 103)));
+        assert_eq!(
+            held.key("Numpad7").map(|key| (key.key, key.key_code)),
+            Ok(("7", 103))
+        );
         held.modifiers.insert(Modifier::Control);
-        assert_eq!(held.key("KeyA").map(|key| (key.key, key.text)), Ok(("A", "")));
+        assert_eq!(
+            held.key("KeyA").map(|key| (key.key, key.text)),
+            Ok(("A", ""))
+        );
         assert_eq!(
             held.key("Nope").map_err(|error| error.to_string()).err(),
             Some("Unknown key: \"Nope\"".to_owned())

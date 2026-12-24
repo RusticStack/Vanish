@@ -9,9 +9,9 @@ use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::time::Instant;
 use vanish_contracts::{
-    PreviewAdjustInputClear, PreviewAppearancePreference, PreviewAutomationActionEvent, PreviewAutomationConsoleEntry,
-    PreviewAutomationLoadError, PreviewAutomationNetworkEntry, PreviewNavStatus,
-    PreviewSessionSnapshot, PreviewViewportSetting,
+    PreviewAdjustInputClear, PreviewAppearancePreference, PreviewAutomationActionEvent,
+    PreviewAutomationConsoleEntry, PreviewAutomationLoadError, PreviewAutomationNetworkEntry,
+    PreviewNavStatus, PreviewSessionSnapshot, PreviewViewportSetting,
 };
 use vanish_preview_wire::stream::{Controller, FromServer};
 use vanish_preview_wire::viewport;
@@ -316,8 +316,7 @@ impl Tab {
             .unwrap_or(PreviewAppearancePreference::System);
         let before = std::mem::replace(&mut self.state().scheme, scheme);
         if before != scheme {
-            let emulated =
-                (scheme != PreviewAppearancePreference::System).then(|| scheme.as_str());
+            let emulated = (scheme != PreviewAppearancePreference::System).then(|| scheme.as_str());
             self.page.emulate_color_scheme(emulated).await?;
         }
         let before = self.page.layout();

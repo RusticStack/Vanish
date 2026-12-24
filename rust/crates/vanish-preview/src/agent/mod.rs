@@ -122,7 +122,10 @@ impl Operation {
 
     /// Reading goes on while a person controls the tab, and in the tabs of other agents.
     fn reads(&self) -> bool {
-        matches!(self, Self::Status | Self::Snapshot { .. } | Self::WaitFor(_))
+        matches!(
+            self,
+            Self::Status | Self::Snapshot { .. } | Self::WaitFor(_)
+        )
     }
 }
 
@@ -203,7 +206,10 @@ pub(crate) fn target_url(target: &BrowserNavigationTarget) -> Result<String, Ope
         BrowserNavigationTarget::Url(target) => return Ok(address::normalize(&target.url)?),
         BrowserNavigationTarget::EnvironmentPort(port) => port,
     };
-    let protocol = port.protocol.as_ref().map_or("http", |protocol| protocol.as_str());
+    let protocol = port
+        .protocol
+        .as_ref()
+        .map_or("http", |protocol| protocol.as_str());
     let path = port.path.as_deref().unwrap_or_default();
     let slash = if path.is_empty() || path.starts_with('/') {
         ""
@@ -475,9 +481,7 @@ impl Service {
             .find(|tab| Some(&tab.id) == wanted.as_ref())
             .or(only)
             .ok_or_else(|| {
-                OperationError::NotRecording(
-                    "No recording is active for this thread.".to_owned(),
-                )
+                OperationError::NotRecording("No recording is active for this thread.".to_owned())
             })?;
         // Without a deadline: a stop that comes late would leave the recording running.
         let _turn = tab.control.agent(agent, None).await?;
@@ -510,8 +514,12 @@ impl Service {
                     .map_or(request.timeout, Duration::from_millis);
                 // Since the request came in.
                 let started = deadline - request.timeout;
-                recorded(tab, "navigate", navigate(tab, &url, readiness, timeout, started))
-                    .await?;
+                recorded(
+                    tab,
+                    "navigate",
+                    navigate(tab, &url, readiness, timeout, started),
+                )
+                .await?;
                 value(self.status(Some(tab), agent).await)
             }
             Operation::Resize(input) => {
@@ -646,12 +654,16 @@ impl Service {
             let state = tab.state();
             status.loading = state.loading;
             status.dialog = Some(state.dialog.as_ref().map(Dialog::status));
-            status.file_chooser = Some(state.chooser.as_ref().map(|open| {
-                PreviewAutomationStatusFileChooser {
-                    multiple: open.chooser.multiple,
-                    accept: open.accept.clone(),
-                }
-            }));
+            status.file_chooser =
+                Some(
+                    state
+                        .chooser
+                        .as_ref()
+                        .map(|open| PreviewAutomationStatusFileChooser {
+                            multiple: open.chooser.multiple,
+                            accept: open.accept.clone(),
+                        }),
+                );
             status.viewport_setting = Some(state.setting.clone());
             status.downloads = Some(
                 state

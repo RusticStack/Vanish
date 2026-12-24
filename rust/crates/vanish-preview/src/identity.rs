@@ -70,12 +70,17 @@ mod tests {
             user_agent: "Mozilla/5.0 HeadlessChrome/159.0.8154.112 Safari/537.36".to_owned(),
         };
         let identity = chrome_identity(&version, "6.1").unwrap_or_default();
-        assert_eq!(identity["userAgent"], "Mozilla/5.0 Chrome/159.0.0.0 Safari/537.36");
+        assert_eq!(
+            identity["userAgent"],
+            "Mozilla/5.0 Chrome/159.0.0.0 Safari/537.36"
+        );
         let hints = &identity["userAgentMetadata"];
         assert_eq!(hints["brands"][1]["version"], "159");
         assert_eq!(hints["fullVersionList"][0]["version"], "159.0.8154.112");
         assert_eq!(hints["fullVersionList"][2]["version"], "99.0.0.0");
-        assert!(user_agent("159.0.8154.112").is_some_and(|agent| agent.contains("Chrome/159.0.0.0 ")));
+        assert!(
+            user_agent("159.0.8154.112").is_some_and(|agent| agent.contains("Chrome/159.0.0.0 "))
+        );
         assert_eq!(user_agent("x"), None);
     }
 }

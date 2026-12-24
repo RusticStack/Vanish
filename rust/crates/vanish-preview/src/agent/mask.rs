@@ -50,9 +50,7 @@ fn quoted(value: &str) -> String {
 
 impl Dotted {
     /// Nothing when there is nothing to hide.
-    pub(super) fn new<'a>(
-        values: impl Iterator<Item = &'a str>,
-    ) -> Result<Option<Self>, TooLong> {
+    pub(super) fn new<'a>(values: impl Iterator<Item = &'a str>) -> Result<Option<Self>, TooLong> {
         let mut forms: Vec<(String, bool)> = Vec::new();
         let mut bytes = 0;
         for value in values {
@@ -90,7 +88,9 @@ impl Dotted {
             .find_overlapping_iter(text)
             .filter(|found| {
                 let word = self.words.get(found.pattern().as_usize()) == Some(&true);
-                let before = text.get(..found.start()).and_then(|text| text.chars().next_back());
+                let before = text
+                    .get(..found.start())
+                    .and_then(|text| text.chars().next_back());
                 let after = text.get(found.end()..).and_then(|text| text.chars().next());
                 !word || !is_word(before) && !is_word(after)
             })
@@ -206,7 +206,10 @@ mod tests {
     #[test]
     fn short_values_are_hidden_as_words_only() {
         let hidden = dotted(&["abc", "a"]);
-        assert_eq!(hidden.mask("abc abcd xabc, a an"), "•••••••• abcd xabc, •••••••• an");
+        assert_eq!(
+            hidden.mask("abc abcd xabc, a an"),
+            "•••••••• abcd xabc, •••••••• an"
+        );
         let hidden = dotted(&["hunter2", "hunter2000"]);
         assert_eq!(hidden.mask("xhunter2000x hunter2"), "x••••••••x ••••••••");
     }
@@ -227,7 +230,9 @@ mod tests {
     #[test]
     fn data_addresses_in_a_tree_lose_their_content() {
         assert_eq!(
-            tree_without_data("- link:\n  - /url: data:text/html,<b>secret</b>\n  - text: data:x,y"),
+            tree_without_data(
+                "- link:\n  - /url: data:text/html,<b>secret</b>\n  - text: data:x,y"
+            ),
             "- link:\n  - /url: data:text/html,…\n  - text: data:x,y"
         );
     }

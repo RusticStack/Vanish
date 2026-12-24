@@ -29,12 +29,12 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 
 pub use actions::{Button, Point, Rect};
-pub(crate) use bridge::{Argument, Handle};
 pub use bridge::Element;
+pub(crate) use bridge::{Argument, Handle};
 pub use error::PageError;
-pub use files::Chooser;
 pub(crate) use events::{Attached, Detached, ended};
 pub use events::{Dialog, Observer, PageEvent};
+pub use files::Chooser;
 pub use keyboard::{Keyboard, Modifier};
 pub(crate) use model::MAIN;
 pub use model::{FrameKey, World};
@@ -314,7 +314,10 @@ impl Page {
 
     /// Tells what the open dialog asks.
     pub fn with_dialog<T>(&self, read: impl FnOnce(Dialog<'_>) -> T) -> Option<T> {
-        self.model().dialog.as_ref().map(|dialog| read(dialog.shown()))
+        self.model()
+            .dialog
+            .as_ref()
+            .map(|dialog| read(dialog.shown()))
     }
 
     /// A session of its own on this page, for a second picture stream. It ends when dropped.
@@ -336,11 +339,7 @@ impl Page {
             )
             .await?;
         Ok(OwnSession {
-            session: self
-                .0
-                .browser
-                .connection()
-                .session(&attached.session_id),
+            session: self.0.browser.connection().session(&attached.session_id),
             browser: self.0.browser.clone(),
         })
     }
@@ -502,7 +501,10 @@ impl Page {
 
     async fn wait_lifecycle(&self, wait: WaitUntil) -> Result<(), PageError> {
         self.until(|model| {
-            let Lifecycle { interactive, loaded } = model.main().lifecycle;
+            let Lifecycle {
+                interactive,
+                loaded,
+            } = model.main().lifecycle;
             match wait {
                 WaitUntil::Commit => true,
                 WaitUntil::DomContentLoaded => interactive,
@@ -547,7 +549,10 @@ impl Page {
         progress
             .run(async {
                 let since = self.model().navigations;
-                self.0.session.call::<Ignored>("Page.reload", Nothing {}).await?;
+                self.0
+                    .session
+                    .call::<Ignored>("Page.reload", Nothing {})
+                    .await?;
                 self.next_navigation(since, true, wait).await
             })
             .await
@@ -557,13 +562,15 @@ impl Page {
     ///
     /// # Errors
     /// As for [`goto`](Self::goto).
-    pub async fn go(
-        &self,
-        by: i64,
-        wait: WaitUntil,
-        timeout: Duration,
-    ) -> Result<bool, PageError> {
-        let progress = Progress::new(if by < 0 { "page.goBack" } else { "page.goForward" }, timeout);
+    pub async fn go(&self, by: i64, wait: WaitUntil, timeout: Duration) -> Result<bool, PageError> {
+        let progress = Progress::new(
+            if by < 0 {
+                "page.goBack"
+            } else {
+                "page.goForward"
+            },
+            timeout,
+        );
         progress
             .run(async {
                 let since = self.model().navigations;
@@ -590,21 +597,13 @@ impl Page {
     ///
     /// # Errors
     /// When none is open.
-    pub async fn answer_dialog(
-        &self,
-        accept: bool,
-        prompt: Option<&str>,
-    ) -> Result<(), PageError> {
+    pub async fn answer_dialog(&self, accept: bool, prompt: Option<&str>) -> Result<(), PageError> {
         let Some(dialog) = self.model().dialog.take() else {
             return Err(PageError::Other("No dialog is showing".to_owned()));
         };
         self.touch();
         if dialog.kind == "beforeunload" && !accept {
-            events::abort_navigation(
-                self,
-                "navigation cancelled by beforeunload dialog",
-                None,
-            );
+            events::abort_navigation(self, "navigation cancelled by beforeunload dialog", None);
         }
         let mut parameters = json!({ "accept": accept });
         if let (Some(prompt), Some(object)) = (prompt, parameters.as_object_mut()) {
@@ -694,7 +693,10 @@ impl Page {
 
     /// The frame around a frame.
     pub(crate) fn parent_frame(&self, frame: FrameKey) -> Option<FrameKey> {
-        self.model().frames.get(&frame).and_then(|frame| frame.parent)
+        self.model()
+            .frames
+            .get(&frame)
+            .and_then(|frame| frame.parent)
     }
 
     /// Ends the page. With `unload` it may first ask whether to leave.
@@ -723,7 +725,11 @@ impl Page {
         let result = action.await?;
         progress.log("  waiting for scheduled navigations to finish");
         // Its answer comes after the events the action caused.
-        self.0.session.call::<Ignored>("Page.enable", Nothing {}).await.ok();
+        self.0
+            .session
+            .call::<Ignored>("Page.enable", Nothing {})
+            .await
+            .ok();
         self.until(|model| (model.barriers.get(&barrier.id) != Some(&true)).then_some(()))
             .await?;
         Ok(result)

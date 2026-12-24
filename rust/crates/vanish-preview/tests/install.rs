@@ -39,7 +39,10 @@ fn good() -> Vec<u8> {
 }
 
 fn release(site: &Site, body: &[u8]) -> Release {
-    let sha256 = Sha256::digest(body).iter().map(|byte| format!("{byte:02x}")).collect();
+    let sha256 = Sha256::digest(body)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     Release {
         version: "159.0.1.2".to_owned(),
         platform: "test".to_owned(),
@@ -57,7 +60,11 @@ async fn serving(body: Vec<u8>) -> Site {
 fn left(base: &Path) -> Vec<String> {
     let root = base.join("tools/chrome-headless-shell/test");
     let mut names: Vec<String> = std::fs::read_dir(root)
-        .map(|entries| entries.map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect())
+        .map(|entries| {
+            entries
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect()
+        })
         .unwrap_or_default();
     names.sort();
     names
@@ -106,8 +113,14 @@ async fn another_file_than_the_pinned_one_is_not_installed() {
     assert!(hash.contains("failed its size or SHA-256 check"), "{hash}");
     let size = refused(good(), |release| release.bytes += 1).await;
     assert!(size.contains("size did not match"), "{size}");
-    let gone = refused(good(), |release| release.url = "http://127.0.0.1:1/browser.zip".to_owned()).await;
-    assert!(gone.contains("Check this machine's network access"), "{gone}");
+    let gone = refused(good(), |release| {
+        release.url = "http://127.0.0.1:1/browser.zip".to_owned()
+    })
+    .await;
+    assert!(
+        gone.contains("Check this machine's network access"),
+        "{gone}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -125,15 +138,30 @@ async fn an_archive_writes_nothing_outside_its_folder() {
         body
     };
     for (name, wanted) in [
-        ("chrome-headless-shell-test/aa/planted", "chrome-headless-shell-test/../planted"),
-        ("chrome-headless-shell-test/aabplanted", "chrome-headless-shell-test/..\\planted"),
-        ("chrome-headless-shell-test/C_/planted", "chrome-headless-shell-test/C:/planted"),
-        ("chrome-headless-shell-test/_/planted", "chrome-headless-shell-test///planted"),
+        (
+            "chrome-headless-shell-test/aa/planted",
+            "chrome-headless-shell-test/../planted",
+        ),
+        (
+            "chrome-headless-shell-test/aabplanted",
+            "chrome-headless-shell-test/..\\planted",
+        ),
+        (
+            "chrome-headless-shell-test/C_/planted",
+            "chrome-headless-shell-test/C:/planted",
+        ),
+        (
+            "chrome-headless-shell-test/_/planted",
+            "chrome-headless-shell-test///planted",
+        ),
         ("another-folder/planted", "/nother-folder/planted"),
         ("another-folder/planted", "another-folder/planted"),
     ] {
         let error = refused(named(name, wanted), |_| ()).await;
-        assert!(error.contains("unexpected or unsafe entry"), "{wanted}: {error}");
+        assert!(
+            error.contains("unexpected or unsafe entry"),
+            "{wanted}: {error}"
+        );
     }
     let mut linked = ZipWriter::new(Cursor::new(Vec::new()));
     linked
@@ -144,7 +172,10 @@ async fn an_archive_writes_nothing_outside_its_folder() {
 
     let empty = archive(&[("chrome-headless-shell-test/readme", b"no program")]);
     let error = refused(empty, |_| ()).await;
-    assert!(error.contains("does not contain chrome-headless-shell"), "{error}");
+    assert!(
+        error.contains("does not contain chrome-headless-shell"),
+        "{error}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -152,17 +183,19 @@ async fn a_caller_hears_of_the_progress_and_the_install_goes_on() {
     let base = tempfile::tempdir().unwrap();
     let body = good();
     let slow = body.clone();
-    let site = Site::new(move |_| {
-        Reply::of("application/zip", &slow).after(Duration::from_millis(400))
-    })
-    .await;
+    let site =
+        Site::new(move |_| Reply::of("application/zip", &slow).after(Duration::from_millis(400)))
+            .await;
     let install = Install::with(
         base.path(),
         Some(release(&site, &body)),
         Duration::from_millis(50),
     );
     let waiting = install.executable().await.unwrap_err();
-    assert_eq!(waiting, InstallError::Installing("0 of 0 MB downloaded".to_owned()));
+    assert_eq!(
+        waiting,
+        InstallError::Installing("0 of 0 MB downloaded".to_owned())
+    );
     let done = async {
         loop {
             match install.executable().await {
@@ -190,6 +223,9 @@ async fn a_failure_is_told_once_and_the_next_call_tries_again() {
     })
     .await;
     let install = Install::with(base.path(), Some(release(&site, &body)), PATIENCE);
-    assert!(matches!(install.executable().await, Err(InstallError::Failed(_))));
+    assert!(matches!(
+        install.executable().await,
+        Err(InstallError::Failed(_))
+    ));
     install.executable().await.unwrap();
 }

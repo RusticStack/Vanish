@@ -86,7 +86,10 @@ impl<'a, T> Steps<'a, T> {
     }
 }
 
-pub(crate) fn target(core: &Core, key: &ServerKey) -> Result<Rc<crate::ServerTarget>, CommandError> {
+pub(crate) fn target(
+    core: &Core,
+    key: &ServerKey,
+) -> Result<Rc<crate::ServerTarget>, CommandError> {
     core.with(|state| state.servers.get(key).map(|server| server.target.clone()))
         .ok_or(CommandError::Stopped)
 }

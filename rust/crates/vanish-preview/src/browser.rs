@@ -67,7 +67,9 @@ pub struct Download {
 
 impl std::fmt::Debug for Download {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Download").field("id", &self.id).finish_non_exhaustive()
+        f.debug_struct("Download")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
     }
 }
 
@@ -333,7 +335,9 @@ impl Browser {
                         info.browser_context_id.as_deref(),
                         self.0.options.clone(),
                     );
-                    state.pages.insert(Arc::clone(&info.target_id), page.clone());
+                    state
+                        .pages
+                        .insert(Arc::clone(&info.target_id), page.clone());
                     page
                 };
                 self.touch();
@@ -450,11 +454,7 @@ impl Browser {
         struct Cookies {
             cookies: Vec<Value>,
         }
-        let Cookies { mut cookies } = self
-            .0
-            .root
-            .call("Storage.getCookies", json!({}))
-            .await?;
+        let Cookies { mut cookies } = self.0.root.call("Storage.getCookies", json!({})).await?;
         cookies.retain(|cookie| cookie.get("session") == Some(&Value::Bool(true)));
         for cookie in &mut cookies {
             if let Some(cookie) = cookie.as_object_mut() {

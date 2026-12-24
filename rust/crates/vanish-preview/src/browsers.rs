@@ -332,9 +332,7 @@ impl Browsers {
             let Some(browser) = kept.take() else {
                 return;
             };
-            if keep_cookies
-                && let Ok(cookies) = browser.session_cookies().await
-            {
+            if keep_cookies && let Ok(cookies) = browser.session_cookies().await {
                 *lock(&slot.cookies) = cookies;
             }
             browser.close().await;
@@ -372,7 +370,10 @@ impl Browsers {
     /// Ends every browser. No other starts.
     pub async fn close(&self) {
         self.0.closed.store(true, Ordering::Release);
-        let mut slots: Vec<_> = lock(&self.0.profiles).drain().map(|(_, slot)| slot).collect();
+        let mut slots: Vec<_> = lock(&self.0.profiles)
+            .drain()
+            .map(|(_, slot)| slot)
+            .collect();
         slots.push(Arc::clone(&self.0.shared));
         let ending = slots.iter().map(|slot| async {
             if let Some(browser) = slot.browser.lock().await.take() {

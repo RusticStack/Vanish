@@ -198,7 +198,9 @@ fn state(url: &str) -> BrowserPageState {
 
 /// A tab as its viewer has it.
 pub fn page(tab: &str) -> BrowserPageState {
-    PAGES.with_borrow(|pages| pages.get(tab).cloned()).unwrap_or_default()
+    PAGES
+        .with_borrow(|pages| pages.get(tab).cloned())
+        .unwrap_or_default()
 }
 
 pub fn picture() -> Option<Arc<Picture>> {
@@ -293,7 +295,9 @@ pub fn note(tab: &str) -> Option<Note> {
         page_url: "http://localhost:5173/".to_owned(),
         page_title: Some("Orders".to_owned()),
         elements: Vec::new(),
-        element_ids: (0..marks.elements).map(|at| format!("element_{at}")).collect(),
+        element_ids: (0..marks.elements)
+            .map(|at| format!("element_{at}"))
+            .collect(),
         regions: marks.regions,
         strokes: marks.strokes,
         style_changes: Vec::new(),

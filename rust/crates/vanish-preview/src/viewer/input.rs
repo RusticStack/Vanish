@@ -268,7 +268,8 @@ impl Viewer {
                     )
                     .await;
                 let press = lock(&self.hands).press.clone();
-                if left && action == MouseAction::Down
+                if left
+                    && action == MouseAction::Down
                     && let Some(press) = &press
                 {
                     select::stop(&tab.page, press).await;
@@ -289,7 +290,8 @@ impl Viewer {
                         hands.press = None;
                     }
                 }
-                if left && action == MouseAction::Up
+                if left
+                    && action == MouseAction::Up
                     && let Some(press) = press
                 {
                     self.offer_menu(&tab.page, press).await;
@@ -355,7 +357,9 @@ impl Viewer {
             FromViewer::Resize { width, height } => self.resize(tab, width, height).await?,
             FromViewer::Viewport { setting } => {
                 if let Some(service) = tab.service.upgrade() {
-                    service.manager.resize(&tab.thread, &tab.id, setting.clone())?;
+                    service
+                        .manager
+                        .resize(&tab.thread, &tab.id, setting.clone())?;
                 }
                 tab.apply_setting(setting).await?;
             }
@@ -418,9 +422,7 @@ impl Viewer {
                     let by = if delta < 0 { -1 } else { 1 };
                     let page = tab_.page.clone();
                     let going = page.go(by, WaitUntil::Commit, NAVIGATION_TIMEOUT);
-                    let _ = tab_
-                        .unless_sign_in(async { going.await.map(drop) })
-                        .await;
+                    let _ = tab_.unless_sign_in(async { going.await.map(drop) }).await;
                 });
             }
             FromViewer::StopLoading => {

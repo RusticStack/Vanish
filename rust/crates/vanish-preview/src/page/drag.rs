@@ -35,11 +35,7 @@ impl Interception {
         struct Intercepted {
             data: Value,
         }
-        let waiting = self
-            .0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
+        let waiting = self.0.lock().unwrap_or_else(PoisonError::into_inner).take();
         if let Some(waiting) = waiting
             && let Ok(event) = serde_json::from_str::<Intercepted>(params.get())
         {
@@ -68,9 +64,12 @@ impl Page {
         };
         let answers = contexts.into_iter().map(|context| async move {
             let bridge = context.bridge().await.ok()?;
-            self.unless_stalled(context.frame, bridge.value::<Option<bool>>(function, vec![]))
-                .await
-                .ok()?
+            self.unless_stalled(
+                context.frame,
+                bridge.value::<Option<bool>>(function, vec![]),
+            )
+            .await
+            .ok()?
         });
         futures_util::future::join_all(answers)
             .await

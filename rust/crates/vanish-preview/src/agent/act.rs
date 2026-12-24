@@ -11,11 +11,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::time::Instant;
 use vanish_contracts::{
-    PreviewAutomationActInputButton,
-    PreviewAutomationClickInput, PreviewAutomationDragInput, PreviewAutomationEvaluateInput,
-    PreviewAutomationHoverInput, PreviewAutomationPressInput, PreviewAutomationPressInputKey,
-    PreviewAutomationScrollInput, PreviewAutomationSelectInput, PreviewAutomationSelectResult,
-    PreviewAutomationTypeInput, PreviewAutomationUploadInput, PreviewAutomationWaitForInput,
+    PreviewAutomationActInputButton, PreviewAutomationClickInput, PreviewAutomationDragInput,
+    PreviewAutomationEvaluateInput, PreviewAutomationHoverInput, PreviewAutomationPressInput,
+    PreviewAutomationPressInputKey, PreviewAutomationScrollInput, PreviewAutomationSelectInput,
+    PreviewAutomationSelectResult, PreviewAutomationTypeInput, PreviewAutomationUploadInput,
+    PreviewAutomationWaitForInput,
 };
 use vanish_preview_wire::stream::{FromServer, Pointer, PointerPhase};
 
@@ -235,7 +235,11 @@ impl Acting<'_> {
             ),
             None => None,
         };
-        match (self.click_at(selector.as_ref(), input).await, selector, text) {
+        match (
+            self.click_at(selector.as_ref(), input).await,
+            selector,
+            text,
+        ) {
             (Err(PageError::Timeout { log, .. }), Some(selector), Some(text)) => {
                 Err(self.click_timed_out(&selector, text, &log).await)
             }
@@ -445,9 +449,7 @@ impl Acting<'_> {
         let dragged = tokio::spawn(async move {
             let progress = Progress::new("locator.dragTo", left);
             // The browser delivers one movement before a drag starts; steps give the page more.
-            progress
-                .run(page.drag(&source, &to, 5, &progress))
-                .await
+            progress.run(page.drag(&source, &to, 5, &progress)).await
         });
         let progress = Progress::new("locator.boundingBox", self.left());
         let end = progress
@@ -459,9 +461,7 @@ impl Acting<'_> {
         if let Ok(Some(rect)) = end {
             self.tab.point(center(rect), false).await;
         }
-        dragged
-            .await
-            .unwrap_or_else(|_| Err(PageError::closed()))?;
+        dragged.await.unwrap_or_else(|_| Err(PageError::closed()))?;
         Ok(())
     }
 
@@ -521,7 +521,10 @@ impl Acting<'_> {
         let scrolled = async {
             let world = self.page().world(MAIN, World::Own).await?;
             world
-                .call::<()>("(x, y) => { scrollBy(x, y); return null; }", vec![x.into(), y.into()])
+                .call::<()>(
+                    "(x, y) => { scrollBy(x, y); return null; }",
+                    vec![x.into(), y.into()],
+                )
                 .await
         };
         self.answer(scrolled, self.left()).await
@@ -587,9 +590,7 @@ impl Acting<'_> {
     async fn active_tag(&self, frame: FrameKey) -> Option<String> {
         let tag = self.typing::<Option<String>>(frame, "activeTag", vec![]);
         let tag = tokio::time::timeout(self.left().min(FOCUS_PROBE), tag).await;
-        tag.ok()?
-            .ok()?
-            .filter(|tag| tag != "BODY" && tag != "HTML")
+        tag.ok()?.ok()?.filter(|tag| tag != "BODY" && tag != "HTML")
     }
 
     /// The frame inside that has the focus. A parent does not always know: a click into a frame of
@@ -646,7 +647,13 @@ impl Acting<'_> {
             moved |= self.answer(focused, self.left()).await?;
         }
         if let Some(saved) = saved.filter(|_| moved) {
-            let restored = async { self.page().bridge(frame).await?.method(saved.id(), "restore").await };
+            let restored = async {
+                self.page()
+                    .bridge(frame)
+                    .await?
+                    .method(saved.id(), "restore")
+                    .await
+            };
             self.answer::<Option<()>>(restored, self.left()).await?;
         }
         Ok(())
@@ -861,8 +868,7 @@ impl Acting<'_> {
                     };
                     let read = async {
                         let world = self.page().world(MAIN, World::Own).await?;
-                        let includes =
-                            "text => (document.body?.innerText ?? '').includes(text)";
+                        let includes = "text => (document.body?.innerText ?? '').includes(text)";
                         world
                             .call::<bool>(includes, vec![text.as_str().into()])
                             .await
@@ -993,7 +999,10 @@ impl Guard {
         input: &PreviewAutomationTypeInput,
     ) -> Result<(), OperationError> {
         self.check_time(acting, input)?;
-        if acting.answer(self.ask(acting, "ready"), acting.left()).await? {
+        if acting
+            .answer(self.ask(acting, "ready"), acting.left())
+            .await?
+        {
             Ok(())
         } else {
             Err(self.lost_focus(input))

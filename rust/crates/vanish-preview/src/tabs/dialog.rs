@@ -198,8 +198,8 @@ impl Tab {
         let Some(dialog) = self.state().dialog.clone() else {
             return Err(OperationError::failed("No dialog is pending."));
         };
-        let other_challenge = dialog.sign_in.as_ref().map(|sign_in| &sign_in.id)
-            != answer.auth_challenge_id.as_ref();
+        let other_challenge =
+            dialog.sign_in.as_ref().map(|sign_in| &sign_in.id) != answer.auth_challenge_id.as_ref();
         let other_dialog = answer.dialog_id.as_ref().is_some_and(|id| *id != dialog.id);
         if other_challenge || other_dialog {
             return Err(OperationError::failed(

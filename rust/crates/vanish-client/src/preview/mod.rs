@@ -18,5 +18,5 @@ pub use input::{Button, Hand, HeldKey, KeyPress, Modifiers, Point, Shown};
 pub use note::{note_details, note_summary};
 pub use servers::{LocalServer, local_servers};
 pub use tab::{BrowserTab, Chooser, Link, TabEvent, TabState};
-pub use visits::{Visit, visit};
 pub use vanish_preview_wire::{address, stream as wire, viewport};
+pub use visits::{Visit, visit};

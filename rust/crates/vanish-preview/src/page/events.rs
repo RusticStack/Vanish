@@ -194,7 +194,10 @@ pub(super) fn attach(page: &Page, session: &Session, target: Arc<str>, main: boo
     );
     let options = &page.0.options;
     if main {
-        step("Emulation.setFocusEmulationEnabled", json!({ "enabled": true }));
+        step(
+            "Emulation.setFocusEmulationEnabled",
+            json!({ "enabled": true }),
+        );
         step(
             "Emulation.setDeviceMetricsOverride",
             metrics(options.viewport, options.scale),
@@ -274,7 +277,11 @@ fn adopt_tree(page: &Page, session: &Session, target: &Arc<str>, main: bool, tre
     {
         let mut model = page.model();
         let mut next = vec![tree];
-        while let Some(FrameTree { frame, child_frames }) = next.pop() {
+        while let Some(FrameTree {
+            frame,
+            child_frames,
+        }) = next.pop()
+        {
             let own_root = !main && frame.id == *target;
             if !own_root {
                 let parent = frame.parent_id.as_ref().map(|id| model.frame_of(id));
@@ -837,9 +844,9 @@ impl Listener {
         };
         for (id, (frame, world)) in gone {
             if let Some(frame) = model.frames.get_mut(&frame)
-                && frame.context(world).is_some_and(|context| {
-                    context.id == id && context.session.is(&self.session)
-                })
+                && frame
+                    .context(world)
+                    .is_some_and(|context| context.id == id && context.session.is(&self.session))
             {
                 frame.set_context(world, None);
             }
@@ -1063,9 +1070,10 @@ impl Listener {
         if request.status == Some(204) {
             let frame = request.frame.and_then(|key| model.frames.get_mut(&key));
             if let Some(frame) = frame
-                && frame.pending.as_ref().is_some_and(|pending| {
-                    pending.request.as_ref() == Some(&event.request_id)
-                })
+                && frame
+                    .pending
+                    .as_ref()
+                    .is_some_and(|pending| pending.request.as_ref() == Some(&event.request_id))
             {
                 frame.pending = None;
                 if request.frame == Some(MAIN) {
@@ -1079,7 +1087,10 @@ impl Listener {
             return;
         }
         if let Some(key) = request.frame
-            && let Some(pending) = model.frames.get(&key).and_then(|frame| frame.pending.clone())
+            && let Some(pending) = model
+                .frames
+                .get(&key)
+                .and_then(|frame| frame.pending.clone())
             && pending.request.as_ref() == Some(&event.request_id)
         {
             let text = if event.canceled {

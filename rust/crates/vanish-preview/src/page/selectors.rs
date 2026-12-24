@@ -152,10 +152,7 @@ impl Page {
         };
         let found: Option<Token> = place
             .bridge
-            .value(
-                "find",
-                vec![place.parsed.into(), true.into(), mark.into()],
-            )
+            .value("find", vec![place.parsed.into(), true.into(), mark.into()])
             .await?;
         let Some(found) = found else { return Ok(None) };
         log.log(found.log);

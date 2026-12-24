@@ -140,9 +140,10 @@ impl Viewer {
                 ..
             } => match (action, button) {
                 (MouseAction::Move, _) => ("move", vec![x.into(), y.into()]),
-                (MouseAction::Down, MouseButton::Left) => {
-                    ("down", vec![x.into(), y.into(), (modifiers & 8 != 0).into()])
-                }
+                (MouseAction::Down, MouseButton::Left) => (
+                    "down",
+                    vec![x.into(), y.into(), (modifiers & 8 != 0).into()],
+                ),
                 (MouseAction::Up, MouseButton::Left) => ("up", vec![x.into(), y.into()]),
                 _ => return Ok(None),
             },
@@ -469,11 +470,23 @@ mod tests {
     fn keys_of_files_do_not_stay_in_a_note() {
         let key = format!("eyJh-_x.{}", "k".repeat(43));
         for (with, without) in [
-            (format!("http://h:1/api/assets/{key}/a/b.html"), "http://h:1/api/assets/a/b.html"),
-            (format!("%2Fapi%2Fassets%2F{key}%2Fa.epub"), "%2Fapi%2Fassets%2Fa.epub"),
-            (format!(r"\/api\/assets\/{}\/a", key.replace('.', r"\.")), r"\/api\/assets\/a"),
+            (
+                format!("http://h:1/api/assets/{key}/a/b.html"),
+                "http://h:1/api/assets/a/b.html",
+            ),
+            (
+                format!("%2Fapi%2Fassets%2F{key}%2Fa.epub"),
+                "%2Fapi%2Fassets%2Fa.epub",
+            ),
+            (
+                format!(r"\/api\/assets\/{}\/a", key.replace('.', r"\.")),
+                r"\/api\/assets\/a",
+            ),
             (format!("/api/assets/{key}"), "/api/assets"),
-            ("/api/assets/short.key/a".to_owned(), "/api/assets/short.key/a"),
+            (
+                "/api/assets/short.key/a".to_owned(),
+                "/api/assets/short.key/a",
+            ),
         ] {
             assert_eq!(without_keys(&with), without);
         }

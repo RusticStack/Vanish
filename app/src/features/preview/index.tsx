@@ -9,17 +9,16 @@ import { floating, session, showInPanel, startSession, type Home, type Session }
 
 export function PreviewPanel(props: PanelProps) {
   return (
-    <Each
-      of={session() ? [session()!] : []}
-      key={(session: Session) => `${session.home.key}/${session.home.thread}`}
-      else={
+    <>
+      <If when={!session()}>
         <View class="flex-1 items-center justify-center">
           <Spinner label="Opening the browser" tone="muted" />
         </View>
-      }
-    >
-      {(session) => <Panel session={session()} surface={props.surface} />}
-    </Each>
+      </If>
+      <Each of={session() ? [session()!] : []} key={(session: Session) => `${session.home.key}/${session.home.thread}`}>
+        {(session) => <Panel session={session()} surface={props.surface} />}
+      </Each>
+    </>
   );
 }
 

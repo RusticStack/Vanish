@@ -41,12 +41,13 @@ pub(crate) fn start(paths: &DataPaths) -> Preview {
 }
 
 /// Answers a path below [`stream::PATH`].
-pub(crate) async fn answer(
-    server: Arc<Server>,
-    mut request: Request<Incoming>,
-) -> Response<Body> {
+pub(crate) async fn answer(server: Arc<Server>, mut request: Request<Incoming>) -> Response<Body> {
     let query = request.uri().query().unwrap_or_default().to_owned();
-    let path = request.uri().path().strip_prefix(stream::PATH).unwrap_or_default();
+    let path = request
+        .uri()
+        .path()
+        .strip_prefix(stream::PATH)
+        .unwrap_or_default();
     match (path, request.method()) {
         ("/ws", &Method::GET) => {
             let Some(open) = Open::parse(&query) else {
@@ -54,7 +55,10 @@ pub(crate) async fn answer(
             };
             websocket(&mut request, move |socket| async move {
                 let stop = server.stop.clone();
-                server.preview.watch(&open, socket, stop.cancelled_owned()).await;
+                server
+                    .preview
+                    .watch(&open, socket, stop.cancelled_owned())
+                    .await;
             })
         }
         ("/download", &Method::GET) => download(&server, &query).await,
@@ -83,7 +87,10 @@ async fn download(server: &Server, query: &str) -> Response<Body> {
     let mut response = Response::new(body.boxed_unsync());
     let headers = response.headers_mut();
     headers.insert(CONTENT_LENGTH, size.into());
-    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
+    headers.insert(
+        CONTENT_TYPE,
+        HeaderValue::from_static("application/octet-stream"),
+    );
     response
 }
 
@@ -103,7 +110,9 @@ async fn upload(server: &Server, query: &str, mut body: Incoming) -> Response<Bo
                 Ok(None) => break,
                 Ok(Some(Err(_))) | Err(_) => return Ok(false),
             };
-            let Some(bytes) = frame.data_ref() else { continue };
+            let Some(bytes) = frame.data_ref() else {
+                continue;
+            };
             let mut bytes = &bytes[..];
             loop {
                 match reader.next(&mut bytes) {

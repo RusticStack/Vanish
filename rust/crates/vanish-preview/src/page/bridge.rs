@@ -162,7 +162,9 @@ impl Answer {
 /// As Playwright's `rewriteError`: a refusal is a document that went away, and may be tried again.
 fn rewritten(error: CdpError) -> PageError {
     match error {
-        CdpError::Refused { message, .. } if message.contains("Object reference chain is too long") => {
+        CdpError::Refused { message, .. }
+            if message.contains("Object reference chain is too long") =>
+        {
             PageError::Script(
                 "Cannot serialize result: object reference chain is too long.".to_owned(),
             )

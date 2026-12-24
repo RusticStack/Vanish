@@ -265,9 +265,7 @@ impl Context {
                             "Preview automation {operation} received an invalid {kind} ({length} characters). {guidance}"
                         )
                     }
-                    None => format!(
-                        "Preview automation {operation} received an invalid selector."
-                    ),
+                    None => format!("Preview automation {operation} received an invalid selector."),
                 },
             ),
             OperationError::NotEditable(_) => (
@@ -524,13 +522,13 @@ impl Preview {
             timeout: ICON_TIMEOUT,
             attachments: String::new(),
         };
-        let status =
-            tokio::time::timeout(ICON_TIMEOUT, self.run(request, Operation::Status)).await;
+        let status = tokio::time::timeout(ICON_TIMEOUT, self.run(request, Operation::Status)).await;
         let status = status.ok()?.ok()?;
         let url = status.get("url")?.as_str()?;
-        let web = ["http://", "https://"]
-            .iter()
-            .any(|scheme| url.get(..scheme.len()).is_some_and(|start| start.eq_ignore_ascii_case(scheme)));
+        let web = ["http://", "https://"].iter().any(|scheme| {
+            url.get(..scheme.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+        });
         (web && url.len() <= 4096).then(|| json!({ "_tag": "website", "pageUrl": url }))
     }
 
@@ -821,9 +819,7 @@ fn bounded(mut page: Value) -> (Value, String, Vec<String>) {
         page[name] = cut(&text, MAX_IDENTIFIER).into();
     }
     if long {
-        omitted.push(format!(
-            "url or title after {MAX_IDENTIFIER} characters"
-        ));
+        omitted.push(format!("url or title after {MAX_IDENTIFIER} characters"));
     }
     let mut logs: Vec<Vec<Value>> = Vec::new();
     for (name, label) in LOGS {

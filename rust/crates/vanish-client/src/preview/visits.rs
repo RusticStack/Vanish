@@ -31,10 +31,19 @@ pub fn visit(address: &str) -> Option<Visit> {
     if is_this_computer(&host) || matches!(host.as_str(), "0.0.0.0" | "[::]") {
         place.set_host(Some("localhost")).ok()?;
     }
-    let port = url.port().map(|port| format!(":{port}")).unwrap_or_default();
+    let port = url
+        .port()
+        .map(|port| format!(":{port}"))
+        .unwrap_or_default();
     let path = if url.path() == "/" { "" } else { url.path() };
-    let query = url.query().map(|query| format!("?{query}")).unwrap_or_default();
-    let fragment = url.fragment().map(|name| format!("#{name}")).unwrap_or_default();
+    let query = url
+        .query()
+        .map(|query| format!("?{query}"))
+        .unwrap_or_default();
+    let fragment = url
+        .fragment()
+        .map(|name| format!("#{name}"))
+        .unwrap_or_default();
     Some(Visit {
         label: format!("{host}{port}{path}{query}{fragment}"),
         key: place.into(),
@@ -55,6 +64,9 @@ mod tests {
         assert_eq!(held.key, visit("localhost:5173/a?b=c#d").unwrap().key);
         assert_eq!(visit("https://example.com").unwrap().label, "example.com");
         assert_eq!(visit("file:///c:/x"), None);
-        assert_eq!(visit(&format!("https://example.com/{}", "a".repeat(MAX_URL))), None);
+        assert_eq!(
+            visit(&format!("https://example.com/{}", "a".repeat(MAX_URL))),
+            None
+        );
     }
 }

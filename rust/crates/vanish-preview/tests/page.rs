@@ -72,7 +72,13 @@ impl Observer for Notes {
 impl Notes {
     async fn until(&self, wanted: &str) {
         for _ in 0..200 {
-            if self.0.lock().unwrap().iter().any(|note| note.contains(wanted)) {
+            if self
+                .0
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|note| note.contains(wanted))
+            {
                 return;
             }
             tokio::time::sleep(Duration::from_millis(25)).await;
@@ -107,7 +113,10 @@ async fn a_page_opens_answers_and_takes_a_click() {
              <a href='/next'>Next</a><iframe src='/inner' title='Inner'></iframe>\
              <script>console.log('hello', {a: 1, b: [1, 2]}, null, undefined)</script>",
         ),
-        ("/inner", "<button onclick=\"this.textContent='Inside'\">In</button>"),
+        (
+            "/inner",
+            "<button onclick=\"this.textContent='Inside'\">In</button>",
+        ),
         ("/next", "<title>Next</title><p>Second</p>"),
     ])
     .await;
@@ -115,15 +124,24 @@ async fn a_page_opens_answers_and_takes_a_click() {
     let page = running.browser.new_page(None).await.unwrap();
     let notes = Arc::new(Notes::default());
     page.observe(notes.clone());
-    page.goto(&site.url("/"), WaitUntil::Load, PATIENCE).await.unwrap();
+    page.goto(&site.url("/"), WaitUntil::Load, PATIENCE)
+        .await
+        .unwrap();
     assert_eq!(page.title().await, "Shop");
     let tree = aria(&page).await;
     println!("{tree}");
-    assert!(tree.contains("heading \"Fruit\" [level=1] [ref=e2]"), "{tree}");
+    assert!(
+        tree.contains("heading \"Fruit\" [level=1] [ref=e2]"),
+        "{tree}"
+    );
     assert!(tree.contains("button \"In\" [ref=f1e2]"), "{tree}");
-    notes.until("log: hello {a: 1, b: Array(2)} null undefined").await;
+    notes
+        .until("log: hello {a: 1, b: Array(2)} null undefined")
+        .await;
 
-    click(&page, "role=button[name=\"Buy\"]", PATIENCE).await.unwrap();
+    click(&page, "role=button[name=\"Buy\"]", PATIENCE)
+        .await
+        .unwrap();
     assert_eq!(page.title().await, "Bought");
     click(&page, "aria-ref=f1e2", PATIENCE).await.unwrap();
     let tree = aria(&page).await;
@@ -153,11 +171,16 @@ async fn a_click_says_why_it_could_not_happen() {
     .await;
     let running = started().await;
     let page = running.browser.new_page(None).await.unwrap();
-    page.goto(&site.url("/"), WaitUntil::Load, PATIENCE).await.unwrap();
+    page.goto(&site.url("/"), WaitUntil::Load, PATIENCE)
+        .await
+        .unwrap();
     let short = Duration::from_millis(600);
     for (selector, reason) in [
         ("text=Off", "element is not enabled"),
-        ("#under", "<div id=\"cover\"></div> intercepts pointer events"),
+        (
+            "#under",
+            "<div id=\"cover\"></div> intercepts pointer events",
+        ),
         ("#none", "waiting for locator('#none')"),
     ] {
         match click(&page, selector, short).await {
@@ -198,7 +221,9 @@ async fn fields_lists_drags_and_frames_of_other_sites_work() {
     .await;
     let running = started().await;
     let page = running.browser.new_page(None).await.unwrap();
-    page.goto(&site.url("/"), WaitUntil::Load, PATIENCE).await.unwrap();
+    page.goto(&site.url("/"), WaitUntil::Load, PATIENCE)
+        .await
+        .unwrap();
     let progress = Progress::new("test", PATIENCE);
     let name = page.selector("#name").await.unwrap();
     let field = page.attached(&name, &progress).await.unwrap();
@@ -217,12 +242,21 @@ async fn fields_lists_drags_and_frames_of_other_sites_work() {
         page.selector("#to").await.unwrap(),
     );
     page.drag(&from, &to, 5, &progress).await.unwrap();
-    click(&page, "iframe >> internal:control=enter-frame >> text=Deep", PATIENCE)
-        .await
-        .unwrap();
+    click(
+        &page,
+        "iframe >> internal:control=enter-frame >> text=Deep",
+        PATIENCE,
+    )
+    .await
+    .unwrap();
     let tree = aria(&page).await;
     println!("{tree}");
-    for part in ["Ada Löwe!", "Dropped", "option \"Large\" [selected]", "button \"Reached\""] {
+    for part in [
+        "Ada Löwe!",
+        "Dropped",
+        "option \"Large\" [selected]",
+        "button \"Reached\"",
+    ] {
         assert!(tree.contains(part), "{part} in {tree}");
     }
     running.browser.close().await;
@@ -247,12 +281,17 @@ async fn dialogs_windows_downloads_and_errors_are_reported() {
     let page = running.browser.new_page(Some(&context)).await.unwrap();
     let notes = Arc::new(Notes::default());
     page.observe(notes.clone());
-    page.goto(&site.url("/"), WaitUntil::Load, PATIENCE).await.unwrap();
+    page.goto(&site.url("/"), WaitUntil::Load, PATIENCE)
+        .await
+        .unwrap();
 
     let asking = page.clone();
     let ask = tokio::spawn(async move { click(&asking, "text=Ask", PATIENCE).await });
     notes.until("alert Sure?").await;
-    assert_eq!(page.with_dialog(|dialog| dialog.message.to_owned()), Some("Sure?".to_owned()));
+    assert_eq!(
+        page.with_dialog(|dialog| dialog.message.to_owned()),
+        Some("Sure?".to_owned())
+    );
     page.answer_dialog(true, None).await.unwrap();
     ask.await.unwrap().unwrap();
     assert_eq!(page.title().await, "Answered");
@@ -270,7 +309,9 @@ async fn dialogs_windows_downloads_and_errors_are_reported() {
     notes.until("download a.bin").await;
     click(&page, "text=Empty", PATIENCE).await.unwrap();
     assert_eq!(page.url(), site.url("/"));
-    let refused = page.goto("http://127.0.0.1:1/", WaitUntil::Load, PATIENCE).await;
+    let refused = page
+        .goto("http://127.0.0.1:1/", WaitUntil::Load, PATIENCE)
+        .await;
     println!("{refused:?}");
     assert!(refused.unwrap_err().to_string().contains("net::ERR_"));
     println!("{:#?}", notes.0.lock().unwrap());

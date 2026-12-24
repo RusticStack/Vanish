@@ -182,7 +182,10 @@ mod tests {
         assert_eq!(prefix("a😀b", 3), "a😀");
         let flags = "🇳🇱".repeat(200);
         assert_eq!(title(&flags), "🇳🇱".repeat(128));
-        assert_eq!(title(&format!("a{flags}")), format!("a{}", "🇳🇱".repeat(127)));
+        assert_eq!(
+            title(&format!("a{flags}")),
+            format!("a{}", "🇳🇱".repeat(127))
+        );
         assert_eq!(graphemes("👩‍👩‍👧é!", 2), "👩‍👩‍👧é");
     }
 

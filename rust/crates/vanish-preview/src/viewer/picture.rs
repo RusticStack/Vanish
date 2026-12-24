@@ -166,7 +166,9 @@ mod tests {
 
     #[test]
     fn the_size_of_a_picture_is_in_its_header() {
-        let mut picture = vec![0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xff, 0xc0, 0, 9, 8];
+        let mut picture = vec![
+            0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xff, 0xc0, 0, 9, 8,
+        ];
         picture.extend([0x06, 0x40, 0x0a, 0x00, 3, 0]);
         assert_eq!(
             jpeg_size(&picture),

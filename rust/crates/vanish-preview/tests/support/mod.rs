@@ -62,9 +62,13 @@ pub fn preview_with(idle: Option<Duration>, unwatched: Option<Duration>) -> Runn
 pub fn end(pid: u32) {
     let pid = pid.to_string();
     let ended = if cfg!(windows) {
-        std::process::Command::new("taskkill").args(["/F", "/PID", &pid]).output()
+        std::process::Command::new("taskkill")
+            .args(["/F", "/PID", &pid])
+            .output()
     } else {
-        std::process::Command::new("kill").args(["-9", &pid]).output()
+        std::process::Command::new("kill")
+            .args(["-9", &pid])
+            .output()
     };
     assert!(ended.unwrap().status.success());
 }
@@ -93,7 +97,9 @@ impl Running {
 
     pub async fn snapshot(&self, session: &str, image: bool) -> ToolAnswer {
         let input = json!({ "includeImage": image });
-        self.preview.tool(&caller(session), "preview_snapshot", input).await
+        self.preview
+            .tool(&caller(session), "preview_snapshot", input)
+            .await
     }
 
     /// The value of an expression in the agent's tab.
@@ -105,7 +111,9 @@ impl Running {
     /// Opens a tab as the user does.
     pub fn open(&self, url: &str) -> PreviewSessionSnapshot {
         let input = json!({ "threadId": "thread-1", "url": url });
-        self.preview.open(serde_json::from_value(input).unwrap()).unwrap()
+        self.preview
+            .open(serde_json::from_value(input).unwrap())
+            .unwrap()
     }
 }
 
@@ -133,7 +141,9 @@ impl Viewer {
             let (_, socket) = ws::accept(far, Compression::Off).await.unwrap();
             preview.watch(&open, socket, std::future::pending()).await;
         });
-        let socket = ws::connect(near, "localhost", "/", &[], Compression::Off).await.unwrap();
+        let socket = ws::connect(near, "localhost", "/", &[], Compression::Off)
+            .await
+            .unwrap();
         let (reader, writer) = socket.split();
         Self {
             reader,

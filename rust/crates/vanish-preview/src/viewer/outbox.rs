@@ -230,7 +230,11 @@ mod tests {
         assert_eq!(sent.release, None);
         assert_eq!(outbox.put(picture(2)), None);
         assert!(outbox.take(at(10)).picture.is_none());
-        assert_eq!(outbox.put(picture(3)), Some(2), "the browser goes on without it");
+        assert_eq!(
+            outbox.put(picture(3)),
+            Some(2),
+            "the browser goes on without it"
+        );
         assert_eq!(outbox.acked(at(20)), None, "the probe");
         assert!(outbox.take(at(20)).picture.is_none());
         assert_eq!(outbox.acked(at(200)), Some(1));

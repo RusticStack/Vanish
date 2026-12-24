@@ -8,9 +8,9 @@ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::runtime::Handle;
 use tokio::sync::broadcast;
 use vanish_contracts::{
-    PreviewAdjustInput, PreviewClearProfileError, PreviewCloseInput,
-    PreviewError, PreviewEvent, PreviewListResult, PreviewOpenInput, PreviewReportProfilesInput,
-    PreviewResizeInput, PreviewSessionSnapshot, lit,
+    PreviewAdjustInput, PreviewClearProfileError, PreviewCloseInput, PreviewError, PreviewEvent,
+    PreviewListResult, PreviewOpenInput, PreviewReportProfilesInput, PreviewResizeInput,
+    PreviewSessionSnapshot, lit,
 };
 use vanish_preview_wire::address::{self, AddressError};
 use vanish_preview_wire::stream::Open;
@@ -372,7 +372,10 @@ fn safe_name(name: &str) -> String {
         stem.to_ascii_uppercase().as_str(),
         "CON" | "PRN" | "AUX" | "NUL"
     ) || (stem.len() == 4
-        && matches!(stem.get(..3).map(str::to_ascii_uppercase).as_deref(), Some("COM" | "LPT")));
+        && matches!(
+            stem.get(..3).map(str::to_ascii_uppercase).as_deref(),
+            Some("COM" | "LPT")
+        ));
     if safe.is_empty() || device {
         format!("file{safe}")
     } else {

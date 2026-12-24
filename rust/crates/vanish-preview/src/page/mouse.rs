@@ -19,13 +19,7 @@ pub(crate) struct Input {
 /// See [`Page::mouse`].
 pub struct Mouse<'a>(pub(super) &'a Page);
 
-fn event(
-    kind: &str,
-    input: &Input,
-    button: &str,
-    buttons: u32,
-    clicks: u32,
-) -> serde_json::Value {
+fn event(kind: &str, input: &Input, button: &str, buttons: u32, clicks: u32) -> serde_json::Value {
     json!({
         "type": kind,
         "button": button,
@@ -103,7 +97,8 @@ impl Mouse<'_> {
         if input.drag.is_some() {
             return input.drop_drag(self.0).await;
         }
-        self.send(event("mouseReleased", &input, "left", 0, 1)).await
+        self.send(event("mouseReleased", &input, "left", 0, 1))
+            .await
     }
 
     /// Everything of a click is sent at once, so that a page that reacts to its first part cannot

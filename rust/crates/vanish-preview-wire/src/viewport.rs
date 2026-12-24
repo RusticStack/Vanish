@@ -2,8 +2,8 @@
 
 use vanish_contracts::{
     PreviewAutomationResizeInput, PreviewAutomationResizeInputMode,
-    PreviewAutomationResizeInputOrientation, PreviewViewportSetting,
-    PreviewViewportSettingFill, PreviewViewportSettingFreeform, PreviewViewportSettingPreset,
+    PreviewAutomationResizeInputOrientation, PreviewViewportSetting, PreviewViewportSettingFill,
+    PreviewViewportSettingFreeform, PreviewViewportSettingPreset,
     PreviewViewportSettingPresetPresetId as PresetId, lit,
 };
 
@@ -43,21 +43,81 @@ const fn preset(
 pub const PRESETS: [Preset; 17] = [
     preset(PresetId::IphoneSe, "iPhone SE", Category::Phone, 375, 667),
     preset(PresetId::IphoneXr, "iPhone XR", Category::Phone, 414, 896),
-    preset(PresetId::Iphone12Pro, "iPhone 12 Pro", Category::Phone, 390, 844),
-    preset(PresetId::Iphone14ProMax, "iPhone 14 Pro Max", Category::Phone, 430, 932),
+    preset(
+        PresetId::Iphone12Pro,
+        "iPhone 12 Pro",
+        Category::Phone,
+        390,
+        844,
+    ),
+    preset(
+        PresetId::Iphone14ProMax,
+        "iPhone 14 Pro Max",
+        Category::Phone,
+        430,
+        932,
+    ),
     preset(PresetId::Pixel7, "Pixel 7", Category::Phone, 412, 915),
-    preset(PresetId::SamsungGalaxyS8Plus, "Samsung Galaxy S8+", Category::Phone, 360, 740),
-    preset(PresetId::SamsungGalaxyS20Ultra, "Samsung Galaxy S20 Ultra", Category::Phone, 412, 915),
+    preset(
+        PresetId::SamsungGalaxyS8Plus,
+        "Samsung Galaxy S8+",
+        Category::Phone,
+        360,
+        740,
+    ),
+    preset(
+        PresetId::SamsungGalaxyS20Ultra,
+        "Samsung Galaxy S20 Ultra",
+        Category::Phone,
+        412,
+        915,
+    ),
     preset(PresetId::IpadMini, "iPad Mini", Category::Tablet, 768, 1024),
     preset(PresetId::IpadAir, "iPad Air", Category::Tablet, 820, 1180),
     preset(PresetId::IpadPro, "iPad Pro", Category::Tablet, 1024, 1366),
-    preset(PresetId::SurfacePro7, "Surface Pro 7", Category::Tablet, 912, 1368),
-    preset(PresetId::SurfaceDuo, "Surface Duo", Category::Phone, 540, 720),
-    preset(PresetId::GalaxyZFold5, "Galaxy Z Fold 5", Category::Phone, 344, 882),
-    preset(PresetId::AsusZenbookFold, "Asus Zenbook Fold", Category::Tablet, 853, 1280),
-    preset(PresetId::SamsungGalaxyA5171, "Samsung Galaxy A51/71", Category::Phone, 412, 914),
+    preset(
+        PresetId::SurfacePro7,
+        "Surface Pro 7",
+        Category::Tablet,
+        912,
+        1368,
+    ),
+    preset(
+        PresetId::SurfaceDuo,
+        "Surface Duo",
+        Category::Phone,
+        540,
+        720,
+    ),
+    preset(
+        PresetId::GalaxyZFold5,
+        "Galaxy Z Fold 5",
+        Category::Phone,
+        344,
+        882,
+    ),
+    preset(
+        PresetId::AsusZenbookFold,
+        "Asus Zenbook Fold",
+        Category::Tablet,
+        853,
+        1280,
+    ),
+    preset(
+        PresetId::SamsungGalaxyA5171,
+        "Samsung Galaxy A51/71",
+        Category::Phone,
+        412,
+        914,
+    ),
     preset(PresetId::NestHub, "Nest Hub", Category::Tablet, 1024, 600),
-    preset(PresetId::NestHubMax, "Nest Hub Max", Category::Tablet, 1280, 800),
+    preset(
+        PresetId::NestHubMax,
+        "Nest Hub Max",
+        Category::Tablet,
+        1280,
+        800,
+    ),
 ];
 
 /// The steps of the page's zoom.

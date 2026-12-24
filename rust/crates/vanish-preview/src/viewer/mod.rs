@@ -249,7 +249,9 @@ impl Viewer {
         let Some(picture) = picture else { return };
         let at = {
             let mut video = lock(&self.video);
-            let at = video.next_ack.map_or_else(Instant::now, |at| at.max(Instant::now()));
+            let at = video
+                .next_ack
+                .map_or_else(Instant::now, |at| at.max(Instant::now()));
             video.next_ack = Some(at + ACK_INTERVAL);
             at
         };
@@ -257,10 +259,9 @@ impl Viewer {
             let mut video = lock(&viewer.video);
             video.waiting = video.waiting.saturating_sub(1);
             drop(video);
-            viewer.session.post(
-                "Page.screencastFrameAck",
-                json!({ "sessionId": picture }),
-            );
+            viewer
+                .session
+                .post("Page.screencastFrameAck", json!({ "sessionId": picture }));
         };
         if at <= Instant::now() {
             acknowledge(self);

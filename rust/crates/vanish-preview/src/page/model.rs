@@ -345,9 +345,10 @@ impl Model {
         };
         let previous = std::mem::replace(&mut frame.url, url.clone());
         // A later navigation may already be under way.
-        frame.pending = frame.pending.take().filter(|pending| {
-            pending.document.is_some() && pending.document != document
-        });
+        frame.pending = frame
+            .pending
+            .take()
+            .filter(|pending| pending.document.is_some() && pending.document != document);
         frame.lifecycle = Lifecycle::default();
         if key == MAIN && !previous.is_empty() && previous != "about:blank" {
             frame.seq = seq;
