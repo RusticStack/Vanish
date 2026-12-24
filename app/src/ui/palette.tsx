@@ -155,15 +155,17 @@ export function CommandPalette(props: {
           const item = find(entry.id);
           return (
             <View class="min-w-0 flex-1 flex-row items-center gap-2">
-              {item?.icon ? <Icon name={item.icon} /> : null}
+              <If when={item?.icon}>{(icon) => <Icon name={icon()} />}</If>
               <Text class="shrink-0 text-sm text-popover-foreground truncate">
                 {entry.label}
               </Text>
               <Text class="min-w-0 flex-1 text-xs text-muted-foreground truncate">
                 {item?.detail ?? ""}
               </Text>
-              {item?.keys ? <Kbd keys={item.keys} /> : null}
-              {item?.more ? <Icon name="chevron-right" size="sm" /> : null}
+              <If when={item?.keys}>{(keys) => <Kbd keys={keys()} />}</If>
+              <If when={item?.more}>
+                <Icon name="chevron-right" size="sm" />
+              </If>
             </View>
           );
         }}

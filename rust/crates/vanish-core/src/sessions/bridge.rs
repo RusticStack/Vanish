@@ -119,6 +119,7 @@ impl Default for ChildOrdinals {
 }
 
 impl ChildOrdinals {
+    #[allow(clippy::should_implement_trait)] // It never ends, so it is no iterator.
     pub fn next(&mut self) -> u64 {
         let ordinal = self.next;
         self.next += 1;

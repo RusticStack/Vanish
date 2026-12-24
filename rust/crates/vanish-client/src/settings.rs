@@ -265,7 +265,7 @@ impl Settings {
         let on_server = read(&server.shown, path);
         let mut layers = vec![(Source::BuiltIn, built_in.clone())];
         if let Some(project) = scope.project() {
-            if let Some(value) = server.from_project_file(project, path) {
+            if let Some(value) = server.project_file_value(project, path) {
                 layers.push((Source::ProjectFile, value));
             }
             if on_server != built_in {
@@ -470,7 +470,7 @@ impl Server {
         }
     }
 
-    fn from_project_file(&self, project: &str, path: &str) -> Option<Value> {
+    fn project_file_value(&self, project: &str, path: &str) -> Option<Value> {
         PROJECT_FILE_KEYS.iter().find(|(key, _)| *key == path)?;
         self.project_files.get(project)?.get(path).cloned()
     }
@@ -486,7 +486,7 @@ impl Server {
             if on_server.is_null()
                 && let Some((_, otherwise)) = PROJECT_FILE_KEYS.iter().find(|(key, _)| *key == path)
             {
-                return match self.from_project_file(project, path) {
+                return match self.project_file_value(project, path) {
                     Some(value) => (value, Source::ProjectFile),
                     None => ((*otherwise).into(), Source::BuiltIn),
                 };
