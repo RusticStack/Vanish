@@ -4,7 +4,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -19,10 +19,10 @@ use vanish_contracts::{
 use vanish_core::Env;
 use vanish_core::ids::RandomIds;
 use vanish_core::model::{
-    BoxFuture, ProviderAdapter, ProviderError, ProviderResult, ProviderSession, RequestAnswer,
-    RollbackTarget, SteerInput, TerminalStatus, TurnInput, TurnMessage, Update,
+    BoxFuture, ProviderAdapter, ProviderError, ProviderErrorKind, ProviderResult, ProviderSession,
+    RequestAnswer, RollbackTarget, SteerInput, TerminalStatus, TurnInput, TurnMessage, Update,
 };
-use vanish_core::sessions::claude::{ClaudeAdapter, ClaudeApp, ClaudeConfig};
+use vanish_core::sessions::claude::{ClaudeAdapter, ClaudeApp, ClaudeConfig, Skill};
 use vanish_core::sessions::mcp::{McpSession, McpSessions, McpStartupFailure};
 use vanish_core::testing::{FixedClock, FixedSettings, empty_store};
 
@@ -66,6 +66,14 @@ impl McpSessions for App {
 impl ClaudeApp for App {
     fn message_uuid(&self) -> Option<String> {
         self.uuids.lock().unwrap().pop_front()
+    }
+
+    fn skills<'a>(&'a self, _: Option<&'a str>) -> BoxFuture<'a, HashMap<String, Skill>> {
+        let skill = Skill {
+            path: "/skills/full-send".to_owned(),
+            user_invocation_only: false,
+        };
+        Box::pin(async { HashMap::from([("full-send".to_owned(), skill)]) })
     }
 }
 
@@ -716,6 +724,75 @@ fn sorted(value: Value) -> Value {
     }
 }
 
+/// The program holds a skill for a turn of its own, so a message that calls one is not steered
+/// into another.
+#[tokio::test]
+async fn a_message_that_calls_a_skill_waits_for_a_turn_of_its_own() {
+    const CALLS: &str = "then fix it with $full-send . Ask it";
+    let claude = worker();
+    let dir = tempfile::tempdir().unwrap();
+    let env = env(dir.path()).await;
+    let name = "message_steering";
+    let model = "claude-sonnet-4-6";
+    let policy = policy(name, &dir.path().display().to_string());
+    let opened = adapter(&env, &claude, name, 0, VecDeque::new())
+        .open(vanish_core::model::OpenSession {
+            thread_id: serde_json::from_value(json!(THREAD)).unwrap(),
+            provider_session_id: serde_json::from_value(json!("session-0")).unwrap(),
+            model_selection: serde_json::from_value(selection(model)).unwrap(),
+            runtime_policy: serde_json::from_value(policy.clone()).unwrap(),
+            title: None,
+            provider_thread: None,
+            resume_from_session: None,
+            initial_native_thread_id: Some("05f72f7d-81d5-4db9-a3cf-234191cf79f9".to_owned()),
+            imported_native_session: false,
+            fork_native_session: false,
+            restart_continuation_run_id: None,
+        })
+        .await
+        .unwrap();
+    let mut seen = Seen {
+        provider_thread: Some(*opened.provider_thread),
+        ..Seen::default()
+    };
+    let mut run = Run {
+        session: opened.session,
+        updates: opened.updates,
+    };
+    let mut answers = VecDeque::new();
+    // With no turn running, nothing has to wait.
+    assert!(!run.session.needs_own_turn(CALLS.to_owned()).await);
+    let first = "Respond with exactly: steering fixture initial response";
+    let input = turn_input(&mut seen, model, &policy, first, false);
+    run.session.start_turn(input).await.unwrap();
+    for _ in 0..100 {
+        if !seen.turns.is_empty() {
+            break;
+        }
+        drain(&mut run, &mut seen, &mut answers, true).await;
+    }
+    assert!(run.session.needs_own_turn(CALLS.to_owned()).await);
+    let other = "also check $HOME/cache and $unknown-skill";
+    assert!(!run.session.needs_own_turn(other.to_owned()).await);
+    let steer = |seen: &Seen, text: &str| SteerInput {
+        run_id: serde_json::from_value(json!("run-1")).unwrap(),
+        provider_turn_id: seen.turns.last().expect("a turn to steer").id.clone(),
+        message: message(100, text, false),
+        model_selection: None,
+        app_context: Vec::new(),
+        requeued_if_unread: false,
+    };
+    let declined = run.session.steer(steer(&seen, CALLS)).await.unwrap_err();
+    assert_eq!(declined.kind, ProviderErrorKind::SteerDeclined);
+    // The fake plays on only for the recorded steer, so nothing was sent before it.
+    let recorded = "Actually, respond with exactly: steering fixture observed";
+    run.session.steer(steer(&seen, recorded)).await.unwrap();
+    drain(&mut run, &mut seen, &mut answers, false).await;
+    assert_eq!(seen.runs, ["completed"]);
+    assert_eq!(seen.problems, Vec::<String>::new());
+    run.session.close().await.unwrap();
+}
+
 /// A chat brought over from elsewhere has the program's conversation but no session of ours. Its
 /// first message continues that conversation in the account's folder, or a copy of it.
 #[tokio::test]
@@ -795,6 +872,158 @@ async fn an_imported_chat_resumes_the_programs_conversation() {
             assert_eq!(stored, NATIVE);
         }
     }
+}
+
+/// A chat on the scripted fake, whose prompts are commands.
+struct Scripted {
+    run: Run,
+    seen: Seen,
+    env: Env,
+    _dir: tempfile::TempDir,
+}
+
+impl Scripted {
+    const MODEL: &str = "claude-sonnet-4-6";
+
+    async fn open() -> (Self, Value) {
+        let dir = tempfile::tempdir().unwrap();
+        let env = env(dir.path()).await;
+        let policy = policy("simple", &dir.path().display().to_string());
+        let adapter =
+            ClaudeAdapter::new(env.clone(), config(&worker()), Arc::new(App::default())).unwrap();
+        let opened = adapter
+            .open(vanish_core::model::OpenSession {
+                thread_id: serde_json::from_value(json!(THREAD)).unwrap(),
+                provider_session_id: serde_json::from_value(json!("session-a")).unwrap(),
+                model_selection: serde_json::from_value(selection(Self::MODEL)).unwrap(),
+                runtime_policy: serde_json::from_value(policy.clone()).unwrap(),
+                title: None,
+                provider_thread: None,
+                resume_from_session: None,
+                initial_native_thread_id: None,
+                imported_native_session: false,
+                fork_native_session: false,
+                restart_continuation_run_id: None,
+            })
+            .await
+            .unwrap();
+        let seen = Seen {
+            provider_thread: Some(*opened.provider_thread),
+            ..Seen::default()
+        };
+        let run = Run {
+            session: opened.session,
+            updates: opened.updates,
+        };
+        let scripted = Self {
+            run,
+            seen,
+            env,
+            _dir: dir,
+        };
+        (scripted, policy)
+    }
+
+    async fn start(&mut self, policy: &Value, command: &str) -> Result<(), String> {
+        let input = turn_input(&mut self.seen, Self::MODEL, policy, command, false);
+        let started = self.run.session.start_turn(input).await;
+        self.seen.active = started.is_ok();
+        started.map_err(|error| error.message)
+    }
+
+    /// Runs a command and whatever the program goes on with by itself.
+    async fn turn(&mut self, policy: &Value, command: &str) {
+        self.start(policy, command).await.unwrap();
+        let mut answers = VecDeque::new();
+        drain(&mut self.run, &mut self.seen, &mut answers, false).await;
+        continuations(
+            &mut self.run,
+            &mut self.seen,
+            &mut answers,
+            Self::MODEL,
+            policy,
+        )
+        .await;
+        assert_eq!(self.seen.problems, Vec::<String>::new());
+    }
+
+    fn pending(&self) -> Vec<String> {
+        let thread = self.seen.provider_thread.as_ref().unwrap();
+        let tasks = serde_json::to_value(&thread.pending_background_tasks).unwrap();
+        let tasks = tasks.as_array().cloned().unwrap_or_default();
+        tasks
+            .iter()
+            .map(|task| task["taskId"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    fn said(&self, text: &str) -> bool {
+        self.seen.items.iter().any(|(_, item)| item["text"] == text)
+    }
+}
+
+#[tokio::test]
+async fn a_change_that_would_end_background_work_is_refused() {
+    let (mut chat, policy) = Scripted::open().await;
+    chat.turn(&policy, "serve").await;
+    assert_eq!(chat.pending(), ["b1"]);
+    let mut asking = policy.clone();
+    asking["runtimeMode"] = json!("approval-required");
+    let refused = chat.start(&asking, "echo changed").await.unwrap_err();
+    assert!(
+        refused.contains("this model or setting change would cancel"),
+        "{refused}"
+    );
+    // The process stays, and with it what runs in it.
+    chat.turn(&policy, "echo still here").await;
+    assert!(chat.said("still here"));
+    assert_eq!(chat.pending(), ["b1"]);
+}
+
+#[tokio::test]
+async fn a_message_moves_the_command_it_waits_on_to_the_background() {
+    let (mut chat, policy) = Scripted::open().await;
+    chat.start(&policy, "long").await.unwrap();
+    while !chat
+        .seen
+        .items
+        .iter()
+        .any(|(_, item)| item["type"] == "command_execution")
+    {
+        let update = chat.run.updates.recv().await.unwrap().unwrap();
+        chat.seen.apply(update);
+    }
+    chat.run
+        .session
+        .steer(vanish_core::model::SteerInput {
+            run_id: serde_json::from_value(json!("run-1")).unwrap(),
+            provider_turn_id: chat.seen.turns[0].id.clone(),
+            message: message(2, "read me", false),
+            model_selection: None,
+            app_context: Vec::new(),
+            requeued_if_unread: false,
+        })
+        .await
+        .unwrap();
+    drain(&mut chat.run, &mut chat.seen, &mut VecDeque::new(), false).await;
+    assert_eq!(chat.seen.problems, Vec::<String>::new());
+    assert!(chat.said("moved toolu_l"));
+}
+
+#[tokio::test]
+async fn a_wakeup_that_has_fired_is_no_longer_pending() {
+    let (mut chat, policy) = Scripted::open().await;
+    let now = chat.env.clock.now().epoch_millis();
+    let wakeup = ["claude-scheduled-wakeup"];
+    // Far off: the program went on for something else.
+    chat.turn(&policy, &format!("wake {}", now + 3_600_000))
+        .await;
+    assert_eq!(chat.pending(), wakeup);
+    // The program fires up to a minute early.
+    chat.turn(&policy, &format!("wake {}", now + 60_000)).await;
+    assert_eq!(chat.pending(), Vec::<String>::new());
+    chat.turn(&policy, &format!("wake {}", now - 1_000)).await;
+    assert_eq!(chat.pending(), Vec::<String>::new());
 }
 
 /// What differs between the records of one recording and the adapter's own.

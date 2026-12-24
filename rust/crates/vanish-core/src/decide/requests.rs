@@ -609,8 +609,8 @@ fn record_reply(
         meta,
         EventBody::MessageUpdated(Box::new(OrchestrationV2ConversationMessage {
             notification: None,
-            created_by: created_by,
-            creation_source: creation_source,
+            created_by,
+            creation_source,
             scheduled_task_id: None,
             follows_thread_selection: None,
             sender_thread_id: None,
