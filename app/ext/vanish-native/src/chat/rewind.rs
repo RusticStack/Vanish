@@ -4,7 +4,7 @@ use nsh_core::prelude::*;
 use vanish_client::composer::{self as logic, FileKind, Prepared};
 use vanish_client::contracts::{ChatAttachment, OrchestrationV2TurnItem as Item};
 use vanish_client::{ChatKey, ThreadCommand};
-use vanish_timeline::{RewindTarget, Timeline};
+use vanish_timeline::{RewindFiles, RewindTarget, Timeline};
 
 use super::media::{self, Copies};
 use crate::composer;
@@ -36,6 +36,22 @@ fn count(turn: f64) -> u64 {
 
 pub fn target(timeline: &Timeline, turn: f64) -> Option<RewindTarget> {
     timeline.rewind_target(count(turn))
+}
+
+/// What goes back on disk with a message, when that is wanted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum ChatRewindFiles {
+    /// Every file.
+    Files,
+    /// The repositories of a task folder; the project folder in it stays as it is.
+    Repositories,
+}
+
+pub fn files(timeline: &Timeline, turn: f64) -> Option<ChatRewindFiles> {
+    Some(match target(timeline, turn)?.files? {
+        RewindFiles::All => ChatRewindFiles::Files,
+        RewindFiles::Repositories => ChatRewindFiles::Repositories,
+    })
 }
 
 impl Rewind {

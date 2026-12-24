@@ -14,15 +14,22 @@ const invented = () => {
 };
 const live = invented() ? test.skip : test;
 
-const start = async () => {
-  const app = await open("../../../App.tsx", { platform: "windows", width: 1280, height: 800, storage: { "vanish.settings": JSON.stringify({ introSeen: true }) } });
+const connected = async () => {
+  const app = await open("../../../App.tsx", { platform: "windows", width: 1280, height: 800, storage: { "vanish.settings": JSON.stringify({ introSeen: true, confirmTerminalClose: false }) } });
   await app.waitFor("role:button[Terminal chat]", { timeout: 60_000 });
-  await app.press("role:button[Terminal chat]");
-  await app.keyboard.press("ctrl+j");
-  await app.waitFor("label:Terminal 1", { timeout: 30_000 });
   return app;
 };
-type App = Awaited<ReturnType<typeof start>>;
+type App = Awaited<ReturnType<typeof connected>>;
+const terminals = async (app: App) => {
+  await app.keyboard.press("ctrl+j");
+  await app.waitFor("label:Terminal 1", { timeout: 30_000 });
+};
+const start = async () => {
+  const app = await connected();
+  await app.press("role:button[Terminal chat]");
+  await terminals(app);
+  return app;
+};
 
 const keys: Record<string, string> = { " ": "space" };
 const type = async (app: App, line: string) => {
@@ -54,6 +61,42 @@ live("a shell answers, ends with its code and starts again", async () => {
   await app.press("role:button[Restart]");
   await app.waitUntil(() => !app.shows("The shell ended with code 3."), { timeout: 30_000 });
 });
+
+live(
+  "the terminals of an unsent chat are there once it is sent, and an action ends with its chat",
+  async () => {
+    const app = await connected();
+    await app.keyboard.press("ctrl+n");
+    await app.press("id:model");
+    await app.type("label:Search models", "Repeats the message");
+    await app.keyboard.press("enter");
+    await terminals(app);
+    await run(app, "echo before-sending");
+    await app.type("id:message", "Look at the terminal");
+    await app.press("id:send");
+    await app.waitFor("You wrote: Look at the terminal", { timeout: 60_000 });
+    await find(app, "before-sending");
+    await app.waitUntil(() => found(app) >= 2, { timeout: 30_000 });
+    await app.keyboard.press("escape");
+
+    // The action runs until the chat settles.
+    await app.press("role:button[Run Serve]");
+    await app.waitFor("role:tab[Terminal 2]", { timeout: 30_000 });
+    await app.drag("id:message", { x: 0, y: 0 });
+    await app.keyboard.press("ctrl+k");
+    await app.type("label:Commands", "settle thread");
+    await app.keyboard.press("enter");
+    await app.waitUntil(() => !app.shows("role:tab[Terminal 2]"), { timeout: 60_000 });
+
+    // The next new chat begins with none of them.
+    await app.keyboard.press("ctrl+n");
+    await app.waitUntil(() => !app.shows("role:region[Terminal drawer]"));
+    await terminals(app);
+    await find(app, "before-sending");
+    await app.waitFor("No results");
+  },
+  180_000,
+);
 
 live(
   "a program that prints a lot neither stops the app nor the keyboard",

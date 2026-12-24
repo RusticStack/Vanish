@@ -1,5 +1,5 @@
-//! The skills of the folders in `skills-cases.json`, compared with those the TypeScript found
-//! (`tests/fixtures/skills.ts`).
+//! The skills of the folders in `skills-cases.json`, compared with those recorded in
+//! `skills.jsonl`.
 
 use std::path::{Path, PathBuf};
 

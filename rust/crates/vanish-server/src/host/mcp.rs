@@ -1,5 +1,6 @@
 //! What the agents' tools ask of the server besides its services.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
 use serde_json::{Value, json};
@@ -14,7 +15,9 @@ use vanish_core::model::BoxFuture;
 use vanish_core::pulls::PullRequests;
 use vanish_core::sessions::Sessions;
 use vanish_github::pull::{PullRef, PullRequest};
-use vanish_mcp::host::{Bridge, Browser, BrowserAnswer, Fresh, Host, Saved, SecretError};
+use vanish_mcp::host::{
+    AgentConfig, Bridge, Browser, BrowserAnswer, ConfigFormat, Fresh, Host, Saved, SecretError,
+};
 use vanish_mcp::token::Origin;
 use vanish_preview::{Preview, ToolCaller, ToolContent};
 use vanish_providers::registry::Providers;
@@ -131,7 +134,9 @@ impl Host for ToolHost {
     fn checkout_changed(&self, path: &str) {
         let (source, path) = (Arc::downgrade(&self.source), path.to_owned());
         self.runtime.spawn(async move {
-            let Some(source) = Weak::upgrade(&source) else { return };
+            let Some(source) = Weak::upgrade(&source) else {
+                return;
+            };
             if let Err(error) = source.broadcaster.refresh_status(&path, true).await {
                 tracing::debug!(%error, path, "could not read a changed checkout");
             }
@@ -149,6 +154,36 @@ impl Host for ToolHost {
     /// Those of the login shell are this process's own, see `login`.
     fn variable(&self, name: &str) -> Option<String> {
         std::env::var(name).ok()
+    }
+
+    /// Not Claude's: the file with its servers holds its account as well.
+    fn agent_configs(&self) -> (Vec<AgentConfig>, PathBuf) {
+        let mut configs: Vec<AgentConfig> = Vec::new();
+        for account in self.providers.accounts() {
+            let config = if let Some(codex) = account.codex() {
+                Some(("Codex", codex.config_file(), ConfigFormat::Toml))
+            } else {
+                let folder = account.antigravity().and_then(|own| own.gemini_folder());
+                folder.map(|folder| {
+                    let file = folder.join("antigravity").join("mcp_config.json");
+                    ("Antigravity", file, ConfigFormat::Json)
+                })
+            };
+            let Some((agent, path, format)) = config.filter(|_| account.enabled()) else {
+                continue;
+            };
+            let snapshot = self.providers.snapshot(account.id());
+            let known = configs.iter().any(|own| own.path == path);
+            if let Some(snapshot) = snapshot.filter(|_| !known) {
+                configs.push(AgentConfig {
+                    agent,
+                    driver: snapshot.driver,
+                    path,
+                    format,
+                });
+            }
+        }
+        (configs, self.environment.home.clone())
     }
 
     fn environment(&self) -> BoxFuture<'_, ExecutionEnvironmentDescriptor> {
@@ -217,7 +252,10 @@ impl Host for ToolHost {
         value: &'a str,
     ) -> BoxFuture<'a, Result<String, SecretError>> {
         Box::pin(async move {
-            let saved = self.secrets.save_pasted(thread, namespace, key, value.to_owned()).await;
+            let saved = self
+                .secrets
+                .save_pasted(thread, namespace, key, value.to_owned())
+                .await;
             saved.map_err(|error| told(&error))
         })
     }

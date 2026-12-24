@@ -55,6 +55,9 @@ pub enum Event {
     OtherTurn,
     /// The process's first init message, after its `SessionStart` hooks.
     Started,
+    /// The session the program keeps the conversation in, as an init message names it: at the
+    /// first one and whenever it changes, such as after `/clear`.
+    Session { id: String },
     /// The `Stop` hooks blocked too often, so the turn ends without their last check.
     StopHookGaveUp,
     PromptState {

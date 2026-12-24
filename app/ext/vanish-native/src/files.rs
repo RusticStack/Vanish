@@ -7,6 +7,7 @@ mod explorer;
 mod folder;
 mod inside;
 pub mod invented;
+mod locate;
 mod open_file;
 mod search;
 mod touched;
@@ -46,13 +47,27 @@ enum Wanted {
     Bytes,
 }
 
+/// What came with a message has no folder. This and its id stand in place of one, and its name in
+/// place of the path.
+const ATTACHED: &str = "attachment:";
+
 /// The resource a file of a folder is, whether a chat works there or not.
 fn resource(folder: &str, path: &str, wanted: Wanted) -> Result<AssetResource, String> {
-    let mut resource =
-        serde_json::json!({ "_tag": "draft-workspace-file", "cwd": folder, "path": path });
-    if wanted == Wanted::Bytes {
-        resource["disposition"] = "attachment".into();
-    }
+    let download = wanted == Wanted::Bytes;
+    let resource = match (folder.strip_prefix(ATTACHED), download) {
+        (Some(id), _) => serde_json::json!({
+            "_tag": "attachment",
+            "attachmentId": id,
+            "fileName": path,
+            "disposition": if download { "attachment" } else { "inline" },
+        }),
+        (None, true) => serde_json::json!({
+            "_tag": "draft-workspace-file", "cwd": folder, "path": path, "disposition": "attachment",
+        }),
+        (None, false) => {
+            serde_json::json!({ "_tag": "draft-workspace-file", "cwd": folder, "path": path })
+        }
+    };
     serde_json::from_value(resource).map_err(|error| error.to_string())
 }
 

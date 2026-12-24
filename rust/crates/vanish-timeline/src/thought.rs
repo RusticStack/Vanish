@@ -1,5 +1,5 @@
-//! The one line a running thought shows: its latest heading, or its first
-//! sentence, without Markdown (`liveThoughtLine`).
+//! The one line a running thought shows: its latest heading, or its first sentence, without
+//! Markdown.
 
 use crate::re::Matches as _;
 

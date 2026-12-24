@@ -1,5 +1,4 @@
 //! Starting a chat from a pull request: its head checked out here or in a worktree of its own.
-//! Ported from `preparePullRequestThread` of `GitManager.ts`.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -56,7 +55,7 @@ fn worktree_branch_name(pull: &PullRequest, taken: &HashSet<String>) -> String {
     if !pull.is_cross_repository {
         return pull.head_branch.clone();
     }
-    // `sanitizeBranchFragment`, which vanish-git offers under the `feature/` folder.
+    // vanish-git offers the sanitized fragment only under the `feature/` folder.
     let name = branch_name::feature_branch_name(&pull.head_branch);
     let suffix = match name.strip_prefix("feature/") {
         Some(fragment) if !pull.head_branch.to_lowercase().starts_with("feature/") => fragment,

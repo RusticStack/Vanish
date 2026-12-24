@@ -23,7 +23,10 @@ pub(crate) fn take_environment() {
     let shell = std::env::var_os("SHELL").filter(|shell| !shell.is_empty());
     let shell = shell.unwrap_or_else(|| "/bin/bash".into());
     let Some(variables) = read(&shell) else {
-        eprintln!("The login shell {} did not tell its environment.", shell.to_string_lossy());
+        eprintln!(
+            "The login shell {} did not tell its environment.",
+            shell.to_string_lossy()
+        );
         return;
     };
     let Ok(program) = std::env::current_exe() else {
@@ -75,8 +78,12 @@ fn variables(text: &[u8]) -> Option<Vec<(OsString, OsString)>> {
             let (name, value) = (&entry[..equals], &entry[equals + 1..]);
             // These are the shell's own.
             let own: [&[u8]; 4] = [b"SHLVL", b"PWD", b"OLDPWD", b"_"];
-            (!name.is_empty() && !own.contains(&name))
-                .then(|| (OsStr::from_bytes(name).to_owned(), OsStr::from_bytes(value).to_owned()))
+            (!name.is_empty() && !own.contains(&name)).then(|| {
+                (
+                    OsStr::from_bytes(name).to_owned(),
+                    OsStr::from_bytes(value).to_owned(),
+                )
+            })
         })
         .collect();
     (!found.is_empty()).then_some(found)
@@ -89,7 +96,10 @@ mod tests {
     #[test]
     fn a_profile_may_talk() {
         let found = variables(b"Welcome\0vanish\0A=1\0_=x\0B=two\nlines=2\0").unwrap();
-        let found: Vec<_> = found.iter().map(|(name, value)| (name.to_str().unwrap(), value.to_str().unwrap())).collect();
+        let found: Vec<_> = found
+            .iter()
+            .map(|(name, value)| (name.to_str().unwrap(), value.to_str().unwrap()))
+            .collect();
         assert_eq!(found, [("A", "1"), ("B", "two\nlines=2")]);
         assert!(variables(b"nothing").is_none());
     }

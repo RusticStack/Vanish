@@ -1,5 +1,5 @@
-//! A thread's folder mirroring a project: one worktree per repository on one branch, after
-//! `TaskFolders.ts`. Everything here blocks; call it from a blocking thread.
+//! A thread's folder mirroring a project: one worktree per repository on one branch. Everything
+//! here blocks; call it from a blocking thread.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;

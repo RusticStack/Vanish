@@ -3,17 +3,18 @@
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use vanish_contracts::{
     ProviderAuthInteraction as Interaction, ProviderAuthState, ProviderAuthStatePhase as Phase,
     ProviderInstallState, ProviderInstallStatePhase, ProviderInstanceId, ServerProvider,
-    ServerProviderAuthStatus as Auth, ServerProviderState as State, ServerRefreshProvidersInput,
-    ServerSettings,
+    ServerProviderAuthStatus as Auth, ServerProviderState as State,
+    ServerProviderUpdateStatus as Update, ServerRefreshProvidersInput, ServerSettings,
 };
 
+use crate::autoupdate::{AutoUpdates, Held, Quiet};
 use crate::recorded_checks::{environment, fake, fake_claude, scenarios, tests_folder};
 use crate::registry::{FolderRequest, OpenSessions, Options, Providers, lock};
 use crate::view::{self, ConfigView};
@@ -1056,4 +1057,210 @@ async fn chats_run_on_the_accounts_of_the_settings() {
     };
     tokio::time::timeout(LONG, turned_on).await.unwrap();
     task.abort();
+}
+
+/// Whether nobody works, one answer per question and then always yes.
+#[derive(Default)]
+struct Answers(Mutex<Vec<bool>>);
+
+impl Quiet for Answers {
+    fn quiet<'a>(&'a self) -> Pin<Box<dyn Future<Output = Option<Held>> + Send + 'a>> {
+        let mut answers = lock(&self.0);
+        let is_quiet = answers.is_empty() || answers.remove(0);
+        Box::pin(async move { is_quiet.then(|| Box::new(()) as Held) })
+    }
+}
+
+/// A codex as npm or OpenAI's installer puts it there, with a fake npm beside it.
+struct Installed {
+    setup: Setup,
+    providers: Providers,
+    quiet: Arc<Answers>,
+    updates: AutoUpdates,
+}
+
+impl Installed {
+    async fn new(by_npm: bool) -> Self {
+        let mut setup = Setup::new();
+        let (folder, name) = match (by_npm, cfg!(windows)) {
+            (true, true) => ("npm", "codex.cmd"),
+            (true, false) => ("npm/lib/node_modules/@openai/codex/bin", "codex"),
+            (false, true) => ("home/.codex/packages/standalone/1/bin", "codex.cmd"),
+            (false, false) => ("home/.codex/packages/standalone/1/bin", "codex"),
+        };
+        let folder = setup.path(folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let program = folder.join(name);
+        let script = tests_folder().join("fake/codex.mjs").display().to_string();
+        let text = if cfg!(windows) {
+            format!("@node \"{script}\" %*\r\n")
+        } else {
+            format!("#!/bin/sh\nexec node '{script}' \"$@\"\n")
+        };
+        std::fs::write(&program, text).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        if by_npm && cfg!(windows) {
+            let package = folder.join("node_modules/@openai/codex");
+            std::fs::create_dir_all(&package).unwrap();
+            std::fs::write(package.join("package.json"), "{}").unwrap();
+        }
+        let fakes = tests_folder().join("fake/bin");
+        let path = std::iter::once(fakes)
+            .chain(std::env::split_paths(&setup.options.env["PATH"]))
+            .collect::<Vec<_>>();
+        let path = std::env::join_paths(path).unwrap().into_string().unwrap();
+        setup.options.env.insert("PATH".to_owned(), path);
+        let npm = setup.path("npm.json").display().to_string();
+        setup.options.env.insert("FAKE_NPM".to_owned(), npm);
+        let user = json!({ "type": "chatgpt", "email": "a@example.invalid", "planType": "plus" });
+        std::fs::write(setup.path("signed-in"), user.to_string()).unwrap();
+        let account = json!({ "driver": "codex", "config": { "binaryPath": program } });
+        let providers = setup.start(&json!({ "codex": account }));
+        let quiet = Arc::new(Answers::default());
+        let updates =
+            AutoUpdates::new(providers.clone(), setup.path("waiting.json"), quiet.clone());
+        let installed = Self {
+            setup,
+            providers,
+            quiet,
+            updates,
+        };
+        installed.publish("0.180.0", false);
+        installed.providers.check_new();
+        until(&installed.providers, "codex", |provider| {
+            provider.status == State::Ready && provider.version_advisory.is_some()
+        })
+        .await;
+        installed
+    }
+
+    fn publish(&self, latest: &str, fails: bool) {
+        let text = json!({ "latest": latest, "fails": fails }).to_string();
+        std::fs::write(self.setup.path("npm.json"), text).unwrap();
+    }
+
+    /// A look for updates, so many hours after the first.
+    async fn look(&self, hours: u64) {
+        let start = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        self.updates
+            .run(start + Duration::from_secs(hours * 60 * 60))
+            .await;
+    }
+
+    fn count(&self, start: &str) -> usize {
+        let log = self.setup.log();
+        log.lines().filter(|line| line.starts_with(start)).count()
+    }
+
+    fn installations(&self) -> usize {
+        self.count("npm install") + self.count("start update")
+    }
+
+    fn shown(&self) -> (Option<String>, Option<Update>) {
+        let codex = self.providers.snapshot(&id("codex")).unwrap();
+        (codex.version, codex.update_state.map(|state| state.status))
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_release_is_installed_after_a_day_when_nobody_works() {
+    for by_npm in [true, false] {
+        let codex = Installed::new(by_npm).await;
+        let old = Some("0.179.0".to_owned());
+        assert_eq!(codex.shown(), (old.clone(), None));
+        if !by_npm {
+            assert_eq!(codex.count("npm"), 0, "nobody wants to know");
+        }
+        *lock(&codex.quiet.0) = vec![false];
+        codex.look(0).await;
+        assert!(!codex.setup.path("waiting.json").exists());
+        codex.look(0).await;
+        codex.look(23).await;
+        assert_eq!(codex.installations(), 0);
+        // An agent starts to work after the look began.
+        *lock(&codex.quiet.0) = vec![true, false];
+        codex.look(25).await;
+        assert_eq!((codex.installations(), codex.shown()), (0, (old, None)));
+        codex.look(25).await;
+        let new = (Some("0.180.0".to_owned()), Some(Update::Succeeded));
+        assert_eq!((codex.installations(), codex.shown()), (1, new));
+        codex.look(100).await;
+        assert_eq!(codex.installations(), 1);
+        if !by_npm {
+            codex.providers.refresh_account(&id("codex")).await;
+            assert_eq!(codex.count("npm view"), 1, "asked again within hours");
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_newer_release_waits_its_own_day_and_a_failing_one_is_tried_twice() {
+    let codex = Installed::new(true).await;
+    codex.look(0).await;
+    codex.publish("0.181.0", true);
+    codex.look(25).await;
+    codex.look(25).await;
+    assert_eq!(codex.installations(), 0, "it is new");
+    for (hours, installations) in [(50, 1), (60, 1), (75, 2), (500, 2)] {
+        codex.look(hours).await;
+        assert_eq!(codex.installations(), installations, "after {hours} hours");
+    }
+    let old = Some("0.179.0".to_owned());
+    assert_eq!(codex.shown(), (old, Some(Update::Failed)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_clock_asks_only_programs_that_can_have_something_new() {
+    let setup = Setup::new();
+    std::fs::write(
+        setup.path("signed-in"),
+        json!({ "type": "chatgpt", "email": "a@example.invalid", "planType": "plus" }).to_string(),
+    )
+    .unwrap();
+    let claude = json!({ "driver": "claudeAgent", "config": { "binaryPath": fake("claude") } });
+    let providers = setup.start(&json!({ "codex": codex(), "claudeAgent": claude }));
+    providers.check_new();
+    until(&providers, "codex", |codex| codex.status == State::Ready).await;
+    until(&providers, "claudeAgent", |claude| {
+        claude.status == State::Ready
+    })
+    .await;
+    let before = setup.log();
+    providers.check_on_time().await;
+    let after = setup.log();
+    let new: Vec<&str> = after[before.len()..].lines().collect();
+    assert!(
+        !new.is_empty() && new.iter().all(|line| line.contains("claude")),
+        "{new:?}"
+    );
+
+    // One failure is not shown; two are.
+    let good = std::fs::read(setup.path("claude.json")).unwrap();
+    let bad = json!({ "version": { "code": 1, "stderr": "broken", "stdout": "" } }).to_string();
+    let mut snapshots = providers.subscribe();
+    for (comes_back, status) in [(true, State::Ready), (false, State::Error)] {
+        std::fs::write(setup.path("claude.json"), &bad).unwrap();
+        snapshots.borrow_and_update();
+        let before = setup.log().len();
+        let check = {
+            let providers = providers.clone();
+            tokio::spawn(async move { providers.check_on_time().await })
+        };
+        while setup.log().len() == before {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let shown = providers.snapshot(&id("claudeAgent")).unwrap();
+        assert_eq!(shown.status, State::Ready, "shown at once");
+        if comes_back {
+            std::fs::write(setup.path("claude.json"), &good).unwrap();
+        }
+        check.await.unwrap();
+        let shown = providers.snapshot(&id("claudeAgent")).unwrap();
+        assert_eq!(shown.status, status);
+    }
 }

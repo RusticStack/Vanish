@@ -2,10 +2,11 @@
 // with the app.
 import { cleanup, computed, signal, Storage, untracked, type JSX } from "nsh";
 import { ChatAlone, Live } from "vanish-native";
-import { chatKey, type ChatRef } from "./client";
+import { chatKey, firstProject, type ChatRef } from "./client";
 import { route } from "./navigation";
+import { newChat } from "./new-chat";
 import type { IconName } from "../ui";
-import { onPhone } from "../ui/form";
+import { onePage } from "../ui/form";
 
 export const surfaceKinds = {
   preview: { title: "Browser", icon: "globe", key: "b" },
@@ -16,6 +17,8 @@ export const surfaceKinds = {
   subagents: { title: "Subagents", icon: "bot", key: "a" },
   thread: { title: "Side chat", icon: "messages-square", key: "s" },
   file: { title: "File", icon: "file-text", key: null },
+  /** A file or a long text that came with a message. */
+  attachment: { title: "Attachment", icon: "file-text", key: null },
   "workflow-run": { title: "Workflow run", icon: "workflow", key: null },
 } satisfies Record<string, { title: string; icon: IconName; key: string | null }>;
 
@@ -25,7 +28,7 @@ export interface Surface {
   id: string;
   kind: SurfaceKind;
   title: string;
-  /** A file path, a terminal id: what tells two surfaces of a kind apart. */
+  /** A file path, a terminal id, the id of an attachment: what tells two surfaces of a kind apart. */
   resource?: string;
   /** The other chat a side chat shows. */
   chat?: ChatRef;
@@ -50,12 +53,15 @@ const states = signal<ReadonlyMap<string, PanelState>>(new Map());
 const reopen: { key: string; surface: Surface }[] = [];
 const version = signal(0);
 
-/** The chat (or draft) whose panels are on screen, null on pages without panels. */
+/** The chat whose panels are on screen, null on pages without panels. An unsent one has the key of the chat it will be. */
 export const panelKey = computed(() => {
   const at = route();
   if (at.name === "chat") return chatKey(at.chat);
-  if (at.name === "draft") return `draft/${at.server}/${at.projectId ?? ""}`;
-  return at.name === "home" ? "home" : null;
+  if (at.name === "draft") return chatKey(newChat(at));
+  if (at.name !== "home") return null;
+  // It shows the unsent chat of the first project.
+  const first = firstProject();
+  return first ? chatKey(newChat({ server: first.server, projectId: first.id })) : "home";
 });
 
 export const panel = computed(() => {
@@ -78,7 +84,7 @@ function update(key: string | null, change: (state: PanelState) => PanelState) {
 }
 
 // The terminals of the last run are gone, so are the pages of its browser.
-const lasting: ReadonlySet<SurfaceKind> = new Set(["files", "file", "diff", "subagents", "thread"]);
+const lasting: ReadonlySet<SurfaceKind> = new Set(["files", "file", "attachment", "diff", "subagents", "thread"]);
 const KEY = "vanish.panels";
 let saving: number | null = null;
 
@@ -87,7 +93,7 @@ const read = Storage.getItem(KEY)
     const list: unknown = text ? JSON.parse(text) : [];
     if (!Array.isArray(list)) return;
     // On a phone a panel is a page of its own, and a chat opens as itself.
-    const stored = (list as [string, PanelState][]).map(([key, state]): [string, PanelState] => [key, onPhone() ? { ...state, open: false } : state]);
+    const stored = (list as [string, PanelState][]).map(([key, state]): [string, PanelState] => [key, onePage() ? { ...state, open: false } : state]);
     states.set(new Map([...stored, ...untracked(states)]));
   })
   .catch((error) => console.warn("the open panels could not be read", error));
@@ -108,6 +114,15 @@ function save() {
 
 const here = (change: (state: PanelState) => PanelState) => update(untracked(panelKey), change);
 
+// What the user opens takes the keyboard. What comes along with a chat leaves it to the message.
+let opening = false;
+/** Whether the user opens a panel or the terminals in this very turn. */
+export const isOpening = () => opening;
+function byHand() {
+  opening = true;
+  setTimeout(() => (opening = false), 0);
+}
+
 export interface OpenSurfaceOptions {
   resource?: string;
   title?: string;
@@ -121,6 +136,7 @@ export interface OpenSurfaceOptions {
 let request = 0;
 
 export function openSurface(kind: SurfaceKind, options: OpenSurfaceOptions = {}) {
+  byHand();
   const resource = options.chat ? chatKey(options.chat) : options.resource;
   const id = resource ? `${kind}:${resource}` : kind;
   here((state) => {
@@ -196,6 +212,7 @@ export function markUnsaved(id: string, on: boolean) {
 }
 
 export function activateSurface(id: string) {
+  byHand();
   here((state) => ({ ...state, active: id }));
 }
 
@@ -243,7 +260,10 @@ export function closePanel(key: string) {
 }
 
 /** Shows the empty panel's list, or the surface that was open. */
-export const setPanelOpen = (open: boolean) => here((state) => ({ ...state, open, maximized: open && state.maximized }));
+export function setPanelOpen(open: boolean) {
+  if (open) byHand();
+  here((state) => ({ ...state, open, maximized: open && state.maximized }));
+}
 export const togglePanel = () => setPanelOpen(!untracked(panel).open);
 export const toggleMaximized = () => here((state) => ({ ...state, open: true, maximized: !state.maximized }));
 /** Back to the list of surfaces without closing any. */
@@ -251,23 +271,37 @@ export const showSurfaceList = () => here((state) => ({ ...state, open: true, ac
 
 /** The terminals under the chat; on a phone they are a page like the other panels. */
 export function setTerminalOpen(open: boolean) {
-  if (!onPhone()) here((state) => ({ ...state, terminal: open }));
+  if (open) byHand();
+  if (!onePage()) here((state) => ({ ...state, terminal: open }));
   else if (open) openSurface("terminal");
   else closeSurface("terminal");
 }
 export const toggleTerminal = () => setTerminalOpen(!untracked(panel).terminal);
 
-/** What a panel shows at the end of its page's header, by its surface. Only a phone has these pages. */
-const pageActions = signal<ReadonlyMap<string, () => JSX.Element>>(new Map());
-export const pageActionsOf = (id: string) => pageActions().get(id);
-
-export function providePageActions(id: string, actions: () => JSX.Element) {
-  if (!onPhone()) return;
-  pageActions.set(new Map(untracked(pageActions)).set(id, actions));
-  cleanup(() => {
-    if (untracked(pageActions).get(id) !== actions) return;
-    const rest = new Map(untracked(pageActions));
-    rest.delete(id);
-    pageActions.set(rest);
-  });
+/** What a surface gives its page. Only a phone has these pages. */
+function byPage<T>() {
+  const given = signal<ReadonlyMap<string, T>>(new Map());
+  return {
+    of: (id: string) => given().get(id),
+    provide(id: string, value: T) {
+      if (!onePage()) return;
+      given.set(new Map(untracked(given)).set(id, value));
+      cleanup(() => {
+        if (untracked(given).get(id) !== value) return;
+        const rest = new Map(untracked(given));
+        rest.delete(id);
+        given.set(rest);
+      });
+    },
+  };
 }
+
+/** What a panel shows at the end of its page's header. */
+const pageActions = byPage<() => JSX.Element>();
+export const pageActionsOf = pageActions.of;
+export const providePageActions = pageActions.provide;
+
+/** The step back inside a panel, or null when back leaves it. */
+const pageBacks = byPage<() => (() => void) | null>();
+export const pageBackOf = pageBacks.of;
+export const providePageBack = pageBacks.provide;

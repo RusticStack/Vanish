@@ -1,4 +1,4 @@
-//! The keybindings file (`keybindings.ts`): the user's rules over the defaults.
+//! The keybindings file: the user's rules over the defaults.
 
 pub mod rules;
 

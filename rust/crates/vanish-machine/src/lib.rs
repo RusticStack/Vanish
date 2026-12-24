@@ -16,6 +16,7 @@ mod live;
 #[cfg(target_os = "linux")]
 mod network;
 mod ports;
+mod power;
 mod processes;
 #[cfg(windows)]
 mod sys;
@@ -31,6 +32,7 @@ pub use live::Watch;
 #[cfg(target_os = "linux")]
 pub use network::{are_on_network_cards, internet_address};
 pub use ports::{AgentRun, LocalServers, LocalServersWatch};
+pub use power::{PowerState, power_state};
 pub use processes::Processes;
 #[cfg(windows)]
 pub use sys::saved_paths;

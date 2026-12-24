@@ -49,6 +49,6 @@ is ever used.
 cargo test -p vanish-textgen      # needs `node`
 ```
 
-No test starts a real vendor program. `tests/record` makes the fixtures from the TypeScript server:
-`texts.mjs` prompts, schemas and text rules, `runs.mjs` arguments, stdin and results of its Claude
-and Codex generators against `tests/fake/vendor.mjs`, which the Rust tests start as well.
+No test starts a real vendor program. `tests/fixtures` holds recordings: `texts.json.gz` prompts,
+schemas and text rules, `runs.json.gz` arguments, stdin and results for Claude and Codex, played by
+`tests/fake/vendor.mjs`.

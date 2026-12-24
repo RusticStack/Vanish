@@ -150,6 +150,7 @@ live("this computer has a name and an icon, which its server keeps", async () =>
   await app.type("label:Name", "Workshop");
   await app.submit("label:Name");
   await app.waitFor("Workshop", slow);
+  await app.waitFor("run this once", slow);
 
   const later = await settings("connections", "Workshop");
   await later.press(more);
