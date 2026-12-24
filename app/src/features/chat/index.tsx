@@ -16,7 +16,7 @@ import { sampleOf } from "./samples";
 import { Timeline, type Position } from "./Timeline";
 import { turnsOf } from "./turns";
 import { once, openView, type ChatView } from "./view";
-import { widths } from "./widths";
+import { chatColumn, widths } from "./widths";
 
 const clocks: Record<string, ChatClock> = { locale: "system", "12-hour": "12-hour", "24-hour": "24-hour" };
 
@@ -91,7 +91,6 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
   const turns = turnsOf(view, position);
   const finding = view.finding;
   const width = signal(0);
-  const column = () => ({ comfortable: 736, wide: 1152, full: Infinity })[setting("chatWidth")];
   const height = signal(0);
   let area: ViewRef | null = null;
   const selected = selection(view, () => area);
@@ -135,7 +134,7 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
       class="min-h-0 flex-1"
       onLayout={(event) => {
         width.set(event.bounds.size.width);
-        view.wide.set(Math.min(event.bounds.size.width - 2 * EDGE, column()) >= 592);
+        view.wide.set(Math.min(event.bounds.size.width - 2 * EDGE, chatColumn()) >= 592);
         height.set(event.bounds.size.height);
       }}
     >
@@ -166,7 +165,7 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
       <If when={position()}>
         {(at) => (
           <>
-            <Minimap view={view} turns={turns} room={(width() - column()) / 2} />
+            <Minimap view={view} turns={turns} room={(width() - chatColumn()) / 2} />
             {finding() ? null : <ToEnd view={view} position={at()} />}
           </>
         )}

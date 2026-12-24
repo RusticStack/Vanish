@@ -71,7 +71,7 @@ export function Code(props: CodeProps) {
     <If when={!(closed() && props.block.language === "mermaid" && props.block.code.trim() !== "")} else={<Diagram {...props} source={choice().other ?? false} onTurn={() => choose({ other: !choice().other })} />}>
       <View class="w-full overflow-hidden rounded-lg bg-input/32">
         <View class="min-h-8 select-none flex-row items-center gap-0.5 pl-3 pr-1.5 pt-1" role="toolbar" accessibilityLabel="Code block actions">
-          <If when={title()} else={<Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{props.block.language ?? "text"}</Text>}>
+          <If when={title()} else={<Text class="min-w-0 flex-1 truncate font-mono text-2xs text-muted-foreground">{props.block.language ?? "text"}</Text>}>
             {(title) => (
               <View class="min-w-0 flex-1 flex-row items-center gap-1.5" tooltip={tooltip(title())}>
                 <Icon name={fileIcon(title())} size="sm" />

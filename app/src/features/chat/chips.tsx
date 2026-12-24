@@ -46,12 +46,12 @@ export const pulls: Record<ChatPull["state"], Look & { word: string }> = {
   closed: { icon: "git-pull-request-closed", tone: "text-destructive-foreground", tint: "tint-destructive-foreground", says: "Closed pull request", word: "Closed" },
 };
 
-/** An icon and a name in the text's own size. */
+/** An icon and a name in the text's own size: a line as high as the font itself stands on the text's line. */
 function Label(props: { icon: IconName; label: string; tone: string; tint: string; pressed?: boolean }) {
   return (
     <>
       <Icon name={props.icon} size="sm" class={props.tint} />
-      <Text class={cx("min-w-0 shrink truncate text-sm font-medium", props.tone, props.pressed && "group-hover:underline")}>{props.label}</Text>
+      <Text class={cx("min-w-0 shrink truncate text-sm font-medium leading-[17px]", props.tone, props.pressed && "group-hover:underline")}>{props.label}</Text>
     </>
   );
 }
@@ -450,7 +450,7 @@ export function Chip(props: { view: ChatView; node: TextViewCustomNode; contexts
     return <Unavailable label={label} why="This context is no longer available." />;
   };
   return (
-    <View class={cx("max-w-full align-middle", wide && "w-full")} copyText={source}>
+    <View class={cx("max-w-full align-text-bottom", wide && "w-full")} copyText={source}>
       {chip()}
     </View>
   );

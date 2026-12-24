@@ -1,5 +1,5 @@
 // The main area: its top bar, the page or chat, and the terminal drawer under it.
-import { computed, Text, untracked, View, windowSize, type JSX } from "nsh";
+import { computed, signal, Text, untracked, View, windowSize, type JSX } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { Chat } from "../features/chat";
 import { SettingsActions, SettingsContent } from "../features/settings";
@@ -8,6 +8,7 @@ import { ScriptCommands, ThreadPanel } from "../features/thread-panel";
 import { UsageBar, UsagePage } from "../features/usage";
 import { WorkflowsBar, WorkflowsPage } from "../features/workflows";
 import { Button, ContextMenu, Split, SplitPanel } from "../ui";
+import { chatColumn } from "./appearance";
 import { client, findProject, findThread, sameChat, type ChatRef } from "./client";
 import { runCommand } from "./commands";
 import { GalleryPage } from "./GalleryPage";
@@ -175,11 +176,25 @@ function Page(): JSX.Element {
   );
 }
 
-// The thread panel is a card of this width beside the chat.
-const THREAD_PANEL = 280;
+// The thread panel is a card beside the chat: how wide, how far from the edge and from the chat.
+const CARD = 280;
+const EDGE = 12;
+const CLEAR = 32;
+/** What the chat keeps on each side, and how narrow the card may make it. */
+const PADDING = 48;
+const NARROWEST = 640;
+
+/** The room the chat gives up on the right. It stays in the middle while there is room for both. */
+function besideCard(width: number) {
+  const right = width - CARD - EDGE - CLEAR;
+  const chat = Math.max(0, Math.min(chatColumn(), width - PADDING * 2, right - PADDING));
+  const left = Math.max(PADDING, Math.min((width - chat) / 2, right - chat));
+  return Math.max(0, width - left * 2 - chat);
+}
 
 function Body() {
-  const card = () => chatTarget() !== null && setting("threadPanelOpen") && !panel().open && windowSize().width >= 1100;
+  const width = signal(windowSize().width);
+  const card = () => chatTarget() !== null && setting("threadPanelOpen") && !panel().open && width() >= PADDING + NARROWEST + CLEAR + CARD + EDGE;
   const away = computed(() => {
     const chat = chatTarget()?.chat;
     return chat && isPoppedOut(chat) ? chat : null;
@@ -188,7 +203,7 @@ function Body() {
     <If when={bare() || away() ? null : chatTarget()} else={<If when={away()} else={<If when={bare()} else={<Page />}><NoProjects /></If>}>{(chat) => <PoppedOut chat={chat()} />}</If>}>
       {(target) => (
         // The chat and composer move over, so the card covers neither.
-        <View class="min-h-0 flex-1" style={{ paddingRight: card() ? THREAD_PANEL + 16 : 0 }}>
+        <View class="min-h-0 flex-1" style={{ paddingRight: card() ? besideCard(width()) : 0 }} onLayout={(event) => width.set(event.bounds.size.width)}>
           <If
             when={target().chat !== null}
             else={

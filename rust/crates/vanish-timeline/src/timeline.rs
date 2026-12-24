@@ -208,6 +208,11 @@ impl Timeline {
         self.slots.len()
     }
 
+    /// Everything it holds, in the chat's order.
+    pub fn items(&self) -> impl Iterator<Item = &Source> {
+        self.slots.iter().map(|slot| &slot.source)
+    }
+
     /// An item it holds, by its source item id.
     #[must_use]
     pub fn item(&self, item_id: &str) -> Option<&Source> {

@@ -19,7 +19,8 @@ export interface LiveList<R> {
 /** A value kept in Rust. */
 export function liveValue<T>(source: { now(): T; onChange: Listen<T> }): Accessor<T> {
   const value = signal(source.now());
-  source.onChange(value.set);
+  // What the listener is given can arrive after a newer one.
+  source.onChange(() => value.set(source.now()));
   return value;
 }
 

@@ -103,8 +103,10 @@ fn an_agent_with_several_tasks_has_one_row() {
 
 #[test]
 fn a_parked_agent_waits_without_a_time() {
+    // Its own chat had no turn yet: with one, that decides.
+    let idle = json!({ "status": "idle", "latestRunId": null });
     let server = Home::new()
-        .chat("helper", subagent("me").merge(json!({ "status": "idle" })))
+        .chat("helper", subagent("me").merge(idle))
         .server();
     let parked = agent("a", "helper").merge(json!({ "status": "idle", "parked": true }));
     let chat = open("me", json!({}), json!({ "subagents": [parked] }));
@@ -357,7 +359,7 @@ fn a_tab_knows_the_chat_it_shows() {
     assert!(reader.used && reader.read_only);
     // Its own chat had a turn after the task had ended.
     assert_eq!(reader.row.status, "Done");
-    assert_eq!(reader.row.card.model.as_deref(), Some("Claude Opus 5.6"));
+    assert_eq!(reader.row.card.model.as_deref(), Some("Opus 5.6"));
 }
 
 #[test]
