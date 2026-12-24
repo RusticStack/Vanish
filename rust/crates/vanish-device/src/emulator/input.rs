@@ -7,7 +7,7 @@ use tokio::time::Instant;
 use vanish_device_wire::{Button, Key, TouchPhase};
 
 use super::control::{ClipData, Control, ControlError, Empty};
-use crate::act::Act;
+use crate::act::{Act, is_typed};
 use crate::adb::Adb;
 use crate::scrcpy::key_code;
 
@@ -30,10 +30,6 @@ const SLOP: f64 = 0.012;
 const STEP: Duration = Duration::from_millis(24);
 /// It rests before it leaves, so that the list does not go on by itself.
 const REST: Duration = Duration::from_millis(120);
-/// Longer text is pasted: Android forgets what its keyboard sends at once beyond about eight letters.
-const TYPED: usize = 6;
-/// An app takes what it pastes from the clipboard only when it gets to it.
-const PASTED_WITHIN: Duration = Duration::from_millis(400);
 /// Near the edge a finger means the system's gestures.
 const EDGE: f64 = 0.06;
 
@@ -74,7 +70,6 @@ pub(crate) struct Input {
     size: (u32, u32),
     turns: u8,
     scrolling: Option<Scrolling>,
-    pasted: Option<Instant>,
     adb: Adb,
     serial: String,
 }
@@ -106,7 +101,6 @@ impl Input {
             size: control.natural_size().await?,
             turns: 0,
             scrolling: None,
-            pasted: None,
             adb,
             serial,
         })
@@ -344,9 +338,8 @@ impl Input {
         Ok(())
     }
 
-    async fn write(&mut self, control: &Control, text: String) -> Result<(), ControlError> {
-        // Its keyboard has only these letters; anything else is pasted.
-        if text.len() <= TYPED && text.bytes().all(|byte| matches!(byte, b' '..=b'~')) {
+    async fn write(&self, control: &Control, text: String) -> Result<(), ControlError> {
+        if is_typed(&text) {
             let event = KeyboardEvent {
                 event_type: PRESS,
                 text,
@@ -355,17 +348,12 @@ impl Input {
             control.call::<Empty>("sendKey", &event).await?;
             return Ok(());
         }
-        if let Some(at) = self.pasted {
-            tokio::time::sleep_until(at + PASTED_WITHIN).await;
-        }
         control
             .call::<Empty>("setClipboard", &ClipData { text })
             .await?;
         // The clipboard of the device changes a moment after this one.
         tokio::time::sleep(Duration::from_millis(150)).await;
-        self.key(control, Key::Paste, false).await?;
-        self.pasted = Some(Instant::now());
-        Ok(())
+        self.key(control, Key::Paste, false).await
     }
 }
 

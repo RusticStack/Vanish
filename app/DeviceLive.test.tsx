@@ -74,13 +74,10 @@ const element = async (app: App, wanted: RegExp) => {
   }
   throw new Error(`Nothing like ${wanted} among ${last.join(" | ")}`);
 };
-/** Presses the picture where an element is: the box over it would only tell about it. */
-const tap = async (app: App, wanted: RegExp) => {
-  const part = app.layout(`role:button[${await element(app, wanted)}]`)!;
+/** The boxes over the picture take the finger. */
+const bare = async (app: App) => {
   await app.press("role:switch[Show elements]");
   await gone(app, "label:Elements of the screen");
-  const screen = app.layout(SCREEN)!;
-  await app.press(SCREEN, { position: { x: part.x + part.width / 2 - screen.x, y: part.y + part.height / 2 - screen.y } });
 };
 const keys: Record<string, string> = { " ": "space" };
 const type = async (app: App, text: string) => {
@@ -90,10 +87,13 @@ const isWide = (app: App) => {
   const { width, height } = app.layout(SCREEN)!;
   return width > height;
 };
-const turn = async (app: App, how: string) => {
+const turn = async (app: App, how: string, wide: boolean) => {
   await app.press("role:button[Turn the device]");
   await app.waitFor(`role:menuitem[${how}]`, LONG);
   await app.press(`role:menuitem[${how}]`);
+  // waitUntil looks when something is drawn, which can be before the new layout.
+  for (let i = 0; i < 120 && isWide(app) !== wide; i += 1) await app.wait(500);
+  expect(isWide(app)).toBe(wide);
 };
 
 live("devices are turned on, and an emulator starts beside the chat", async () => {
@@ -120,21 +120,36 @@ live("a finger, the wheel and the keyboard reach the device", async () => {
   await element(app, /: Settings$/);
   await picture(app, "live-device-elements");
   const before = await elements(app);
-  await app.press("role:switch[Show elements]");
+  await bare(app);
   await app.wheel(SCREEN, { y: 600 });
   await app.wait(1500);
   expect(await elements(app)).not.toEqual(before);
-  await app.press("role:switch[Show elements]");
+  await bare(app);
   await app.wheel(SCREEN, { y: -2000 });
   await app.wait(1500);
-  await tap(app, /search/i);
+  await element(app, /: Settings$/);
+  await bare(app);
+  // A test's finger lands in the middle, here on the entry "Apps".
+  await app.drag(SCREEN, { x: 0, y: 0 });
+  await element(app, /: Default apps$/);
+  await bare(app);
+  await app.press("role:button[Back]");
+  await element(app, /: Settings$/);
+  await bare(app);
+  // It gives the keyboard to the device and moves nothing: the list is at its top.
+  await app.drag(SCREEN, { x: 0, y: 200 });
+  await app.wait(1500);
+  for (const key of ["up", "up", "up", "up", "up", "down", "enter"]) {
+    await app.keyboard.press(key);
+    await app.wait(300);
+  }
   await element(app, /^EditText/);
-  await app.press("role:switch[Show elements]");
-  await app.press(SCREEN, { position: { x: 150, y: 40 } });
+  await bare(app);
+  await app.drag(SCREEN, { x: 0, y: 0 });
   await type(app, "sound 7");
   await element(app, /^EditText: sound 7$/);
   await picture(app, "live-device-typed");
-  await app.press("role:switch[Show elements]");
+  await bare(app);
   await app.press("role:button[Home]");
   await app.press("role:button[Read the device again]");
   await gone(app, "role:button[Stop com.android.settings]");
@@ -145,17 +160,15 @@ live("the screen turns, and settings, place and permissions change", async () =>
   await tools(app);
   await launch(app, "com.android.settings");
   expect(isWide(app)).toBe(false);
-  await turn(app, "Turned left");
-  await app.waitUntil(() => isWide(app), LONG);
+  await turn(app, "Turned left", true);
   await element(app, /: Settings$/);
   await picture(app, "live-device-turned");
-  await turn(app, "Upright");
-  await app.waitUntil(() => !isWide(app), LONG);
+  await turn(app, "Upright", false);
   const dark = () => app.accessibility("role:switch[Dark mode]")?.checked;
   const light = dark();
   await app.press("role:switch[Dark mode]");
   await app.waitUntil(() => dark() !== light, LONG);
-  await app.wait(1500);
+  await app.wait(5000);
   await picture(app, "live-device-dark");
   await app.press("role:switch[Dark mode]");
   await app.waitUntil(() => dark() === light, LONG);
@@ -165,6 +178,9 @@ live("the screen turns, and settings, place and permissions change", async () =>
   await launch(app, "com.android.camera2");
   await app.press("role:button[Revoke Camera]");
   await app.waitFor("Revoked", LONG);
+  // Without it the app would ask for it the next time.
+  await app.press("role:button[Allow Camera]");
+  await app.waitFor("Allowed", LONG);
   await app.press("role:button[Home]");
 });
 
@@ -177,10 +193,11 @@ live("its picture goes into the message, it floats without the panel, and it is 
   await app.waitUntil(() => !app.shows(`label:Connecting to ${NAME}`), LONG);
   await app.wait(1000);
   await picture(app, "live-device-floating");
+  // The notice of the screenshot lies over the buttons for a moment.
+  await gone(app, `Screenshot of ${NAME} added to the message`);
   await app.press("role:button[Open in right panel]");
+  await app.waitFor("role:button[More about the device]", LONG);
   await drawn(app);
-  // The panel comes in from the side.
-  await app.wait(1000);
   await app.press("role:button[More about the device]");
   await app.waitFor(`role:menuitem[Turn off ${NAME}…]`, LONG);
   await app.press(`role:menuitem[Turn off ${NAME}…]`);

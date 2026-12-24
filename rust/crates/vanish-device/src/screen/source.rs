@@ -1,6 +1,7 @@
 //! Where the pictures of a device come from, and where what viewers do goes to.
 
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use rusty_h264_decoder::Decoder;
 use tokio::sync::{mpsc, watch};
@@ -11,7 +12,7 @@ use vanish_device_wire::Size;
 
 use super::picture::Raw;
 use super::{LINGER, Order, Screen};
-use crate::act::Act;
+use crate::act::{Act, is_typed};
 use crate::adb::AdbError;
 use crate::emulator::{self, Control, ControlError, Frame, Pictures};
 use crate::error::{failed, problem, with_details};
@@ -20,6 +21,9 @@ use crate::service::{Devices, Target};
 
 /// The sizes phones are asked for, by the longer side: another size starts the video again.
 const VIDEO_SIZES: [u32; 5] = [800, 1200, 1600, 2000, 2800];
+
+/// An app takes what it pastes from the clipboard only when it gets to it.
+const PASTED_WITHIN: Duration = Duration::from_millis(400);
 
 /// Why a source ended.
 #[derive(Debug, thiserror::Error)]
@@ -58,6 +62,7 @@ struct Source {
     /// Quarter turns of an emulator's screen.
     turns: watch::Receiver<u8>,
     hand: Hand,
+    pasted: Option<Instant>,
     /// Reads the pictures. It ends with this, or alone when it broke.
     reader: JoinSet<Broken>,
 }
@@ -149,6 +154,7 @@ impl Source {
             pictures,
             turns,
             hand: Hand::Emulator(control, input),
+            pasted: None,
             reader,
         })
     }
@@ -166,11 +172,16 @@ impl Source {
             pictures,
             turns: watch::channel(0).1,
             hand: Hand::Phone(control, sizes),
+            pasted: None,
             reader,
         })
     }
 
     async fn act(&mut self, act: Act) -> Result<(), Broken> {
+        let pastes = matches!(&act, Act::Text(text) if !is_typed(text));
+        if pastes && let Some(at) = self.pasted {
+            tokio::time::sleep_until(at + PASTED_WITHIN).await;
+        }
         match &mut self.hand {
             Hand::Emulator(control, input) => {
                 input.turned(*self.turns.borrow());
@@ -182,6 +193,9 @@ impl Source {
                     scrcpy::write(control, &message).await?;
                 }
             }
+        }
+        if pastes {
+            self.pasted = Some(Instant::now());
         }
         Ok(())
     }

@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { serve, test, world } from "./live-world.mjs";
 
 const [program, sdk, devices, folder, ...options] = process.argv.slice(2);
@@ -26,6 +27,8 @@ Object.assign(here.env, { ANDROID_HOME: resolve(sdk), ANDROID_SDK_ROOT: resolve(
 const adb = spawn(join(sdk, "platform-tools", process.platform === "win32" ? "adb.exe" : "adb"), ["-P", port, "nodaemon", "server"], { env: { ...here.env, ADB_LOCAL_TRANSPORT_MAX_PORT: "5581", ADB_MDNS_OPENSCREEN: "0" }, stdio: "ignore", windowsHide: true });
 adb.on("error", (error) => console.error(error.message));
 
+// The pictures of the test go there; NSH makes no folder for them.
+mkdirSync(fileURLToPath(new URL("../.nsh/test", import.meta.url)), { recursive: true });
 const server = await serve(here, program);
 let result = 1;
 try {

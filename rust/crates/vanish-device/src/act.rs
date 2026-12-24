@@ -26,6 +26,14 @@ pub(crate) enum Act {
 
 /// Fingers that devices take at the same time.
 const FINGERS: u8 = 10;
+/// Beyond about eight letters Android forgets or mixes up what a keyboard sends at once.
+const TYPED: usize = 6;
+
+/// Whether the device's keyboard types this text. It has only these letters; anything else and what
+/// is longer is pasted.
+pub(crate) fn is_typed(text: &str) -> bool {
+    text.len() <= TYPED && text.bytes().all(|byte| matches!(byte, b' '..=b'~'))
+}
 
 impl Act {
     /// What a viewer did, or nothing for its other messages and for positions that are none.
