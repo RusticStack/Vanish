@@ -13,6 +13,7 @@ import { matches } from "./found";
 import { Media } from "./images";
 import { openLink, placeOf } from "./links";
 import { asCsv, asHtml, asMarkdown, asPre, asText } from "./table";
+import { asPicture } from "./table-picture";
 import { once, type ChatView } from "./view";
 import { openWeb } from "./web";
 
@@ -69,6 +70,11 @@ function TableActions(props: { table: TextViewTable }) {
     stop();
     timer = setTimeout(() => copied.set(false), 1000);
   };
+  const copyPicture = async () => {
+    const picture = await asPicture(props.table).catch((error) => (console.warn("the table could not be drawn", error), null));
+    if (!picture) return toast({ type: "error", title: "Failed to copy" });
+    await copy(Clipboard.writeImage(picture).then(() => "written"));
+  };
   const text = (as: (table: TextViewTable) => string) => () => void copy(Clipboard.writeText(as(props.table)));
   return (
     <View class="select-none items-end pt-[3px]">
@@ -79,6 +85,7 @@ function TableActions(props: { table: TextViewTable }) {
           { label: "Copy as Markdown", onSelect: text(asMarkdown) },
           { label: "Copy as CSV", onSelect: text(asCsv) },
           { label: "Copy as HTML", onSelect: () => void copy(Clipboard.write({ text: asText(props.table), html: asHtml(props.table) })) },
+          { label: "Copy as PNG", onSelect: () => void copyPicture() },
           { label: "Copy for chat apps", onSelect: () => void copy(Clipboard.write({ text: asText(props.table), html: asPre(props.table) })) },
         ]}
       />
