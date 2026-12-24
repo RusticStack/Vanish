@@ -1,5 +1,6 @@
 import { Calendar as Base, type CalendarValue } from "nsh/base";
 import { cx } from "./cx";
+import { onPhone } from "./form";
 
 export type { CalendarValue };
 
@@ -21,10 +22,13 @@ export function Calendar(props: {
       disabledMatcher={props.from ? { before: props.from } : null}
       previousAccessibilityLabel="Previous"
       nextAccessibilityLabel="Next"
-      class={cx("w-64 gap-2", props.class)}
-      headerClass="h-8 flex-row items-center justify-between"
+      class={cx(onPhone() ? "w-full gap-1" : "w-64 gap-2", props.class)}
+      headerClass={cx("flex-row items-center justify-between", onPhone() ? "h-12" : "h-8")}
       rowClass="flex-row justify-between"
-      itemClass="h-8 min-w-8 items-center justify-center rounded-lg px-1 text-sm text-foreground hover:bg-accent selected:bg-primary selected:text-primary-foreground disabled:opacity-64 data-outside:text-muted-foreground data-today:border data-today:border-input focus-visible:ring-2 focus-visible:ring-ring"
+      itemClass={cx(
+        "items-center justify-center rounded-lg px-1 text-foreground hover:bg-accent selected:bg-primary selected:text-primary-foreground disabled:opacity-64 data-outside:text-muted-foreground data-today:border data-today:border-input focus-visible:ring-2 focus-visible:ring-ring",
+        onPhone() ? "h-12 min-w-12 text-base" : "h-8 min-w-8 text-sm",
+      )}
       onChange={(event) => props.onChange?.(event.value)}
     />
   );

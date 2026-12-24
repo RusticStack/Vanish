@@ -12,16 +12,16 @@ use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use nsh_core::prelude::*;
 use vanish_client::{
-    Attention, Changes, Client, Mode, Options, Phase, Quiet, ServerKey, ServerTarget, Wake,
+    Attention, Changes, Client, Mode, Options, Phase, Quiet, ServerSnapshot, Wake,
 };
 
-/// The server's port when only its name is typed.
-const PORT: u16 = 3773;
+use crate::computers::{self, Way};
 
-/// The one server of a phone, under the key the app's screens take for their own computer.
-const SERVER: &str = crate::server::LOCAL;
+pub use jni::dir;
+
+/// The service starts with the phone while this file is there; a class of Java's asks for it.
+const KEPT: &str = "background";
 
 /// The background timing: a ping every ten minutes is six wake-ups an hour, and a PC that
 /// silently went away is noticed within that. Retries grow to the same pause, and run only
@@ -39,6 +39,8 @@ struct Host {
     /// Whether a network that is not a tunnel is there.
     network: bool,
     online: bool,
+    /// The service runs.
+    kept: bool,
     /// What the service's notification last said.
     shown: String,
     /// Wakes the screen's thread, which then takes the changes itself.
@@ -52,6 +54,7 @@ static HOST: Mutex<Host> = Mutex::new(Host {
     visible: false,
     network: true,
     online: true,
+    kept: false,
     shown: String::new(),
     screen: None,
     held: None,
@@ -61,32 +64,51 @@ fn lock() -> MutexGuard<'static, Host> {
     HOST.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn read(name: &str) -> Option<String> {
-    let text = std::fs::read_to_string(jni::dir()?.join(name)).ok()?;
-    Some(text.trim().to_owned()).filter(|text| !text.is_empty())
+/// Whether something leads to the computers. The emulator's own has no tailnet.
+fn tailnet_up() -> bool {
+    let emulated = |computer: &computers::SavedComputer| computer.address.starts_with("10.0.2.2:");
+    tailnet::is_up()
+        || (cfg!(debug_assertions) && computers::saved().computers.iter().any(emulated))
 }
 
-fn write(name: &str, text: &str) {
-    let Some(dir) = jni::dir() else { return };
-    let path = dir.join(name);
-    let done = if text.is_empty() {
-        std::fs::remove_file(path).or(Ok(()))
+/// What leads to the computers right now.
+pub fn way() -> Way {
+    lock().way()
+}
+
+/// Asks the phone again: Tailscale can come and go without a word while no service runs.
+pub fn look_again() {
+    let mut host = lock();
+    let network = host.network;
+    host.network(network);
+}
+
+/// Keeps the connection while no screen shows, or stops that. False when Android refused.
+pub fn keep(on: bool) -> bool {
+    // Asked for again it would start over, and say for a moment that nothing is connected.
+    let kept = lock().kept;
+    if on != kept && !jni::service(on) && on {
+        return false;
+    }
+    if !on {
+        lock().kept = false;
+    }
+    let Some(dir) = dir() else { return false };
+    let file = dir.join(KEPT);
+    let done = if on {
+        std::fs::create_dir_all(dir).and_then(|()| std::fs::write(file, "on"))
     } else {
-        std::fs::create_dir_all(dir).and_then(|()| std::fs::write(path, text))
+        std::fs::remove_file(file).or(Ok(()))
     };
     if let Err(error) = done {
-        log::warn!("vanish: {name} not saved: {error}");
+        log::warn!("vanish: {KEPT} not saved: {error}");
     }
+    true
 }
 
-fn target(name: &str) -> ServerTarget {
-    let address = if name.contains(':') {
-        name.to_owned()
-    } else {
-        format!("{name}:{PORT}")
-    };
-    let label = name.split(':').next().unwrap_or(name);
-    ServerTarget::new(ServerKey::new(SERVER), label, format!("ws://{address}"))
+/// The computers changed: the service's notification follows.
+pub fn say(_: &Client) {
+    lock().say();
 }
 
 /// The process's client, for a screen that takes the changes from now on: `wake` is called
@@ -119,7 +141,13 @@ pub fn changes(client: &Client) -> Changes {
 
 /// The screen says whether it can be seen; the service says so too while it runs.
 pub fn set_visible(visible: bool) {
-    lock().visible(visible);
+    let mut host = lock();
+    host.visible(visible);
+    // Tailscale may have been switched on or off meanwhile.
+    if visible {
+        let network = host.network;
+        host.network(network);
+    }
 }
 
 /// The screen says whether there is a network; the service says so too while it runs.
@@ -173,21 +201,12 @@ impl Host {
         if !self.visible {
             client.set_mode(Mode::Background(quiet()));
         }
-        if let Some(name) = read("server") {
-            self.connect(&name);
-        }
-        Some(client)
-    }
-
-    fn connect(&mut self, name: &str) {
-        let Some(client) = self.client.clone() else {
-            return;
-        };
-        client.add_server(target(name));
-        self.online = self.network && tailnet::is_up();
+        computers::connect(&client);
+        self.online = self.network && tailnet_up();
         if !self.online {
             client.wake(Wake::Offline);
         }
+        Some(client)
     }
 
     fn visible(&mut self, visible: bool) {
@@ -211,8 +230,9 @@ impl Host {
 
     /// Android's networks changed: one of them may carry Tailscale.
     fn network(&mut self, network: bool) {
+        let reason = network != self.network;
         self.network = network;
-        let online = network && tailnet::is_up();
+        let online = network && tailnet_up();
         let changed = online != self.online;
         self.online = online;
         log::info!("vanish: online {online}");
@@ -222,6 +242,13 @@ impl Host {
                 (true, false) => client.wake(Wake::NetworkChanged),
                 (false, true) => client.wake(Wake::Offline),
                 (false, false) => {}
+            }
+        }
+        // Why there is no connection is on the screen too.
+        if (reason || changed) && self.visible && self.screen.is_some() {
+            self.held.get_or_insert_default().server_list = true;
+            if let Some(screen) = &self.screen {
+                screen();
             }
         }
         self.say();
@@ -246,7 +273,10 @@ impl Host {
                 continue;
             }
             // With the app in front, the app says it itself.
-            if self.visible {
+            let saved = computers::saved();
+            let finished = notice.attention == Attention::Finished;
+            if self.visible || !saved.stay_connected || (finished && saved.notices.only_when_needed)
+            {
                 continue;
             }
             let text = match (notice.text.as_str(), notice.attention) {
@@ -256,37 +286,51 @@ impl Host {
                 ("", _) => "The agent finished.",
                 (text, _) => text,
             };
-            jni::notice(&tag, &notice.title, text, &format!("vanish://thread/{tag}"));
+            let link = format!("vanish://thread/{tag}");
+            jni::notice(&tag, &notice.title, text, &link, saved.notices.sound);
+        }
+    }
+
+    const fn way(&self) -> Way {
+        match (self.network, self.online) {
+            (false, _) => Way::NoNetwork,
+            (true, false) => Way::TailscaleOff,
+            (true, true) => Way::Open,
         }
     }
 
     /// What the notification may claim: listening only while connected and able to hear.
     fn text(&self) -> String {
-        let server = self
-            .client
-            .as_ref()
-            .and_then(|client| client.server(&ServerKey::new(SERVER)));
-        let Some(server) = server else {
+        let servers = self.client.as_ref().map(|client| client.servers());
+        let servers = servers.unwrap_or_default();
+        if servers.is_empty() {
             return "Not connected yet".to_owned();
+        }
+        if let Some(problem) = self.way().problem() {
+            return format!("Not connected: {problem}");
+        }
+        let hears = |server: &ServerSnapshot| {
+            server.connection.phase == Phase::Connected && server.notifications_error.is_none()
         };
-        if !self.online {
-            return if self.network {
-                "Not connected: Tailscale is off".to_owned()
-            } else {
-                "Not connected: no network".to_owned()
-            };
-        }
-        if server.notifications_error.is_some() {
-            return format!("{} cannot send notifications", server.label);
-        }
-        match server.connection.phase {
-            Phase::Connected => format!("Listening for your agents on {}", server.label),
-            Phase::Available | Phase::Connecting => "Not connected: connecting".to_owned(),
-            Phase::Reconnecting => "Not connected: reconnecting".to_owned(),
-            Phase::Offline => "Not connected: offline".to_owned(),
-            Phase::Error | Phase::Unsupported => {
-                format!("Not connected: {}", server.connection.text())
-            }
+        let (heard, silent): (Vec<_>, Vec<_>) = servers.iter().partition(|server| hears(server));
+        match (heard.as_slice(), silent.as_slice()) {
+            ([], [server]) => match server.connection.phase {
+                Phase::Connected => format!("{} cannot send notifications", server.label),
+                Phase::Available | Phase::Connecting | Phase::Offline => {
+                    format!("Connecting to {}", server.label)
+                }
+                _ => match computers::problem(server) {
+                    Some(problem) => format!("{} is not connected: {problem}", server.label),
+                    None => format!("Connecting to {}", server.label),
+                },
+            },
+            ([], silent) => format!("Not connected: {}", names(silent)),
+            (heard, []) => format!("Listening for your agents on {}", names(heard)),
+            (heard, silent) => format!(
+                "Listening for your agents on {}. Not connected: {}",
+                names(heard),
+                names(silent)
+            ),
         }
     }
 
@@ -300,48 +344,11 @@ impl Host {
     }
 }
 
-/// The phone's own settings: which PC, and whether to stay connected with no screen.
-#[module]
-pub struct Background;
-
-#[module]
-impl Background {
-    /// The PC's Tailscale name, empty before it was typed.
-    pub fn server() -> String {
-        read("server").unwrap_or_default()
-    }
-
-    /// Saves the PC's name and connects to it; an empty name forgets it.
-    pub fn set_server(name: String) {
-        let name = name.trim();
-        write("server", name);
-        let mut host = lock();
-        if host.start().is_none() {
-            return;
-        }
-        if let Some(client) = &host.client {
-            client.remove_server(ServerKey::new(SERVER));
-        }
-        if !name.is_empty() {
-            host.connect(name);
-        }
-        drop(host);
-        if Self::enabled() {
-            jni::service(!name.is_empty());
-        }
-    }
-
-    /// Whether the connection is kept while no screen is shown.
-    pub fn enabled() -> bool {
-        read("background").is_some()
-    }
-
-    /// Starts or stops the foreground service. False when Android refused to start it.
-    pub fn set_enabled(on: bool) -> bool {
-        if (!on || read("server").is_some()) && !jni::service(on) && on {
-            return false;
-        }
-        write("background", if on { "on" } else { "" });
-        true
+fn names(servers: &[&Arc<ServerSnapshot>]) -> String {
+    let names: Vec<&str> = servers.iter().map(|server| server.label.as_str()).collect();
+    match names.as_slice() {
+        [one] => (*one).to_owned(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+        [] => String::new(),
     }
 }

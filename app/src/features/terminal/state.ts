@@ -1,7 +1,7 @@
 // The terminals each chat has open, in the drawer and in the right panel. Kept while the app
 // runs; the drawers also in the app's storage, so that tabs and splits are there again.
 import { signal, Storage, untracked } from "nsh";
-import { chatKey, client, findThread, navigate, route, setTerminalOpen, type ChatRef } from "../../shell/api";
+import { chatKey, client, findThread, navigate, remembered, route, setTerminalOpen, type ChatRef } from "../../shell/api";
 import { add, EMPTY, terminalsOf, type Layout } from "./layout";
 
 /** Whose terminals: a chat's, or those of the new chat of a project. */
@@ -23,6 +23,10 @@ export function homeOf(chat: ChatRef | null): Home {
 
 export const homeKey = (home: Home) => chatKey(home);
 export const panelKeyOf = (home: Home, surface: string) => `${homeKey(home)}#${surface}`;
+
+/** The size of a terminal's text on a phone, where the desktop's leaves too few columns. */
+export const phoneText = remembered("vanish.terminal.phone", "the size of the terminal's text", { size: 11 });
+export const phoneSizes = { least: 6, most: 16 };
 
 const STORED = "vanish.terminals";
 const LIMIT = 100;

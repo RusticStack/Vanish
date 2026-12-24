@@ -59,7 +59,13 @@ windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Graphi
 
 [dev-dependencies]
 tempfile = "3"
+tokio = { version = "1.55.0", features = ["test-util"] }
 vanish-client = { path = "../vanish-client" }
+
+# The test of the pull requests puts it in the folder of the fake programs as `gh`.
+[[example]]
+name = "server_fake_gh"
+path = "../vanish-github/examples/fake_gh.rs"
 
 [lints]
 workspace = true

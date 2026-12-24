@@ -402,6 +402,8 @@ SubscribeThread = "orchestration.subscribeThread", Stream, OrchestrationV2Subscr
 SubscribeCommandOutput = "orchestration.subscribeCommandOutput", Stream, OrchestrationV2SubscribeCommandOutputInput => OrchestrationV2CommandOutputFrame, OrchestrationV2CommandOutputError;
 /// `orchestration.subscribePromptSuggestion`
 SubscribePromptSuggestion = "orchestration.subscribePromptSuggestion", Stream, OrchestrationV2SubscribePromptSuggestionInput => Option<OrchestrationV2PromptSuggestion>, Never;
+/// `server.getQuitEffects`
+ServerGetQuitEffects = "server.getQuitEffects", Unary, Empty => QuitEffects, QuitEffectsError;
 /// `orca.scan`
 OrcaScan = "orca.scan", Unary, Empty => OrcaScanResult, OrcaError;
 /// `orca.import`: ending the stream stops after the item at hand.

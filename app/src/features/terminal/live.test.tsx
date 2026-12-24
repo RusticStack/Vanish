@@ -3,7 +3,16 @@
 import { expect, open, test } from "nsh/test";
 import { Live } from "vanish-native";
 
-const live = Live.fixtures() ? test.skip : test;
+// Letters reach a view of its own only on a real platform, so the script runs this with --target,
+// where the test itself has no module to ask.
+const invented = () => {
+  try {
+    return Live.fixtures();
+  } catch {
+    return false;
+  }
+};
+const live = invented() ? test.skip : test;
 
 const start = async () => {
   const app = await open("../../../App.tsx", { platform: "windows", width: 1280, height: 800, storage: { "vanish.settings": JSON.stringify({ introSeen: true }) } });
@@ -23,6 +32,8 @@ const run = async (app: App, line: string) => {
   await type(app, line);
   await app.keyboard.press("enter");
 };
+/** Gives the keyboard back to the shell while the search stays open. */
+const click = (app: App) => app.drag("role:region[Terminal drawer]", { x: 0, y: 0 });
 /** Looks for text on the screen and in the history: how often it is there. */
 const find = async (app: App, text: string) => {
   await app.keyboard.press("ctrl+shift+f");
@@ -49,7 +60,7 @@ live(
   async () => {
     const app = await start();
     const printing = async () => {
-      await app.press("label:Terminal 1");
+      await click(app);
       await run(app, "node print.mjs");
     };
     const middle = (times: number[]) => `${times[times.length >> 1]!.toFixed(1)} ms (median), ${times.at(-1)!.toFixed(1)} ms (slowest)`;
@@ -79,7 +90,7 @@ live(
 
     // From a key to its letter on the screen, as the search sees it.
     await find(app, "q");
-    await app.press("label:Terminal 1");
+    await click(app);
     const before = found(app);
     const echoes: number[] = [];
     for (let round = 1; round <= 30; round += 1) {

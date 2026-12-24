@@ -4,7 +4,7 @@ import { signal, Text, untracked, View } from "nsh";
 import { Button as Press } from "nsh/base";
 import { Checkout, ChatRepositories, type ChatRepository, type GitPlace, type WorkspaceState } from "vanish-native";
 import { DiffStat } from "../../shell/api";
-import { Button, Checkbox, cx, focusRing, Icon, Input, Menu, PanelRow, Popover, ScrollArea, SearchInput, Spinner, toast, type MenuEntry } from "../../ui";
+import { Button, Checkbox, cx, focusRing, Icon, Input, Menu, type MenuEntry, PanelRow, phone, Popover, ScrollArea, SearchInput, Spinner, toast } from "../../ui";
 import { errorText, follow } from "./data";
 import { GitActions } from "./section";
 import { chosenRepositories, chooseRepositories, repositoriesBranch, setRepositoriesBranch } from "./workspace";
@@ -101,7 +101,7 @@ function RepositoryRow(props: { place: GitPlace; repository: ChatRepository; ope
   return (
     <View>
       <Press
-        class={cx("min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)}
+        class={cx("min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", phone("min-h-12"), focusRing)}
         expanded={props.open}
         accessibilityLabel={`${props.repository.name}, ${props.repository.detail}`}
         onPress={() => props.onToggle()}
