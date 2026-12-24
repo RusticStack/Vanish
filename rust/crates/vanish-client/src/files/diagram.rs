@@ -50,7 +50,7 @@ pub fn draw(source: &str) -> Result<String, String> {
     let control = OperationControl::new().with_deadline(PATIENCE);
     let answer = Renderer::new().render(RenderRequest::svg(source, control, request));
     match answer.map_err(|error| error.to_string())? {
-        RenderOutput::Svg(Some(svg)) => Ok(svg.into_svg()),
+        RenderOutput::Svg(Some(svg)) => Ok(svg.svg().to_owned()),
         _ => Err("This is no Mermaid diagram.".to_owned()),
     }
 }
