@@ -54,7 +54,7 @@ pub trait Host: Send + Sync {
     fn forget(&self, workspace_roots: &[&str]);
     /// `Restorer::is_managed_worktree`. Blocks.
     fn is_managed_worktree(&self, path: &str) -> bool;
-    /// `WorktreeSetupTracker.workspaceIsHeld`: the thread's worktree is still being set up.
+    /// The thread's worktree is still being set up.
     fn workspace_is_held(&self, thread: &ThreadId) -> bool;
     /// Gives the scheduled tasks of these threads to `project`.
     fn move_thread_tasks<'a>(

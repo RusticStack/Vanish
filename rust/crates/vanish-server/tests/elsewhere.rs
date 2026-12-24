@@ -1,6 +1,5 @@
 //! What agents and the app do on another computer of the same person: two real servers, with
 //! stand-ins for the vendors' programs.
-#![cfg(not(feature = "ts-client"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 #[allow(dead_code, reason = "shared with the other tests")]

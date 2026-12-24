@@ -13,6 +13,7 @@ use super::begin::ChatHandoff;
 use super::chips;
 use super::contexts::{ChatPromptContext, ChatPromptContextKind, contexts};
 use super::detail::ChatDetail;
+use super::mcp_icons::McpIcons;
 use super::sign_in::{self, ChatSignIn};
 use crate::sidebar::driver;
 use crate::threads::Provider;
@@ -514,6 +515,17 @@ pub struct ChatPlan {
 pub struct ChatPage {
     pub attachment: SharedString,
     pub title: SharedString,
+    /// What it looks like, for columns of different width. None while the server cannot take any.
+    pub pictures: Vec<ChatPagePicture>,
+}
+
+/// A picture of a page on a clear ground.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatPagePicture {
+    pub attachment: SharedString,
+    /// In points.
+    pub width: f64,
+    pub height: f64,
 }
 
 /// An app of an MCP server.
@@ -725,6 +737,7 @@ pub struct Context<'a> {
     pub server_of: &'a dyn Fn(&str) -> Option<SharedString>,
     /// What an open line shows.
     pub detail_of: &'a dyn Fn(&timeline::WorkEntry) -> ChatDetail,
+    pub mcp_icons: &'a McpIcons,
 }
 
 pub fn shared(text: impl AsRef<str>) -> SharedString {
@@ -839,7 +852,7 @@ impl Context<'_> {
                     _ => shared(&live.label),
                 },
                 icon: icon(live.entry.icon),
-                logo: logo(
+                logo: self.logo(
                     live.entry.tool_icon.as_deref(),
                     live.entry.tool_source.as_deref(),
                 ),
@@ -852,7 +865,7 @@ impl Context<'_> {
                 group: shared(&group.group_id),
                 label: shared(&group.summary),
                 icon: summary_icon(group),
-                logo: logo(group.icon.as_deref(), group.tool_source.as_deref()),
+                logo: self.logo(group.icon.as_deref(), group.tool_source.as_deref()),
                 time: self.time(group.created_at),
                 failed: group.has_failure,
                 open: group.expanded,
@@ -913,6 +926,7 @@ impl Context<'_> {
             Kind::HtmlRender(page) => ChatRowBody::Page(ChatPage {
                 attachment: shared(&page.attachment_id),
                 title: shared(&page.title),
+                pictures: pictures_of(page),
             }),
             Kind::McpApp(app) => {
                 let word = |key: &str| {
@@ -1134,7 +1148,8 @@ impl Context<'_> {
             id: shared(&entry.id),
             label: shared(label),
             icon: icon(entry.icon),
-            logo: logo(entry.tool_icon.as_deref(), entry.tool_source.as_deref())
+            logo: self
+                .logo(entry.tool_icon.as_deref(), entry.tool_source.as_deref())
                 .filter(|_| !matches!(look(entry), ChatLineLook::Error | ChatLineLook::Warning)),
             look: look(entry),
             answer,
@@ -1146,8 +1161,20 @@ impl Context<'_> {
             chats,
             before_chats: answered.then(|| "answered by".into()),
             agent: self.finished(&entry.source.item, entry.created_at),
-            sign_in: sign_in::of(&entry.source.item),
+            sign_in: sign_in::of(&entry.source.item, self.mcp_icons),
         }
+    }
+
+    /// A tool's own picture, or that of its MCP server.
+    fn logo(
+        &self,
+        icon: Option<&Value>,
+        source: Option<&timeline::ToolSource>,
+    ) -> Option<ChatLogo> {
+        logo(icon, source).or_else(|| {
+            let url = self.mcp_icons.of_tool(source?)?;
+            Some(ChatLogo { url, dark: None })
+        })
     }
 
     /// The subagent a notice tells about.
@@ -1828,6 +1855,15 @@ fn logo(icon: Option<&Value>, source: Option<&timeline::ToolSource>) -> Option<C
         // The icons of apps on the server's computer are not asked for.
         _ => None,
     }
+}
+
+fn pictures_of(page: &timeline::HtmlRenderRow) -> Vec<ChatPagePicture> {
+    let picture = |picture: &timeline::PagePicture| ChatPagePicture {
+        attachment: shared(&picture.attachment_id),
+        width: f64::from(picture.width),
+        height: f64::from(picture.height),
+    };
+    page.pictures.iter().map(picture).collect()
 }
 
 fn summary_icon(group: &timeline::WorkToggleRow) -> ChatIcon {

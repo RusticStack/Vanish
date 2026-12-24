@@ -17,7 +17,7 @@ const commit = /^https:[^?#]*\/commit\/[0-9a-f]{7,40}\b/i;
 async function openCommit(view: ChatView, url: string) {
   const sha = view.chat && (await ChatPulls.commit(view.chat.server, view.chat.thread, url).catch(() => null));
   if (sha) openDiff(view.chat, { scope: { kind: "commit", sha } });
-  else await openWeb(url);
+  else await openWeb(view, url);
 }
 
 /** `editor` opens a file in the preferred editor, as Ctrl does, and a picture of the web in the browser. */
@@ -27,7 +27,7 @@ export function openLink(view: ChatView, url: string, editor = false) {
     const asset = assetAt(url, "");
     if (!editor && isWebPage.test(url) && (isPicture.test(url) || asset.media === "video")) view.gallery.set({ images: [asset], at: 0 });
     else if (!editor && commit.test(url)) void openCommit(view, url);
-    else void openWeb(url);
+    else void openWeb(view, url);
     return;
   }
   if (openVanishLink(url)) return;

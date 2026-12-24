@@ -83,6 +83,7 @@ pub struct ChatAlone(LiveValue<Option<ChatLone>>);
 
 #[class]
 impl ChatAlone {
+    /// Follows one chat of a server.
     pub fn new(server: String, thread: String) -> ChatAlone {
         let server = ServerKey::new(server);
         let key = server.clone();

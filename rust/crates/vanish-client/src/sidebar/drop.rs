@@ -1,5 +1,4 @@
-//! Dragging a row to another place: where it may land and what that asks the servers
-//! (`Sidebar.logic.ts`, `planDrop` in `Sidebar.tsx`).
+//! Dragging a row to another place: where it may land and what that asks the servers.
 //!
 //! A place in Pinned or Active is an order key on the thread. A drop writes the dragged thread's
 //! key, and those of others only when their keys leave no room.

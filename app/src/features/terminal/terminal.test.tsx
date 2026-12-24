@@ -25,11 +25,13 @@ test("closing hands over to the neighbor in the tab, then to the one at its plac
 
 test("terminals closed elsewhere go, and those of a restarted server stay", () => {
   const layout = add(add(EMPTY, "term-1"), "term-2");
-  const before = listing("1", "term-1", "term-2");
-  expect(terminalsOf(follow(layout, before, listing("1", "term-2"), drawer))).toEqual(["term-2"]);
-  expect(terminalsOf(follow(layout, before, listing("2"), drawer))).toEqual(["term-1", "term-2"]);
-  expect(terminalsOf(follow(layout, before, listing("1", "term-1!", "term-2", "term-3"), drawer))).toEqual(["term-2", "term-3"]);
-  expect(terminalsOf(follow(layout, before, listing("1", "term-1", "term-2", "term-3"), { elsewhere: new Set(["term-3"]), adopt: true }))).toEqual(["term-1", "term-2"]);
+  const before = follow(layout, listing("1", "term-1", "term-2"), drawer);
+  expect(terminalsOf(follow(before, listing("1", "term-2"), drawer))).toEqual(["term-2"]);
+  // Also when tabs came and went in between.
+  expect(terminalsOf(follow(add(close(before, "term-1"), "term-3"), listing("1"), drawer))).toEqual(["term-3"]);
+  expect(terminalsOf(follow(before, listing("2"), drawer))).toEqual(["term-1", "term-2"]);
+  expect(terminalsOf(follow(before, listing("1", "term-1!", "term-2", "term-3"), drawer))).toEqual(["term-2", "term-3"]);
+  expect(terminalsOf(follow(before, listing("1", "term-1", "term-2", "term-3"), { elsewhere: new Set(["term-3"]), adopt: true }))).toEqual(["term-1", "term-2"]);
 });
 
 test("a script takes a shell with nothing in it", () => {

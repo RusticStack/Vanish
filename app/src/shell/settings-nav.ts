@@ -1,4 +1,4 @@
-// The settings pages in the web app's order, minus "Sharing & access".
+// The settings pages in their order.
 import type { IconName } from "../ui";
 import { onPhone } from "../ui/form";
 import { hasSettingsPage, type SettingsPage } from "./navigation";

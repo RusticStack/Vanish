@@ -1,12 +1,12 @@
 // The terminals of one place, the drawer or a panel: the one tab on screen, its splits, and
 // what opening, closing and the server's own list do to them.
 import { cleanup, effect, signal, Text, untracked, View } from "nsh";
-import { TerminalList as Listing, Terminals, type TerminalListing } from "vanish-native";
+import { Terminals, type TerminalListing } from "vanish-native";
 import { attempt, client, confirm, focusRegion, focusWithin, isOpening, liveValue, provideKeyContext, providePageActions, registerCommands, registerRegion, setting } from "../../shell/api";
 import { Button, EmptyState, Menu, onePage, onPhone, Split, SplitPanel, trackEditable, type MenuEntry } from "../../ui";
 import { activate, activeGroup, add, canSplit, close, ended, follow, freeId, idleTerminal, labelOf, split, step, terminalsOf, type Layout } from "./layout";
 import { Pane, type PaneRef } from "./pane";
-import { change, closingOf, inPanel, layoutOf, layoutsReady, phoneSizes, phoneText, setClosing, takeScripts, type Home, type Script } from "./state";
+import { change, closingOf, inPanel, layoutOf, layoutsReady, listFor, phoneSizes, phoneText, setClosing, takeScripts, type Home, type Script } from "./state";
 import { Buttons, TerminalList, type Actions } from "./tabs";
 
 /** An area on screen, as the commands need it. */
@@ -64,16 +64,15 @@ export function TerminalArea(props: {
   const { home, place, drawer } = untracked(() => ({ home: props.home, place: props.place, drawer: props.drawer }));
   const area = focusWithin();
   const editable = trackEditable();
-  const source = new Listing(home.server, home.thread);
-  cleanup(() => source.dispose());
-  const listing = liveValue<TerminalListing | null>(source);
+  const listing = liveValue<TerminalListing | null>(listFor(home, place));
   const layout = () => layoutOf(place);
   const update = (next: (layout: Layout) => Layout) => change(place, next);
   const panes = new Map<string, PaneRef>();
   const finding = signal(false);
   // Grows when the terminal in front should take the keyboard, and is 0 once it has it: a
   // terminal that merely comes on screen, with its chat or from another window, does not take it.
-  const wanted = signal(untracked(isOpening) ? 1 : 0);
+  const opened = untracked(isOpening);
+  const wanted = signal(opened ? 1 : 0);
   const focus = () => wanted.update((n) => n + 1);
   // Not at once: one change can lay the terminals out twice.
   const focused = () => void setTimeout(() => wanted.set(0), 0);
@@ -191,27 +190,26 @@ export function TerminalArea(props: {
   const panesKey = () => (group() ? `${group()!.stacked}/${group()!.terminals.join("/")}` : "");
 
   const scripts = signal<readonly Script[]>([]);
-  let before: TerminalListing | null = null;
+  let first = true;
   effect(() => {
     const now = listing();
-    if (!layoutsReady()) return;
+    if (!layoutsReady() || !now) return;
     untracked(() => {
       const shown = terminalsOf(layout()).length;
-      if (now) {
-        const elsewhere = new Set([...closingOf(home), ...(drawer ? inPanel(home) : [])]);
-        const [had, laidOut] = [area.focused(), panesKey()];
-        update((layout) => follow(layout, before, now, { elsewhere, adopt: drawer }));
-        if (had && panesKey() !== laidOut) focus();
-        for (const { id } of ended(now)) {
-          if (!elsewhere.has(id)) void Terminals.close(home.server, home.thread, id).catch((error) => console.warn("an ended terminal was not cleared away", error));
-        }
+      const elsewhere = new Set([...closingOf(home), ...(drawer ? inPanel(home) : [])]);
+      const [had, laidOut] = [area.focused(), panesKey()];
+      update((layout) => follow(layout, now, { elsewhere, adopt: drawer }));
+      if (had && panesKey() !== laidOut) focus();
+      for (const { id } of ended(now)) {
+        if (!elsewhere.has(id)) void Terminals.close(home.server, home.thread, id).catch((error) => console.warn("an ended terminal was not cleared away", error));
       }
-      const first = before === null;
-      before = now;
-      if (!now || terminalsOf(layout()).length > 0) return;
-      if (!first && shown > 0) props.onEmpty();
+      const start = first;
+      first = false;
+      if (terminalsOf(layout()).length > 0) return;
+      // All have closed, perhaps while the chat was not on screen.
+      if (shown > 0 && !(start && opened)) props.onEmpty();
       // Opened with nothing to show, unless a script brings its own.
-      else if (first && untracked(scripts).length === 0) bring((layout, terminal) => add(layout, terminal));
+      else if (start && scripts().length === 0) bring((layout, terminal) => add(layout, terminal));
     });
   });
 
@@ -243,7 +241,8 @@ export function TerminalArea(props: {
         <If when={!group() && !soon()}>
           <Nothing waits={connection()?.connected === false ? connection()!.text : null} onNew={actions.add} />
         </If>
-        <Each of={group() ? [panesKey()] : []} key={(key) => key}>
+        {/* A tab from last time whose terminal has closed since would start a shell: the list comes first. */}
+        <Each of={group() && !soon() ? [panesKey()] : []} key={(key) => key}>
           {() => {
             const shown = untracked(group)!;
             cleanup(() => finding.set(false));

@@ -20,7 +20,7 @@ of a worktree's setup as clients see it. Built on `vanish-terminal`.
 The exit code comes from a line with a random token that the wrapper prints after the script. The
 script is parsed at run time, so a syntax error or an `exit` cannot skip that line.
 
-## Missing
+## Not here
 
 - The queue of settle scripts that survives a restart: rows of the database, so `vanish-core`.
 - Who may run project commands, and when a launch or a settlement runs them: the caller.
@@ -37,8 +37,3 @@ script is parsed at run time, so a syntax error or an `exit` cannot skip that li
   ten minutes for a script of 1,500 characters. The server never picks it for these scripts on
   Windows; only the tests run it.
 - fish and Nushell are not installed on the PC this was written on; their wrappers never ran.
-
-## Replaces
-
-`project/ProjectSetupScriptRunner.ts`, `project/WorktreeSetupTracker.ts`, the in-memory part of
-`orchestration-v2/PendingSettleScripts.ts`, and the server's use of `shared/projectScripts.ts`.

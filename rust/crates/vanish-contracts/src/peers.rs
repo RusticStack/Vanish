@@ -1,5 +1,5 @@
 //! What the app of a computer does for the server next to it, which has no way of its own to
-//! servers that are reached over SSH. Not in the TypeScript contracts.
+//! servers that are reached over SSH.
 
 use serde::Serialize;
 

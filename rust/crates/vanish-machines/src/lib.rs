@@ -321,6 +321,12 @@ impl Machines {
         self.ask(move |hub| hub::update(hub, id))
     }
 
+    /// Stops the server there with its agents, for an app that is about to quit: the computer stays
+    /// switched on, and the next start of the app starts the server again.
+    pub fn end(&self, id: String) -> Answer<()> {
+        self.ask(move |hub| hub::end(hub, id))
+    }
+
     /// Stops the server there with its agents and switches the computer off in the list.
     pub fn stop(&self, id: String) -> Answer<()> {
         self.ask(move |hub| hub::stop(hub, id))

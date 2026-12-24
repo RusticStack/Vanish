@@ -1,5 +1,4 @@
 // The intro's frames as pure functions of the time in seconds, on a 1280 by 720 stage.
-// Ported from the brand draft (its index.html): change timing there and here.
 import { Path2D, type CanvasRenderingContext2D } from "nsh";
 import { byline, rusticMark, rusticWord, slogan, vanishWord } from "./art";
 import { mark } from "./mark";
