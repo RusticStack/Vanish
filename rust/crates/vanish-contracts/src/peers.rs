@@ -33,7 +33,7 @@ pub struct PassedAttention {
     pub sequence: u64,
     pub thread_id: ThreadId,
     pub title: String,
-    /// `finished`, `failed`, `approval`, `question` or `cleared`.
+    /// `finished`, `failed`, `limited`, `approval`, `question` or `cleared`.
     pub attention: String,
     pub text: String,
     /// On `cleared`: the sequence of the item it withdraws.

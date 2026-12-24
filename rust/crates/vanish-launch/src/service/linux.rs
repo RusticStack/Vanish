@@ -1,15 +1,11 @@
-//! `vanish service`: keeps the server of this account running in the background of a Linux computer,
-//! also after the last login has ended and from the start of the computer on.
+//! A unit of the account's systemd. It runs from the start of the computer on, also before the
+//! first login and after the last.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use vanish_settings::files::write_atomic;
-
-const UNIT: &str = "vanish.service";
-/// A program that does not start or cannot use its folder ends within this time.
-const STARTS_WITHIN: Duration = Duration::from_secs(3);
+use super::{FOLDER_TAKEN, Service, State};
 
 /// `daemon-reload` makes systemd-oomd forget to watch this account (systemd/systemd#43174). The
 /// same settings on the account's `-.slice` bring that back and keep it.
@@ -27,38 +23,28 @@ case $duration in "" | infinity | "[not set]") ;; *) set -- "$@" "ManagedOOMMemo
 exec systemctl --user set-property --runtime -- -.slice "$@"
 "#;
 
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Action {
-    /// With the options of `vanish serve`.
-    Install {
-        base_dir: Option<PathBuf>,
-        port: u16,
-    },
-    Status,
-    Remove,
-}
-
-/// Does it and tells the outcome.
-///
-/// # Errors
-/// What went wrong, for the user.
-pub(crate) fn run(action: &Action) -> Result<String, String> {
-    let file = unit_file()?;
-    match action {
-        Action::Install { base_dir, port } => install(&file, base_dir.as_deref(), *port),
-        Action::Status => Ok(status(&file)),
-        Action::Remove => remove(&file),
+fn unit_name(service: Service<'_>) -> String {
+    match service.suffix() {
+        None => "vanish.service".to_owned(),
+        Some(suffix) => format!("vanish-{suffix}.service"),
     }
 }
 
-fn unit_file() -> Result<PathBuf, String> {
+/// The unit's file. It also says that the service was chosen.
+pub(super) fn definition(service: Service<'_>) -> Result<PathBuf, String> {
     let set = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
     let config = set.filter(|folder| folder.is_absolute()).or_else(|| {
         let home = std::env::home_dir()?;
         Some(home.join(".config"))
     });
     let config = config.ok_or("This account has no home folder.")?;
-    Ok(config.join("systemd/user").join(UNIT))
+    Ok(config.join("systemd/user").join(unit_name(service)))
+}
+
+pub(super) fn missing(_: Service<'_>) -> Option<String> {
+    // The test systemd itself recommends (sd_booted).
+    let runs = Path::new("/run/systemd/system").is_dir();
+    (!runs).then(|| "Vanish can only run in the background of a computer with systemd.".to_owned())
 }
 
 /// What a program of systemd printed. Without a login session it has to be told where the account's
@@ -96,14 +82,13 @@ fn stays_after_logout(uid: &str) -> bool {
     .is_ok_and(|answer| answer == "yes")
 }
 
-fn install(file: &Path, base_dir: Option<&Path>, port: u16) -> Result<String, String> {
+pub(super) fn install(service: Service<'_>) -> Result<(), String> {
     if std::env::var_os("SUDO_USER").is_some() && rustix::process::getuid().is_root() {
         return Err("Run this without sudo, as the account whose agents Vanish runs.".to_owned());
     }
-    let program = std::env::current_exe().map_err(|error| error.to_string())?;
-    let base_dir = base_dir.map(std::path::absolute).transpose();
-    let base_dir = base_dir.map_err(|error| error.to_string())?;
-    let unit = unit(&program, base_dir.as_deref(), port)?;
+    let absolute = |path: &Path| std::path::absolute(path).map_err(|error| error.to_string());
+    let program = absolute(&service.0.program)?;
+    let unit = unit(&program, &absolute(&service.0.base_dir)?, service.0.port)?;
 
     let uid = rustix::process::getuid().as_raw().to_string();
     if !stays_after_logout(&uid) && asked("loginctl", &["enable-linger", &uid]).is_err() {
@@ -124,20 +109,17 @@ fn install(file: &Path, base_dir: Option<&Path>, port: u16) -> Result<String, St
         format!("Vanish can only run in the background of a computer with systemd. {error}")
     })?;
 
+    let file = definition(service)?;
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
     }
-    write_atomic(file, unit.as_bytes()).map_err(|error| error.to_string())?;
+    // systemd ignores files that end otherwise.
+    let new = file.with_extension("new");
+    std::fs::write(&new, unit)
+        .and_then(|()| std::fs::rename(&new, &file))
+        .map_err(|error| error.to_string())?;
     reload()?;
-    systemctl(&["enable", UNIT])?;
-    systemctl(&["restart", UNIT])?;
-    std::thread::sleep(STARTS_WITHIN);
-    if systemctl(&["is-active", UNIT]).is_err() {
-        return Err(format!(
-            "Vanish did not start. `journalctl --user -u {UNIT}` tells why."
-        ));
-    }
-    Ok("Vanish runs in the background now, and starts with this computer.".to_owned())
+    systemctl(&["enable", &unit_name(service)]).map(drop)
 }
 
 fn reload() -> Result<(), String> {
@@ -147,32 +129,42 @@ fn reload() -> Result<(), String> {
     Ok(())
 }
 
-fn status(file: &Path) -> String {
-    if !file.exists() {
-        return "Vanish does not run in the background. `vanish service install` changes that."
-            .to_owned();
-    }
-    let state = systemctl(&["is-active", UNIT]).unwrap_or_else(|state| state);
-    let mut told = match state.as_str() {
-        "active" => "Vanish runs in the background.".to_owned(),
-        state => format!(
-            "Vanish is set up for the background, but its state is \"{state}\". `journalctl --user -u {UNIT}` tells why."
-        ),
-    };
-    if !stays_after_logout(&rustix::process::getuid().as_raw().to_string()) {
-        told.push_str("\nIt ends when this account logs out.");
-    }
-    told
+pub(super) fn start(service: Service<'_>) -> Result<(), String> {
+    let name = unit_name(service);
+    // After five quick failures systemd refuses until this.
+    drop(systemctl(&["reset-failed", &name]));
+    systemctl(&["start", &name]).map(drop)
 }
 
-fn remove(file: &Path) -> Result<String, String> {
-    if !file.exists() {
-        return Ok("Vanish does not run in the background.".to_owned());
+pub(super) fn state(service: Service<'_>) -> State {
+    let name = unit_name(service);
+    // Both print what they found and fail for everything but the good state.
+    let word = |question: &str| systemctl(&[question, &name]).unwrap_or_else(|word| word);
+    let enabled = word("is-enabled");
+    if enabled != "enabled" {
+        return State::Broken(format!(
+            "systemd does not start it with this computer ({enabled}). Switch it off and on again to repair it."
+        ));
     }
-    systemctl(&["disable", "--now", UNIT])?;
-    std::fs::remove_file(file).map_err(|error| error.to_string())?;
-    reload()?;
-    Ok("Vanish no longer runs in the background. Its data stays.".to_owned())
+    if word("is-failed") == "failed" {
+        return State::Broken(format!(
+            "The server ended with an error several times. `journalctl --user -u {name}` tells why."
+        ));
+    }
+    if !stays_after_logout(&rustix::process::getuid().as_raw().to_string()) {
+        return State::Broken(
+            "It ends when this account logs out. Switch it off and on again to repair it."
+                .to_owned(),
+        );
+    }
+    State::On
+}
+
+pub(super) fn remove(service: Service<'_>) -> Result<(), String> {
+    // Without `--now`: the agents of a server that runs go on.
+    systemctl(&["disable", &unit_name(service)])?;
+    std::fs::remove_file(definition(service)?).map_err(|error| error.to_string())?;
+    reload()
 }
 
 /// One word of a command line in a unit, where `%` and `$` have a meaning of their own.
@@ -185,7 +177,7 @@ fn quoted(text: &str) -> String {
     }
 }
 
-fn unit(program: &Path, base_dir: Option<&Path>, port: u16) -> Result<String, String> {
+fn unit(program: &Path, base_dir: &Path, port: u16) -> Result<String, String> {
     let plain = |path: &Path| {
         let text = path
             .to_str()
@@ -198,12 +190,13 @@ fn unit(program: &Path, base_dir: Option<&Path>, port: u16) -> Result<String, St
     if program.contains(['"', '\'', '\\', '$']) {
         return Err(format!("systemd cannot start a program at {program}."));
     }
-    let mut command = format!("{} serve --port {port}", quoted(&program));
-    if let Some(folder) = base_dir {
-        command.push_str(" --base-dir ");
-        command.push_str(&quoted(&plain(folder)?));
-    }
-    // A server that ended in order was asked to, such as by the app before an update.
+    let command = format!(
+        "{} serve --service --port {port} --base-dir {}",
+        quoted(&program),
+        quoted(&plain(base_dir)?)
+    );
+    // A server that ended in order was asked to, such as by the app before an update, and one
+    // that found another in its folder is not needed.
     // The agents run beside the server in scopes of their own. When memory runs out the system ends
     // them first, and the weights leave the server its share of the processor.
     Ok(format!(
@@ -219,6 +212,8 @@ KillMode=mixed
 OOMPolicy=continue
 Restart=on-failure
 RestartSec=5
+SuccessExitStatus={FOLDER_TAKEN}
+RestartPreventExitStatus={FOLDER_TAKEN}
 CPUWeight=1000
 IOWeight=1000
 MemoryLow=256M
@@ -238,13 +233,14 @@ mod tests {
     fn paths_reach_the_server_as_they_are() {
         let text = unit(
             Path::new("/home/a b/50%/vanish"),
-            Some(Path::new("/srv/it's $HOME")),
+            Path::new("/srv/it's $HOME"),
             8264,
         );
         let text = text.unwrap();
-        let line = "ExecStart=\"/home/a b/50%%/vanish\" serve --port 8264 --base-dir \"/srv/it's $$HOME\"\n";
+        let line = "ExecStart=\"/home/a b/50%%/vanish\" serve --service --port 8264 --base-dir \"/srv/it's $$HOME\"\n";
         assert!(text.contains(line), "{text}");
-        assert!(unit(Path::new("/home/it's/vanish"), None, 1).is_err());
-        assert!(unit(Path::new("/home/x\nUser=root/vanish"), None, 1).is_err());
+        let folder = Path::new("/srv");
+        assert!(unit(Path::new("/home/it's/vanish"), folder, 1).is_err());
+        assert!(unit(Path::new("/home/x\nUser=root/vanish"), folder, 1).is_err());
     }
 }

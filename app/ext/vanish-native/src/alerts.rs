@@ -52,7 +52,7 @@ impl From<&Notification> for Alert {
 }
 
 /// A chat the user put out of sight stays quiet.
-fn is_told(client: &Client, from: &Notification) -> bool {
+pub(crate) fn is_told(client: &Client, from: &Notification) -> bool {
     from.attention == Attention::Cleared
         || !client
             .server(&from.server)

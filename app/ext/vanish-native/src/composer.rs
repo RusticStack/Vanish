@@ -21,6 +21,7 @@ use vanish_client::{
 };
 
 pub use self::attachments::{files_folder, give_back, has_room};
+pub use self::types::ComposerHandoffPlace;
 
 use self::attachments::folder;
 use self::part::Part;
@@ -1343,9 +1344,11 @@ impl Composer {
     ) -> Result<(), String> {
         let reply = this.with(|composer| {
             let Some(name) = action else {
+                let server = &composer.shared.target.server;
+                let forgets = logic::dismiss(&*client()?, server, composer.shared.chat(), &notice);
                 composer.shared.local.borrow_mut().dismissed.insert(notice);
                 composer.shared.reread(Stale::CHAT);
-                return Ok(None);
+                return Ok(forgets);
             };
             let action = {
                 let local = composer.shared.local.borrow();
@@ -1355,17 +1358,14 @@ impl Composer {
                 actions.find(|(action, _)| action.name() == name)
             };
             let (action, _) = action.ok_or("That is no longer possible.")?;
-            Ok::<_, String>(Some(logic::act(
+            Ok::<_, String>(logic::act(
                 &*client()?,
                 &composer.shared.target.server,
                 composer.shared.chat(),
                 action,
-            )))
+            ))
         })?;
-        match reply {
-            Some(reply) => told(reply.await),
-            None => Ok(()),
-        }
+        told(reply.await)
     }
 
     /// What the user may want to write next, as the provider expects it.

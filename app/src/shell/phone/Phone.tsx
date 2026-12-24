@@ -4,11 +4,14 @@ import { createNavStack, NavStack } from "nsh/base";
 import { SendLater } from "../../features/composer/send-later";
 import { FilesOverlays } from "../../features/files";
 import { hasComputers } from "../../features/phone/computers";
+import { useLauncher } from "../../features/phone/launcher";
 import { useNotices } from "../../features/phone/notices";
 import { useShared } from "../../features/phone/shared";
 import { Welcome } from "../../features/phone/welcome";
+import { newThread } from "../../features/sidebar/actions";
 import { onePage, Toaster, useForm } from "../../ui";
 import { useAppearance } from "../appearance";
+import { useLongAway } from "../away";
 import { chatKey, client, findThread } from "../client";
 import { DialogHost } from "../dialogs";
 import { GitHost } from "../git";
@@ -36,7 +39,10 @@ type PhonePage = Route | SurfacePage;
 function useLinks() {
   UrlScheme.on("open", ({ url }) => {
     closePalette();
-    if (!openVanishLink(url, openFresh)) console.warn("ignored a link that is not one of Vanish's shapes");
+    if (/^vanish:\/\/new\/?$/.test(url)) {
+      openFresh({ name: "home" });
+      newThread();
+    } else if (!openVanishLink(url, openFresh)) console.warn("ignored a link that is not one of Vanish's shapes");
   });
 }
 
@@ -128,7 +134,9 @@ export function Phone() {
   useLinks();
   useReadMarks();
   useSession();
+  useLongAway();
   useNotices();
+  useLauncher();
   useShared(() => pages().at(-1)!, () => {
     homeTab.set("chats");
     openFresh({ name: "home" });

@@ -45,6 +45,10 @@ impl World {
             &["clone", "--quiet", source.to_str().unwrap(), "."],
         );
         git(&target, &["remote", "set-url", "origin", ORIGIN]);
+        // The servers run the Git of this computer, which may be set to change line ends.
+        for folder in [&source, &target] {
+            git(folder, &["config", "core.autocrlf", "false"]);
+        }
         here.peer().create_project(&source);
         there.peer().create_project(&target);
 

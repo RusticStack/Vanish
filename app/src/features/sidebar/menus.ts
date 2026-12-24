@@ -4,6 +4,7 @@ import { attempt, chatKey, draftKey, findThread, prompt, setting, shortcutFor, t
 import { setDraftGroup } from "../../shell/draft-group";
 import { setWorkspaceChoice } from "../../shell/git";
 import { commandEntry } from "../../shell/menu";
+import { askPlace } from "../../shell/moved";
 import { popOut } from "../../shell/popout";
 import { openProjectSettings } from "../../shell/project-settings";
 import { onPhone, toast, type MenuEntry } from "../../ui";
@@ -107,6 +108,7 @@ export function chatEntries(chat: ChatRef, rename: () => void): MenuEntry[] {
     { label: state.retitling > 0 ? "Regenerating…" : "Regenerate title", icon: "sparkles", disabled: state.retitling > 0, onSelect: () => void act(chats, { verb: "retitle" }) },
     state.canMarkUnread > 0 && { label: "Mark unread", icon: "mail-open", onSelect: () => void act(chats, { verb: "markUnread" }) },
     state.canMove && { label: "Move to project…", icon: "folder", disabled: running, onSelect: () => askMove(chat) },
+    state.canMoveAway && { label: "Continue on another machine…", icon: "monitor-up", disabled: running, onSelect: () => askPlace(chat) },
     state.canBecomeProject && { label: "Turn into project", icon: "folder-plus", disabled: running, onSelect: () => void becomeProject(chat) },
     { label: "Auto-settle behavior", icon: "timer", items: [
       { label: "Follow settings", checked: state.autoSettles, onSelect: () => void act(chats, { verb: "autoSettle" }) },
@@ -145,6 +147,7 @@ export function threadEntries(row: ThreadRow): MenuEntry[] {
     state.groups != null && { label: state.grouped > 0 ? "Move to group" : "Add to group", icon: "folder-input", items: groupItems(chats, state) },
     state.grouped > 0 && { label: "Remove from group", icon: "ungroup", onSelect: () => void act(chats, { verb: "ungroup" }) },
     state.canMove && { label: "Move to project…", icon: "folder", disabled: state.running > 0, onSelect: () => askMove(chat) },
+    state.canMoveAway && { label: "Continue on another machine…", icon: "monitor-up", disabled: state.running > 0, onSelect: () => askPlace(chat) },
     state.canBecomeProject && { label: "Turn into project", icon: "folder-plus", disabled: state.running > 0, onSelect: () => void becomeProject(chat) },
     "separator",
     !many && !onPhone() && setting("threadPopoutWindowsEnabled") && { label: "Pop out", icon: "app-window", onSelect: () => popOut(chat) },

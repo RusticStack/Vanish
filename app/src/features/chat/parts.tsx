@@ -1,6 +1,7 @@
 // Small pieces that many rows share.
 import { cleanup, Clipboard, Image, Scroll, signal, Text, View, type JSX, type PressEvent, type ScrollRef } from "nsh";
 import type { ChatIcon, ChatLine, ChatLogo, ChatTime } from "vanish-native";
+import { useClock } from "../../shell/time";
 import { Button, cx, Icon, toast, tooltip, type IconName, type IconSize } from "../../ui";
 import { once, type ChatView } from "./view";
 
@@ -128,17 +129,9 @@ export function took(ms: number): string {
 
 /** Counts up from a time of the chat's server while it is on screen. */
 export function Counting(props: { view: ChatView; since: number; before?: string; class?: string }) {
-  const now = clock();
+  const now = useClock(1000);
   const passed = () => now() + props.view.state().clockAhead - props.since;
   return <Text class={cx("text-xs text-muted-foreground tabular-nums", props.class)}>{(props.before ?? "") + elapsed(passed())}</Text>;
-}
-
-/** The time now, once a second while the caller is on screen. */
-export function clock() {
-  const now = signal(Date.now());
-  const timer = setInterval(() => now.set(Date.now()), 1000);
-  cleanup(() => clearInterval(timer));
-  return now;
 }
 
 // Within this of its end, a box keeps following it.
