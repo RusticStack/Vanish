@@ -52,7 +52,9 @@ impl ChatFamily {
         ChatFamily(LiveValue::new(
             move |changes| {
                 let changed = changes.servers.get(&key);
-                changed.is_some_and(|server| server.chats_reset || server.config || !server.chats.is_empty())
+                changed.is_some_and(|server| {
+                    server.chats_reset || server.config || !server.chats.is_empty()
+                })
             },
             move |client| members(client, &server, &thread),
         ))
@@ -82,7 +84,9 @@ impl ChatAlone {
             move |changes| {
                 let changed = changes.servers.get(&key);
                 changed.is_some_and(|server| {
-                    server.chats_reset || server.config || server.chats.iter().any(|chat| **chat == *id)
+                    server.chats_reset
+                        || server.config
+                        || server.chats.iter().any(|chat| **chat == *id)
                 })
             },
             move |client| alone(client, &server, &thread),
@@ -153,11 +157,16 @@ fn members(client: &Client, server: &ServerKey, thread: &str) -> Vec<ChatMember>
     for shell in server.chats.threads.values() {
         let lineage = &shell.lineage;
         let started = lineage.relationship_to_parent == Some(Relationship::Subagent);
-        if let (true, Some(parent), None) = (started, &lineage.parent_thread_id, &shell.archived_at) {
+        if let (true, Some(parent), None) = (started, &lineage.parent_thread_id, &shell.archived_at)
+        {
             children.entry(parent.as_str()).or_default().push(shell);
         }
     }
-    let branch = server.chats.threads.get(thread).and_then(|thread| thread.branch.clone());
+    let branch = server
+        .chats
+        .threads
+        .get(thread)
+        .and_then(|thread| thread.branch.clone());
     let mut found = Vec::new();
     let context = Context {
         children: &children,
@@ -177,7 +186,13 @@ struct Context<'a> {
 
 impl Context<'_> {
     fn add(&self, parent: &str, level: i64, found: &mut Vec<ChatMember>) {
-        let mut here: Vec<&ThreadShell> = self.children.get(parent).into_iter().flatten().copied().collect();
+        let mut here: Vec<&ThreadShell> = self
+            .children
+            .get(parent)
+            .into_iter()
+            .flatten()
+            .copied()
+            .collect();
         here.sort_by_cached_key(|thread| Reverse(weight(self.children, thread)));
         for thread in here {
             found.push(self.member(thread, level));
@@ -188,11 +203,16 @@ impl Context<'_> {
     fn member(&self, thread: &ThreadShell, level: i64) -> ChatMember {
         const LONGEST: usize = 200;
         let error = thread.last_error.as_ref().and_then(Option::as_ref);
-        let said = thread.latest_visible_message.as_ref().map(|message| &message.text);
+        let said = thread
+            .latest_visible_message
+            .as_ref()
+            .map(|message| &message.text);
         let failed = thread.status == Status::Failed;
         let detail = if failed { error.or(said) } else { said };
         let at = |time: &Option<Option<vanish_client::contracts::DateTimeUtc>>| {
-            time.as_ref().and_then(Option::as_ref).map(|time| number(time.epoch_millis()))
+            time.as_ref()
+                .and_then(Option::as_ref)
+                .map(|time| number(time.epoch_millis()))
         };
         let needs = thread.pending_runtime_request.as_ref().map(|request| {
             match wire(&request.kind).as_str() {
@@ -202,21 +222,35 @@ impl Context<'_> {
         });
         ChatMember {
             thread: shared(thread.id.as_str()),
-            parent: thread.lineage.parent_thread_id.as_ref().map(|parent| shared(parent.as_str())),
-            title: shared(if thread.title.trim().is_empty() { "Subagent" } else { &thread.title }),
+            parent: thread
+                .lineage
+                .parent_thread_id
+                .as_ref()
+                .map(|parent| shared(parent.as_str())),
+            title: shared(if thread.title.trim().is_empty() {
+                "Subagent"
+            } else {
+                &thread.title
+            }),
             provider: provider(self.config, thread),
             model: shared(&*thread.model_selection.model),
             state: state(thread),
             needs: needs.map(Into::into),
             level: number(level),
             children: number(self.children.get(thread.id.as_str()).map_or(0, Vec::len) as i64),
-            branch: thread.branch.as_deref().filter(|branch| Some(*branch) != self.branch).map(shared),
+            branch: thread
+                .branch
+                .as_deref()
+                .filter(|branch| Some(*branch) != self.branch)
+                .map(shared),
             detail: detail.map(|text| {
                 let words: Vec<&str> = text.split_whitespace().collect();
                 shared(words.join(" ").chars().take(LONGEST).collect::<String>())
             }),
             started_at: at(&thread.latest_run_started_at),
-            ended_at: (!runs(thread)).then(|| at(&thread.latest_run_completed_at)).flatten(),
+            ended_at: (!runs(thread))
+                .then(|| at(&thread.latest_run_completed_at))
+                .flatten(),
             changed_at: number(thread.updated_at.epoch_millis()),
         }
     }

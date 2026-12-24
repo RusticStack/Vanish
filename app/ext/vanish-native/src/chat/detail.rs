@@ -233,7 +233,9 @@ fn running(status: &Status) -> bool {
 pub fn left_out(item: &Item) -> bool {
     match item {
         // A running command's output is followed instead.
-        Item::CommandExecution(command) => command.output_omitted == Some(true) && !running(&command.status),
+        Item::CommandExecution(command) => {
+            command.output_omitted == Some(true) && !running(&command.status)
+        }
         Item::DynamicTool(tool) => tool.output_omitted == Some(true),
         Item::Reasoning(thought) => thought.text_omitted.is_some(),
         Item::Notification(notice) => notice.detail_truncated == Some(true),
@@ -273,7 +275,11 @@ pub fn of(timeline: &Timeline, entry: &WorkEntry, item: &Item) -> ChatDetail {
                 }
             }
             ChatDetail::Search(ChatSearch {
-                pattern: search.pattern.as_ref().filter(|text| !text.is_empty()).map(shared),
+                pattern: search
+                    .pattern
+                    .as_ref()
+                    .filter(|text| !text.is_empty())
+                    .map(shared),
                 files,
                 more: number(results.len().saturating_sub(MOST_FOUND) as i64),
             })
@@ -285,10 +291,14 @@ pub fn of(timeline: &Timeline, entry: &WorkEntry, item: &Item) -> ChatDetail {
                 .iter()
                 .flatten()
                 .map(|found| {
-                    let url = found.url.as_deref().filter(|url| {
-                        url.starts_with("https://") || url.starts_with("http://")
-                    });
-                    let title = found.title.as_deref().filter(|title| !title.trim().is_empty());
+                    let url = found
+                        .url
+                        .as_deref()
+                        .filter(|url| url.starts_with("https://") || url.starts_with("http://"));
+                    let title = found
+                        .title
+                        .as_deref()
+                        .filter(|title| !title.trim().is_empty());
                     ChatWebResult {
                         title: shared(title.or(url).unwrap_or("Search result")),
                         url: url.map(shared),
@@ -338,9 +348,15 @@ pub fn of(timeline: &Timeline, entry: &WorkEntry, item: &Item) -> ChatDetail {
         Item::UserInputRequest(request) => {
             let answers = entry.question.as_ref().map(|card| &card.answers);
             let answer = |question: &str| {
-                let answer = answers?.iter().find(|answer| *answer.question == *question)?;
+                let answer = answers?
+                    .iter()
+                    .find(|answer| *answer.question == *question)?;
                 let answer = answer.answer.trim();
-                Some(shared(if answer.is_empty() { "None selected" } else { answer }))
+                Some(shared(if answer.is_empty() {
+                    "None selected"
+                } else {
+                    answer
+                }))
             };
             ChatDetail::Question(ChatQuestions {
                 questions: request
@@ -348,7 +364,11 @@ pub fn of(timeline: &Timeline, entry: &WorkEntry, item: &Item) -> ChatDetail {
                     .iter()
                     .map(|question| ChatQuestion {
                         question: shared(&question.question),
-                        options: question.options.iter().map(|option| shared(&option.label)).collect(),
+                        options: question
+                            .options
+                            .iter()
+                            .map(|option| shared(&option.label))
+                            .collect(),
                         answer: answer(&question.question),
                     })
                     .collect(),
@@ -368,7 +388,10 @@ pub fn of(timeline: &Timeline, entry: &WorkEntry, item: &Item) -> ChatDetail {
             ChatDetail::Text(ChatText { text: shared(text) })
         }
         Item::Notification(notice) => {
-            let detail = notice.detail.as_deref().filter(|detail| !detail.trim().is_empty());
+            let detail = notice
+                .detail
+                .as_deref()
+                .filter(|detail| !detail.trim().is_empty());
             ChatDetail::Text(ChatText {
                 text: shared(cut(detail.unwrap_or(&notice.summary)).0),
             })
@@ -424,7 +447,10 @@ pub fn painted(output: &Output) -> ChatOutputText {
 }
 
 fn edit(change: &OrchestrationV2TurnItemFileChange, failed: bool) -> ChatEdit {
-    let operation = change.operation.as_ref().map_or_else(|| "edit".to_owned(), wire);
+    let operation = change
+        .operation
+        .as_ref()
+        .map_or_else(|| "edit".to_owned(), wire);
     let mut files: Vec<ChatEdited> = change
         .changes
         .iter()
@@ -442,7 +468,10 @@ fn edit(change: &OrchestrationV2TurnItemFileChange, failed: bool) -> ChatEdit {
             operation: shared(&operation),
         });
     }
-    let given = change.diff_str.as_deref().filter(|diff| !diff.trim().is_empty());
+    let given = change
+        .diff_str
+        .as_deref()
+        .filter(|diff| !diff.trim().is_empty());
     let patch = match (given, &change.old_str, &change.new_str) {
         (Some(diff), ..) if failed && !diff.contains("@@") => None,
         (Some(diff), ..) if diff.contains("@@") => Some(whole_patch(&change.file_name, diff)),
@@ -458,15 +487,24 @@ fn edit(change: &OrchestrationV2TurnItemFileChange, failed: bool) -> ChatEdit {
     let mut patch = patch.unwrap_or_default();
     let all = patch.lines().count();
     if all > MOST_DIFF_LINES {
-        let end = patch.match_indices('\n').nth(MOST_DIFF_LINES).map_or(patch.len(), |(at, _)| at);
+        let end = patch
+            .match_indices('\n')
+            .nth(MOST_DIFF_LINES)
+            .map_or(patch.len(), |(at, _)| at);
         patch.truncate(end);
         patch = closed(&patch);
     }
-    let several = patch.lines().filter(|line| line.starts_with("+++ ")).count() > 1;
+    let several = patch
+        .lines()
+        .filter(|line| line.starts_with("+++ "))
+        .count()
+        > 1;
     // The file's own headers are drawn only when the patch has several files.
     let rows = patch
         .lines()
-        .filter(|line| !(line.starts_with("--- ") || line.starts_with("diff ") || line.starts_with("index ")))
+        .filter(|line| {
+            !(line.starts_with("--- ") || line.starts_with("diff ") || line.starts_with("index "))
+        })
         .filter(|line| several || !line.starts_with("+++ "))
         .count();
     ChatEdit {
@@ -476,7 +514,9 @@ fn edit(change: &OrchestrationV2TurnItemFileChange, failed: bool) -> ChatEdit {
         deletions: change.deletions.map(number),
         rows: number(rows as i64),
         cut: all > MOST_DIFF_LINES,
-        failure: given.filter(|_| failed && patch.is_empty()).map(|text| shared(cut(text).0)),
+        failure: given
+            .filter(|_| failed && patch.is_empty())
+            .map(|text| shared(cut(text).0)),
         patch: (!patch.is_empty()).then(|| shared(patch)),
     }
 }
@@ -506,8 +546,16 @@ fn closed(patch: &str) -> String {
     let (Some(old), Some(new)) = (start('-'), start('+')) else {
         return before.to_owned();
     };
-    let lines = |other: char| body.lines().filter(|line| !line.starts_with(other) && !line.starts_with('\\')).count();
-    format!("{before}@@ -{old},{} +{new},{} @@\n{body}\n", lines('+'), lines('-'))
+    let lines = |other: char| {
+        body.lines()
+            .filter(|line| !line.starts_with(other) && !line.starts_with('\\'))
+            .count()
+    };
+    format!(
+        "{before}@@ -{old},{} +{new},{} @@\n{body}\n",
+        lines('+'),
+        lines('-')
+    )
 }
 
 /// One hunk that turns the old text into the new one, with a few lines around it.
@@ -515,7 +563,13 @@ fn patch_of(path: &str, old: &str, new: &str) -> String {
     let (old, new): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
     let start = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
     let shorter = old.len().min(new.len()) - start;
-    let end = old.iter().rev().zip(new.iter().rev()).take(shorter).take_while(|(a, b)| a == b).count();
+    let end = old
+        .iter()
+        .rev()
+        .zip(new.iter().rev())
+        .take(shorter)
+        .take_while(|(a, b)| a == b)
+        .count();
     if start == old.len() && start == new.len() {
         return String::new();
     }
@@ -587,7 +641,9 @@ fn said(output: &Value) -> Said {
                 true
             }
             Value::Array(parts) => {
-                let typed = parts.iter().all(|part| part.get("type").is_some() || part.is_string());
+                let typed = parts
+                    .iter()
+                    .all(|part| part.get("type").is_some() || part.is_string());
                 typed && !parts.is_empty() && parts.iter().all(|part| collect(part, into))
             }
             Value::Object(map) => {
@@ -629,7 +685,10 @@ fn numbered(path: &str, output: &str) -> Option<ChatRead> {
         let digits = line[start..].bytes().take_while(u8::is_ascii_digit).count();
         let number = line[start..start + digits].parse().ok()?;
         let rest = &line[start + digits..];
-        let sign = rest.chars().next().filter(|sign| matches!(sign, '→' | '\t'))?;
+        let sign = rest
+            .chars()
+            .next()
+            .filter(|sign| matches!(sign, '→' | '\t'))?;
         Some((number, start + digits + sign.len_utf8()))
     };
     let (first, _) = number_of(output.lines().next()?)?;
@@ -652,7 +711,9 @@ fn numbered(path: &str, output: &str) -> Option<ChatRead> {
         from: part.then(|| f64::from(first)),
         to: part.then(|| f64::from(next - 1)),
         code: shared(cut(code.trim_end_matches('\n')).0),
-        note: Some(note.trim()).filter(|note| !note.is_empty()).map(shared),
+        note: Some(note.trim())
+            .filter(|note| !note.is_empty())
+            .map(shared),
     })
 }
 
@@ -662,9 +723,19 @@ mod tests {
 
     #[test]
     fn two_texts_become_one_hunk_with_three_lines_around_it() {
-        let patch = patch_of("src\\a.rs", "1\n2\n3\n4\nold\n6\n7\n8\n9\n", "1\n2\n3\n4\nnew\nmore\n6\n7\n8\n9\n");
-        assert_eq!(patch, "--- a/src/a.rs\n+++ b/src/a.rs\n@@ -2,7 +2,8 @@\n 2\n 3\n 4\n-old\n+new\n+more\n 6\n 7\n 8\n");
-        assert_eq!(patch_of("a", "", "x\n"), "--- a/a\n+++ b/a\n@@ -0,0 +1,1 @@\n+x\n");
+        let patch = patch_of(
+            "src\\a.rs",
+            "1\n2\n3\n4\nold\n6\n7\n8\n9\n",
+            "1\n2\n3\n4\nnew\nmore\n6\n7\n8\n9\n",
+        );
+        assert_eq!(
+            patch,
+            "--- a/src/a.rs\n+++ b/src/a.rs\n@@ -2,7 +2,8 @@\n 2\n 3\n 4\n-old\n+new\n+more\n 6\n 7\n 8\n"
+        );
+        assert_eq!(
+            patch_of("a", "", "x\n"),
+            "--- a/a\n+++ b/a\n@@ -0,0 +1,1 @@\n+x\n"
+        );
         assert_eq!(patch_of("a", "same", "same"), "");
     }
 
@@ -676,7 +747,11 @@ mod tests {
 
     #[test]
     fn a_read_loses_its_line_numbers_and_keeps_the_note() {
-        let read = numbered("a.rs", "    7→fn main() {\n    8→\n    9→}\n\n[2 more lines]").expect("numbered");
+        let read = numbered(
+            "a.rs",
+            "    7→fn main() {\n    8→\n    9→}\n\n[2 more lines]",
+        )
+        .expect("numbered");
         assert_eq!(read.code.as_str(), "fn main() {\n\n}");
         assert_eq!((read.from, read.to), (Some(7.0), Some(9.0)));
         assert_eq!(read.note.as_deref(), Some("[2 more lines]"));
@@ -687,7 +762,10 @@ mod tests {
     fn the_answer_of_an_mcp_tool_is_its_text() {
         let output = serde_json::json!({"content": [{"type": "text", "text": "one"}, {"type": "image", "data": ""}, {"type": "text", "text": "two"}]});
         let said = said(&output);
-        assert_eq!((said.text.as_str(), said.json, said.images), ("one\ntwo", false, 1));
+        assert_eq!(
+            (said.text.as_str(), said.json, said.images),
+            ("one\ntwo", false, 1)
+        );
         let plain = super::said(&serde_json::json!({"found": 3}));
         assert!(plain.json && plain.text.contains("\"found\": 3"));
     }

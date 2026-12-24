@@ -164,9 +164,9 @@ export function TurnFold(props: { view: ChatView; fold: ChatFold; attempt?: bool
         accessibilityLabel={props.fold.label + agents()}
         onPress={() => props.view.toggle(props.attempt ? "attempt" : "turn", props.fold.fold)}
       >
-        <If when={props.attempt}><Icon name={props.fold.open ? "chevron-down" : "chevron-right"} size="sm" /></If>
         <Text class="text-sm text-muted-foreground tabular-nums group-hover:text-foreground">{props.fold.label + agents()}</Text>
-        <If when={props.attempt} else={<Icon name={props.fold.open ? "chevron-down" : "chevron-right"} size="sm" />}><Text class="pl-1 text-xs text-muted-foreground">Cut off by a steer</Text></If>
+        <If when={props.attempt}><Text class="pl-1 text-xs text-muted-foreground">Cut off by a steer</Text></If>
+        <Icon name={props.fold.open ? "chevron-down" : "chevron-right"} size="sm" />
       </View>
     </View>
   );

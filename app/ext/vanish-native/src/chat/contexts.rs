@@ -1,7 +1,9 @@
 //! What a message of the user carries besides its text and files.
 
 use nsh_core::prelude::*;
-use vanish_client::contracts::{ComposerContextRecord as Record, ElementContextSource, OrchestrationMessageContext};
+use vanish_client::contracts::{
+    ComposerContextRecord as Record, ElementContextSource, OrchestrationMessageContext,
+};
 
 use super::rows::shared;
 
@@ -42,7 +44,10 @@ pub struct ChatPromptContext {
     pub loose: bool,
 }
 
-pub fn contexts(context: Option<&OrchestrationMessageContext>, text: &str) -> Vec<ChatPromptContext> {
+pub fn contexts(
+    context: Option<&OrchestrationMessageContext>,
+    text: &str,
+) -> Vec<ChatPromptContext> {
     let records = context.map_or(&[][..], |context| &context.records);
     let shown = records.iter().map(|record| ChatPromptContext {
         loose: !text.contains(&format!("/{})", record.context_id())),
@@ -81,12 +86,21 @@ fn card(record: &Record) -> ChatPromptContext {
                 format!("Lines {}–{}", terminal.line_start, terminal.line_end)
             })),
             code: some(&terminal.text),
-            ..new(ChatPromptContextKind::Terminal, &terminal.label, &terminal.terminal_label)
+            ..new(
+                ChatPromptContextKind::Terminal,
+                &terminal.label,
+                &terminal.terminal_label,
+            )
         },
         Record::Element(element) => {
-            let name = element.selector.clone().unwrap_or_else(|| format!("<{}>", element.tag_name));
+            let name = element
+                .selector
+                .clone()
+                .unwrap_or_else(|| format!("<{}>", element.tag_name));
             ChatPromptContext {
-                note: some(&place(element.source.as_ref()).unwrap_or_else(|| element.page_url.clone())),
+                note: some(
+                    &place(element.source.as_ref()).unwrap_or_else(|| element.page_url.clone()),
+                ),
                 code: some(&element.html_preview),
                 language: Some("html".into()),
                 ..new(ChatPromptContextKind::Element, &element.label, &name)
@@ -96,40 +110,65 @@ fn card(record: &Record) -> ChatPromptContext {
             note: some(&annotation.target_summary),
             text: some(&annotation.comment),
             code: some(&annotation.style_changes.join("\n")),
-            target: annotation.screenshot_context_id.as_ref().map(|id| shared(id.as_str())),
+            target: annotation
+                .screenshot_context_id
+                .as_ref()
+                .map(|id| shared(id.as_str())),
             ..new(
                 ChatPromptContextKind::Annotation,
                 &annotation.label,
-                annotation.page_title.as_deref().unwrap_or(&annotation.page_url),
+                annotation
+                    .page_title
+                    .as_deref()
+                    .unwrap_or(&annotation.page_url),
             )
         },
         Record::ReviewComment(comment) => ChatPromptContext {
-            note: Some(shared(format!("{} · {}", comment.section_title, comment.range_label))),
+            note: Some(shared(format!(
+                "{} · {}",
+                comment.section_title, comment.range_label
+            ))),
             text: some(&comment.text),
             code: some(&comment.diff),
             language: Some(shared(comment.fence_language.as_deref().unwrap_or("diff"))),
             target: some(&comment.file_path),
-            ..new(ChatPromptContextKind::Review, &comment.label, &comment.file_path)
+            ..new(
+                ChatPromptContextKind::Review,
+                &comment.label,
+                &comment.file_path,
+            )
         },
         Record::Mention(mention) => ChatPromptContext {
             target: some(&mention.path),
-            ..new(ChatPromptContextKind::Mention, &mention.label, &mention.path)
+            ..new(
+                ChatPromptContextKind::Mention,
+                &mention.label,
+                &mention.path,
+            )
         },
         Record::Skill(skill) => new(ChatPromptContextKind::Skill, &skill.label, &skill.name),
         Record::Thread(thread) => ChatPromptContext {
             target: some(thread.thread_id.as_str()),
             ..new(ChatPromptContextKind::Thread, &thread.label, &thread.title)
         },
-        Record::Environment(environment) => {
-            new(ChatPromptContextKind::Environment, &environment.label, &environment.label)
-        }
+        Record::Environment(environment) => new(
+            ChatPromptContextKind::Environment,
+            &environment.label,
+            &environment.label,
+        ),
         Record::Response(response) => ChatPromptContext {
             text: response.citation.comment.as_deref().and_then(some),
             code: some(&response.citation.text),
             target: some(response.citation.message_id.as_str()),
-            ..new(ChatPromptContextKind::Response, &response.label, &response.label)
+            ..new(
+                ChatPromptContextKind::Response,
+                &response.label,
+                &response.label,
+            )
         },
-        Record::Unknown(unknown) => new(ChatPromptContextKind::Other, &unknown.label, &unknown.label),
+        Record::Unknown(unknown) => {
+            new(ChatPromptContextKind::Other, &unknown.label, &unknown.label)
+        }
     }
 }
 

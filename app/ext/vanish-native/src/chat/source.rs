@@ -11,7 +11,7 @@ use vanish_client::contracts::{
     self as contracts, OrchestrationV2ProjectedTurnItem as ProjectedItem,
     OrchestrationV2TurnItem as Item, WorktreeSetupSnapshot,
 };
-use vanish_client::{ChatKey, ChatSnapshot, Client, PendingMessage};
+use vanish_client::{ChatKey, ChatSnapshot, Client, Id, PendingMessage};
 use vanish_timeline::{ChatContext, ClientState, SubagentRequest};
 
 use super::rows::wire;
@@ -115,7 +115,10 @@ pub fn client_state(
     let provider = data.and_then(|data| {
         let config = server.as_ref()?.config.as_ref()?;
         let instance = &data.thread.model_selection.instance_id;
-        config.providers.iter().find(|provider| provider.instance_id == *instance)
+        config
+            .providers
+            .iter()
+            .find(|provider| provider.instance_id == *instance)
     });
     let children = data.into_iter().flat_map(|data| data.subagents.values());
     let subagent_requests = children.filter_map(|agent| {
@@ -133,7 +136,8 @@ pub fn client_state(
         sending: oldest.is_some(),
         compacting: false,
         send_started_at: oldest.map(|message| message.created_at.epoch_millis()),
-        can_rollback: provider.and_then(|provider| provider.supports_conversation_rollback) != Some(false),
+        can_rollback: provider.and_then(|provider| provider.supports_conversation_rollback)
+            != Some(false),
         subagent_requests: subagent_requests.collect(),
         history_gaps: Vec::new(),
         worktree_setup: setup,
@@ -191,7 +195,13 @@ pub fn workspace(client: &Client, chat: &ChatKey, thread: &Thread) -> (Option<St
         return (None, cfg!(windows));
     };
     let project = server.chats.projects.get(thread.project_id.as_str());
-    let root = thread.worktree_path.clone().or_else(|| Some(project?.workspace_root.clone()));
-    let windows = server.config.as_ref().map(|config| wire(&config.environment.platform.os) == "windows");
+    let root = thread
+        .worktree_path
+        .clone()
+        .or_else(|| Some(project?.workspace_root.clone()));
+    let windows = server
+        .config
+        .as_ref()
+        .map(|config| wire(&config.environment.platform.os) == "windows");
     (root, windows.unwrap_or(cfg!(windows)))
 }

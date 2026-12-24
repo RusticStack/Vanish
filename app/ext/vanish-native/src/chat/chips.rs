@@ -18,7 +18,14 @@ const HIDDEN: u32 = 0xE100;
 const CONTEXT: &str = "t3-context://v1/";
 
 /// Files a name alone stands for, though it has no ending.
-const NAMES: [&str; 6] = ["Makefile", "Dockerfile", "README", "LICENSE", "CHANGELOG", "Justfile"];
+const NAMES: [&str; 6] = [
+    "Makefile",
+    "Dockerfile",
+    "README",
+    "LICENSE",
+    "CHANGELOG",
+    "Justfile",
+];
 
 /// A stretch of the text that becomes a chip.
 struct Found<'a> {
@@ -54,11 +61,19 @@ pub fn marked(text: &str) -> Option<String> {
         out.push_str(&text[at..chip.from]);
         at = chip.to;
         let label = match &chip.file {
-            Some(file) => called(file, paths.get(name(&file.path)).is_some_and(|same| same.len() > 1)),
+            Some(file) => called(
+                file,
+                paths
+                    .get(name(&file.path))
+                    .is_some_and(|same| same.len() > 1),
+            ),
             None => chip.label.unwrap_or_default().to_owned(),
         };
         out.push(START);
-        for (at, part) in [chip.kind, &label, chip.target, &text[chip.from..chip.to]].into_iter().enumerate() {
+        for (at, part) in [chip.kind, &label, chip.target, &text[chip.from..chip.to]]
+            .into_iter()
+            .enumerate()
+        {
             if at > 0 {
                 out.push(SEPARATOR);
             }
@@ -116,10 +131,17 @@ fn find(text: &str) -> Vec<Found<'_>> {
         let from = start;
         start += line.len();
         let bare = line.trim_start_matches([' ', '>']);
-        let mark = bare.bytes().next().filter(|mark| matches!(mark, b'`' | b'~'));
-        let run = mark.map_or(0, |mark| bare.bytes().take_while(|byte| *byte == mark).count());
+        let mark = bare
+            .bytes()
+            .next()
+            .filter(|mark| matches!(mark, b'`' | b'~'));
+        let run = mark.map_or(0, |mark| {
+            bare.bytes().take_while(|byte| *byte == mark).count()
+        });
         match (fence, mark) {
-            (Some((open, count)), Some(mark)) if mark == open && run >= count && bare[run..].trim().is_empty() => {
+            (Some((open, count)), Some(mark))
+                if mark == open && run >= count && bare[run..].trim().is_empty() =>
+            {
                 fence = None;
             }
             (Some(_), _) => {}
@@ -139,7 +161,10 @@ fn in_line<'a>(text: &'a str, from: usize, to: usize, found: &mut Vec<Found<'a>>
         match bytes[at] {
             b'\\' => at += 2,
             b'`' => {
-                let run = bytes[at..to].iter().take_while(|byte| **byte == b'`').count();
+                let run = bytes[at..to]
+                    .iter()
+                    .take_while(|byte| **byte == b'`')
+                    .count();
                 let inner = at + run;
                 let Some(length) = text[inner..to].find(&"`".repeat(run)) else {
                     at = inner;
@@ -235,7 +260,11 @@ fn link(text: &str, at: usize, to: usize) -> Option<(&str, &str, usize)> {
                 depth -= 1;
                 if depth == 0 {
                     let target = &text[open..open + offset];
-                    return (!target.is_empty() && !target.contains(' ')).then_some((label, target, open + offset + 1));
+                    return (!target.is_empty() && !target.contains(' ')).then_some((
+                        label,
+                        target,
+                        open + offset + 1,
+                    ));
                 }
             }
             _ => {}
@@ -258,7 +287,26 @@ fn names(label: &str, file: &ChatFileLink) -> bool {
 
 /// The file inline code names: it needs a folder or a line, and an ending or a known name.
 fn path_in_code(code: &str) -> Option<ChatFileLink> {
-    let odd = |c: char| c.is_whitespace() || matches!(c, '$' | ',' | '*' | '?' | '"' | '\'' | '<' | '>' | '|' | '(' | ')' | '{' | '}' | '=' | ';');
+    let odd = |c: char| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                '$' | ','
+                    | '*'
+                    | '?'
+                    | '"'
+                    | '\''
+                    | '<'
+                    | '>'
+                    | '|'
+                    | '('
+                    | ')'
+                    | '{'
+                    | '}'
+                    | '='
+                    | ';'
+            )
+    };
     if code.is_empty() || code.contains(odd) || code.contains("...") || code.contains("://") {
         return None;
     }
@@ -267,7 +315,9 @@ fn path_in_code(code: &str) -> Option<ChatFileLink> {
     let name = name(path);
     let folder = path.len() > name.len();
     let ending = name.rsplit_once('.').is_some_and(|(before, ending)| {
-        let word = !ending.is_empty() && ending.len() <= 8 && ending.chars().all(|c| c.is_ascii_alphanumeric());
+        let word = !ending.is_empty()
+            && ending.len() <= 8
+            && ending.chars().all(|c| c.is_ascii_alphanumeric());
         !before.is_empty() && word && !ending.chars().all(|c| c.is_ascii_digit())
     });
     // `docs.rs/serde` is a host with a page, `/api/users` a route.
@@ -281,7 +331,9 @@ mod tests {
     use super::*;
 
     fn shown(c: char) -> char {
-        let plain = u32::from(c).checked_sub(HIDDEN).filter(|plain| *plain < 128);
+        let plain = u32::from(c)
+            .checked_sub(HIDDEN)
+            .filter(|plain| *plain < 128);
         plain.and_then(char::from_u32).unwrap_or(c)
     }
 
@@ -310,17 +362,35 @@ mod tests {
     #[test]
     fn file_links_and_paths_in_code_become_chips() {
         let cases: &[(&str, &[&str])] = &[
-            ("See [src/row.rs](src/row.rs:12).", &["file|row.rs · L12|src/row.rs:12"]),
-            ("See [row.rs](C:/p/src/row.rs#L12-L20).", &["file|row.rs · L12–20|C:/p/src/row.rs#L12-L20"]),
+            (
+                "See [src/row.rs](src/row.rs:12).",
+                &["file|row.rs · L12|src/row.rs:12"],
+            ),
+            (
+                "See [row.rs](C:/p/src/row.rs#L12-L20).",
+                &["file|row.rs · L12–20|C:/p/src/row.rs#L12-L20"],
+            ),
             ("See [the parser](src/row.rs).", &[]),
             ("See [site](https://a.b/c.rs).", &[]),
-            ("In `src/row.rs:12` and `row.rs`.", &["file|row.rs · L12|src/row.rs:12"]),
-            ("Run `cargo test`, call `a.b()`, ask `docs.rs/serde` or `$HOME/x.rs`.", &[]),
+            (
+                "In `src/row.rs:12` and `row.rs`.",
+                &["file|row.rs · L12|src/row.rs:12"],
+            ),
+            (
+                "Run `cargo test`, call `a.b()`, ask `docs.rs/serde` or `$HOME/x.rs`.",
+                &[],
+            ),
             ("![shot](src/a.png)", &[]),
             ("\\[no](src/a.rs)", &[]),
-            ("```\n[a.rs](src/a.rs)\n```\n[b.rs](src/b.rs)", &["file|b.rs|src/b.rs"]),
+            (
+                "```\n[a.rs](src/a.rs)\n```\n[b.rs](src/b.rs)",
+                &["file|b.rs|src/b.rs"],
+            ),
             ("`[a.rs](src/a.rs)`", &[]),
-            ("[a.rs](one/a.rs) [a.rs](two/a.rs)", &["file|a.rs · one|one/a.rs", "file|a.rs · two|two/a.rs"]),
+            (
+                "[a.rs](one/a.rs) [a.rs](two/a.rs)",
+                &["file|a.rs · one|one/a.rs", "file|a.rs · two|two/a.rs"],
+            ),
             (
                 "Look at [Terminal 1](t3-context://v1/terminal/7) now",
                 &["terminal|Terminal 1|t3-context://v1/terminal/7"],
@@ -333,7 +403,12 @@ mod tests {
 
     #[test]
     fn a_text_without_chips_stays_as_it_is() {
-        for text in ["", "Plain words.", "A `word` and [a link](https://a.b).", "Unclosed [x](src/a.rs and `y"] {
+        for text in [
+            "",
+            "Plain words.",
+            "A `word` and [a link](https://a.b).",
+            "Unclosed [x](src/a.rs and `y",
+        ] {
             assert_eq!(marked(text), None, "{text}");
         }
     }

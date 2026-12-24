@@ -456,6 +456,22 @@ fn rows_match_the_web_app() {
             compared += want.len();
             compare_rows(&mut report, &name, want, &found);
 
+            // Every message that offers a way back has a checkpoint to go back to.
+            for row in timeline.rows() {
+                if let RowKind::Message(message) = &row.kind
+                    && let Some(turn) = message.revert_turn_count
+                    && timeline.rewind_target(u64::from(turn)).is_none()
+                {
+                    report.add("rewind target", || format!("{name}: {} to {turn}", row.key));
+                }
+            }
+            let items = &projection.visible_turn_items;
+            assert_eq!(timeline.item_count(), items.len(), "{name}");
+            for item in items {
+                let found = timeline.item(item.source_item_id.as_str());
+                assert!(found.is_some_and(|found| found.item == item.item), "{name}");
+            }
+
             let working = timeline.working();
             let got = clean(json!({
                 "isWorking": working.is_working,

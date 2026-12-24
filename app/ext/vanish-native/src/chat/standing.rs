@@ -4,7 +4,8 @@
 use nsh_core::prelude::*;
 use vanish_client::chat::ChatData;
 use vanish_client::contracts::{
-    OrchestrationV2RunStatus as RunStatus, OrchestrationV2TurnItem as Item, OrchestrationV2TurnItemStatus,
+    OrchestrationV2RunStatus as RunStatus, OrchestrationV2TurnItem as Item,
+    OrchestrationV2TurnItemStatus,
 };
 use vanish_client::{ServerSnapshot, ThreadShell};
 use vanish_timeline::{BackgroundKind, BackgroundTask, Timeline};
@@ -128,14 +129,19 @@ fn counted(tasks: &[BackgroundTask]) -> String {
 /// How a request of an agent is called: a question, or something to approve.
 fn asks(thread: &ThreadShell) -> Option<bool> {
     let request = thread.pending_runtime_request.as_ref()?;
-    Some(matches!(wire(&request.kind).as_str(), "user_input" | "mcp_elicitation"))
+    Some(matches!(
+        wire(&request.kind).as_str(),
+        "user_input" | "mcp_elicitation"
+    ))
 }
 
 fn task(timeline: &Timeline, server: Option<&ServerSnapshot>, task: &BackgroundTask) -> ChatTask {
     let id = task.native_item_id.as_deref().unwrap_or(&task.task_id);
     let source = timeline.item(id);
     let started = source.and_then(|source| serde_json::to_value(&source.item).ok());
-    let started = started.as_ref().and_then(|item| item.get("startedAt")?.as_str());
+    let started = started
+        .as_ref()
+        .and_then(|item| item.get("startedAt")?.as_str());
     let command = source.and_then(|source| match &source.item {
         Item::CommandExecution(command) => Some(ChatCommand {
             item: shared(command.id.as_str()),
@@ -148,8 +154,13 @@ fn task(timeline: &Timeline, server: Option<&ServerSnapshot>, task: &BackgroundT
     });
     let child = task.child_thread_id.as_deref();
     let shell = child.and_then(|child| server?.chats.threads.get(child));
-    let needs = shell.and_then(|shell| asks(shell)).map(|question| if question { "question" } else { "approval" });
-    let name = task.description.clone().or_else(|| shell.map(|shell| shell.title.clone()));
+    let needs = shell
+        .and_then(|shell| asks(shell))
+        .map(|question| if question { "question" } else { "approval" });
+    let name = task
+        .description
+        .clone()
+        .or_else(|| shell.map(|shell| shell.title.clone()));
     ChatTask {
         id: shared(&task.task_id),
         kind: match task.kind {
@@ -196,7 +207,10 @@ pub fn waiting(timeline: &Timeline, server: Option<&ServerSnapshot>) -> Option<C
         }
         many => {
             let doing = if held { "Waiting on" } else { "Running" };
-            let names: Vec<&str> = many.iter().filter_map(|task| task.description.as_deref()).collect();
+            let names: Vec<&str> = many
+                .iter()
+                .filter_map(|task| task.description.as_deref())
+                .collect();
             let detail = (!names.is_empty()).then(|| shared(names.join(", ")));
             (format!("{doing} {}", counted(many)), detail)
         }
@@ -220,7 +234,10 @@ pub fn needs(server: &ServerSnapshot, thread: &str) -> Option<ChatNeeds> {
     // Deeper nests than this do not happen; it ends a circle.
     const DEEPEST: usize = 32;
     let threads = &server.chats.threads;
-    if threads.get(thread).is_some_and(|own| own.pending_runtime_request.is_some()) {
+    if threads
+        .get(thread)
+        .is_some_and(|own| own.pending_runtime_request.is_some())
+    {
         return None;
     }
     let below = |shell: &ThreadShell| {
@@ -230,23 +247,41 @@ pub fn needs(server: &ServerSnapshot, thread: &str) -> Option<ChatNeeds> {
             if id.as_str() == thread {
                 return true;
             }
-            parent = threads.get(id.as_str()).and_then(|above| above.lineage.parent_thread_id.as_ref());
+            parent = threads
+                .get(id.as_str())
+                .and_then(|above| above.lineage.parent_thread_id.as_ref());
         }
         false
     };
     let mut chats = Vec::new();
     let (mut agents, mut sides) = (0_usize, 0_usize);
     for shell in threads.values() {
-        let Some(question) = asks(shell) else { continue };
-        let agent = shell.lineage.relationship_to_parent.as_ref().map(wire).as_deref() == Some("subagent");
+        let Some(question) = asks(shell) else {
+            continue;
+        };
+        let agent = shell
+            .lineage
+            .relationship_to_parent
+            .as_ref()
+            .map(wire)
+            .as_deref()
+            == Some("subagent");
         let side = shell.lineage.side_chat == Some(true);
         if shell.archived_at.is_some() || !(agent || side) || !below(shell) {
             continue;
         }
-        if side { sides += 1 } else { agents += 1 }
+        if side {
+            sides += 1
+        } else {
+            agents += 1
+        }
         chats.push(ChatOther {
             thread: shared(shell.id.as_str()),
-            title: shared(if shell.title.trim().is_empty() { "Subagent" } else { &shell.title }),
+            title: shared(if shell.title.trim().is_empty() {
+                "Subagent"
+            } else {
+                &shell.title
+            }),
             question,
         });
     }
@@ -272,7 +307,10 @@ pub fn needs(server: &ServerSnapshot, thread: &str) -> Option<ChatNeeds> {
 
 /// The last stop, until the run ends. Of a run that is over, only one its background work ignores.
 pub fn stop(data: &ChatData, server: Option<&ServerSnapshot>) -> Option<ChatStop> {
-    let started = data.runs.values().filter(|run| run.status != RunStatus::Queued);
+    let started = data
+        .runs
+        .values()
+        .filter(|run| run.status != RunStatus::Queued);
     let run = started.max_by_key(|run| run.ordinal)?;
     let over = matches!(
         wire(&run.status).as_str(),
@@ -281,7 +319,9 @@ pub fn stop(data: &ChatData, server: Option<&ServerSnapshot>) -> Option<ChatStop
     let mut found = None;
     for item in data.turn_items.values().rev() {
         match &**item {
-            Item::RunInterruptResult(result) if result.run_id.as_ref() == Some(&run.id) => return None,
+            Item::RunInterruptResult(result) if result.run_id.as_ref() == Some(&run.id) => {
+                return None;
+            }
             Item::RunInterruptRequest(request)
                 if found.is_none()
                     && request.run_id.as_ref() == Some(&run.id)
@@ -303,14 +343,17 @@ pub fn stop(data: &ChatData, server: Option<&ServerSnapshot>) -> Option<ChatStop
         run: shared(run.id.as_str()),
         since: number(at.epoch_millis()),
         unresponsive,
-        can_force: config.is_some_and(|config| config.environment.capabilities.thread_force_stop == Some(true)),
+        can_force: config
+            .is_some_and(|config| config.environment.capabilities.thread_force_stop == Some(true)),
     })
 }
 
 pub fn rest(server: &ServerSnapshot, thread: &str, now: i64) -> Option<ChatRest> {
     let shell = server.chats.threads.get(thread)?;
     let time = |at: &Option<Option<vanish_client::contracts::DateTimeUtc>>| {
-        at.as_ref().and_then(Option::as_ref).map(|at| at.epoch_millis())
+        at.as_ref()
+            .and_then(Option::as_ref)
+            .map(|at| at.epoch_millis())
     };
     let until = time(&shell.snoozed_until);
     if let Some(until) = until.filter(|until| *until > now) {
@@ -323,10 +366,14 @@ pub fn rest(server: &ServerSnapshot, thread: &str, now: i64) -> Option<ChatRest>
     if settled {
         return Some(ChatRest {
             kind: ChatRestKind::Settled,
-            at: shell.settled_at.as_ref().map(|at| number(at.epoch_millis())),
+            at: shell
+                .settled_at
+                .as_ref()
+                .map(|at| number(at.epoch_millis())),
         });
     }
-    let unseen = until.is_some_and(|until| time(&shell.last_visited_at).is_none_or(|seen| seen < until));
+    let unseen =
+        until.is_some_and(|until| time(&shell.last_visited_at).is_none_or(|seen| seen < until));
     unseen.then_some(ChatRest {
         kind: ChatRestKind::Woke,
         at: None,
