@@ -103,13 +103,20 @@ function Actions(props: { id: string; row: ThreadRow }) {
 
 const sweepIcons = { settle: "circle-check", unsettle: "undo-2", wake: "alarm-clock-off" } as const;
 
+interface LineProps {
+  id: string;
+  row: ThreadRow;
+  jump: number | null;
+  /** The pointer is on the row. */
+  pointed: boolean;
+}
+
 /** The end of a row's first line: the shortcut while its key is held, the actions under the pointer, else state or time. */
-function End(props: { id: string; row: ThreadRow; jump: number | null }) {
-  const held = () => snoozing() === props.id;
+function End(props: LineProps) {
   return (
     <If when={jumpHints() && props.jump !== null} else={
-      <>
-        <View class={cx("shrink-0 flex-row items-center group-hover:hidden", held() && "hidden")}>
+      <If when={props.pointed || snoozing() === props.id} else={
+        <View class="shrink-0 flex-row items-center">
           <If when={sweptBy(props.id)} else={
             <If when={props.row.status === "none"} else={<StatusMark status={props.row.status} since={props.row.statusSince} />}>
               <Time row={props.row} />
@@ -118,10 +125,9 @@ function End(props: { id: string; row: ThreadRow; jump: number | null }) {
             {(verb) => <Icon name={sweepIcons[verb()]} size="sm" tone="foreground" />}
           </If>
         </View>
-        <View class={cx("shrink-0 flex-row items-center group-hover:flex", held() ? "flex" : "hidden")}>
-          <Actions id={props.id} row={props.row} />
-        </View>
-      </>
+      }>
+        <Actions id={props.id} row={props.row} />
+      </If>
     }>
       <Kbd keys={`mod+${props.jump}`} />
     </If>
@@ -162,7 +168,7 @@ function Place(props: { row: ThreadRow }) {
   );
 }
 
-function Card(props: { id: string; row: ThreadRow; jump: number | null }) {
+function Card(props: LineProps) {
   return (
     <View class="w-full gap-0.5">
       <View class="min-h-5 flex-row items-center gap-1.5">
@@ -170,7 +176,7 @@ function Card(props: { id: string; row: ThreadRow; jump: number | null }) {
         <Text class="min-w-0 shrink truncate text-xs text-sidebar-muted-foreground">{props.row.projectTitle ?? "No project"}</Text>
         <If when={props.row.pinned}><Icon name="pin" size="xs" tone="sidebar-muted" /></If>
         <View class="flex-1" />
-        <End id={props.id} row={props.row} jump={props.jump} />
+        <End id={props.id} row={props.row} jump={props.jump} pointed={props.pointed} />
       </View>
       <View class="min-h-5 flex-row items-center gap-1.5">
         <Title id={props.id} row={props.row} />
@@ -204,7 +210,7 @@ function PullRequests(props: { row: ThreadRow }) {
   );
 }
 
-function Line(props: { id: string; row: ThreadRow; jump: number | null }) {
+function Line(props: LineProps) {
   const alone = () => props.row.look === "slim";
   return (
     <View class="w-full gap-0.5">
@@ -212,7 +218,7 @@ function Line(props: { id: string; row: ThreadRow; jump: number | null }) {
         <If when={alone()}><Mark row={props.row} class="opacity-60" /></If>
         <Title id={props.id} row={props.row} class={props.row.section === "settled" || props.row.section === "snoozed" ? "font-normal text-sidebar-muted-foreground" : ""} />
         <If when={props.row.pinned}><Icon name="pin" size="xs" tone="sidebar-muted" /></If>
-        <End id={props.id} row={props.row} jump={props.jump} />
+        <End id={props.id} row={props.row} jump={props.jump} pointed={props.pointed} />
       </View>
       <If when={props.row.look === "folderTwoLines" || props.row.look === "member"}>
         <View class="min-h-4 flex-row items-center gap-1.5">
@@ -237,6 +243,8 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
   const chat = () => chatOf(props.row);
   // A press closes the card; it comes back once the pointer left the row and returned.
   const pressed = signal(false);
+  // Actions are made for the row under the pointer only: made for every row, they cost a third of the list.
+  const pointed = signal(false);
   const press = (modifiers: { control: boolean; shift: boolean }, clicks: number) => {
     if (untracked(renaming) === props.id) return;
     if (modifiers.control) return toggleSelected(props.id);
@@ -266,7 +274,11 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
               accessibilityValue={{ text: words(props.row) }}
               accessibilityState={{ selected: isSelected(props.id), current: props.row.open ? "page" : undefined }}
               onPressDown={() => pressed.set(true)}
-              onMouseLeave={() => pressed.set(false)}
+              onMouseEnter={() => pointed.set(true)}
+              onMouseLeave={() => {
+                pointed.set(false);
+                pressed.set(false);
+              }}
               onPress={(event) => press(event.modifiers, event.clickCount)}
               onKeyDown={(event) => {
                 if (event.key === "F2") renaming.set(props.id);
@@ -278,8 +290,8 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
                 <View class={cx("absolute left-3 top-0 w-px bg-sidebar-border", props.row.lastInGroup ? "h-1/2" : "h-full")} />
               </If>
               {/* Not `? :`, which would make the row anew, with an open menu or a title being typed. */}
-              <If when={props.row.look === "card"} else={<Line id={props.id} row={props.row} jump={props.jump} />}>
-                <Card id={props.id} row={props.row} jump={props.jump} />
+              <If when={props.row.look === "card"} else={<Line id={props.id} row={props.row} jump={props.jump} pointed={pointed()} />}>
+                <Card id={props.id} row={props.row} jump={props.jump} pointed={pointed()} />
               </If>
               <DropLine id={props.id} />
             </View>

@@ -1,7 +1,7 @@
 // The commands of the open thread and of moving between threads, for the shortcuts, the palette
 // and the title's menu.
 import { untracked } from "nsh";
-import { chatInFront, chatKey, client, currentChat, findThread, modHeld, registerCommands, setting, type ChatRef } from "../../shell/api";
+import { chatInFront, chatKey, type ChatRef, client, currentChat, findThread, modHeld, registerCommands, setSetting, setting } from "../../shell/api";
 import { act, lastUndo, newThread, openThread, undo } from "./actions";
 import { sidebarData, type Action, type Row } from "./data";
 import { askSnooze } from "./snooze-dialog";
@@ -74,6 +74,15 @@ export function useThreadCommands() {
         if (untracked(thread)?.unread) client().markRead(chat);
         else void act([chat], { verb: "markUnread" });
       },
+    },
+    {
+      id: "sidebar.folders",
+      get title() {
+        return setting("boringSidebarEnabled") ? "Turn off boring sidebar" : "Turn on boring sidebar";
+      },
+      icon: "folder",
+      keywords: ["toggle boring sidebar", "group by project", "project folders"],
+      run: () => setSetting("boringSidebarEnabled", !untracked(() => setting("boringSidebarEnabled"))),
     },
     { id: "thread.regenerateTitle", title: "Regenerate thread title", icon: "sparkles", enabled: inThread, run: does({ verb: "retitle" }) },
     { id: "thread.archive", title: "Archive thread", icon: "archive", enabled: () => inThread() && thread()!.status !== "running", run: does({ verb: "archive" }) },
