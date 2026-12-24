@@ -148,25 +148,30 @@ pub(crate) fn browser_setup(base: &Path) -> String {
 }
 
 fn set_browser_up(base_dir: Option<PathBuf>) -> ExitCode {
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
-    let done = runtime.map_err(|error| error.to_string()).and_then(|runtime| {
-        runtime.block_on(async {
-            let base = match base_dir {
-                Some(base) => base,
-                None => match setup::base_dir_behind_sudo().await {
-                    Some(base) if std::env::var_os(paths::HOME_ENV).is_none() => base,
-                    _ => {
-                        let home = std::env::home_dir().ok_or("this account has no home folder")?;
-                        paths::base_dir(None, &home, &|name| std::env::var_os(name))
-                            .map_err(|error| error.to_string())?
-                    }
-                },
-            };
-            setup::setup(&base, &browser_setup(&base), |line| println!("{line}"))
-                .await
-                .map_err(|error| error.to_string())
-        })
-    });
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build();
+    let done = runtime
+        .map_err(|error| error.to_string())
+        .and_then(|runtime| {
+            runtime.block_on(async {
+                let base = match base_dir {
+                    Some(base) => base,
+                    None => match setup::base_dir_behind_sudo().await {
+                        Some(base) if std::env::var_os(paths::HOME_ENV).is_none() => base,
+                        _ => {
+                            let home =
+                                std::env::home_dir().ok_or("this account has no home folder")?;
+                            paths::base_dir(None, &home, &|name| std::env::var_os(name))
+                                .map_err(|error| error.to_string())?
+                        }
+                    },
+                };
+                setup::setup(&base, &browser_setup(&base), |line| println!("{line}"))
+                    .await
+                    .map_err(|error| error.to_string())
+            })
+        });
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -234,7 +239,13 @@ mod tests {
         let Ok(Command::Serve {
             options,
             with_parent,
-        }) = parsed(&["serve", "--port=0", "--base-dir", "D:/data", "--stop-with-parent"])
+        }) = parsed(&[
+            "serve",
+            "--port=0",
+            "--base-dir",
+            "D:/data",
+            "--stop-with-parent",
+        ])
         else {
             panic!("not serve");
         };
@@ -245,17 +256,29 @@ mod tests {
 
     #[test]
     fn says_what_is_wrong() {
-        assert_eq!(parsed(&["serve", "--port"]), Err("--port needs a value.".into()));
-        assert_eq!(parsed(&["serve", "--port", "x"]), Err("x is not a port.".into()));
+        assert_eq!(
+            parsed(&["serve", "--port"]),
+            Err("--port needs a value.".into())
+        );
+        assert_eq!(
+            parsed(&["serve", "--port", "x"]),
+            Err("x is not a port.".into())
+        );
         assert_eq!(parsed(&["up"]), Err("Unknown command: up".into()));
         assert_eq!(parsed(&["--version"]), Ok(Command::Version));
-        assert_eq!(parsed(&["browser", "x"]), Err("Unknown command: browser".into()));
+        assert_eq!(
+            parsed(&["browser", "x"]),
+            Err("Unknown command: browser".into())
+        );
     }
 
     #[test]
     fn the_setup_of_the_browser_names_the_folder_of_the_server() {
         let command = browser_setup(Path::new("/srv/it's here"));
-        assert!(command.ends_with(r"browser setup --base-dir '/srv/it'\''s here'"), "{command}");
+        assert!(
+            command.ends_with(r"browser setup --base-dir '/srv/it'\''s here'"),
+            "{command}"
+        );
         let base_dir = Some(PathBuf::from("/srv/x"));
         assert_eq!(
             parsed(&["browser", "setup", "--base-dir", "/srv/x"]),
