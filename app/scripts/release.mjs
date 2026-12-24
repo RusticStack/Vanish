@@ -40,7 +40,8 @@ function stop(message) {
 }
 
 const { version } = readVersion();
-const tag = `v${version}`;
+// The tags v… are T3 Code's.
+const tag = `vanish-${version}`;
 const commit = git("rev-parse", "HEAD");
 const out = resolve(values.out ?? join(app, ".nsh/release"), version);
 const names = {
@@ -58,7 +59,7 @@ function problems() {
   const found = [];
   const changed = git("status", "--porcelain");
   if (changed) found.push(`The tree has changes that are in no commit:\n${changed.split("\n").slice(0, 10).join("\n")}`);
-  const tags = git("tag", "--list", "v*", "--sort=-v:refname").split("\n").filter(Boolean);
+  const tags = git("tag", "--list", "vanish-*", "--sort=-v:refname").split("\n").filter(Boolean);
   if (tags.includes(tag) && git("rev-parse", `${tag}^{commit}`) !== commit) found.push(`${tag} is there already, for another commit. A new version: node app/scripts/version.mjs <version>`);
   if (/^wip/i.test(git("log", "-1", "--format=%s"))) found.push("The last commit is unfinished work (wip).");
   if (!process.env.ANDROID_KEYSTORE && !existsSync(at(names.android))) found.push("ANDROID_KEYSTORE does not name the release key.");
@@ -134,7 +135,7 @@ function packages() {
 /** From the subjects of the commits since the last release. Whoever publishes edits it. */
 function whatIsNew() {
   if (existsSync(changes)) return;
-  const last = git("tag", "--list", "v*", "--sort=-v:refname").split("\n").find((name) => name && name !== tag);
+  const last = git("tag", "--list", "vanish-*", "--sort=-v:refname").split("\n").find((name) => name && name !== tag);
   const headings = { feat: "New", fix: "Fixed", perf: "Faster" };
   const found = { New: [], Fixed: [], Faster: [] };
   for (const subject of last ? git("log", "--no-merges", "--format=%s", `${last}..HEAD`).split("\n") : []) {
