@@ -22,9 +22,9 @@ class Kept<T> {
     this.#all.set(key, value);
     return value;
   }
-  /** Lets go of the oldest that `end` agrees to end. */
+  /** Lets go of the oldest that `end` agrees to end, never of the one taken last. */
   trim() {
-    for (const [key, value] of [...this.#all]) {
+    for (const [key, value] of [...this.#all].slice(0, -1)) {
       if (this.#all.size <= this.held) return;
       if (this.end(value)) this.#all.delete(key);
     }
@@ -46,13 +46,12 @@ const folders = new Kept<Folder>(4, (folder) => {
 
 /** The tree of a folder, while the caller is on screen. */
 export function useFolder(at: Accessor<{ server: string; path: string } | null>): Accessor<Folder | null> {
-  const shown = signal<Folder | null>(null);
   const key = computed(() => (at() ? JSON.stringify([at()!.server, at()!.path]) : null));
-  effect(() => {
+  const shown = computed<Folder | null>(() => {
     const now = key();
-    if (now === null) return shown.set(null);
+    if (now === null) return null;
     const [server, path] = JSON.parse(now) as [string, string];
-    const folder = untracked(() =>
+    return untracked(() =>
       folders.take(now, () => {
         const rust = new Explorer(server, path, [...openFolders(now)]);
         const state = signal(rust.state());
@@ -61,11 +60,14 @@ export function useFolder(at: Accessor<{ server: string; path: string } | null>)
         return { key: now, rust, state, query: signal(""), selected: signal<string | null>(null) };
       }),
     );
+  });
+  effect(() => {
+    const folder = shown();
+    if (!folder) return;
     folder.rust.watch(true);
-    shown.set(folder);
     cleanup(() => {
       folder.rust.watch(false);
-      keepOpenFolders(now, folder.rust.openFolders());
+      keepOpenFolders(folder.key, folder.rust.openFolders());
       folders.trim();
     });
   });
@@ -121,13 +123,12 @@ function tellFailures(document: Document) {
 
 /** An open file, while the caller is on screen. What was typed is written when it leaves. */
 export function useDocument(at: Accessor<{ server: string; folder: string; path: string } | null>): Accessor<Document | null> {
-  const shown = signal<Document | null>(null);
   const key = computed(() => (at() ? JSON.stringify([at()!.server, at()!.folder, at()!.path]) : null));
-  effect(() => {
+  const shown = computed<Document | null>(() => {
     const now = key();
-    if (now === null) return shown.set(null);
+    if (now === null) return null;
     const [server, folder, path] = JSON.parse(now) as [string, string, string];
-    const document = untracked(() =>
+    return untracked(() =>
       documents.take(now, () => {
         const rust = new OpenFile(server, folder, path);
         const state = signal(rust.state());
@@ -141,9 +142,12 @@ export function useDocument(at: Accessor<{ server: string; folder: string; path:
         return made;
       }),
     );
+  });
+  effect(() => {
+    const document = shown();
+    if (!document) return;
     document.shown++;
     document.rust.watch(true);
-    shown.set(document);
     cleanup(() => {
       document.shown--;
       document.rust.save();

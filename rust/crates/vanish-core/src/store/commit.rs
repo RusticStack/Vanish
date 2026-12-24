@@ -209,8 +209,8 @@ impl Tx<'_> {
         stored: Vec<StoredEvent>,
         now: DateTimeUtc,
     ) -> Result<(), Error> {
-        apply::apply(self.conn, &stored)?;
-        crate::read::apply_derived(self.conn, &stored, now)?;
+        let counts = apply::apply(self.conn, &stored)?;
+        crate::read::apply_derived(self.conn, &stored, &counts, now)?;
         if crate::streams::attention::record(self.conn, &stored, now)? {
             self.signals.publication.attention = true;
         }

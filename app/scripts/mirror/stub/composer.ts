@@ -276,6 +276,7 @@ export interface ComposerWorkspace {
   worktreePath?: string | null;
   startFromOrigin: boolean;
   repositories?: (string)[] | null;
+  repositoriesBranch?: string | null;
 }
 
 export interface ComposerGroup {
@@ -325,7 +326,7 @@ const idle = async (): Promise<never> => {
 
 export class Composer {
   constructor(_server: string, _thread: string | null, _project: string | null) {}
-  static chatLink = (thread: string, title: string) => `[${title}](t3-context://v1/thread/thread_${thread})`;
+  static chatLink = (thread: string, title: string) => `[${title}](vanish-context://v1/thread/thread_${thread})`;
   close: () => void = () => {};
   status: () => ComposerStatus = () => ({ connected: false, blocked: null, started: false });
   onStatus: (listener: (value: ComposerStatus) => void) => () => void = none;

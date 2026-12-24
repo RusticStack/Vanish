@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use vanish_codex::{ChatGptAccount, ChatGptSignIn, Error, Launch, SignInAttempt, use_chatgpt_plan};
 use vanish_contracts::{
-    ProviderOptionDescriptor, ServerProvider, ServerProviderAuth, ServerProviderAuthStatus as Auth, ServerProviderUsageLimitsExternalUsage,
-    ServerProviderUsageLimits,
+    ProviderOptionDescriptor, ServerProvider, ServerProviderAuth, ServerProviderAuthStatus as Auth,
+    ServerProviderUsageLimits, ServerProviderUsageLimitsExternalUsage,
 };
 
 use crate::{snapshot, usage};
@@ -50,7 +50,10 @@ impl Plan {
 
     fn current(&self) -> Result<Option<(&ChatGptSignIn, ChatGptAccount)>, String> {
         let (sign_in, accounts) = self.accounts()?;
-        Ok(accounts.into_iter().find(|account| account.signed_in).map(|account| (sign_in, account)))
+        Ok(accounts
+            .into_iter()
+            .find(|account| account.signed_in)
+            .map(|account| (sign_in, account)))
     }
 
     /// Shows who is signed in. `false` when Codex cannot be used yet.
@@ -70,7 +73,10 @@ impl Plan {
                 return false;
             }
         };
-        let email = account.email.map(|email| email.trim().to_owned()).filter(|email| !email.is_empty());
+        let email = account
+            .email
+            .map(|email| email.trim().to_owned())
+            .filter(|email| !email.is_empty());
         if !account.plan_usage {
             signed_out(provider, NOT_SHARED);
             provider.auth.label = Some("ChatGPT".to_owned());
@@ -99,28 +105,52 @@ impl Plan {
             data: None,
         };
         let Some((sign_in, account)) = self.current().map_err(failed)? else {
-            return Err(failed("Sign in with ChatGPT to use managed Codex.".to_owned()));
+            return Err(failed(
+                "Sign in with ChatGPT to use managed Codex.".to_owned(),
+            ));
         };
-        let (token, expires) = sign_in.access_token(&account.client_id).await.map_err(|error| failed(error.to_string()))?;
+        let (token, expires) = sign_in
+            .access_token(&account.client_id)
+            .await
+            .map_err(|error| failed(error.to_string()))?;
         use_chatgpt_plan(&mut launch, &token);
-        let left = expires.as_millisecond().saturating_sub(snapshot::clock().epoch_millis());
+        let left = expires
+            .as_millisecond()
+            .saturating_sub(snapshot::clock().epoch_millis());
         let left = Duration::from_millis(u64::try_from(left).unwrap_or(0));
-        Ok(Ready { launch, lasts: left.saturating_sub(MARGIN) })
+        Ok(Ready {
+            launch,
+            lasts: left.saturating_sub(MARGIN),
+        })
     }
 
     /// Prepares a sign-in: of the same account as last time, unless the user wants another one.
     pub(crate) async fn begin(&self, other: bool) -> Result<SignInAttempt, String> {
         let (sign_in, accounts) = self.accounts()?;
-        let known = accounts.iter().find(|account| account.signed_in).or(accounts.last());
-        let known = known.filter(|_| !other).map(|account| account.client_id.as_str());
-        sign_in.begin(known).await.map_err(|error| error.to_string())
+        let known = accounts
+            .iter()
+            .find(|account| account.signed_in)
+            .or(accounts.last());
+        let known = known
+            .filter(|_| !other)
+            .map(|account| account.client_id.as_str());
+        sign_in
+            .begin(known)
+            .await
+            .map_err(|error| error.to_string())
     }
 
     /// Waits for the browser. A new account takes the place of the one before.
     pub(crate) async fn finish(&self, attempt: SignInAttempt) -> Result<(), String> {
         let (sign_in, before) = self.accounts()?;
-        let new = sign_in.finish(attempt).await.map_err(|error| error.to_string())?;
-        let mut others = before.into_iter().filter(|account| account.signed_in && account.client_id != new.client_id).peekable();
+        let new = sign_in
+            .finish(attempt)
+            .await
+            .map_err(|error| error.to_string())?;
+        let mut others = before
+            .into_iter()
+            .filter(|account| account.signed_in && account.client_id != new.client_id)
+            .peekable();
         if !new.plan_usage && others.peek().is_some() {
             sign_out(sign_in, &new).await?;
             return Err("Token sharing was not enabled for the new account. Your existing ChatGPT connection is unchanged.".to_owned());
@@ -128,7 +158,11 @@ impl Plan {
         for account in others {
             sign_out(sign_in, &account).await?;
         }
-        if new.plan_usage { Ok(()) } else { Err(NOT_SHARED.to_owned()) }
+        if new.plan_usage {
+            Ok(())
+        } else {
+            Err(NOT_SHARED.to_owned())
+        }
     }
 
     /// Returns what the user reads afterwards.
@@ -147,7 +181,10 @@ impl Plan {
 }
 
 async fn sign_out(sign_in: &ChatGptSignIn, account: &ChatGptAccount) -> Result<bool, String> {
-    sign_in.sign_out(&account.client_id).await.map_err(|error| error.to_string())
+    sign_in
+        .sign_out(&account.client_id)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 pub(crate) fn limits(checked_at: &str) -> ServerProviderUsageLimits {
@@ -157,19 +194,29 @@ pub(crate) fn limits(checked_at: &str) -> ServerProviderUsageLimits {
             label: "ChatGPT usage".to_owned(),
             url: "https://chatgpt.com/#settings/Usage".to_owned(),
         }),
-        ..usage::unavailable(checked_at.to_owned(), usage::Unsupported, Some(message.to_owned()))
+        ..usage::unavailable(
+            checked_at.to_owned(),
+            usage::Unsupported,
+            Some(message.to_owned()),
+        )
     }
 }
 
 /// Leaves out what a ChatGPT connection does not offer.
 pub(crate) fn without_unshared(provider: &mut ServerProvider) {
     for model in &mut provider.models {
-        if let Some(options) = model.capabilities.as_mut().and_then(|known| known.option_descriptors.as_mut()) {
+        if let Some(options) = model
+            .capabilities
+            .as_mut()
+            .and_then(|known| known.option_descriptors.as_mut())
+        {
             options.retain(|option| match option {
                 ProviderOptionDescriptor::Select(option) => option.id != "serviceTier",
                 ProviderOptionDescriptor::Boolean(option) => option.id != "serviceTier",
             });
         }
     }
-    provider.slash_commands.retain(|command| command.name != "feedback");
+    provider
+        .slash_commands
+        .retain(|command| command.name != "feedback");
 }

@@ -1,5 +1,5 @@
 // Stands in for the Agent SDK, as ../vendors.mjs does for the other programs. It starts no program.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 
 async function* run(input, options) {
@@ -35,7 +35,9 @@ export function query({ prompt, options }) {
   const messages = run(prompt, options);
   messages.interrupt = async () => {};
   messages.setModel = async () => {};
-  messages.initializationResult = async () => ({ commands: [], models: [], agents: [] });
+  // Nobody is signed in while <log>.signed-out exists.
+  const account = existsSync(`${globalThis.fakeLog}.signed-out`) ? { tokenSource: "none" } : undefined;
+  messages.initializationResult = async () => ({ commands: [], models: [], agents: [], account });
   messages.reloadSkills = async () => ({ skills: [] });
   messages.reloadPlugins = async () => ({ plugins: [] });
   messages.close = () => void messages.return();

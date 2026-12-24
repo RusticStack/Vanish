@@ -3623,6 +3623,7 @@ dependencies = [
  "vanish-settings",
  "vanish-setup",
  "vanish-terminal",
+ "vanish-textgen",
  "vanish-usage",
  "vanish-workflows",
  "vanish-workspace",

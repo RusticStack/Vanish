@@ -735,7 +735,7 @@ export class ChatFeed {
     const hidden = (part: string) => part.replace(/[ -/:-@[-`{-~]/g, (c) => String.fromCharCode(0xe100 + c.charCodeAt(0)));
     const chip = (...parts: string[]) => `\uE000${parts.map(hidden).join("\uE001")}\uE002`;
     const marked = text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (all, label: string, target: string) => {
-      const context = /^t3-context:\/\/v1\/([^/]+)\//.exec(target);
+      const context = /^vanish-context:\/\/v1\/([^/]+)\//.exec(target);
       if (context) return chip(context[1]!, label, target, all);
       const [path, line] = target.split(":");
       if (/^https?:/.test(target) || !path!.endsWith(label)) return all;
@@ -822,7 +822,7 @@ function events(): ChatRow[] {
   const bodies: ChatRowBody[] = [
     prompt("p-long", long),
     prompt("p-files", "Look at these.", { files: [{ id: "f1", name: "screenshot.png", mime: "image/png", kind: "image", size: "PNG · 1.2 MB" }, { id: "f2", name: "error-report-of-last-night.pdf", mime: "application/pdf", kind: "file", size: "PDF · 340 KB" }], modelSwitch: "Switched to Claude Opus 5.5" }),
-    prompt("p-contexts", "Why does [Terminal 1 lines 3 to 5](t3-context://v1/terminal/c1) fail since [queue.rs](t3-context://v1/mention/c2)? See [Seed the database](t3-context://v1/thread/c4) and [an old excerpt](t3-context://v1/terminal/gone).", {
+    prompt("p-contexts", "Why does [Terminal 1 lines 3 to 5](vanish-context://v1/terminal/c1) fail since [queue.rs](vanish-context://v1/mention/c2)? See [Seed the database](vanish-context://v1/thread/c4) and [an old excerpt](vanish-context://v1/terminal/gone).", {
       contexts: [
         { id: "c1", kind: "terminal", label: "Terminal 1 lines 3 to 5", title: "Terminal 1", note: "Lines 3–5", code: "error[E0308]: mismatched types\n  --> src/queue.rs:41:9\n   | expected `usize`, found `u32`", loose: false },
         { id: "c2", kind: "mention", label: "queue.rs", title: "src/queue.rs", target: "src/queue.rs", loose: false },

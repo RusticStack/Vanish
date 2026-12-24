@@ -4,11 +4,27 @@ import { Composer } from "vanish-native";
 import { chatKey, type ChatRef } from "./client";
 import { draft, setDraft } from "./drafts";
 
+export interface DraggedChat {
+  chat: ChatRef;
+  title: string;
+}
+
+let read: (dragged: unknown) => DraggedChat | null = () => null;
+/** The sidebar says which chat it is that a drag carries. */
+export const provideDraggedChat = (reader: typeof read) => {
+  read = reader;
+};
+/** Null when something else is dragged. */
+export const draggedChat = (dragged: unknown) => read(dragged);
+
+/** How a message names a chat, so that its agent can read it. */
+export const chatLink = (chat: ChatRef, title: string) => Composer.chatLink(chat.thread, title);
+
 /** Puts `chat` at the end of what the user is writing to `parent`, once. Its agent can then read it. */
 export function addChatToMessage(parent: ChatRef, chat: ChatRef, title: string) {
   const key = chatKey(parent);
   const text = untracked(() => draft(key));
-  const link = Composer.chatLink(chat.thread, title);
+  const link = chatLink(chat, title);
   if (text.includes(link.slice(link.lastIndexOf("](")))) return;
   setDraft(key, `${text}${text && !/\s$/.test(text) ? " " : ""}${link} `);
 }
