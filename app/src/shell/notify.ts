@@ -38,7 +38,8 @@ const words: Record<Exclude<Alert["kind"], "cleared">, { title: string; tone: To
 };
 
 const toastId = (chat: ChatRef) => `alert-${chatKey(chat)}`;
-const noticeId = (chat: ChatRef) => `vanish://thread/${chat.server}/${chat.thread}`;
+/** `elsewhere` is no place in the app: a press on the notification only brings the app to the front. */
+const noticeId = (chat: ChatRef, elsewhere: boolean) => `vanish://${elsewhere ? "elsewhere" : "thread"}/${chat.server}/${chat.thread}`;
 
 /** The notifications that show, taken down when the user comes back. */
 const shown = new Set<string>();
@@ -48,8 +49,7 @@ function closeNotice(id: string) {
   void Notifications.close(id).catch((error) => console.warn("notification not closed", error));
 }
 
-async function notice(chat: ChatRef, title: string, body: string) {
-  const id = noticeId(chat);
+async function notice(id: string, title: string, body: string) {
   try {
     if ((await Notifications.permission()) !== "granted") return;
     shown.add(id);
@@ -81,9 +81,11 @@ const isWatched = (chat: ChatRef) => {
 
 function tell(alert: Alert) {
   const chat = { server: alert.server, thread: alert.thread };
+  const id = noticeId(chat, alert.origin != null);
+  const description = alert.origin ? `${alert.title} · ${alert.origin}` : alert.title;
   if (alert.kind === "cleared") {
     dismissToast(toastId(chat));
-    return closeNotice(noticeId(chat));
+    return closeNotice(id);
   }
   const { title, tone } = words[alert.kind];
   // On a phone the service in Rust notifies, with the sound of its channel.
@@ -93,9 +95,10 @@ function tell(alert: Alert) {
   if (isWatched(chat)) return;
   if (inFront()) {
     if (!setting("inAppNotificationsEnabled")) return;
-    toast({ id: toastId(chat), type: tone, title, description: alert.title, timeout: 5000, actions: [{ label: "Open thread", onPress: () => openChat(chat) }] });
+    const actions = alert.origin ? [] : [{ label: "Open thread", onPress: () => openChat(chat) }];
+    toast({ id: toastId(chat), type: tone, title, description, timeout: 5000, actions });
   } else if (mode === "notifications" || mode === "notifications-and-sound") {
-    void notice(chat, title, alert.title);
+    void notice(id, title, description);
   }
 }
 

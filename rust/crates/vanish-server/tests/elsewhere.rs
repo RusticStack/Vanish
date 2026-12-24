@@ -22,6 +22,7 @@ use std::time::Duration;
 use computers::{Computer, ORIGIN, git, wait};
 use serde_json::{Value, json};
 use vanish_client::contracts::methods as m;
+use vanish_client::{Attention, Client, Options, ServerKey, ServerTarget};
 
 struct World {
     here: Computer,
@@ -279,4 +280,67 @@ fn a_dev_server_there_is_opened_here() {
     wait("the port stays open", || get("/three").is_err().then_some(()));
     assert!(client.server(key).unwrap().ports.is_empty());
     assert!(client.open_port(key.clone(), hidden).wait().is_err());
+}
+
+/// The app of a computer that reaches a server over SSH: its way ends on 127.0.0.1, like this one.
+#[test]
+fn the_app_lends_its_way_to_an_ssh_server() {
+    let (desk, server) = (Computer::new("Desk"), Computer::new("Build box"));
+    std::fs::write(desk.folders.path("others.json"), "[]").unwrap();
+    for computer in [&desk, &server] {
+        let folder = computer.folders.path("project");
+        git(&folder, &["init", "--quiet"]);
+        std::fs::write(folder.join("a.txt"), "one\n").unwrap();
+        git(&folder, &["add", "."]);
+        git(&folder, &["commit", "--quiet", "-m", "first"]);
+        git(&folder, &["remote", "add", "origin", ORIGIN]);
+        computer.peer().create_project(&folder);
+        computer.peer().create_chat("question");
+    }
+    let labels = || {
+        let input = json!({ "threadId": "thread-one" });
+        let options = desk.peer().call::<m::ThreadHandoffOptions>(input).unwrap();
+        let options = options["options"].as_array().unwrap().clone();
+        options.iter().map(|option| option["label"].clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(labels(), Vec::<Value>::new());
+
+    let app = Client::start(Options::default()).unwrap();
+    for (key, computer) in [("local", &desk), ("ssh", &server)] {
+        let url = format!("ws://127.0.0.1:{}", computer.program.as_ref().unwrap().port);
+        let mut target = ServerTarget::new(ServerKey::new(key), key, url);
+        target.this_machine = key == "local";
+        app.add_server(target);
+    }
+    app.set_alerts(true);
+    wait("the way is not lent", || (labels() == ["Build box"]).then_some(()));
+
+    // A device that knows only the first computer.
+    let phone = &desk.peer().client;
+    phone.set_alerts(true);
+    let told = |client: &Client, attention: Attention| {
+        wait(&format!("nobody says {attention:?}"), || {
+            let notifications = client.take_changes().notifications;
+            notifications.into_iter().find(|said| said.attention == attention)
+        })
+    };
+    server.peer().say("Ask me");
+    let asked = told(phone, Attention::Question);
+    assert_eq!((asked.origin.as_deref(), &*asked.thread), (Some("ssh"), "thread-one"));
+    // The app itself hears it from the server, and not a second time.
+    let own = told(&app, Attention::Question);
+    assert_eq!((own.server.as_str(), own.origin), ("ssh", None));
+    server.peer().call::<m::DispatchCommand>(json!({
+        "type": "thread.visit",
+        "commandId": "command:visit",
+        "threadId": "thread-one",
+        "visitedAt": "2099-01-01T00:00:00.000Z",
+    }))
+    .unwrap();
+    assert_eq!(told(phone, Attention::Cleared).clears, Some(asked.sequence));
+    let again = app.take_changes().notifications;
+    assert!(again.iter().all(|said| said.server.as_str() == "ssh"), "{again:?}");
+
+    drop(app);
+    wait("the way is still there", || labels().is_empty().then_some(()));
 }

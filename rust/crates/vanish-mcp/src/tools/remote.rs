@@ -7,7 +7,9 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use vanish_contracts::{
-    CommandId, EnvironmentId, ModelSelection, NodeId, OrchestrationV2DomainEvent as Event,
+    CommandId, EnvironmentId, ModelSelection, NodeId,
+    OrchestrationV2DelegatedCompletionTaskDeliveryState as DeliveryState,
+    OrchestrationV2DomainEvent as Event,
     OrchestrationV2RemoteTaskChild as RemoteChild, OrchestrationV2Subagent as Task,
     OrchestrationV2ThreadShell as Shell, OrchestrationV2TurnItemStatus as TaskState,
     OrchestratorMcpDelegateTaskInput, OrchestratorMcpDelegateTaskInputIsolation as Isolation,
@@ -16,7 +18,7 @@ use vanish_contracts::{
     OrchestratorMcpProviderCapability, OrchestratorMcpTarget, OrchestratorMcpThreadHandoffInput,
     OrchestratorMcpThreadSendInput, OrchestratorMcpThreadSendResult,
     OrchestratorMcpThreadSendResultDelivery as Delivery, Project, ProjectId, ProviderDriverKind,
-    ProviderInstanceId, RunId, ThreadId,
+    ProviderInstanceId, ProviderOptionSelections, RunId, ThreadId,
 };
 use vanish_core::model::{DispatchResult, ServerCommand};
 
@@ -391,7 +393,8 @@ impl Call<'_> {
         })?;
         let options = target
             .options
-            .clone()
+            .as_ref()
+            .map(|options| ProviderOptionSelections(options.0.clone()))
             .or_else(|| inherited.options.clone().filter(|_| same && model == inherited.model));
         Ok(ModelSelection { instance_id, model, options })
     }
@@ -469,7 +472,7 @@ impl Call<'_> {
             parent_node_id: owner.node,
             task,
             title: own_title,
-            driver: wire("remote")?,
+            driver: ProviderDriverKind::new("remote").map_err(|error| Failure::internal(&error))?,
             model_selection: Box::new(launched.model_selection),
             remote_child: Box::new(child),
             completion_wake: Some(if waits { "settled_only" } else { "always" }.to_owned()),

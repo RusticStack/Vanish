@@ -236,6 +236,12 @@ impl Core {
 }
 
 impl Server {
+    /// What the server calls itself, once it has answered.
+    pub fn environment_id(&self) -> Option<String> {
+        let config = self.config.as_ref()?;
+        Some(config.environment.environment_id.to_string())
+    }
+
     fn snapshot(&self) -> ServerSnapshot {
         ServerSnapshot {
             key: self.target.key.clone(),

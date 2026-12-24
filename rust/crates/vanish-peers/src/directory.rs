@@ -1,12 +1,14 @@
 //! The other computers of the same person, as the apps find them: Tailscale lists them, and the
 //! server there says who it is. Looked at only when somebody asks; nothing watches them.
 
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use http::Method;
 use serde::Deserialize;
+use tokio::sync::watch;
 use tokio::task::JoinSet;
 use vanish_contracts::EnvironmentId;
 use vanish_core::model::{BoxFuture, Error};
@@ -21,6 +23,8 @@ const PORT: u16 = 8264;
 const ANSWERS_WITHIN: Duration = Duration::from_secs(3);
 /// One look serves the list and the click that follows it.
 const FRESH: Duration = Duration::from_secs(10);
+/// Starts the name of a computer that only an app has a way to.
+const OFFERED: &str = "ssh:";
 
 pub(crate) const SCHEMA: Schema = Schema {
     owner: "peers",
@@ -127,12 +131,42 @@ struct Environment {
     label: String,
 }
 
+struct Look {
+    at: Instant,
+    /// Which offers it knew.
+    offers: u64,
+    found: Vec<Computer>,
+}
+
 struct Inner {
     here: EnvironmentId,
     db: Database,
     neighbours: Arc<dyn Neighbours>,
     /// Held while looking, so that two who ask at once share one look.
-    last: tokio::sync::Mutex<Option<(Instant, Vec<Computer>)>>,
+    last: tokio::sync::Mutex<Option<Look>>,
+    /// What the connected apps offer, by the number of the offer.
+    offers: Mutex<BTreeMap<u64, Offered>>,
+    /// The number of changes to `offers`.
+    changed: watch::Sender<u64>,
+}
+
+struct Offered {
+    environment_id: EnvironmentId,
+    /// On 127.0.0.1.
+    port: u16,
+}
+
+/// A way to a server that only an app has, such as its connection over SSH. Dropping this
+/// withdraws it.
+pub struct Offer {
+    directory: Directory,
+    number: u64,
+}
+
+impl Drop for Offer {
+    fn drop(&mut self) {
+        self.directory.change_offers(|offers| offers.remove(&self.number));
+    }
 }
 
 /// Clones share what was found.
@@ -155,7 +189,41 @@ impl Directory {
             db,
             neighbours,
             last: tokio::sync::Mutex::default(),
+            offers: Mutex::default(),
+            changed: watch::Sender::new(0),
         }))
+    }
+
+    fn change_offers<T>(&self, change: impl FnOnce(&mut BTreeMap<u64, Offered>) -> T) {
+        change(&mut self.0.offers.lock().unwrap_or_else(PoisonError::into_inner));
+        self.0.changed.send_modify(|changes| *changes += 1);
+    }
+
+    /// Counts the server that answers at `port` of 127.0.0.1 among the other computers for as long
+    /// as the offer is held.
+    #[must_use]
+    pub fn offer(&self, environment_id: EnvironmentId, port: u16) -> Offer {
+        let mut number = 0;
+        self.change_offers(|offers| {
+            number = offers.last_key_value().map_or(0, |(last, _)| last + 1);
+            offers.insert(number, Offered { environment_id, port })
+        });
+        Offer { directory: self.clone(), number }
+    }
+
+    /// Tells when an app offers or withdraws a way.
+    pub(crate) fn offers_changed(&self) -> watch::Receiver<u64> {
+        self.0.changed.subscribe()
+    }
+
+    fn offered(&self) -> Vec<Place> {
+        let offers = self.0.offers.lock().unwrap_or_else(PoisonError::into_inner);
+        let place = |offered: &Offered| Place {
+            name: format!("{OFFERED}{}", offered.environment_id),
+            address: Address { host: "127.0.0.1".to_owned(), port: offered.port },
+            online: true,
+        };
+        offers.values().map(place).collect()
     }
 
     /// Every other computer that answers, and those known from before that do not.
@@ -168,15 +236,18 @@ impl Directory {
 
     async fn look(&self, fresh: Duration) -> Result<Vec<Computer>, Error> {
         let mut last = self.0.last.lock().await;
-        if let Some((_, found)) = last.as_ref().filter(|(at, _)| at.elapsed() < fresh) {
-            return Ok(found.clone());
+        let offers = *self.0.changed.borrow();
+        let known = last.as_ref().filter(|last| last.offers == offers && last.at.elapsed() < fresh);
+        if let Some(known) = known {
+            return Ok(known.found.clone());
         }
         let places = self.0.neighbours.places().await;
         let names: Option<Vec<String>> = places
             .as_ref()
             .map(|places| places.iter().map(|place| place.name.clone()).collect());
         let mut asked = JoinSet::new();
-        for place in places.into_iter().flatten().filter(|place| place.online) {
+        let places = places.into_iter().flatten().chain(self.offered());
+        for place in places.filter(|place| place.online) {
             asked.spawn(async move { ask(&place).await.map(|environment| (place, environment)) });
         }
         let mut answered = Vec::new();
@@ -186,11 +257,15 @@ impl Directory {
                 answered.push((place, environment));
             }
         }
+        // A computer that is reached both ways needs no app in between.
+        answered.sort_by_key(|(place, _)| place.name.starts_with(OFFERED));
+        let mut seen = HashSet::new();
+        answered.retain(|(_, environment)| seen.insert(environment.environment_id.clone()));
         let mut found = self.remember(answered, names).await?;
         found.sort_by(|a, b| {
             (a.label.to_lowercase(), &a.environment_id).cmp(&(b.label.to_lowercase(), &b.environment_id))
         });
-        *last = Some((Instant::now(), found.clone()));
+        *last = Some(Look { at: Instant::now(), offers, found: found.clone() });
         Ok(found)
     }
 
@@ -228,7 +303,8 @@ impl Directory {
             for row in known {
                 let (id, label, name): (String, String, String) = row?;
                 let Ok(environment_id) = EnvironmentId::new(id) else { continue };
-                if names.as_ref().is_some_and(|names| !names.contains(&name)) {
+                let gone = names.as_ref().is_some_and(|names| !names.contains(&name));
+                if gone || name.starts_with(OFFERED) {
                     continue;
                 }
                 if found.iter().all(|computer| computer.environment_id != environment_id) {
@@ -241,7 +317,7 @@ impl Directory {
     }
 
     /// The computer with this id: where it is now, or that it does not answer. `None` when it
-    /// was never seen.
+    /// is none of the user's computers.
     ///
     /// # Errors
     /// When the database cannot be used.
@@ -252,10 +328,23 @@ impl Directory {
             if found.as_ref().is_some_and(|computer| computer.address.is_some())
                 || fresh.is_zero()
             {
-                return Ok(found);
+                return if found.is_some() { Ok(found) } else { self.withdrawn(id).await };
             }
         }
         Ok(None)
+    }
+
+    /// A computer that an app had a way to, and may have again.
+    async fn withdrawn(&self, id: &EnvironmentId) -> Result<Option<Computer>, Error> {
+        let environment_id = id.clone();
+        let work = move |conn: &vanish_db::rusqlite::Connection| {
+            let sql = "SELECT label FROM peer_computers WHERE environment_id = ?1 AND name = ?2";
+            let name = format!("{OFFERED}{environment_id}");
+            let label = conn.query_row(sql, [environment_id.as_str(), &name], |row| row.get(0));
+            let label: Option<String> = label.optional()?;
+            Ok::<_, Error>(label.map(|label| Computer { environment_id, label, address: None }))
+        };
+        self.0.db.read(work).await
     }
 
     /// What it was last called, without asking anybody.

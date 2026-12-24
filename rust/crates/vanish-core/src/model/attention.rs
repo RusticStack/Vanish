@@ -2,7 +2,7 @@
 //! `vanish-contracts` does not have these types yet.
 
 use serde::{Deserialize, Serialize};
-use vanish_contracts::{DateTimeUtc, ThreadId};
+use vanish_contracts::{DateTimeUtc, EnvironmentId, ThreadId};
 
 pub const SUBSCRIBE_ATTENTION_METHOD: &str = "orchestration.subscribeAttention";
 /// Longest `text`, in characters.
@@ -46,6 +46,9 @@ pub enum AttentionItem {
         /// for this one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         origin: Option<String>,
+        /// The id of that server. `threadId` is a chat there.
+        #[serde(rename = "originId", default, skip_serializing_if = "Option::is_none")]
+        origin_id: Option<EnvironmentId>,
         /// On `cleared`: the sequence of the item it withdraws.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         clears: Option<u64>,

@@ -22,6 +22,7 @@ mod feed;
 pub mod files;
 pub mod git;
 mod http;
+mod lend;
 mod mode;
 mod model;
 mod optimistic;

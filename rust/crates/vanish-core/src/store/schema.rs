@@ -267,7 +267,7 @@ CREATE INDEX subagents_thread ON subagents (thread_id);
 CREATE INDEX subagents_child ON subagents (child_thread_id) WHERE child_thread_id IS NOT NULL;
 CREATE INDEX subagents_provider_thread ON subagents (provider_thread_id)
   WHERE provider_thread_id IS NOT NULL;
-CREATE INDEX subagents_remote ON subagents (thread_id) WHERE remote = 1;
+CREATE INDEX subagents_remote ON subagents (remote) WHERE remote = 1;
 
 CREATE TABLE transfers (
   id TEXT NOT NULL UNIQUE,
@@ -306,6 +306,9 @@ CREATE TABLE attention (
   title TEXT NOT NULL,
   text TEXT NOT NULL,
   at INTEGER NOT NULL,
+  -- The name and id of the server that said it, when it is not this one.
+  origin TEXT,
+  origin_id TEXT,
   UNIQUE (kind, ref_id)
 );
 

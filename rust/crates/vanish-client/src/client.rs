@@ -33,7 +33,7 @@ use crate::terminal::{self, Printer};
 use crate::transfers::{self, AssetAddress, SaveStep};
 use crate::{
     Changes, ChatKey, ConnectionStatus, Id, ServerKey, ServerTarget, Wake, attention, connection,
-    shell_sync,
+    lend, shell_sync,
 };
 
 /// Requests from the UI waiting for the client thread.
@@ -611,6 +611,7 @@ fn add_server(core: &Rc<Core>, target: ServerTarget) {
                 )),
                 Task::spawn(shell_sync::run(core.clone(), key.clone())),
                 Task::spawn(attention::run(core.clone(), key.clone())),
+                Task::spawn(lend::run(core.clone(), key.clone())),
                 Task::spawn(cache::keep_server(core.clone(), key.clone())),
             ];
             core.with(|state| {

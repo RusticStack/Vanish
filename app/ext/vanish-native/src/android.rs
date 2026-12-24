@@ -286,8 +286,12 @@ impl Host {
                 ("", _) => "The agent finished.",
                 (text, _) => text,
             };
-            let link = format!("vanish://thread/{tag}");
-            jni::notice(&tag, &notice.title, text, &link, saved.notices.sound);
+            // A chat on a server that this device does not reach has nothing to open.
+            let (title, link) = match &notice.origin {
+                Some(origin) => (format!("{} · {origin}", notice.title), "vanish://home".to_owned()),
+                None => (notice.title.clone(), format!("vanish://thread/{tag}")),
+            };
+            jni::notice(&tag, &title, text, &link, saved.notices.sound);
         }
     }
 

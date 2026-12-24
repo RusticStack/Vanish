@@ -213,6 +213,11 @@ impl Tx<'_> {
         self.conn
     }
 
+    /// Says that attention rows were written.
+    pub(crate) fn publish_attention(&mut self) {
+        self.signals.publication.attention = true;
+    }
+
     fn wake(&mut self, lane: EffectLane) {
         self.signals.lanes[lane_index(lane)] = true;
     }

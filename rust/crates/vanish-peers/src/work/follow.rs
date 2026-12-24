@@ -356,6 +356,7 @@ impl Work {
     async fn follow_to_end(&self, thread_id: &ThreadId, id: &NodeId) {
         let mut known = None;
         let mut pause = FIRST_PAUSE;
+        let mut offers = self.0.directory.offers_changed();
         loop {
             let done = match &mut known {
                 Some(known) => self.step(id, known).await,
@@ -380,8 +381,11 @@ impl Work {
                 Err(Trouble::Later(why)) => why,
             };
             tracing::info!(task = id.as_str(), why, "a task on another computer is asked after later");
-            tokio::time::sleep(pause).await;
-            pause = next_pause(pause);
+            tokio::select! {
+                () = tokio::time::sleep(pause) => pause = next_pause(pause),
+                // The app that has the way to it is back.
+                Ok(()) = offers.changed() => {}
+            }
         }
     }
 
