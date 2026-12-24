@@ -152,7 +152,7 @@ pub(super) fn of_error(text: &str, worked: bool, now: DateTimeUtc) -> Option<Cut
 pub(super) fn quota(text: &str, now: DateTimeUtc) -> Cut {
     let reset = PATTERNS
         .as_ref()
-        .and_then(|patterns| Some((reset_at(patterns, text, now), api_error(patterns, text))));
+        .map(|patterns| (reset_at(patterns, text, now), api_error(patterns, text)));
     let (reset, error) = reset.unwrap_or_default();
     Cut::reusable(&Failure {
         class: Some(FailureClass::UsageLimit),

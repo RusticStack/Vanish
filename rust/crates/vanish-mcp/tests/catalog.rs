@@ -16,7 +16,9 @@ use vanish_mcp::exposure::{Exposure, TOOL_CALL, TOOL_SEARCH, list};
 
 /// The tools whose text says less than it did, for what this server does not have: the store of
 /// workflows and the origins only other machines set.
-const SHORTER: [(&str, &[&str]); 6] = [
+const SHORTER: [(&str, &[&str]); 7] = [
+    // Its description says that part.
+    ("delegate_task", &["isolation"]),
     ("create_threads", &["threads"]),
     ("vanish_thread_launch", &["delegatedFrom", "workflowRun"]),
     ("vanish_thread_group", &["description"]),
@@ -230,6 +232,6 @@ fn the_lists_stay_small() {
     println!("all {all}, direct {direct}, proxy {proxy}");
     // 2 KB of it are `environmentId`, which 38 tools have.
     assert!(all < 62_200, "{all}");
-    assert!(direct < 2_850, "{direct}");
-    assert!(proxy < 4_150, "{proxy}");
+    assert!(direct < 2_800, "{direct}");
+    assert!(proxy < 4_000, "{proxy}");
 }
