@@ -110,9 +110,11 @@ export function Pane(props: {
   });
 
   const wanted = computed(() => props.wanted);
+  // Windows ignores a call for the keyboard from a view that has no size yet.
+  const placed = signal(false);
   effect(() => {
     const here = view();
-    if (wanted() === 0 || !here) return;
+    if (wanted() === 0 || !here || !placed()) return;
     here.focus();
     untracked(() => props.onFocused());
   });
@@ -177,7 +179,7 @@ export function Pane(props: {
   ];
 
   return (
-    <View class="min-h-0 min-w-0 flex-1">
+    <View class="min-h-0 min-w-0 flex-1" onLayout={(event) => placed.set(event.bounds.size.height > 0)}>
       <ContextMenu
         items={menu()}
         trigger={

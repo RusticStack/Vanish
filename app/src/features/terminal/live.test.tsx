@@ -82,7 +82,7 @@ live(
     // The action runs until the chat settles.
     await app.press("role:button[Run Serve]");
     await app.waitFor("role:tab[Terminal 2]", { timeout: 30_000 });
-    await app.press("id:message");
+    await app.drag("id:message", { x: 0, y: 0 });
     await app.keyboard.press("ctrl+k");
     await app.type("label:Commands", "settle thread");
     await app.keyboard.press("enter");
