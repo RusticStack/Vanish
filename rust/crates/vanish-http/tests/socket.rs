@@ -44,7 +44,7 @@ async fn send(path: &Path, request: &str) -> Reply {
 /// The descriptor, asked with `Host` and these header lines.
 async fn get(path: &Path, host: &str, headers: &str) -> Reply {
     let request = format!(
-        "GET /.well-known/t3/environment HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n{headers}\r\n"
+        "GET /.well-known/vanish/environment HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n{headers}\r\n"
     );
     send(path, &request).await
 }

@@ -98,7 +98,7 @@ async fn flood(
     let report = format!("{directory}/emit-ms");
     let program = std::env::current_exe()?.to_string_lossy().into_owned();
     let env = vec![
-        ("T3CODE_TERMINAL_SHELL".into(), program),
+        ("VANISH_TERMINAL_SHELL".into(), program),
         ("VANISH_EMIT".into(), size.to_string()),
         ("VANISH_REPORT".into(), report.clone()),
     ];
@@ -153,7 +153,7 @@ async fn idle(
     let shell = if cfg!(windows) { "cmd.exe" } else { "/bin/sh" };
     let mut readers = Vec::new();
     for number in 0..10 {
-        let env = vec![("T3CODE_TERMINAL_SHELL".into(), shell.into())];
+        let env = vec![("VANISH_TERMINAL_SHELL".into(), shell.into())];
         let input = attach(&format!("term-{number}"), directory, env);
         let mut stream = manager.attach(input, "viewer").await?;
         readers.push(tokio::spawn(

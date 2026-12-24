@@ -26,9 +26,9 @@ const EXPOSURE: (&str, &str) = ("x-vanish-tool-exposure", "deferred-proxy");
 /// The model of an account that chooses for itself.
 const ACCOUNT_DEFAULT: &str = "antigravity-default";
 /// The mode a user picked, as the clients know it.
-const SESSION_MODE: &str = "_t3/session-mode";
+const SESSION_MODE: &str = "_vanish/session-mode";
 /// An empty value, which the clients cannot send as it is.
-const EMPTY: &str = "_t3/empty";
+const EMPTY: &str = "_vanish/empty";
 
 /// Which conversation a new agent process opens.
 pub(super) enum Source {

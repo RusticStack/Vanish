@@ -715,7 +715,7 @@ impl Default for ServerSettingsFullWire {
             },
             thread_title_instructions: String::new(),
             branch_naming_mode: BranchNamingMode::Static,
-            branch_name_prefix: "t3".to_owned(),
+            branch_name_prefix: "vanish".to_owned(),
             branch_name_instructions: String::new(),
             source_control_writing_style: SourceControlWritingStyleSettings {
                 mode: SourceControlWritingStyleMode::RepoConventions,
@@ -1290,8 +1290,8 @@ pub struct CodexMcpToolApproval {
 
 string_enum! {
 pub enum CodexMcpToolApprovalServer {
-T3Code = "t3-code",
-T3CodeDirect = "t3-code-direct",
+Vanish = "vanish",
+VanishDirect = "vanish-direct",
 }
 }
 
@@ -3422,7 +3422,7 @@ impl Default for ServerSettings {
             },
             thread_title_instructions: String::new(),
             branch_naming_mode: BranchNamingMode::Static,
-            branch_name_prefix: "t3".to_owned(),
+            branch_name_prefix: "vanish".to_owned(),
             branch_name_instructions: String::new(),
             source_control_writing_style: SourceControlWritingStyleSettings {
                 mode: SourceControlWritingStyleMode::RepoConventions,
@@ -4492,7 +4492,7 @@ impl Default for ServerSettingsUpdateResult {
             },
             thread_title_instructions: String::new(),
             branch_naming_mode: BranchNamingMode::Static,
-            branch_name_prefix: "t3".to_owned(),
+            branch_name_prefix: "vanish".to_owned(),
             branch_name_instructions: String::new(),
             source_control_writing_style: SourceControlWritingStyleSettings {
                 mode: SourceControlWritingStyleMode::RepoConventions,
@@ -5016,7 +5016,7 @@ fn de_null_default_branch_naming_mode<'de, D: Deserializer<'de>>(
 }
 
 fn default_server_settings_full_wire_branch_name_prefix() -> String {
-    "t3".to_owned()
+    "vanish".to_owned()
 }
 
 fn de_string_4<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {

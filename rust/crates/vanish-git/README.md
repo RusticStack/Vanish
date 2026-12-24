@@ -8,7 +8,7 @@ The server's git layer, run through the user's `git` executable.
 | --- | --- |
 | `git` | The one runner for git processes: environment, process limits, timeouts, output caps, cancellation, error classes |
 | `repo` | Repository detection, file listing, remotes, ignored paths, init |
-| `checkpoint` | Capture, restore, diff, copy and delete of checkpoints in `refs/t3/…`; paths a turn itself wrote |
+| `checkpoint` | Capture, restore, diff, copy and delete of checkpoints in `refs/vanish/…`; paths a turn itself wrote |
 | `status`, `broadcaster` | Local and remote status, background upstream fetch, subscriber streams |
 | `refs`, `branches`, `sync`, `worktree` (`GitDriver`) | Branch list, create and switch, fetch, pull, worktree create and remove |
 | `commit`, `push`, `hooks`, `review` (`CommitDriver`) | Commit, push, hook approval and progress, review diffs |

@@ -67,7 +67,7 @@ fn crowded(root: &Path) {
     run(&repo, &["tag", "-a", "-m", "two", "v2", "feature"]);
     run(
         &repo,
-        &["update-ref", "refs/t3/checkpoints/abc/turn/1", "HEAD"],
+        &["update-ref", "refs/vanish/checkpoints/abc/turn/1", "HEAD"],
     );
     run(&repo, &["worktree", "add", "-q", "../wt", "x/y"]);
 }

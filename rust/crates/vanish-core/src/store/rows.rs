@@ -267,12 +267,12 @@ pub(super) fn set_item_ordinal(item: &mut OrchestrationV2TurnItem, ordinal: u64)
 }
 
 /// Dynamic tool output the client renders in place (HTML, MCP apps, viewed images, delegated
-/// tasks, messages to the user, widgets), so the work group around it never loads later.
+/// tasks, messages to the user), so the work group around it never loads later.
 fn is_inline_output(body: &str) -> bool {
     let body = body.to_ascii_lowercase();
     if [
         "htmlrender",
-        "t3mcpapp",
+        "vanishmcpapp",
         "\"viewedimagepath\"",
         "sentmessage",
     ]
@@ -286,13 +286,9 @@ fn is_inline_output(body: &str) -> bool {
     };
     // The names count with any one character between their words.
     let rest = &body.as_bytes()[start + "\"toolname\":\"".len()..];
-    [
-        ["delegate", "task\""].as_slice(),
-        &["send", "to", "user\""],
-        &["t3", "widget", "set\""],
-    ]
-    .iter()
-    .any(|words| (0..rest.len()).any(|at| matches_words(&rest[at..], words)))
+    [["delegate", "task\""].as_slice(), &["send", "to", "user\""]]
+        .iter()
+        .any(|words| (0..rest.len()).any(|at| matches_words(&rest[at..], words)))
 }
 
 fn matches_words(mut text: &[u8], words: &[&str]) -> bool {

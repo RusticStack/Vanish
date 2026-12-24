@@ -512,7 +512,7 @@ fn escaped_json(pairs: &[(&str, &str)]) -> String {
 
 /// The references a text makes to other context, as `kind:id`.
 fn referenced_contexts(text: &str) -> BTreeSet<String> {
-    const PREFIX: &str = "](t3-context://v1/";
+    const PREFIX: &str = "](vanish-context://v1/";
     let mut found = BTreeSet::new();
     let mut rest = text;
     while let Some(start) = rest.find(PREFIX) {
