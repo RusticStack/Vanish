@@ -222,12 +222,12 @@ impl HostResources {
                 label: mount.label,
                 free_bytes: space.free_bytes,
                 total_bytes: space.total_bytes,
-                is_t3_storage: mount.is_ours.then_some(true),
+                is_vanish_storage: mount.is_ours.then_some(true),
                 is_wsl_drive: mount.is_wsl_drive.then_some(true),
             }));
         }
         disks.sort_by(|a, b| {
-            let key = |disk: &HostDiskSnapshot| (disk.is_t3_storage, disk.total_bytes);
+            let key = |disk: &HostDiskSnapshot| (disk.is_vanish_storage, disk.total_bytes);
             key(b).cmp(&key(a)).then_with(|| a.mount.cmp(&b.mount))
         });
         (space, disks)
@@ -423,7 +423,7 @@ mod tests {
             .disks
             .iter()
             .flatten()
-            .filter(|disk| disk.is_t3_storage == Some(true))
+            .filter(|disk| disk.is_vanish_storage == Some(true))
             .collect();
         assert_eq!(ours.len(), 1, "{:?}", snapshot.disks);
         assert_eq!(host.read().await.sampled_at, snapshot.sampled_at);

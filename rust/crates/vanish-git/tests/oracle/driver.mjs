@@ -1,5 +1,6 @@
 // Runs the TypeScript git driver for the refs, sync and worktree differential tests.
 // One JSON request per stdin line, one JSON reply per stdout line.
+import * as NodeFs from "node:fs/promises";
 import { createRequire } from "node:module";
 import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
@@ -42,6 +43,19 @@ const progressInto = (events) => {
   };
 };
 
+// Vanish marks an unfinished worktree with its own name; the original looks for its own.
+const ownLocks = async (cwd) => {
+  const registrations = NodePath.join(cwd, ".git", "worktrees");
+  const names = await NodeFs.readdir(registrations).catch(() => []);
+  for (const name of names) {
+    const lock = NodePath.join(registrations, name, "locked");
+    const reason = await NodeFs.readFile(lock, "utf8").catch(() => "");
+    if (reason.startsWith("vanish-create-")) {
+      await NodeFs.writeFile(lock, reason.replace("vanish-create-", "t3-create-"));
+    }
+  }
+};
+
 const reply = (value) => process.stdout.write(JSON.stringify(value) + "\n");
 const fields = [
   "operation",
@@ -61,6 +75,7 @@ for await (const line of NodeReadline.createInterface({ input: process.stdin }))
   const { op, args } = JSON.parse(line);
   const events = [];
   try {
+    if (op === "removeWorktree") await ownLocks(args[0].cwd);
     if (op === "createWorktree") args[1] = { ...args[1], progress: progressInto(events) };
     let value = await runtime.runPromise(driver[op](...args));
     if (op === "createWorktree") value = { ...value, events };

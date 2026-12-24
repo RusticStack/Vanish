@@ -353,9 +353,9 @@ impl Status {
             branch_config.get(key.as_str()).copied()
         };
         let trimmed = |name: &str| value(name).map(trim_ascii).filter(|v| !v.is_empty());
-        let configured_ref = trimmed("t3-merge-base-ref");
+        let configured_ref = trimmed("vanish-merge-base-ref");
         let explicit = configured_ref
-            .or_else(|| trimmed("t3-merge-base"))
+            .or_else(|| trimmed("vanish-merge-base"))
             .or_else(|| trimmed("gh-merge-base"));
         // A same-named local branch changes the label for a recorded remote base.
         let explicit_alias = configured_ref

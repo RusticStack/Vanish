@@ -630,7 +630,7 @@ impl Inner {
             &prices,
             input,
             &host_id,
-            self.config.env.get("T3CODE_DESKTOP_HOST_SCOPE"),
+            self.config.env.get("VANISH_DESKTOP_HOST_SCOPE"),
         );
 
         // Do not prune with a retention period the user has just changed.
@@ -711,7 +711,7 @@ impl Inner {
     /// A stable name for this computer, so clients can tell two servers on it apart from two
     /// computers.
     fn host_id(&self) -> String {
-        if let Some(id) = sources::variable(&self.config.env, "T3CODE_HOST_ID") {
+        if let Some(id) = sources::variable(&self.config.env, "VANISH_HOST_ID") {
             return id.to_owned();
         }
         let path = self.config.base_dir.join("usage-host-id");

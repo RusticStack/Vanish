@@ -16,7 +16,7 @@ use support::{git, init, run, snapshot, try_run, write};
 use vanish_git::VcsError;
 use vanish_git::checkpoint::{CaptureInput, Checkpoints, PrepareObjects};
 
-const REF: &str = "refs/t3/orchestration-v2/checkpoints/thread/turn/1";
+const REF: &str = "refs/vanish/orchestration-v2/checkpoints/thread/turn/1";
 
 fn input(cwd: &Path, reference: &str) -> CaptureInput {
     CaptureInput {
@@ -37,7 +37,7 @@ fn slow_repository(root: &Path, clean: &str) {
 
 /// The repository's state without the folder capture keeps its own index in.
 fn state(root: &Path) -> String {
-    snapshot(root).replace("\"t3-checkpoint-indexes\", ", "")
+    snapshot(root).replace("\"vanish-checkpoint-indexes\", ", "")
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -112,7 +112,9 @@ async fn concurrent_captures_record_the_same_tree() {
     write(&root, "a.txt", "changed\n");
     write(&root, "new.txt", "new\n");
     let checkpoints = Checkpoints::new(git());
-    let refs: Vec<String> = (1..=6).map(|turn| format!("refs/t3/test/{turn}")).collect();
+    let refs: Vec<String> = (1..=6)
+        .map(|turn| format!("refs/vanish/test/{turn}"))
+        .collect();
     let captures: Vec<_> = refs
         .iter()
         .map(|reference| {

@@ -8,7 +8,6 @@ use vanish_contracts::{
 
 use super::models::{Selection, provider, provider_label, provider_problem};
 use super::turn::{active_run, root_failure};
-use super::words::server_words;
 use crate::chat::ChatData;
 use crate::{Id, ServerConfig, SyncStatus};
 
@@ -214,7 +213,7 @@ fn handoff(data: &ChatData) -> Option<Notice> {
             &failed.handoff_id,
             Tone::Error,
             format!("Could not move to {}", failed.label),
-            Detail::Text(server_words(&failed.last_error)),
+            Detail::Text(failed.last_error.clone()),
             Vec::new(),
             true,
         ),
