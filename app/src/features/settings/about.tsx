@@ -8,13 +8,15 @@ function UpdateRow() {
   const said = () => {
     if (!updatesItself()) return "Only an installed copy of Vanish updates itself.";
     if (updateText()) return updateText()!;
+    const found = newVersion();
+    if (found) return onPhone() ? `Vanish ${found.version} is available.` : `Vanish ${found.version} is available. It starts once no agent on this computer works.`;
     if (lookedForUpdate() === 0) return "Vanish looks for a new version when you open it, at most once a day.";
     return `This is the newest version. Vanish looked ${timeAgo(lookedForUpdate())}.`;
   };
   return (
     <SettingsRow
-      title={newVersion() ? `Vanish ${newVersion()!.version} is available` : "Updates"}
-      description={newVersion() && !updateText() ? "Vanish downloads it, waits until no agent works, and starts again." : said()}
+      title="Updates"
+      description={said()}
       below={<If when={newVersion()}>{(found) => <View class="gap-3"><UpdateProgress /><ReleaseNotes notes={found().notes} /></View>}</If>}
     >
       <If when={updatesItself()}>
