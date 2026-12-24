@@ -109,6 +109,7 @@ Import from `../../ui`. Screens use these and add no styled controls of their ow
 | `FindBar` | Find, and with `replacement` also replace, over a text | `<FindBar query={query()} result="3 of 12" onChange={query.set} onNext={next} onPrevious={previous} onClose={close} />` |
 | `CommentForm`, `CommentCard` | A comment on lines, being written and written | `<CommentForm range="12 to 18" onCancel={close} onQuote={quote} onSubmit={add} />` |
 | `Icon` | A lucide glyph; add one with `node scripts/icon.mjs <name>` | `<Icon name="git-branch" size="sm" tone="muted" />` |
+| `CoversWindow` | In the content of a dialog of one's own, so that Escape closes it and does not stop the agent | `<CoversWindow />` |
 | `Zoomable` | A picture in a large view: a click, the wheel, a pinch and the keys zoom and move it | `<Zoomable src={src()} name="Shot.png" onError={failed} onStep={step} />` |
 | `trackEditable` | Spread on your own editor or terminal so shortcuts know text is being typed | `const editable = trackEditable(); <Editor {...editable} />` |
 
