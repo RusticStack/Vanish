@@ -21,7 +21,8 @@ The public methods are the RPC methods of `workflows.*` and `scheduledTasks.*`.
 
 ## Workflow files
 
-Declarative YAML, described in [FORMAT.md](FORMAT.md). No JavaScript engine; custom logic is a step
+Declarative YAML, described in the [workflow skill](../../../skills/vanish-workflows/SKILL.md), which
+`vanish_workflow` also answers to agents. No JavaScript engine; custom logic is a step
 that runs a command. TypeScript workflow files are reported as not loaded.
 
 ## What is kept
