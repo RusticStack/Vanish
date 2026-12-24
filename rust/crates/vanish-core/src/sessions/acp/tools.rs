@@ -23,7 +23,7 @@ use crate::sessions::presentation::{
 };
 
 /// Our MCP tools that find and call the others.
-const SEARCH: &str = "tool_search";
+const FIND_TOOL: &str = "tool_search";
 const PROXY: &str = "tool_call";
 
 /// Ids of the calls that stand for a compaction.
@@ -223,14 +223,14 @@ fn mcp_call(state: &ToolState) -> Option<(String, String, Value)> {
             .strip_prefix("mcp_")?
             .strip_prefix(OWN_SERVER)?
             .strip_prefix('_')?;
-        let ours = [PROXY, SEARCH].contains(&tool) || t3_tools().any(|known| known == tool);
+        let ours = [PROXY, FIND_TOOL].contains(&tool) || t3_tools().any(|known| known == tool);
         let input = state.input().cloned().unwrap_or_else(|| json!({}));
         ours.then(|| (OWN_SERVER.to_owned(), tool.to_owned(), input))
     })?;
     let target = input["name"]
         .as_str()
         .map(str::trim)
-        .filter(|name| !name.is_empty() && ![PROXY, SEARCH].contains(name))
+        .filter(|name| !name.is_empty() && ![PROXY, FIND_TOOL].contains(name))
         .filter(|_| server == OWN_SERVER && tool == PROXY)
         .map(str::to_owned);
     Some(match target {
