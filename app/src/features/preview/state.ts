@@ -142,7 +142,8 @@ export function startSession(home: Home, role: Role = "chat", onNews?: (news: Br
     }
   };
 
-  // What the pages showed last: a page that was there before the app looked is no visit.
+  // What the pages showed last: a page that was there before the app looked, or came while
+  // another chat was on screen, is no visit.
   const seen = new Map<string, string>();
   const remember = (now: BrowserTabList) => {
     for (const tab of now.tabs) {
@@ -170,7 +171,7 @@ export function startSession(home: Home, role: Role = "chat", onNews?: (news: Br
       else endFloat(home);
     }
     remember(now);
-    counting = true;
+    counting = now.current;
   };
 
   tabs.onChange((news) => {

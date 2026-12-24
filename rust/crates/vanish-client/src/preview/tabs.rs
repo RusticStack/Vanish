@@ -71,6 +71,13 @@ impl Tabs {
         self.listed
     }
 
+    /// They are as the server has them, not as they were before the connection was lost or while
+    /// nobody listened.
+    #[must_use]
+    pub fn is_current(&self) -> bool {
+        self.epoch.is_some()
+    }
+
     /// The tabs in the order they were opened, without those being closed.
     pub fn all(&self) -> impl Iterator<Item = &Session> {
         let shown = |tab: &&Session| !self.closing.contains(&tab.tab_id);

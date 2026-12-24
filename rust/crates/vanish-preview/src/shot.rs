@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -203,6 +203,7 @@ struct Context {
     root: Session,
     id: String,
     page: Option<Session>,
+    frames: Sessions,
     proxy: Proxy,
 }
 
@@ -210,6 +211,9 @@ impl Drop for Context {
     fn drop(&mut self) {
         if let Some(page) = &self.page {
             page.end(&CdpError::Closed);
+        }
+        for frame in lock(&self.frames).drain(..) {
+            frame.end(&CdpError::Closed);
         }
         self.root.post(
             "Target.disposeBrowserContext",
@@ -244,6 +248,7 @@ impl Context {
             root,
             id: created.id,
             page: None,
+            frames: Sessions::default(),
             proxy,
         };
         let refused = json!({ "behavior": "deny", "browserContextId": context.id });
@@ -302,8 +307,14 @@ async fn draw(connection: &Connection, shot: &PageShot) -> Result<PagePicture, P
         page: page.clone(),
         frame,
         body: BASE64_STANDARD.encode(&shot.html),
+        given: AtomicBool::new(false),
+        refused: AtomicBool::new(false),
         loaded: Mutex::new(Some(loaded)),
         console: Mutex::default(),
+        frames: Frames {
+            session: page.clone(),
+            all: Arc::clone(&context.frames),
+        },
     });
     page.listen(Arc::clone(&watcher) as Arc<dyn Events>);
 
@@ -320,6 +331,7 @@ async fn draw(connection: &Connection, shot: &PageShot) -> Result<PagePicture, P
         "Page.addScriptToEvaluateOnNewDocument",
         json!({ "source": NO_WEBRTC, "runImmediately": true }),
     );
+    prepare("Target.setAutoAttach", auto_attach());
     // The page itself, and every document: the first frame stays on the page.
     prepare(
         "Fetch.enable",
@@ -400,8 +412,71 @@ struct Watcher {
     page: Session,
     frame: String,
     body: String,
+    /// The browser has the page. What loaded before was the empty one.
+    given: AtomicBool,
+    /// It wanted to leave before it was loaded, and then no longer tells that it is.
+    refused: AtomicBool,
     loaded: Mutex<Option<oneshot::Sender<()>>>,
     console: Mutex<Console>,
+    frames: Frames,
+}
+
+type Sessions = Arc<Mutex<Vec<Session>>>;
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn auto_attach() -> Value {
+    json!({ "autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true })
+}
+
+/// Takes WebRTC from the frames that have a process of their own, before their first script.
+struct Frames {
+    session: Session,
+    /// Those of the whole page.
+    all: Sessions,
+}
+
+impl Events for Frames {
+    fn event(&self, method: &str, params: &RawValue) {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Attached {
+            session_id: String,
+            target_info: Target,
+        }
+        #[derive(Deserialize)]
+        struct Target {
+            #[serde(rename = "type")]
+            kind: String,
+        }
+        if method != "Target.attachedToTarget" {
+            return;
+        }
+        let attached: Attached = match serde_json::from_str(params.get()) {
+            Ok(attached) => attached,
+            Err(error) => {
+                tracing::warn!(%error, "a frame of a page's picture is unreadable");
+                return;
+            }
+        };
+        let session = self.session.connection().session(&attached.session_id);
+        if attached.target_info.kind == "iframe" {
+            session.listen(Arc::new(Self {
+                session: session.clone(),
+                all: Arc::clone(&self.all),
+            }));
+            lock(&self.all).push(session.clone());
+            session.post("Page.enable", json!({}));
+            session.post(
+                "Page.addScriptToEvaluateOnNewDocument",
+                json!({ "source": NO_WEBRTC, "runImmediately": true }),
+            );
+            session.post("Target.setAutoAttach", auto_attach());
+        }
+        session.post("Runtime.runIfWaitingForDebugger", json!({}));
+    }
 }
 
 #[derive(Default)]
@@ -453,6 +528,12 @@ struct Paused {
 #[derive(Deserialize)]
 struct Request {
     url: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Stopped {
+    frame_id: String,
 }
 
 #[derive(Deserialize)]
@@ -510,19 +591,26 @@ impl Remote {
 
 impl Watcher {
     fn console(&self) -> MutexGuard<'_, Console> {
-        self.console.lock().unwrap_or_else(PoisonError::into_inner)
+        lock(&self.console)
     }
 
     fn loaded(&self) -> Option<oneshot::Sender<()>> {
-        self.loaded
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
+        lock(&self.loaded).take()
+    }
+
+    fn is_loaded(&self) {
+        if let Some(loaded) = self.loaded() {
+            // The picture may have been given up.
+            let _ = loaded.send(());
+        }
     }
 
     fn paused(&self, paused: &Paused) {
         let url = paused.request.url.split('#').next().unwrap_or_default();
-        if url == PAGE {
+        let document = paused.resource_type.as_deref() == Some("Document");
+        let first = document && paused.frame_id.as_deref() == Some(&self.frame);
+        // Once: a page that asks for itself again and again would fill the memory.
+        if first && url == PAGE && !self.given.swap(true, Ordering::Relaxed) {
             self.page.post(
                 "Fetch.fulfillRequest",
                 json!({
@@ -537,35 +625,51 @@ impl Watcher {
             return;
         }
         // Other sites may be shown in frames of the page.
-        let in_frame = paused.resource_type.as_deref() == Some("Document")
-            && paused.frame_id.as_deref() != Some(&self.frame)
-            && !url.starts_with(ORIGIN);
-        if in_frame {
+        if document && !first && !url.starts_with(ORIGIN) {
             let go_on = json!({ "requestId": paused.request_id });
             self.page.post("Fetch.continueRequest", go_on);
         } else {
+            // The first frame stays on the page; any other reason would show it an error page.
+            let reason = if first {
+                self.refused.store(true, Ordering::Relaxed);
+                self.console().push(
+                    "warning",
+                    &format!("The page stays where it is. It wanted to go to {url}"),
+                );
+                "Aborted"
+            } else {
+                "AccessDenied"
+            };
             self.page.post(
                 "Fetch.failRequest",
-                json!({ "requestId": paused.request_id, "errorReason": "AccessDenied" }),
+                json!({ "requestId": paused.request_id, "errorReason": reason }),
             );
         }
     }
 }
 
 impl Events for Watcher {
-    fn event(&self, method: &str, params: &RawValue) {
-        let params = params.get();
+    fn event(&self, method: &str, given: &RawValue) {
+        let params = given.get();
         let read = match method {
             "Page.loadEventFired" => {
-                if let Some(loaded) = self.loaded() {
-                    // The picture may have been given up.
-                    let _ = loaded.send(());
+                if self.given.load(Ordering::Relaxed) {
+                    self.is_loaded();
                 }
                 Ok(())
             }
+            "Page.frameStoppedLoading" => serde_json::from_str(params).map(|stopped: Stopped| {
+                if stopped.frame_id == self.frame && self.refused.load(Ordering::Relaxed) {
+                    self.is_loaded();
+                }
+            }),
             "Inspector.targetCrashed" => {
                 self.page.end(&CdpError::Crashed);
                 drop(self.loaded());
+                Ok(())
+            }
+            "Target.attachedToTarget" => {
+                self.frames.event(method, given);
                 Ok(())
             }
             "Fetch.requestPaused" => {

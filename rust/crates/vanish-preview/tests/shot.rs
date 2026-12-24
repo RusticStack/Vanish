@@ -128,6 +128,47 @@ async fn a_page_reaches_nothing_of_this_computer() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the pinned browser"]
+async fn a_page_stays_and_is_given_once() {
+    let site = Site::pages(&[("/", "secret")]).await;
+    let running = preview_with(None, None);
+    let page = format!(
+        r#"<style>html, body {{ margin: 0 }} iframe {{ display: block; height: 100px; border: 0 }}</style>
+        <script>
+          addEventListener("message", ({{ data }}) => console.info(data));
+          const asked = Array.from({{ length: 50 }}, () => fetch("page.html"));
+          Promise.allSettled(asked).then((all) => console.info("given again: " + all.filter((one) => one.status === "fulfilled").length));        </script>
+        <iframe src="page.html"></iframe>
+        <iframe sandbox="allow-scripts" srcdoc="<script>parent.postMessage('sandboxed: ' + typeof RTCPeerConnection, '*')</script>"></iframe>
+        <iframe src="data:text/html,<script>parent.postMessage('data: ' + typeof RTCPeerConnection, '*')</script>"></iframe>
+        <script>
+          setTimeout(() => location.reload(), 0);
+          setTimeout(() => location.href = "{away}", 0);
+        </script>"#,
+        away = site.url("/"),
+    );
+    let picture = running.preview.picture(&shot(&page)).await.unwrap();
+    assert_eq!(picture.content_height, 300);
+    let mut said: Vec<&str> = picture
+        .console
+        .iter()
+        .filter(|message| message.level == "info")
+        .map(|message| message.text.as_str())
+        .collect();
+    said.sort_unstable();
+    assert_eq!(
+        said,
+        ["data: undefined", "given again: 0", "sandboxed: undefined"]
+    );
+    let stays = |message: &vanish_preview::PageMessage| {
+        message.level == "warning" && message.text.ends_with(&site.url("/"))
+    };
+    assert!(picture.console.iter().any(stays), "{:?}", picture.console);
+    assert_eq!(*site.asked.lock().unwrap(), Vec::<String>::new());
+    running.preview.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the pinned browser"]
 async fn a_page_that_never_ends_holds_no_other() {
     let running = preview_with(Some(Duration::from_secs(1)), None);
     let none = running.preview.processes();
