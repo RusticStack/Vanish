@@ -34,11 +34,12 @@ import { composing, provideComposing, type NewFile, type Notice, type QueuedMess
 import { Field, type FieldHandle } from "./field";
 import { fixtureComposing } from "./fixture";
 import { AttachButton, PermissionMenu, PlanSwitch, RoundButton, StopButton, UsageMeter } from "./footer";
+import { forgetLater, isSentLater } from "./later";
 import { deliveryFor, LARGE_PASTE, tokenText, tooLong } from "./logic";
 import { ModelPicker } from "./model-picker";
 import { nativeComposing } from "./native";
 import { editKey, outbox, sideChatStarted, type Intent } from "./outbox";
-import { forgetLater, isSentLater } from "./later";
+import { usePromptLinks } from "./prompt-link";
 import { questionFlow } from "./question";
 import { GoalLine, Notices, Queue } from "./queue";
 import { Requests } from "./requests";
@@ -351,6 +352,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     { id: "composer.stash", title: "Put the prompt aside", icon: "bookmark", enabled: canStash, run: () => void stash() },
     { id: "composer.focus", title: "Write a message", icon: "square-pen", run: focusField },
   ], mine);
+  usePromptLinks({ key, target, data, text, mine });
   // A side chat has none of its own.
   if (target.chat && !beside)
     registerCommands([{ id: "composer.sideChat", title: "Start a side chat", icon: "messages-square", enabled: data.started, run: () => void out.sideChat("") }]);

@@ -25,7 +25,7 @@ interface Asked {
   project: Project;
   /** Typed in and looked up at once. */
   reference?: string;
-  /** The new chat is on screen. */
+  /** Sets up the new chat before it is on screen. */
   onStarted?: (project: { server: string; projectId: string }) => void;
 }
 
@@ -78,10 +78,10 @@ function Form(props: Asked & { onClose: () => void }) {
         });
       }
       props.onClose();
-      startThread(server, id, () =>
-        setWorkspaceChoice(server, id, { mode: "local", branch: made.branch, worktreePath: made.worktreePath ?? null, startFromOrigin: false }),
-      );
-      props.onStarted?.({ server, projectId: id });
+      startThread(server, id, () => {
+        setWorkspaceChoice(server, id, { mode: "local", branch: made.branch, worktreePath: made.worktreePath ?? null, startFromOrigin: false });
+        props.onStarted?.({ server, projectId: id });
+      });
     } catch (error) {
       problem.set(reason(error));
       making.set(null);
