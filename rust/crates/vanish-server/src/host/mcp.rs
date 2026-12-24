@@ -5,6 +5,7 @@ use std::sync::{Arc, Weak};
 
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
+use tokio::sync::mpsc;
 use vanish_contracts::{
     EnvironmentId, ExecutionEnvironmentDescriptor, HostPressure, HostResourcesSnapshot, ProjectId,
     ProviderDriverKind, ProviderInstanceId, SecretRequestError, ServerProvider, ThreadId,
@@ -28,6 +29,7 @@ use super::elsewhere::OtherComputers;
 use super::secret_requests::{self, SecretRequests};
 use super::source::Source;
 use crate::environment::Environment;
+use crate::mcp_starts;
 use crate::methods::machine::Machine;
 
 pub(crate) struct ToolHost {
@@ -40,6 +42,7 @@ pub(crate) struct ToolHost {
     pub(crate) machine: Arc<Machine>,
     pub(crate) secrets: Arc<SecretRequests>,
     pub(crate) preview: Preview,
+    pub(crate) starts: mpsc::UnboundedSender<mcp_starts::Event>,
     /// As it was at the start; only the name can change.
     pub(crate) descriptor: ExecutionEnvironmentDescriptor,
     /// Not there when the server listens on a socket file only.
@@ -156,6 +159,13 @@ impl Host for ToolHost {
 
     fn bridge(&self) -> Option<Bridge> {
         self.bridge.clone()
+    }
+
+    fn mcp_server_signed_in(&self, server: &str) {
+        // Nobody listens any more while the server ends.
+        let _ = self
+            .starts
+            .send(mcp_starts::Event::SignedIn(server.to_owned()));
     }
 
     /// Those of the login shell are this process's own, see `login`.

@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use http::{Request, Response};
 use hyper::body::Incoming;
 use serde_json::Value;
-use tokio::sync::Notify;
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::{Notify, mpsc};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -88,7 +88,7 @@ use crate::repositories::Repositories;
 use crate::rpc::{Connection, blocking};
 use crate::stopping::Stopping;
 use crate::wrong_tokens::WrongTokens;
-use crate::{VERSION, awake, clock, logs};
+use crate::{VERSION, awake, clock, logs, mcp_starts};
 
 /// How long background work may take to end.
 const TASKS_END_WITHIN: Duration = Duration::from_secs(2);
@@ -910,6 +910,20 @@ fn agents_tools(
 ) -> Result<Arc<Mcp>, String> {
     let descriptor =
         serde_json::from_value(descriptor.clone()).map_err(|error| error.to_string())?;
+    let (starts, events) = mpsc::unbounded_channel();
+    let reports = starts.clone();
+    server
+        .tools
+        .report_to(Box::new(move |thread, instance, name, failure| {
+            let _ = reports.send(mcp_starts::Event::Start {
+                thread: thread.clone(),
+                instance: instance.clone(),
+                name: name.to_owned(),
+                failure,
+            });
+        }));
+    let follower = Arc::clone(server);
+    server.spawn(async move { mcp_starts::follow(&follower, events).await });
     let mcp = Mcp::new(Services {
         threads: server.threads.clone(),
         launches: server.intake.launches.clone(),
@@ -933,6 +947,7 @@ fn agents_tools(
             machine: Arc::clone(&server.machine),
             secrets: Arc::clone(&server.secrets),
             preview: server.preview.clone(),
+            starts,
             descriptor,
             origin: bridge.is_none().then(|| address.to_owned()),
             bridge,
