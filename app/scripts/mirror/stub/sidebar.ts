@@ -744,7 +744,7 @@ export interface PullRequestChatsModule {
 
 /** The card beside one chat. */
 export class ThreadPanelFeed {
-  constructor(_server: string, _thread: string) {}
+  constructor(_server: string, _thread?: string | null, _project?: string | null) {}
   /** What it shows. */
   now(): ThreadPanelState { return { thisMachine: true, reachable: true, scripts: [] }; }
   /** Hears every later state. */

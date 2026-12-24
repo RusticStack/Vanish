@@ -161,7 +161,7 @@ function Page(): JSX.Element {
 const THREAD_PANEL = 280;
 
 function Body() {
-  const card = computed(() => Boolean(chatTarget()?.chat) && setting("threadPanelOpen") && !panel().open && windowSize().width >= 1100);
+  const card = computed(() => chatTarget() !== null && setting("threadPanelOpen") && !panel().open && windowSize().width >= 1100);
   // Nothing to write to yet; a chat without a project has a route of its own.
   const bare = computed(() => route().name === "home" && hasNoProjects());
   const side = followSide(() => chatTarget()?.chat ?? null);
@@ -196,7 +196,7 @@ function Body() {
           <If when={card()}>
             <View class="absolute bottom-2 right-3 top-2">
               <Slot name="Thread panel">
-                <ThreadPanel chat={target().chat!} />
+                <ThreadPanel chat={target().chat} server={target().server} projectId={target().projectId} />
               </Slot>
             </View>
           </If>

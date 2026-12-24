@@ -52,3 +52,11 @@ test("the tab Subagents lists the agents of agents and folds workflows", async (
   await app.press("role:button[Check]");
   await app.waitFor("role:button[Ring buffer]", { state: "gone" });
 });
+
+test("beside a new chat the panel offers its folder, scripts and branch", async () => {
+  const app = await start();
+  await app.waitFor("role:header[New thread]");
+  await app.waitFor("role:button[Open in VS Code]");
+  await app.press("role:button[Run Dev server]");
+  await app.waitFor("role:button[Script actions]");
+});

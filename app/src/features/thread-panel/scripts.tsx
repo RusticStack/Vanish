@@ -1,21 +1,20 @@
 // The project's scripts: one to run at a press, the others and a new one behind the chevron.
 import { signal, Text, View } from "nsh";
 import { ActionDialog, actionIcons } from "../../shell/actions";
-import { attempt, findThread, type ChatRef } from "../../shell/api";
+import { attempt, type ChatRef } from "../../shell/api";
 import { runInTerminal } from "../../shell/terminals";
 import { cx, focusRing, Icon } from "../../ui";
 import type { PanelScript, ThreadPanelState } from "./data";
 import { SplitRow } from "./split-row";
 import { lastRun, setLastRun } from "./state";
 
-export function Scripts(props: { chat: ChatRef; panel: ThreadPanelState }) {
+export function Scripts(props: { chat: ChatRef | null; server: string; project: string | null; panel: ThreadPanelState }) {
   // The script in the dialog, null for a new one.
   const editing = signal<{ id: string | null } | null>(null);
-  const project = () => findThread(props.chat)?.projectId ?? null;
   const of = (id: string | null | undefined) => props.panel.scripts.find((script) => script.id === id);
-  const first = () => of(lastRun(props.chat.server, project())) ?? of(props.panel.primary) ?? props.panel.scripts[0];
+  const first = () => of(lastRun(props.server, props.project)) ?? of(props.panel.primary) ?? props.panel.scripts[0];
   const run = (script: PanelScript) => {
-    setLastRun(props.chat.server, project(), script.id);
+    setLastRun(props.server, props.project, script.id);
     void attempt(`Could not run ${script.name}`, runInTerminal(props.chat, script.command));
   };
   return (
@@ -57,7 +56,7 @@ export function Scripts(props: { chat: ChatRef; panel: ThreadPanelState }) {
         )}
       </If>
       <If when={editing()}>
-        {(open) => <ActionDialog server={props.chat.server} project={project()} id={open().id} onClose={() => editing.set(null)} />}
+        {(open) => <ActionDialog server={props.server} project={props.project} id={open().id} onClose={() => editing.set(null)} />}
       </If>
     </>
   );
