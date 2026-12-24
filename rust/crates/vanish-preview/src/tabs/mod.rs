@@ -3,6 +3,7 @@
 mod dialog;
 mod files;
 mod navigation;
+mod painting;
 mod tab;
 
 use std::path::PathBuf;
@@ -22,6 +23,7 @@ use vanish_preview_wire::viewport;
 
 pub(crate) use dialog::Dialog;
 pub(crate) use navigation::net_error;
+pub(crate) use painting::{Needed, Painting};
 pub(crate) use tab::{NAVIGATION_TIMEOUT, Tab};
 
 use crate::browsers::{BrowserError, Browsers, INCOGNITO, Lease};
@@ -136,6 +138,8 @@ pub(crate) struct Service {
     /// Gives viewers, their size wishes and reservations their numbers.
     numbers: AtomicU64,
     downloads: PathBuf,
+    /// How long a page nobody needs still draws.
+    unwatched: Duration,
     open: Mutex<Open>,
     sweeping: AtomicBool,
     pub(crate) runtime: Handle,
@@ -169,6 +173,7 @@ impl Service {
         folder: &std::path::Path,
         attachments: PathBuf,
         screenshots: PathBuf,
+        unwatched: Option<Duration>,
         runtime: Handle,
     ) -> Arc<Self> {
         let mut namespace = uuid::Uuid::new_v4().simple().to_string();
@@ -183,6 +188,7 @@ impl Service {
             },
             attachments,
             screenshots,
+            unwatched: unwatched.unwrap_or(painting::UNWATCHED),
             current: Current::default(),
             numbers: AtomicU64::new(1),
             downloads: folder.join("downloads"),
@@ -341,9 +347,11 @@ impl Service {
                 (lease.new_page().await?, lease)
             }
         };
+        let painting = Painting::new(page.clone(), self.unwatched, self.runtime.clone());
         let tab = Arc::new(Tab::new(
             snapshot,
             page,
+            painting,
             lease,
             crashed_url,
             self.this.clone(),

@@ -18,7 +18,7 @@ use crate::browsers::Lease;
 use crate::cdp::{Events, Ignored, Nothing};
 use crate::error::OperationError;
 use crate::page::{MAIN, Observer, OwnSession, Page, PageError, PageEvent, World};
-use crate::tabs::{Service, Tab};
+use crate::tabs::{Needed, Service, Tab};
 use crate::time::iso_now;
 use crate::viewer::{Format, capture_encoded};
 
@@ -38,6 +38,7 @@ const FINAL_TIMEOUT: Duration = Duration::from_secs(1);
 pub(crate) struct Recording {
     encoder: Page,
     _lease: Lease,
+    _needed: Needed,
     session: OwnSession,
     pub(crate) started_at: String,
     crashed: AtomicBool,
@@ -167,6 +168,7 @@ impl Recording {
         let recording = Arc::new_cyclic(|this| Self {
             encoder: encoder.clone(),
             _lease: lease,
+            _needed: tab.painting.need(),
             session,
             started_at: iso_now(),
             crashed: AtomicBool::new(false),

@@ -97,6 +97,27 @@ test("without a browser it says why and how to go on", async () => {
   await app.waitFor("The browser is being installed.");
 });
 
+test("a note about the page waits in the composer", async () => {
+  const app = await browsing();
+  await go(app, "localhost:5173");
+  await app.waitFor("You have control");
+  await app.press("role:button[Note about the page]");
+  await app.waitFor("Mark what the note is about");
+  await app.press("role:document[Page]");
+  await app.waitFor("button.primary");
+  await app.press("role:button[Styles]");
+  await app.clear("label:Font size");
+  await app.type("label:Font size", "18");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.value("label:Font size") === "18px");
+  await app.type("label:Note", "Make it larger");
+  await app.screenshot(`${SHOTS}/note.png`);
+  await app.press("role:button[Add to message]");
+  await gone(app, "role:group[Note about the page]");
+  await app.waitFor("Make it larger");
+  await app.screenshot(`${SHOTS}/note-in-message.png`);
+});
+
 test("a device keeps its size in the panel", async () => {
   const app = await browsing({ browserDefaultViewport: { width: 375, height: 667, device: "iphone-se" } });
   await go(app, "localhost:5173");

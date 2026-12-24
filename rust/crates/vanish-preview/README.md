@@ -11,6 +11,8 @@ Replaces `apps/server/src/preview`, `apps/server/src/mcp/PreviewAutomationBroker
 - **Tabs** (`tabs`, `manager`): navigation, dialogs, sign-ins, downloads, file pickers, windows a page opens, sizes, zoom, light and dark, crashes. At most 8 tabs of one agent and 32 of all agents; an agent's tab nobody looks at closes when it was not used for 30 minutes.
 - **Tools** (`agent`, `tools`): `Preview::tool` answers the 14 tools as the TypeScript server did, `tests/tools.rs` compares.
 - **Stream** (`viewer`): JPEG pictures over a WebSocket, only while somebody looks and something changes, each one acknowledged; the user's mouse, wheel, keys, text, dropdowns and control of the tab.
+- **Notes** (`viewer/note`): the viewer marks elements, regions and drawings over the page, tries other styles on them, and gets what is marked with a picture. A script of ours draws the marks in a world the page does not see; the page hears nothing of that input and has its styles back afterwards. What a component is called and where its source is comes from `react-grab` (0.1.44, MIT, `src/react-grab`), which reads the page's own React and is told as the page's word.
+- **At rest** (`tabs/painting`): a page nobody looks at or works with for two minutes is hidden like a tab in the background. It draws no more; its timers and connections go on.
 - **Recording** (`recording`): a page of its own turns the pictures into a WebM video, at most 50 MB.
 
 ## How it talks to the browser

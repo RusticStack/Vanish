@@ -221,7 +221,7 @@ export function BrowserPageView(props: {
       ref={(view) => void (box = view)}
       role="document"
       accessibilityLabel="Page"
-      onMouseDown={() => {
+      onPressDown={() => {
         const { note } = untracked(state);
         if (note) update(props.tab!, { note: mark(note) });
       }}

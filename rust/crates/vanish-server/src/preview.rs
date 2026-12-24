@@ -35,6 +35,7 @@ pub(crate) fn start(paths: &DataPaths) -> Preview {
         },
         attachments: paths.attachments_dir.clone(),
         screenshots: paths.browser_artifacts_dir.clone(),
+        unwatched: None,
         runtime: tokio::runtime::Handle::current(),
     })
 }

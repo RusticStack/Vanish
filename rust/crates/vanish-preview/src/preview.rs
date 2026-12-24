@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::runtime::Handle;
@@ -32,6 +33,8 @@ pub struct PreviewOptions {
     pub attachments: PathBuf,
     /// Where agents save screenshots.
     pub screenshots: PathBuf,
+    /// How long a page nobody looks at still draws; none means the usual time.
+    pub unwatched: Option<Duration>,
     pub runtime: Handle,
 }
 
@@ -52,6 +55,7 @@ impl Preview {
             &folder,
             options.attachments,
             options.screenshots,
+            options.unwatched,
             options.runtime,
         ))
     }

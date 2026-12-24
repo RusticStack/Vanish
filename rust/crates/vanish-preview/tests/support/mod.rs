@@ -33,10 +33,12 @@ pub struct Running {
 
 /// A server's browser with the browser under test, in a folder of its own.
 pub fn preview() -> Running {
-    preview_idle(None)
+    preview_with(None, None)
 }
 
-pub fn preview_idle(idle: Option<Duration>) -> Running {
+/// With a time after which a browser without tabs ends, and one after which a page nobody looks at
+/// stops drawing.
+pub fn preview_with(idle: Option<Duration>, unwatched: Option<Duration>) -> Running {
     let folder = tempfile::tempdir().unwrap();
     let preview = Preview::new(PreviewOptions {
         browsers: BrowsersOptions {
@@ -50,6 +52,7 @@ pub fn preview_idle(idle: Option<Duration>) -> Running {
         },
         attachments: folder.path().join("attachments"),
         screenshots: folder.path().join("browser-artifacts"),
+        unwatched,
         runtime: tokio::runtime::Handle::current(),
     });
     Running { preview, folder }

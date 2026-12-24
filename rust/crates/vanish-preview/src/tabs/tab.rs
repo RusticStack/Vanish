@@ -19,6 +19,7 @@ use vanish_preview_wire::viewport;
 use super::Service;
 use super::dialog::Dialog;
 use super::files::{OpenChooser, Saved};
+use super::painting::Painting;
 use crate::browsers::{DEFAULT_SIZE, Lease};
 use crate::cdp::{CdpError, Ignored, Nothing};
 use crate::control::Control;
@@ -42,6 +43,7 @@ pub(crate) struct Tab {
     pub(crate) opener: Option<String>,
     pub(crate) profile: Option<String>,
     pub(crate) page: Page,
+    pub(crate) painting: Arc<Painting>,
     pub(crate) lease: Lease,
     pub(crate) control: Control,
     pub(crate) created: Instant,
@@ -123,6 +125,7 @@ impl Tab {
     pub(super) fn new(
         snapshot: &PreviewSessionSnapshot,
         page: Page,
+        painting: Arc<Painting>,
         lease: Lease,
         crashed_url: Option<String>,
         service: Weak<Service>,
@@ -144,6 +147,7 @@ impl Tab {
             opener: snapshot.opener_tab_id.clone(),
             profile: snapshot.profile_id.clone(),
             page,
+            painting,
             lease,
             control: Control::new(snapshot.automation_owner.clone()),
             created: now,

@@ -27,7 +27,7 @@ pub(crate) use socket::serve;
 use crate::cdp::{CdpError, Events, Nothing};
 use crate::control::ViewerId;
 use crate::page::{OwnSession, Size};
-use crate::tabs::Tab;
+use crate::tabs::{Needed, Tab};
 use input::Hands;
 use outbox::{Outbox, Picture};
 
@@ -80,6 +80,8 @@ struct Video {
     quality: u32,
     paused: bool,
     closed: bool,
+    /// The page draws while this viewer looks.
+    needed: Option<Needed>,
     /// Pictures come so fast that they are sent smaller.
     motion: bool,
     may_have_dropped: bool,
@@ -150,6 +152,7 @@ impl Viewer {
                 quality: look.quality.clamp(1, 100),
                 paused: look.paused,
                 closed: false,
+                needed: (!look.paused).then(|| tab.painting.need()),
                 motion: false,
                 may_have_dropped: false,
                 recent: VecDeque::new(),
@@ -201,6 +204,7 @@ impl Viewer {
             let mut video = lock(&self.video);
             video.closed = true;
             video.settle_at = None;
+            video.needed = None;
         }
         self.session.post("Page.stopScreencast", Nothing {});
         let (Some(tab), Some(viewer)) = (self.tab.upgrade(), self.this.upgrade()) else {
@@ -521,6 +525,7 @@ impl Viewer {
                 return;
             }
             video.paused = paused;
+            video.needed = (!paused).then(|| tab.painting.need());
             video.stream += 1;
             video.last = None;
             if paused {

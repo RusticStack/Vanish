@@ -8,7 +8,7 @@ mod support;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use support::{Reply, Site, Viewer, preview, preview_idle};
+use support::{Reply, Site, Viewer, preview, preview_with};
 use vanish_preview_wire::stream::{
     Controller, DialogAnswer, FromServer, FromViewer, KeyAction, MouseAction, MouseButton, NoteTool,
 };
@@ -350,7 +350,7 @@ async fn a_note_tells_what_was_marked_and_leaves_the_page_as_it_was() {
 #[ignore = "needs VANISH_TEST_BROWSER"]
 async fn the_browser_runs_only_while_it_is_used() {
     let site = yard().await;
-    let running = preview_idle(Some(Duration::from_millis(300)));
+    let running = preview_with(Some(Duration::from_millis(300)), None);
     assert!(running.preview.processes().is_empty());
     let tab = running.open(&site.url("/")).tab_id;
     becomes(&running, &tab, "Yard").await;
@@ -364,6 +364,34 @@ async fn the_browser_runs_only_while_it_is_used() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     panic!("the browser still runs");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VANISH_TEST_BROWSER"]
+async fn a_page_nobody_looks_at_stops_drawing_until_somebody_does() {
+    let site = yard().await;
+    let running = preview_with(None, Some(Duration::from_millis(300)));
+    let opened = running.call("session-1", "preview_open", json!({ "url": site.url("/lively") })).await.unwrap();
+    let watch = "globalThis.seen = []; document.addEventListener('visibilitychange', () => seen.push([document.visibilityState, n])); 1";
+    running.value("session-1", watch).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    // The question itself wakes the page.
+    let seen = running.value("session-1", "seen").await;
+    assert_eq!((&seen[0][0], &seen[1][0]), (&json!("hidden"), &json!("visible")), "{seen}");
+    assert_eq!(seen[0][1], seen[1][1], "it drew while hidden");
+    let snapshot = running.snapshot("session-1", true).await;
+    assert!(!snapshot.is_error);
+
+    let mut viewer = Viewer::new(&running.preview, opened["tabId"].as_str().unwrap()).await;
+    assert!(viewer.follow(Duration::from_secs(2)).await >= 30, "it draws for a viewer");
+    assert_eq!(running.value("session-1", "seen.length").await, 2, "it stopped before a viewer");
+    viewer.say(&FromViewer::Pause).await;
+    viewer.follow(Duration::from_secs(1)).await;
+    viewer.say(&FromViewer::Resume).await;
+    viewer.follow(Duration::from_millis(300)).await;
+    let seen = running.value("session-1", "seen.length").await;
+    assert_eq!(seen, 4, "a paused viewer needs no pictures");
+    running.preview.close().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

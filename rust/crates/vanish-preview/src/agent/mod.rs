@@ -307,6 +307,11 @@ impl Service {
             }
             _ => {}
         }
+        let _needed = tab.painting.need();
+        // Behind a dialog the page does nothing.
+        if tab.state().dialog.is_none() {
+            tab.painting.caught_up().await;
+        }
         if operation.reads() && !tab.control.agent_can_act_now(agent) {
             if tab.control.is_closed() {
                 return Err(OperationError::interrupted(
@@ -406,6 +411,7 @@ impl Service {
                 (self.open_tab(opening, true).await?, true)
             }
         };
+        let _needed = tab.painting.need();
         let _turn = tab.control.agent(agent, Some(deadline)).await?;
         // The first page of a new tab may ask for a sign-in already, which is told.
         let blocked = tab
