@@ -5,6 +5,7 @@ import type { ChatNeeds, ChatRest, ChatStop, ChatTask, ChatWaiting } from "vanis
 import { attempt, client, timeAgo } from "../../shell/api";
 import { Button, cx, focusRing, Icon, toast, type IconName } from "../../ui";
 import { Command } from "./details";
+import { MissingFolder } from "./folder";
 import { openChat, openWeb } from "./links";
 import { Counting, TextButton } from "./parts";
 import { once, type ChatView } from "./view";
@@ -260,6 +261,7 @@ export function Now(props: { view: ChatView }) {
       <If when={state().stop ? null : state().yours}>{(yours) => <Background view={props.view} waiting={yours()} stop={!state().waiting} />}</If>
       <If when={state().stop ? null : state().waiting}>{(waiting) => <Background view={props.view} waiting={waiting()} stop />}</If>
       <If when={state().rest}>{(rest) => <Resting view={props.view} rest={rest()} />}</If>
+      <If when={state().missing}>{(folder) => <MissingFolder view={props.view} folder={folder()} />}</If>
     </>
   );
 }

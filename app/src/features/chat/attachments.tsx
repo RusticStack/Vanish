@@ -76,6 +76,7 @@ function Pictures(props: { view: ChatView; files: readonly ChatFile[] }) {
 
 /** "PDF · 1.2 MB" */
 const about = (file: ChatFile) => {
+  if (file.pasted) return file.size;
   const ending = /\.([a-z\d]{1,8})$/i.exec(file.name)?.[1];
   return `${ending ? ending.toUpperCase() : "File"} · ${file.size}`;
 };
@@ -121,7 +122,7 @@ function Card(props: { view: ChatView; file: ChatFile }) {
           <Icon name={props.file.kind === "audio" ? "play" : fileIcon(props.file.name)} />
         </View>
         <View class="min-w-0 flex-1">
-          <Text class="truncate text-sm font-medium text-foreground group-hover:underline">{props.file.name}</Text>
+          <Text class="truncate text-sm font-medium text-foreground group-hover:underline">{props.file.pasted ? "Pasted text" : props.file.name}</Text>
           <Text class="truncate text-xs text-muted-foreground">{about(props.file)}</Text>
         </View>
       </View>

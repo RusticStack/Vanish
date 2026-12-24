@@ -2,24 +2,26 @@
 import { Scroll, signal, Text, View, type JSX } from "nsh";
 import { TextView, type TextViewCustomNode } from "nsh/base";
 import { ChatLinks, type ChatNamed, type ChatPromptContext } from "vanish-native";
-import { findThread } from "../../shell/api";
+import { attempt, findThread } from "../../shell/api";
 import { fileMenu, openDiff, openFile } from "../../shell/files";
 import { Button, ContextMenu, cx, fileIcon, HoverCard, Icon, Popover, ProviderIcon, tooltip, type IconName } from "../../ui";
 import { ThreadDetails } from "../sidebar/details";
-import { assetAt } from "./assets";
+import { assetAt, mediaMenu, openOutside, type Asset } from "./assets";
 import { partsOf } from "./chip-text";
-import { show } from "./images";
+import { Picture, show } from "./images";
 import { Quote } from "./quote";
 import { openChat, openPlace, opens, placeOf, places, type ChatPlace } from "./links";
 import type { ChatView } from "./view";
 
 type Kind = ChatPromptContext["kind"];
 const kinds: Record<Kind, { icon: IconName; tone: string; tint: string; says: string }> = {
-  attachment: { icon: "paperclip", tone: "text-info-foreground", tint: "tint-info-foreground", says: "Attachment" },
+  picture: { icon: "image", tone: "text-info-foreground", tint: "tint-info-foreground", says: "Image attachment" },
+  attachment: { icon: "paperclip", tone: "text-info-foreground", tint: "tint-info-foreground", says: "File attachment" },
   terminal: { icon: "terminal", tone: "text-success-foreground", tint: "tint-success-foreground", says: "Terminal excerpt" },
   element: { icon: "scan", tone: "text-warning-foreground", tint: "tint-warning-foreground", says: "Browser element" },
   annotation: { icon: "scan", tone: "text-warning-foreground", tint: "tint-warning-foreground", says: "Preview annotation" },
   review: { icon: "message-circle", tone: "text-info-foreground", tint: "tint-info-foreground", says: "Review comment" },
+  excerpt: { icon: "file-text", tone: "text-info-foreground", tint: "tint-info-foreground", says: "File excerpt" },
   mention: { icon: "file", tone: "text-info-foreground", tint: "tint-info-foreground", says: "File" },
   skill: { icon: "package", tone: "text-info-foreground", tint: "tint-info-foreground", says: "Skill" },
   thread: { icon: "messages-square", tone: "text-info-foreground", tint: "tint-info-foreground", says: "Thread" },
@@ -78,8 +80,30 @@ function FileChip(props: { view: ChatView; label: string; path: string; panel?: 
   );
 }
 
+/** A picture or a file that came with the message, named in its text. */
+function AttachmentChip(props: { view: ChatView; context: ChatPromptContext; id: string }) {
+  const { context, view } = props;
+  const look = kinds[context.kind];
+  const asset: Asset = { ...assetAt(context.title, context.title), kind: "attachment", at: props.id };
+  const open = () => {
+    if (context.kind === "picture" || asset.media) show(view, asset);
+    else void attempt(`Could not open ${context.title}`, openOutside(view, asset));
+  };
+  return (
+    <ContextMenu
+      class="max-w-full"
+      items={mediaMenu(view, asset)}
+      trigger={
+        <View role="button" accessibilityLabel={`${look.says}, ${context.title}`} class={cx(line, press)} tooltip={tooltip(context.title)} onPress={open}>
+          <Label {...look} icon={asset.media === "video" ? "film" : look.icon} label={context.label} pressed />
+        </View>
+      }
+    />
+  );
+}
+
 /** What was attached, on a card. */
-function Details(props: { context: ChatPromptContext }) {
+function Details(props: { view: ChatView; context: ChatPromptContext }) {
   const look = kinds[props.context.kind];
   return (
     <View class="gap-2">
@@ -88,6 +112,9 @@ function Details(props: { context: ChatPromptContext }) {
         <Text class="min-w-0 flex-1 truncate text-sm font-medium text-popover-foreground">{props.context.title}</Text>
         <If when={props.context.note}>{(note) => <Text class="max-w-[50%] shrink-0 truncate text-xs text-muted-foreground">{note()}</Text>}</If>
       </View>
+      <If when={props.context.kind === "annotation" ? props.context.target : null}>
+        {(shot) => <Picture view={props.view} asset={{ kind: "attachment", at: shot(), name: props.context.title }} beside={[]} class="max-h-64 rounded-md" />}
+      </If>
       <If when={props.context.text}>{(text) => <TextView markdown={text()} options={{ html: false, math: false, preserveLineBreaks: true }} class="text-sm text-popover-foreground" />}</If>
       <If when={props.context.code}>
         {(code) => (
@@ -183,6 +210,7 @@ export function ContextChip(props: { view: ChatView; context: ChatPromptContext 
   const look = kinds[context.kind];
   const target = context.target;
   if (context.kind === "mention" && target) return <FileChip view={view} label={context.label} path={target} panel />;
+  if ((context.kind === "picture" || context.kind === "attachment") && target) return <AttachmentChip view={view} context={context} id={target} />;
   if (context.kind === "thread" && target) return <ThreadChip view={view} context={context} thread={target} />;
   if (context.kind === "skill") return <NamedChip view={view} kind="skill" label={context.label} named={() => view.feed.skill(context.title)} />;
   if (context.quote) return <Quote view={view} quote={context.quote} reply />;
@@ -205,7 +233,7 @@ export function ContextChip(props: { view: ChatView; context: ChatPromptContext 
         </View>
       }
     >
-      <Details context={context} />
+      <Details view={view} context={context} />
     </Popover>
   );
 }

@@ -27,6 +27,7 @@ use vanish_timeline::{
 use super::about::{self, ChatOrigin};
 use super::begin::{self, ChatHandoff, ChatStarting};
 use super::detail::{self, ChatMissing};
+use super::folder::{self, ChatMissingFolder};
 use super::links;
 use super::media;
 use super::named::{ChatNamed, Names};
@@ -111,6 +112,8 @@ pub struct ChatState {
     pub turn_of: Option<SharedString>,
     /// What the agent failed at.
     pub problem: Option<SharedString>,
+    /// The folder of the chat, when the last turn did not find it.
+    pub missing: Option<ChatMissingFolder>,
     /// What this chat belongs to.
     pub origin: Option<ChatOrigin>,
     /// The newest message of the user, by item id.
@@ -648,6 +651,9 @@ impl Open {
             turn: turn.as_ref().map(|(turn, _)| *turn),
             turn_of: turn.map(|(_, of)| shared(of)),
             problem: data.and_then(about::problem),
+            missing: data
+                .zip(server)
+                .and_then(|(data, server)| folder::missing(data, server)),
             origin: data.and_then(|data| about::origin(data, client, &snapshot.key.server)),
             starting: data.and_then(|data| begin::starting(data, server)),
         }
@@ -1233,6 +1239,20 @@ impl ChatFeed {
         // The message must arrive although the chat it came from is no longer on screen.
         let work = live::keep_running(async move { restart::in_project_folder(chat, &data).await });
         work.await.map(Some)
+    }
+
+    /// Whether a folder that was gone is there now.
+    pub async fn finds_folder(this: Instance<Self>, path: String) -> Result<bool, String> {
+        folder::is_there(this.with(ChatFeed::command)?.0, path).await
+    }
+
+    /// Gives the chat, or its project, another folder. Without a path it goes on in an empty one.
+    pub async fn change_folder(
+        this: Instance<Self>,
+        path: Option<String>,
+        of_project: bool,
+    ) -> Result<(), String> {
+        folder::change(this.with(ChatFeed::command)?.0, path, of_project).await
     }
 
     /// Stops the work in progress.

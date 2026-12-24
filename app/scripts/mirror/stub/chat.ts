@@ -24,6 +24,7 @@ export interface ChatFile {
   mime: string;
   kind: ChatFileKind;
   size: string;
+  pasted?: boolean;
 }
 export type ChatFileKind = "image" | "video" | "audio" | "file";
 export interface ChatDelivery {
@@ -381,6 +382,7 @@ export interface ChatState {
   turn?: ChatTurn | null;
   turnOf?: string | null;
   problem?: string | null;
+  missing?: ChatMissingFolder | null;
   origin?: ChatOrigin | null;
   lastPrompt?: string | null;
   lastSaid?: string | null;
@@ -411,7 +413,7 @@ export interface ChatFileLink {
 export interface ChatLinksModule {
   fileLink(url: string): ChatFileLink | null;
 }
-export type ChatPromptContextKind = "attachment" | "terminal" | "element" | "annotation" | "review" | "mention" | "skill" | "thread" | "environment" | "response" | "other";
+export type ChatPromptContextKind = "picture" | "attachment" | "terminal" | "element" | "annotation" | "review" | "excerpt" | "mention" | "skill" | "thread" | "environment" | "response" | "other";
 export interface ChatPromptContext {
   id: string;
   kind: ChatPromptContextKind;
@@ -445,6 +447,7 @@ export interface ChatLone {
 }
 export interface ChatChildStep { label: string; calls?: string | null; text?: string | null }
 export interface ChatChild { id: string; role: string; prompt: string; cut: boolean; steps?: ChatChildStep[] | null }
+export interface ChatMissingFolder { path: string; ofProject: boolean; canMove: boolean; canLeave: boolean }
 export interface ChatHit {
   total: number;
   index: number;
@@ -676,6 +679,8 @@ export class ChatFeed {
   async saveAsset(_kind: ChatAssetKind, _at: string, _index: number | null, _to: string) {}
   async picture(_kind: ChatAssetKind, _at: string, _index: number | null): Promise<string> { return "data:image/png;base64,"; }
   async attach(_kind: ChatAssetKind, _at: string, _index: number | null, _name: string) {}
+  async findsFolder(_path: string): Promise<boolean> { return false; }
+  async changeFolder(_path: string | null, _ofProject: boolean): Promise<void> { this.say({ ...this.now, missing: null }); }
   async forceStop(_run: string): Promise<string | null> { this.say({ ...this.now, stop: null }); return "The agent is still shutting down."; }
   async resume() { this.say({ ...this.now, rest: null }); }
   async stop() { this.say({ ...this.now, waiting: null }); }

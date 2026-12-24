@@ -243,7 +243,13 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position |
         const still = event.contentSize.height === scrolled;
         if (back && !asked && still && event.offset.y !== offset) arrived();
         asked = false;
-        if (still && event.offset.y < offset) stay();
+        const step = still ? event.offset.y - offset : 0;
+        const left = event.contentSize.height - event.offset.y - event.size.height;
+        // Any step up lets go of the end, and coming back to it follows it again.
+        if (step < 0) {
+          stay();
+          if (left > 1) held.set({ height: 0 });
+        } else if (step > 0 && left <= 1 && once(held)) held.set(null);
         offset = event.offset.y;
         shown = event.size.height;
         content = scrolled = event.contentSize.height;

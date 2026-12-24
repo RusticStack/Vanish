@@ -108,6 +108,12 @@ export async function saveCopy(server: string, folder: string, path: string) {
   if (target) await attempt("Could not save the file", Files.save(server, folder, path, target));
 }
 
+/** The same for a file of a chat. */
+export function saveCopyOf(chat: ChatRef | null, path: string) {
+  const at = workspaceOf(chat);
+  return saveCopy(at.server, folderNow(at).path ?? "", path);
+}
+
 // Editors
 
 const FILE_MANAGER = "file-manager";

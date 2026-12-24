@@ -3,7 +3,7 @@ import { Clipboard, computed, effect, View, type ClipboardWrite, type JSX } from
 import { TextView, type TextViewClasses, type TextViewInline, type TextViewRange, type TextViewRef, type TextViewTable } from "nsh/base";
 import { ChatLinks, type ChatPromptContext, type ChatSize } from "vanish-native";
 import { setting } from "../../shell/api";
-import { fullPath, openFile } from "../../shell/files";
+import { fullPath, openFavorite, openFile, relativePath, saveCopyOf } from "../../shell/files";
 import { Button, cx, Menu, toast } from "../../ui";
 import { assetAt, type Asset } from "./assets";
 import { extensions } from "./chip-text";
@@ -108,7 +108,10 @@ function picturesOf(markdown: string, options: Parameters<typeof TextView.parse>
 const menu = [
   { id: "openLink", label: "Open link" },
   { id: "panel", label: "Open in side panel", linkSchemes: ["path", "file"] },
+  { id: "editor", label: "Open in editor", linkSchemes: ["path", "file"] },
+  { id: "save", label: "Save a copy…", linkSchemes: ["path", "file"] },
   { id: "copyLink", label: "Copy link" },
+  { id: "copyRelative", label: "Copy relative path", linkSchemes: ["path", "file"] },
   { id: "copyPath", label: "Copy full path", linkSchemes: ["path", "file"] },
 ];
 
@@ -150,6 +153,9 @@ export function Markdown(props: {
     const file = url ? ChatLinks.fileLink(url) : null;
     if (!file) return;
     if (id === "panel") void openFile(props.view.chat, file.path, { ...placeOf(file), in: "panel" });
+    if (id === "editor") void openFavorite(props.view.chat, file.path, placeOf(file));
+    if (id === "save") void saveCopyOf(props.view.chat, file.path);
+    if (id === "copyRelative") await Clipboard.writeText(relativePath(props.view.chat, file.path) ?? (await fullPath(props.view.chat, file.path)));
     if (id === "copyPath") await Clipboard.writeText(await fullPath(props.view.chat, file.path));
   };
   return (

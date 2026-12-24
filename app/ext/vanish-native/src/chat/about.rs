@@ -9,6 +9,7 @@ use vanish_client::contracts::{
 };
 use vanish_client::{Client, ServerKey};
 
+use super::folder;
 use super::rows::{shared, wire};
 
 /// What a chat is to the one it came from.
@@ -112,8 +113,16 @@ fn failure(data: &ChatData) -> Option<&Failure> {
         .map(|error| &error.failure)
 }
 
-/// What went wrong with the agent. The message field says it when it is a limit of the account.
+/// What went wrong with the agent. The message field says it when it is a limit of the account, and
+/// a line below the messages when its folder is gone.
 pub fn problem(data: &ChatData) -> Option<SharedString> {
+    said(data)
+        .filter(|said| folder::named(said).is_none())
+        .map(shared)
+}
+
+/// The words of the last failure, unless it was a limit of the account.
+pub fn said(data: &ChatData) -> Option<&str> {
     let instance = &data.thread.provider_instance_id;
     let session = data
         .provider_sessions
@@ -124,9 +133,9 @@ pub fn problem(data: &ChatData) -> Option<SharedString> {
     let failure = failure(data);
     match (session, failure) {
         (session, Some(failure)) if session.is_none_or(|said| *said == failure.message) => {
-            (failure.class != Class::UsageLimit).then(|| shared(&failure.message))
+            (failure.class != Class::UsageLimit).then_some(&*failure.message)
         }
-        (Some(said), _) => Some(shared(said)),
+        (Some(said), _) => Some(said),
         (None, _) => None,
     }
 }

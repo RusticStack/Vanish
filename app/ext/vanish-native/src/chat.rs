@@ -7,6 +7,7 @@ mod chips;
 mod contexts;
 mod detail;
 mod feed;
+mod folder;
 mod links;
 mod media;
 mod named;

@@ -31,6 +31,8 @@ function Notice(props: { view: ChatView }) {
   cleanup(() => clearTimeout(timer));
   const strange = computed(() => props.view.chat !== null && !client().connections().some((one) => one.server === props.view.chat!.server));
   const error = () => (strange() ? null : props.view.state().error);
+  // Without a connection the message field says so.
+  const offline = computed(() => client().connections().some((one) => one.server === props.view.chat?.server && !one.connected));
   return (
     <If when={!props.view.state().deleted} else={<EmptyState icon="message-square" title="Thread unavailable" description="This thread is no longer available." />}>
       <If when={strange()}>
@@ -51,7 +53,7 @@ function Notice(props: { view: ChatView }) {
           />
         )}
       </If>
-      <If when={late() && !error() && !strange()}>
+      <If when={late() && !error() && !strange() && !offline()}>
         <View class={cx("mx-auto w-full select-none flex-row items-center gap-1.5 px-4 pt-6", widths[setting("chatWidth")])} role="status">
           <Icon name="refresh-cw" size="sm" />
           <Text class="text-xs text-muted-foreground">Loading messages...</Text>

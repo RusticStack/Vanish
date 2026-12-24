@@ -10,11 +10,14 @@ use super::rows::shared;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum ChatPromptContextKind {
+    Picture,
     Attachment,
     Terminal,
     Element,
     Annotation,
     Review,
+    /// Lines of a file, without a word about them.
+    Excerpt,
     Mention,
     Skill,
     Thread,
@@ -55,11 +58,39 @@ pub fn contexts(
     server_of: &dyn Fn(&str) -> Option<SharedString>,
 ) -> Vec<ChatPromptContext> {
     let records = context.map_or(&[][..], |context| &context.records);
-    let shown = records.iter().map(|record| ChatPromptContext {
-        loose: !text.contains(&format!("/{})", record.context_id())),
-        ..card(record, server_of)
+    let shots: Vec<_> = records.iter().filter_map(screenshot).collect();
+    let picture = |id: &str| {
+        records.iter().find_map(|record| match record {
+            Record::Image(image) if record.context_id() == id => Some(shared(&image.attachment_id)),
+            _ => None,
+        })
+    };
+    // The picture of an annotation stands on its card.
+    let own = records
+        .iter()
+        .filter(|record| !shots.contains(&record.context_id()));
+    let shown = own.map(|record| {
+        let shown = card(record, server_of);
+        ChatPromptContext {
+            loose: !text.contains(&format!("/{})", record.context_id())),
+            target: match screenshot(record) {
+                Some(id) => picture(id),
+                None => shown.target.clone(),
+            },
+            ..shown
+        }
     });
     shown.collect()
+}
+
+/// The record with the picture of an annotation.
+fn screenshot(record: &Record) -> Option<&str> {
+    match record {
+        Record::PreviewAnnotation(annotation) => {
+            Some(annotation.screenshot_context_id.as_ref()?.as_str())
+        }
+        _ => None,
+    }
 }
 
 fn card(record: &Record, server_of: &dyn Fn(&str) -> Option<SharedString>) -> ChatPromptContext {
@@ -81,7 +112,7 @@ fn card(record: &Record, server_of: &dyn Fn(&str) -> Option<SharedString>) -> Ch
     match record {
         Record::Image(image) => ChatPromptContext {
             target: some(&image.attachment_id),
-            ..new(ChatPromptContextKind::Attachment, &image.label, &image.name)
+            ..new(ChatPromptContextKind::Picture, &image.label, &image.name)
         },
         Record::File(file) => ChatPromptContext {
             target: some(&file.attachment_id),
@@ -118,10 +149,6 @@ fn card(record: &Record, server_of: &dyn Fn(&str) -> Option<SharedString>) -> Ch
             note: some(&annotation.target_summary),
             text: some(&annotation.comment),
             code: some(&annotation.style_changes.join("\n")),
-            target: annotation
-                .screenshot_context_id
-                .as_ref()
-                .map(|id| shared(id.as_str())),
             ..new(
                 ChatPromptContextKind::Annotation,
                 &annotation.label,
@@ -141,7 +168,11 @@ fn card(record: &Record, server_of: &dyn Fn(&str) -> Option<SharedString>) -> Ch
             language: Some(shared(comment.fence_language.as_deref().unwrap_or("diff"))),
             target: some(&comment.file_path),
             ..new(
-                ChatPromptContextKind::Review,
+                if comment.text.trim().is_empty() {
+                    ChatPromptContextKind::Excerpt
+                } else {
+                    ChatPromptContextKind::Review
+                },
                 &comment.label,
                 &comment.file_path,
             )

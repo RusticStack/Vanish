@@ -10,7 +10,7 @@ use vanish_client::contracts::{self, OrchestrationV2TurnItem as Item};
 use vanish_timeline::{self as timeline, RowKind as Kind, SubagentRequest, Timeline};
 
 use super::begin::ChatHandoff;
-use super::contexts::{ChatPromptContext, contexts};
+use super::contexts::{ChatPromptContext, ChatPromptContextKind, contexts};
 use super::detail::ChatDetail;
 use super::sign_in::{self, ChatSignIn};
 use crate::sidebar::driver;
@@ -151,6 +151,8 @@ pub struct ChatFile {
     pub kind: ChatFileKind,
     /// `1.2 MB`.
     pub size: SharedString,
+    /// It is a long text the user pasted, and its name says nothing.
+    pub pasted: bool,
 }
 
 /// How a file is shown.
@@ -861,6 +863,14 @@ impl Context<'_> {
         prompt.id = shared(item.message_id.as_str());
         prompt.files = item.attachments.iter().filter_map(file).collect();
         prompt.contexts = contexts(item.context.as_ref(), text, self.server_of);
+        // The picture of an annotation stands on its card.
+        let shots: Vec<&SharedString> = prompt
+            .contexts
+            .iter()
+            .filter(|context| context.kind == ChatPromptContextKind::Annotation)
+            .filter_map(|context| context.target.as_ref())
+            .collect();
+        prompt.files.retain(|file| !shots.contains(&&file.id));
         prompt.fresh = item.fresh_context == Some(true);
         prompt.task = item
             .scheduled_task_id
@@ -1492,6 +1502,9 @@ pub(super) fn file(attachment: &impl Serialize) -> Option<ChatFile> {
         size: shared(size(
             value.get("sizeBytes").and_then(Value::as_u64).unwrap_or(0),
         )),
+        pasted: value
+            .pointer("/source/_tag")
+            .is_some_and(|tag| tag == "pasted-text"),
     })
 }
 
