@@ -65,6 +65,10 @@ pub fn marked(text: &str, names: &Mentions) -> Option<String> {
     for chip in &found {
         out.push_str(&text[at..chip.from]);
         at = chip.to;
+        if chip.kind == WORDS {
+            out.push_str(chip.label.unwrap_or_default());
+            continue;
+        }
         let label = match &chip.file {
             Some(file) => called(
                 file,
@@ -282,6 +286,35 @@ fn in_line<'a>(
                 });
                 at = end;
             }
+            b':' if text[at..to].starts_with(FOLLOW_UP) => {
+                let label = at + FOLLOW_UP.len() - 1;
+                let Some((words, end)) = follow_up(text, label, to) else {
+                    at = label;
+                    continue;
+                };
+                found.push(Found {
+                    from: at,
+                    to: end,
+                    kind: WORDS,
+                    label: Some(words),
+                    target: Cow::Borrowed(""),
+                    file: None,
+                });
+                at = end;
+            }
+            b':' if text[from..at].trim().is_empty() && text[at..to].starts_with(TEMPLATE) => {
+                if let Some((name, target)) = template(&text[at..to]) {
+                    found.push(Found {
+                        from: at,
+                        to,
+                        kind: "template",
+                        label: Some(name),
+                        target: Cow::Owned(target),
+                        file: None,
+                    });
+                }
+                at = to;
+            }
             b':' if text[at..to].starts_with(CITATION) => {
                 let inner = at + CITATION.len();
                 let Some(length) = text[inner..to].find('}') else {
@@ -411,14 +444,58 @@ fn model_slug(slug: &str) -> &str {
 /// How Codex names a file: `:codex-file-citation{path="a.rs" line_range_start=3}`.
 const CITATION: &str = ":codex-file-citation{";
 
-fn cited(fields: &str) -> Option<ChatFileLink> {
-    let field = |name: &str| {
-        let (_, after) = fields.split_once(&format!("{name}="))?;
-        Some(match after.strip_prefix('"') {
-            Some(quoted) => quoted.split_once('"')?.0,
-            None => after.split_whitespace().next()?,
-        })
+/// What Codex may be asked next: `:codex-followup[Run the tests]{prompt="…"}`. Only its words show.
+const FOLLOW_UP: &str = ":codex-followup[";
+
+/// The kind of a stretch that becomes its label, as Markdown.
+const WORDS: &str = "words";
+
+/// A line that offers a template of Codex: `::artifact-template{artifact_kind="document" …}`.
+const TEMPLATE: &str = "::artifact-template{";
+
+/// The value of `name` among `a="b" c=d`.
+fn field<'a>(fields: &'a str, name: &str) -> Option<&'a str> {
+    let mut from = 0;
+    let after = loop {
+        let at = from + fields[from..].find(name)?;
+        from = at + name.len();
+        let begins = fields[..at]
+            .chars()
+            .next_back()
+            .is_none_or(char::is_whitespace);
+        if let Some(value) = fields[from..].strip_prefix('=').filter(|_| begins) {
+            break value;
+        }
     };
+    match after.strip_prefix('"') {
+        Some(quoted) => Some(quoted.split_once('"')?.0),
+        None => after.split_whitespace().next(),
+    }
+}
+
+/// The words of a follow-up whose `[` is at `open`, and where it ends.
+fn follow_up(text: &str, open: usize, to: usize) -> Option<(&str, usize)> {
+    let close = open + text[open..to].find("]{")?;
+    let end = close + 2 + text[close + 2..to].find('}')? + 1;
+    let words = &text[open + 1..close];
+    let prompt = field(&text[close + 2..end - 1], "prompt")?;
+    (!words.trim().is_empty() && !prompt.trim().is_empty()).then_some((words, end))
+}
+
+/// A template's name, and `kind/skill`.
+fn template(line: &str) -> Option<(&str, String)> {
+    let fields = line.strip_prefix(TEMPLATE)?.strip_suffix('}')?;
+    let name = field(fields, "display_name").map(str::trim)?;
+    let skill = field(fields, "skill_name")?;
+    let folder = field(fields, "skill_directory")?;
+    let kind = field(fields, "artifact_kind")?;
+    let is_absolute = folder.starts_with('/') || folder.starts_with(r"\\") || has_drive(folder);
+    (!name.is_empty() && is_absolute && skill.starts_with("artifact-template-"))
+        .then(|| (name, format!("{kind}/{skill}")))
+}
+
+fn cited(fields: &str) -> Option<ChatFileLink> {
+    let field = |name| field(fields, name);
     let line = |name| field(name)?.parse().ok().filter(|line| *line > 0);
     let path = field("path").filter(|path| !path.is_empty())?;
     Some(ChatFileLink {
@@ -728,6 +805,11 @@ mod tests {
                 &["file|a.rs · L3–9|src/a.rs:3-9"],
             ),
             (
+                "::artifact-template{artifact_kind=\"document\" display_name=\"Weekly report\" skill_directory=\"/home/a/skills/artifact-template-weekly\" skill_name=\"artifact-template-weekly\"}",
+                &["template|Weekly report|document/artifact-template-weekly"],
+            ),
+            ("::artifact-template{display_name=\"No skill\"}", &[]),
+            (
                 "[a.rs](one/a.rs) [a.rs](two/a.rs)",
                 &["file|a.rs · one|one/a.rs", "file|a.rs · two|two/a.rs"],
             ),
@@ -762,6 +844,15 @@ mod tests {
         for (text, expected) in cases {
             assert_eq!(chips(text), *expected, "{text}");
         }
+    }
+
+    #[test]
+    fn a_follow_up_shows_its_words() {
+        let text = "Next: :codex-followup[**Run** the tests]{prompt=\"Run them\"}, or :codex-followup[x]{}.";
+        assert_eq!(
+            marked(text, &Mentions::default()).as_deref(),
+            Some("Next: **Run** the tests, or :codex-followup[x]{}.")
+        );
     }
 
     #[test]

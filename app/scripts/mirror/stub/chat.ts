@@ -25,7 +25,9 @@ export interface ChatFile {
   kind: ChatFileKind;
   size: string;
   pasted?: boolean;
+  shot?: ChatShot | null;
 }
+export interface ChatShot { app: string; window: string; icon?: string | null; text?: string | null; tree: boolean; read: boolean }
 export type ChatFileKind = "image" | "video" | "audio" | "file";
 export interface ChatDelivery {
   steer: boolean;
@@ -341,6 +343,7 @@ export interface ChatTodo {
 export interface ChatField {
   name: string;
   value: string;
+  json: boolean;
 }
 export interface ChatTool {
   item: string;
@@ -375,6 +378,7 @@ export interface ChatOrigin {
 export interface ChatState {
   loaded: boolean;
   live: boolean;
+  clockAhead: number;
   deleted: boolean;
   error?: string | null;
   hasEarlier: boolean;
@@ -388,7 +392,7 @@ export interface ChatState {
   problem?: string | null;
   missing?: ChatMissingFolder | null;
   origin?: ChatOrigin | null;
-  lastPrompt?: string | null;
+  sent?: string | null;
   lastSaid?: string | null;
   names: number;
   queued: number;
@@ -418,7 +422,11 @@ export interface ChatFileLink {
 export interface ChatLinksModule {
   fileLink(url: string): ChatFileLink | null;
 }
-export type ChatPromptContextKind = "picture" | "attachment" | "terminal" | "element" | "annotation" | "review" | "excerpt" | "mention" | "skill" | "thread" | "environment" | "response" | "other";
+export type ChatPromptContextKind = "picture" | "attachment" | "terminal" | "element" | "annotation" | "review" | "excerpt" | "pullRequest" | "mention" | "skill" | "thread" | "environment" | "response" | "other";
+export interface ChatPointedPart { name: string; place?: string | null; html?: string | null; styles?: string | null }
+export interface ChatPointed { address?: string | null; parts: ChatPointedPart[]; changes: number }
+export type ChatPullState = "open" | "draft" | "merged" | "closed";
+export interface ChatPull { number: number; state: ChatPullState; url: string; head: string; base: string }
 export interface ChatPromptContext {
   id: string;
   kind: ChatPromptContextKind;
@@ -428,6 +436,9 @@ export interface ChatPromptContext {
   text?: string | null;
   code?: string | null;
   language?: string | null;
+  line?: number | null;
+  page?: ChatPointed | null;
+  pull?: ChatPull | null;
   target?: string | null;
   server?: string | null;
   loose: boolean;
@@ -486,7 +497,10 @@ export interface ChatTask {
   needs?: string | null;
   command?: ChatCommand | null;
   link?: string | null;
+  agent?: ChatAgent | null;
+  pull?: ChatWatched | null;
 }
+export interface ChatWatched { number: number; repository: string; title: string; state: ChatPullState; head: string; base: string; author?: string | null; additions?: number | null; deletions?: number | null; checks?: string | null; conflict: boolean; review?: string | null }
 export interface ChatWaiting {
   title: string;
   detail?: string | null;
@@ -546,7 +560,7 @@ function lineOf(item: Json): ChatLine | null {
       return base(item, "Updated the to-do list", "list-todo", { kind: "todo", data: { steps: item.steps.map((step: Json) => ({ text: step.text, state: states[step.status] })) } });
     }
     case "dynamic_tool":
-      return base(item, item.toolName, "wrench", { kind: "tool", data: { item: item.id, input: Object.entries(item.input).map(([name, value]) => ({ name, value: String(value) })), output: JSON.stringify(item.output, null, 2), json: true, image: null, images: 0, cut: false, loading: false } }, failed);
+      return base(item, item.toolName, "wrench", { kind: "tool", data: { item: item.id, input: Object.entries(item.input).map(([name, value]) => ({ name, value: typeof value === "object" ? JSON.stringify(value, null, 2) : String(value), json: typeof value === "object" && value !== null })), output: JSON.stringify(item.output, null, 2), json: true, image: null, images: 0, cut: false, loading: false } }, failed);
     default:
       return null;
   }
@@ -565,7 +579,7 @@ export class ChatFeed {
   private changes = new Set<Listen<ListChange>>();
   private states = new Set<Listen<ChatState>>();
   private setupRow: ChatSetup | null = null;
-  private now: ChatState = { loaded: true, live: true, deleted: false, error: null, hasEarlier: false, loadingEarlier: false, earlierError: null, working: false, runningRun: null, turn: null, problem: null, origin: null, lastPrompt: null, lastSaid: null, names: 0, queued: 0, waiting: null };
+  private now: ChatState = { loaded: true, live: true, clockAhead: 0, deleted: false, error: null, hasEarlier: false, loadingEarlier: false, earlierError: null, working: false, runningRun: null, turn: null, problem: null, origin: null, sent: null, lastSaid: null, names: 0, queued: 0, waiting: null };
 
   constructor(_server: string, _thread: string) {}
   static sample(json: string): ChatFeed {
@@ -638,7 +652,7 @@ export class ChatFeed {
     const splices = same ? [] : [{ at: head, removed: old.length - head - tail, keys: keys.slice(head, keys.length - tail) }];
     if (splices.length > 0 || changed.length > 0) for (const listener of this.changes) listener({ splices, changed });
     const run = this.runs.at(-1);
-    const next: ChatState = { ...this.now, working: run?.status === "running", runningRun: run?.status === "running" ? run.id : null, lastPrompt: this.items.filter((item) => item.type === "user_message").at(-1)?.id ?? null };
+    const next: ChatState = { ...this.now, working: run?.status === "running", runningRun: run?.status === "running" ? run.id : null };
     this.say(next);
   }
   private say(next: ChatState) {
@@ -683,6 +697,9 @@ export class ChatFeed {
   }
   async saveAsset(_kind: ChatAssetKind, _at: string, _index: number | null, _to: string) {}
   async picture(_kind: ChatAssetKind, _at: string, _index: number | null): Promise<string> { return "data:image/png;base64,"; }
+  static async saveBytes(_bytes: Uint8Array, _to: string) {}
+  static pictureOf(_bytes: Uint8Array): string { return "data:image/png;base64,"; }
+  async attachBytes(_bytes: Uint8Array, _name: string) {}
   async attach(_kind: ChatAssetKind, _at: string, _index: number | null, _name: string) {}
   async findsFolder(_path: string): Promise<boolean> { return false; }
   async changeFolder(_path: string | null, _ofProject: boolean): Promise<void> { this.say({ ...this.now, missing: null }); }

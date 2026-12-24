@@ -35,7 +35,7 @@ use super::overview::{self, ChatHit, ChatMark};
 use super::quotes::{self, ChatQuote};
 use super::restart;
 use super::rewind::{self, ChatTakenBack, Rewind};
-use super::rows::{self, ChatRow, ChatTurn, shared, wire};
+use super::rows::{self, ChatRow, ChatTurn, number, shared, wire};
 use super::sign_in::{self, ChatWithoutSignIn};
 use super::source::{self, Seen};
 use super::standing::{self, ChatNeeds, ChatRest, ChatRestKind, ChatStop, ChatWaiting};
@@ -95,6 +95,8 @@ pub struct ChatState {
     pub loaded: bool,
     /// It is up to date with the server.
     pub live: bool,
+    /// How many milliseconds the clock of its server is ahead.
+    pub clock_ahead: f64,
     pub deleted: bool,
     /// Why it could not be loaded or kept up to date.
     pub error: Option<SharedString>,
@@ -116,8 +118,8 @@ pub struct ChatState {
     pub missing: Option<ChatMissingFolder>,
     /// What this chat belongs to.
     pub origin: Option<ChatOrigin>,
-    /// The newest message of the user, by item id.
-    pub last_prompt: Option<SharedString>,
+    /// The newest message sent from here, while it is on its way.
+    pub sent: Option<SharedString>,
     /// The newest message of the agent after which it went on.
     pub last_said: Option<SharedString>,
     /// Counts how the names a text may use have changed.
@@ -364,6 +366,7 @@ impl Open {
             timeline: &self.timeline,
             opened: &self.opened,
             now: now(),
+            zone: &self.settings.time_zone,
             requests: &self.client.subagent_requests,
             retry_run: self.retry_run.as_deref(),
             can_go_local: self.can_go_local,
@@ -605,8 +608,14 @@ impl Open {
 
     fn sample_state(&self) -> ChatState {
         let working = self.timeline.working();
-        let (last_prompt, last_said) = overview::latest(&self.timeline);
-        let (yours, waiting) = standing::waiting(&self.timeline, None);
+        let (yours, waiting) = standing::waiting(
+            &self.timeline,
+            standing::Around {
+                server: None,
+                thread: "",
+                server_of: &|_| None,
+            },
+        );
         ChatState {
             loaded: true,
             live: true,
@@ -614,8 +623,7 @@ impl Open {
             running_run: working.running_run_id.as_ref().map(shared),
             waiting,
             yours,
-            last_prompt,
-            last_said,
+            last_said: overview::last_said(&self.timeline),
             ..ChatState::default()
         }
     }
@@ -627,11 +635,18 @@ impl Open {
         let server = server.as_deref();
         let thread = &*snapshot.key.thread;
         let turn = data.and_then(|data| rows::turn(data, self.latest.as_ref()));
-        let (last_prompt, last_said) = overview::latest(&self.timeline);
-        let (yours, waiting) = standing::waiting(&self.timeline, server);
+        let (yours, waiting) = standing::waiting(
+            &self.timeline,
+            standing::Around {
+                server,
+                thread,
+                server_of: &|environment| {
+                    about::server_of(client, &snapshot.key.server, environment)
+                },
+            },
+        );
         ChatState {
-            last_prompt,
-            last_said,
+            last_said: overview::last_said(&self.timeline),
             needs: server.and_then(|server| standing::needs(server, thread)),
             stop: data.and_then(|data| {
                 standing::stop(data, server, waiting.is_some() || yours.is_some())
@@ -643,6 +658,8 @@ impl Open {
             names: self.names.version,
             loaded: data.is_some(),
             live: snapshot.status == SyncStatus::Live,
+            sent: (snapshot.pending.last()).map(|message| shared(&message.message_id)),
+            clock_ahead: server.map_or(0.0, |server| number(server.clock_ahead)),
             deleted: snapshot.status == SyncStatus::Deleted,
             error: snapshot.error.as_ref().map(shared),
             has_earlier: snapshot.has_more_history,
@@ -1005,6 +1022,26 @@ impl ChatFeed {
     ) -> Result<(), String> {
         let (chat, resource) = this.with(|feed| feed.resource(kind, at, index))?;
         media::attach(&chat, resource, &name).await
+    }
+
+    /// Saves something the app loaded itself.
+    pub async fn save_bytes(bytes: Vec<u8>, to: String) -> Result<(), String> {
+        std::fs::write(&to, bytes).map_err(|error| error.to_string())
+    }
+
+    /// A picture the app loaded itself as a `data:` address, to copy it.
+    pub fn picture_of(bytes: Vec<u8>) -> Result<String, String> {
+        media::data_url_of(&bytes)
+    }
+
+    /// Attaches something the app loaded itself to the message that is written in this chat.
+    pub async fn attach_bytes(
+        this: Instance<Self>,
+        bytes: Vec<u8>,
+        name: String,
+    ) -> Result<(), String> {
+        let chat = this.with(ChatFeed::command)?.0;
+        media::attach_bytes(&chat, &bytes, &name)
     }
 
     /// Writes a plan to a file: one of this computer, or one of the chat's folder, by its path in

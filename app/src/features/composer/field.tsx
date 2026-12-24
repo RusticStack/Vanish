@@ -16,6 +16,8 @@ const CHIPS_AFTER = 300;
 export interface FieldHandle {
   focus(): void;
   insert(text: string): void;
+  /** Takes what is in the clipboard, as its key does. */
+  paste(): void;
   /** Puts a suggestion in the place of the word that asked for it. */
   accept(suggestion: Suggestion, trigger: OpenTrigger): void;
   /** Puts the caret behind the text. */
@@ -222,6 +224,7 @@ export function Field(props: FieldProps) {
   props.ref({
     focus: () => editor?.focus(),
     insert: (value) => editor?.insert(value),
+    paste: () => editor?.run("paste"),
     toEnd: () => editor?.run("moveDocumentEnd"),
     accept: (suggestion, trigger) => {
       const end = { line: trigger.line, column: trigger.start + 1 + trigger.query.length };

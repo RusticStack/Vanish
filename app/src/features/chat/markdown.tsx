@@ -1,9 +1,9 @@
 // The text of messages, plans and thoughts.
-import { Clipboard, computed, effect, View, type ClipboardWrite, type JSX } from "nsh";
+import { cleanup, Clipboard, computed, effect, signal, View, type ClipboardWrite, type JSX } from "nsh";
 import { TextView, type TextViewClasses, type TextViewInline, type TextViewRange, type TextViewRef, type TextViewTable } from "nsh/base";
 import { ChatLinks, type ChatPromptContext, type ChatSize } from "vanish-native";
 import { setting } from "../../shell/api";
-import { fullPath, openFavorite, openFile, relativePath, saveCopyOf } from "../../shell/files";
+import { fullPath, openFavorite, openFile, relativePath, revealIn, revealLabelOf, saveCopyOf } from "../../shell/files";
 import { Button, cx, Menu, toast } from "../../ui";
 import { assetAt, type Asset } from "./assets";
 import { extensions } from "./chip-text";
@@ -12,7 +12,7 @@ import { Code } from "./code";
 import { matches } from "./found";
 import { Media } from "./images";
 import { openLink, placeOf } from "./links";
-import { asCsv, asHtml, asMarkdown, asText } from "./table";
+import { asCsv, asHtml, asMarkdown, asPre, asText } from "./table";
 import { once, type ChatView } from "./view";
 
 /** Who wrote it: people's text is shown closer to how it was typed. */
@@ -48,20 +48,32 @@ const parts: TextViewClasses = {
 };
 
 function TableActions(props: { table: TextViewTable }) {
+  const copied = signal(false);
+  let timer: number | null = null;
+  const stop = () => {
+    if (timer !== null) clearTimeout(timer);
+  };
+  cleanup(stop);
   const copy = async (written: Promise<ClipboardWrite>) => {
-    if ((await written) === "failed") toast({ type: "error", title: "Failed to copy" });
+    if ((await written) === "failed") {
+      toast({ type: "error", title: "Failed to copy" });
+      return;
+    }
+    copied.set(true);
+    stop();
+    timer = setTimeout(() => copied.set(false), 1000);
   };
   const text = (as: (table: TextViewTable) => string) => () => void copy(Clipboard.writeText(as(props.table)));
   return (
     <View class="absolute right-0 top-0 z-10 select-none rounded-md bg-background opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
       <Menu
         align="end"
-        trigger={<Button variant="ghost-muted" size="icon-xs" icon="copy" accessibilityLabel="Copy table" hint="Copy table" />}
+        trigger={<Button variant="ghost-muted" size="icon-xs" icon={copied() ? "check" : "copy"} accessibilityLabel={copied() ? "Copied" : "Copy table"} hint={copied() ? "Copied" : "Copy table"} />}
         items={[
           { label: "Copy as Markdown", onSelect: text(asMarkdown) },
           { label: "Copy as CSV", onSelect: text(asCsv) },
           { label: "Copy as HTML", onSelect: () => void copy(Clipboard.write({ text: asText(props.table), html: asHtml(props.table) })) },
-          { label: "Copy for chat apps", onSelect: text(asText) },
+          { label: "Copy for chat apps", onSelect: () => void copy(Clipboard.write({ text: asText(props.table), html: asPre(props.table) })) },
         ]}
       />
     </View>
@@ -117,7 +129,9 @@ const picturesOf = (markdown: string, options: Parameters<typeof TextView.parse>
     return image.type === "image" && image.src ? assetAt(image.src, image.alt ?? "") : undefined;
   }).filter((asset) => !asset.media);
 
-const menu = [
+const menu = (view: ChatView) => {
+  const reveal = revealLabelOf(view.chat);
+  return [
   { id: "openLink", label: "Open link" },
   { id: "panel", label: "Open in side panel", linkSchemes: ["path", "file"] },
   { id: "editor", label: "Open in editor", linkSchemes: ["path", "file"] },
@@ -125,7 +139,9 @@ const menu = [
   { id: "copyLink", label: "Copy link" },
   { id: "copyRelative", label: "Copy relative path", linkSchemes: ["path", "file"] },
   { id: "copyPath", label: "Copy full path", linkSchemes: ["path", "file"] },
-];
+  ...(reveal ? [{ id: "reveal", label: reveal, linkSchemes: ["path", "file"] }] : []),
+  ];
+};
 
 export function Markdown(props: {
   view: ChatView;
@@ -175,6 +191,7 @@ export function Markdown(props: {
     if (id === "editor") void openFavorite(props.view.chat, file.path, placeOf(file));
     if (id === "save") void saveCopyOf(props.view.chat, file.path);
     if (id === "copyRelative") await Clipboard.writeText(relativePath(props.view.chat, file.path) ?? (await fullPath(props.view.chat, file.path)));
+    if (id === "reveal") revealIn(props.view.chat, file.path);
     if (id === "copyPath") await Clipboard.writeText(await fullPath(props.view.chat, file.path));
   };
   return (
@@ -212,7 +229,7 @@ export function Markdown(props: {
           link={context.link?.url}
         />
       )}
-      contextMenu={menu}
+      contextMenu={menu(props.view)}
       onLinkPress={(event) => pressed(event.url, event.modifiers.control)}
       onContextMenuSelect={(event) => void chosen(event.id, event.url)}
     />

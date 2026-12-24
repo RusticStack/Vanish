@@ -52,6 +52,7 @@ pub(crate) struct Server {
     pub target: Rc<ServerTarget>,
     pub connection: ConnectionStatus,
     pub config: Option<Arc<ServerConfig>>,
+    pub clock_ahead: i64,
     pub shell: ShellStore,
     pub session: watch::Sender<Option<Rc<Session>>>,
     pub control: mpsc::Sender<Control>,
@@ -240,6 +241,7 @@ impl Server {
             url: self.target.url.clone(),
             connection: self.connection.clone(),
             config: self.config.clone(),
+            clock_ahead: self.clock_ahead,
             chats: ChatList::clone(&self.shell.view),
             notifications_error: self.notifications_error.clone(),
         }

@@ -736,7 +736,7 @@ fn working_row(
 }
 
 /// The last line the agent wrote or thought in its current response.
-fn newest_words(entries: &[Entry]) -> Option<Text> {
+pub(crate) fn newest_words(entries: &[Entry]) -> Option<Text> {
     let from = folds::last_response_boundary(entries).map_or(0, |at| at + 1);
     entries[from..].iter().rev().find_map(|entry| {
         let text = match entry.item() {

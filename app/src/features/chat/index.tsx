@@ -148,10 +148,12 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
         onFocus={() => own.set(true)}
         onBlur={() => own.set(false)}
         onKeyDown={(event) => {
-          // Whoever types here writes to the agent.
+          // Whoever types or pastes here writes to the agent.
+          if (!own() || view.embedded || event.isComposing) return;
           const { control, alt, platform, altGraph } = event.modifiers;
-          const types = event.key.length === 1 && !platform && (altGraph || (!control && !alt)) && !event.isComposing;
-          if (types && own() && !view.embedded) focusRegion("composer", event.key);
+          const types = event.key.length === 1 && !platform && (altGraph || (!control && !alt));
+          if (types) focusRegion("composer", { text: event.key });
+          else if (event.key.toLowerCase() === "v" && (control || platform) && !alt) focusRegion("composer", "paste");
         }}
         onSelectionChange={(event) => selected.selected.set(event.text ? event : null)}
       >

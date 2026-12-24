@@ -5,8 +5,9 @@ import { scopedRegistry } from "./scoped";
 const order = ["sidebar", "chat", "composer", "panel", "terminal"] as const;
 export type Region = (typeof order)[number];
 
-/** `typed` is what the user typed elsewhere: a field takes it as well. */
-type Focus = (typed?: string) => void;
+/** What the user did elsewhere that a field takes as well. */
+export type Typed = { text: string } | "paste";
+type Focus = (typed?: Typed) => void;
 
 interface Target {
   focus: Focus;
@@ -21,7 +22,7 @@ export function registerRegion(region: Region, focus: Focus, focused?: () => boo
   targets.add([[region, { focus, focused }]]);
 }
 
-export function focusRegion(region: Region, typed?: string) {
+export function focusRegion(region: Region, typed?: Typed) {
   last = region;
   untracked(() => targets.pick(region))?.focus(typed);
 }

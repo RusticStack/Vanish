@@ -24,6 +24,14 @@ export function aloneChat(chat: () => ChatRef | null) {
   return alone;
 }
 
+/** Whether messages can be written to a chat. */
+export function takesMessages(chat: ChatRef) {
+  const source = new ChatAlone(chat.server, chat.thread);
+  const alone = source.now();
+  source.dispose();
+  return alone === null;
+}
+
 const words: Record<ChatLone["state"], string> = {
   queued: "Starting",
   running: "Working",

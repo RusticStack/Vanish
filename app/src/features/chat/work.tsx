@@ -6,11 +6,12 @@ import { Button, ContextMenu, cx, focusRing, HoverCard, Icon, Popover, ProviderI
 import { openAgents } from "../subagents/data";
 import { AgentCard } from "../subagents/parts";
 import { Detail } from "./details";
-import { openChat, opens, openWeb, places, serverLabel } from "./links";
+import { openChat, opens, places, serverLabel } from "./links";
 import { Counting, Follow, LineIcon, looks, prose, TextButton, Time, took, ToolIcon } from "./parts";
 import { Setup } from "./setup";
 import { SignInActions, SignInCard } from "./sign-in";
 import { once, type ChatView } from "./view";
+import { openWeb } from "./web";
 
 const row = "min-h-6 w-full flex-row items-start gap-1.5 rounded-md px-0.5 py-0.5";
 const focus = "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70";
@@ -247,7 +248,7 @@ export function Working(props: { view: ChatView; working: ChatWorking }) {
   const words = () => (
     <>
       <If when={props.working.compacting}><Icon name="minimize-2" size="xs" /></If>
-      <If when={said()} else={<Counting class="text-sm" since={props.working.startedAt ?? 0} before={props.working.compacting ? "Compacting for " : "Working for "} />}>
+      <If when={said()} else={<Counting view={props.view} class="text-sm" since={props.working.startedAt ?? 0} before={props.working.compacting ? "Compacting for " : "Working for "} />}>
         {(said) => <Text class="text-sm text-muted-foreground">{said()}</Text>}
       </If>
     </>
@@ -388,7 +389,7 @@ export function Marker(props: { view: ChatView; marker: ChatMarker }) {
   );
 }
 
-const states: Record<ChatAgent["state"], string> = {
+export const states: Record<ChatAgent["state"], string> = {
   queued: "Queued",
   running: "Running",
   waiting: "Waiting",
@@ -399,7 +400,7 @@ const states: Record<ChatAgent["state"], string> = {
 };
 export const agentRuns = (agent: ChatAgent) => agent.state === "queued" || agent.state === "running" || agent.state === "waiting";
 
-export function AgentTime(props: { agent: ChatAgent }) {
+export function AgentTime(props: { view: ChatView; agent: ChatAgent }) {
   const since = () => props.agent.startedAt ?? 0;
   return (
     <If when={props.agent.startedAt != null}>
@@ -407,14 +408,14 @@ export function AgentTime(props: { agent: ChatAgent }) {
         when={agentRuns(props.agent)}
         else={<Text class="text-xs text-muted-foreground tabular-nums">{props.agent.endedAt == null ? "" : took(props.agent.endedAt - since())}</Text>}
       >
-        <Counting since={since()} />
+        <Counting view={props.view} since={since()} />
       </If>
     </If>
   );
 }
 
 /** What an agent runs with and how it is doing. Read when the card opens. */
-function AboutAgent(props: { view: ChatView; agent: ChatAgent }) {
+export function AboutAgent(props: { view: ChatView; agent: ChatAgent }) {
   const agents = props.view.chat && openAgents(props.view.chat);
   const known = computed(() => agents?.rows.keys().map((key) => agents.rows.row(key)).find((row) => row.thread != null && row.thread === props.agent.thread));
   return (
@@ -454,7 +455,7 @@ function AgentLine(props: { view: ChatView; agent: ChatAgent }) {
       </If>
       <View class="h-6 shrink-0 flex-row items-center gap-2 pr-1">
         <If when={props.agent.server}>{(server) => <Text class="max-w-40 truncate text-xs text-muted-foreground">{`on ${serverLabel(server())}`}</Text>}</If>
-        <If when={props.agent.event} else={<AgentTime agent={props.agent} />}>
+        <If when={props.agent.event} else={<AgentTime view={props.view} agent={props.agent} />}>
           {(event) => <Text class="text-xs text-muted-foreground tabular-nums">{event()}</Text>}
         </If>
         <If

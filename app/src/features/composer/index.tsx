@@ -301,7 +301,8 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     if (!mine()) return;
     registerRegion("composer", (typed) => {
       focusField();
-      if (typed) field?.insert(typed);
+      if (typed === "paste") field?.paste();
+      else if (typed) field?.insert(typed.text);
     }, fieldFocused);
   });
   const stop = () => {

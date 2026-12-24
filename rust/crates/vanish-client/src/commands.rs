@@ -762,6 +762,7 @@ pub(crate) async fn send_message(
         message_id: message_id.clone(),
         text: message.text.clone(),
         attachments: Arc::new(shown),
+        context: message.context.clone().map(Arc::new),
         created_at: crate::time::now(),
     };
     add_pending(&core, &chat, pending, message.new_chat.is_some());

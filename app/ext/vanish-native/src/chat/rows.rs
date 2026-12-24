@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use nsh_core::prelude::*;
-use serde::Serialize;
+use serde::{Deserialize as _, Serialize};
 use serde_json::Value;
 use vanish_client::chat::{ChatData, handoff_sides, switch_label};
 use vanish_client::contracts::{self, OrchestrationV2TurnItem as Item};
@@ -154,6 +154,22 @@ pub struct ChatFile {
     pub size: SharedString,
     /// It is a long text the user pasted, and its name says nothing.
     pub pasted: bool,
+    pub shot: Option<ChatShot>,
+}
+
+/// The window a picture was taken of.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatShot {
+    pub app: SharedString,
+    pub window: SharedString,
+    /// The app's icon, as a `data:` address.
+    pub icon: Option<SharedString>,
+    /// What the window told screen readers.
+    pub text: Option<SharedString>,
+    /// `text` is JSON: the window's elements.
+    pub tree: bool,
+    /// The window told screen readers something.
+    pub read: bool,
 }
 
 /// How a file is shown.
@@ -695,6 +711,8 @@ pub struct Context<'a> {
     pub opened: &'a HashSet<String>,
     /// Epoch milliseconds.
     pub now: i64,
+    /// The name of the user's time zone.
+    pub zone: &'a str,
     /// Chats of subagents that wait for the user.
     pub requests: &'a [(String, SubagentRequest)],
     /// The run whose workspace can be prepared again.
@@ -1336,7 +1354,9 @@ impl Context<'_> {
         #[allow(clippy::cast_possible_truncation)]
         let reset = reset.map(|at| self.timeline.format_day_aware_time(at as i64, self.now));
         let label = match (limit, reset) {
-            (true, Some(time)) => format!("Usage limit reached. Retry after {time}."),
+            (true, Some(time)) => {
+                format!("Usage limit reached. Retry after {time} ({}).", self.zone)
+            }
             (true, None) => "Usage limit reached.".to_owned(),
             (false, _) => entry.label.to_string(),
         };
@@ -1360,32 +1380,6 @@ impl Context<'_> {
         let Item::Subagent(agent) = item else {
             return None;
         };
-        let state = match wire(&agent.status).as_str() {
-            "pending" => ChatAgentState::Queued,
-            "running" => ChatAgentState::Running,
-            "waiting" => ChatAgentState::Waiting,
-            "idle" => ChatAgentState::Idle,
-            "completed" => ChatAgentState::Completed,
-            "failed" => ChatAgentState::Failed,
-            _ => ChatAgentState::Stopped,
-        };
-        let active = matches!(
-            state,
-            ChatAgentState::Queued | ChatAgentState::Running | ChatAgentState::Waiting
-        );
-        let title = agent_title(agent.title.as_deref().unwrap_or_default());
-        let (first, second) = if active {
-            (&agent.progress, &agent.result)
-        } else {
-            (&agent.result, &agent.progress)
-        };
-        let detail = first
-            .as_deref()
-            .filter(|text| !text.trim().is_empty())
-            .or(second.as_deref());
-        let detail = detail.map(one_line).filter(|text| {
-            !text.is_empty() && *text != title && !text.starts_with("Child task ended with status")
-        });
         let child = agent.child_thread_id.as_ref().map(|id| id.as_str());
         let request = self
             .requests
@@ -1395,28 +1389,7 @@ impl Context<'_> {
             SubagentRequest::Approval => "Needs approval",
             SubagentRequest::UserInput => "Needs input",
         });
-        Some(ChatAgent {
-            id: shared(agent.id.as_str()),
-            title: shared(&title),
-            provider: driver(agent.driver.as_str()),
-            state,
-            needs: needs.map(Into::into),
-            detail: detail.map(shared),
-            event: None,
-            started_at: agent.started_at.map(|at| number(at.epoch_millis())),
-            ended_at: agent.completed_at.map(|at| number(at.epoch_millis())),
-            thread: child
-                .or(agent
-                    .remote_child
-                    .as_ref()
-                    .map(|chat| chat.thread_id.as_str()))
-                .map(shared),
-            server: agent
-                .remote_child
-                .as_ref()
-                .filter(|_| child.is_none())
-                .and_then(|chat| (self.server_of)(chat.environment_id.as_str())),
-        })
+        subagent(item, needs, self.server_of)
     }
 }
 
@@ -1450,6 +1423,66 @@ pub fn one_line(text: &str) -> String {
         line.push_str(word);
     }
     line
+}
+
+/// A subagent as it stands. `needs` is what it waits for.
+pub fn subagent(
+    item: &Item,
+    needs: Option<&'static str>,
+    server_of: &dyn Fn(&str) -> Option<SharedString>,
+) -> Option<ChatAgent> {
+    let Item::Subagent(agent) = item else {
+        return None;
+    };
+    let state = match wire(&agent.status).as_str() {
+        "pending" => ChatAgentState::Queued,
+        "running" => ChatAgentState::Running,
+        "waiting" => ChatAgentState::Waiting,
+        "idle" => ChatAgentState::Idle,
+        "completed" => ChatAgentState::Completed,
+        "failed" => ChatAgentState::Failed,
+        _ => ChatAgentState::Stopped,
+    };
+    let active = matches!(
+        state,
+        ChatAgentState::Queued | ChatAgentState::Running | ChatAgentState::Waiting
+    );
+    let title = agent_title(agent.title.as_deref().unwrap_or_default());
+    let (first, second) = if active {
+        (&agent.progress, &agent.result)
+    } else {
+        (&agent.result, &agent.progress)
+    };
+    let detail = first
+        .as_deref()
+        .filter(|text| !text.trim().is_empty())
+        .or(second.as_deref());
+    let detail = detail.map(one_line).filter(|text| {
+        !text.is_empty() && *text != title && !text.starts_with("Child task ended with status")
+    });
+    let child = agent.child_thread_id.as_ref().map(|id| id.as_str());
+    Some(ChatAgent {
+        id: shared(agent.id.as_str()),
+        title: shared(&title),
+        provider: driver(agent.driver.as_str()),
+        state,
+        needs: needs.map(Into::into),
+        detail: detail.map(shared),
+        event: None,
+        started_at: agent.started_at.map(|at| number(at.epoch_millis())),
+        ended_at: agent.completed_at.map(|at| number(at.epoch_millis())),
+        thread: child
+            .or(agent
+                .remote_child
+                .as_ref()
+                .map(|chat| chat.thread_id.as_str()))
+            .map(shared),
+        server: agent
+            .remote_child
+            .as_ref()
+            .filter(|_| child.is_none())
+            .and_then(|chat| server_of(chat.environment_id.as_str())),
+    })
 }
 
 /// `/root/a/some_name` is `Some Name`; `Subagent: x` is `x`.
@@ -1636,6 +1669,31 @@ pub(super) fn file(attachment: &impl Serialize) -> Option<ChatFile> {
         pasted: value
             .pointer("/source/_tag")
             .is_some_and(|tag| tag == "pasted-text"),
+        shot: value.get("source").and_then(shot),
+    })
+}
+
+fn shot(source: &Value) -> Option<ChatShot> {
+    use contracts::SnapShotAccessibility as Told;
+    let source = contracts::SnapShotSource::deserialize(source).ok()?;
+    let told = source.accessibility.as_ref();
+    let tree = matches!(told, Some(Told::ElementTree(_)));
+    let plain = match told {
+        Some(Told::FlatText(told)) => Some(told.text.trim()),
+        _ => source.accessible_text.as_deref().map(str::trim),
+    };
+    let plain = plain.filter(|text| !text.is_empty());
+    let text = match told {
+        Some(told) if tree => serde_json::to_string_pretty(told).ok().map(shared),
+        _ => plain.map(shared),
+    };
+    Some(ChatShot {
+        app: shared(&source.app_name),
+        window: shared(&source.window_title),
+        icon: source.app_icon_data_url.as_ref().map(shared),
+        read: told.is_some() || text.is_some(),
+        text,
+        tree,
     })
 }
 
