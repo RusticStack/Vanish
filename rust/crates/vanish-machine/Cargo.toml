@@ -37,6 +37,9 @@ windows-sys = { version = "0.101", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+netwatcher = "0.8.0"
+
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1.7", features = ["fs", "param", "process"] }
 

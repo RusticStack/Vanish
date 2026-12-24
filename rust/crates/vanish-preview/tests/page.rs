@@ -59,7 +59,7 @@ impl Observer for Notes {
             PageEvent::Response { status, method, .. } => format!("{method} {status}"),
             PageEvent::RequestFailed { error, .. } => format!("failed {error}"),
             PageEvent::Loaded => "loaded".to_owned(),
-            PageEvent::Popup(page) => format!("popup {}", page.url()),
+            PageEvent::Popup(window) => format!("popup {}", window.take().url()),
             PageEvent::Download(download) => format!("download {}", download.suggested_name),
             PageEvent::Crashed => "crashed".to_owned(),
             PageEvent::Closed => "closed".to_owned(),
