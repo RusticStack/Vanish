@@ -24,7 +24,16 @@ begin
   Result := '';
   Server := ExpandConstant('{app}\server\vanish.exe');
   if FileExists(Server) then
-    Exec(Server, 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    if not Exec(Server, 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+      Result := 'The server of Vanish does not end. Close Vanish, choose "Stop and quit", and try again.';
+end;
+
+// Vanish updates itself later without this installer, and Windows would go on showing the old one.
+<event('CurStepChanged')>
+procedure ForgetVersion(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#SetupSetting("AppId")}_is1', 'DisplayVersion');
 end;
 `;
 
@@ -32,7 +41,7 @@ end;
 export function installer(script, setup) {
   const changed = script.replace(/^OutputBaseFilename=.*$/m, () => `OutputBaseFilename=${setup}`)
     // Node.js and three servers: a large window finds what they have in common.
-    .replace(/^Compression=.*$/m, "Compression=lzma2/ultra64\nLZMAUseSeparateProcess=yes");
+    .replace(/^Compression=.*$/m, "Compression=lzma2/ultra64\nLZMAUseSeparateProcess=yes\nUninstallDisplayName={#SetupSetting(\"AppName\")}");
   if (!changed.includes(setup) || !changed.includes("ultra64")) throw new Error("The installer script of NSH looks different than expected.");
   return `${changed.trimEnd()}\n${sections}`;
 }
