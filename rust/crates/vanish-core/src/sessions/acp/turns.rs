@@ -15,6 +15,7 @@ use vanish_contracts::{
     TurnTokenUsage,
 };
 
+use super::AcpHost;
 use super::background::Detached;
 use super::input::{Delivery, is_compaction};
 use super::plans::{self, Change, Plans};
@@ -60,6 +61,7 @@ macro_rules! ink {
 pub(super) struct Around<'a> {
     pub now: DateTimeUtc,
     pub cwd: &'a Path,
+    pub host: &'a dyn AcpHost,
     pub ids: &'a dyn IdSource,
     /// Plans with an id, which outlive the turn.
     pub plans: &'a mut Plans,
@@ -599,7 +601,10 @@ impl Turn {
         }
         let call = self.calls.entry(id.to_owned()).or_insert_with(Call::new);
         call.stopped = self.interrupted;
-        if call.update(update) {
+        let shown = call.update(update);
+        let thread = &self.records.scope.thread_id;
+        call.complete(|tool, same| around.host.own_result(thread, tool, same));
+        if shown {
             self.show(id, around);
         }
     }

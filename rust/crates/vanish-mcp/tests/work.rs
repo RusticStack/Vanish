@@ -8,6 +8,7 @@
 
 mod support;
 
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -196,5 +197,60 @@ async fn a_workflow_is_started_once_and_answered() {
     run(json!({ "action": "signal", "runId": id, "wait": "go", "value": "yes" })).await;
     reach("completed").await;
     assert_eq!(run(read).await["run"]["result"], "yes");
+    world.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_page_is_stored_with_pictures_for_wide_and_narrow_rows() {
+    let world = World::of("threads", &json!({})).await;
+    let stored = |id: &Value, kind: &str| {
+        let name = format!("{}.{kind}", id.as_str().unwrap());
+        std::fs::read(world.root.join("state/attachments").join(name)).unwrap()
+    };
+    let chart = json!({ "html": "<h1>Costs</h1>", "title": " Costs " });
+    // Without a browser the page is still there to be opened.
+    let shown = call(&world, "html_render", chart.clone()).await;
+    let page = &shown["htmlRender"];
+    assert_eq!(
+        (&page["title"], &page["height"]),
+        (&json!("Costs"), &json!(320))
+    );
+    assert!(page.get("pictures").is_none());
+
+    world.double.browses.store(true, Ordering::Relaxed);
+    let shown = call(&world, "html_render", chart).await;
+    let page = &shown["htmlRender"];
+    let html = String::from_utf8(stored(&page["attachmentId"], "html")).unwrap();
+    assert!(html.ends_with("<h1>Costs</h1>") && html.contains("html{background"));
+    let sizes: Vec<&Value> = page["pictures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .inspect(|picture| assert!(stored(&picture["attachmentId"], "png").starts_with(b"\x89PNG")))
+        .map(|picture| &picture["width"])
+        .collect();
+    assert_eq!(sizes, [736, 360]);
+    let drawn = std::mem::take(&mut *world.double.drawn.lock().unwrap());
+    assert!(drawn.iter().all(|page| page.transparent && !page.install));
+
+    let checked = json!({ "html": "<img src=\"/nowhere/a.png\">", "width": 5 });
+    let seen = call(&world, "html_preview", checked).await;
+    assert_eq!(seen["missingImages"], json!(["/nowhere/a.png"]));
+    assert_eq!(
+        (&seen["width"], &seen["contentHeight"]),
+        (&json!(240), &json!(5000))
+    );
+
+    let ended = world.token("thread:limited", "codex");
+    let refused = json!({ "path": "/nowhere/page.html" });
+    let refused = world
+        .client
+        .call(&ended, &[], "html_preview", &refused)
+        .await;
+    let refused = refused.message().to_string();
+    assert!(
+        refused.contains("only full-access threads may pass a path"),
+        "{refused}"
+    );
     world.stop().await;
 }

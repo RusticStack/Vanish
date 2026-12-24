@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 use vanish_claude::{Claude, WorkerConfig};
 use vanish_contracts::{
@@ -137,6 +137,15 @@ impl McpSessions for Chats {
         failure: Option<McpStartupFailure>,
     ) {
         self.mcp.report_mcp_startup(thread_id, instance_id, server, failure);
+    }
+
+    fn own_result(
+        &self,
+        thread_id: &ThreadId,
+        tool: &str,
+        same: &dyn Fn(&Value) -> bool,
+    ) -> Option<Value> {
+        self.mcp.own_result(thread_id, tool, same)
     }
 
     fn has_pending_wake<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, bool> {

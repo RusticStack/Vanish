@@ -16,7 +16,7 @@ use vanish_mcp::exposure::{Exposure, TOOL_CALL, TOOL_SEARCH, list};
 
 /// The tools whose text says less than it did, for what this server does not have: another
 /// machine, the store of workflows, and the origins only other machines set.
-const SHORTER: [(&str, &[&str]); 10] = [
+const SHORTER: [(&str, &[&str]); 9] = [
     ("delegate_task", &["target"]),
     ("create_threads", &["threads"]),
     ("vanish_thread_launch", &["delegatedFrom", "workflowRun"]),
@@ -25,8 +25,7 @@ const SHORTER: [(&str, &[&str]); 10] = [
     ("vanish_project_clone", &["description"]),
     ("vanish_environment_read", &["description"]),
     ("orchestrator_capabilities", &[]),
-    // The way to show a result is not here yet, and every tab is a tab of this server.
-    ("preview_evaluate", &["description"]),
+    // Every tab is a tab of this server.
     ("vanish_preview_list", &["description"]),
 ];
 
@@ -76,7 +75,7 @@ fn names(catalog: &Catalog) -> BTreeSet<&str> {
 fn the_wording_is_kept() {
     let catalog = Catalog::load().unwrap();
     let old: Vec<Value> = serde_json::from_str(include_str!("fixtures/catalog.json")).unwrap();
-    assert_eq!(old.len() + 2, catalog.all().len());
+    assert_eq!(old.len() + 4, catalog.all().len());
     for old in old {
         let name = old["name"].as_str().unwrap();
         let tool = catalog
@@ -208,6 +207,7 @@ fn every_tool_does_something() {
         let own = [TOOL_SEARCH, TOOL_CALL].contains(&tool.name.as_str());
         assert!(
             own || tool.when == Some(When::Browser)
+                || tool.name == "html_preview"
                 || arms.contains(&format!("\"{}\" =>", tool.name)),
             "{}",
             tool.name

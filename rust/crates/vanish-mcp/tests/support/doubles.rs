@@ -33,7 +33,9 @@ use vanish_git::GitDriver;
 use vanish_github::pull::{Detail, PullRef, PullRequest};
 use vanish_http::{Body, Run, Tailscale, empty};
 use vanish_mcp::Mcp;
-use vanish_mcp::host::{Browser, BrowserAnswer, Fresh, Host, Saved, SecretError};
+use vanish_mcp::host::{
+    Browser, BrowserAnswer, Fresh, Host, PagePicture, PageShot, PictureError, Saved, SecretError,
+};
 use vanish_mcp::token::Origin;
 use vanish_projects::Enrichment;
 use vanish_settings::settings::Settings;
@@ -125,6 +127,8 @@ pub struct Double {
     pub failures: tokio::sync::watch::Sender<Vec<(ProviderInstanceId, wire::McpStartupFailure)>>,
     /// Whether there is a browser.
     pub browses: AtomicBool,
+    /// The pages it drew.
+    pub drawn: Mutex<Vec<PageShot>>,
 }
 
 impl Double {
@@ -146,6 +150,7 @@ impl Double {
             looked_at: Mutex::default(),
             failures: watch::Sender::default(),
             browses: AtomicBool::default(),
+            drawn: Mutex::default(),
         }
     }
 
@@ -668,6 +673,21 @@ impl Host for Double {
         self.failures.send_replace(failures);
     }
 
+    fn picture(&self, page: PageShot) -> BoxFuture<'_, Result<PagePicture, PictureError>> {
+        if !self.browses.load(Ordering::Relaxed) {
+            return ready(Err(PictureError("No browser".to_owned())));
+        }
+        let picture = PagePicture {
+            png: b"\x89PNG\r\n\x1a\n".to_vec(),
+            width: page.width,
+            content_height: 5000,
+            captured_height: page.max_height,
+            console: vec![json!({"level": "log", "text": "drawn"})],
+        };
+        self.drawn.lock().unwrap().push(page);
+        ready(Ok(picture))
+    }
+
     fn environment_id(&self) -> EnvironmentId {
         EnvironmentId::new("environment:recorded").unwrap()
     }
@@ -695,6 +715,7 @@ impl Host for Double {
             looked_at: Mutex::default(),
             failures: watch::Sender::default(),
             browses: AtomicBool::default(),
+            drawn: Mutex::default(),
         })
     }
 

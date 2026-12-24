@@ -55,6 +55,7 @@ macro_rules! around {
         Around {
             now: $state.shared.env.clock.now(),
             cwd: &$state.cwd,
+            host: $state.shared.host.as_ref(),
             ids: $state.shared.env.ids.as_ref(),
             plans: &mut $state.plans,
             used_tokens: $state

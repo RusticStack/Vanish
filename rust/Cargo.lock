@@ -4135,6 +4135,7 @@ dependencies = [
  "indexmap",
  "jiff",
  "oauth2",
+ "percent-encoding",
  "regex",
  "reqwest",
  "rmcp",
@@ -4157,7 +4158,6 @@ dependencies = [
  "vanish-github",
  "vanish-http",
  "vanish-projects",
- "vanish-recordings",
  "vanish-rpc",
  "vanish-settings",
  "vanish-setup",
@@ -4265,7 +4265,6 @@ dependencies = [
  "vanish-contracts",
  "vanish-core",
  "vanish-db",
- "vanish-recordings",
  "vanish-settings",
 ]
 

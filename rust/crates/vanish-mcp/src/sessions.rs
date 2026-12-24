@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use serde_json::Value;
 use tokio::sync::SetOnce;
 use vanish_contracts::{
     OrchestrationV2AppThread, OrchestrationV2DelegatedCompletionCohortDisposition as Disposition,
@@ -159,6 +160,16 @@ impl McpSessions for ChatSessions {
                 failure,
             });
         }
+    }
+
+    fn own_result(
+        &self,
+        thread_id: &ThreadId,
+        tool: &str,
+        same: &dyn Fn(&Value) -> bool,
+    ) -> Option<Value> {
+        let mcp = self.mcp.get()?.as_ref()?;
+        mcp.kept.take(thread_id, tool, same)
     }
 
     fn has_pending_wake<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, bool> {

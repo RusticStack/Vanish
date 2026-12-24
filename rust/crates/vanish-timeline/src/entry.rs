@@ -9,7 +9,7 @@ use vanish_contracts::{
 };
 
 use crate::item::{head, is_active};
-use crate::row::{HtmlRenderRow, McpAppRow, PlanStatus, Role, Source, Text};
+use crate::row::{HtmlRenderRow, McpAppRow, PagePicture, PlanStatus, Role, Source, Text};
 use crate::tool::{output, own};
 use crate::work::{Paths, Work};
 
@@ -130,6 +130,24 @@ fn measured_heights(value: Option<&Value>) -> Vec<(u32, u32)> {
     heights
 }
 
+fn pictures(value: Option<&Value>) -> Vec<PagePicture> {
+    let size = |value: &Value| {
+        let size = value.as_u64().filter(|size| (1..=10_000).contains(size))?;
+        u32::try_from(size).ok()
+    };
+    let pictures = value.and_then(Value::as_array).into_iter().flatten();
+    pictures
+        .take(4)
+        .filter_map(|picture| {
+            Some(PagePicture {
+                attachment_id: bounded(picture.get("attachmentId")?)?.into(),
+                width: size(picture.get("width")?)?,
+                height: size(picture.get("height")?)?,
+            })
+        })
+        .collect()
+}
+
 /// The completed `html_render` call's page.
 fn html_render(tool_name: &str, result: &Value) -> Option<HtmlRenderRow> {
     if own::tool_id(tool_name)? != "html_render" {
@@ -148,6 +166,7 @@ fn html_render(tool_name: &str, result: &Value) -> Option<HtmlRenderRow> {
         title: if title.is_empty() { "HTML" } else { title }.into(),
         height: clamp_height(render.get("height")?.as_f64()?),
         heights: measured_heights(render.get("heights")),
+        pictures: pictures(render.get("pictures")),
     })
 }
 

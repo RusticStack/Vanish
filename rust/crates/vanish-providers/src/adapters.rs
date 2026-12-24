@@ -10,6 +10,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use serde_json::Value;
 use tokio::task::{AbortHandle, JoinHandle};
 use vanish_acp::{Agent, SessionInfo, SessionOptions};
 use vanish_claude::event::RateLimit;
@@ -141,6 +142,15 @@ impl McpSessions for Link {
             .report_mcp_startup(thread_id, instance_id, server, failure);
     }
 
+    fn own_result(
+        &self,
+        thread_id: &ThreadId,
+        tool: &str,
+        same: &dyn Fn(&Value) -> bool,
+    ) -> Option<Value> {
+        self.host.own_result(thread_id, tool, same)
+    }
+
     fn has_pending_wake<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, bool> {
         self.host.has_pending_wake(thread_id)
     }
@@ -258,6 +268,15 @@ impl McpSessions for ClaudeLink {
     ) {
         self.link
             .report_mcp_startup(thread_id, instance_id, server, failure);
+    }
+
+    fn own_result(
+        &self,
+        thread_id: &ThreadId,
+        tool: &str,
+        same: &dyn Fn(&Value) -> bool,
+    ) -> Option<Value> {
+        self.link.own_result(thread_id, tool, same)
     }
 
     fn has_pending_wake<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, bool> {
