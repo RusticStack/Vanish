@@ -369,6 +369,13 @@ export const maintenance = page("maintenance", [
         server: "backgroundActivity",
       },
       {
+        id: "autostart",
+        title: "Start the server with its computer",
+        description: "The server starts when you sign in to its computer, and again after a crash. Scheduled tasks run, and your other devices reach it, while the app is closed.",
+        terms: "service login boot background autostart task scheduler systemd",
+        kind: "custom",
+      },
+      {
         id: "keep-awake-while-agents-work",
         title: "Keep awake while agents work",
         description: "Keep the computer from going to sleep while an agent works. Closing the lid still puts it to sleep.",
