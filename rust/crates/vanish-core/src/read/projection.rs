@@ -6,8 +6,8 @@ use std::collections::{HashMap, HashSet};
 use vanish_contracts::{
     OrchestrationV2AppThread, OrchestrationV2AppThreadForkedFrom, OrchestrationV2ProjectedTurnItem,
     OrchestrationV2ProjectedTurnItemVisibility as Shown, OrchestrationV2Run,
-    OrchestrationV2RunAttempt, OrchestrationV2ThreadProjection, OrchestrationV2TurnItem as TurnItem,
-    ThreadId,
+    OrchestrationV2RunAttempt, OrchestrationV2ThreadProjection,
+    OrchestrationV2TurnItem as TurnItem, ThreadId,
 };
 use vanish_db::rusqlite::Connection;
 
@@ -62,8 +62,7 @@ impl Visibility {
                 status = "cancelled";
             }
             let rolled_back = status == "rolled_back";
-            let held =
-                status == "queued" || (status == "cancelled" && run.started_at.is_none());
+            let held = status == "queued" || (status == "cancelled" && run.started_at.is_none());
             if rolled_back || held {
                 hidden.insert(run.id.as_str().to_owned(), rolled_back);
             }
@@ -278,7 +277,8 @@ fn inherited_rows(
         .shown
         .into_iter()
         .filter(|row| {
-            items::thread_id(&row.item) != &source.thread.id || matches!(row.item, TurnItem::Fork(_))
+            items::thread_id(&row.item) != &source.thread.id
+                || matches!(row.item, TurnItem::Fork(_))
         })
         .map(|mut row| {
             row.visibility = Shown::Inherited;

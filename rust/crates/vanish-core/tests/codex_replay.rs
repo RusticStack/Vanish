@@ -164,7 +164,9 @@ impl Matcher {
                     }
                 }
                 b.iter()
-                    .find(|(key, value)| !a.contains_key(*key) && !value.is_null() && !defaulted(key, value))
+                    .find(|(key, value)| {
+                        !a.contains_key(*key) && !value.is_null() && !defaulted(key, value)
+                    })
                     .map(|(key, value)| format!("{path}.{key}: not recorded, got {}", brief(value)))
             }
             (Value::Array(a), Value::Array(b)) if a.len() == b.len() => a
@@ -351,7 +353,9 @@ fn mcp_session(params: &Value) -> Option<McpSession> {
     let config = &params["config"];
     let t3 = &config["mcp_servers.vanish"];
     let context = &params["additionalContext"];
-    let tools = context["vanish_tools"]["value"].as_str().unwrap_or_default();
+    let tools = context["vanish_tools"]["value"]
+        .as_str()
+        .unwrap_or_default();
     let mut session = McpSession {
         endpoint: "http://127.0.0.1:43123/mcp".to_owned(),
         browser_tools: tools.contains("T3 Code browser"),
@@ -364,7 +368,9 @@ fn mcp_session(params: &Value) -> Option<McpSession> {
     }
     if let Some(url) = t3["url"].as_str() {
         url.clone_into(&mut session.endpoint);
-        let header = t3["http_headers"]["Authorization"].as_str().unwrap_or_default();
+        let header = t3["http_headers"]["Authorization"]
+            .as_str()
+            .unwrap_or_default();
         session.authorization = Redacted::new(header.to_owned());
     }
     Some(session)
@@ -639,7 +645,11 @@ impl Replay {
         }
     }
 
-    async fn session(&mut self, s: u64, thread: &Value) -> Result<Arc<dyn ProviderSession>, String> {
+    async fn session(
+        &mut self,
+        s: u64,
+        thread: &Value,
+    ) -> Result<Arc<dyn ProviderSession>, String> {
         self.opened(s).await?;
         let recorded = self.recorded(s);
         let id = if thread.is_null() {
@@ -650,7 +660,12 @@ impl Replay {
         recorded
             .sessions
             .get(&id)
-            .or_else(|| recorded.latest.as_ref().and_then(|id| recorded.sessions.get(id)))
+            .or_else(|| {
+                recorded
+                    .latest
+                    .as_ref()
+                    .and_then(|id| recorded.sessions.get(id))
+            })
             .cloned()
             .ok_or_else(|| format!("no open session for {id:?}: {:?}", recorded.opened))
     }
@@ -746,9 +761,9 @@ impl Replay {
                 let turn = read(&args["providerTurnId"], "providerTurnId")?;
                 let restart = args["requestRuntimeRestart"].as_bool().unwrap_or_default();
                 let session = self.session(s, &args["providerThread"]).await?;
-                Outcome::Unit(tokio::spawn(
-                    async move { session.interrupt(turn, restart).await },
-                ))
+                Outcome::Unit(tokio::spawn(async move {
+                    session.interrupt(turn, restart).await
+                }))
             }
             "respondToRuntimeRequest" => {
                 let answer = RequestAnswer {
@@ -800,7 +815,9 @@ impl Replay {
             "applyThreadTitle" => {
                 let title = args["title"].as_str().unwrap_or_default().to_owned();
                 let session = self.session(s, &args["providerThread"]).await?;
-                Outcome::Unit(tokio::spawn(async move { session.apply_title(title).await }))
+                Outcome::Unit(tokio::spawn(
+                    async move { session.apply_title(title).await },
+                ))
             }
             "unloadThread" => {
                 if args["archive"] == true {
@@ -954,7 +971,9 @@ impl Replay {
                     return Ok(());
                 };
                 let frame = match &row["err"] {
-                    Value::Null => json!({ "id": id, "result": complete(self.matcher.translate(&row["ok"])) }),
+                    Value::Null => {
+                        json!({ "id": id, "result": complete(self.matcher.translate(&row["ok"])) })
+                    }
                     error if error["tag"] == "Interrupted" => return Ok(()),
                     error => json!({ "id": id, "error": {
                         "code": error["code"].as_i64().unwrap_or(-32603),
@@ -1040,16 +1059,16 @@ impl Replay {
                 decoded(&mut actual);
                 let what = kind.as_str().unwrap_or_default().to_owned();
                 match self.matcher.differ(&expected, &actual, &what) {
-                    Some(difference) if actual["type"] != kind => Err(format!(
-                        "recorded {}, got {}",
-                        brief(&expected),
-                        brief(&actual)
-                    )
-                    .replace('\n', " ")
-                        + &format!(" ({difference})")),
-                    Some(difference) if std::env::var_os("VANISH_CODEX_SHOW").is_some() => Err(
-                        format!("{difference} :: {actual}").replace('\n', " "),
-                    ),
+                    Some(difference) if actual["type"] != kind => {
+                        Err(
+                            format!("recorded {}, got {}", brief(&expected), brief(&actual))
+                                .replace('\n', " ")
+                                + &format!(" ({difference})"),
+                        )
+                    }
+                    Some(difference) if std::env::var_os("VANISH_CODEX_SHOW").is_some() => {
+                        Err(format!("{difference} :: {actual}").replace('\n', " "))
+                    }
                     Some(difference) => Err(difference),
                     None => Ok(()),
                 }
@@ -1107,7 +1126,10 @@ async fn replay(rows: &[Value]) -> Result<(), String> {
     for (at, row) in rows.iter().enumerate() {
         replay.step(row, &rows[at + 1..]).await.map_err(|error| {
             let kind = row["k"].as_str().unwrap_or_default();
-            let what = row["method"].as_str().or(row["m"].as_str()).unwrap_or_default();
+            let what = row["method"]
+                .as_str()
+                .or(row["m"].as_str())
+                .unwrap_or_default();
             format!("line {at} ({kind} {what}): {error}")
         })?;
     }
@@ -1146,7 +1168,11 @@ fn replays_the_codex_adapter_tests() {
             Err(error) => failures.push(format!("## {name}\n{error}")),
         }
     }
-    println!("{passed} passed, {} skipped, {} failed", skipped.len(), failures.len());
+    println!(
+        "{passed} passed, {} skipped, {} failed",
+        skipped.len(),
+        failures.len()
+    );
     for line in skipped {
         println!("skipped {line}");
     }

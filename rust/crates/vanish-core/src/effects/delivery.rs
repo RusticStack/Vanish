@@ -10,7 +10,9 @@ use vanish_contracts::{
     OrchestrationV2Run, OrchestrationV2RunAttempt, ThreadTokenUsageSnapshot, TurnItemId,
 };
 
-use crate::decide::handoff::history::{self, SelectInput, history_cost, render_history, select_history};
+use crate::decide::handoff::history::{
+    self, SelectInput, history_cost, render_history, select_history,
+};
 use crate::model::Error;
 
 use super::checkpoint::record;
@@ -138,7 +140,9 @@ pub(super) fn latest_native_usage<'a>(
             continue;
         };
         let reported = |turn: &OrchestrationV2ProviderTurn| {
-            turn.token_usage.as_ref().map(|usage| usage.updated_at.clone())
+            turn.token_usage
+                .as_ref()
+                .map(|usage| usage.updated_at.clone())
         };
         if wire(&run.status) == "rolled_back"
             || latest.is_some_and(|(found, _)| reported(found) >= reported(turn))
@@ -219,11 +223,9 @@ pub(super) enum Refused {
 
 pub(super) const UNCERTAIN_DELIVERY: &str =
     "Historical context delivery is uncertain; replace the native thread before retrying.";
-pub(super) const BUDGET_EXCEEDED: &str =
-    "The request leaves too little context for a provider handoff. Shorten the request or use \
+pub(super) const BUDGET_EXCEEDED: &str = "The request leaves too little context for a provider handoff. Shorten the request or use \
      a larger-context model; the current request has not been truncated.";
-pub(super) const BACKGROUND_WORK: &str =
-    "The target provider still has background work running. Wait for it to finish or stop it \
+pub(super) const BACKGROUND_WORK: &str = "The target provider still has background work running. Wait for it to finish or stop it \
      before retrying the handoff.";
 
 fn summary_line(handoff: &OrchestrationV2ContextHandoff) -> String {
@@ -417,13 +419,14 @@ impl Prepared {
                                 .collect()
                         }
                     };
-                    let delivery: OrchestrationV2ContextHandoffDelivery = record(serde_json::json!({
-                        "nativeThreadId": native,
-                        "status": status,
-                        "runId": run_id,
-                        "omittedItemIds": ids(true),
-                        "itemIds": ids(false),
-                    }))?;
+                    let delivery: OrchestrationV2ContextHandoffDelivery =
+                        record(serde_json::json!({
+                            "nativeThreadId": native,
+                            "status": status,
+                            "runId": run_id,
+                            "omittedItemIds": ids(true),
+                            "itemIds": ids(false),
+                        }))?;
                     marked.delivery = Some(delivery);
                 }
                 Ok(marked)

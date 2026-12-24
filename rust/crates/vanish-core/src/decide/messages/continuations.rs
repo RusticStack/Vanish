@@ -18,7 +18,10 @@ pub(super) fn usage_limit_still_due(
     let run = thread_state::usage_limit_blocked_run(runs, &errors, None);
     let recovery = thread.limit_recovery.clone().flatten();
     let pending = pending_request(view, &thread.id)?;
-    let snoozed = thread.snoozed_until.flatten().is_some_and(|until| until > now);
+    let snoozed = thread
+        .snoozed_until
+        .flatten()
+        .is_some_and(|until| until > now);
     let due = match (run, &recovery) {
         (Some(run), Some(recovery)) => {
             Some(&run.id) == command.usage_limit_continuation_of_run_id.as_ref()

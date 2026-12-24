@@ -4,5 +4,5 @@ pub(crate) mod activity;
 pub(crate) mod command;
 mod command_args;
 pub(crate) mod output;
-pub(crate) mod t3;
-mod t3_table;
+pub(crate) mod own;
+mod own_table;

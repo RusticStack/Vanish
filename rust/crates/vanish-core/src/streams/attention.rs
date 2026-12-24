@@ -15,8 +15,7 @@ use vanish_rpc::Json;
 use super::feed::{Outlet, Stop, json};
 use crate::model::{
     ATTENTION_KEEP_DAYS, ATTENTION_KEEP_ROWS, ATTENTION_QUEUE, ATTENTION_TEXT_LIMIT,
-    AttentionInput, AttentionItem, AttentionKind, DomainEvent, Error, EventExt as _,
-    StoredEvent,
+    AttentionInput, AttentionItem, AttentionKind, DomainEvent, Error, EventExt as _, StoredEvent,
 };
 use crate::store::{Store, decode, reads};
 
@@ -215,12 +214,9 @@ fn waiting_note(item: &TurnItem) -> Option<Note> {
             &item.status,
             format!("{}: {}", item.label, item.reason),
         ),
-        TurnItem::LinkRequest(item) => (
-            &item.thread_id,
-            &item.id,
-            &item.status,
-            item.reason.clone(),
-        ),
+        TurnItem::LinkRequest(item) => {
+            (&item.thread_id, &item.id, &item.status, item.reason.clone())
+        }
         TurnItem::HandoffRequest(item) => (
             &item.thread_id,
             &item.id,
@@ -495,16 +491,19 @@ fn rows(conn: &Connection, filter: &str, after: i64, limit: usize) -> Result<Vec
     );
     let found = conn
         .prepare_cached(&sql)?
-        .query_map(params![after, i64::try_from(limit).unwrap_or(i64::MAX)], |row| {
-            Ok(Row {
-                seq: u64::try_from(row.get::<_, i64>(0)?).unwrap_or(0),
-                thread_id: row.get(1)?,
-                kind: row.get(2)?,
-                ref_id: row.get(3)?,
-                title: row.get(4)?,
-                text: row.get(5)?,
-            })
-        })?
+        .query_map(
+            params![after, i64::try_from(limit).unwrap_or(i64::MAX)],
+            |row| {
+                Ok(Row {
+                    seq: u64::try_from(row.get::<_, i64>(0)?).unwrap_or(0),
+                    thread_id: row.get(1)?,
+                    kind: row.get(2)?,
+                    ref_id: row.get(3)?,
+                    title: row.get(4)?,
+                    text: row.get(5)?,
+                })
+            },
+        )?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(found)
 }

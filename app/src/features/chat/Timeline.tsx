@@ -3,6 +3,7 @@ import { cleanup, computed, effect, List, reduceMotion, signal, View, type ListR
 import { chatKey, setting } from "../../shell/api";
 import { provideChatScroll } from "../../shell/chat-scroll";
 import { keyContext } from "../../shell/keys/context";
+import { cx } from "../../ui";
 import { Foot, Head } from "./edges";
 import { Row } from "./Row";
 import { once, type ChatView } from "./view";
@@ -12,11 +13,18 @@ import { widths } from "./widths";
 const NEAR = 40;
 /** Room above a row that was jumped to. */
 const ABOVE = 24;
-/** What stays in view of the page before. */
-const KEPT = 36;
 
 /** Where the reader was in each chat, while the app runs; none means at the end. */
 const places = new Map<string, { row: string; offset: number }>();
+
+// By then the rows around a place are measured.
+const SETTLED = 1000;
+/** What of the old page stays in view when a page key turns it. */
+const KEPT = 36;
+/** A page key pressed again this soon goes on from where the last one leads. */
+const HELD = 400;
+/** The way to the end takes less than this. */
+const ENDED = 500;
 
 export interface Position {
   /** The reader is away from the end. */
@@ -24,6 +32,17 @@ export interface Position {
   /** The key of the first row in view. */
   first: () => string | null;
   toEnd: () => void;
+  /** One screen up or down. */
+  page: (step: -1 | 1) => void;
+  /** The first message, after everything before it is loaded. */
+  toStart: () => void;
+}
+
+/** Where a chat opens for the first time: at its end, or at the last message, as the settings say. */
+function lastMessage(view: ChatView) {
+  if (!once(() => setting("openThreadsAtLastUserMessage"))) return undefined;
+  const last = once(view.marks).at(-1);
+  return last && { row: last.key, offset: 0 };
 }
 
 export function Timeline(props: { view: ChatView; onReady: (position: Position) => void }) {
@@ -38,16 +57,54 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position) 
   let offset = 0;
   let shown = 0;
   let content = 0;
+  // The content's height at the last scroll: rows that are measured move the offset as well.
+  let scrolled = 0;
   let measuring = false;
+  // It scrolled on while it was measured.
+  let stale = false;
+
+  const start = (id === null ? undefined : places.get(id)) ?? lastMessage(view);
+  const startAt = start ? once(view.rows.keys).indexOf(start.row) : -1;
+  // The way back to where the reader was. A row that is not measured yet counts as its estimate, so
+  // the list lands wrong when the place is further into it: asked again until all is measured.
+  let back = start && startAt >= 0 ? { ...start, seen: 0 } : null;
+  const hidden = signal(back !== null);
+  let asked = false;
+  const goBack = (node: ListRef) => {
+    if (!back) return;
+    asked = true;
+    node.scrollToIndex({ index: startAt, viewOffset: -back.offset, animated: false });
+  };
+  const arrived = () => {
+    back = null;
+    hidden.set(false);
+  };
+  if (back) {
+    const timer = setTimeout(arrived, SETTLED);
+    cleanup(() => clearTimeout(timer));
+  }
 
   const place = async () => {
+    stale = true;
     if (measuring || !list) return;
     measuring = true;
-    const at = await list.measureScrollPosition();
+    let at: Awaited<ReturnType<ListRef["measureScrollPosition"]>> = null;
+    while (stale) {
+      stale = false;
+      at = await list.measureScrollPosition();
+    }
     measuring = false;
-    const row = at && view.rows.keys()[at.index];
-    if (!row) return;
+    const row = at ? view.rows.keys()[at.index] : undefined;
+    if (!at || !row) return;
     first.set(row);
+    if (back) {
+      const there = row === back.row && Math.abs(at.offset - back.offset) <= 1;
+      // Too little comes after the place to bring it to the top: the end is as far as it goes.
+      const atEnd = content - offset - shown <= 1 && once(view.rows.keys).indexOf(row) <= startAt;
+      if (atEnd || (there && ++back.seen > 1)) hidden.set(false);
+      if (!there) goBack(list);
+      return;
+    }
     if (id === null) return;
     if (once(away)) places.set(id, { row, offset: at.offset });
     else places.delete(id);
@@ -61,10 +118,54 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position) 
     void place();
   };
 
+  // On the way to the first message, which may still have to be loaded.
+  const climbing = signal(false);
+  // A row that is measured on the way moves the end, and the list stops where it was.
+  let ending: number | null = null;
+  const stay = () => {
+    if (ending !== null) clearTimeout(ending);
+    ending = null;
+  };
+  cleanup(stay);
   const toEnd = () => {
+    climbing.set(false);
     held.set(null);
     list?.scrollToEnd({ animated: !reduceMotion() });
+    stay();
+    ending = setTimeout(() => {
+      ending = null;
+      if (content - offset - shown > 1) list?.scrollToEnd({ animated: false });
+    }, ENDED);
   };
+  // Counted from the end: rows above change their height when they are measured.
+  let aim = { rest: 0, time: 0 };
+  const page = (step: -1 | 1) => {
+    climbing.set(false);
+    const last = Math.max(0, content - shown);
+    const from = Date.now() - aim.time < HELD ? last - aim.rest : offset;
+    const to = Math.max(0, Math.min(last, from + step * Math.max(KEPT, shown - KEPT)));
+    aim = { rest: last - to, time: Date.now() };
+    if (step > 0 && to >= last) toEnd();
+    else {
+      stay();
+      held.set({ height: 0 });
+      list?.scrollToOffset({ offset: to, animated: !reduceMotion() });
+    }
+  };
+  const toStart = () => climbing.set(true);
+  effect(() => {
+    if (!climbing()) return;
+    const now = view.state();
+    if (now.loadingEarlier) return;
+    if (now.hasEarlier && now.earlierError == null) {
+      view.feed.loadEarlier();
+      return;
+    }
+    stay();
+    held.set({ height: 0 });
+    list?.scrollToOffset({ offset: 0, animated: !reduceMotion() });
+    climbing.set(false);
+  });
   view.hold = () => held.set({ height: content });
   view.goTo = (key) => {
     const index = once(view.rows.keys).indexOf(key);
@@ -77,16 +178,13 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position) 
     view.goTo = () => {};
   });
 
-  const start = id === null ? undefined : places.get(id);
-  const startAt = start ? once(view.rows.keys).indexOf(start.row) : -1;
-  props.onReady({ away, first, toEnd });
+  props.onReady({ away, first, toEnd, page, toStart });
+  // The message field has the page keys while the user writes.
   if (view.chat) {
     provideChatScroll(view.chat, (to) => {
-      const page = Math.max(0, shown - KEPT) * (to === "pageUp" ? -1 : 1);
-      const next = to === "start" ? 0 : Math.max(0, offset + page);
-      if (to === "end" || next >= content - shown) return toEnd();
-      held.set({ height: 0 });
-      list?.scrollToOffset({ offset: next, animated: !reduceMotion() });
+      if (to === "start") toStart();
+      else if (to === "end") toEnd();
+      else page(to === "pageUp" ? -1 : 1);
     });
   }
   // A message sent from here is followed wherever the reader was.
@@ -103,11 +201,11 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position) 
     <List
       ref={(node: ListRef) => {
         list = node;
-        if (start && startAt >= 0) node.scrollToIndex({ index: startAt, viewOffset: -start.offset, animated: false });
+        goBack(node);
       }}
       each={view.rows.keys()}
       keyExtractor={(key) => key}
-      class="flex-1"
+      class={cx("flex-1", hidden() && "opacity-0")}
       contentClass={view.embedded ? "px-3" : "px-3 sm:px-12"}
       estimatedItemSize={90}
       fadingEdgeLength={{ start: 24, end: 0 }}
@@ -122,9 +220,14 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position) 
         if (now.hasEarlier && !now.loadingEarlier && now.earlierError == null) view.feed.loadEarlier();
       }}
       onScroll={(event) => {
+        // Neither the way back nor a row that was measured: the reader scrolled.
+        const still = event.contentSize.height === scrolled;
+        if (back && !asked && still && event.offset.y !== offset) arrived();
+        asked = false;
+        if (still && event.offset.y < offset) stay();
         offset = event.offset.y;
         shown = event.size.height;
-        content = event.contentSize.height;
+        content = scrolled = event.contentSize.height;
         settle();
       }}
       onContentSizeChange={(event) => {

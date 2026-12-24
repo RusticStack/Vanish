@@ -13,7 +13,9 @@ use vanish_contracts::{
 use crate::entry::{self, Attempt, Derived, Entry, Kind};
 use crate::input::{ChatContext, ClientState, Settings, View};
 use crate::item::head;
-use crate::row::{PlanStatus, Role, Row, RowKind, Source, Text, WorkEntry, WorktreeSetupRow};
+use crate::row::{
+    PlanStatus, Role, Row, RowKind, Source, Text, WorkEntry, WorkingRow, WorktreeSetupRow,
+};
 use crate::rows::{self, Built, Chat};
 use crate::state::{self, BackgroundTask, RunState, TaskList, TurnDiff, Working};
 use crate::text::wire;
@@ -112,6 +114,23 @@ pub struct Timeline {
     epoch: u64,
     segments: Vec<Segment>,
     rows: Vec<Arc<Row>>,
+    pass: Pass,
+}
+
+/// Several changes told as one: the rows before them.
+#[derive(Debug)]
+#[must_use]
+pub struct Batch(Vec<Arc<Row>>);
+
+/// When a change walks the chat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pass {
+    /// At once.
+    Now,
+    /// At the end of the batch.
+    Later,
+    /// At the end of the batch, and something asked for it. The rows are behind until then.
+    Due,
 }
 
 fn zone(name: &str) -> Result<TimeZone, TimelineError> {
@@ -138,7 +157,34 @@ impl Timeline {
             epoch: 0,
             segments: Vec::new(),
             rows: Vec::new(),
+            pass: Pass::Now,
         })
+    }
+
+    /// Until [`Timeline::finish`], changes share one walk over the chat instead of taking one each.
+    /// The updates they return are empty and the rows may be behind.
+    pub fn begin(&mut self) -> Batch {
+        self.pass = Pass::Later;
+        Batch(self.rows.clone())
+    }
+
+    /// Brings the rows up to date and says what all changes since [`Timeline::begin`] did.
+    pub fn finish(&mut self, batch: Batch) -> Update {
+        if std::mem::replace(&mut self.pass, Pass::Now) == Pass::Due {
+            self.recompute();
+        }
+        let (rows, update) = diff(&batch.0, std::mem::take(&mut self.rows));
+        self.rows = rows;
+        update
+    }
+
+    /// What a change returns: inside a batch only the end of it tells.
+    fn told(&self, update: Update) -> Update {
+        if self.pass == Pass::Now {
+            update
+        } else {
+            Update::default()
+        }
     }
 
     #[must_use]
@@ -156,6 +202,44 @@ impl Timeline {
     #[must_use]
     pub fn item(&self, item_id: &str) -> Option<&Source> {
         Some(&self.slots[*self.slot_of.get(item_id)?].source)
+    }
+
+    /// The item a background task runs as.
+    #[must_use]
+    pub fn task_item(&self, task: &BackgroundTask) -> Option<&Source> {
+        let mut sources = self.slots.iter().rev().map(|slot| &slot.source);
+        sources.find(|source| state::runs_as(task, &source.item))
+    }
+
+    /// The newest subagent item of a child chat, or of one of the named tasks.
+    #[must_use]
+    pub fn subagent(&self, child: &str, tasks: &[&str]) -> Option<&Source> {
+        let mut sources = self.slots.iter().rev().map(|slot| &slot.source);
+        sources.find(|source| match &source.item {
+            TurnItem::Subagent(agent) if tasks.is_empty() => agent
+                .child_thread_id
+                .as_ref()
+                .is_some_and(|id| id.as_str() == child),
+            TurnItem::Subagent(agent) => tasks.contains(&agent.subagent_id.as_str()),
+            _ => false,
+        })
+    }
+
+    /// The item find or a row calls `id`: a message by its own id, anything else by the item's.
+    #[must_use]
+    pub fn entry(&self, id: &str) -> Option<&Source> {
+        Some(&self.slots[self.place(id)?].source)
+    }
+
+    fn place(&self, id: &str) -> Option<usize> {
+        let by_item = self.slot_of.get(id).copied();
+        by_item.or_else(|| self.slots.iter().rposition(|slot| *slot.id == *id))
+    }
+
+    /// Runs, sessions and the rest of what the rows are derived from.
+    #[must_use]
+    pub fn context(&self) -> &ChatContext {
+        &self.context
     }
 
     /// The scope and the checkpoint a rewind to a message's `revert_turn_count` restores.
@@ -218,10 +302,11 @@ impl Timeline {
         });
         if let Some(at) = existing {
             let old = std::mem::replace(&mut self.slots[at], slot);
-            if self.changes_one_line(&old.source, at)
+            if self.pass != Pass::Due
+                && self.changes_one_line(&old.source, at)
                 && let Some(update) = self.patch_entry(at)
             {
-                return update;
+                return self.told(update);
             }
         } else {
             if let Some(&at) = self.slot_of.get(id) {
@@ -289,13 +374,18 @@ impl Timeline {
         };
         if streaming_answer && matches!(slot.derived, Derived::Message(_)) {
             let source = Arc::clone(&slot.source);
-            if let Some(update) = self.patch_answer(&source) {
-                return update;
+            if self.pass != Pass::Due
+                && let Some(update) = self.patch_answer(&source)
+            {
+                return self.told(update);
             }
         } else {
             slot.derived = entry::derive(&slot.source, paths);
-            if !streaming_answer && let Some(update) = self.patch_entry(at) {
-                return update;
+            if !streaming_answer
+                && self.pass != Pass::Due
+                && let Some(update) = self.patch_entry(at)
+            {
+                return self.told(update);
             }
         }
         self.recompute()
@@ -467,11 +557,26 @@ impl Timeline {
     }
 
     pub fn set_context(&mut self, context: ChatContext) -> Update {
+        if self.context == context {
+            return Update::default();
+        }
+        self.apply_context(context);
+        self.recompute()
+    }
+
+    /// Changes parts of the context in place. For a caller that knows what differs and would
+    /// otherwise copy all of it.
+    pub fn change_context(&mut self, change: impl FnOnce(&mut ChatContext)) -> Update {
+        let mut context = std::mem::take(&mut self.context);
+        change(&mut context);
         self.apply_context(context);
         self.recompute()
     }
 
     pub fn set_client(&mut self, client: ClientState) -> Update {
+        if self.client == client {
+            return Update::default();
+        }
         if self.client.subagent_requests != client.subagent_requests {
             self.epoch += 1;
         }
@@ -480,10 +585,11 @@ impl Timeline {
     }
 
     pub fn set_view(&mut self, view: View) -> Update {
-        if self.view != view {
-            self.epoch += 1;
-            self.view = view;
+        if self.view == view {
+            return Update::default();
         }
+        self.epoch += 1;
+        self.view = view;
         self.recompute()
     }
 
@@ -548,11 +654,10 @@ impl Timeline {
         self.state.working.clone()
     }
 
-    /// The fold that must be open for the item to be on screen, if any.
+    /// The fold that must be open for the item to be on screen, if any. `id` as for [`Self::entry`].
     #[must_use]
-    pub fn fold_containing(&self, item_id: &str) -> Option<FoldRef> {
-        let at = *self.slot_of.get(item_id)?;
-        let source = &self.slots[at].source;
+    pub fn fold_containing(&self, id: &str) -> Option<FoldRef> {
+        let source = &self.slots[self.place(id)?].source;
         let id = self
             .entries
             .iter()
@@ -767,6 +872,10 @@ impl Timeline {
     }
 
     fn recompute(&mut self) -> Update {
+        if self.pass != Pass::Now {
+            self.pass = Pass::Due;
+            return Update::default();
+        }
         self.state = state::run_state(&self.context, &self.client, &self.sources());
         let mut entries = self.collect_entries();
         let unsettled = crate::folds::unsettled_run(
@@ -966,7 +1075,22 @@ impl Timeline {
             .iter()
             .position(|row| matches!(row.kind, RowKind::Working(_)));
         let carries = working_at.is_some() || end_working.is_some();
+        let change_working = |row: &mut Arc<Row>, change: &dyn Fn(&mut WorkingRow)| {
+            if let RowKind::Working(working) = &mut Arc::make_mut(row).kind {
+                change(working);
+            }
+        };
         if handed_off && wire(&setup.phase) == "running" && carries {
+            let snapshot = Some(Arc::clone(setup));
+            let row = match working_at {
+                Some(at) => rows.get_mut(at),
+                None => end_working.as_mut(),
+            };
+            if let Some(row) = row {
+                change_working(row, &|working| {
+                    working.background_setup.clone_from(&snapshot);
+                });
+            }
             return false;
         }
         let plain = |key: &str, kind| {
@@ -1010,6 +1134,7 @@ impl Timeline {
             let at = users.get(turn + 1).map_or(rows.len(), |user| user.0);
             rows.insert(at, card);
         } else if let Some(at) = working_at.filter(|_| owns_slot) {
+            change_working(&mut rows[at], &|working| working.preparing = true);
             rows.insert(at + 1, card);
         } else {
             let at = users.first().map_or(rows.len(), |user| user.0 + 1);
@@ -1017,10 +1142,12 @@ impl Timeline {
             if owns_slot {
                 let working = plain(
                     rows::WORKING_KEY,
-                    RowKind::Working(crate::row::WorkingRow {
+                    RowKind::Working(WorkingRow {
                         started_at: millis(&setup.started_at),
                         agents: None,
                         compacting: false,
+                        preparing: true,
+                        background_setup: None,
                     }),
                 );
                 rows.insert(at, working);

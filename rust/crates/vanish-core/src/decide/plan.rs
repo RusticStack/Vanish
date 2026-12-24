@@ -6,19 +6,19 @@ use std::rc::Rc;
 
 use vanish_contracts::{
     EventId, MessageId, NodeId, OrchestrationV2AppThread, OrchestrationV2ContextTransfer,
-    OrchestrationV2ConversationMessage, OrchestrationV2ExecutionNode, OrchestrationV2ProviderThread,
-    OrchestrationV2Run, OrchestrationV2RunAttempt, OrchestrationV2RuntimeRequest,
-    OrchestrationV2Subagent, OrchestrationV2TurnItem, ProviderDriverKind, ProviderInstanceId, RunId,
-    ThreadId,
+    OrchestrationV2ConversationMessage, OrchestrationV2ExecutionNode,
+    OrchestrationV2ProviderThread, OrchestrationV2Run, OrchestrationV2RunAttempt,
+    OrchestrationV2RuntimeRequest, OrchestrationV2Subagent, OrchestrationV2TurnItem,
+    ProviderDriverKind, ProviderInstanceId, RunId, ThreadId,
 };
 
 use super::Decision;
 use super::items::TurnItemExt;
-use crate::store::apply::touch_thread;
 use crate::model::{
-    DomainEvent, EffectCancellation, EffectRequest, Error, EventBody, EventExt, EventMeta, IdRequest,
-    PendingEffect, Plan,
+    DomainEvent, EffectCancellation, EffectRequest, Error, EventBody, EventExt, EventMeta,
+    IdRequest, PendingEffect, Plan,
 };
+use crate::store::apply::touch_thread;
 
 pub struct PlanBuilder<'a> {
     decision: &'a Decision<'a>,
@@ -198,15 +198,19 @@ impl<'a> PlanBuilder<'a> {
         thread_id: &ThreadId,
     ) -> Result<Option<Rc<OrchestrationV2AppThread>>, Error> {
         let events = &self.plan.events;
-        let planned = events.iter().enumerate().rev().find_map(|(at, event)| match event {
-            DomainEvent::ThreadCreated(event) if event.payload.id == *thread_id => {
-                Some((at + 1, &event.payload))
-            }
-            DomainEvent::ThreadArchived(event) if event.payload.id == *thread_id => {
-                Some((at + 1, &event.payload))
-            }
-            _ => None,
-        });
+        let planned = events
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(at, event)| match event {
+                DomainEvent::ThreadCreated(event) if event.payload.id == *thread_id => {
+                    Some((at + 1, &event.payload))
+                }
+                DomainEvent::ThreadArchived(event) if event.payload.id == *thread_id => {
+                    Some((at + 1, &event.payload))
+                }
+                _ => None,
+            });
         let (from, thread) = match planned {
             Some((from, thread)) => (from, Some(Rc::new(thread.clone()))),
             None => (0, self.decision.view.thread(thread_id)?),
@@ -214,7 +218,11 @@ impl<'a> PlanBuilder<'a> {
         let Some(mut thread) = thread else {
             return Ok(None);
         };
-        for event in events.iter().skip(from).filter(|event| event.event_thread_id() == thread_id) {
+        for event in events
+            .iter()
+            .skip(from)
+            .filter(|event| event.event_thread_id() == thread_id)
+        {
             touch_thread(Rc::make_mut(&mut thread), event);
         }
         Ok(Some(thread))
