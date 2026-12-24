@@ -308,11 +308,9 @@ impl World {
 pub fn recorded(scenario: &str) -> Vec<Value> {
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/calls");
     let text = std::fs::read_to_string(file.join(format!("{scenario}.jsonl"))).unwrap();
-    let read = |line: &str| {
-        let line = renamed(line).replace("t3-thread://", "vanish-thread://");
-        serde_json::from_str(&line.replace("x-x-vanish", "x-vanish")).unwrap()
-    };
-    text.lines().map(read).collect()
+    text.lines()
+        .map(|line| serde_json::from_str(&renamed(line)).unwrap())
+        .collect()
 }
 
 pub fn each_text(value: &mut Value, change: &impl Fn(&str) -> String) {

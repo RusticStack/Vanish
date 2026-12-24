@@ -50,7 +50,7 @@ impl Terminal {
             rows: Some(30),
             env: Some(
                 [
-                    ("T3CODE_TERMINAL_SHELL".to_owned(), SHELL.to_owned()),
+                    ("VANISH_TERMINAL_SHELL".to_owned(), SHELL.to_owned()),
                     ("PS1".to_owned(), "$ ".to_owned()),
                 ]
                 .into_iter()

@@ -2,7 +2,7 @@
 var host=window.parent,channel=new MessageChannel(),port=channel.port1,live=true;
 var post=port.postMessage.bind(port),close=port.close.bind(port);
 // document.open() clears document listeners even when the Document object survives.
-var check=new Event("t3-mcp-app-document-check"),confirmed=false;
+var check=new Event("vanish-mcp-app-document-check"),confirmed=false;
 var checkDocument=document.dispatchEvent.bind(document);
 document.addEventListener(check.type,function(event){if(event===check)confirmed=true;},true);
 document.currentScript.remove();
@@ -29,5 +29,5 @@ port.onmessage=function(event){
     window.dispatchEvent(relayed);
   }
 };
-host.postMessage({t3:"t3-mcp-app-document",proof:__PROOF__},"*",[channel.port2]);
+host.postMessage({vanish:"vanish-mcp-app-document",proof:__PROOF__},"*",[channel.port2]);
 })();

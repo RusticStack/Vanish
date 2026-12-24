@@ -438,7 +438,7 @@ fn an_account_says_in_the_words_of_this_app_why_it_cannot_work() {
 
     let provider = &mut settings["providers"][1];
     provider["auth"]["status"] = "unknown".into();
-    provider["message"] = "T3 Code could not start Claude.".into();
+    provider["message"] = "Vanish could not start Claude.".into();
     let listed = providers(&server(settings.clone()), None, None);
     let problem = listed.iter().find_map(|account| account.problem.clone());
     assert_eq!(problem.as_deref(), Some("Vanish could not start Claude."));

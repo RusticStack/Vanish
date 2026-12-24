@@ -171,7 +171,7 @@ fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
 }
 
 /// What Claude Code, Codex and Antigravity are told is spread over the core: instructions,
-/// notices, handoffs, answers. None of it may name a tool that is not there, or T3 Code.
+/// notices, handoffs, answers. None of it may name a tool that is not there, or Vanish.
 #[test]
 fn the_core_tells_agents_only_of_vanish_and_its_tools() {
     let catalog = Catalog::load().unwrap();
@@ -190,7 +190,7 @@ fn the_core_tells_agents_only_of_vanish_and_its_tools() {
     for file in &files {
         let text = std::fs::read_to_string(file).unwrap();
         let shown = file.display();
-        assert!(!text.contains("T3 Code"), "{shown} names T3 Code");
+        assert!(!text.contains("Vanish"), "{shown} names Vanish");
         for found in tool.captures_iter(&text) {
             let name = found[0].trim_end_matches('*');
             let family = found.get(1).is_some();

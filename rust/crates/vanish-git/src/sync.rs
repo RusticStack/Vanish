@@ -227,7 +227,7 @@ impl GitDriver {
     pub fn upstream_refresh_env(&self) -> Vec<(OsString, Option<OsString>)> {
         let set = |name: &str, value: OsString| (OsString::from(name), Some(value));
         let preserve = self
-            .environment("T3CODE_GIT_PRESERVE_ASKPASS")
+            .environment("VANISH_GIT_PRESERVE_ASKPASS")
             .is_some_and(|value| value == "1");
         let askpass = preserve
             .then(|| self.environment("GIT_ASKPASS"))
@@ -718,7 +718,7 @@ impl GitDriver {
             None => self.resolve_primary_remote_name(cwd, cancel).await?,
         };
         // A private ref: a branch may be checked out, and any other fetch replaces FETCH_HEAD.
-        let fetched = format!("refs/t3/fetch-ref/{}", uuid::Uuid::new_v4());
+        let fetched = format!("refs/vanish/fetch-ref/{}", uuid::Uuid::new_v4());
         let refspec = format!("+{ref_name}:{fetched}");
         let fetch = Cmd::new(
             "GitVcsDriver.fetchRefCommit",
@@ -1041,7 +1041,7 @@ impl GitDriver {
             let keep = Cmd::new(
                 "GitVcsDriver.refreshCheckedOutBranch.keepPrevious",
                 cwd,
-                ["update-ref", "refs/t3code/pre-refresh", &head],
+                ["update-ref", "refs/vanish/pre-refresh", &head],
             )
             .fallback("git failed to record the previous checkout commit");
             self.exec(keep, cancel).await?;

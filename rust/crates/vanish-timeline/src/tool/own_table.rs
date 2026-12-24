@@ -5,13 +5,7 @@
 use super::own::{Definition, def};
 use crate::Icon::{Browser, Device, PullRequest, Vanish};
 
-pub(super) const SERVER_ALIASES: [&str; 5] = [
-    "t3-code",
-    "t3_code",
-    "t3code",
-    "t3-code-direct",
-    "t3_code_direct",
-];
+pub(super) const SERVER_ALIASES: [&str; 3] = ["vanish", "vanish-direct", "vanish_direct"];
 
 pub(super) const MCP_SERVER_REMOVE: Definition = def(
     "Remove",
@@ -23,7 +17,7 @@ pub(super) const MCP_SERVER_REMOVE: Definition = def(
     false,
 );
 
-pub(super) const TOOLS: [(&str, Definition); 101] = [
+pub(super) const TOOLS: [(&str, Definition); 102] = [
     (
         "link_pull_request",
         def(
@@ -82,6 +76,18 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
             "watch-pr",
             PullRequest,
             true,
+        ),
+    ),
+    (
+        "list_thread_pull_requests",
+        def(
+            "Check",
+            "Checking",
+            "Checked",
+            "linked pull requests",
+            "list-prs",
+            PullRequest,
+            false,
         ),
     ),
     (
@@ -217,7 +223,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_thread_start",
+        "vanish_thread_start",
         def(
             "Start",
             "Starting",
@@ -229,7 +235,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_thread_list",
+        "vanish_thread_list",
         def(
             "List",
             "Listing",
@@ -241,7 +247,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_thread_read",
+        "vanish_thread_read",
         def(
             "Read",
             "Reading",
@@ -253,7 +259,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_thread_send",
+        "vanish_thread_send",
         def(
             "Send",
             "Sending",
@@ -265,7 +271,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_thread_wait",
+        "vanish_thread_wait",
         def(
             "Wait",
             "Waiting",
@@ -277,7 +283,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_workflow_stop",
+        "vanish_workflow_stop",
         def(
             "Stop",
             "Stopping",
@@ -289,7 +295,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_background_wait",
+        "vanish_background_wait",
         def(
             "Update",
             "Updating",
@@ -301,7 +307,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_thread_interrupt",
+        "vanish_thread_interrupt",
         def(
             "Interrupt",
             "Interrupting",
@@ -313,7 +319,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_thread_force_stop",
+        "vanish_thread_force_stop",
         def(
             "Interrupt",
             "Interrupting",
@@ -325,7 +331,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_worktree_handoff",
+        "vanish_worktree_handoff",
         def(
             "Hand off",
             "Handing off",
@@ -337,7 +343,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_worktree_status",
+        "vanish_worktree_status",
         def(
             "Get",
             "Getting",
@@ -643,7 +649,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_queue",
+        "vanish_queue",
         def(
             "Manage",
             "Managing",
@@ -655,7 +661,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_pending_request",
+        "vanish_pending_request",
         def(
             "Handle",
             "Handling",
@@ -667,7 +673,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_workflow",
+        "vanish_workflow",
         def(
             "Use",
             "Using",
@@ -679,7 +685,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_submit_output",
+        "vanish_submit_output",
         def(
             "Submit",
             "Submitting",
@@ -691,7 +697,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_queue_list",
+        "vanish_queue_list",
         def(
             "List",
             "Listing",
@@ -703,7 +709,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_queue_read",
+        "vanish_queue_read",
         def(
             "Read",
             "Reading",
@@ -715,7 +721,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_queue_edit",
+        "vanish_queue_edit",
         def(
             "Edit",
             "Editing",
@@ -727,7 +733,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_queue_cancel",
+        "vanish_queue_cancel",
         def(
             "Cancel",
             "Canceling",
@@ -739,7 +745,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_queue_reorder",
+        "vanish_queue_reorder",
         def(
             "Reorder",
             "Reordering",
@@ -751,7 +757,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_queue_promote_to_steer",
+        "vanish_queue_promote_to_steer",
         def(
             "Steer with",
             "Steering with",
@@ -763,7 +769,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_pending_request_list",
+        "vanish_pending_request_list",
         def(
             "List",
             "Listing",
@@ -775,7 +781,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_pending_request_read",
+        "vanish_pending_request_read",
         def(
             "Read",
             "Reading",
@@ -787,7 +793,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_pending_request_respond",
+        "vanish_pending_request_respond",
         def(
             "Answer",
             "Answering",
@@ -799,7 +805,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_thread_configuration",
+        "vanish_thread_configuration",
         def(
             "Read",
             "Reading",
@@ -811,7 +817,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_thread_configure",
+        "vanish_thread_configure",
         def(
             "Use",
             "Using",
@@ -823,7 +829,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_thread_transfer",
+        "vanish_thread_transfer",
         def(
             "Use",
             "Using",
@@ -835,7 +841,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_thread_fork",
+        "vanish_thread_fork",
         def(
             "Fork",
             "Forking",
@@ -847,7 +853,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_thread_merge_back",
+        "vanish_thread_merge_back",
         def(
             "Merge",
             "Merging",
@@ -859,7 +865,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_thread_search",
+        "vanish_thread_search",
         def(
             "Search",
             "Searching",
@@ -871,7 +877,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_thread_transfers",
+        "vanish_thread_transfers",
         def(
             "Read",
             "Reading",
@@ -883,7 +889,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_thread_organize",
+        "vanish_thread_organize",
         def(
             "Organize",
             "Organizing",
@@ -895,7 +901,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_thread_group",
+        "vanish_thread_group",
         def(
             "Organize",
             "Organizing",
@@ -907,7 +913,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_thread_update",
+        "vanish_thread_update",
         def(
             "Update",
             "Updating",
@@ -919,7 +925,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_worktree_list",
+        "vanish_worktree_list",
         def(
             "List",
             "Listing",
@@ -931,7 +937,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_preview_list",
+        "vanish_preview_list",
         def(
             "List",
             "Listing",
@@ -943,7 +949,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_preview_close",
+        "vanish_preview_close",
         def(
             "Close",
             "Closing",
@@ -955,7 +961,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_environment_read",
+        "vanish_environment_read",
         def(
             "Read",
             "Reading",
@@ -967,7 +973,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_thread_handoff",
+        "vanish_thread_handoff",
         def(
             "Ask",
             "Asking",
@@ -979,7 +985,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_environment_links",
+        "vanish_environment_links",
         def(
             "List",
             "Listing",
@@ -991,7 +997,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_environment_link",
+        "vanish_environment_link",
         def(
             "Ask to link",
             "Asking to link",
@@ -1003,7 +1009,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_environment_unlink",
+        "vanish_environment_unlink",
         def(
             "Forget",
             "Forgetting",
@@ -1015,7 +1021,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_environment_preferences_update",
+        "vanish_environment_preferences_update",
         def(
             "Update",
             "Updating",
@@ -1027,7 +1033,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_mcp_servers_read",
+        "vanish_mcp_servers_read",
         def(
             "List",
             "Listing",
@@ -1039,7 +1045,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_mcp_server_update",
+        "vanish_mcp_server_update",
         def(
             "Set up",
             "Setting up",
@@ -1051,7 +1057,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_thread_launch",
+        "vanish_thread_launch",
         def(
             "Launch",
             "Launching",
@@ -1063,7 +1069,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_thread_import",
+        "vanish_thread_import",
         def(
             "Import",
             "Importing",
@@ -1075,7 +1081,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_project_list",
+        "vanish_project_list",
         def(
             "List",
             "Listing",
@@ -1087,7 +1093,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_project_read",
+        "vanish_project_read",
         def(
             "Read",
             "Reading",
@@ -1099,7 +1105,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_project_create",
+        "vanish_project_create",
         def(
             "Register",
             "Registering",
@@ -1111,7 +1117,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_project_update",
+        "vanish_project_update",
         def(
             "Update",
             "Updating",
@@ -1123,7 +1129,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_project_delete",
+        "vanish_project_delete",
         def(
             "Delete",
             "Deleting",
@@ -1135,7 +1141,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_project_clone",
+        "vanish_project_clone",
         def(
             "Clone",
             "Cloning",
@@ -1147,7 +1153,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_attachment_prepare_upload",
+        "vanish_attachment_prepare_upload",
         def(
             "Prepare",
             "Preparing",
@@ -1159,7 +1165,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_attachment_discard",
+        "vanish_attachment_discard",
         def(
             "Discard",
             "Discarding",
@@ -1171,7 +1177,7 @@ pub(super) const TOOLS: [(&str, Definition); 101] = [
         ),
     ),
     (
-        "t3_thread_send_attachments",
+        "vanish_thread_send_attachments",
         def(
             "Send",
             "Sending",
