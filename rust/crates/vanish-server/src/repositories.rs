@@ -1,0 +1,79 @@
+//! Which repository each project belongs to. Git is asked in the background, so reading the project
+//! list never waits for it: what is new is told to open shells afterwards.
+
+use std::sync::Arc;
+
+use tokio::sync::Notify;
+use tokio::task::JoinSet;
+use vanish_contracts::RepositoryIdentity;
+use vanish_core::store::reads;
+use vanish_core::streams::CoreStreams;
+use vanish_projects::Projects;
+use vanish_workspace::identity::RepositoryIdentities;
+
+use crate::host::records::Records;
+
+pub(crate) struct Repositories {
+    identities: Arc<RepositoryIdentities>,
+    wanted: Notify,
+}
+
+impl Repositories {
+    pub(crate) fn new(identities: Arc<RepositoryIdentities>) -> Self {
+        Self {
+            identities,
+            wanted: Notify::new(),
+        }
+    }
+
+    /// The repository of a folder as far as it is known. An old or missing answer is looked up.
+    pub(crate) fn known(&self, folder: &str) -> Option<RepositoryIdentity> {
+        if !self.identities.is_fresh(folder) {
+            self.wanted.notify_one();
+        }
+        self.identities.known(folder).flatten()
+    }
+
+    /// Looks at the projects' folders again, for a client that opens the project list.
+    pub(crate) fn look(&self) {
+        self.wanted.notify_one();
+    }
+
+    /// Runs until the server stops.
+    pub(crate) async fn run(&self, records: Records, streams: Arc<CoreStreams>, projects: Projects) {
+        loop {
+            self.wanted.notified().await;
+            let listed = match records.store.read(reads::projects).await {
+                Ok(listed) => listed,
+                Err(error) => {
+                    tracing::warn!(%error, "could not look at the projects");
+                    continue;
+                }
+            };
+            let listed: Vec<_> =
+                listed.into_iter().filter(|project| project.deleted_at.is_none()).collect();
+            let mut looks = JoinSet::new();
+            for project in &listed {
+                let folder = project.workspace_root.clone();
+                if self.identities.is_fresh(&folder) {
+                    continue;
+                }
+                let identities = Arc::clone(&self.identities);
+                looks.spawn_blocking(move || {
+                    let before = identities.known(&folder).flatten();
+                    identities.resolve(&folder, false).is_ok_and(|now| now != before)
+                });
+            }
+            while let Some(changed) = looks.join_next().await {
+                if changed.unwrap_or_default() {
+                    streams.identities_changed();
+                }
+            }
+            for project in listed {
+                if let Err(error) = projects.sync_folders(&project.project_id).await {
+                    tracing::debug!(%error, "the folders of a project are not known");
+                }
+            }
+        }
+    }
+}

@@ -330,7 +330,10 @@ mod tests {
         };
         let snooze = ThreadCommand::Snooze { until };
         assert_eq!(undo(Act::Unpin), [pin.clone(), snooze.clone()]);
-        assert_eq!(undo(Act::Snooze(NOW + 9 * HOUR)), [snooze.clone()]);
+        assert_eq!(
+            undo(Act::Snooze(NOW + 9 * HOUR)),
+            std::slice::from_ref(&snooze)
+        );
         assert_eq!(undo(Act::Archive), [ThreadCommand::Unarchive]);
         assert_eq!(
             undo(Act::Settle),

@@ -314,7 +314,7 @@ impl Teller {
         let input = WorkflowRunGetInput {
             run_id: self.run_id.clone(),
         };
-        spawn(async move {
+        live::keep_running(async move {
             loop {
                 match held.upgrade() {
                     Some(teller) if teller.again.replace(false) => {}

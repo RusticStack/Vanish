@@ -226,7 +226,7 @@ fn send() {
         };
         let input = ServerUpdateSettingsInput { patch: save.patch };
         let answer = client.call::<methods::ServerUpdateSettings>(key.clone(), &input);
-        spawn(async move {
+        live::keep_running(async move {
             let outcome = answer.await.map(|_| ());
             with(|state| state.settings.saved(&key, save.id, outcome));
             send();

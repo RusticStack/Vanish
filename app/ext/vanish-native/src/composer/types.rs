@@ -5,6 +5,7 @@ use nsh_core::prelude::*;
 use vanish_client::composer as logic;
 use vanish_client::contracts::{self, ChatAttachment};
 
+use crate::sidebar::SidebarMark;
 use crate::threads::Provider;
 
 #[allow(clippy::cast_precision_loss)]
@@ -933,6 +934,27 @@ pub struct ComposerWorkspace {
     pub branch: Option<String>,
     pub worktree_path: Option<String>,
     pub start_from_origin: bool,
+    /// Of a project with several: the folders that get a worktree. Null: the server decides.
+    pub repositories: Option<Vec<String>>,
+}
+
+/// The thread group that a new chat starts in.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ComposerGroup {
+    pub id: String,
+    pub name: String,
+    pub icon: Option<SidebarMark>,
+}
+
+impl ComposerGroup {
+    /// As the server keeps it.
+    pub fn chosen(self) -> Result<contracts::ThreadGroup, String> {
+        Ok(contracts::ThreadGroup {
+            icon: self.icon.map(|icon| icon.chosen()).transpose()?,
+            id: self.id,
+            name: self.name,
+        })
+    }
 }
 
 /// A message as it stands in the composer.
@@ -949,6 +971,7 @@ pub struct ComposerMessage {
     /// The records of `shell/contexts.ts`.
     pub contexts: JsonValue,
     pub workspace: Option<ComposerWorkspace>,
+    pub group: Option<ComposerGroup>,
 }
 
 /// A message put aside.

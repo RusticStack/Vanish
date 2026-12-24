@@ -5,6 +5,8 @@ import type { EditorSelection } from "nsh/base";
 import { Explorer, OpenFile, type FileState, type TreeState } from "vanish-native";
 import { markUnsaved } from "../../shell/api";
 import { toast } from "../../ui";
+import type { OpenArchive } from "./archive";
+import type { OpenDatabase } from "./database";
 import { keepOpenFolders, openFolders } from "./state";
 
 /** The last `held` values, the oldest given to `end`. */
@@ -72,6 +74,8 @@ export function useFolder(at: Accessor<{ server: string; path: string } | null>)
 
 export interface Document {
   key: string;
+  server: string;
+  folder: string;
   path: string;
   rust: OpenFile;
   state: Accessor<FileState>;
@@ -80,6 +84,9 @@ export interface Document {
   /** The same for its rendered view. */
   readOffset: number;
   selections: EditorSelection[] | null;
+  /** What is inside it, once its view asked for that. */
+  archive?: OpenArchive;
+  database?: OpenDatabase;
   /** On screen somewhere. */
   shown: number;
   /** Says what could not be saved, once. */
@@ -89,6 +96,8 @@ export interface Document {
 const documents = new Kept<Document>(12, (document) => {
   if (document.shown > 0 || document.state().unsaved) return false;
   document.rust.dispose();
+  document.archive?.rust.dispose();
+  document.database?.rust.dispose();
   return true;
 });
 
@@ -122,7 +131,7 @@ export function useDocument(at: Accessor<{ server: string; folder: string; path:
       documents.take(now, () => {
         const rust = new OpenFile(server, folder, path);
         const state = signal(rust.state());
-        const made: Document = { key: now, path, rust, state, offset: 0, readOffset: 0, selections: null, shown: 0, tell: () => {} };
+        const made: Document = { key: now, server, folder, path, rust, state, offset: 0, readOffset: 0, selections: null, shown: 0, tell: () => {} };
         made.tell = tellFailures(made);
         rust.onChange(() => {
           state.set(rust.state());

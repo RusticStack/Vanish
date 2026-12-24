@@ -1,10 +1,9 @@
 // The `Client` over vanish-client, which runs in Rust.
-import { Alerts, Connections, Live, LocalServer, Projects, Threads } from "vanish-native";
+import { Alerts, Connections, LocalServer, Projects, Threads } from "vanish-native";
 import type { Client } from "./client";
 import { liveList, liveValue } from "./live";
 
 export function nativeClient(): Client {
-  void Live.run();
   void LocalServer.keep();
   return {
     connections: liveValue(Connections),

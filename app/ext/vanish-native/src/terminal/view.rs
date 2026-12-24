@@ -261,6 +261,9 @@ fn control(modifiers: Modifiers) -> bool {
     modifiers.ctrl || modifiers.cmd
 }
 
+/// What a key does to the terminal it is typed into.
+type KeyAction = Box<dyn Fn(&Rc<View>)>;
+
 impl View {
     fn new(props: TerminalViewProps, cx: Scope<TerminalViewEvent>) -> Self {
         Self {
@@ -459,7 +462,7 @@ impl View {
     }
 
     fn bind_keys(self: &Rc<Self>) {
-        let bind = |keys: &str, run: Box<dyn Fn(&Rc<Self>)>| {
+        let bind = |keys: &str, run: KeyAction| {
             let view = self.clone();
             let options = KeyOptions {
                 when: When::Always,
