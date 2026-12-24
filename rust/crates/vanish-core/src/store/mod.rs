@@ -162,6 +162,18 @@ impl Store {
         Ok(())
     }
 
+    /// Resolves once everything a thread had waiting now is done or given up.
+    pub async fn thread_effects_settled(&self, thread_id: &ThreadId) -> Result<(), Error> {
+        let thread_id = thread_id.clone();
+        let open = self
+            .read(move |conn| reads::open_effect_ids(conn, &thread_id))
+            .await?;
+        for effect_id in open {
+            self.effect_settled(&effect_id).await?;
+        }
+        Ok(())
+    }
+
     /// Resolves once the thread's interrupted turns have been resumed or declined.
     pub async fn restart_continuations_settled(&self, thread_id: &ThreadId) -> Result<(), Error> {
         let thread_id = thread_id.clone();

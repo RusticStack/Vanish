@@ -18,7 +18,7 @@ interface Words {
 }
 
 /** What stands in the way and what to do about it. */
-export function explain(problem: ComputerProblem, host: string, port: string): Words {
+export function explain({ problem, said }: { problem: ComputerProblem; said?: string | null }, host: string, port: string): Words {
   switch (problem) {
     case "address":
       return { step: -1, title: "That is not a name or an address", advice: "Enter the computer’s name in Tailscale, or its address that starts with 100." };
@@ -36,5 +36,9 @@ export function explain(problem: ComputerProblem, host: string, port: string): W
       return { step: 3, title: `Vanish is not running on “${host}”`, advice: `The computer answers, but nothing listens on port ${port}. Start Vanish there, or change the port.` };
     case "notVanish":
       return { step: 3, title: `Port ${port} belongs to another program`, advice: "Something answers there, and it is not Vanish. Change the port." };
+    case "otherName":
+      return { step: 3, title: `Vanish does not answer to “${host}”`, advice: "Use the computer’s name in the Tailscale app, or its address that starts with 100." };
+    case "notLetIn":
+      return { step: 3, title: "Vanish does not let this phone in", advice: said ?? "Both must belong to the same Tailscale user." };
   }
 }

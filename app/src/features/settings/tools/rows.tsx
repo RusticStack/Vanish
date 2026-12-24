@@ -1,7 +1,7 @@
 // The tables of MCP servers: the ones Vanish gives every agent, and the ones agents bring along.
 import { computed, Text, View, type JSX } from "nsh";
 import type { FoundServer, McpServerRow, McpTone } from "vanish-native";
-import { Button, cx, Icon, ProviderIcon, Switch, tooltip, type ProviderName } from "../../../ui";
+import { Button, cx, Icon, onPhone, phone, ProviderIcon, Switch, tooltip, type ProviderName } from "../../../ui";
 
 const dots: Record<McpTone, string> = {
   ready: "bg-muted-foreground/45",
@@ -13,7 +13,7 @@ const dots: Record<McpTone, string> = {
 /** The first line of a table: what its columns hold. */
 export function Columns(props: { from?: boolean }) {
   return (
-    <View class="min-h-8 flex-row items-center gap-4 border-b border-border px-4">
+    <View class={cx("min-h-8 flex-row items-center gap-4 border-b border-border px-4", phone("hidden"))}>
       <Text class="w-48 text-xs text-muted-foreground">Server</Text>
       <Text class="min-w-0 flex-1 text-xs text-muted-foreground">Address or command</Text>
       <If when={props.from}><Text class="w-36 text-xs text-muted-foreground">From</Text></If>
@@ -28,9 +28,12 @@ export const GroupLine = (props: { title: string }) => (
   </Text>
 );
 
+/** What a row says: columns of a table, on a phone under each other. */
+const Facts = (props: { children: JSX.Element }) => (onPhone() ? <View class="min-w-0 flex-1 gap-1">{props.children}</View> : <>{props.children}</>);
+
 function Name(props: { name: string; command: boolean; dimmed: boolean }) {
   return (
-    <View class={cx("w-48 flex-row items-center gap-2", props.dimmed && "opacity-64")}>
+    <View class={cx(onPhone() ? "w-full" : "w-48", "flex-row items-center gap-2", props.dimmed && "opacity-64")}>
       <Icon name={props.command ? "terminal" : "globe"} size="md" />
       <Text class="min-w-0 shrink text-sm font-medium text-foreground truncate">{props.name}</Text>
     </View>
@@ -39,7 +42,7 @@ function Name(props: { name: string; command: boolean; dimmed: boolean }) {
 
 function Address(props: { text: string; eager?: boolean | null; disabled: boolean; name: string; onEager: (eager: boolean) => void }) {
   return (
-    <View class="min-w-0 flex-1 gap-1">
+    <View class={onPhone() ? "w-full gap-1" : "min-w-0 flex-1 gap-1"}>
       <Text class="font-mono text-xs text-muted-foreground truncate" tooltip={tooltip(props.text)}>{props.text}</Text>
       <If when={typeof props.eager === "boolean"}>
         <View class="flex-row items-center gap-2">
@@ -51,21 +54,23 @@ function Address(props: { text: string; eager?: boolean | null; disabled: boolea
   );
 }
 
-const line = "min-h-11 flex-row items-center gap-4 border-t border-border px-4 py-1.5 first:border-t-0";
+const line = cx("min-h-11 flex-row items-center gap-4 border-t border-border px-4 py-1.5 first:border-t-0", phone("gap-2 py-3 pr-2"));
 
 export function ServerLine(props: { row: McpServerRow; locked: boolean; onEager: (eager: boolean) => void; children: JSX.Element }) {
   return (
     <View class={line} role="group" accessibilityLabel={props.row.name}>
-      <Name name={props.row.name} command={props.row.command} dimmed={props.row.off} />
-      <Address text={props.row.address} eager={props.row.eager} disabled={props.locked} name={props.row.name} onEager={props.onEager} />
-      <If when={props.row.note}>
-        {(note) => (
-          <View class="flex-row items-center gap-1.5" tooltip={tooltip(note().detail)} accessibilityLabel={`${note().label}. ${note().detail}`}>
+      <Facts>
+        <Name name={props.row.name} command={props.row.command} dimmed={props.row.off} />
+        <Address text={props.row.address} eager={props.row.eager} disabled={props.locked} name={props.row.name} onEager={props.onEager} />
+        <If when={props.row.note}>
+          {(note) => (
+            <View class="flex-row items-center gap-1.5" tooltip={tooltip(note().detail)} accessibilityLabel={`${note().label}. ${note().detail}`}>
               <View class={cx("size-1.5 rounded-full", dots[note().tone])} />
               <Text class="text-xs text-muted-foreground">{note().label}</Text>
             </View>
-        )}
-      </If>
+          )}
+        </If>
+      </Facts>
       <View class="flex-row items-center gap-1">{props.children}</View>
     </View>
   );
@@ -79,14 +84,16 @@ export function FoundLine(props: { row: FoundServer; locked: boolean; onEager: (
   const quiet = () => state() !== "new";
   return (
     <View class={line} role="group" accessibilityLabel={props.row.name}>
-      <Name name={props.row.name} command={props.row.command} dimmed={quiet()} />
-      <Address text={props.row.address ?? "SSE transport"} eager={props.row.state === "added" ? null : props.row.eager} disabled={props.locked} name={props.row.name} onEager={props.onEager} />
-      <View class={cx("w-36 flex-row items-center gap-1.5", quiet() && "opacity-64")} tooltip={tooltip(props.row.files)}>
+      <Facts>
+        <Name name={props.row.name} command={props.row.command} dimmed={quiet()} />
+        <Address text={props.row.address ?? "SSE transport"} eager={props.row.state === "added" ? null : props.row.eager} disabled={props.locked} name={props.row.name} onEager={props.onEager} />
+        <View class={cx(onPhone() ? "w-full" : "w-36", "flex-row items-center gap-1.5", quiet() && "opacity-64")} tooltip={tooltip(props.row.files)}>
           <Each of={props.row.agents.filter((agent) => agent in providers)} key={(agent) => agent}>
             {(agent) => <ProviderIcon provider={providers[agent()]!} size="sm" />}
           </Each>
           <Text class="min-w-0 shrink text-xs text-muted-foreground truncate">{props.row.from}</Text>
         </View>
+      </Facts>
       <View class="w-20 items-end">
         {state() === "new" ? (
           <Button size="sm" variant="outline" label="Add" accessibilityLabel={`Add ${props.row.name} to Vanish`} disabled={props.locked} onPress={props.onAdd} />

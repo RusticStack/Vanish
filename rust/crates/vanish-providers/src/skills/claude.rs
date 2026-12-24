@@ -778,6 +778,23 @@ fn skill(root: &Root, single: bool, entry: &str, rules: &Rules) -> Option<Server
     })
 }
 
+/// Which releases Claude Code's own updater follows, by the name npm has for them.
+pub(crate) fn release_channel(env: &Env) -> &'static str {
+    let sources = Sources {
+        folder: None,
+        launch_args: String::new(),
+        env: env.clone(),
+    };
+    let (own, managed) = sources.settings();
+    let channel = |settings: &Settings| match settings.get("autoUpdatesChannel")?.as_str()? {
+        "stable" => Some("stable"),
+        "latest" => Some("latest"),
+        _ => None,
+    };
+    let chosen = own.iter().chain(&managed).filter_map(channel).next_back();
+    chosen.unwrap_or("latest")
+}
+
 impl Sources {
     fn home(&self) -> PathBuf {
         env::home(&self.env)

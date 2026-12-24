@@ -79,6 +79,9 @@ export function client(): Client {
   return current;
 }
 
+/** The project of the unsent chat on the first page. Read while modules load, also before a client is provided. */
+export const firstProject = () => current?.projects()[0];
+
 export const findThread = (chat: ChatRef) => client().threads.find(chatKey(chat));
 
 export const findProject = (server: string, id: string | null | undefined) =>

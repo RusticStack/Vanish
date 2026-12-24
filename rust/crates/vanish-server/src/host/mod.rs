@@ -22,5 +22,6 @@ pub(crate) mod terminals;
 pub(crate) mod texts;
 pub(crate) mod thread_folders;
 mod turns;
+pub(crate) mod upkeep;
 pub(crate) mod usage;
 pub(crate) mod workflows;

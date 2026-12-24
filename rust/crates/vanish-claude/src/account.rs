@@ -1,6 +1,5 @@
 //! Accounts. One account is one folder that belongs to the `claude` program, selected with
 //! `CLAUDE_CONFIG_DIR` when the program starts; this crate never reads the login files in it.
-//! Replaces `ClaudeHome.ts`.
 
 use std::collections::BTreeMap;
 use std::fmt;

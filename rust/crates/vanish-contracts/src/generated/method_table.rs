@@ -412,4 +412,8 @@ PeersPassOn = "peers.passOn", Unary, PeersPassOnInput => Empty, PeersPassOnError
 OrcaScan = "orca.scan", Unary, Empty => OrcaScanResult, OrcaError;
 /// `orca.import`: ending the stream stops after the item at hand.
 OrcaImport = "orca.import", Stream, OrcaChoices => OrcaImportProgress, OrcaError;
+/// `programs.scan`: the chats of the person's own Claude Code and Codex, for who does not come from Orca.
+ProgramsScan = "programs.scan", Unary, Empty => OrcaScanResult, OrcaError;
+/// `programs.import`
+ProgramsImport = "programs.import", Stream, OrcaChoices => OrcaImportProgress, OrcaError;
 }

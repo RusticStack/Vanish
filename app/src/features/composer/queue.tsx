@@ -1,6 +1,6 @@
 // The messages that wait for the turn to end, and the goal the agent works toward.
 import { signal, Text, View } from "nsh";
-import { Button, cx, Icon, ScrollArea, tooltip } from "../../ui";
+import { Button, cx, Icon, onPhone, ScrollArea, tooltip } from "../../ui";
 import { attempt, shortcutFor } from "../../shell/api";
 import type { Composing, Goal, Notice, QueuedMessage } from "./data";
 
@@ -133,14 +133,23 @@ export function Notices(props: { notices: readonly Notice[]; onAct: (notice: Not
     <Each of={props.notices} key={(notice) => notice.id}>
       {(notice) => (
         <View
-          class="mx-5.5 min-h-9 flex-row flex-wrap content-center items-center gap-x-2 rounded-t-2xl border border-b-0 border-border bg-card px-3 py-1"
+          class={cx("mx-5.5 min-h-9 flex-row content-center items-center gap-x-2 rounded-t-2xl border border-b-0 border-border bg-card px-3 py-1", !onPhone() && "flex-wrap")}
           role={notice().tone === "info" ? "status" : "alert"}
         >
           <Icon name={noticeIcons[notice().tone]} size="sm" tone={noticeTones[notice().tone]} />
-          <Text class="shrink-0 text-sm font-medium text-foreground">{notice().title}</Text>
-          <Text class="min-w-0 flex-1 text-sm text-muted-foreground">{notice().detail ?? ""}</Text>
+          {onPhone() ? (
+            <View class="min-w-0 flex-1 py-1">
+              <Text class="text-sm font-medium text-foreground">{notice().title}</Text>
+              <If when={notice().detail}>{(detail) => <Text class="text-sm text-muted-foreground">{detail()}</Text>}</If>
+            </View>
+          ) : (
+            <>
+              <Text class="shrink-0 text-sm font-medium text-foreground">{notice().title}</Text>
+              <Text class="min-w-0 flex-1 text-sm text-muted-foreground">{notice().detail ?? ""}</Text>
+            </>
+          )}
           <Each of={notice().actions} key={(action) => action.id}>
-            {(action) => <Button variant="ghost" size="xs" label={action().label} onPress={() => props.onAct(notice(), action().id)} />}
+            {(action) => <Button variant="ghost" size={onPhone() ? "sm" : "xs"} label={action().label} onPress={() => props.onAct(notice(), action().id)} />}
           </Each>
           <If when={notice().dismissible}><Button variant="ghost-muted" size="icon-xs" icon="x" accessibilityLabel="Dismiss" hint="Dismiss" onPress={() => props.onAct(notice(), null)} /></If>
         </View>
