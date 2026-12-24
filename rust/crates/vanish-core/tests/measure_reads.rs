@@ -261,16 +261,6 @@ async fn open_times() {
         commit(&store, events).await;
     }
     println!("filled in {:.0} s", started.elapsed().as_secs_f64());
-    // For looking at the database afterwards.
-    if let Ok(keep) = std::env::var("KEEP") {
-        for file in std::fs::read_dir(_dir.path()).unwrap().flatten() {
-            std::fs::copy(
-                file.path(),
-                std::path::Path::new(&keep).join(file.file_name()),
-            )
-            .unwrap();
-        }
-    }
 
     measure(
         "shell list, 2001 threads",
