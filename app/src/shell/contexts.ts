@@ -131,23 +131,29 @@ export interface DraftFile {
   bytes: Uint8Array;
 }
 
-const offered = signal<ReadonlyMap<string, readonly DraftFile[]>>(new Map());
-
-/** Attaches files to a draft as soon as its composer is there. */
-export function offerFiles(key: string, files: readonly DraftFile[]) {
-  const now = untracked(offered);
-  offered.set(new Map(now).set(key, [...(now.get(key) ?? []), ...files]));
+interface Offer {
+  files: readonly DraftFile[];
+  /** The message goes out with them. */
+  send: boolean;
 }
 
-/** For the composer: the files offered to its draft, once. Reactive. */
-export function takeOfferedFiles(key: string): readonly DraftFile[] {
-  const files = offered().get(key) ?? [];
-  if (files.length > 0) {
-    const rest = new Map(untracked(offered));
-    rest.delete(key);
-    offered.set(rest);
-  }
-  return files;
+const offered = signal<ReadonlyMap<string, Offer>>(new Map());
+
+/** Attaches files to a draft as soon as its composer is there, which then sends it if asked to. */
+export function offerFiles(key: string, files: readonly DraftFile[], send = false) {
+  const now = untracked(offered);
+  const before = now.get(key);
+  offered.set(new Map(now).set(key, { files: [...(before?.files ?? []), ...files], send: send || before?.send === true }));
+}
+
+/** For the composer: what was offered to its draft, once. Reactive. */
+export function takeOfferedFiles(key: string): Offer | null {
+  const offer = offered().get(key);
+  if (!offer) return null;
+  const rest = new Map(untracked(offered));
+  rest.delete(key);
+  offered.set(rest);
+  return offer;
 }
 
 /** After the message was sent. */

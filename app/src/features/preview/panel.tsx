@@ -409,8 +409,13 @@ function TabPanel(props: { session: Session; tab: BrowserTab }) {
   });
 
   const popup = (tab: string) => showInPanel(session.home, tab, "New tab");
+  let sendNote = false;
+  const finishNote = (send: boolean) => {
+    sendNote = send;
+    page.view()?.noteDone();
+  };
   const noted = (note: BrowserNote) => {
-    keepNote(session.home, note, untracked(words));
+    keepNote(session.home, note, untracked(words), sendNote);
     words.set("");
   };
   const closeFind = () => {
@@ -453,7 +458,7 @@ function TabPanel(props: { session: Session; tab: BrowserTab }) {
           <Find page={page} ref={(input) => (search = input)} onClose={closeFind} />
         </If>
       </View>
-      <If when={page.ours() ? page.state().note : null}>{(marks) => <NoteBar page={page} marks={marks()} words={words()} onWords={words.set} />}</If>
+      <If when={page.ours() ? page.state().note : null}>{(marks) => <NoteBar page={page} marks={marks()} words={words()} onWords={words.set} onDone={finishNote} />}</If>
       <View class="border-t border-border">
         <ControlBar page={page} />
       </View>

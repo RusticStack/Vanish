@@ -116,6 +116,15 @@ test("a note about the page waits in the composer", async () => {
   await gone(app, "role:group[Note about the page]");
   await app.waitFor("Make it larger");
   await app.screenshot(`${SHOTS}/note-in-message.png`);
+
+  // The next one goes out at once, with the first.
+  await app.press("role:button[Note about the page]");
+  await app.waitFor("Mark what the note is about");
+  await app.press("label:Picture of the page");
+  await app.waitFor("button.primary");
+  await app.press("role:button[Send now]");
+  await gone(app, "role:group[Note about the page]");
+  await gone(app, "Make it larger");
 });
 
 test("a text is found on the page, and its picture and video are taken along", async () => {
