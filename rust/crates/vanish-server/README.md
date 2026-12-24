@@ -36,6 +36,16 @@ log, the database, the lock. Whoever started the server can wait for the lock.
 
 While nobody is connected and no chat works, only file watches and the next due task are waited for.
 
+## Which accounts it uses
+
+A release build uses the accounts of the settings. A development build runs only the replay agent,
+a made-up one that starts no program, and refuses every other account; `VANISH_REAL_ACCOUNTS=1`
+lifts that, and only the owner of the accounts decides to set it. `VANISH_REPLAY=1` does the same to
+any build and wins. Tests and screenshots therefore never reach a real account.
+
+Agents get Vanish's own tools at `/mcp` on 127.0.0.1 with a token of their chat. Behind a socket
+file there is no such address, and no other one is opened for it.
+
 ## A method that is not there
 
 It answers one error, "`name` is not available yet in this version of the Vanish server.", and a

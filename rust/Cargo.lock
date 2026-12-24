@@ -2827,7 +2827,6 @@ dependencies = [
  "vanish-contracts",
  "vanish-git",
  "vanish-github",
- "vanish-http",
  "vanish-providers",
  "vanish-settings",
 ]

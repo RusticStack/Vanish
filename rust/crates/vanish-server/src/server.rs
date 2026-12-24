@@ -125,6 +125,8 @@ pub enum StartError {
     Workflows(#[from] vanish_workflows::workflow::Error),
     #[error("cannot use the folder of attachments: {0}")]
     Attachments(std::io::Error),
+    #[error("cannot tell which folder this program is in: {0}")]
+    Program(std::io::Error),
     #[error("cannot start the terminals: {0}")]
     Terminals(std::io::Error),
     #[error("cannot watch for Tailscale: {0}")]
@@ -313,7 +315,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
                 tracing::warn!(%error, "could not bring the shortcuts up to date");
             }
             let scenes = replay.then(replay::scenes);
-            let providers = providers::open(&data, &home, &settings, scenes);
+            let providers = providers::open(&data, &home, &settings, scenes)
+                .map_err(StartError::Program)?;
             let environment =
                 Environment::open(&paths.environment_id_path, home, Arc::clone(&settings))
                     .map_err(StartError::Identity)?;

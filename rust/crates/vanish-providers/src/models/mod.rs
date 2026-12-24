@@ -201,10 +201,6 @@ pub(crate) fn codex_family(slug: &str) -> &str {
     }
 }
 
-pub(crate) fn same_slug(slug: &str) -> &str {
-    slug
-}
-
 /// Current models the installed Codex is too old to list.
 pub(crate) fn codex_update_required(
     models: &[ServerProviderModel],
