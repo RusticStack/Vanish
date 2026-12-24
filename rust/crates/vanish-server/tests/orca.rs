@@ -388,7 +388,7 @@ fn listed(peer: &Peer, title: &str) -> Option<(String, Value)> {
 }
 
 /// Everything said in the chat, once the program's answer is there.
-fn talk(peer: &Peer, thread: &str, text: &str, answer: &str) -> Vec<String> {
+fn talk(peer: &Peer, thread: &str, text: &str, program: &str) -> Vec<String> {
     let key = ChatKey::new(peer.key.clone(), thread);
     peer.client.open_chat(key.clone());
     peer.call::<m::DispatchCommand>(json!({
@@ -405,7 +405,9 @@ fn talk(peer: &Peer, thread: &str, text: &str, answer: &str) -> Vec<String> {
     .unwrap();
     let mut said = Vec::new();
     let began = Instant::now();
-    while !said.iter().any(|text: &String| text.contains(answer)) {
+    // Antigravity gets Vanish's instructions before the first message.
+    let heard = format!("{program} heard");
+    while !said.iter().any(|said: &String| said.starts_with(&heard) && said.ends_with(text)) {
         let chat = peer.client.chat(&key);
         assert!(began.elapsed() < PATIENCE, "no answer: {chat:#?}");
         let data = chat.and_then(|chat| chat.data.clone());
@@ -484,7 +486,7 @@ fn chats_from_orca_go_on_in_their_own_programs() {
     ] {
         let (id, row) = start(title);
         assert_eq!(row["settledOverride"], "settled", "{row:#}");
-        let said = talk(&peer, &id, "go on", &format!("{name} heard go on"));
+        let said = talk(&peer, &id, "go on", name);
         assert!(said.iter().any(|text| text == title), "{said:?}");
         assert!(said.iter().any(|text| text == "Sure"), "{said:?}");
         let opened = pc.opened();

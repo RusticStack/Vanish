@@ -446,8 +446,11 @@ impl Providers {
         sessions.use_runtime_modes(Arc::new(move |id| providers.runtime_modes(id)));
         self.use_sessions(Arc::new(Arc::downgrade(sessions)));
         let mut changes = self.account_changes();
-        let known = |providers: &Providers| -> BTreeSet<(ProviderInstanceId, &'static str)> {
-            providers.accounts().iter().map(|account| (account.id().clone(), account.driver().kind())).collect()
+        // One that could not be started had no adapter, so being turned on counts as new.
+        let known = |providers: &Providers| -> BTreeSet<(ProviderInstanceId, &'static str, bool)> {
+            let can_start = |account: &Account| account.antigravity().is_none_or(|found| found.data_folder().is_some());
+            let accounts = providers.accounts();
+            accounts.iter().map(|account| (account.id().clone(), account.driver().kind(), can_start(account))).collect()
         };
         changes.mark_unchanged();
         let mut shown = known(self);
