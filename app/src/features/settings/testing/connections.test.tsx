@@ -10,10 +10,8 @@ test("a server from the ssh config is looked at, then added; the password goes t
   await app.waitFor("role:dialog[Sign in to deploy@10.0.4.17]");
   await app.type("label:deploy@10.0.4.17's password:", "wrong");
   await app.submit("label:deploy@10.0.4.17's password:");
-  await app.waitFor("The server refused the sign-in. Check the user name and the password.");
-  expect(app.value("label:Server")).toBe("orchard-prod");
-  await app.press("role:button[Continue]");
-  await app.waitFor("label:deploy@10.0.4.17's password:");
+  await app.waitFor("The last answer was not accepted. Try again.");
+  expect(app.value("label:deploy@10.0.4.17's password:")).toBe("");
   await app.type("label:deploy@10.0.4.17's password:", "right");
   await app.submit("label:deploy@10.0.4.17's password:");
   await app.waitFor("role:dialog[Connect to deploy@10.0.4.17]");
@@ -64,4 +62,12 @@ test("without Tailscale the page says how to get it", async () => {
   const app = await page("connections", { connections: "no-tailscale" });
   await app.waitFor("role:button[Get Tailscale]");
   expect(app.shows("Your other computers")).toBe(false);
+});
+
+test("a list that could not be read is tried again", async () => {
+  const app = await page("connections", { connections: "failed" });
+  await app.waitFor("Computers could not be loaded");
+  await app.waitFor("Could not look for computers");
+  await app.press("role:button[Try again]");
+  await app.waitFor("Your other computers");
 });

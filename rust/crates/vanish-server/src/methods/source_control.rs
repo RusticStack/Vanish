@@ -93,12 +93,12 @@ pub(super) async fn clone(
         .map_err(failed)?;
     let cancel = server.stop.child_token();
     let _stop_with_request = cancel.clone().drop_guard();
-    let cwd = control
+    control
         .run_clone(&prepared, Some(UNTRACKED_CLONE), &mut |_| {}, &cancel)
         .await
         .map_err(failed)?;
     Ok(SourceControlCloneRepositoryResult {
-        cwd,
+        cwd: vanish_workspace::paths::text(&prepared.destination),
         remote_url: prepared.remote_url.clone(),
         repository: prepared.repository.and_then(info),
     })

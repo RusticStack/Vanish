@@ -11,7 +11,7 @@ export function ChoiceControl(props: { label: string; choices: readonly Choice[]
   const at = () => (mixed() ? -1 : props.choices.findIndex((choice) => same(choice.value, props.bound.value())));
   return (
     <Select
-      class="w-48"
+      class={props.choices.some((choice) => choice.label.length > 18) ? "w-60" : "w-48"}
       accessibilityLabel={props.label}
       disabled={props.bound.locked()}
       placeholder={mixed() ? "Mixed" : undefined}
@@ -75,7 +75,7 @@ export function NumberControl(props: {
         disabled={props.disabled || (props.value ?? props.min) >= props.max}
         onPress={() => step(1)}
       />
-      {props.unit ? <Text class="min-w-8 text-xs text-muted-foreground">{props.unit}</Text> : null}
+      <If when={props.unit}><Text class="min-w-8 text-xs text-muted-foreground">{props.unit}</Text></If>
     </View>
   );
 }
@@ -170,9 +170,9 @@ export function Control(props: { entry: Entry; bound: Bound }) {
     case "days":
       return (
         <View class="flex-row items-center gap-3">
-          {bound.value() === null ? null : (
+          <If when={bound.value() !== null}>
             <NumberControl label={entry.title} unit="days" min={entry.min} max={entry.max} value={number()} disabled={bound.locked()} onChange={bound.set} />
-          )}
+          </If>
           <Switch
             checked={bound.value() !== null}
             disabled={bound.locked()}

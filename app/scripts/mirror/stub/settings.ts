@@ -1,7 +1,7 @@
 // Stands in for ext/vanish-native/src/settings*.rs. The settings work here as in Rust; the other
 // modules only exist: the pages use the invented ones of features/settings/fixture.ts.
 export * from "./settings-types";
-import type { KeybindingsModule, CleanupModule, DatabaseModule, FontsModule, GitHubModule, ModelChoicesModule, SampleServer, ServerSettingsModule, Setting, SettingsScope } from "./settings-types";
+import type { LicensesModule, ArchiveModule, ProjectActionsModule, ProjectDetailsModule, ServerDiagnosticsModule, SecretStoresModule, TasksModule, McpModule, KeybindingsModule, CleanupModule, DatabaseModule, FontsModule, GitHubModule, ModelChoicesModule, SampleServer, ServerSettingsModule, Setting, SettingsScope } from "./settings-types";
 import { defaults } from "./defaults";
 
 const projectKeys = new Set(["worktreeCleanup", "storageCleanup.worktreeOnDelete", "storageCleanup.worktreeOnMerge", "storageCleanup.worktreeAfterDays", "storageCleanup.worktreeSettledAfterDays", "storageCleanup.worktreeUnchanged", "storageCleanup.worktreeKeepWhen", "defaultModelSelection", "defaultRuntimeMode", "defaultThreadEnvMode", "newWorktreesStartFromOrigin", "worktreeSubmodules", "defaultAutoPull", "branchNamingMode", "branchNamePrefix", "branchNameInstructions", "enableAgentBrowserAccess", "defaultProjectScripts", "sidebarAutoSettleAfterDays", "sidebarAutoSettleOnMerge", "sidebarAutoSettleKeepPullRequests", "snoozeLimitedThreads", "autoResumeLimitedThreads", "sourceControlWritingStyle.mode", "sourceControlWritingStyle.instructions", "sourceControlWriterModelSelection", "textGenerationModelSelection", "threadTitleInstructions", "responseStreamingMode", "promptSuggestionsEnabled", "mcpServers", "disabledSkills"]);
@@ -60,3 +60,11 @@ export const GitHub = missing("GitHub") as GitHubModule;
 export const Cleanup = missing("Cleanup") as CleanupModule;
 export const Database = missing("Database") as DatabaseModule;
 export const Keybindings = missing("Keybindings") as KeybindingsModule;
+export const Mcp = missing("Mcp") as McpModule;
+export const Tasks = missing("Tasks") as TasksModule;
+export const SecretStores = missing("SecretStores") as SecretStoresModule;
+export const ServerDiagnostics = missing("ServerDiagnostics") as ServerDiagnosticsModule;
+export const ProjectDetails = missing("ProjectDetails") as ProjectDetailsModule;
+export const ProjectActions = missing("ProjectActions") as ProjectActionsModule;
+export const Archive = missing("Archive") as ArchiveModule;
+export const Licenses = missing("Licenses") as LicensesModule;

@@ -95,27 +95,31 @@ function Refs(props: { server: string; folder: string; chosen: string | null; on
                 onPress={() => props.onChoose(line().name, true)}
               >
                 <Text class="min-w-0 flex-1 truncate text-xs text-popover-foreground">{line().label}</Text>
-                {isChosen(line()) ? <Icon name="check" size="xs" tone="foreground" /> : null}
+                <If when={isChosen(line())}>
+                  <Icon name="check" size="xs" tone="foreground" />
+                </If>
               </Row>
-              {line().row?.remote ? (
-                <Switch
-                  accessibilityLabel={`Use remote version of ${line().label}`}
-                  checked={props.chosen === line().row!.remote}
-                  onChange={(on) => props.onChoose(on ? line().row!.remote! : line().name, false)}
-                />
-              ) : line().row?.remoteOnly ? (
+              <If when={line().row?.remote}>
+                {(remote) => (
+                  <Switch
+                    accessibilityLabel={`Use remote version of ${line().label}`}
+                    checked={props.chosen === remote()}
+                    onChange={(on) => props.onChoose(on ? remote() : line().name, false)}
+                  />
+                )}
+              </If>
+              <If when={line().row?.remoteOnly && !line().row?.remote}>
                 <View accessible accessibilityLabel="Remote only" tooltip={tooltip("Remote only")}>
                   <Icon name="cloud-download" size="xs" />
                 </View>
-              ) : null}
+              </If>
             </View>
           )}
         </Each>
-        {failure() ? (
-          <Text class="px-2 py-3 text-xs text-destructive-foreground">{failure()}</Text>
-        ) : found() !== null && lines().length === 0 ? (
+        <If when={failure()}>{(message) => <Text class="px-2 py-3 text-xs text-destructive-foreground">{message()}</Text>}</If>
+        <If when={!failure() && found() !== null && lines().length === 0}>
           <Text class="px-2 py-3 text-xs text-muted-foreground">No matching refs.</Text>
-        ) : null}
+        </If>
       </ScrollArea>
     </View>
   );

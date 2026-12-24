@@ -22,7 +22,8 @@ pub(crate) const PROVIDER_STOP_REASON_SIGNAL: &str = "provider-stop-reason";
 const THINKING_LEVEL_SUFFIXES: [&str; 6] = ["minimal", "low", "medium", "high", "xhigh", "max"];
 
 /// The run is over.
-pub(crate) fn is_terminal_run(status: RunStatus) -> bool {
+#[must_use]
+pub fn is_terminal_run(status: RunStatus) -> bool {
     matches!(
         status,
         RunStatus::Completed

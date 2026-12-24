@@ -5,6 +5,13 @@ import type { Account, AuthState, InstallState } from "./data";
 /** The program behind a provider, as its vendor calls it. */
 export const programNames: Record<Provider, string> = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity" };
 
+/** What the vendor says about installing it. */
+export const guides: Record<Provider, string> = {
+  claude: "https://code.claude.com/docs/en/setup",
+  codex: "https://developers.openai.com/codex/cli",
+  antigravity: "https://antigravity.google/docs",
+};
+
 /** Versions of a number get a "v"; a date stays a date. */
 export function versionLabel(version: string | null) {
   if (!version) return null;
@@ -82,27 +89,24 @@ export function resetText(time: number | null, now: number) {
 
 const megabytes = (bytes: number) => Math.round(bytes / 1_000_000);
 
-export function installText(state: InstallState, version: string | null): string {
+export function programText(account: Account, state: InstallState): string {
   switch (state.phase) {
-    case "missing":
-      return "Not installed.";
-    case "resolving":
-      return "Finding the newest version…";
     case "downloading":
-      return state.totalBytes === null
-        ? `Downloading, ${megabytes(state.downloadedBytes)} MB so far`
-        : `Downloading ${megabytes(state.downloadedBytes)} of ${megabytes(state.totalBytes)} MB`;
+      if (state.totalBytes === null) return state.downloadedBytes ? `Downloading, ${megabytes(state.downloadedBytes)} MB so far` : "Downloading…";
+      return `Downloading ${megabytes(state.downloadedBytes)} of ${megabytes(state.totalBytes)} MB`;
     case "extracting":
       return "Unpacking…";
     case "verifying":
       return "Checking that it runs…";
     case "failed":
       return state.message ?? "The installation stopped. Nothing was changed.";
-    case "installed":
-      return version ? `Installed, ${versionLabel(version)}.` : "Installed.";
+    case "idle":
+      if (account.installed) return account.version ? `Installed, ${versionLabel(account.version)}.` : "Installed.";
+      if (account.status === "checking") return "Checking…";
+      return account.canInstall ? "Not installed." : "Not found at the path in its program settings.";
   }
 }
 
-export const isInstalling = (state: InstallState) => ["resolving", "downloading", "extracting", "verifying"].includes(state.phase);
+export const isInstalling = (state: InstallState) => state.phase === "downloading" || state.phase === "extracting" || state.phase === "verifying";
 export const isSigningIn = (state: AuthState) => state.phase === "starting" || state.phase === "waiting" || state.phase === "verifying";
 export const isWebAddress = (url: string) => /^https?:\/\/[^\s]+$/.test(url);

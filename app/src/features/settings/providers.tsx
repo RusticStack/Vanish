@@ -1,29 +1,20 @@
 // Accounts of Claude Code, Codex and Antigravity, on each connected computer.
 import { computed, signal, Text, View } from "nsh";
 import { client } from "../../shell/api";
-import { Button, EmptyState, Select, SettingsGroup, SettingsRow, Skeleton, Switch, Tabs } from "../../ui";
+import { Button, EmptyState, Skeleton, Tabs } from "../../ui";
 import { AccountDetails } from "./accounts/account-details";
 import { AccountList } from "./accounts/account-list";
 import { AddAccount } from "./accounts/add-account";
-import { idleCompactionModes } from "./accounts/fields";
+import { Advanced } from "./accounts/advanced";
 import { attempt, Page, useNow } from "./accounts/parts";
 import { accountsData } from "./accounts/source";
 import { ago } from "./accounts/words";
-import type { ProviderPreferences } from "./accounts/data";
 
 /** Below this width the list stands above the details. */
 const TWO_PANES = 640;
 
 /** The account last looked at, per computer, kept while other pages are open. */
 const looked = signal<Readonly<Record<string, string>>>({});
-
-const checkChoices = [
-  { value: "0", label: "Never" },
-  { value: "1", label: "Every minute" },
-  { value: "5", label: "Every 5 minutes" },
-  { value: "15", label: "Every 15 minutes" },
-  { value: "60", label: "Every hour" },
-];
 
 function Loading() {
   return (
@@ -48,25 +39,6 @@ function Loading() {
         <Skeleton class="h-4 w-full" />
       </View>
     </View>
-  );
-}
-
-function Advanced(props: { server: string }) {
-  const data = accountsData();
-  const preferences = () => data.preferences(props.server);
-  const change = (value: Partial<ProviderPreferences>) => void attempt("Could not save the setting", () => data.changePreferences(props.server, value));
-  return (
-    <SettingsGroup title="Advanced">
-      <SettingsRow title="Update programs automatically" description="Install new versions of Claude Code, Codex and Antigravity when no chat uses them.">
-        <Switch accessibilityLabel="Update programs automatically" checked={preferences().autoUpdate} onChange={(autoUpdate) => change({ autoUpdate })} />
-      </SettingsRow>
-      <SettingsRow title="Check accounts" description="How often Vanish asks the programs whether they are signed in and how much is used.">
-        <Select accessibilityLabel="Check accounts" class="w-44" options={checkChoices} value={String(preferences().checkMinutes)} onChange={(value) => change({ checkMinutes: Number(value) })} />
-      </SettingsRow>
-      <SettingsRow title="Compact idle threads" description="When Claude shortens a long thread you left. Each account can differ.">
-        <Select accessibilityLabel="Compact idle threads" class="w-44" options={idleCompactionModes} value={preferences().idleCompaction} onChange={(value) => change({ idleCompaction: value as ProviderPreferences["idleCompaction"] })} />
-      </SettingsRow>
-    </SettingsGroup>
   );
 }
 
@@ -101,7 +73,7 @@ export function ProvidersPage() {
         ) : undefined
       }
     >
-      {several() ? <Tabs variant="segmented" accessibilityLabel="Computer" tabs={servers().map((item) => ({ value: item.server, label: item.connected ? item.label : `${item.label} (offline)` }))} value={id()} onChange={chosen.set} /> : null}
+      <If when={several()}><Tabs variant="segmented" accessibilityLabel="Computer" tabs={servers().map((item) => ({ value: item.server, label: item.connected ? item.label : `${item.label} (offline)` }))} value={id()} onChange={chosen.set} /></If>
       {view() === "none" ? (
         <EmptyState class="min-h-80" icon="server" title="No computer connected" description="Accounts belong to the computer their programs run on." />
       ) : view() === "offline" ? (
@@ -114,7 +86,7 @@ export function ProvidersPage() {
         <View class="gap-6">
           <View class={wide() ? "flex-row overflow-hidden rounded-2xl border border-border bg-card" : "overflow-hidden rounded-2xl border border-border bg-card"}>
             <AccountList class={wide() ? "w-68 border-r border-border" : ""} server={id()} accounts={accounts()} selected={selected()?.id ?? null} onSelect={select} onAdd={() => adding.set(true)} />
-            <Each of={selected() ? [selected()!] : []} key={(account) => account.id}>
+            <Each of={selected() ? [selected()!] : []} key={(account) => `${id()}/${account.id}`}>
               {(account) => <AccountDetails server={id()} account={account()} several={accounts().length > 1} starting={accounts().find((other) => other.defaultModel !== null)?.name ?? null} now={now()} />}
             </Each>
           </View>

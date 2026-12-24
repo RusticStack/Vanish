@@ -17,8 +17,9 @@ export function ApprovalCard(props: RequestCardProps) {
   // "Decline and stop" ends the turn, so it takes a second step.
   const visible = computed(() => approval().options.filter((option) => option.decision !== "cancel"));
   const rest = () => approval().options.filter((option) => option.decision === "cancel");
-  const long = () => isLong(approval().text, approval().patch, TEXT_ROWS);
+  const long = computed(() => isLong(approval().text, approval().patch, TEXT_ROWS));
   useNumberKeys(
+    props.data,
     () => (props.disabled ? 0 : visible().length),
     (index) => decide(visible()[index]!.decision),
   );
@@ -31,7 +32,7 @@ export function ApprovalCard(props: RequestCardProps) {
       problem={props.request.problem ?? props.state.failures().get(props.request.id)}
       actions={
         <>
-          {approval().whyAsked ? (
+          <If when={approval().whyAsked}>
             <Popover
               placement="top"
               align="end"
@@ -41,8 +42,8 @@ export function ApprovalCard(props: RequestCardProps) {
             >
               <Text class="text-xs text-popover-foreground">{approval().whyAsked}</Text>
             </Popover>
-          ) : null}
-          {long() ? (
+          </If>
+          <If when={long()}>
             <Button
               variant="ghost-muted"
               size="icon-xs"
@@ -51,12 +52,11 @@ export function ApprovalCard(props: RequestCardProps) {
               hint={props.state.expanded() ? "Show less" : "Show all of it"}
               onPress={() => props.state.expanded.update((on) => !on)}
             />
-          ) : null}
+          </If>
         </>
       }
       footer={
-        props.request.problem ? undefined : (
-          <>
+        <If when={!props.request.problem}>
             <Each of={visible()} key={(option) => option.decision}>
               {(option, index) => (
                 <KeyButton
@@ -70,18 +70,17 @@ export function ApprovalCard(props: RequestCardProps) {
                 />
               )}
             </Each>
-            {rest().length > 0 ? (
+            <If when={rest().length > 0}>
               <Menu
                 placement="top"
                 trigger={<Button variant="ghost-muted" size="icon-sm" icon="ellipsis" accessibilityLabel="More ways to answer" hint="More ways to answer" disabled={props.disabled} />}
                 items={rest().map((option) => ({ label: option.label, icon: "circle-stop", onSelect: () => decide(option.decision) }))}
               />
-            ) : null}
-          </>
-        )
+            </If>
+        </If>
       }
     >
-      {approval().text ? (
+      <If when={approval().text}>
         <RequestText
           text={approval().text}
           language={approval().language}
@@ -90,10 +89,10 @@ export function ApprovalCard(props: RequestCardProps) {
           rows={TEXT_ROWS}
           expanded={props.state.expanded() && !approval().patch}
         />
-      ) : null}
-      {approval().patch ? <RequestPatch patch={approval().patch!} expanded={props.state.expanded()} /> : null}
-      {long() ? <Text class="text-xs text-muted-foreground">There is more than fits here. Scroll to read all of it.</Text> : null}
-      {approval().reason ? <Text class="text-xs text-muted-foreground">{approval().reason}</Text> : null}
+      </If>
+      <If when={approval().patch}>{(patch) => <RequestPatch patch={patch()} expanded={props.state.expanded()} />}</If>
+      <If when={long()}><Text class="text-xs text-muted-foreground">There is more than fits here. Scroll to read all of it.</Text></If>
+      <If when={approval().reason}><Text class="text-xs text-muted-foreground">{approval().reason}</Text></If>
     </RequestFrame>
   );
 }

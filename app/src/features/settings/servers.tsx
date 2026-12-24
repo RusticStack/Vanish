@@ -50,6 +50,13 @@ export const FailedRow = (props: { title: string; error: string; onRetry: () => 
   </SettingsRow>
 );
 
+/** What stands in for an answer that is not there: why it did not come, or that it is on its way. */
+export const Unanswered = (props: { title: string; error: string | null | undefined; rows?: number; onRetry: () => void }) => (
+  <If when={props.error} else={<LoadingRows rows={props.rows} />}>
+    {(error) => <FailedRow title={props.title} error={error()} onRetry={props.onRetry} />}
+  </If>
+);
+
 interface PerServer<T> {
   now(server: string): T;
   onChange(server: string, listener: (value: T) => void): () => void;

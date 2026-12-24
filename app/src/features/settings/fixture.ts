@@ -1,7 +1,12 @@
 // Invented answers for the pages, for tests and pictures. Nothing here reads the computer.
-import type { CleanupRun, CleanupState, DatabaseSpace, GitHubState, KeybindingsState, KeyRule, ModelChoice, SampleServer } from "vanish-native";
+import type { CleanupRun, CleanupState, DatabaseSpace, GitHubState, KeybindingsState, KeyRule, ModelChoice, SampleServer, SecretStore } from "vanish-native";
 import { DEFAULT_KEYBINDINGS } from "../../shell/api";
 import type { SettingsData } from "./source";
+import { fixtureDiagnostics, type DiagnosticsScenario } from "./diagnostics/fixture";
+import { fixtureArchive, fixtureLicenses, type ArchiveScenario } from "./archive-fixture";
+import { fixtureProjects, type ProjectsScenario } from "./projects/fixture";
+import { fixtureTasks, type TasksScenario } from "./scheduled/fixture";
+import { fixtureMcp, type McpScenario } from "./tools/fixture";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -76,6 +81,12 @@ export interface SettingsScenario {
   /** What a server says to every change of a shortcut. */
   keybindingsFail?: string;
   database?: DatabaseSpace | null;
+  mcp?: McpScenario;
+  tasks?: TasksScenario;
+  diagnostics?: DiagnosticsScenario;
+  projects?: ProjectsScenario;
+  archive?: ArchiveScenario;
+  secretStores?: SecretStore[];
 }
 
 const sameRule = (a: KeyRule, b: KeyRule) => a.command === b.command && a.keys === b.keys && (a.when ?? "") === (b.when ?? "");
@@ -96,7 +107,32 @@ export function fixtureSettings(scenario: SettingsScenario = {}): SettingsData {
     const now = keybindings.now(server)!;
     keybindings.put(server, { ...now, rules: change(now.rules) });
   };
+  const stores = perServer<SecretStore[] | null>(() => scenario.secretStores ?? [{ id: "personal", label: "Personal", account: "robin@example.test", supported: true, uses: ["Claude · ANTHROPIC_BASE_URL"] }]);
   return {
+    SecretStores: {
+      ...stores,
+      problem: (server, id, name, account) => {
+        const taken = stores.now(server)?.some((store) => store.id !== id && store.label === name.trim());
+        const problem = { name: !name.trim() ? "Enter a name." : taken ? "A password manager with this name exists." : null, account: account.trim() ? null : "Enter the 1Password account." };
+        return problem.name || problem.account ? problem : null;
+      },
+      async save(server, id, label, account) {
+        await wait(20);
+        const rest = stores.now(server) ?? [];
+        const next = { id: id ?? label.toLowerCase(), label, account, supported: true, uses: rest.find((store) => store.id === id)?.uses ?? [] };
+        stores.put(server, id ? rest.map((store) => (store.id === id ? next : store)) : [...rest, next]);
+      },
+      async remove(server, id) {
+        await wait(20);
+        stores.put(server, (stores.now(server) ?? []).filter((store) => store.id !== id));
+      },
+    },
+    ServerDiagnostics: fixtureDiagnostics(scenario.diagnostics),
+    ...fixtureProjects(scenario.projects),
+    Archive: fixtureArchive(scenario.archive),
+    Licenses: fixtureLicenses(),
+    Mcp: fixtureMcp(scenario.mcp),
+    Tasks: fixtureTasks(scenario.tasks),
     Keybindings: {
       ...keybindings,
       save: (server, rule, replaces) => changeKeys(server, (rules) => [...rules.filter((entry) => !(replaces && sameRule(entry, replaces))), rule]),

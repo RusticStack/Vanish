@@ -595,6 +595,16 @@ impl GitHub {
             .await
     }
 
+    /// The title and the text of a pull request or an issue.
+    ///
+    /// # Errors
+    /// When it is not there, or GitHub cannot be asked.
+    pub async fn subject(&self, reference: &PullRef) -> Result<(String, String)> {
+        let path = format!("repos/{}/issues/{}", reference.repository, reference.number);
+        let subject = self.get(&reference.host, &path).await?;
+        Ok((owned(&subject, "title"), owned(&subject, "body")))
+    }
+
     /// Checks, conflict and merge queue of a pull request that changed: one query, and for an open
     /// one the workflow runs that have no check yet.
     pub async fn detail(&self, reference: &PullRef) -> Result<Detail> {

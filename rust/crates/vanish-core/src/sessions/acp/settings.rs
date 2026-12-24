@@ -18,7 +18,7 @@ use crate::sessions::mcp::McpSession;
 use crate::sessions::presentation::t3_tools;
 
 /// Our own MCP server, as the agent sees it.
-const OWN_SERVER: &str = "t3-code";
+pub(super) const OWN_SERVER: &str = "vanish";
 /// Asks our MCP server to declare few tools and let the agent search for the rest.
 const EXPOSURE: (&str, &str) = ("x-vanish-tool-exposure", "deferred-proxy");
 /// The model of an account that chooses for itself.

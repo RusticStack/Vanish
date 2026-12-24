@@ -12,6 +12,10 @@ export const settingsPages = [
 ] as const;
 export type SettingsPage = (typeof settingsPages)[number];
 
+/** Pages that come with a feature still to be built. Take a page out here and it is back everywhere. */
+const toCome: readonly SettingsPage[] = ["snapshots", "browser", "devices"];
+export const hasSettingsPage = (page: SettingsPage) => !toCome.includes(page);
+
 export type Route =
   | { name: "home" }
   | { name: "chat"; chat: ChatRef }
