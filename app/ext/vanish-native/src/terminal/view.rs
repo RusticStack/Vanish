@@ -1065,7 +1065,6 @@ pub fn TerminalView(props: TerminalViewProps, cx: Scope<TerminalViewEvent>) -> i
         .top(move || Length::from(Points(caret.get().1)))
         .w(move || Length::from(Points(metrics.with(|metrics| metrics.cell))))
         .h(move || Length::from(Points(metrics.with(|metrics| metrics.line))))
-        .pointer_events(PointerEvents::None)
         .focusable(true)
         .label(move || {
             props
@@ -1080,10 +1079,12 @@ pub fn TerminalView(props: TerminalViewProps, cx: Scope<TerminalViewEvent>) -> i
         .on_focus(move || focus.focus(true))
         .on_blur(move || blur.focus(false));
 
+    // The keyboard's view lies under the screen: the mouse finds the screen, and yet the view could
+    // be reached, without which Windows gives it no focus.
     nsh_core::prelude::view()
         .overflow_hidden()
-        .child(screen)
         .child(keys)
+        .child(screen)
 }
 
 #[cfg(test)]
