@@ -84,7 +84,7 @@ export function UpdateNotice() {
           open={open()}
           onOpenChange={open.set}
           placement="top"
-          align="end"
+          align="start"
           width="md"
           trigger={<Button variant="ghost" size="sm" icon="circle-arrow-up" label={updateStep() === "idle" ? "Update" : "Updating"} accessibilityLabel={`Vanish ${found().version} is available`} expanded={open()} />}
         >
