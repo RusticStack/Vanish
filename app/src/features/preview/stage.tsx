@@ -3,9 +3,8 @@
 import { cleanup, computed, signal, Text, untracked, View, type JSX } from "nsh";
 import { FileDialog } from "nsh/desktop";
 import { Browser, BrowserPageView, type BrowserDialog, type BrowserDownload, type BrowserMenu, type BrowserNote, type BrowserPageState, type BrowserPageViewRef, type BrowserPlace, type BrowserPointer, type BrowserShot, type BrowserTab } from "vanish-native";
-import { attempt, copyReference, saveAs } from "../../shell/api";
+import { attempt, copyReference, saveAs, type ChatHome } from "../../shell/api";
 import { Button, Card, CodeBlock, EmptyState, Icon, Input, Menu, toast, trackEditable, type MenuEntry } from "../../ui";
-import type { Home } from "./state";
 
 const waiting: BrowserPageState = { link: "connecting", canOperate: false, recording: false, drawn: false, stalled: false };
 
@@ -129,7 +128,7 @@ function Question(props: { dialog: BrowserDialog; page: Page }) {
   );
 }
 
-function Chooser(props: { home: Home; tab: string; chooser: NonNullable<BrowserPageState["chooser"]>; page: Page }) {
+function Chooser(props: { home: ChatHome; tab: string; chooser: NonNullable<BrowserPageState["chooser"]>; page: Page }) {
   const busy = signal(false);
   const send = async (files: string[]) => {
     busy.set(true);
@@ -269,12 +268,12 @@ function AgentCursor(props: { at: BrowserPointer | null; seen: boolean }) {
   );
 }
 
-export function saveDownload(home: Home, tab: string, file: { id: string; name: string }) {
+export function saveDownload(home: ChatHome, tab: string, file: { id: string; name: string }) {
   void attempt("Could not save the file", saveAs(file.name, (target) => Browser.saveFile(home.server, home.thread, tab, file.id, target)));
 }
 
 export function Stage(props: {
-  home: Home;
+  home: ChatHome;
   tab: BrowserTab;
   page: Page;
   /** The page takes the size of this view while this app has it. */
@@ -304,6 +303,11 @@ export function Stage(props: {
   };
   cleanup(() => clearTimeout(rests));
   const place = signal<BrowserPlace | null>(null);
+  const changed = (now: BrowserPageState) => {
+    props.page.hear(now);
+    // What was under the pointer is another matter once somebody else had the page.
+    if (!props.page.ours()) place.set(null);
+  };
   const downloaded = (file: BrowserDownload) =>
     toast({ title: `Downloaded ${file.name}`, actions: [{ label: "Save", onPress: () => saveDownload(props.home, props.tab.id, file) }] });
   return (
@@ -315,7 +319,7 @@ export function Stage(props: {
         thread={props.home.thread}
         tab={props.tab.id}
         followSize={props.followSize}
-        onState={props.page.hear}
+        onState={changed}
         onPointer={pointed}
         onPopup={(event) => props.onPopup(event.tab)}
         onDownload={downloaded}

@@ -11,7 +11,7 @@ use vanish_contracts::RuntimeMode;
 use super::blocking;
 use crate::caller::Call;
 use crate::error::{Failure, ToolError};
-use crate::host::{BrowserAnswer, PagePicture, PageShot};
+use crate::host::{HostAnswer, PagePicture, PageShot};
 use crate::page::{self, Page, PageError};
 
 /// A row of the chat at its usual width, in CSS pixels, and the screen of a phone.
@@ -85,10 +85,7 @@ impl Call<'_> {
         Ok(page?)
     }
 
-    pub(crate) async fn preview_page(
-        &self,
-        input: PreviewInput,
-    ) -> Result<BrowserAnswer, ToolError> {
+    pub(crate) async fn preview_page(&self, input: PreviewInput) -> Result<HostAnswer, ToolError> {
         let caller = self.reads().await?;
         let page = self
             .page(caller.runtime_mode, input.path, input.html)
@@ -124,7 +121,7 @@ impl Call<'_> {
         if !page.missing.is_empty() {
             shown["missingImages"] = json!(page.missing);
         }
-        Ok(BrowserAnswer {
+        Ok(HostAnswer {
             content: vec![
                 json!({"type": "text", "text": shown.to_string()}),
                 json!({

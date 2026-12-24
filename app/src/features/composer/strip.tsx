@@ -105,6 +105,7 @@ function MachineMenu(props: { target: Target; data: Composing; onClosed: () => v
       <AddProjectDialog
         open={adding()}
         server={missing()?.server}
+        project={props.target.projectId === null ? undefined : { server: props.target.server, projectId: props.target.projectId }}
         onAdded={(added) => {
           close();
           move(added.server, added.projectId);

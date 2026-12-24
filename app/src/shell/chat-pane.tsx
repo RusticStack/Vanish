@@ -3,6 +3,7 @@
 import { computed, linkedSignal, signal, View, windowSize, type JSX, type Signal } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { Chat } from "../features/chat";
+import { DeviceHost } from "../features/device";
 import { BrowserHost } from "../features/preview";
 import { TerminalDrawer } from "../features/terminal";
 import { ScriptCommands, ThreadPanel } from "../features/thread-panel";
@@ -165,6 +166,9 @@ export function ChatPane(props: { target: Target; card: Card }) {
       </If>
       <Slot name="Browser">
         <BrowserHost chat={target().chat} server={target().server} projectId={target().projectId} />
+      </Slot>
+      <Slot name="Device">
+        <DeviceHost chat={target().chat} server={target().server} projectId={target().projectId} />
       </Slot>
     </View>
   );

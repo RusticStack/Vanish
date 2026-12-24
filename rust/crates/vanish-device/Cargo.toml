@@ -1,0 +1,37 @@
+[package]
+name = "vanish-device"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[test]]
+name = "devices"
+harness = false
+
+[dependencies]
+base64 = "0.23.1"
+bytes = "1"
+h2 = "0.4.21"
+http = "1.6.0"
+jpeg-encoder = { version = "0.7.1", features = ["simd"] }
+prost = "0.14.6"
+quick-xml = "0.43.0"
+rusty_h264-common = "1.0.0"
+rusty_h264-decoder = "1.0.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+thiserror = "2.0.24"
+tokio = { version = "1.55.0", features = ["fs", "io-util", "macros", "net", "process", "rt", "sync", "time"] }
+tracing = "0.1.45"
+vanish-contracts = { path = "../vanish-contracts" }
+vanish-device-wire = { path = "../vanish-device-wire" }
+vanish-rpc = { path = "../vanish-rpc" }
+
+[dev-dependencies]
+sha2 = "0.11.0"
+tempfile = "3.27.0"
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "test-util"] }
+zune-jpeg = "0.5.19"

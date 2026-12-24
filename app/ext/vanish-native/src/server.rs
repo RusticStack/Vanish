@@ -15,6 +15,7 @@ use vanish_client::{Client, Phase, ServerKey, ServerTarget};
 use vanish_launch::{Launch, PORT};
 
 use crate::live::{self, LiveValue};
+use crate::machines;
 
 /// The key of the server on this computer.
 pub const LOCAL: &str = "local";
@@ -22,6 +23,8 @@ pub const LOCAL: &str = "local";
 const STARTS: u32 = 3;
 /// Held while a server is being started: it can be ended only once it is there.
 static STARTING: Mutex<()> = Mutex::new(());
+/// Quitting waits no longer for a server to say what would end with it.
+const ANSWER: Duration = Duration::from_secs(1);
 
 /// How the server on this computer stands.
 #[derive(Debug, Clone, Copy, Default, PartialEq, PropEnum)]
@@ -41,9 +44,13 @@ pub struct LocalServerStatus {
     pub error: Option<String>,
 }
 
-/// What would end with the server.
-#[derive(Debug, Clone, Copy, Default, PartialEq, JsObject)]
+/// What would end with a server.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct QuitEffects {
+    /// Its key.
+    pub server: String,
+    /// The name of the WSL distribution it runs in; none for the server of this computer.
+    pub distribution: Option<String>,
     /// It did not say, so nothing else here counts.
     pub unknown: bool,
     /// The system started it: it goes on whatever the app does.
@@ -117,9 +124,16 @@ pub fn add(client: &Client, url: Option<String>) {
     KEPT.set(url.is_none());
     let running = || launch()?.running().map(|running| running.url());
     let url = url.or_else(running).unwrap_or_default();
-    let mut target = ServerTarget::new(ServerKey::new(LOCAL), "This computer", url);
+    // Whoever names servers may name more than one, to see the app with several computers.
+    let mut urls = url.split(',').map(str::trim);
+    let first = urls.next().unwrap_or_default();
+    let mut target = ServerTarget::new(ServerKey::new(LOCAL), "This computer", first);
     target.this_machine = true;
     client.add_server(target);
+    for (url, number) in urls.zip(2..) {
+        let key = ServerKey::new(format!("computer-{number}"));
+        client.add_server(ServerTarget::new(key, format!("Computer {number}"), url));
+    }
 }
 
 /// The server on this computer.
@@ -217,34 +231,68 @@ impl LocalServer {
         LOOK.with(|look| look.notify_one());
     }
 
-    /// What would end with the server. Null without a connection to it.
-    pub async fn quit_effects() -> Option<QuitEffects> {
-        let local = ServerKey::new(LOCAL);
-        let connection = live::client()?.connection(&local)?;
-        if connection.phase != Phase::Connected {
-            return None;
-        }
-        let asked = live::command(|client| {
-            client.call::<methods::ServerGetQuitEffects>(local, &contracts::Empty {})
-        });
-        Some(match asked.await {
-            Ok(ends) => QuitEffects {
-                unknown: false,
-                service: ends.service,
-                agents: ends.agents,
-                schedules: ends.schedules,
-                workflows: ends.workflows,
-                watches: ends.watches,
-                devices: ends.devices,
-            },
-            Err(error) => {
-                eprintln!("vanish: the server did not say what ends with it: {error}");
-                QuitEffects {
-                    unknown: true,
-                    ..QuitEffects::default()
-                }
+    /// What would end with each server that quitting can end: the one of this computer and those in
+    /// its WSL distributions. Leaves out those without a connection.
+    pub async fn quit_effects() -> Vec<QuitEffects> {
+        let Some(client) = live::client() else {
+            return Vec::new();
+        };
+        let inside = machines::distributions().into_iter();
+        let servers = std::iter::once((LOCAL.to_owned(), None))
+            .chain(inside.map(|(server, name)| (server, Some(name))));
+        let mut asked = Vec::new();
+        for (server, distribution) in servers {
+            let key = ServerKey::new(&server);
+            let connection = client.connection(&key);
+            if connection.is_some_and(|status| status.phase == Phase::Connected) {
+                let answer =
+                    client.call::<methods::ServerGetQuitEffects>(key, &contracts::Empty {});
+                asked.push((server, distribution, answer));
             }
-        })
+        }
+        let mut late = std::pin::pin!(timer(ANSWER));
+        let mut is_late = false;
+        let mut all = Vec::new();
+        for (server, distribution, mut answer) in asked {
+            let answer = if is_late {
+                answer.try_take()
+            } else {
+                tokio::select! {
+                    biased;
+                    answer = &mut answer => Some(answer),
+                    () = &mut late => {
+                        is_late = true;
+                        None
+                    }
+                }
+            };
+            let of = QuitEffects {
+                server,
+                distribution,
+                ..QuitEffects::default()
+            };
+            all.push(match answer {
+                Some(Ok(ends)) => QuitEffects {
+                    service: ends.service,
+                    agents: ends.agents,
+                    schedules: ends.schedules,
+                    workflows: ends.workflows,
+                    watches: ends.watches,
+                    devices: ends.devices,
+                    ..of
+                },
+                failed => {
+                    let why = failed.and_then(Result::err).map(|error| error.to_string());
+                    let why = why.as_deref().unwrap_or("no answer in time");
+                    eprintln!("vanish: a server did not say what ends with it: {why}");
+                    QuitEffects {
+                        unknown: true,
+                        ..of
+                    }
+                }
+            });
+        }
+        all
     }
 
     /// Ends the server and whatever its agents are doing. False when it does not end.

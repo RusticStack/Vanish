@@ -2,6 +2,7 @@
 import { appearance } from "./appearance";
 import { browser } from "./browser";
 import { chat, diffs, general } from "./device";
+import { devices } from "./devices";
 import { labs, maintenance, sourceControl, threads, worktrees } from "./server";
 import { onPhone } from "../../../ui";
 import type { Entry, PageCatalogue } from "./types";
@@ -22,7 +23,7 @@ const without = (ids: ReadonlySet<string>, pages: readonly PageCatalogue[]): rea
     sections: page.sections.map((section) => ({ ...section, entries: section.entries.filter((entry) => !ids.has(entry.id)) })).filter((section) => section.entries.length > 0),
   }));
 
-const all: readonly PageCatalogue[] = [general, appearance, chat, diffs, threads, browser, sourceControl, worktrees, maintenance, labs];
+const all: readonly PageCatalogue[] = [general, appearance, chat, diffs, threads, browser, devices, sourceControl, worktrees, maintenance, labs];
 export const catalogue = without(onPhone() ? deskOnly : phoneOnly, all);
 
 /** The entry with this id. A wrong id is a mistake in the code. */

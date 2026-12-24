@@ -16,6 +16,6 @@ mod tracked;
 mod workspaces;
 
 pub use error::{Operation, ProjectError, WorkspaceError, managed_failure};
-pub use host::{Commands, Enrichment, Host, ProjectSettings};
+pub use host::{Commands, Enrichment, Host, OverrideChange, ProjectSettings};
 pub use projects::{Deps, Projects, new_project, project_change};
 pub use workspaces::Workspaces;

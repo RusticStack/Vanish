@@ -3476,6 +3476,7 @@ dependencies = [
  "unicode-width",
  "url",
  "vanish-contracts",
+ "vanish-device-wire",
  "vanish-preview-wire",
  "vanish-rpc",
  "zip",
@@ -3502,6 +3503,14 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "vanish-device-wire"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "url",
 ]
 
 [[package]]

@@ -984,10 +984,18 @@ impl View {
         self.send(message);
     }
 
-    /// Text that no key was sent for: of an input method, or a character of several keys.
+    /// Text that no key was sent for: of an input method, a character of several keys, or on
+    /// Windows any character.
     fn typed(&self, text: &str) {
-        if self.follows.take().as_deref() != Some(text) {
-            self.write(text.to_owned());
+        if self.follows.take().as_deref() == Some(text) || text.is_empty() {
+            return;
+        }
+        let text = text.to_owned();
+        if cfg!(windows) {
+            let message = self.hand.borrow_mut().typed(text);
+            self.send(message);
+        } else {
+            self.write(text);
         }
     }
 
