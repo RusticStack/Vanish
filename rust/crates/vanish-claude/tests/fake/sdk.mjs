@@ -58,10 +58,15 @@ async function* scripted(input, options) {
   for (;;) {
     const { value, done } = await input.next();
     if (done) return;
-    const [command, ...rest] = value.message.content.split(" ");
+    const { content } = value.message;
+    const [command, ...rest] = (typeof content === "string" ? content : content.at(-1).text).split(" ");
     const argument = rest.join(" ");
     if (command === "env") {
       yield result(options.env[argument] ?? "<unset>");
+    } else if (command === "started-as") {
+      // How this query was asked to begin.
+      const { sessionId, resume, forkSession, cwd } = options;
+      yield result(JSON.stringify({ sessionId, resume, forkSession, cwd, configDir: options.env.CLAUDE_CONFIG_DIR }));
     } else if (command === "pid") {
       yield result(String(process.pid));
     } else if (command === "crash") {
