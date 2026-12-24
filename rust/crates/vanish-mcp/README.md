@@ -34,6 +34,9 @@ The tools Vanish gives to the agents of Claude Code, Codex and Antigravity, as o
   are called. A wrong or ended token is refused.
 - A command's id is made from the caller and its `clientRequestId`, so a repeated call does nothing
   a second time. A change goes on when the caller stops waiting.
+- `environmentId` sends a call to another computer of the user (`elsewhere`, `Host::others`). It
+  runs there for a `Visitor`, who has no chat there and at most the modes of the one that asks. A
+  call whose answer was lost is asked again only when it reads or has a `clientRequestId`.
 - An answer that takes longer than five seconds becomes an event stream with signs of life, because
   programs give up on a silent connection.
 - Claude Code and Codex search the full list themselves. Codex gets `delegate_task` and
@@ -62,9 +65,7 @@ renewed in the background: the first request after the end of a token renews it.
 
 ## Later
 
-`html_preview`, `html_render`, `device_*`; other machines (`environmentId` and
-`vanish_environment_link*`, `vanish_thread_handoff`); signing in to the user's MCP servers for
-agents where the server has no address (the bridge); servers that are programs, started only when
+`html_preview`, `html_render`, `device_*`; signing in to the user's MCP servers for agents where the server has no address (the bridge); servers that are programs, started only when
 they are used.
 
 ## Different from the TypeScript server

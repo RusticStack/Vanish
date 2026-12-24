@@ -162,6 +162,40 @@ fn a_task_goes_on_after_both_servers_were_gone() {
 }
 
 #[test]
+fn a_question_of_a_task_reaches_the_chat_that_gave_it() {
+    let world = World::new();
+    let answer = world.delegate("Ask me first");
+    let child = answer["remoteChild"]["threadId"].as_str().unwrap();
+    let told = wait("the chat here is not told", || {
+        let chat = world.here.thread("thread-one");
+        let mut messages = chat["messages"].as_array()?.iter();
+        let found = messages.find(|message| message["text"].as_str().unwrap().contains("blocked on a question"));
+        found.cloned()
+    });
+    assert_eq!(told["notification"]["summary"], "Delegated task has a question");
+    let there = json!({ "environmentId": world.id, "threadId": child });
+    let ask = |action: &str, more: Value| {
+        let mut input = there.clone();
+        input["action"] = action.into();
+        for (name, value) in more.as_object().unwrap() {
+            input[name] = value.clone();
+        }
+        world.outside("vanish_pending_request", &input)
+    };
+    let request = ask("list", json!({}))["requestIds"][0].clone();
+    assert!(told["text"].as_str().unwrap().contains(request.as_str().unwrap()), "{told}");
+    let read = ask("read", json!({ "requestId": request }));
+    assert_eq!(read["questions"][0]["question"], "Which size?");
+    ask("respond", json!({ "requestId": request, "answers": { "size": "Big" } }));
+    let task = wait("the task has no result", || {
+        let task = world.task();
+        (!task["result"].is_null()).then_some(task)
+    });
+    assert_eq!(task["status"], "completed", "{task}");
+    assert!(task["result"].as_str().unwrap().contains("told Big"), "{task}");
+}
+
+#[test]
 fn a_task_the_user_stops_here_is_stopped_there() {
     let world = World::new();
     let answer = world.delegate("Hold on");

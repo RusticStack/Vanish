@@ -72,6 +72,19 @@ On Linux a server that no shell started, as from the desktop or by systemd, star
 with the environment of the user's login shell. `PATH` and the variables that MCP servers name are
 then the same as in a terminal.
 
+## Other computers
+
+What servers of the same person do for each other is in `vanish-peers`, below `/api/peer/`. The app
+of a computer calls `peers.offer` and `peers.passOn` (not in the TypeScript server) on the server
+there: the first lends it the app's way to an SSH server, the second hands on what that server says
+needs the user, so that a phone hears it over the one connection it has.
+
+`GET /api/ports/<port>` with `Upgrade: vanish-port` passes bytes on to a dev server of this computer.
+Only ports in the list of `subscribeDiscoveredLocalServers` answer.
+
+`VANISH_OTHER_COMPUTERS=<file>` replaces Tailscale's list of devices by
+`[{"name", "host", "port", "online"?}]`; see `tests/moves.rs` and `tests/elsewhere.rs`.
+
 ## A method that is not there
 
 It answers one error, "`name` is not available yet in this version of the Vanish server.", and a
@@ -85,7 +98,7 @@ capability is announced only when its methods work (`environment`).
 | `server.checkSecretSource` | dropped with secrets from password managers |
 | `tools.agentMcpServers` | dropped: the files it reads can hold keys |
 | `mcpApps.*`, `subscribeHtmlPreviewTheme`, `device.*`, `subscribeDeviceState` | dropped: widgets and devices |
-| `peerLinks.*`, `threadHandoff.*`, `agentSessions.*` | dropped: other machines, old imports |
+| `peerLinks.*`, `threadHandoff.adopt`, `agentSessions.*` | dropped: linking computers, old imports |
 | `server.updateServer*`, `server.commitDesktopUpdate`, `server.getNpmRelease` | dropped: the app updates the server |
 | `server.getTraceDiagnostics`, `server.checkOtlpEndpoint`, `server.prepareTriage`, `provider.uploadFeedback` | dropped: telemetry and triage |
 | `sourceControl.star`, `sourceControl.starred`, `workflows.about` | dropped with sign-in to GitHub, issues and pull request pages |

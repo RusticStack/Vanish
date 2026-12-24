@@ -51,7 +51,7 @@ pub(crate) async fn run(core: Rc<Core>, key: ServerKey) {
             }
         };
         tokio::select! {
-            () = work => return,
+            () = work => {}
             changed = there.changed() => if changed.is_err() { return },
         }
     }
@@ -81,23 +81,23 @@ async fn again(error: &CallError, failures: &mut u32) -> bool {
 }
 
 async fn offer(way: &Way, home: &Session) {
-    let method = methods::PeersOffer::METHOD.name();
-    let input = json!({ "environmentId": way.environment_id, "port": way.port });
     let mut failures = 0;
-    loop {
-        let ended = async {
-            let mut held = home.client.subscribe(method, &input, Acks::Batched).await?;
-            while let Some(nothing) = held.next_chunk().await {
-                nothing?;
-            }
-            Ok(())
-        };
-        match ended.await {
-            Ok(()) => return,
-            Err(error) if again(&error, &mut failures).await => {}
-            Err(_) => return,
+    while let Err(error) = hold(way, home).await {
+        if !again(&error, &mut failures).await {
+            return;
         }
     }
+}
+
+/// The offer counts for as long as its stream is open.
+async fn hold(way: &Way, home: &Session) -> Result<(), CallError> {
+    let method = methods::PeersOffer::METHOD.name();
+    let input = json!({ "environmentId": way.environment_id, "port": way.port });
+    let mut held = home.client.subscribe(method, &input, Acks::Batched).await?;
+    while let Some(nothing) = held.next_chunk().await {
+        nothing?;
+    }
+    Ok(())
 }
 
 async fn pass_on(way: &Way, there: &Session, home: &Session, cursor: &mut Option<u64>) {

@@ -159,3 +159,133 @@ fn a_computer_that_is_off_leaves_the_chat_as_it_is() {
     assert!(refused.is_err());
     assert_eq!(world.here.handoff(), Value::Null);
 }
+
+/// The state after a move that did not happen: the chat answers here, and nothing is there.
+fn assert_stayed(world: &World, command: &str) {
+    let peer = world.here.peer();
+    assert_eq!(world.here.handoff(), Value::Null);
+    peer.call::<m::DispatchCommand>(json!({
+        "type": "message.dispatch",
+        "commandId": command,
+        "createdBy": "user",
+        "creationSource": "web",
+        "threadId": "thread-one",
+        "messageId": format!("message-{command}"),
+        "text": "Still here?",
+        "attachments": [],
+        "dispatchMode": { "type": "start_immediately" },
+    }))
+    .unwrap();
+    world.here.wait_until_idle("thread-one");
+    let there = world.there.peer();
+    assert!(there.client.server(&there.key).unwrap().chats.threads.is_empty());
+    let target = world.there.folders.path("project");
+    assert_eq!(git(&target, &["branch", "--list", "feature/x"]), "");
+    assert_eq!(git(&target, &["worktree", "list"]).lines().count(), 1);
+}
+
+#[test]
+fn a_cancelled_move_leaves_nothing_there_and_can_be_made_again() {
+    let world = World::new();
+    let cancel = |handoff: &Value| {
+        let input = json!({ "threadId": "thread-one", "handoffId": handoff["handoffId"] });
+        world.here.peer().call::<m::ThreadHandoffCancel>(input)
+    };
+    // At once, and a little later each time, so that it meets different steps.
+    for (round, pause) in [0, 150, 600].into_iter().enumerate() {
+        let started = world.here.start_move(&world.id);
+        std::thread::sleep(Duration::from_millis(pause));
+        if let Err(error) = cancel(&started) {
+            assert!(error.to_string().contains("already arrived"), "{error}");
+            println!("the move was faster than {pause} ms");
+            world.assert_arrived(&world.here.handoff());
+            return;
+        }
+        assert_stayed(&world, &format!("command:stay-{round}"));
+    }
+    world.here.start_move(&world.id);
+    world.here.wait_for_state("departed");
+}
+
+#[test]
+fn a_move_that_fails_says_why_and_the_chat_goes_on() {
+    let mut world = World::new();
+    // The other computer goes away while everything is sent.
+    world.here.start_move(&world.id);
+    world.there.kill();
+    let state = wait("the move does not end", || {
+        let handoff = world.here.handoff();
+        (handoff["state"] == "failed" || handoff["confirmingImport"] == true).then_some(handoff)
+    });
+    world.there.start("Laptop");
+    world.here.knows(&world.there);
+    if state["state"] != "failed" {
+        // It may have arrived, so the first computer asks until it knows.
+        world.here.wait_for_state("departed");
+        return;
+    }
+    let why = state["lastError"].as_str().unwrap();
+    assert!(why.contains("Laptop"), "{why}");
+    let input = json!({ "threadId": "thread-one", "handoffId": state["handoffId"] });
+    world.here.peer().call::<m::ThreadHandoffCancel>(input).unwrap();
+    assert_stayed(&world, "command:stay");
+}
+
+/// The smallest picture there is.
+const PICTURE: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+#[test]
+fn a_chat_without_a_project_takes_its_files_and_pictures_along() {
+    let (here, there) = (Computer::new("Desk"), Computer::new("Laptop"));
+    here.knows(&there);
+    let peer = here.peer();
+    let project = peer.call::<m::ProjectsEnsureScratch>(json!({})).unwrap()["projectId"].clone();
+    let persisted = peer
+        .call::<m::AssetsPersistChatAttachments>(json!({
+            "threadId": "thread-one",
+            "messageId": "message-one",
+            "attachments": [{
+                "type": "image", "name": "dot.png", "mimeType": "image/png", "sizeBytes": 70,
+                "dataUrl": format!("data:image/png;base64,{PICTURE}"),
+            }],
+        }))
+        .unwrap();
+    peer.call::<m::LaunchThread>(json!({
+        "commandId": "command:launch",
+        "threadId": "thread-one",
+        "projectId": project,
+        "title": "A chat",
+        "modelSelection": { "instanceId": "devReplay", "model": "echo" },
+        "runtimeMode": "full-access",
+        "interactionMode": "default",
+        "workspaceStrategy": { "type": "root" },
+        "initialMessage": {
+            "messageId": "message-one", "text": "Look at this", "attachments": persisted["attachments"],
+        },
+    }))
+    .unwrap();
+    let chat = here.wait_until_idle("thread-one");
+    let folder = PathBuf::from(chat["thread"]["worktreePath"].as_str().unwrap());
+    std::fs::create_dir_all(folder.join("notes")).unwrap();
+    std::fs::write(folder.join("notes").join("a.txt"), "a note\n").unwrap();
+    std::fs::write(folder.join(".env"), "SECRET=1\n").unwrap();
+
+    let option = World::only_option(&here);
+    assert_eq!(option["reason"], Value::Null, "{option}");
+    here.start_move(option["environmentId"].as_str().unwrap());
+    let departed = here.wait_for_state("departed");
+    let moved = there.wait_until_idle(departed["threadId"].as_str().unwrap());
+    let landed = PathBuf::from(moved["thread"]["worktreePath"].as_str().unwrap());
+    assert!(landed.starts_with(there.folders.root.path()), "{}", landed.display());
+    assert_eq!(std::fs::read_to_string(landed.join("notes").join("a.txt")).unwrap(), "a note\n");
+    assert!(!landed.join(".env").exists(), "secrets stay");
+    assert!(folder.join(".env").exists() && folder.join("notes").join("a.txt").exists());
+
+    let picture = &moved["messages"][0]["attachments"][0];
+    assert_eq!((&picture["name"], &picture["sizeBytes"]), (&json!("dot.png"), &json!(70)));
+    let id = picture["id"].as_str().unwrap();
+    let kept = there.folders.path("data").join("userdata").join("attachments");
+    let found = std::fs::read_dir(&kept).unwrap().flatten().map(|entry| entry.path());
+    let file = found.into_iter().find(|path| path.file_stem().is_some_and(|stem| stem == id));
+    assert_eq!(std::fs::metadata(file.expect("the picture")).unwrap().len(), 70);
+}

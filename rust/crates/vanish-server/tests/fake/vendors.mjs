@@ -41,6 +41,9 @@ async function use(name, args) {
   note({ method: name, status: response.status, answer: await response.text() });
 }
 
+/** Hears the user's answer to codex's question. */
+let asked;
+
 function codex({ id, method, params }) {
   const answer = (result) => say({ id, result });
   if (method === "initialize") return answer({ userAgent: "vanish/0.170.0 (fake)" });
@@ -84,7 +87,19 @@ function codex({ id, method, params }) {
     const call = text.match(/Use (\w+) (\{.*\})/);
     if (call) return void use(call[1], JSON.parse(call[2]));
     if (text.includes("Hold on")) return;
-    return tell("turn/completed", { turn: { ...turn, status: "completed", completedAt: now() } });
+    const complete = () => tell("turn/completed", { turn: { ...turn, status: "completed", completedAt: now() } });
+    if (text.includes("Ask me first")) {
+      const options = ["Big", "Small"].map((label) => ({ label, description: label }));
+      const questions = [{ id: "size", header: "Size", question: "Which size?", options }];
+      asked = ({ answers }) => {
+        const told = { ...item, id: "item-2", text: `codex was told ${answers.size.answers.join()}` };
+        tell("item/started", { turnId: turn.id, item: { ...told, text: "" } });
+        tell("item/completed", { turnId: turn.id, item: told });
+        complete();
+      };
+      return say({ id: "ask-1", method: "item/tool/requestUserInput", params: { threadId, turnId: turn.id, itemId: "ask-1", questions } });
+    }
+    return complete();
   }
   if (id !== undefined) say({ id, error: { code: -32601, message: `unknown method ${method}` } });
 }
@@ -143,5 +158,6 @@ if (argv.includes("--version")) {
     const frame = JSON.parse(line);
     // Answers to what was never asked do not matter here.
     if (frame.method) serve(frame);
+    else if (frame.id === "ask-1") asked(frame.result);
   }
 }
