@@ -576,6 +576,12 @@ impl Dispatcher {
         if let Some(why) = releases_queue(command) {
             self.start_queued_locked(command.thread_id(), why).await?;
         }
+        if let Some(Client::MessageDispatch(message)) = client(command)
+            && message.usage_limit_continuation_of_run_id.is_some()
+            && let Err(error) = self.renew_refused_continuation(message).await
+        {
+            tracing::warn!(thread = %command.thread_id(), %error, "a usage-limit recovery was not renewed");
+        }
         Ok(DispatchResult {
             sequence: receipt.result_sequence,
             stored_events,
@@ -736,7 +742,8 @@ fn releases_queue(command: &Command) -> Option<StartQueued> {
     })
 }
 
-/// Commands that may find nothing to do and are accepted all the same.
+/// Commands that may find nothing to do and are accepted all the same. The reactions are among
+/// them: each looks again at what it reacts to, and some only queue an effect.
 fn may_change_nothing(command: &Command) -> bool {
     match (client(command), server(command)) {
         // A stale visit changes no read state; a launch claims its command id with the group.
@@ -758,6 +765,12 @@ fn may_change_nothing(command: &Command) -> bool {
             ServerCommand::ThreadBackgroundWorkSettle { .. }
                 | ServerCommand::ThreadPullRequestWatchChecksReopen { .. }
                 | ServerCommand::ThreadInterruptUnresponsive { .. }
+                | ServerCommand::DelegatedTaskFinalize { .. }
+                | ServerCommand::DelegatedTaskDeliverySettle { .. }
+                | ServerCommand::DelegatedTaskDeliveryReopen { .. }
+                | ServerCommand::DelegatedTaskSessionsRelease { .. }
+                | ServerCommand::ThreadHoldsRelease { .. }
+                | ServerCommand::RestartContinuationRetry { .. }
                 | ServerCommand::InterruptIfRunning(_)
         ),
         _ => false,

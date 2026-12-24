@@ -181,6 +181,18 @@ fn split(keys: &str) -> Vec<String> {
     found
 }
 
+fn released(key: &Key, modifiers: u32) -> serde_json::Value {
+    json!({
+        "type": "keyUp",
+        "modifiers": modifiers,
+        "key": key.key,
+        "windowsVirtualKeyCode": key.key_code,
+        "code": key.code,
+        "location": key.location,
+        "isKeypad": key.location == KEYPAD,
+    })
+}
+
 impl Keyboard<'_> {
     async fn down(&self, held: &mut Held, name: &str) -> Result<(), PageError> {
         let key = held.key(name)?;
@@ -218,20 +230,19 @@ impl Keyboard<'_> {
         held.keys.remove(key.code);
         self.0
             .session()
-            .call::<Ignored>(
-                "Input.dispatchKeyEvent",
-                json!({
-                    "type": "keyUp",
-                    "modifiers": held.mask(),
-                    "key": key.key,
-                    "windowsVirtualKeyCode": key.key_code,
-                    "code": key.code,
-                    "location": key.location,
-                    "isKeypad": key.location == KEYPAD,
-                }),
-            )
+            .call::<Ignored>("Input.dispatchKeyEvent", released(&key, held.mask()))
             .await?;
         Ok(())
+    }
+
+    /// Lets go of all keys of a press that was given up. The page may be busy: nobody waits.
+    pub(crate) async fn let_go(&self) {
+        let held = std::mem::take(&mut self.0.0.input.lock().await.keyboard);
+        for key in held.keys.iter().filter_map(|code| KEYS.get(code)) {
+            self.0
+                .session()
+                .post("Input.dispatchKeyEvent", released(&key.plain, 0));
+        }
     }
 
     /// Presses `Control+Shift+A` and the like.

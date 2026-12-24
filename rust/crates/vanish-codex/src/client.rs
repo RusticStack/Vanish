@@ -40,12 +40,6 @@ const CONFIG_LIMIT: Duration = Duration::from_secs(3);
 /// Codex answers this for requests it rejects, including a thread it does not have.
 const INVALID_REQUEST: i64 = -32600;
 
-/// An id in an answer. Only what is used is read, so other server versions keep working.
-#[derive(Deserialize)]
-struct Id {
-    id: String,
-}
-
 /// The answer to `thread/start`, `thread/resume` and `thread/fork`.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -613,6 +607,17 @@ impl Codex {
         self.0.rpc.call(method, Some(params)).await.map(drop)
     }
 
+    /// `turn/interrupt` alone: unlike [`Self::interrupt`] it ends no command and needs no
+    /// turn this client has seen. For a caller that tracks both itself.
+    ///
+    /// # Errors
+    ///
+    /// Fails like every request.
+    pub async fn request_interrupt(&self, thread_id: &str, turn_id: &str) -> Result<(), Error> {
+        let params = json!({ "threadId": thread_id, "turnId": turn_id });
+        self.thread_call("turn/interrupt", params).await
+    }
+
     /// # Errors
     ///
     /// Fails when the server rejects the name or does not answer in 10 seconds.
@@ -707,7 +712,12 @@ impl Codex {
         }
     }
 
-    async fn revert_before(&self, thread_id: &str, turn_id: Option<String>) -> Result<(), Error> {
+    /// Returns when Codex says the thread last changed.
+    async fn revert_before(
+        &self,
+        thread_id: &str,
+        turn_id: Option<String>,
+    ) -> Result<Option<i64>, Error> {
         let (method, params) = match turn_id {
             Some(turn_id) => (
                 "thread/revert",
@@ -718,7 +728,8 @@ impl Codex {
                 json!({ "threadId": thread_id, "includeTurns": false }),
             ),
         };
-        self.thread_call(method, params).await
+        let answer: Value = self.0.rpc.call(method, Some(params)).await?;
+        Ok(answer["thread"]["updatedAt"].as_i64())
     }
 
     /// Drops the newest `count` turns.
@@ -737,7 +748,7 @@ impl Codex {
             })
             .await?;
         }
-        self.revert_before(thread_id, oldest).await
+        self.revert_before(thread_id, oldest).await.map(drop)
     }
 
     /// Drops every turn newer than `kept`. Safe to retry, unlike a count.
@@ -750,7 +761,7 @@ impl Codex {
         thread_id: &str,
         kept: &str,
         expected_reverted: usize,
-    ) -> Result<(), Error> {
+    ) -> Result<Option<i64>, Error> {
         let mut oldest = None;
         let mut found = false;
         let wanted = expected_reverted.saturating_add(1);
@@ -777,7 +788,11 @@ impl Codex {
     /// # Errors
     ///
     /// Fails like every request, or when the history pages never end.
-    pub async fn revert_known(&self, thread_id: &str, turn_ids: &[String]) -> Result<(), Error> {
+    pub async fn revert_known(
+        &self,
+        thread_id: &str,
+        turn_ids: &[String],
+    ) -> Result<Option<i64>, Error> {
         let mut remaining: HashSet<&str> = turn_ids.iter().map(String::as_str).collect();
         let mut oldest = None;
         if !remaining.is_empty() {
@@ -840,11 +855,19 @@ impl Codex {
         optional(&mut params, "clientUserMessageId", turn.message_id);
 
         // Approvals may arrive before the response does.
-        self.0
-            .state
-            .session()
-            .permissions
-            .insert(turn.thread_id.clone(), turn.permissions);
+        {
+            let mut session = self.0.state.session();
+            // What the user allowed for the session ends with the access it was allowed under.
+            if session
+                .permissions_of(&turn.thread_id)
+                .is_some_and(|old| old.access != turn.permissions.access)
+            {
+                session.allowances.remove(&turn.thread_id);
+            }
+            session
+                .permissions
+                .insert(turn.thread_id.clone(), turn.permissions);
+        }
         let answer: Started = self.prompt("turn/start", params.into()).await?;
         self.0
             .state

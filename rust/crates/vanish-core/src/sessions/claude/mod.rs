@@ -220,6 +220,7 @@ impl ClaudeAdapter {
         let (updates, receiver) = mpsc::channel(UPDATES);
         let (commands, inbox) = mpsc::channel(16);
         let pending_work = Arc::new(AtomicBool::new(false));
+        let going_on = Arc::new(AtomicBool::new(false));
         let title = record
             .native_metadata
             .as_ref()
@@ -237,12 +238,14 @@ impl ClaudeAdapter {
             title,
             updates,
             pending_work: pending_work.clone(),
+            going_on: going_on.clone(),
         });
         tokio::spawn(actor.run(inbox));
         Ok(Opened {
             session: Arc::new(ClaudeSession {
                 commands,
                 pending_work,
+                going_on,
             }),
             provider_thread: Box::new(record),
             provider_session: Box::new(session),
@@ -299,6 +302,8 @@ impl ProviderAdapter for ClaudeAdapter {
 struct ClaudeSession {
     commands: mpsc::Sender<Command>,
     pending_work: Arc<AtomicBool>,
+    /// The program is about to go on by itself, or already did.
+    going_on: Arc<AtomicBool>,
 }
 
 impl ClaudeSession {
@@ -420,6 +425,10 @@ impl ProviderSession for ClaudeSession {
     fn has_pending_background_work(&self) -> BoxFuture<'_, bool> {
         let pending = self.pending_work.load(Ordering::Relaxed);
         Box::pin(async move { pending })
+    }
+
+    fn releases_on_network_change(&self) -> bool {
+        !self.going_on.load(Ordering::Relaxed)
     }
 
     fn background_tasks_end_with_process(&self) -> bool {

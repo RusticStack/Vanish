@@ -40,6 +40,8 @@ use crate::viewer::End;
 const AGENT_TABS: usize = 8;
 /// Tabs of all agents and users.
 const ALL_TABS: usize = 32;
+/// Windows that pages of the user may have open in one chat. Those of an agent count as its tabs.
+const WINDOWS: usize = 20;
 /// An agent's tab that nobody sees and nobody uses closes after this.
 const IDLE: Duration = Duration::from_secs(30 * 60);
 /// How long a page may take to unload before it is closed anyway.
@@ -58,7 +60,13 @@ struct Pending {
     number: u64,
     tab: Option<String>,
     agent: Option<String>,
+    /// The chat of a window that a page of the user opened.
+    window_in: Option<String>,
     work: Option<Work>,
+}
+
+fn window_in(thread: &str, opener: Option<&String>, agent: Option<&String>) -> Option<String> {
+    (opener.is_some() && agent.is_none()).then(|| thread.to_owned())
 }
 
 #[derive(Default)]
@@ -93,6 +101,19 @@ impl Open {
             .filter(|pending| pending.agent.as_deref() == Some(agent))
             .count();
         open + reserved >= AGENT_TABS
+    }
+
+    fn is_full_of_windows(&self, thread: &str) -> bool {
+        let open = self
+            .tabs
+            .iter()
+            .filter(|tab| tab.is_window() && tab.thread == thread)
+            .count();
+        let reserved = self
+            .reserved()
+            .filter(|pending| pending.window_in.as_deref() == Some(thread))
+            .count();
+        open + reserved >= WINDOWS
     }
 
     /// The agent tabs nobody needs, the longest idle first.
@@ -283,6 +304,11 @@ impl Service {
                         number: self.number(),
                         tab: Some(snapshot.tab_id.clone()),
                         agent: snapshot.automation_owner.clone(),
+                        window_in: window_in(
+                            &snapshot.thread_id,
+                            snapshot.opener_tab_id.as_ref(),
+                            snapshot.automation_owner.as_ref(),
+                        ),
                         work: Some(work.clone()),
                     });
                     work
@@ -416,15 +442,24 @@ impl Service {
         Ok(tab)
     }
 
-    fn reserve(
-        &self,
-        agent: Option<&str>,
-        reclaim: bool,
-    ) -> Result<Reservation<'_>, OperationError> {
+    fn reserve(&self, opening: &Opening, reclaim: bool) -> Result<Reservation<'_>, OperationError> {
         let number = self.number();
+        let agent = opening.automation_owner.as_deref();
+        let window_in = window_in(
+            &opening.thread_id,
+            opening.opener_tab_id.as_ref(),
+            opening.automation_owner.as_ref(),
+        );
         loop {
             let idle = {
                 let mut open = self.open();
+                if let Some(thread) = &window_in
+                    && open.is_full_of_windows(thread)
+                {
+                    return Err(OperationError::failed(format!(
+                        "Pages may have {WINDOWS} windows open in one chat."
+                    )));
+                }
                 let idle = match agent {
                     Some(agent) if open.is_full() || open.is_full_for(agent) => {
                         let idle = (reclaim && !open.is_full_for(agent))
@@ -446,6 +481,7 @@ impl Service {
                         number,
                         tab: None,
                         agent: agent.map(str::to_owned),
+                        window_in: window_in.clone(),
                         work: None,
                     });
                 }
@@ -479,7 +515,7 @@ impl Service {
         reclaim: bool,
         popup: Option<Popup>,
     ) -> Result<Arc<Tab>, OperationError> {
-        let reservation = self.reserve(opening.automation_owner.as_deref(), reclaim)?;
+        let reservation = self.reserve(&opening, reclaim)?;
         let snapshot = self.manager.open(opening, |snapshot| {
             let mut open = self.open();
             let mine = open
@@ -647,6 +683,7 @@ impl Service {
                     number: self.number(),
                     tab: Some(tab.id.clone()),
                     agent: tab.control.agent_id().map(str::to_owned),
+                    window_in: tab.is_window().then(|| tab.thread.clone()),
                     work: Some(work),
                 });
                 true
@@ -684,6 +721,14 @@ impl Service {
                         Some(used) => (used + IDLE).max(Instant::now() + Duration::from_secs(60)),
                         None => {
                             service.sweeping.store(false, Ordering::Release);
+                            // A tab that opened just now found this still running.
+                            let again = service
+                                .tabs()
+                                .iter()
+                                .any(|tab| tab.control.agent_id().is_some());
+                            if again && !service.sweeping.swap(true, Ordering::AcqRel) {
+                                continue;
+                            }
                             return;
                         }
                     }
