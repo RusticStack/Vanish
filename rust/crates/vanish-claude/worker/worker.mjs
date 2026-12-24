@@ -3,6 +3,10 @@
 // traffic through; every decision is made by the Rust side, which also sets the limits.
 import * as sdk from "@anthropic-ai/claude-agent-sdk";
 import { once } from "node:events";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 const sessions = new Map();
@@ -75,6 +79,35 @@ function drop(session) {
   sessions.delete(session.id);
   session.input.end();
   session.query?.close();
+  if (session.folder) {
+    try {
+      rmSync(session.folder, { recursive: true, force: true, maxRetries: 3 });
+    } catch (error) {
+      report(error);
+    }
+  }
+}
+
+// The SDK puts a settings object on claude's command line, which other programs can read, and the
+// user's own settings can hold keys. A file of this user's alone keeps them out.
+function settingsFile(session, settings) {
+  session.folder = mkdtempSync(join(tmpdir(), `vanish-claude-${process.pid}-`));
+  const file = join(session.folder, "settings.json");
+  writeFileSync(file, JSON.stringify(settings), { mode: 0o600 });
+  return file;
+}
+
+// A worker that was killed could not remove its files, which can hold keys.
+async function removeLeft() {
+  for (const name of await readdir(tmpdir())) {
+    const pid = Number(/^vanish-claude-(\d+)-/.exec(name)?.[1]);
+    if (!pid) continue;
+    try {
+      process.kill(pid, 0);
+    } catch (error) {
+      if (error.code === "ESRCH") await rm(join(tmpdir(), name), { recursive: true, force: true });
+    }
+  }
 }
 
 function inbox() {
@@ -173,6 +206,9 @@ function open({ session: id, options, hooks, elicitation, userDialog, sdkMcpServ
 async function run(session, options) {
   let error;
   try {
+    if (typeof options.settings === "object") {
+      options.settings = settingsFile(session, options.settings);
+    }
     session.query = sdk.query({ prompt: session.input, options });
     for await (const message of session.query) {
       await forward(session, { ev: "message", session: session.id, message });
@@ -228,6 +264,8 @@ function shutdown() {
   // Give the SDK a moment to end its claude processes before the worker goes.
   setTimeout(() => process.exit(0), 2000).unref();
 }
+
+removeLeft().catch(report);
 
 for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
   if (line.length === 0) continue;

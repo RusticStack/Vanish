@@ -1,0 +1,3 @@
+{"prompt":true}
+{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"You wrote: <message>"}}}
+{"end":"end_turn"}

@@ -12,6 +12,8 @@ use vanish_client::terminal::{Screen, Size, TerminalState, TerminalStatus};
 use super::shell::Key;
 use super::{TerminalInfo, TerminalListing, number};
 
+use crate::live;
+
 const PROMPT: &str = "\x1b[32mPS\x1b[0m C:\\work\\harbor-api> ";
 
 struct Listener {
@@ -88,7 +90,7 @@ pub fn on_change(server: String, thread: String, hear: Callback<Option<TerminalL
 fn tell() {
     LISTENERS.with_borrow(|all| {
         for held in all {
-            held.hear.post(Some(listing(&held.server, &held.thread)));
+            live::tell(&held.hear, Some(listing(&held.server, &held.thread)));
         }
     });
 }

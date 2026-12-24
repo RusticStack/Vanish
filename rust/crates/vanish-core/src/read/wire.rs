@@ -1,5 +1,5 @@
-//! What leaves a record on its way to a client (\`WireProjection.ts\`): tool output, diffs and
-//! other large bodies are cut or left out, and \`getTurnItem\` reads them on demand.
+//! What leaves a record on its way to a client (`WireProjection.ts`): tool output, diffs and
+//! other large bodies are cut or left out, and `getTurnItem` reads them on demand.
 
 use serde_json::{Map, Value, json};
 use vanish_contracts::{
@@ -19,7 +19,7 @@ const MAX_DETAIL_BYTES: usize = 32_768;
 const MAX_ON_DEMAND_BYTES: usize = 256 * 1024;
 const TRUNCATION_MARKER: &str = "\n… output truncated for transport";
 
-/// \`value\` within \`limit\` bytes, saying so when it was cut.
+/// `value` within `limit` bytes, saying so when it was cut.
 pub(crate) fn truncate_detail(value: &str, limit: usize) -> String {
     if value.len() <= limit {
         return value.to_owned();
@@ -157,7 +157,7 @@ pub(crate) fn projected_row(
     row
 }
 
-/// A whole thread. \`items\` are its turn items as stored, before [\`turn_item\`].
+/// A whole thread. `items` are its turn items as stored, before [`turn_item`].
 pub(crate) fn projection(
     mut value: OrchestrationV2ThreadProjection,
     items: Vec<TurnItem>,
@@ -363,7 +363,7 @@ fn bounded_output(output: &Value) -> Value {
     }
 }
 
-/// The item a client asks for when it opens a row, or \`None\` when its output has expired.
+/// The item a client asks for when it opens a row, or `None` when its output has expired.
 pub(crate) fn turn_item_detail(mut item: TurnItem) -> Option<TurnItem> {
     let cut = |text: &str| truncate_detail(text, MAX_ON_DEMAND_BYTES);
     match &mut item {

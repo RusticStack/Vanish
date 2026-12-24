@@ -1,11 +1,13 @@
 // An agent's MCP server needs a sign-in: a card when the agent asked for it, else words after its notice.
 import { signal, Text, View } from "nsh";
-import type { ChatSignIn } from "vanish-native";
+import type { ChatSignIn, McpState } from "vanish-native";
 import { attempt } from "../../shell/api";
 import { Button, Icon } from "../../ui";
+import { serverValue } from "../settings/servers";
+import { settingsData } from "../settings/source";
 import { SignInDialog } from "../settings/tools/sign-in";
 import { TextButton } from "./parts";
-import type { ChatView } from "./view";
+import { once, type ChatView } from "./view";
 
 /** Whether it is done, which the notice itself never says. */
 const stateOf = (view: ChatView, line: string) => view.kept<"" | "signedIn" | "off" | "quiet">(`sign-in:${line}`, "");
@@ -16,21 +18,33 @@ function Dialog(props: { view: ChatView; signIn: ChatSignIn; onDone: () => void;
   return <SignInDialog name={server} steps={{ start: () => feed.signIn(server, place), finish: (address) => feed.finishSignIn(server, place, address) }} onDone={props.onDone} onClose={props.onClose} />;
 }
 
+const knownTools = (server: string) => {
+  const { Mcp } = settingsData();
+  return serverValue<McpState>({ now: (server) => Mcp.now(server, null), onChange: (server, listener) => Mcp.onChange(server, null, listener) }, () => server);
+};
+
 export function SignInCard(props: { view: ChatView; line: string; signIn: ChatSignIn }) {
   const open = signal(false);
   const state = () => stateOf(props.view, props.line);
   const name = () => props.signIn.server;
+  const known = props.view.chat && knownTools(once(() => props.view.chat!.server));
+  const listed = () => known?.().servers?.find((row) => row.name === name());
+  // Another client may have signed Vanish in. That helps this chat only while Vanish hands the servers out.
+  const signedIn = () => state()() === "signedIn" || (listed()?.group === "signedIn" && known?.().gatewayOff == null);
   return (
     <>
       <If
-        when={state()() === "signedIn"}
+        when={signedIn()}
         else={
           <View class="my-1 w-full gap-3 rounded-xl border border-border/60 bg-card p-4">
             <View class="flex-row items-center gap-3">
               <View class="size-9 items-center justify-center rounded-lg border border-border/60 bg-background">
                 <Icon name="plug" size="lg" />
               </View>
-              <Text class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{`Sign in to ${name()}`}</Text>
+              <View class="min-w-0 flex-1 gap-0.5">
+                <Text class="truncate text-sm font-medium text-foreground">{`Sign in to ${name()}`}</Text>
+                <If when={listed()?.address}>{(address) => <Text class="truncate text-xs text-muted-foreground">{address()}</Text>}</If>
+              </View>
               <Button size="xs" label="Sign in" accessibilityLabel={`Sign in to ${name()}`} onPress={() => open.set(true)} />
             </View>
             <Text class="text-sm text-muted-foreground">The agent needs this sign-in to use the server. You'll finish it in your browser.</Text>

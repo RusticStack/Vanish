@@ -1,6 +1,6 @@
 // Where a new chat works: the project's folder, a worktree another chat made, or a new one. It is
 // fixed once the chat has begun.
-import { effect, signal, Text, untracked, View } from "nsh";
+import { signal, Text, untracked, View } from "nsh";
 import { Workspace } from "vanish-native";
 import { registerCommands, shortcutFor } from "../../shell/api";
 import { Button, ContextMenu, Icon, Menu, PanelRow, PanelText, tooltip, type MenuEntry } from "../../ui";
@@ -8,7 +8,7 @@ import type { GitPickerProps } from "./branch-picker";
 import { copy } from "./copy";
 import { follow, placeFor } from "./data";
 import { RepositoryChoice } from "./repositories";
-import { setWorkspaceChoice, setWorkspaceDefaults, workspaceChoice } from "./workspace";
+import { provideDefaults, setWorkspaceChoice, workspaceChoice } from "./workspace";
 
 const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
@@ -23,16 +23,18 @@ export function WorkspacePicker(props: GitPickerProps) {
   const icon = () => (fresh() || shared() ? "folder-git-2" : "folder");
   const panel = () => props.layout === "panel";
 
-  effect(() => {
+  provideDefaults(() => {
     const now = state();
-    if (!now.ready || props.chat) return;
-    setWorkspaceDefaults(props.server, props.projectId, {
+    if (!now.ready || props.chat) return null;
+    return {
+      server: props.server,
+      projectId: props.projectId,
       mode: now.worktreeByDefault ? "worktree" : "local",
       current: now.branch ?? null,
       startFromOrigin: now.fromOriginByDefault,
       base: now.base ?? null,
       repositories: now.repositories.map((repository) => repository.path),
-    });
+    };
   });
 
   const previous = () => state().previous;

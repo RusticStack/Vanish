@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, Weak};
 
+use serde_json::{Value, json};
 use tokio::runtime::Handle;
 use vanish_contracts::{
     EnvironmentId, ExecutionEnvironmentDescriptor, HostPressure, HostResourcesSnapshot, ProjectId,
@@ -9,12 +10,15 @@ use vanish_contracts::{
     TurnItemId,
 };
 use vanish_core::dispatch::launch::LaunchHost;
-use vanish_core::model::{BoxFuture, ProviderAdapter as _};
+use vanish_core::model::BoxFuture;
+use vanish_core::pulls::PullRequests;
 use vanish_core::sessions::Sessions;
-use vanish_github::GitHub;
 use vanish_github::pull::{PullRef, PullRequest};
-use vanish_mcp::host::{Fresh, Host, Saved, SecretError};
+use vanish_mcp::host::{Bridge, Browser, BrowserAnswer, Fresh, Host, Saved, SecretError};
+use vanish_mcp::token::Origin;
+use vanish_preview::{Preview, ToolCaller, ToolContent};
 use vanish_providers::registry::Providers;
+use vanish_workspace::attachments::thread_segment;
 
 use super::secret_requests::{self, SecretRequests};
 use super::source::Source;
@@ -27,12 +31,15 @@ pub(crate) struct ToolHost {
     pub(crate) providers: Providers,
     pub(crate) launch: Arc<dyn LaunchHost>,
     pub(crate) source: Arc<Source>,
-    pub(crate) github: GitHub,
+    pub(crate) pulls: PullRequests,
     pub(crate) machine: Arc<Machine>,
     pub(crate) secrets: Arc<SecretRequests>,
+    pub(crate) preview: Preview,
     /// As it was at the start; only the name can change.
     pub(crate) descriptor: ExecutionEnvironmentDescriptor,
-    pub(crate) origin: String,
+    /// Not there when the server listens on a socket file only.
+    pub(crate) origin: Option<String>,
+    pub(crate) bridge: Option<Bridge>,
     pub(crate) runtime: Handle,
 }
 
@@ -40,7 +47,42 @@ fn told(error: &SecretRequestError) -> SecretError {
     SecretError(error.to_string())
 }
 
+impl Browser for ToolHost {
+    fn call<'a>(
+        &'a self,
+        origin: &'a Origin,
+        tool: &'a str,
+        input: Value,
+    ) -> BoxFuture<'a, BrowserAnswer> {
+        let caller = ToolCaller {
+            environment_id: self.environment.id.clone(),
+            thread_id: origin.thread_id.clone(),
+            session: origin.instance_id.to_string(),
+            attachments: thread_segment(origin.thread_id.as_str())
+                .unwrap_or_else(|| "preview".to_owned()),
+        };
+        Box::pin(async move {
+            let answer = self.preview.tool(&caller, tool, input).await;
+            let part = |part| match part {
+                ToolContent::Text(text) => json!({"type": "text", "text": text}),
+                ToolContent::Image(png) => {
+                    json!({"type": "image", "data": png, "mimeType": "image/png"})
+                }
+            };
+            BrowserAnswer {
+                content: answer.content.into_iter().map(part).collect(),
+                structured: answer.structured,
+                is_error: answer.is_error,
+            }
+        })
+    }
+}
+
 impl Host for ToolHost {
+    fn browser(&self) -> Option<&dyn Browser> {
+        Some(self)
+    }
+
     fn environment_id(&self) -> EnvironmentId {
         self.environment.id.clone()
     }
@@ -97,9 +139,14 @@ impl Host for ToolHost {
     }
 
     fn origin(&self) -> Option<String> {
-        Some(self.origin.clone())
+        self.origin.clone()
     }
 
+    fn bridge(&self) -> Option<Bridge> {
+        self.bridge.clone()
+    }
+
+    /// Those of the login shell are this process's own, see `login`.
     fn variable(&self, name: &str) -> Option<String> {
         std::env::var(name).ok()
     }
@@ -122,11 +169,12 @@ impl Host for ToolHost {
         &'a self,
         pull: &'a PullRef,
     ) -> BoxFuture<'a, Result<PullRequest, vanish_github::Error>> {
-        Box::pin(self.github.pull_request(pull))
+        Box::pin(self.pulls.read(pull))
     }
 
-    /// Nothing follows the pull requests of chats yet.
-    fn refresh_pull_requests(&self, _pulls: Vec<PullRef>) {}
+    fn refresh_pull_requests(&self, pulls: Vec<PullRef>) {
+        self.pulls.refresh(pulls);
+    }
 
     fn saved_secret<'a>(
         &'a self,

@@ -18,11 +18,16 @@ test("the script that ran last is the one to run again, and the action to add st
   await app.waitFor("role:dialog");
 });
 
-test("the limits open to their windows", async () => {
+test("the limits and the machine's load show once they are chosen", async () => {
   const app = await start();
   await app.press("role:button[Refactor the event queue]");
+  await app.rightClick("label:Thread details");
+  await app.press("role:menuitemcheckbox[Usage limits]");
   await app.press("role:button[Claude limits]");
   await app.waitFor("5h");
+  await app.rightClick("label:Thread details");
+  await app.press("role:menuitemcheckbox[Machine load]");
+  await app.waitFor("28.2 GB / 32.0 GB");
 });
 
 test("the agents and side chats of a chat show beside it, and one can be stopped", async () => {

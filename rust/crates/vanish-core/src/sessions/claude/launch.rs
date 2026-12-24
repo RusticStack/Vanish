@@ -15,6 +15,7 @@ use vanish_contracts::{
 use super::ClaudeConfig;
 use super::model::CompiledModel;
 use crate::model::RuntimePolicy;
+use crate::sessions::THREAD_ENV;
 use crate::sessions::instructions::{
     self, BROWSER_TOOL_INSTRUCTIONS, DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH, Runtime,
 };
@@ -24,7 +25,7 @@ const READ_ONLY_TOOLS: [&str; 3] = ["Read", "Glob", "Grep"];
 const MCP_SERVER: &str = "vanish";
 const MCP_TOOL_TIMEOUT_MS: u64 = 65 * 60 * 1_000;
 /// The app's tools a read-only sandbox may use.
-const READ_ONLY_MCP_TOOLS: [&str; 14] = [
+const READ_ONLY_MCP_TOOLS: [&str; 15] = [
     "orchestrator_capabilities",
     "list_scheduled_tasks",
     "vanish_background_wait",
@@ -35,6 +36,7 @@ const READ_ONLY_MCP_TOOLS: [&str; 14] = [
     "vanish_project_list",
     "vanish_project_read",
     "vanish_thread_search",
+    "vanish_preview_list",
     "vanish_environment_read",
     "vanish_mcp_servers_read",
     "send_to_user",
@@ -308,6 +310,11 @@ pub(super) fn launch(
     if (subagent || app_thread.delegated_from.is_some()) && !set(&env, "CLAUDE_CODE_ARTIFACT") {
         env.push(("CLAUDE_CODE_ARTIFACT".to_owned(), "0".to_owned()));
     }
+    // The program keys its task list by session, so `/clear` would start an empty one.
+    if !set(&env, "CLAUDE_CODE_TASK_LIST_ID") {
+        let thread = app_thread.id.as_str().to_owned();
+        env.push(("CLAUDE_CODE_TASK_LIST_ID".to_owned(), thread));
+    }
     if let Some(mcp) = mcp {
         for (name, value) in &mcp.device_environment {
             let mut value = value.expose().clone();
@@ -324,6 +331,7 @@ pub(super) fn launch(
             env.push((name.clone(), value));
         }
     }
+    env.push((THREAD_ENV.to_owned(), app_thread.id.as_str().to_owned()));
 
     let mut additional_directories: Vec<PathBuf> = runtime.cwd.iter().map(PathBuf::from).collect();
     if let Some(roots) = runtime

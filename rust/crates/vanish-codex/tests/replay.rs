@@ -283,7 +283,10 @@ fn call(client: &Codex, frame: &Value, rest: &[Value]) -> Call {
             "thread/turns/list" => {
                 let limit = params["limit"].as_u64().unwrap() as usize;
                 match kept.flatten() {
-                    Some(kept) => client.revert_after(&thread, &kept, limit - 1).await,
+                    Some(kept) => client
+                        .revert_after(&thread, &kept, limit - 1)
+                        .await
+                        .map(drop),
                     None => client.revert_turns(&thread, limit).await,
                 }
             }

@@ -4,7 +4,8 @@
 //!
 //! `VANISH_ACP_TEST` runs only the tests whose name contains it.
 
-use std::borrow::Cow;
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -1533,8 +1534,15 @@ fn the_replay_provider_plays_every_scene() {
         .find(|(name, _)| name.contains("approvals: once"))
         .expect("a recorded test");
     for scene in replay::SCENES {
+        let start = std::time::Instant::now();
         let updates = runtime().block_on(play(&rows, scene.id));
         let updates = updates.unwrap_or_else(|error| panic!("{}: {error}", scene.id));
+        println!(
+            "{}: {} updates in {:?}",
+            scene.id,
+            updates.len(),
+            start.elapsed()
+        );
         let status = if scene.id == "failure" {
             "failed"
         } else {

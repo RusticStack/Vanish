@@ -24,7 +24,7 @@ try {
     await server.chat(id, "harbor", title, { branch: "main" });
     await server.call("orchestration.dispatchCommand", { type: "thread.archive", commandId: `archive:${id}`, threadId: id });
   }
-  code = await test("SettingsLive.test.tsx", server.url, only ? ["--filter", only] : []);
+  code = await test("SettingsLive.test.tsx", server, only ? ["--filter", only] : []);
 
   const { settings } = await server.call("server.getConfig", {});
   const archived = await server.call("orchestration.getArchivedShellSnapshot", {});

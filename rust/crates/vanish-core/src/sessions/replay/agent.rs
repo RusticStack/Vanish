@@ -59,6 +59,8 @@ struct Player {
     steps: VecDeque<Step>,
     /// The prompts to answer when the turn ends: the first one and what was sent during it.
     prompts: Vec<Value>,
+    /// What the user wrote for this turn.
+    message: String,
     /// Makes the ids of a turn's tools its own: every message can play the same turn.
     key: String,
     asked: Option<Asked>,
@@ -78,6 +80,7 @@ impl Player {
             turn: None,
             steps: VecDeque::new(),
             prompts: Vec::new(),
+            message: String::new(),
             key: String::new(),
             asked: None,
             questions: 0,
@@ -104,7 +107,7 @@ impl Player {
             return;
         }
         if method == "session/prompt" {
-            self.prompt(id.clone());
+            self.prompt(id.clone(), &message["params"]["prompt"]);
             return;
         }
         let reply = match self.request(method, &message["params"]) {
@@ -179,12 +182,13 @@ impl Player {
         Ok(())
     }
 
-    fn prompt(&mut self, id: Value) {
+    fn prompt(&mut self, id: Value, blocks: &Value) {
         self.prompts.push(id);
         // Sent during a turn: the reply that is being written stands for both.
         if self.turn.is_some() {
             return;
         }
+        self.message = user_text(blocks);
         let mut turns = self.scene.turns();
         let at = self.played % turns.len().max(1);
         self.played += 1;
@@ -323,10 +327,13 @@ impl Player {
         }
     }
 
-    /// Fills in the workspace and this turn's tool ids.
+    /// Fills in the workspace, the user's message and this turn's tool ids.
     fn live(&self, value: Value) -> Value {
         match value {
-            Value::String(text) => text.replace("<workspace>", &self.cwd).into(),
+            Value::String(text) => text
+                .replace("<workspace>", &self.cwd)
+                .replace("<message>", &self.message)
+                .into(),
             Value::Array(items) => items.into_iter().map(|item| self.live(item)).collect(),
             Value::Object(map) => Value::Object(
                 map.into_iter()
@@ -344,4 +351,23 @@ impl Player {
             value => value,
         }
     }
+}
+
+/// The user's own words in a prompt. The first one of a session comes with instructions.
+fn user_text(blocks: &Value) -> String {
+    let texts = || {
+        blocks
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|block| block["text"].as_str())
+    };
+    let request = texts().find_map(|text| {
+        let (_, request) = text.split_once("<user_request>\n")?;
+        Some(request.rsplit_once("\n</user_request>")?.0)
+    });
+    request
+        .or_else(|| texts().next())
+        .unwrap_or_default()
+        .to_owned()
 }

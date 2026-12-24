@@ -10,10 +10,15 @@ use vanish_core::effects::launches::Accounts;
 use vanish_core::effects::{Effects, Host, Launches};
 use vanish_core::ids::RandomIds;
 use vanish_core::model::{BoxFuture, Error};
+use vanish_core::pulls::PullRequests;
 use vanish_core::react::Reactors;
+use vanish_core::recovery;
 use vanish_core::sessions::Sessions;
 use vanish_core::streams::{CoreStreams, Live};
+use vanish_db::rusqlite::Connection;
 use vanish_git::checkpoint::Checkpoints;
+use vanish_github::GitHub;
+use vanish_github::source::SourceControl;
 
 use crate::disk::Disk;
 use crate::host::records::{Clock, Records};
@@ -34,6 +39,9 @@ pub(crate) struct Core {
     pub(crate) dispatcher: Arc<Dispatcher>,
     pub(crate) streams: Arc<CoreStreams>,
     pub(crate) reactors: Arc<Reactors>,
+    pub(crate) pulls: PullRequests,
+    /// Which account may start its next turn, and when.
+    launches: Arc<Launches>,
     /// The dispatcher only borrows it.
     _offers: Arc<Offers>,
 }
@@ -43,6 +51,9 @@ impl Core {
         records: &Records,
         disk: &Disk,
         repositories: Arc<Repositories>,
+        github: GitHub,
+        control: SourceControl,
+        accounts: Arc<dyn Accounts>,
     ) -> Self {
         let clock = Arc::new(Clock);
         let env = Env {
@@ -54,6 +65,8 @@ impl Core {
         let live = Arc::new(Live::default());
         let sessions = Sessions::new(env.clone(), Arc::clone(&live), Vec::new());
         sessions.use_git(disk.driver.clone());
+        let launches = Launches::new(accounts, Arc::clone(&env.clock));
+        sessions.use_launches(Arc::clone(&launches));
         sessions.use_viewers({
             let live = Arc::clone(&live);
             Arc::new(move |thread_id| live.viewers(thread_id) > 0)
@@ -67,6 +80,8 @@ impl Core {
         let offers = Arc::new(Offers(Arc::clone(&reactors)));
         let borrowed: Weak<dyn Completions> = Arc::downgrade(&(Arc::clone(&offers) as _));
         dispatcher.use_completions(borrowed);
+        let commands = Arc::clone(&dispatcher) as _;
+        let pulls = PullRequests::new(env.clone(), commands, github, control);
         let opened = {
             let sessions = Arc::clone(&sessions);
             move |thread_id: &ThreadId| sessions.viewed(thread_id)
@@ -74,6 +89,8 @@ impl Core {
         Self {
             dispatcher,
             reactors,
+            pulls,
+            launches,
             _offers: offers,
             streams: Arc::new(
                 CoreStreams::new(env.clone(), live).with_opened(opened).with_repository_identities(move |folder| {
@@ -90,10 +107,7 @@ impl Core {
         disk: &Disk,
         host: Arc<dyn Host>,
         policy: Arc<dyn PolicyHost>,
-        accounts: Arc<dyn Accounts>,
     ) -> Effects {
-        let launches = Launches::new(accounts, Arc::clone(&self.env.clock));
-        self.sessions.use_launches(Arc::clone(&launches));
         self.dispatcher.use_policy_host(Arc::clone(&policy));
         let settings = Arc::clone(&self.env.settings);
         Effects::new(
@@ -104,7 +118,17 @@ impl Core {
             Arc::new(LiveRuntimePolicy::new(settings).with_host(policy)),
             Checkpoints::new(disk.git.clone()),
             disk.git.clone(),
-            launches,
+            Arc::clone(&self.launches),
         )
+    }
+
+    /// Before the first turn, or a task that waits for its account runs into the limit again.
+    pub(crate) async fn remember_limits(&self) -> Result<(), Error> {
+        let now = self.env.clock.now();
+        let read = move |conn: &Connection| recovery::active_usage_limits(conn, now);
+        for limit in self.env.store.read(read).await? {
+            self.launches.observe_persisted(&limit);
+        }
+        Ok(())
     }
 }

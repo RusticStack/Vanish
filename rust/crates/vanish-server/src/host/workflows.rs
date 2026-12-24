@@ -4,22 +4,27 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use tokio::sync::mpsc::UnboundedReceiver;
 use vanish_contracts::{
-    CommandId, EnvironmentId, MessageId, ModelSelection, OrchestrationV2Actor,
+    CommandId, DateTimeUtc, EnvironmentId, MessageId, ModelSelection, OrchestrationV2Actor,
     OrchestrationV2CreationSource, OrchestrationV2ThreadLaunchInput,
     OrchestrationV2ThreadLaunchWorkspaceStrategyRoot,
     OrchestrationV2WorkflowOrigin, ProjectId, ProviderInteractionMode, RunId, RuntimeMode,
-    ScheduledTaskId, ScheduledTaskSendMode, SecretRequestError, ThreadId,
+    ScheduledTaskId, ScheduledTaskSendMode, ScheduledTaskThreadMode, SecretRequestError, ThreadId,
 };
 use vanish_core::dispatch::launch::{InitialMessage, LaunchInput, Launches, WorkspaceStrategy};
 use vanish_core::model::SettingsSource as _;
+use vanish_core::pulls::{PullRequests, Reading};
+use vanish_core::react::NextRun;
 use vanish_core::store::reads;
 use vanish_core::threads::{Delivery, Send, SendMode, Threads};
+use vanish_github::pull::PullRef;
 use vanish_github::repo;
 use vanish_workflows::host::{
     AgentEnd, AgentStart, AgentTurn, Host, HostError, HostFuture, HostResult, Launch, Message,
     Occurrence, Project, Repository, RunEvent, Settings, Thread, TurnChange,
 };
+use vanish_workflows::tasks::ScheduledTasks;
 use vanish_workspace::paths;
 
 use super::records::{Records, project_settings};
@@ -30,11 +35,31 @@ use super::{agents, turns};
 pub(crate) struct WorkflowHost {
     pub(crate) records: Records,
     pub(crate) source: Arc<GitHost>,
+    pub(crate) pulls: PullRequests,
     pub(crate) secrets: Arc<SecretRequests>,
     pub(crate) threads: Threads,
     pub(crate) environment_id: EnvironmentId,
     /// Set as soon as it exists, before anything is due.
     pub(crate) launches: OnceLock<Launches>,
+}
+
+/// When a task writes into the same conversation of its thread again.
+pub(crate) fn next_run(scheduled: ScheduledTasks) -> NextRun {
+    Arc::new(move |task_id, thread_id| {
+        let scheduled = scheduled.clone();
+        Box::pin(async move {
+            let tasks = scheduled.list().await.ok()?.tasks;
+            let task = tasks.into_iter().find(|task| task.id == task_id)?;
+            let goes_on = matches!(
+                task.thread_mode,
+                None | Some(ScheduledTaskThreadMode::Continue)
+            );
+            if !task.enabled || !goes_on || task.thread_id.as_ref() != Some(&thread_id) {
+                return None;
+            }
+            DateTimeUtc::parse(task.next_run_at.as_deref()?)
+        })
+    })
 }
 
 fn failed(error: impl std::fmt::Display) -> HostError {
@@ -272,6 +297,10 @@ impl Host for WorkflowHost {
                 host: locator.host,
             }))
         })
+    }
+
+    fn follow_pull_request(&self, pull: PullRef) -> UnboundedReceiver<Reading> {
+        self.pulls.follow(pull)
     }
 
     fn thread<'a>(&'a self, id: &'a ThreadId) -> HostResult<'a, Option<Thread>> {

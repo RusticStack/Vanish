@@ -18,6 +18,7 @@ import {
   setDraft,
   setting,
   shortcutFor,
+  takeOfferedFiles,
   type ChatProps,
 } from "../../shell/api";
 import { scrollChat } from "../../shell/chat-scroll";
@@ -144,6 +145,10 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     }
     void attempt("Could not attach the file", data.attach(files).then((links) => links && field?.insert(`${links} `)));
   };
+  effect(() => {
+    const files = takeOfferedFiles(key);
+    if (files.length > 0) untracked(() => attach(files));
+  });
   /** A pasted key never stands in the text: a private file does. */
   const secure = async (pasted: string) => {
     const asText = { label: "Paste it as text", onPress: () => field?.insert(pasted) };
@@ -302,8 +307,9 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     if (!mine()) return;
     registerRegion("composer", (typed) => {
       focusField();
-      if (typed) field?.insert(typed);
-    });
+      if (typed === "paste") field?.paste();
+      else if (typed) field?.insert(typed.text);
+    }, fieldFocused);
   });
   const stop = () => {
     if (!untracked(stopping)) void attempt("Could not stop the agent", data.stop());

@@ -1,7 +1,8 @@
 // The chat: one conversation with an agent.
-import { cleanup, computed, effect, keymap, signal, Text, View, type ViewRef } from "nsh";
+import { cleanup, computed, effect, keymap, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { currentWindow, focusedWindow } from "nsh/desktop";
 import { ChatFeed, Live, type ChatClock } from "vanish-native";
-import { chatKey, client, currentChat, focusRegion, focusWithin, navigate, registerCommands, registerRegion, replace, sameChat, setting, type ChatProps, type ChatRef, type Command } from "../../shell/api";
+import { chatKey, client, currentChat, findThread, focusRegion, focusWithin, navigate, registerCommands, registerRegion, replace, sameChat, setting, type ChatProps, type ChatRef, type Command } from "../../shell/api";
 import { askedToFind } from "../../shell/find";
 import { Button, cx, EmptyState, Icon } from "../../ui";
 import { announceTo } from "./announcer";
@@ -63,12 +64,25 @@ function Notice(props: { view: ChatView }) {
   );
 }
 
+/** A chat on screen in the window in front counts as read, also when its agent finishes there. */
+function readWhileSeen(chat: ChatRef) {
+  const window = currentWindow().id;
+  // The state of its agent and not `unread`: a chat the user marks unread stays so while it is open.
+  const status = computed(() => findThread(chat)?.status);
+  effect(() => {
+    status();
+    if (focusedWindow()?.id === window) untracked(() => client().markRead(chat));
+  });
+}
+
 function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
   const chat = once(() => props.chat);
   const feed = Live.fixtures() ? ChatFeed.sample(sampleOf(chat)) : new ChatFeed(chat.server, chat.thread);
   cleanup(() => feed.dispose());
   const view = openView(chat, feed, once(() => props.embedded));
-  effect(() => feed.configure(clocks[setting("timestampFormat")]!, setting("toolCallVisibility")));
+  // Find also counts what is said between tool calls, which Zen hides.
+  const calls = () => (view.finding() && setting("toolCallVisibility") === "zen" ? "hideAll" : setting("toolCallVisibility"));
+  effect(() => feed.configure(clocks[setting("timestampFormat")]!, calls()));
 
   announceTo(view);
   jumps(view);
@@ -81,8 +95,9 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
   const height = signal(0);
   let area: ViewRef | null = null;
   const selected = selection(view, () => area);
-  if (!view.embedded) registerRegion("chat", () => area?.focus());
   const inside = focusWithin();
+  if (!view.embedded) registerRegion("chat", () => area?.focus(), inside.focused);
+  readWhileSeen(chat);
   const scrollKeys = { pageup: () => position()?.page(-1), pagedown: () => position()?.page(1), home: () => position()?.toStart(), end: () => position()?.toEnd() };
   effect(() => {
     if (inside.focused()) cleanup(keymap.bind(scrollKeys, { when: "always", overFocused: true, repeat: true }));
@@ -133,10 +148,12 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
         onFocus={() => own.set(true)}
         onBlur={() => own.set(false)}
         onKeyDown={(event) => {
-          // Whoever types here writes to the agent.
+          // Whoever types or pastes here writes to the agent.
+          if (!own() || view.embedded || event.isComposing) return;
           const { control, alt, platform, altGraph } = event.modifiers;
-          const types = event.key.length === 1 && !platform && (altGraph || (!control && !alt)) && !event.isComposing;
-          if (types && own() && !view.embedded) focusRegion("composer", event.key);
+          const types = event.key.length === 1 && !platform && (altGraph || (!control && !alt));
+          if (types) focusRegion("composer", { text: event.key });
+          else if (event.key.toLowerCase() === "v" && (control || platform) && !alt) focusRegion("composer", "paste");
         }}
         onSelectionChange={(event) => selected.selected.set(event.text ? event : null)}
       >

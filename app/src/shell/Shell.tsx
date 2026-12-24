@@ -1,20 +1,19 @@
 // The window: sidebar, main area, right panel, and what floats over them.
-import { computed, effect, reduceMotion, signal, untracked, View, windowSize, UrlScheme } from "nsh";
-import { Application, focusedWindow, titleBar } from "nsh/desktop";
+import { effect, reduceMotion, signal, untracked, View, windowSize, UrlScheme } from "nsh";
+import { Application, titleBar } from "nsh/desktop";
 import { TurnOpening } from "../features/diff";
 import { FilesOverlays } from "../features/files";
 import { SshPrompts } from "../features/settings/connections/ssh-prompts";
 import { FirstRun } from "../features/settings/first-run/first-run";
 import { Sheet, Split, SplitPanel, Toaster } from "../ui";
 import { Intro, QuickIntro } from "./brand/Intro";
-import { client, findThread } from "./client";
 import { DialogHost } from "./dialogs";
 import { GitHost } from "./git";
 import { useShortcuts } from "./keys/engine";
 import { heldKeys, useHeldKeys } from "./keys/held";
 import { parseLink } from "./links";
 import { MainColumn } from "./MainColumn";
-import { currentChat, navigate } from "./navigation";
+import { navigate } from "./navigation";
 import { focusMain, useNotifications } from "./notify";
 import { closePalette, Palette } from "./Palette";
 import { panel, setPanelOpen } from "./panels";
@@ -47,20 +46,6 @@ function useLinks() {
   });
   Application.on("secondInstance", () => focusMain());
   Application.on("reopen", () => focusMain());
-}
-
-/** A chat on screen in the focused window counts as read, also when its agent finishes there. */
-function useReadMarks() {
-  // The state of its agent and not `unread`: a chat the user marks unread stays so while it is open.
-  const status = computed(() => {
-    const chat = currentChat();
-    return chat ? findThread(chat)?.status : undefined;
-  });
-  effect(() => {
-    const chat = currentChat();
-    status();
-    if (chat && focusedWindow()) untracked(() => client().markRead(chat));
-  });
 }
 
 function StartAnimation() {
@@ -103,7 +88,6 @@ export function Shell() {
   useAppearance();
   useNotifications();
   useLinks();
-  useReadMarks();
   useSession();
   useQuit();
 

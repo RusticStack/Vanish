@@ -264,7 +264,7 @@ fn post(client: &Client) {
         for (watcher, now) in state.watchers.iter_mut().zip(views) {
             if watcher.held != now {
                 watcher.held = now.clone();
-                watcher.listener.post(now);
+                live::tell(&watcher.listener, now);
             }
         }
     });
@@ -360,7 +360,7 @@ impl Archive {
                 let watcher = &state.watchers[at];
                 let now = view(state, &client, &watcher.scope, &watcher.query);
                 state.watchers[at].held = now.clone();
-                listener.post(now);
+                live::tell(&listener, now);
             });
         }
         Stop::new(move || {

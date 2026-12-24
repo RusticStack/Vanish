@@ -3,6 +3,8 @@
 use std::sync::{Arc, Weak};
 
 use indexmap::IndexMap;
+use serde::Deserialize as _;
+use serde_json::Value;
 use vanish_client::chat::{
     ChatData, Checkpoint, CheckpointScope, ContextHandoff, ExecutionNode, Plan, ProviderSession,
     ProviderThread, ProviderTurn, Records, Row, Run, RunAttempt, RuntimeRequest, Thread,
@@ -156,7 +158,12 @@ fn pending(chat: &ChatKey, message: &PendingMessage) -> Option<ProjectedItem> {
     let attachments = message.attachments.iter().filter(|file| {
         serde_json::from_value::<contracts::ChatAttachment>((*file).clone()).is_ok()
     });
-    let item = serde_json::json!({
+    // One that cannot be read must not hide the message.
+    let context = message
+        .context
+        .as_ref()
+        .filter(|context| contracts::OrchestrationMessageContext::deserialize(&***context).is_ok());
+    let mut item = serde_json::json!({
         "type": "user_message",
         "id": &*message.message_id,
         "threadId": &*chat.thread,
@@ -179,6 +186,9 @@ fn pending(chat: &ChatKey, message: &PendingMessage) -> Option<ProjectedItem> {
         "text": message.text,
         "attachments": attachments.collect::<Vec<_>>(),
     });
+    if let Some(context) = context {
+        item["context"] = Value::clone(context);
+    }
     serde_json::from_value(serde_json::json!({
         "position": 0,
         "visibility": "local",

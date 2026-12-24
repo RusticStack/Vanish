@@ -3,13 +3,14 @@
 use std::collections::HashSet;
 
 use nsh_core::prelude::*;
-use serde::Serialize;
+use serde::{Deserialize as _, Serialize};
 use serde_json::Value;
 use vanish_client::chat::{ChatData, handoff_sides, switch_label};
 use vanish_client::contracts::{self, OrchestrationV2TurnItem as Item};
 use vanish_timeline::{self as timeline, RowKind as Kind, SubagentRequest, Timeline};
 
 use super::begin::ChatHandoff;
+use super::chips;
 use super::contexts::{ChatPromptContext, ChatPromptContextKind, contexts};
 use super::detail::ChatDetail;
 use super::sign_in::{self, ChatSignIn};
@@ -153,6 +154,22 @@ pub struct ChatFile {
     pub size: SharedString,
     /// It is a long text the user pasted, and its name says nothing.
     pub pasted: bool,
+    pub shot: Option<ChatShot>,
+}
+
+/// The window a picture was taken of.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatShot {
+    pub app: SharedString,
+    pub window: SharedString,
+    /// The app's icon, as a `data:` address.
+    pub icon: Option<SharedString>,
+    /// What the window told screen readers.
+    pub text: Option<SharedString>,
+    /// `text` is JSON: the window's elements.
+    pub tree: bool,
+    /// The window told screen readers something.
+    pub read: bool,
 }
 
 /// How a file is shown.
@@ -255,6 +272,10 @@ pub struct ChatSent {
 pub struct ChatScript {
     pub id: SharedString,
     pub text: SharedString,
+    /// The model it changed, in words.
+    pub model_switch: Option<SharedString>,
+    /// The agent starts it without what was said before.
+    pub fresh: bool,
 }
 
 /// Lines of work: tool calls, thoughts and notices.
@@ -265,6 +286,8 @@ pub struct ChatWork {
     pub grouped: bool,
     /// The group has nothing but thoughts: their Markdown is shown instead of lines.
     pub thoughts: bool,
+    /// One of these thoughts still goes on.
+    pub thinking: bool,
 }
 
 /// A picture a tool has of its own, drawn in place of the icon.
@@ -362,6 +385,8 @@ pub struct ChatGroup {
 pub struct ChatThinking {
     /// `Waiting on 2 subagents`; none for plain thinking.
     pub label: Option<SharedString>,
+    /// The agent's newest words, when the chat shows final answers only.
+    pub preview: Option<SharedString>,
     pub group: Option<SharedString>,
     pub open: bool,
 }
@@ -596,6 +621,66 @@ pub fn turn(data: &ChatData, latest: Option<&(String, String)>) -> Option<(ChatT
 }
 
 /// What the server's find and the rows call an item: a message by its own id.
+fn marker(label: &str) -> ChatMarker {
+    ChatMarker {
+        icon: ChatIcon::MessageSquare,
+        label: shared(label),
+        detail: None,
+        handoff: None,
+        failed: false,
+        chat: None,
+        action: None,
+        named: false,
+        card: false,
+        retry_run: None,
+    }
+}
+
+/// Whether a message is the one that a chat moved from another machine begins with here.
+fn moved(item: &contracts::OrchestrationV2TurnItemUserMessage) -> bool {
+    let id = item.message_id.as_str().strip_prefix("thread:import:");
+    let id = id.and_then(|id| id.strip_suffix(":continue"));
+    let hex = |id: &str| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_hexdigit());
+    item.linked_sender.is_some() && id.is_some_and(hex)
+}
+
+/// What became of an agent's wish to link another machine.
+fn link_request(
+    request: &contracts::OrchestrationV2TurnItemLinkRequest,
+    elsewhere: bool,
+) -> SharedString {
+    match wire(&request.link_status).as_str() {
+        "pending" if elsewhere => "Waiting for an answer in the original thread".into(),
+        "pending" => "Waiting for an answer".into(),
+        "linked" => {
+            let machine = request.linked_label.as_ref().or(request.url.as_ref());
+            let mut said = format!("Linked {}", machine.map_or("a machine", String::as_str));
+            let access = request.linked_access.as_ref().map(wire);
+            let access = access.map(|access| match access.as_str() {
+                "read-only" => "Read only",
+                "approval-required" => "Supervised",
+                "auto-accept-edits" => "Auto-accept edits",
+                "auto" => "Auto",
+                _ => "Full access",
+            });
+            if let Some(access) = access {
+                said.push_str(" · ");
+                said.push_str(access);
+            }
+            shared(said)
+        }
+        "declined" => "Declined".into(),
+        "failed" => {
+            let why = request.failure.as_deref();
+            shared(format!(
+                "Could not link: {}",
+                why.unwrap_or("the other environment refused")
+            ))
+        }
+        _ => "Request ended".into(),
+    }
+}
+
 pub fn entry_id(source: &timeline::Source) -> &str {
     match &source.item {
         Item::UserMessage(message) => message.message_id.as_str(),
@@ -626,6 +711,8 @@ pub struct Context<'a> {
     pub opened: &'a HashSet<String>,
     /// Epoch milliseconds.
     pub now: i64,
+    /// The name of the user's time zone.
+    pub zone: &'a str,
     /// Chats of subagents that wait for the user.
     pub requests: &'a [(String, SubagentRequest)],
     /// The run whose workspace can be prepared again.
@@ -696,8 +783,17 @@ impl Context<'_> {
                         ChatRowBody::Script(ChatScript {
                             id: shared(item.message_id.as_str()),
                             text: shared(item.text.trim_end()),
+                            model_switch: self.model_switch(item),
+                            fresh: item.fresh_context == Some(true),
                         })
                     }
+                    Item::UserMessage(item) if moved(item) => ChatRowBody::Marker(ChatMarker {
+                        icon: ChatIcon::MonitorUp,
+                        detail: Some("from another machine".into()),
+                        chat: item.linked_sender.as_ref().map(|from| self.sender(from)),
+                        action: Some("Open original thread".into()),
+                        ..marker("Thread moved")
+                    }),
                     _ => ChatRowBody::User(self.prompt(message)),
                 }
             }
@@ -725,6 +821,10 @@ impl Context<'_> {
                         lines: lines.collect(),
                         grouped: work.expanded_tool_group,
                         thoughts,
+                        thinking: thoughts
+                            && work.entries.iter().any(|entry| {
+                                entry.status == Some(timeline::ToolStatus::InProgress)
+                            }),
                     })
                 }
             },
@@ -759,6 +859,7 @@ impl Context<'_> {
             }),
             Kind::Thinking(thinking) => ChatRowBody::Thinking(ChatThinking {
                 label: thinking.label.as_ref().map(shared),
+                preview: thinking.preview.as_ref().map(shared),
                 group: thinking.group_id.as_ref().map(shared),
                 open: thinking.expanded,
             }),
@@ -846,6 +947,7 @@ impl Context<'_> {
                 text.lines()
                     .map(str::trim)
                     .find(|line| !line.is_empty())
+                    .map(chips::unlinked)
                     .unwrap_or_default(),
             ),
             files: Vec::new(),
@@ -879,18 +981,28 @@ impl Context<'_> {
             .map(|id| shared(id.as_str()));
         prompt.sender = match (&item.sender_thread_id, &item.linked_sender) {
             (Some(thread), _) => Some(self.chat(thread.as_str())),
-            (None, Some(sender)) => Some(ChatLink {
-                server: (self.server_of)(sender.environment_id.as_str()),
-                thread: shared(sender.thread_id.as_str()),
-                title: Some(shared(&sender.title)),
-            }),
+            (None, Some(sender)) => Some(self.sender(sender)),
             (None, None) => None,
         };
-        prompt.model_switch = item
-            .model_switch
-            .as_ref()
-            .and_then(|switch| switch_label(self.providers, &switch.from, &switch.to).map(shared));
+        prompt.model_switch = self.model_switch(item);
         prompt
+    }
+
+    /// The chat of another machine that wrote a message.
+    fn sender(&self, sender: &contracts::OrchestrationV2LinkedSender) -> ChatLink {
+        ChatLink {
+            server: (self.server_of)(sender.environment_id.as_str()),
+            thread: shared(sender.thread_id.as_str()),
+            title: Some(shared(&sender.title)),
+        }
+    }
+
+    fn model_switch(
+        &self,
+        item: &contracts::OrchestrationV2TurnItemUserMessage,
+    ) -> Option<SharedString> {
+        let switch = item.model_switch.as_ref()?;
+        switch_label(self.providers, &switch.from, &switch.to).map(shared)
     }
 
     fn answer(&self, message: &timeline::MessageRow) -> ChatAnswer {
@@ -1121,18 +1233,9 @@ impl Context<'_> {
                 open: disclosure.is_some_and(|more| more.expanded),
             });
         }
-        let mut marker = ChatMarker {
-            icon: ChatIcon::MessageSquare,
-            label: shared(&event.label),
-            detail: None,
-            handoff: None,
-            failed: false,
-            chat: None,
-            action: None,
-            named: false,
-            card: false,
-            retry_run: None,
-        };
+        let mut marker = marker(&event.label);
+        // What a fork took over can only be answered where it was asked.
+        let elsewhere = wire(&event.source.visibility) != "local";
         match &event.source.item {
             Item::Fork(fork) => {
                 let source = serde_json::to_value(&fork.source).unwrap_or_default();
@@ -1199,13 +1302,30 @@ impl Context<'_> {
                 marker.detail = Some(shared(match wire(&request.secret_status).as_str() {
                     "saved" => "Saved securely and kept private",
                     "declined" => "Declined",
+                    "pending" if elsewhere => "Waiting for an answer in the original thread",
                     "pending" => "Waiting for an answer",
                     _ => "Request ended",
                 }));
             }
-            Item::HandoffRequest(_) => {
+            Item::HandoffRequest(request) => {
                 marker.icon = ChatIcon::MonitorUp;
                 marker.label = "Move this thread".into();
+                marker.detail = Some(match wire(&request.handoff_status).as_str() {
+                    "pending" if elsewhere => "Waiting in the original thread".into(),
+                    "pending" => "Waiting for an answer".into(),
+                    "accepted" => match &request.accepted_label {
+                        Some(machine) => shared(format!("Accepted for {machine}")),
+                        None => "Accepted".into(),
+                    },
+                    "declined" => "Declined".into(),
+                    _ => "Closed".into(),
+                });
+            }
+            Item::LinkRequest(request) => {
+                marker.icon = ChatIcon::MonitorUp;
+                marker.label = "Link a machine".into();
+                marker.failed = wire(&request.link_status) == "failed";
+                marker.detail = Some(link_request(request, elsewhere));
             }
             _ => {}
         }
@@ -1234,7 +1354,9 @@ impl Context<'_> {
         #[allow(clippy::cast_possible_truncation)]
         let reset = reset.map(|at| self.timeline.format_day_aware_time(at as i64, self.now));
         let label = match (limit, reset) {
-            (true, Some(time)) => format!("Usage limit reached. Retry after {time}."),
+            (true, Some(time)) => {
+                format!("Usage limit reached. Retry after {time} ({}).", self.zone)
+            }
             (true, None) => "Usage limit reached.".to_owned(),
             (false, _) => entry.label.to_string(),
         };
@@ -1258,32 +1380,6 @@ impl Context<'_> {
         let Item::Subagent(agent) = item else {
             return None;
         };
-        let state = match wire(&agent.status).as_str() {
-            "pending" => ChatAgentState::Queued,
-            "running" => ChatAgentState::Running,
-            "waiting" => ChatAgentState::Waiting,
-            "idle" => ChatAgentState::Idle,
-            "completed" => ChatAgentState::Completed,
-            "failed" => ChatAgentState::Failed,
-            _ => ChatAgentState::Stopped,
-        };
-        let active = matches!(
-            state,
-            ChatAgentState::Queued | ChatAgentState::Running | ChatAgentState::Waiting
-        );
-        let title = agent_title(agent.title.as_deref().unwrap_or_default());
-        let (first, second) = if active {
-            (&agent.progress, &agent.result)
-        } else {
-            (&agent.result, &agent.progress)
-        };
-        let detail = first
-            .as_deref()
-            .filter(|text| !text.trim().is_empty())
-            .or(second.as_deref());
-        let detail = detail.map(one_line).filter(|text| {
-            !text.is_empty() && *text != title && !text.starts_with("Child task ended with status")
-        });
         let child = agent.child_thread_id.as_ref().map(|id| id.as_str());
         let request = self
             .requests
@@ -1293,28 +1389,7 @@ impl Context<'_> {
             SubagentRequest::Approval => "Needs approval",
             SubagentRequest::UserInput => "Needs input",
         });
-        Some(ChatAgent {
-            id: shared(agent.id.as_str()),
-            title: shared(&title),
-            provider: driver(agent.driver.as_str()),
-            state,
-            needs: needs.map(Into::into),
-            detail: detail.map(shared),
-            event: None,
-            started_at: agent.started_at.map(|at| number(at.epoch_millis())),
-            ended_at: agent.completed_at.map(|at| number(at.epoch_millis())),
-            thread: child
-                .or(agent
-                    .remote_child
-                    .as_ref()
-                    .map(|chat| chat.thread_id.as_str()))
-                .map(shared),
-            server: agent
-                .remote_child
-                .as_ref()
-                .filter(|_| child.is_none())
-                .and_then(|chat| (self.server_of)(chat.environment_id.as_str())),
-        })
+        subagent(item, needs, self.server_of)
     }
 }
 
@@ -1348,6 +1423,66 @@ pub fn one_line(text: &str) -> String {
         line.push_str(word);
     }
     line
+}
+
+/// A subagent as it stands. `needs` is what it waits for.
+pub fn subagent(
+    item: &Item,
+    needs: Option<&'static str>,
+    server_of: &dyn Fn(&str) -> Option<SharedString>,
+) -> Option<ChatAgent> {
+    let Item::Subagent(agent) = item else {
+        return None;
+    };
+    let state = match wire(&agent.status).as_str() {
+        "pending" => ChatAgentState::Queued,
+        "running" => ChatAgentState::Running,
+        "waiting" => ChatAgentState::Waiting,
+        "idle" => ChatAgentState::Idle,
+        "completed" => ChatAgentState::Completed,
+        "failed" => ChatAgentState::Failed,
+        _ => ChatAgentState::Stopped,
+    };
+    let active = matches!(
+        state,
+        ChatAgentState::Queued | ChatAgentState::Running | ChatAgentState::Waiting
+    );
+    let title = agent_title(agent.title.as_deref().unwrap_or_default());
+    let (first, second) = if active {
+        (&agent.progress, &agent.result)
+    } else {
+        (&agent.result, &agent.progress)
+    };
+    let detail = first
+        .as_deref()
+        .filter(|text| !text.trim().is_empty())
+        .or(second.as_deref());
+    let detail = detail.map(one_line).filter(|text| {
+        !text.is_empty() && *text != title && !text.starts_with("Child task ended with status")
+    });
+    let child = agent.child_thread_id.as_ref().map(|id| id.as_str());
+    Some(ChatAgent {
+        id: shared(agent.id.as_str()),
+        title: shared(&title),
+        provider: driver(agent.driver.as_str()),
+        state,
+        needs: needs.map(Into::into),
+        detail: detail.map(shared),
+        event: None,
+        started_at: agent.started_at.map(|at| number(at.epoch_millis())),
+        ended_at: agent.completed_at.map(|at| number(at.epoch_millis())),
+        thread: child
+            .or(agent
+                .remote_child
+                .as_ref()
+                .map(|chat| chat.thread_id.as_str()))
+            .map(shared),
+        server: agent
+            .remote_child
+            .as_ref()
+            .filter(|_| child.is_none())
+            .and_then(|chat| server_of(chat.environment_id.as_str())),
+    })
 }
 
 /// `/root/a/some_name` is `Some Name`; `Subagent: x` is `x`.
@@ -1534,6 +1669,31 @@ pub(super) fn file(attachment: &impl Serialize) -> Option<ChatFile> {
         pasted: value
             .pointer("/source/_tag")
             .is_some_and(|tag| tag == "pasted-text"),
+        shot: value.get("source").and_then(shot),
+    })
+}
+
+fn shot(source: &Value) -> Option<ChatShot> {
+    use contracts::SnapShotAccessibility as Told;
+    let source = contracts::SnapShotSource::deserialize(source).ok()?;
+    let told = source.accessibility.as_ref();
+    let tree = matches!(told, Some(Told::ElementTree(_)));
+    let plain = match told {
+        Some(Told::FlatText(told)) => Some(told.text.trim()),
+        _ => source.accessible_text.as_deref().map(str::trim),
+    };
+    let plain = plain.filter(|text| !text.is_empty());
+    let text = match told {
+        Some(told) if tree => serde_json::to_string_pretty(told).ok().map(shared),
+        _ => plain.map(shared),
+    };
+    Some(ChatShot {
+        app: shared(&source.app_name),
+        window: shared(&source.window_title),
+        icon: source.app_icon_data_url.as_ref().map(shared),
+        read: told.is_some() || text.is_some(),
+        text,
+        tree,
     })
 }
 

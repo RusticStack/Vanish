@@ -2,26 +2,115 @@
 //! and sends "Continue where you left off." once it passed. The candidates and the wake time come
 //! from rows ([`crate::decide::limit_recovery`]).
 
+use std::time::Duration;
+
 use serde_json::json;
 use vanish_contracts::{DateTimeUtc, OrchestrationV2Command, ThreadId};
 
-use super::{Reactors, warned};
+use super::{Reactors, after, warned};
+use crate::decide::items::TurnItemExt as _;
 use crate::decide::limit_recovery::{self, CANDIDATES, Options, Step};
 use crate::dispatch::CommandSink as _;
-use crate::model::{Command, Error, IdRequest};
-use crate::store::reads;
+use crate::model::{Command, DomainEvent, Error, EventExt as _};
+
+/// How long the recovery rests after it did something, doubling while it goes on to.
+const REST: Duration = Duration::from_secs(5);
+const LONGEST_REST: Duration = Duration::from_secs(5 * 60);
+
+/// When the recovery looks at the stopped threads.
+#[derive(Default)]
+pub(super) struct Recovery {
+    /// A reset, a thread or a setting may have changed since the last look.
+    changed: bool,
+    /// The next reset or end of a snooze.
+    wake: Option<DateTimeUtc>,
+    /// No look before this. What a look does changes threads, which asks for the next one: two
+    /// that disagree about a thread must not chase each other.
+    rests_until: Option<DateTimeUtc>,
+    /// Looks in a row that did something, or failed.
+    busy: u32,
+}
+
+impl Recovery {
+    pub(super) fn look_again(&mut self) {
+        self.changed = true;
+    }
+
+    /// Whether the event can make a thread a candidate or change what is done with it.
+    pub(super) fn follow(&mut self, event: &DomainEvent) {
+        let kind = event.event_type();
+        self.changed |= match event {
+            DomainEvent::TurnItemUpdated(event) => event.payload.item_type() == "error",
+            DomainEvent::ThreadVisitRecorded(_) => false,
+            _ => {
+                kind.starts_with("thread.")
+                    || kind.starts_with("provider-session.")
+                    || matches!(
+                        kind,
+                        "run.created" | "run.updated" | "runtime-request.updated"
+                    )
+            }
+        };
+    }
+
+    /// When to look, if anything asks for it.
+    pub(super) fn due(&self) -> Option<DateTimeUtc> {
+        if self.changed {
+            Some(self.rests_until.unwrap_or_default())
+        } else {
+            self.wake
+        }
+    }
+
+    /// Whether the time for a look has come; the caller then looks.
+    fn take(&mut self, now: DateTimeUtc) -> bool {
+        let due = self.due().is_some_and(|at| at <= now);
+        if due {
+            self.changed = false;
+            self.wake = None;
+        }
+        due
+    }
+}
+
+/// What a look at the stopped threads found.
+struct Look {
+    acted: bool,
+    /// The next reset or end of a snooze.
+    wake: Option<DateTimeUtc>,
+}
 
 impl Reactors {
-    /// Does what is due now and returns when to look again.
-    pub(super) async fn limit_sweep(&self) -> Result<Option<DateTimeUtc>, Error> {
+    /// Does what is due now, if it is time to look.
+    pub(super) async fn recover_limits(&self, recovery: &mut Recovery) {
+        let now = self.env.clock.now();
+        if !recovery.take(now) {
+            return;
+        }
+        match warned("usage-limit recovery", self.limit_sweep(now).await) {
+            Some(Look { acted: false, wake }) => {
+                recovery.busy = 0;
+                recovery.rests_until = None;
+                recovery.wake = wake;
+            }
+            // What was done, or could not be, is looked at once more.
+            _ => {
+                let rest = REST * (1 << recovery.busy.min(6));
+                recovery.busy = recovery.busy.saturating_add(1);
+                recovery.rests_until = Some(after(now, rest.min(LONGEST_REST)));
+                recovery.changed = true;
+            }
+        }
+    }
+
+    async fn limit_sweep(&self, now: DateTimeUtc) -> Result<Look, Error> {
         let settings = self.env.settings.settings();
         let options = Options {
             auto_resume: settings.auto_resume_limited_threads,
             snooze: settings.snooze_limited_threads,
             include_pending_resumes: false,
         };
-        let now = self.env.clock.now();
-        let steps = self
+        let (steps, wake) = self
             .env
             .store
             .read(move |conn| {
@@ -45,16 +134,21 @@ impl Reactors {
                         steps.push((candidate, step));
                     }
                 }
-                Ok(steps)
+                Ok((steps, limit_recovery::wake_at(conn, now)?))
             })
             .await?;
+        let mut acted = false;
         for (candidate, step) in steps {
-            warned("usage-limit recovery", self.recover(&candidate, step).await);
+            match self.recover(&candidate, step).await {
+                // Asking again gets the same answer until the thread changes.
+                Err(Error::CommandPreviouslyRejected { .. }) => {}
+                done => {
+                    acted = true;
+                    warned("usage-limit recovery", done);
+                }
+            }
         }
-        self.env
-            .store
-            .read(move |conn| limit_recovery::wake_at(conn, now))
-            .await
+        Ok(Look { acted, wake })
     }
 
     async fn recover(
@@ -62,62 +156,15 @@ impl Reactors {
         candidate: &limit_recovery::Candidate,
         step: Step,
     ) -> Result<(), Error> {
-        let thread_id = candidate.thread.id.clone();
+        let thread_id = &candidate.thread.id;
         match step {
             Step::Arm {
                 command_id,
-                mut recovery,
+                recovery,
             } => {
-                // Stop or an explicit choice can have committed since the candidate was read.
-                let armed = candidate
-                    .thread
-                    .limit_recovery
-                    .as_ref()
-                    .and_then(Option::as_ref);
-                if armed.is_some_and(|armed| {
-                    armed.run_id == recovery.run_id && armed.reset_at == recovery.reset_at
-                }) {
-                    return Ok(());
-                }
-                // An automatic arm never shortens a snooze the user chose.
-                let snoozed_until = candidate.thread.snoozed_until.flatten();
-                let keeps_snooze = snoozed_until
-                    .zip(DateTimeUtc::parse(&recovery.reset_at))
-                    .is_some_and(|(until, reset)| until > reset);
-                if keeps_snooze {
-                    recovery.snooze = Some(false);
-                }
-                let run_id = recovery.run_id.clone();
-                let check_id = command_id.clone();
-                let check_thread = thread_id.clone();
-                let (used, stopped) = self
-                    .view(move |view| {
-                        Ok((
-                            reads::receipt(view.conn(), &check_id)?.is_some(),
-                            view.stop_reached(&check_thread, &run_id)?,
-                        ))
-                    })
-                    .await?;
-                // A used id cannot restore an arm an earlier settlement rejected or cleared.
-                let command_id = if used {
-                    super::command_id(self.env.ids.allocate(IdRequest::Command {
-                        fixture_name: "usage-limit-recovery",
-                        command_name: "retry-arm",
-                    }))?
-                } else {
-                    command_id
-                };
-                if stopped {
-                    recovery.auto_resume = false;
-                    recovery.snooze = Some(false);
-                }
-                self.client(json!({
-                    "type": "thread.metadata.update",
-                    "commandId": command_id,
-                    "threadId": thread_id,
-                    "limitRecovery": recovery,
-                }))
-                .await
+                self.dispatcher
+                    .arm_limit_recovery(command_id, thread_id, recovery)
+                    .await
             }
             Step::Resume {
                 command_id,

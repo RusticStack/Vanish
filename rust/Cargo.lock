@@ -3177,6 +3177,7 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+ "vanish-recordings",
 ]
 
 [[package]]
@@ -3256,11 +3257,15 @@ dependencies = [
  "unicode-normalization",
  "unicode-segmentation",
  "unicode-width",
+ "url",
  "vanish-contracts",
  "vanish-http",
+ "vanish-preview-wire",
  "vanish-rpc",
  "vanish-settings",
  "zip",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -3293,6 +3298,7 @@ dependencies = [
  "url",
  "vanish-contracts",
  "vanish-contracts-derive",
+ "vanish-recordings",
 ]
 
 [[package]]
@@ -3335,6 +3341,7 @@ dependencies = [
  "vanish-db",
  "vanish-git",
  "vanish-github",
+ "vanish-recordings",
  "vanish-rpc",
  "vanish-setup",
  "vanish-timeline",
@@ -3373,6 +3380,7 @@ dependencies = [
  "unicode-segmentation",
  "url",
  "uuid",
+ "vanish-recordings",
 ]
 
 [[package]]
@@ -3391,6 +3399,7 @@ dependencies = [
  "tracing",
  "url",
  "vanish-git",
+ "vanish-recordings",
 ]
 
 [[package]]
@@ -3414,6 +3423,7 @@ dependencies = [
  "tracing",
  "url",
  "vanish-rpc",
+ "vanish-tailnet",
 ]
 
 [[package]]
@@ -3434,6 +3444,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "indexmap",
+ "netwatcher",
  "rustix",
  "serde_json",
  "tempfile",
@@ -3461,6 +3472,7 @@ dependencies = [
  "tokio",
  "uuid",
  "vanish-ssh",
+ "vanish-tailnet",
 ]
 
 [[package]]
@@ -3496,6 +3508,7 @@ dependencies = [
  "vanish-github",
  "vanish-http",
  "vanish-projects",
+ "vanish-recordings",
  "vanish-rpc",
  "vanish-settings",
  "vanish-setup",
@@ -3517,6 +3530,45 @@ dependencies = [
  "thiserror",
  "tokio",
  "unicode-segmentation",
+ "url",
+ "vanish-contracts",
+]
+
+[[package]]
+name = "vanish-preview"
+version = "0.1.0"
+dependencies = [
+ "aho-corasick",
+ "base64 0.23.1",
+ "bytes",
+ "futures-util",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "unicode-segmentation",
+ "ureq",
+ "url",
+ "uuid",
+ "vanish-contracts",
+ "vanish-preview-wire",
+ "vanish-rpc",
+ "windows-sys 0.101.0",
+ "zip",
+]
+
+[[package]]
+name = "vanish-preview-wire"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror",
  "url",
  "vanish-contracts",
 ]
@@ -3564,8 +3616,13 @@ dependencies = [
  "vanish-contracts",
  "vanish-core",
  "vanish-db",
+ "vanish-recordings",
  "vanish-settings",
 ]
+
+[[package]]
+name = "vanish-recordings"
+version = "0.1.0"
 
 [[package]]
 name = "vanish-rpc"
@@ -3617,12 +3674,15 @@ dependencies = [
  "vanish-machine",
  "vanish-mcp",
  "vanish-orca",
+ "vanish-preview",
+ "vanish-preview-wire",
  "vanish-projects",
  "vanish-providers",
  "vanish-rpc",
  "vanish-settings",
  "vanish-setup",
  "vanish-terminal",
+ "vanish-textgen",
  "vanish-usage",
  "vanish-workflows",
  "vanish-workspace",
@@ -3647,6 +3707,7 @@ dependencies = [
  "vanish-db",
  "vanish-git",
  "vanish-http",
+ "vanish-recordings",
  "vanish-workspace",
  "winapi-util",
 ]
@@ -3683,6 +3744,10 @@ dependencies = [
  "uuid",
  "zeroize",
 ]
+
+[[package]]
+name = "vanish-tailnet"
+version = "0.1.0"
 
 [[package]]
 name = "vanish-terminal"
@@ -3743,6 +3808,7 @@ dependencies = [
  "serde_json",
  "thiserror",
  "vanish-contracts",
+ "vanish-recordings",
 ]
 
 [[package]]
@@ -3795,6 +3861,7 @@ dependencies = [
  "vanish-contracts",
  "vanish-db",
  "vanish-github",
+ "vanish-recordings",
  "vanish-terminal",
 ]
 

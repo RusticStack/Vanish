@@ -16,6 +16,14 @@ pub struct ChatFileLink {
     pub column: Option<u32>,
 }
 
+/// A chat that a link names.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct ChatLinked {
+    /// Another server than the chat's.
+    pub server: Option<SharedString>,
+    pub thread: SharedString,
+}
+
 /// Links of messages.
 #[module]
 pub struct ChatLinks;
@@ -70,6 +78,26 @@ impl ChatFileLink {
             (None, _) => self.path.to_string(),
         }
     }
+}
+
+/// The environment and the id of the chat that a link names, as agents write them:
+/// `vanish-thread://v2/environment/thread`. Older ones name no environment.
+pub(super) fn thread(url: &str) -> Option<(Option<String>, String)> {
+    let (scheme, rest) = url.split_once("://")?;
+    if scheme != "vanish-thread" {
+        return None;
+    }
+    let (version, path) = rest.split_once('/')?;
+    let (environment, thread) = match version {
+        "v1" => (None, path),
+        "v2" => {
+            let (environment, thread) = path.split_once('/')?;
+            (Some(decoded(environment)), thread)
+        }
+        _ => return None,
+    };
+    let whole = !thread.is_empty() && !thread.contains('/');
+    whole.then(|| (environment, decoded(thread)))
 }
 
 pub(super) fn has_drive(text: &str) -> bool {

@@ -19,6 +19,9 @@ pub enum When {
     ThreadGroups,
     /// The setting `workflowsEnabled`.
     Workflows,
+    /// The browser agents share with the user, where there is one and the setting
+    /// `enableAgentBrowserAccess` lets them. Such a tool is refused without it.
+    Browser,
 }
 
 /// What of the caller and the settings [`When`] asks about.
@@ -28,6 +31,7 @@ pub struct Audience {
     pub subagent: bool,
     pub thread_groups: bool,
     pub workflows: bool,
+    pub browser: bool,
 }
 
 impl When {
@@ -37,6 +41,7 @@ impl When {
             Self::NotSubagent => !audience.subagent,
             Self::ThreadGroups => audience.thread_groups,
             Self::Workflows => audience.workflows,
+            Self::Browser => audience.browser,
         }
     }
 }

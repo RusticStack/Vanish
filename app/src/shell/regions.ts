@@ -5,26 +5,35 @@ import { scopedRegistry } from "./scoped";
 const order = ["sidebar", "chat", "composer", "panel", "terminal"] as const;
 export type Region = (typeof order)[number];
 
-/** `typed` is what the user typed elsewhere: a field takes it as well. */
-type Focus = (typed?: string) => void;
+/** What the user did elsewhere that a field takes as well. */
+export type Typed = { text: string } | "paste";
+type Focus = (typed?: Typed) => void;
 
-const targets = scopedRegistry<Focus>();
-let last: Region | null = null;
-
-/** Registers how to focus an area, while the caller lives. */
-export function registerRegion(region: Region, focus: Focus) {
-  targets.add([[region, focus]]);
+interface Target {
+  focus: Focus;
+  focused?: () => boolean;
 }
 
-export function focusRegion(region: Region, typed?: string) {
+const targets = scopedRegistry<Target>();
+let last: Region | null = null;
+
+/** Registers how to focus an area, while the caller lives. `focused` says that the focus is in it. */
+export function registerRegion(region: Region, focus: Focus, focused?: () => boolean) {
+  targets.add([[region, { focus, focused }]]);
+}
+
+export function focusRegion(region: Region, typed?: Typed) {
   last = region;
-  untracked(() => targets.pick(region))?.(typed);
+  untracked(() => targets.pick(region))?.focus(typed);
 }
 
 export function focusNextRegion(step: 1 | -1) {
-  const present = order.filter((region) => untracked(() => targets.pick(region)));
+  // Only the areas of the window in front: F6 does not leave a popped-out chat.
+  const own = new Map(order.map((region) => [region, untracked(() => targets.own(region))] as const));
+  const present = order.filter((region) => own.get(region));
   if (present.length === 0) return;
-  const at = last === null ? -1 : present.indexOf(last);
+  const now = present.find((region) => untracked(() => own.get(region)?.focused?.())) ?? last;
+  const at = now === null ? -1 : present.indexOf(now);
   const next = at < 0 ? (step === 1 ? 0 : present.length - 1) : (at + step + present.length) % present.length;
   focusRegion(present[next]!);
 }

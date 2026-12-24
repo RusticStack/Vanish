@@ -172,6 +172,7 @@ pub(super) struct Actor {
     updates: mpsc::Sender<ProviderResult<Update>>,
     outbox: VecDeque<Update>,
     pending_work: Arc<AtomicBool>,
+    going_on: Arc<AtomicBool>,
     query: Option<Query>,
     turn: Option<Turn>,
     /// The last finished turn: what a late report or a background subagent's request hangs on.
@@ -236,6 +237,7 @@ pub(super) struct Opening {
     pub title: Option<String>,
     pub updates: mpsc::Sender<ProviderResult<Update>>,
     pub pending_work: Arc<AtomicBool>,
+    pub going_on: Arc<AtomicBool>,
 }
 
 impl Actor {
@@ -265,6 +267,7 @@ impl Actor {
             updates: open.updates,
             outbox: VecDeque::new(),
             pending_work: open.pending_work,
+            going_on: open.going_on,
             query: None,
             turn: None,
             last: None,
@@ -331,6 +334,10 @@ impl Actor {
                 !self.background.is_empty()
                     || self.subagents.has_running()
                     || !self.wake.is_empty(),
+                Ordering::Relaxed,
+            );
+            self.going_on.store(
+                self.wake_requested || self.background.owes_report(),
                 Ordering::Relaxed,
             );
         }
@@ -551,10 +558,20 @@ impl Actor {
         }
         self.close_query();
 
-        let start = self.session_start(cwd.as_deref()).await;
+        let mut start = self.session_start(cwd.as_deref()).await;
+        let goes_on = input.resume && self.goes_on(&mut start, cwd.as_deref()).await;
         let title = matches!(start, SessionStart::New { .. } | SessionStart::Fork { .. })
             .then(|| input.app_thread.title.clone());
-        let options = session_options(config, &launch, &model, start, title.as_deref());
+        let mut options = session_options(config, &launch, &model, start, title.as_deref());
+        if goes_on {
+            options.env.extend(
+                [
+                    ("CLAUDE_CODE_RESUME_INTERRUPTED_TURN", "1"),
+                    ("CLAUDE_CODE_RESUME_REASON", "user_resume"),
+                ]
+                .map(|(name, value)| (name.to_owned(), value.to_owned())),
+            );
+        }
         let mut session = config
             .claude
             .open(options)
@@ -580,6 +597,44 @@ impl Actor {
             self.title = Some(input.app_thread.title.clone());
         }
         Ok(())
+    }
+
+    /// Whether the program is to take up the turn a restart cut off, and where its history then
+    /// ends. Not after a failed request: it would run that again by itself, and then the resume
+    /// prompt as a second turn.
+    async fn goes_on(&self, start: &mut SessionStart, cwd: Option<&std::path::Path>) -> bool {
+        let (SessionStart::Resume { id, at }, Some(cwd)) = (start, cwd) else {
+            return true;
+        };
+        let config = &self.shared.config;
+        let read = config.claude.session_messages(&config.account, id, cwd);
+        let messages = match read.await {
+            Ok(messages) => messages,
+            Err(cause) => {
+                tracing::warn!("reading the session's history: {cause}");
+                return true;
+            }
+        };
+        let Some(messages) = messages.as_array() else {
+            return true;
+        };
+        let messages: Vec<Value> = messages
+            .iter()
+            .filter(|message| message["type"] != "system")
+            .cloned()
+            .collect();
+        let end = at.as_deref().map_or(messages.len(), |at| {
+            let found = messages.iter().position(|message| message["uuid"] == at);
+            found.map_or(0, |index| index + 1)
+        });
+        let history = &messages[..end];
+        if let Some(before) = vanish_claude::resume_session_at(history) {
+            *at = Some(before);
+        }
+        // The program records a failed request as a reply of no model.
+        !history.last().is_some_and(|message| {
+            message["type"] == "assistant" && message["message"]["model"] == "<synthetic>"
+        })
     }
 
     async fn session_start(&mut self, cwd: Option<&std::path::Path>) -> SessionStart {

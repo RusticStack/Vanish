@@ -22,6 +22,10 @@ mod sparse;
 pub mod types;
 mod wire;
 
+/// Whether the server config carries `auth`. Cargo switches a feature on for a whole build, so a
+/// server asks here and not its own features: a client built with it refuses a config without.
+pub const LEGACY_CLIENT: bool = cfg!(feature = "legacy-client");
+
 pub(crate) use vanish_contracts_derive::Read;
 
 pub use digest::canonical_json_digest;
