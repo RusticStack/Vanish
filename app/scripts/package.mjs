@@ -134,6 +134,7 @@ console.log(`${name} ${version} (${build}) for ${target}`);
 const change = values.trial ? { name, id: "dev.rusticstack.vanish.trial", schemes: ["vanish-trial"] } : {};
 
 if (target === "android") {
+  process.env.NSH = nsh;
   withConfig(change, () => run(process.execPath, [join(app, "scripts/package-android.mjs"), "--out", out]));
   for (const file of readdirSync(out).filter((file) => file.endsWith(".apk"))) console.log(`${mb(join(out, file))}  ${join(out, file)}`);
   process.exit(0);
