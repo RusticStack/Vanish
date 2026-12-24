@@ -230,6 +230,27 @@ test("the first message makes the chat, opens it and carries where it works", as
   expect(text(app)).toBe("");
 });
 
+test("the page keys scroll the chat, and in a long text the text first", async () => {
+  const app = await start({ height: 520 });
+  await openChat(app, "Refactor the event queue");
+  const place = () => app.layout("id:chat-rows >> Add clamp next to sum and run the tests.")?.y ?? -Infinity;
+  await app.wait(300);
+  const end = place();
+  await app.keyboard.press("pageup");
+  await app.waitUntil(() => place() > end);
+  await app.keyboard.press("end");
+  await app.waitUntil(() => place() === end);
+  await app.keyboard.press("home");
+  await app.waitUntil(() => place() > end);
+  const top = place();
+  await app.type(message, Array.from({ length: 40 }, (_, line) => `line ${line}`).join("\n"));
+  await app.keyboard.press("pageup");
+  await app.wait(200);
+  expect(place()).toBe(top);
+  await app.keyboard.press("x");
+  expect(text(app)!.endsWith("line 39")).toBe(true);
+});
+
 test("a project's own worktree commands are agreed to before the first message goes out", async () => {
   const app = await start();
   await app.waitFor("id:strip");
