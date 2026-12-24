@@ -256,7 +256,7 @@ impl Effects {
         })
     }
 
-    async fn is_repository(&self, cwd: &str) -> Result<bool, VcsError> {
+    pub(super) async fn is_repository(&self, cwd: &str) -> Result<bool, VcsError> {
         let cancel = CancellationToken::new();
         let _guard = cancel.clone().drop_guard();
         Ok(detect_repository(&self.inner.git, Path::new(cwd), &cancel)

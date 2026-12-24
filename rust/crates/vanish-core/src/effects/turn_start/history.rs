@@ -23,7 +23,7 @@ use crate::store::reads;
 
 use super::super::Effects;
 use super::super::checkpoint::record;
-use super::super::delivery::{self, native_thread_id, wire};
+use super::super::delivery::{self, wire};
 use super::super::start_context::{self, Native, after_run_rows, signal_item_id};
 use super::Start;
 

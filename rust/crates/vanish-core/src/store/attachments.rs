@@ -47,7 +47,11 @@ const DELETED_SOURCES: &str = "WITH RECURSIVE source (thread_id) AS (
 fn segment(thread_id: &str) -> String {
     let mut segment = String::with_capacity(thread_id.len());
     for c in thread_id.trim().chars().flat_map(char::to_lowercase) {
-        let c = if c.is_ascii_alphanumeric() || c == '_' { c } else { '-' };
+        let c = if c.is_ascii_alphanumeric() || c == '_' {
+            c
+        } else {
+            '-'
+        };
         if c != '-' || !segment.ends_with('-') {
             segment.push(c);
         }
@@ -72,7 +76,8 @@ fn belongs(id: &str, segment: &str) -> bool {
         return false;
     };
     let parts: Vec<&str> = rest.split('-').collect();
-    let hex = |part: &str, len: usize| part.len() == len && part.bytes().all(|b| b.is_ascii_hexdigit());
+    let hex =
+        |part: &str, len: usize| part.len() == len && part.bytes().all(|b| b.is_ascii_hexdigit());
     let uuid = parts.len() >= 5
         && [8, 4, 4, 4, 12]
             .iter()
@@ -124,12 +129,10 @@ fn of_runs(
             .collect::<Result<Vec<String>, _>>()?;
         Ok(ids)
     };
-    let mut found = ids(
-        "SELECT json_extract(a.value, '$.id') FROM messages AS m,
+    let mut found = ids("SELECT json_extract(a.value, '$.id') FROM messages AS m,
            json_each(m.body, '$.attachments') AS a
          WHERE m.thread_id = ?1
-           AND COALESCE((SELECT ordinal FROM runs WHERE id = m.run_id), -1) BETWEEN ?2 AND ?3",
-    )?;
+           AND COALESCE((SELECT ordinal FROM runs WHERE id = m.run_id), -1) BETWEEN ?2 AND ?3")?;
     found.extend(ids(
         "SELECT json_extract(a.value, '$.id') FROM items AS i,
            json_each(i.body, '$.questionAnswer.attachmentsByQuestionId') AS q,
@@ -165,7 +168,9 @@ fn unshown(
 ) -> Result<Vec<String>, Error> {
     let mut found = of_runs(conn, thread_id, from, through)?;
     if from > -1 && !found.is_empty() {
-        let kept: HashSet<String> = of_runs(conn, thread_id, -1, from - 1)?.into_iter().collect();
+        let kept: HashSet<String> = of_runs(conn, thread_id, -1, from - 1)?
+            .into_iter()
+            .collect();
         found.retain(|id| !kept.contains(id));
     }
     Ok(found)

@@ -1,0 +1,67 @@
+import { expect, test } from "nsh/test";
+import { page } from "./scenario";
+
+test("a server from the ssh config is looked at, then added; the password goes to ssh", async () => {
+  const app = await page("connections");
+  await app.press("role:button[Add server]");
+  await app.press("role:button[orchard-prod, deploy@10.0.4.17]");
+  expect(app.value("label:User name")).toBe("deploy");
+  await app.press("role:button[Continue]");
+  await app.waitFor("role:dialog[Sign in to deploy@10.0.4.17]");
+  await app.type("label:deploy@10.0.4.17's password:", "wrong");
+  await app.submit("label:deploy@10.0.4.17's password:");
+  await app.waitFor("The server refused the sign-in. Check the user name and the password.");
+  expect(app.value("label:Server")).toBe("orchard-prod");
+  await app.press("role:button[Continue]");
+  await app.waitFor("label:deploy@10.0.4.17's password:");
+  await app.type("label:deploy@10.0.4.17's password:", "right");
+  await app.submit("label:deploy@10.0.4.17's password:");
+  await app.waitFor("role:dialog[Connect to deploy@10.0.4.17]");
+  await app.waitFor("Ubuntu 24.04, x64");
+  await app.press("role:button[Connect]");
+  await app.waitFor("role:switch[Connect to orchard-prod]");
+  await app.waitFor("deploy@10.0.4.17 · Connected");
+});
+
+test("an unknown host key is never accepted by the app", async () => {
+  const app = await page("connections");
+  await app.press("role:button[Add server]");
+  await app.type("label:Server", "stranger");
+  await app.submit("label:Server");
+  await app.waitFor("This server's key is not known yet. Connect once with ssh in a terminal, check the key and accept it, then try again.");
+  expect(app.shows("role:dialog[Add server]")).toBe(true);
+});
+
+test("a server that does not answer says what was tried and what to do", async () => {
+  const app = await page("connections");
+  await app.waitFor("gpu-box does not answer.");
+  await app.press("role:button[Details for gpu-box]");
+  await app.waitFor("gpu.lantern.example answers on port 22");
+  await app.waitFor("What to try");
+  await app.press("role:button[Try now]");
+  await app.waitFor("ada@gpu.lantern.example · Connected");
+  expect(app.shows("gpu-box does not answer.")).toBe(false);
+});
+
+test("an older server is updated", async () => {
+  const app = await page("connections");
+  await app.waitFor("ada@build.harbor.example:2222 · Connected · v0.0.9");
+  await app.press("role:button[Update Vanish on build]");
+  await app.waitFor("ada@build.harbor.example:2222 · Connected");
+  await app.waitUntil(() => !app.shows("role:button[Update Vanish on build]"));
+});
+
+test("removing a server asks first and says what stays", async () => {
+  const app = await page("connections");
+  await app.press("role:button[More for build]");
+  await app.press("Remove…");
+  await app.waitFor("role:dialog[Remove “build”?]");
+  await app.press("role:button[Remove]");
+  await app.waitUntil(() => !app.shows("role:switch[Connect to build]"));
+});
+
+test("without Tailscale the page says how to get it", async () => {
+  const app = await page("connections", { connections: "no-tailscale" });
+  await app.waitFor("role:button[Get Tailscale]");
+  expect(app.shows("Your other computers")).toBe(false);
+});

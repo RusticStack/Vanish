@@ -34,6 +34,7 @@ pub(crate) mod task_result;
 pub(crate) mod text;
 pub mod background;
 pub(crate) mod limit_recovery;
+mod thread_change;
 pub mod thread_state;
 pub mod view;
 
@@ -42,7 +43,9 @@ use vanish_contracts::{DateTimeUtc, OrchestrationV2Command};
 pub use plan::PlanBuilder;
 pub use view::View;
 
-use crate::model::{Command, DecideContext, Error, Facts, IdSource, Plan, ServerCommand};
+use crate::model::{
+    Command, DecideContext, Error, EventBody, Facts, IdSource, Plan, ServerCommand,
+};
 
 /// Everything one decision reads.
 pub struct Decision<'a> {
@@ -57,6 +60,11 @@ pub struct Decision<'a> {
 pub fn decide(command: &Command, decision: &Decision<'_>) -> Result<Plan, Error> {
     let mut plan = PlanBuilder::new(decision);
     route(command)(&mut plan, command)?;
+    if let Some(task) = &decision.context.cancelled_task {
+        let mut meta = plan.meta(&task.thread_id)?.node(&task.id);
+        meta.occurred_at = task.updated_at;
+        plan.push(meta, EventBody::SubagentUpdated(task.clone()));
+    }
     Ok(plan.finish())
 }
 
@@ -84,7 +92,8 @@ fn route(command: &Command) -> Planner {
             | C::ThreadMetadataUpdate(_)
             | C::ThreadPullRequestLink(_)
             | C::ThreadPullRequestUnlink(_)
-            | C::ThreadPullRequestLinkSync(_)            | C::ThreadPullRequestWatch(_)
+            | C::ThreadPullRequestLinkSync(_)
+            | C::ThreadPullRequestWatch(_)
             | C::ThreadPullRequestSync(_)
             | C::ThreadTitleRegenerationComplete(_)
             | C::ThreadRuntimeModeSet(_)

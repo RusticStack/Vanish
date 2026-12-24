@@ -5,7 +5,7 @@ use crate::de;
 #[allow(unused_imports)]
 use crate::*;
 use serde::de::Error as _;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserializer, Serialize};
 
 string_enum! {
 pub enum AuthClientMetadataDeviceType {
@@ -27,7 +27,7 @@ FullAccess = "full-access",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthClientPresentationMetadata {
     #[serde(

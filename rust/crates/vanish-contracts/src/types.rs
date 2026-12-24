@@ -1,5 +1,6 @@
 //! Wire forms that are not plain structs, enums or strings.
 
+use crate::Read;
 use std::time::Duration;
 
 use serde::de::{DeserializeOwned, Error};
@@ -333,7 +334,7 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for EffectOption<T> {
 }
 
 /// An object with no fields, such as the input of a method that takes none.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Read)]
 pub struct Empty {}
 
 /// The type of a value that cannot exist, such as the error of a method that cannot fail.

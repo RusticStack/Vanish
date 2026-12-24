@@ -1,0 +1,123 @@
+// What the agent says.
+import { Text, View } from "nsh";
+import type { ChatAnswer, ChatAnswerMeta, ChatPlan, ChatSent } from "vanish-native";
+import { draftKey, draft, navigate, setDraft } from "../../shell/api";
+import { Button, cx, Menu } from "../../ui";
+import { Markdown } from "./markdown";
+import { CopyButton, onHover, Time } from "./parts";
+import { act, once, type ChatView } from "./view";
+
+/** Puts a quoted text under what is typed already. */
+export function quote(view: ChatView, text: string) {
+  if (!view.chat || !text.trim()) return;
+  const key = draftKey({ chat: view.chat, server: view.chat.server, projectId: null });
+  const quoted = text.trim().split("\n").map((line) => `> ${line}`).join("\n");
+  setDraft(key, [once(() => draft(key)).trimEnd(), quoted, ""].filter((part, at) => at > 0 || part).join("\n\n"));
+}
+
+const START = 300;
+
+export function Meta(props: { view: ChatView; meta: ChatAnswerMeta; always?: boolean }) {
+  const text = () => props.view.feed.text(props.meta.id) ?? "";
+  const fork = async (run: string) => {
+    let made = "";
+    const done = act(props.view, "Failed to fork this response.", props.view.feed.fork(run).then((thread) => (made = thread)));
+    if ((await done) && made && props.view.chat) navigate({ name: "chat", chat: { server: props.view.chat.server, thread: made } });
+  };
+  return (
+    <View class={cx("min-h-6 select-none flex-row items-center gap-2", !props.always && onHover)}>
+      {props.meta.badge ? (
+        <View class="rounded-full border border-border px-1.5 py-0.5">
+          <Text class="font-mono text-3xs text-muted-foreground">{props.meta.badge}</Text>
+        </View>
+      ) : null}
+      <View class="flex-row gap-0.5">
+        {props.meta.canCopy ? <CopyButton text={text} label="Copy message" /> : null}
+        {props.meta.forkRun ? (
+          <Button variant="ghost-muted" size="icon-xs" icon="git-fork" accessibilityLabel="Fork from this response" hint="Fork from this response" onPress={() => void fork(props.meta.forkRun!)} />
+        ) : null}
+        {props.meta.canReply ? (
+          <Button
+            variant="ghost-muted"
+            size="icon-xs"
+            icon="reply"
+            accessibilityLabel="Reply to this response"
+            hint="Reply to this response"
+            onPress={() => {
+              const said = text();
+              quote(props.view, said.length > START ? `${said.slice(0, START).trimEnd()}…` : said);
+            }}
+          />
+        ) : null}
+      </View>
+      {props.meta.time ? <Time time={props.meta.time} /> : null}
+    </View>
+  );
+}
+
+export function Answer(props: { view: ChatView; answer: ChatAnswer }) {
+  return (
+    <View class="group w-full gap-1.5 px-1 py-0.5" role="group" accessibilityLabel="Vanish">
+      {props.answer.empty ? (
+        <Text class="text-sm text-muted-foreground">(empty response)</Text>
+      ) : (
+        <Markdown view={props.view} text={props.answer.text} voice="agent" streaming={props.answer.streaming} />
+      )}
+      <If when={props.answer.meta}>{(meta) => <Meta view={props.view} meta={meta()} />}</If>
+    </View>
+  );
+}
+
+export function Sent(props: { view: ChatView; sent: ChatSent }) {
+  return (
+    <View class="w-full px-1 py-0.5">
+      <Markdown view={props.view} text={props.sent.text} voice="agent" />
+    </View>
+  );
+}
+
+const FOLDED = 416;
+
+export function Plan(props: { view: ChatView; plan: ChatPlan }) {
+  const open = () => props.view.kept(`plan:${props.plan.id}`, false);
+  const cut = () => props.plan.foldable && !open()();
+  return (
+    <View class="group w-full px-1 py-0.5" role="group" accessibilityLabel="Plan">
+      <View class="gap-4 rounded-2xl border border-border bg-card p-5">
+        <View class="select-none flex-row items-center gap-3">
+          <View class="rounded-sm bg-secondary px-1.5 py-px">
+            <Text class="text-xs font-medium text-secondary-foreground">Plan</Text>
+          </View>
+          <Text class="min-w-0 flex-1 truncate text-sm font-medium text-foreground" role="header">
+            {props.plan.title}
+          </Text>
+          <CopyButton text={() => props.view.feed.text(props.plan.id)} label="Copy to clipboard" />
+          <Menu
+            align="end"
+            trigger={<Button variant="outline" size="icon-xs" icon="ellipsis" accessibilityLabel="Plan actions" />}
+            items={[{ label: "Quote in the composer", icon: "quote", onSelect: () => quote(props.view, props.plan.title) }]}
+          />
+        </View>
+        <View class="overflow-hidden" style={{ maxHeight: cut() ? FOLDED : undefined }}>
+          <View class="shrink-0">
+            <Markdown view={props.view} text={props.plan.text} voice="agent" streaming={props.plan.streaming} />
+          </View>
+          {cut() ? <View class="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-card to-card/0" pointerEvents="none" /> : null}
+        </View>
+        {props.plan.foldable ? (
+          <Button
+            variant="outline"
+            size="sm"
+            class="self-center"
+            label={open()() ? "Collapse plan" : "Expand plan"}
+            expanded={open()()}
+            onPress={() => {
+              props.view.hold();
+              open().set(!open()());
+            }}
+          />
+        ) : null}
+      </View>
+    </View>
+  );
+}

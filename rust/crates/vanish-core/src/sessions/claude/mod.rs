@@ -83,6 +83,11 @@ pub trait ClaudeApp: McpSessions {
         CompiledModel::plain(selection)
     }
 
+    /// The id of the next message sent to the program, where a replay needs the recorded one.
+    fn message_uuid(&self) -> Option<String> {
+        None
+    }
+
     /// The skills of the folder, by name, for `$skill` mentions.
     fn skills<'a>(&'a self, cwd: Option<&'a str>) -> BoxFuture<'a, HashMap<String, Skill>> {
         let _ = cwd;

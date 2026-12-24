@@ -3,14 +3,17 @@
 //! `Checkpoint*Service.ts`, cleanup).
 
 mod checkpoint;
+mod cleanup;
 mod control;
 mod delivery;
 mod host;
-mod pending;
+pub(crate) mod isolation;
 mod prompt;
 pub(crate) use prompt::delegated_completion_text;
 mod start_context;
 mod turn_start;
+mod rollback;
+mod title;
 pub mod worker;
 
 use std::sync::Arc;
@@ -19,7 +22,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use vanish_git::Git;
 use vanish_git::checkpoint::Checkpoints;
 
-pub use host::{Hold, Host, PromptCommandResult, RepositoryFolder, WorkspaceFailure};
+pub use host::{
+    Hold, Host, PromptCommandResult, RepositoryFolder, TitleForkSource, TitleRequest,
+    WorkspaceFailure,
+};
 pub use worker::{Failure, LaunchSlot};
 
 use crate::Env;
@@ -100,6 +106,7 @@ impl Effects {
     /// Claims and runs effects until the future is dropped. Call
     /// [`crate::store::Tx::reconcile_after_process_loss`] first.
     pub async fn run(&self) -> Result<(), Error> {
+        self.purge_left_over().await?;
         worker::Worker {
             store: self.inner.env.store.clone(),
             clock: Arc::clone(&self.inner.env.clock),
@@ -135,6 +142,43 @@ impl Effects {
             EffectRequest::ProviderTurnRestart { run_id, .. } => {
                 self.interrupt_for_restart(effect).await?;
                 self.start_run(thread_id, run_id, will_retry).await
+            }
+            EffectRequest::ThreadTitleGenerate { kind } => self.generate_title(effect, kind).await,
+            EffectRequest::ProviderSessionDetach {
+                provider_session_id,
+                detail,
+                handoff_run_id,
+                ..
+            } => {
+                self.detach_session(
+                    thread_id,
+                    provider_session_id,
+                    detail.clone(),
+                    handoff_run_id.as_ref(),
+                )
+                .await
+            }
+            EffectRequest::ThreadContentPurge {} => self.purge(thread_id).await,
+            EffectRequest::AttachmentCleanup {
+                attachment_ids,
+                skip_referenced,
+            } => {
+                self.cleanup_attachments(thread_id, attachment_ids, skip_referenced == &Some(true))
+                    .await
+            }
+            EffectRequest::ProviderThreadRollback {
+                restore_files,
+                provider_thread_id,
+                checkpoint_id,
+                scope_id,
+            } => {
+                let rewind = rollback::Rewind {
+                    provider_thread_id: provider_thread_id.clone(),
+                    checkpoint_id: checkpoint_id.clone(),
+                    scope_id: scope_id.clone(),
+                    restore_files: restore_files != &Some(false),
+                };
+                self.rollback(effect, rewind, will_retry).await
             }
             EffectRequest::ProviderTurnInterrupt { .. } => self.interrupt(effect).await,
             EffectRequest::ProviderSessionApplyModelSelection {

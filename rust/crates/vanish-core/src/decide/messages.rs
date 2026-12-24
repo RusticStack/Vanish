@@ -60,10 +60,9 @@ use crate::model::{
 /// The longest message a provider takes (`PROVIDER_SEND_TURN_MAX_INPUT_CHARS`).
 const MAX_INPUT_CHARS: usize = 120_000;
 const WORKSPACE_MISSING_ERROR_CODE: &str = "t3_workspace_missing";
-const WORKSPACE_PREPARATION_INPUT: &str = "Preparing workspace";
+pub(super) const WORKSPACE_PREPARATION_INPUT: &str = "Preparing workspace";
 /// An agent's queued message that waited this long stops later ones from steering past it.
 const QUEUED_TURN_STEER_WINDOW_MS: i64 = 5 * 60_000;
-const DELEGATED_RESULT_INLINE_BYTES: usize = 16_000;
 const COMMAND: &str = "message.dispatch";
 
 /// What [`super::handoff::start_run_with_context`] gets from `message.dispatch` when the new run
@@ -179,6 +178,15 @@ pub(super) fn dispatch(
     delegation::record_followup(plan, command)
 }
 
+/// The message alone, for a command that checked the thread itself and does more than send.
+pub(super) fn send(
+    plan: &mut PlanBuilder<'_>,
+    command: &MessageDispatch,
+    preserve_queue_hold: bool,
+) -> Result<(), Error> {
+    send::send(plan, command, preserve_queue_hold)
+}
+
 /// Providers own native subagent conversations, and a moved thread goes on elsewhere.
 fn refuse_read_only(plan: &PlanBuilder<'_>, command: &MessageDispatch) -> Result<(), Error> {
     let Some(thread) = plan.thread(&command.thread_id)? else {
@@ -218,7 +226,7 @@ fn leave_unchanged(
     update_thread(plan, ThreadEvent::ThreadMetadataUpdated, &thread, None)
 }
 
-fn update_thread(
+pub(super) fn update_thread(
     plan: &mut PlanBuilder<'_>,
     event: ThreadEvent,
     thread: &OrchestrationV2AppThread,
@@ -235,7 +243,7 @@ fn find<'r>(runs: &'r [OrchestrationV2Run], id: &RunId) -> Option<&'r Orchestrat
 }
 
 /// A run that still owns the thread's provider turn.
-fn is_active(run: &OrchestrationV2Run) -> bool {
+pub(super) fn is_active(run: &OrchestrationV2Run) -> bool {
     matches!(
         run.status,
         RunStatus::Preparing | RunStatus::Starting | RunStatus::Running | RunStatus::Waiting
@@ -243,7 +251,7 @@ fn is_active(run: &OrchestrationV2Run) -> bool {
 }
 
 /// Active, and not only finishing.
-fn is_live(run: &OrchestrationV2Run) -> bool {
+pub(super) fn is_live(run: &OrchestrationV2Run) -> bool {
     matches!(
         run.status,
         RunStatus::Preparing | RunStatus::Starting | RunStatus::Running
@@ -261,7 +269,7 @@ fn is_terminal(run: &OrchestrationV2Run) -> bool {
     )
 }
 
-fn is_slash_command(text: &str, attachments: &[ChatAttachment]) -> bool {
+pub(super) fn is_slash_command(text: &str, attachments: &[ChatAttachment]) -> bool {
     let Some(rest) = text.trim().strip_prefix('/') else {
         return false;
     };
@@ -278,12 +286,12 @@ fn is_maintenance_command(text: &str, attachments: &[ChatAttachment]) -> bool {
         && (text.eq_ignore_ascii_case("/compact") || text.eq_ignore_ascii_case("/logout"))
 }
 
-fn is_maintenance(message: &Message) -> bool {
+pub(crate) fn is_maintenance(message: &Message) -> bool {
     is_maintenance_command(&message.text, &message.attachments)
 }
 
 /// A wake the provider's own buffered output is drained by.
-fn is_buffered_provider_notification(
+pub(crate) fn is_buffered_provider_notification(
     created_by: OrchestrationV2Actor,
     source: OrchestrationV2CreationSource,
     notification: Option<&OrchestrationV2Notification>,
@@ -295,7 +303,7 @@ fn is_buffered_provider_notification(
         && !delegated
 }
 
-fn follows_current_conversation(message: &Message) -> bool {
+pub(super) fn follows_current_conversation(message: &Message) -> bool {
     message.delegated_completion.is_some()
         || message.follows_thread_selection.is_some()
         || (message.notification.as_ref().is_some_and(|notification| {
@@ -674,7 +682,7 @@ fn queued_messages(view: &View<'_>, runs: &[OrchestrationV2Run]) -> Result<Vec<M
 }
 
 /// The driver when the instance runs `/goal` natively.
-fn goal_driver<'a>(
+pub(super) fn goal_driver<'a>(
     plan: &PlanBuilder<'a>,
     command_id: &CommandId,
     command_type: &str,
@@ -692,28 +700,27 @@ fn goal_driver<'a>(
 }
 
 /// An unsupported goal control would become a new objective in the provider.
-fn ensure_goal_command_supported(
+pub(super) fn ensure_goal_command_supported(
     plan: &PlanBuilder<'_>,
-    command: &MessageDispatch,
+    command_id: &CommandId,
+    command_type: &str,
+    (text, attachments): (&str, &[ChatAttachment]),
     instance: &ProviderInstanceId,
 ) -> Result<(), Error> {
-    let goal = policy::parse_goal_command(&command.text, &command.attachments);
+    let goal = policy::parse_goal_command(text, attachments);
     let Some(goal) = goal.filter(|goal| *goal != GoalCommand::Set) else {
         return Ok(());
     };
-    match goal_driver(plan, &command.command_id, COMMAND, instance)? {
-        Some("antigravity") => Err(refused(
-            command,
-            "Antigravity accepts /goal followed by an objective. Interrupt the running turn, then ask Antigravity to stop the current goal.",
-        )),
-        Some("claudeAgent") if matches!(goal, GoalCommand::Pause | GoalCommand::Resume) => {
-            Err(refused(
-                command,
-                "Claude goals cannot be paused or resumed. Send /goal clear to remove the goal.",
-            ))
+    let cause = match goal_driver(plan, command_id, command_type, instance)? {
+        Some("antigravity") => {
+            "Antigravity accepts /goal followed by an objective. Interrupt the running turn, then ask Antigravity to stop the current goal."
         }
-        _ => Ok(()),
-    }
+        Some("claudeAgent") if matches!(goal, GoalCommand::Pause | GoalCommand::Resume) => {
+            "Claude goals cannot be paused or resumed. Send /goal clear to remove the goal."
+        }
+        _ => return Ok(()),
+    };
+    Err(policy::refused(command_id, command_type, cause))
 }
 
 /// The mode of a message with a delivery intent (`resolveMessageDispatchIntent`).
@@ -793,7 +800,7 @@ fn resolve_intent(
 /// Whether a scheduled task's send may join the target turn as it is: not one that waits on a
 /// request, compacts, would restart or interrupt tools for it, would switch model, or runs while
 /// the user holds the queue.
-fn unattended_steer_allowed(
+pub(super) fn unattended_steer_allowed(
     plan: &PlanBuilder<'_>,
     thread_id: &ThreadId,
     runs: &[OrchestrationV2Run],
@@ -895,58 +902,6 @@ pub(crate) fn is_undelivered_mailbox_steer(
     Ok(is_terminal(&run)
         || thread_state::latest_provider_turn_for_attempt(&turns, run.active_attempt_id.as_ref())
             .is_some_and(|turn| turn.status == TurnStatus::Completed))
-}
-
-/// The results a completion's wake carries, as much as fits inline.
-fn delegated_completion_wake_detail(
-    plan: &PlanBuilder<'_>,
-    task_ids: &[NodeId],
-) -> Result<String, Error> {
-    let mut remaining = DELEGATED_RESULT_INLINE_BYTES;
-    let mut parts = Vec::with_capacity(task_ids.len());
-    for task_id in task_ids {
-        let task = plan.decision().view.subagent(task_id)?;
-        let label = match &task {
-            None => format!("Delegated task {task_id} reached a terminal state"),
-            Some(task) => {
-                // A follow-up gets a fresh task id; the child thread links it to the first.
-                let thread = task
-                    .child_thread_id
-                    .as_ref()
-                    .map(|id| format!(" in child thread {id}"))
-                    .unwrap_or_default();
-                let title = task
-                    .title
-                    .as_deref()
-                    .map(|title| title.split_whitespace().collect::<Vec<_>>().join(" "))
-                    .filter(|title| !title.is_empty())
-                    .map(|title| format!("\"{title}\" "))
-                    .unwrap_or_default();
-                let id = task_id.as_str();
-                let tail = id
-                    .char_indices()
-                    .rev()
-                    .nth(3)
-                    .map_or(id, |(start, _)| &id[start..]);
-                format!(
-                    "Delegated task {title}[{}]{thread} (…{tail})",
-                    task.status.as_str()
-                )
-            }
-        };
-        if let Some(result) = task.and_then(|task| task.result) {
-            let detail = format!("{label}:\n{result}");
-            if detail.len() <= remaining {
-                remaining -= detail.len();
-                parts.push(detail);
-                continue;
-            }
-        }
-        parts.push(format!(
-            "{label}. Use task_status with taskId {task_id} to read the result."
-        ));
-    }
-    Ok(parts.join("\n\n"))
 }
 
 /// Whether the thread has a name from before its first message.
