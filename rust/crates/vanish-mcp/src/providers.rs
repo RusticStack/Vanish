@@ -8,10 +8,10 @@ use vanish_contracts::{
     OrchestratorMcpCapabilitiesResultFeatures, OrchestratorMcpFailureCode as Code,
     OrchestratorMcpModelOption, OrchestratorMcpProviderCapability,
     OrchestratorMcpProviderCapabilityModelsItem, OrchestratorMcpTarget, ProviderInstanceId,
-    ServerSettingsFullWireProviderModelPreferencesValue as ProviderModelPreferences, ProviderOptionDescriptor, ProviderOptionSelection,
-    ProviderOptionSelectionValue as OptionValue, ProviderOptionSelections, RuntimeMode,
-    ServerProvider, ServerProviderAuthStatus as AuthStatus, ServerProviderAvailability,
-    ServerProviderModel, ServerProviderState, ServerSettings, lit,
+    ProviderOptionDescriptor, ProviderOptionSelection, ProviderOptionSelectionValue as OptionValue,
+    ProviderOptionSelections, RuntimeMode, ServerProvider, ServerProviderAuthStatus as AuthStatus,
+    ServerProviderAvailability, ServerProviderModel, ServerProviderState, ServerSettings,
+    ServerSettingsFullWireProviderModelPreferencesValue as ProviderModelPreferences, lit,
 };
 use vanish_core::threads::instance_enabled;
 
