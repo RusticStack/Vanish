@@ -99,10 +99,6 @@ export interface WorkspaceState {
 }
 export interface ChatRepository { path: string; name: string; /** Its branch, or what is wrong. */ detail: string; failed: boolean; insertions: number; deletions: number; pinned: boolean }
 export interface RepositoriesState { shown: ChatRepository[]; others: TrackedRepository[]; reading: boolean; /** The chat has a folder of its own with a worktree of each. */ ownFolder: boolean; adding?: string | null; /** Whether there is anything to list. */ offered: boolean }
-export type SetupStepState = "waiting" | "running" | "done" | "skipped" | "warning" | "failed";
-export interface SetupStep { id: string; label: string; state: SetupStepState; note?: string | null; startedAt?: number | null; endedAt?: number | null; output: string[] }
-export interface SetupFact { label: string; value: string }
-export interface SetupState { title?: string | null; failed: boolean; running: boolean; /** Past the first check: it can be stopped. */ begun: boolean; /** The agent has the worktree. */ finished: boolean; summary: string; steps: SetupStep[]; facts: SetupFact[]; error?: string | null; terminal?: string | null; startedAt: number; endedAt?: number | null }
 export interface LayoutCommand { kind: "create" | "remove"; command: string; approved: boolean }
 export interface LeftWorktree { folder: string; path: string; /** Deleting it loses changes. */ uncommitted: boolean }
 
@@ -113,7 +109,7 @@ export interface SampleRepository {
   server: string; folder: string; repository: boolean; branch?: string | null; defaultBranch: string; origin: boolean; upstream: boolean; ahead: number; behind: number;
   files: SampleFile[]; comparedWith?: string | null; insertions: number; deletions: number; branches: SampleBranch[];
 }
-export interface SampleChat { server: string; thread: string; project: string; worktree?: string | null; branch?: string | null; running: boolean; ran: boolean; updatedAt: number; setup?: SetupState | null }
+export interface SampleChat { server: string; thread: string; project: string; worktree?: string | null; branch?: string | null; running: boolean; ran: boolean; updatedAt: number }
 export interface SampleProject { server: string; project: string; folder: string; repositories: TrackedRepository[]; worktreeByDefault: boolean; fromOriginByDefault: boolean; commands: LayoutCommand[] }
 /** Repositories, chats and projects take the place of those with the same name; what is left out stays. */
 export interface GitSample {
@@ -267,17 +263,6 @@ export class ChatRepositories {
   /** Shows it with the chat. */
   async add(path: string) { const key = this.server + "/" + this.thread; pins.set(key, new Set([...(pins.get(key) ?? []), path])); post(); }
   remove(path: string) { const key = this.server + "/" + this.thread; pins.set(key, new Set([...(pins.get(key) ?? [])].filter((item) => item !== path))); post(); }
-}
-export class WorktreeSetup {
-  constructor(private server: string, private thread: string) {}
-  now(): SetupState | null { return chats.get(this.server + "/" + this.thread)?.setup ?? null; }
-  onChange(listener: (state: SetupState | null) => void): () => void { return watch(() => this.now(), listener); }
-  async cancel(): Promise<void> {
-    sent.push({ command: "cancelSetup", value: this.thread });
-    const key = this.server + "/" + this.thread, chat = chats.get(key)!;
-    if (chat.setup) chats.set(key, { ...chat, setup: { ...chat.setup, running: false, title: "Worktree setup cancelled", steps: chat.setup.steps.map((step) => (step.state === "running" ? { ...step, state: "failed" } : step)) } });
-    post();
-  }
 }
 const step = async (key: string, text: string, cancellable: boolean) => { now += 1; running.set(key, { text, output: null, startedAt: Date.now(), cancellable }); post(); if (pauseAt && text.startsWith(pauseAt) && pauseOutput) running.set(key, { text: "Running pre-commit...", output: pauseOutput, startedAt: Date.now(), cancellable }); await paused(text, key); };
 async function pick(place: GitPlace, name: string, remote: boolean, make: boolean): Promise<PickedBranch> {

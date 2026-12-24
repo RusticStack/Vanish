@@ -11,7 +11,6 @@ export {
   setWorkspaceChoice,
   workspaceChoice,
   WorkspacePicker,
-  WorktreeSetupCard,
   type GitPickerProps,
   type WorkspaceChoice,
 } from "../features/git";

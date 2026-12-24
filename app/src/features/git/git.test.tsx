@@ -325,27 +325,3 @@ test("the last chat of a worktree asks what becomes of it", async () => {
   await app.wait(50);
   expect(await sent(app)).toEqual([{ command: "removeWorktree", value: QUEUE }]);
 });
-
-test("a new worktree shows its steps and can be left", async () => {
-  const app = await scene();
-  const step = (id: string, label: string, state: "done" | "running" | "waiting", output: string[] = []) => ({ id, label, state, startedAt: 1_000, endedAt: state === "done" ? 3_000 : null, output });
-  const setup = {
-    title: "Setting up worktree…",
-    summary: "Setting up worktree…",
-    failed: false,
-    running: true,
-    begun: true,
-    finished: false,
-    steps: [step("checkout", "Check out files", "done"), step("script", "Install", "running", ["added 412 packages"]), step("agent", "Start agent", "waiting")],
-    facts: [{ label: "Branch", value: "fix/upload" }],
-    startedAt: 1_000,
-  };
-  await sample(app, { chats: [{ ...moved.chats[0]!, branch: "main", setup }] });
-  await app.waitFor("added 412 packages");
-  await app.press("role:button[Details]");
-  await app.waitFor("fix/upload");
-  await app.press("role:button[Work locally]");
-  await app.waitFor("Sent in the project's folder");
-  await app.waitFor("Worktree setup cancelled");
-  expect(await sent(app)).toEqual([{ command: "cancelSetup", value: "flaky" }]);
-});
