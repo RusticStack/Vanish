@@ -6,6 +6,7 @@ mod keep;
 mod note;
 mod outbox;
 mod picture;
+mod place;
 mod select;
 mod socket;
 

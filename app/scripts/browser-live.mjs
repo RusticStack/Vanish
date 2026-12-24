@@ -32,7 +32,7 @@ await new Promise((go, fail) => site.once("error", fail).listen(47632, "127.0.0.
 const server = await serve(here, program);
 let result = 1;
 try {
-  await server.project("harbor", here.repository("harbor", { "README.md": "# Harbor\n" }));
+  await server.project("harbor", here.repository("harbor", { "README.md": "# Harbor\n", "berths.html": page("Berths", "<h1>Berths</h1><p>Four are free.</p>") }));
   await server.chat("thread-harbor", "harbor", "Look at the harbor", { branch: "main" });
   console.log(`server ${server.url}, process ${server.pid}`);
   result = await test("BrowserLive.test.tsx", server, options);

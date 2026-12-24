@@ -2,14 +2,14 @@
 import { effect, linkedSignal, signal, Text, untracked, View, type InputRef } from "nsh";
 import { Browser, type BrowserNote, type BrowserSize, type BrowserTab } from "vanish-native";
 import { browserProfileName, browserProfiles, DEFAULT_PROFILE, fitPageSize, registerCommands, setPanelOpen, setting, type Box, type Surface } from "../../shell/api";
-import { Button, EmptyState, emptyQuery, FindBar, Icon, Input, Menu, Progress, Spinner, toast, type MenuEntry } from "../../ui";
+import { Button, cx, EmptyState, emptyQuery, FindBar, Icon, Input, Menu, onPhone, Progress, Spinner, toast, type MenuEntry } from "../../ui";
 import { DeviceBar } from "./device-bar";
 import { drag } from "./drag";
 import { keepNote, keepShot, NoteBar } from "./note";
 import { drawn, filling, sameSize } from "./sizes";
 import { ControlBar, Stage, usePage, type Page } from "./stage";
 import { NotShown, openOutside, Start, Unreachable } from "./start";
-import { float, like, showInPanel, type Session } from "./state";
+import { float, like, showInPanel, titleOf, type Session } from "./state";
 
 // Tabs made by the "+" of the panel: their address field takes the keyboard.
 const fresh = new Set<string>();
@@ -155,7 +155,29 @@ function Bar(props: { session: Session; tab: BrowserTab; page: Page; actions: Ac
   };
   const adjust = (change: Parameters<Session["adjust"]>[1]) => props.session.adjust(props.tab.id, change);
   const record = () => props.page.view()?.record(!untracked(props.page.state).recording);
+  const takesNote = () => ours() && opened();
+  const takesPicture = () => props.page.state().canOperate && props.page.state().drawn && opened();
+  // There is room for few buttons on a phone: the others are in the menu.
+  const others = (): MenuEntry[] => {
+    if (!onPhone()) return [];
+    const { session, tab } = props;
+    const tabs = session.list().tabs.filter((item) => !item.quiet);
+    return [
+      tabs.length > 1 && {
+        label: "Tabs",
+        icon: "app-window",
+        items: tabs.map((item) => ({ label: titleOf(item), checked: item.id === tab.id, onSelect: () => showInPanel(session.home, item.id, titleOf(item)) })),
+      },
+      { label: "Close tab", icon: "x", onSelect: () => session.close(tab.id) },
+      { label: "Forward", icon: "arrow-right", disabled: !ours() || !props.tab.forward, onSelect: () => props.page.view()?.go(1) },
+      { label: "Mark something for the agent", icon: "message-square-plus", disabled: !takesNote(), onSelect: props.actions.note },
+      { label: "Add a picture to the message", icon: "camera", disabled: !takesPicture(), onSelect: () => props.page.view()?.shoot() },
+      { label: "Open in system browser", icon: "external-link", disabled: !opened(), onSelect: () => void openOutside(props.tab.url) },
+      "separator",
+    ];
+  };
   const menu = (): MenuEntry[] => [
+    ...others(),
     {
       label: "New tab in",
       icon: "plus",
@@ -190,9 +212,11 @@ function Bar(props: { session: Session; tab: BrowserTab; page: Page; actions: Ac
     { label: "Clear cache", icon: "eraser", disabled: !ours(), onSelect: () => adjust({ clear: "cache" }) },
   ];
   return (
-    <View class="h-10 flex-row items-center gap-1 border-b border-border px-2" role="toolbar" accessibilityLabel="Browser">
+    <View class={cx("flex-row items-center gap-1 border-b border-border px-2", onPhone() ? "h-14" : "h-10")} role="toolbar" accessibilityLabel="Browser">
       <Button variant="ghost" size="icon-xs" icon="arrow-left" accessibilityLabel="Back" hint="Back" disabled={!ours() || !props.tab.back} onPress={() => props.page.view()?.go(-1)} />
-      <Button variant="ghost" size="icon-xs" icon="arrow-right" accessibilityLabel="Forward" hint="Forward" disabled={!ours() || !props.tab.forward} onPress={() => props.page.view()?.go(1)} />
+      <If when={!onPhone()}>
+        <Button variant="ghost" size="icon-xs" icon="arrow-right" accessibilityLabel="Forward" hint="Forward" disabled={!ours() || !props.tab.forward} onPress={() => props.page.view()?.go(1)} />
+      </If>
       <Button
         variant="ghost"
         size="icon-xs"
@@ -232,41 +256,49 @@ function Bar(props: { session: Session; tab: BrowserTab; page: Page; actions: Ac
           </If>
         }
       />
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        icon="message-square-plus"
-        accessibilityLabel="Note about the page"
-        hint="Mark something on the page for the agent"
-        selected={props.page.state().note != null}
-        disabled={!ours() || !opened()}
-        onPress={props.actions.note}
-      />
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        icon="camera"
-        accessibilityLabel="Add a picture of the page to the message"
-        hint="Add a picture of the page to the message"
-        disabled={!props.page.state().canOperate || !props.page.state().drawn || !opened()}
-        onPress={() => props.page.view()?.shoot()}
-      />
+      <If when={!onPhone()}>
+        <>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            icon="message-square-plus"
+            accessibilityLabel="Note about the page"
+            hint="Mark something on the page for the agent"
+            selected={props.page.state().note != null}
+            disabled={!takesNote()}
+            onPress={props.actions.note}
+          />
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            icon="camera"
+            accessibilityLabel="Add a picture of the page to the message"
+            hint="Add a picture of the page to the message"
+            disabled={!takesPicture()}
+            onPress={() => props.page.view()?.shoot()}
+          />
+        </>
+      </If>
       <If when={props.page.state().recording}>
         <Button variant="ghost" size="icon-xs" icon="circle-stop" selected accessibilityLabel="Stop recording" hint="Stop recording the page" onPress={record} />
       </If>
-      <Button variant="ghost" size="icon-xs" icon="external-link" accessibilityLabel="Open in system browser" hint="Open in system browser" disabled={!opened()} onPress={() => void openOutside(props.tab.url)} />
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        icon="picture-in-picture-2"
-        accessibilityLabel="Float preview over chat"
-        hint="Float preview over chat"
-        disabled={!opened()}
-        onPress={() => {
-          setPanelOpen(false);
-          float(props.session.home, props.tab.id);
-        }}
-      />
+      <If when={!onPhone()}>
+        <>
+          <Button variant="ghost" size="icon-xs" icon="external-link" accessibilityLabel="Open in system browser" hint="Open in system browser" disabled={!opened()} onPress={() => void openOutside(props.tab.url)} />
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            icon="picture-in-picture-2"
+            accessibilityLabel="Float preview over chat"
+            hint="Float preview over chat"
+            disabled={!opened()}
+            onPress={() => {
+              setPanelOpen(false);
+              float(props.session.home, props.tab.id);
+            }}
+          />
+        </>
+      </If>
       <Menu align="end" trigger={<Button variant="ghost" size="icon-xs" icon="ellipsis" accessibilityLabel="Preview menu" hint="More" />} items={menu()} />
       <If when={loading()}>
         <Progress accessibilityLabel="Loading the page" class="absolute inset-x-0 bottom-0 h-0.5" />
@@ -396,7 +428,7 @@ function TabPanel(props: { session: Session; tab: BrowserTab }) {
           class={box() ? "min-h-0" : "min-h-0 flex-1"}
           style={box() ? { width: box()!.width + 2 * RAIL, height: box()!.height + RAIL, paddingHorizontal: RAIL, paddingBottom: RAIL } : undefined}
         >
-          <Stage home={session.home} tab={id} page={page} followSize onPopup={popup} onNote={noted} onShot={(shot) => keepShot(session.home, shot)} onLeave={() => address?.focus()} />
+          <Stage home={session.home} tab={props.tab} page={page} followSize onPopup={popup} onOpen={(url) => void newTab(session, { url, profile: props.tab.profile })} onNote={noted} onShot={(shot) => keepShot(session.home, shot)} onLeave={() => address?.focus()} />
           <If when={size() && page.ours()}>
             <>
               {rails.map((rail) => (

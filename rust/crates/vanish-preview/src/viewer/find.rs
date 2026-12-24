@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use vanish_preview_wire::stream::{Found, FromServer};
 
 use super::{Viewer, lock};
@@ -98,6 +99,12 @@ async fn search(page: &Page, query: &str, step: i32) -> Found {
     found.at = before + index + 1;
     let world = &worlds[number];
     let shown = async {
+        for (at, left) in worlds.iter().enumerate() {
+            if at != number && frames[at].now.is_some() {
+                left.call::<Option<Place>>(SHOW, vec![Value::Null.into()])
+                    .await?;
+            }
+        }
         if let Some(place) = world
             .call::<Option<Place>>(SHOW, vec![index.into()])
             .await?

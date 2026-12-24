@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use support::{Reply, Site, Viewer, preview, preview_with};
 use vanish_preview_wire::stream::{
     Controller, DialogAnswer, Found, FromServer, FromViewer, KeyAction, MouseAction, MouseButton,
-    NoteTool,
+    NoteTool, Place,
 };
 
 const PAGE: &str = "<!doctype html><title>Yard</title><style>body{margin:0;font:16px Arial}</style>
@@ -30,6 +30,11 @@ const LONG: &str = "<!doctype html><title>Up</title><style>body{margin:0;font:16
   document.querySelector('#box').attachShadow({ mode: 'open' }).innerHTML = '<p>Shadow grain</p>';
   onscroll = () => (document.title = scrollY > 1000 ? 'Down' : 'Up');
 </script>";
+
+const MENUS: &str = "<title>Menus</title><style>body{margin:0}body>*{position:absolute;left:0;width:200px;height:40px;margin:0;padding:0;border:0}</style>
+<a href='/next'><b>Next</b></a><input style='top:40px' value=grain onfocus='this.select()'>
+<div style='top:80px' oncontextmenu='event.preventDefault()'>Its own</div>
+<iframe style='top:120px' srcdoc='<style>body{margin:0}</style><a href=\"/next\">Inner</a>'></iframe><a style='top:160px' href='javascript:alert(1)'>Script</a>";
 
 async fn yard() -> Site {
     Site::pages(&[
@@ -50,6 +55,7 @@ async fn yard() -> Site {
         ("/orders.csv", "a,b"),
         ("/long", LONG),
         ("/inner", "<title>Inner</title><p>More grain</p>"),
+        ("/menus", MENUS),
     ])
     .await
 }
@@ -580,6 +586,52 @@ async fn a_text_is_found_wherever_the_page_shows_it() {
     let input = json!({ "tabId": tab, "expression": read });
     let state = running.call("session-1", "preview_evaluate", input).await;
     assert_eq!(state.unwrap()["value"], json!([0, 0, "undefined"]));
+    running.preview.close().await;
+}
+
+async fn right_click(viewer: &mut Viewer, x: f64, y: f64) {
+    for (action, buttons) in [(MouseAction::Down, 2), (MouseAction::Up, 0)] {
+        let click = FromViewer::Mouse {
+            action,
+            x,
+            y,
+            button: MouseButton::Right,
+            buttons,
+            click_count: Some(1),
+            modifiers: 0,
+        };
+        viewer.say(&click).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VANISH_TEST_BROWSER"]
+async fn a_right_click_tells_what_is_there_unless_the_page_keeps_it() {
+    let site = yard().await;
+    let running = preview();
+    let (_, mut viewer) = opened(&running, &site.url("/menus"), "Menus").await;
+    let next = Some(site.url("/next"));
+    let empty = Place::default();
+    let places = [
+        (20.0, Place { link: next.clone(), ..empty.clone() }),
+        (60.0, Place { selected: true, editable: true, ..empty.clone() }),
+        (130.0, Place { link: next, ..empty.clone() }),
+        (170.0, empty.clone()),
+        (400.0, empty),
+    ];
+    for (y, wanted) in places {
+        // The page has a menu of its own there: nothing is told.
+        right_click(&mut viewer, 15.0, 100.0).await;
+        right_click(&mut viewer, 15.0, y).await;
+        let told = viewer
+            .until(|said| match said {
+                FromServer::Place(place) => Some(place.clone()),
+                _ => None,
+            })
+            .await;
+        assert_eq!(told, Place { x: 15.0, y, ..wanted });
+        viewer.said.clear();
+    }
     running.preview.close().await;
 }
 

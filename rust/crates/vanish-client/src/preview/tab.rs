@@ -9,7 +9,7 @@ use tokio::sync::{Notify, watch};
 use vanish_contracts::PreviewStreamHostSetup;
 use vanish_preview_wire::stream::{
     Controller, Dialog, Found, FromServer, FromViewer, MouseAction, Note, NoteMarks, NoteTool,
-    Pointer, SelectMenu,
+    Place, Pointer, SelectMenu,
 };
 
 use super::decode::{Picture, Pool};
@@ -94,6 +94,8 @@ pub enum TabEvent {
     TakesText { x: f64, y: f64, editable: bool },
     /// The user finished a note about the page.
     Noted(Box<Note>),
+    /// What is where the user clicked with the right button.
+    Place(Place),
     /// The picture of the page that was asked for, PNG or JPEG in base64.
     Shot(String),
     /// Why there is no picture or no video.
@@ -437,6 +439,7 @@ impl Inner {
             FromServer::Noted(note) => self.event(TabEvent::Noted(note)),
             FromServer::Found(found) => state.found = Some(found).filter(|it| !it.query.is_empty()),
             FromServer::Recording { on } => state.recording = on,
+            FromServer::Place(place) => self.event(TabEvent::Place(place)),
             FromServer::Shot { picture } => self.event(TabEvent::Shot(picture)),
             FromServer::Failed { message } => self.event(TabEvent::Failed(message)),
             // These are the connection's business.

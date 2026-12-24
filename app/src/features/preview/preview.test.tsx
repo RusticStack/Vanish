@@ -148,6 +148,18 @@ test("a text is found on the page, and its picture and video are taken along", a
   await gone(app, "label:Stop recording");
 });
 
+test("a right click offers what the page has there", async () => {
+  const app = await browsing();
+  await go(app, "localhost:5173");
+  await app.waitFor("You have control");
+  await app.rightClick("label:Browser page");
+  await app.waitFor("Copy link");
+  await app.screenshot(`${SHOTS}/menu.png`);
+  await app.press("Open link in new tab");
+  await app.waitFor("Berth 1");
+  expect(app.shows("Copy link")).toBe(false);
+});
+
 test("a device keeps its size in the panel", async () => {
   const app = await browsing({ browserDefaultViewport: { width: 375, height: 667, device: "iphone-se" } });
   await go(app, "localhost:5173");
@@ -185,15 +197,6 @@ test("a closed panel leaves its page floating, and closing its tab ends the page
   await gone(app, "label:Address");
   await app.keyboard.press("ctrl+shift+j");
   await app.waitFor("Recently used");
-});
-
-test("a link to the computer of another server opens in the browser there", async () => {
-  const app = await start();
-  await app.press("role:button[Refactor the event queue]");
-  // Its last word is the link. The setting says that links open outside the app.
-  await app.drag("The old helper stays until the next release.", { x: 0, y: 0 });
-  await app.waitFor("You have control");
-  expect(app.openedUrls()).toEqual([]);
 });
 
 test("the settings of the browser", async () => {

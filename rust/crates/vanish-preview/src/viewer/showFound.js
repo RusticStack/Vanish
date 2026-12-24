@@ -1,7 +1,10 @@
-// Marks one of the found texts as the one the viewer is at. Tells where it is in its element.
+// Marks one of the found texts as the one the viewer is at. Tells where it is in its element. With
+// null the viewer is in another frame.
 function showFound(index) {
   const found = globalThis.vanishFind;
-  const range = found?.ranges[index];
+  if (!found) return null;
+  found.start = null;
+  const range = found.ranges[index];
   if (!range) return null;
   const node = range.startContainer;
   found.start = { node, offset: range.startOffset };

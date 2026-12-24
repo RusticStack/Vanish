@@ -9,7 +9,8 @@ import { visited } from "./history";
 export interface Home {
   /** The panels it belongs to. */
   key: string;
-  chat: ChatRef | null;
+  /** Null until the new one is sent. */
+  readonly chat: ChatRef | null;
   server: string;
   thread: string;
   project: string | null;

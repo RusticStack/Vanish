@@ -17,7 +17,8 @@ use tokio::sync::Notify;
 use vanish_client::ServerKey;
 use vanish_client::contracts::PreviewStreamHostSetupNeed;
 use vanish_client::preview::wire::{
-    Controller, Dialog, DialogAnswer, FromViewer, Note, NoteTool, PointerPhase, SelectMenu,
+    Controller, Dialog, DialogAnswer, FromViewer, MouseAction, MouseButton, Note, NoteTool,
+    PointerPhase, SelectMenu,
 };
 use vanish_client::preview::{
     BrowserTab, Button, Hand, KeyPress, Link, Modifiers, Picture, Point, Shown, TabEvent, TabState,
@@ -203,6 +204,30 @@ pub struct BrowserShot {
     pub bytes: Vec<u8>,
 }
 
+/// What is at the place of a right click.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct BrowserPlace {
+    /// In the view.
+    pub x: f64,
+    pub y: f64,
+    /// Where a link there leads, which is the page's word.
+    pub link: Option<String>,
+    /// The address of a picture there.
+    pub image: Option<String>,
+    pub selected: bool,
+    /// It takes text.
+    pub editable: bool,
+}
+
+/// What the menu of a page does with its text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, JsEnum)]
+pub enum BrowserEdit {
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+}
+
 /// A page as its viewer has it, without its picture.
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct BrowserPageState {
@@ -290,6 +315,9 @@ pub enum BrowserPageViewEvent {
     /// Why there is no picture or no video.
     #[args(message)]
     Problem(String),
+    /// A right click that the page did not keep for itself.
+    #[args(event)]
+    Place(BrowserPlace),
     /// The keys that leave the page were pressed.
     Leave,
 }
@@ -654,6 +682,20 @@ impl View {
                 }
             },
             TabEvent::Failed(message) => BrowserPageViewEvent::Problem(message),
+            TabEvent::Place(place) => {
+                let (x, y) = (place.x, place.y);
+                let Some(at) = self.shown().in_view(Point { x, y }) else {
+                    return;
+                };
+                BrowserPageViewEvent::Place(BrowserPlace {
+                    x: at.x,
+                    y: at.y,
+                    link: place.link,
+                    image: place.image,
+                    selected: place.selected,
+                    editable: place.editable,
+                })
+            }
             TabEvent::Copied(text) => {
                 // The write happens whether or not somebody waits for it.
                 self.owner.run(|| drop(set_clipboard_text(text)));
@@ -706,6 +748,13 @@ impl View {
                 let picture = shot(sample::PAGE.to_vec());
                 self.cx.emit(BrowserPageViewEvent::Shot(picture));
             }
+            FromViewer::Mouse {
+                action: MouseAction::Up,
+                button: MouseButton::Right,
+                x,
+                y,
+                ..
+            } => self.happened(TabEvent::Place(sample::place(x, y))),
             FromViewer::Record { on: false } => {
                 self.cx
                     .emit(BrowserPageViewEvent::Download(sample::recording()));
@@ -1123,6 +1172,32 @@ impl BrowserPageViewApi {
     /// Finishes the note: the event `note` brings it, and the marks go.
     pub fn note_done(&self) {
         self.view.send(FromViewer::NoteDone);
+    }
+
+    /// What an entry of the page's menu says, as its keys do.
+    pub fn edit(&self, edit: BrowserEdit) {
+        self.view.keys.focus();
+        let key = match edit {
+            BrowserEdit::Cut => 'X',
+            BrowserEdit::Copy => 'C',
+            BrowserEdit::SelectAll => 'A',
+            BrowserEdit::Paste => return self.view.paste(),
+        };
+        let press = KeyPress {
+            key: key.to_ascii_lowercase().to_string(),
+            code: format!("Key{key}"),
+            modifiers: Modifiers {
+                control: true,
+                ..Modifiers::default()
+            },
+        };
+        let messages = {
+            let mut hand = self.view.hand.borrow_mut();
+            [hand.key_down(press.clone()), hand.key_up(press)]
+        };
+        for message in messages {
+            self.view.send(message);
+        }
     }
 
     /// Marks a text wherever the page shows it, and goes to the next place (1), the one before (-1)

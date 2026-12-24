@@ -11,7 +11,7 @@ use vanish_client::contracts::{
     PreviewOpenInput, PreviewRuntime, PreviewSessionSnapshot as Session, lit,
 };
 use vanish_client::preview::Picture;
-use vanish_client::preview::wire::{FromViewer, MouseAction, Note, NoteTool};
+use vanish_client::preview::wire::{FromViewer, MouseAction, Note, NoteTool, Place};
 
 use super::commands::BrowserServer;
 use super::view::{
@@ -109,11 +109,6 @@ pub fn go(session: &mut Session, url: Option<&str>) {
 fn path(url: &str) -> &str {
     let after = url.split_once("://").map_or(url, |(_, rest)| rest);
     after.split_once('/').map_or("", |(_, path)| path)
-}
-
-/// The invented server is this computer, but for one address.
-pub fn is_only_there(url: &str) -> bool {
-    path(url) == "notes"
 }
 
 fn state(url: &str) -> BrowserPageState {
@@ -333,6 +328,16 @@ pub fn recording() -> BrowserDownload {
         id: "recording_1".to_owned(),
         name: "recording.webm".to_owned(),
         bytes: 184_320.0,
+    }
+}
+
+/// A right click in the invented page finds a link everywhere.
+pub fn place(x: f64, y: f64) -> Place {
+    Place {
+        x,
+        y,
+        link: Some("http://localhost:5173/berths".to_owned()),
+        ..Place::default()
     }
 }
 

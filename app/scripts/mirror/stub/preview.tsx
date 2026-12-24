@@ -33,6 +33,8 @@ export interface BrowserNoteMarks { tool: BrowserNoteTool; elements: number; reg
 export interface BrowserNote { pageUrl: string; pageTitle?: string | null; summary: string; details: unknown; picture?: Uint8Array | null }
 export interface BrowserFound { query: string; count: number; at: number; more: boolean }
 export interface BrowserShot { name: string; bytes: Uint8Array }
+export interface BrowserPlace { x: number; y: number; link?: string | null; image?: string | null; selected: boolean; editable: boolean }
+export type BrowserEdit = "cut" | "copy" | "paste" | "selectAll";
 export interface BrowserPageState {
   link: "connecting" | "live" | "gone" | "unavailable" | "setup"; message?: string | null; setup?: BrowserSetup | null;
   controller?: "you" | "agent" | "other" | "nobody" | null; canOperate: boolean; dialog?: BrowserDialog | null; chooser?: BrowserChooser | null;
@@ -43,7 +45,7 @@ export interface BrowserDownload { id: string; name: string; bytes: number }
 export interface BrowserPageViewRef {
   focus(): void; navigate(url: string): boolean; go(delta: number): void; reload(): void; stop(): void; takeControl(): void; releaseControl(): void;
   answer(answer: BrowserAnswer): void; choose(menu: string, option: number): void; note(tool: BrowserNoteTool | null): void; noteStyle(property: string, value: string): void; noteDone(): void; retry(): void;
-  find(query: string, step: number): boolean; shoot(): boolean; record(on: boolean): boolean;
+  edit(edit: BrowserEdit): void; find(query: string, step: number): boolean; shoot(): boolean; record(on: boolean): boolean;
 }
 
 interface Chat { tabs: BrowserTab[]; listeners: Set<(news: BrowserNews) => void> }
@@ -162,7 +164,7 @@ export const Browser = {
   visit(address: string): BrowserVisit | null {
     return /^https?:/i.test(address) ? { url: address, key: address.replace("127.0.0.1", "localhost"), label: address.replace(/^https?:\/\//, "").replace(/\/$/, "") } : null;
   },
-  isOnlyThere: (_server: string, url: string) => /^https?:\/\/[^/]+\/notes/.test(url),
+  isOnlyThere: (_server: string, _url: string) => false,
   async reportProfiles(_server: string, _profiles: BrowserProfileRow[], _first: string, _frameRate: number): Promise<void> {},
   async clearProfile(_server: string, _profile: string): Promise<void> {},
   async saveFile(_server: string, _thread: string, _tab: string, _file: string, _target: string): Promise<void> {},
@@ -185,6 +187,7 @@ export function BrowserPageView(props: {
   onNote?: (event: BrowserNote) => void;
   onShot?: (event: BrowserShot) => void;
   onProblem?: (event: { message: string }) => void;
+  onPlace?: (event: BrowserPlace) => void;
   onLeave?: () => void;
 }) {
   const state = () => (changed(), pages.get(props.tab ?? "") ?? nothing);
@@ -218,6 +221,7 @@ export function BrowserPageView(props: {
       const parts = [note.elements && "1 selected element", note.regions && `${note.regions} marked region`, note.strokes && `${note.strokes} drawing`];
       props.onNote?.({ pageUrl: "http://localhost:5173/", pageTitle: "Orders", summary: parts.filter(Boolean).join(", "), details: {}, picture: null });
     },
+    edit() {},
     find(query, step) {
       const count = query.length <= 8 ? 3 : 0;
       const now = Math.max((untracked(state).found?.at ?? 0) - 1, 0);
@@ -241,6 +245,9 @@ export function BrowserPageView(props: {
       focusable
       ref={(view) => void (box = view)}
       accessibilityLabel="Browser page"
+      onAuxClick={(event) => {
+        if (event.button === "right") props.onPlace?.({ x: event.position.x, y: event.position.y, link: "http://localhost:5173/berths", image: null, selected: false, editable: false });
+      }}
       onPress={() => {
         const { note } = untracked(state);
         if (note) update(props.tab!, { note: mark(note) });

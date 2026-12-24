@@ -3,6 +3,7 @@
 import { keyboardFrame, safeArea, signal, View, type JSX } from "nsh";
 import { Button as Press } from "nsh/base";
 import { Chat } from "../../features/chat";
+import { BrowserHost } from "../../features/preview";
 import { rowKey, sidebarData } from "../../features/sidebar/data";
 import { threadEntries } from "../../features/sidebar/menus";
 import { ScriptCommands, ThreadPanel } from "../../features/thread-panel";
@@ -30,7 +31,7 @@ function AboveKeyboard(props: { children: JSX.Element }) {
 /** What a thread's row offers; one that is folded away in the list still has the usual. */
 function entriesOf(chat: ChatRef): readonly MenuEntry[] {
   const row = sidebarData().keys().includes(rowKey(chat)) ? sidebarData().row(rowKey(chat)).thread : null;
-  const rest: MenuEntry[] = [commandEntry("chat.find"), commandEntry("thread.openPullRequest"), "separator"];
+  const rest: MenuEntry[] = [commandEntry("chat.find"), commandEntry("preview.toggle", "Browser"), commandEntry("thread.openPullRequest"), "separator"];
   if (row) return [...rest, ...threadEntries(row)];
   return [...rest, commandEntry("thread.rename"), commandEntry("thread.pin"), commandEntry("thread.settle"), "separator", commandEntry("thread.delete")];
 }
@@ -83,6 +84,7 @@ export function ChatPage(props: { chat: ChatRef }) {
         <Slot name="Composer"><Reply chat={props.chat} server={props.chat.server} projectId={projectId()} /></Slot>
       </AboveKeyboard>
       <ScriptCommands chat={props.chat} server={props.chat.server} projectId={projectId()} />
+      <BrowserHost chat={props.chat} server={props.chat.server} projectId={projectId()} />
     </Page>
   );
 }
@@ -103,6 +105,7 @@ export function DraftPage(props: { route: Extract<Route, { name: "draft" }> }) {
         <Slot name="Composer"><Reply chat={null} server={props.route.server} projectId={props.route.projectId} /></Slot>
       </AboveKeyboard>
       <ScriptCommands chat={null} server={props.route.server} projectId={props.route.projectId} />
+      <BrowserHost chat={null} server={props.route.server} projectId={props.route.projectId} />
     </Page>
   );
 }

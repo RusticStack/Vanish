@@ -2,9 +2,9 @@
 // floating player both show it.
 import { cleanup, computed, signal, Text, untracked, View, type JSX } from "nsh";
 import { FileDialog } from "nsh/desktop";
-import { Browser, BrowserPageView, type BrowserDialog, type BrowserDownload, type BrowserMenu, type BrowserNote, type BrowserPageState, type BrowserPageViewRef, type BrowserPointer, type BrowserShot } from "vanish-native";
-import { attempt } from "../../shell/api";
-import { Button, Card, CodeBlock, EmptyState, Icon, Input, Menu, toast, trackEditable } from "../../ui";
+import { Browser, BrowserPageView, type BrowserDialog, type BrowserDownload, type BrowserMenu, type BrowserNote, type BrowserPageState, type BrowserPageViewRef, type BrowserPlace, type BrowserPointer, type BrowserShot, type BrowserTab } from "vanish-native";
+import { attempt, copyReference } from "../../shell/api";
+import { Button, Card, CodeBlock, EmptyState, Icon, Input, Menu, toast, trackEditable, type MenuEntry } from "../../ui";
 import type { Home } from "./state";
 
 const waiting: BrowserPageState = { link: "connecting", canOperate: false, recording: false, drawn: false, stalled: false };
@@ -175,6 +175,38 @@ function Options(props: { menu: BrowserMenu; page: Page }) {
   );
 }
 
+const web = /^https?:/i;
+
+/** The menu of a right click, unless the page has one. The browser draws none itself. */
+function PlaceMenu(props: { place: BrowserPlace; tab: BrowserTab; page: Page; onOpen: (url: string) => void; onClose: () => void }) {
+  const view = () => props.page.view();
+  const items = (): MenuEntry[] => {
+    const { link, image, selected, editable } = props.place;
+    const about = [
+      link && web.test(link) && { label: "Open link in new tab", icon: "plus", onSelect: () => props.onOpen(link) },
+      link && { label: "Copy link", icon: "copy", onSelect: () => void copyReference(link, "Link") },
+      image && { label: "Open picture in new tab", icon: "image", onSelect: () => props.onOpen(image) },
+      image && { label: "Copy picture address", icon: "copy", onSelect: () => void copyReference(image, "Picture address") },
+      editable && selected && { label: "Cut", icon: "scissors", keys: "mod+x", onSelect: () => view()?.edit("cut") },
+      selected && { label: "Copy", icon: "copy", keys: "mod+c", onSelect: () => view()?.edit("copy") },
+      editable && { label: "Paste", icon: "clipboard", keys: "mod+v", onSelect: () => view()?.edit("paste") },
+    ] satisfies (MenuEntry | "" | null | undefined)[];
+    return [
+      ...about.filter((entry) => !!entry),
+      about.some(Boolean) && "separator",
+      { label: "Back", icon: "arrow-left", disabled: !props.tab.back, onSelect: () => view()?.go(-1) },
+      { label: "Forward", icon: "arrow-right", disabled: !props.tab.forward, onSelect: () => view()?.go(1) },
+      { label: "Reload", icon: "refresh-cw", keys: "mod+r", onSelect: () => view()?.reload() },
+      { label: "Select all", icon: "list-checks", keys: "mod+a", onSelect: () => view()?.edit("selectAll") },
+    ];
+  };
+  return (
+    <View class="absolute size-px" style={{ left: props.place.x, top: props.place.y }}>
+      <Menu open trigger={<View class="size-full" accessibilityLabel="Page menu" />} items={items()} onOpenChange={(open) => !open && props.onClose()} />
+    </View>
+  );
+}
+
 const needs = {
   sandbox: "This server's host blocks the sandbox its browser runs in. Run this once on the host, then try again:",
   libraries: "This server's host is missing libraries its browser needs. Run this once on the host, then try again:",
@@ -246,12 +278,14 @@ export function saveDownload(home: Home, tab: string, file: { id: string; name: 
 
 export function Stage(props: {
   home: Home;
-  tab: string;
+  tab: BrowserTab;
   page: Page;
   /** The page takes the size of this view while this app has it. */
   followSize: boolean;
   /** The page opened another tab. */
   onPopup: (tab: string) => void;
+  /** A link should open in a tab of its own. */
+  onOpen: (url: string) => void;
   onNote?: (note: BrowserNote) => void;
   onShot?: (shot: BrowserShot) => void;
   /** The keyboard should go on in the app. */
@@ -272,8 +306,9 @@ export function Stage(props: {
     pointing.set(at !== null);
   };
   cleanup(() => clearTimeout(rests));
+  const place = signal<BrowserPlace | null>(null);
   const downloaded = (file: BrowserDownload) =>
-    toast({ title: `Downloaded ${file.name}`, actions: [{ label: "Save", onPress: () => saveDownload(props.home, props.tab, file) }] });
+    toast({ title: `Downloaded ${file.name}`, actions: [{ label: "Save", onPress: () => saveDownload(props.home, props.tab.id, file) }] });
   return (
     <View class="min-h-0 flex-1" onFocusIn={editable.onFocus} onFocusOut={editable.onBlur}>
       <BrowserPageView
@@ -281,7 +316,7 @@ export function Stage(props: {
         ref={props.page.attach}
         server={props.home.server}
         thread={props.home.thread}
-        tab={props.tab}
+        tab={props.tab.id}
         followSize={props.followSize}
         onState={props.page.hear}
         onPointer={pointed}
@@ -290,12 +325,27 @@ export function Stage(props: {
         onNote={(note) => props.onNote?.(note)}
         onShot={(shot) => props.onShot?.(shot)}
         onProblem={(event) => toast({ type: "error", title: "The page could not be captured", description: event.message })}
+        onPlace={place.set}
         onLeave={() => props.onLeave()}
       />
       <AgentCursor at={pointer()} seen={pointing() && !props.page.ours()} />
       <Trouble page={props.page} />
       <If when={props.page.ours() ? state().menu : null}>{(menu) => <Options menu={menu()} page={props.page} />}</If>
-      <If when={state().chooser}>{(chooser) => <Chooser home={props.home} tab={props.tab} chooser={chooser()} page={props.page} />}</If>
+      <If when={props.page.ours() ? place() : null}>
+        {(at) => (
+          <PlaceMenu
+            place={at()}
+            tab={props.tab}
+            page={props.page}
+            onOpen={props.onOpen}
+            onClose={() => {
+              place.set(null);
+              props.page.view()?.focus();
+            }}
+          />
+        )}
+      </If>
+      <If when={state().chooser}>{(chooser) => <Chooser home={props.home} tab={props.tab.id} chooser={chooser()} page={props.page} />}</If>
       <Each of={state().dialog ? [state().dialog!] : []} key={(dialog) => dialog.id}>
         {(dialog) => <Question dialog={dialog()} page={props.page} />}
       </Each>

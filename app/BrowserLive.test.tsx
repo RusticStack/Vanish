@@ -99,6 +99,46 @@ live("two tabs, one floats when the panel closes, and closing ends them", async 
   expect(app.shows("role:region[Floating browser preview]")).toBe(false);
 });
 
+live("a text is found, and a picture and a video of the page are taken along", async () => {
+  const app = await start();
+  await go(app, `${SITE}/orders`, "Orders");
+  await click(app);
+  await app.keyboard.press("ctrl+f");
+  await app.waitFor("label:Find", LONG);
+  await app.type("label:Find", "order 15");
+  await app.waitFor("1 of 11", LONG);
+  await app.keyboard.press("shift+enter");
+  await app.waitFor("11 of 11", LONG);
+  await app.wait(500);
+  await picture(app, "live-found");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("label:Find"));
+  await app.press("role:button[Add a picture of the page to the message]");
+  await app.waitFor("browser-page.png", LONG);
+  await app.press("label:Preview menu");
+  await app.press("Record the page");
+  await app.waitFor("role:button[Stop recording]", LONG);
+  await app.wheel(PAGE, { y: 900 });
+  await app.wait(1000);
+  await picture(app, "live-recording");
+  await app.press("role:button[Stop recording]");
+  await app.waitFor("Downloaded recording.webm", LONG);
+});
+
+live("a page of the project is shown as a file of the server", async () => {
+  const app = await start();
+  await app.keyboard.press("ctrl+p");
+  await app.waitFor("role:dialog[File picker]");
+  await app.type("role:dialog[File picker]", "berths.html");
+  await app.waitFor("role:option[berths.html]", LONG);
+  await app.waitUntil(() => !app.shows("label:Searching"), LONG);
+  await app.keyboard.press("enter");
+  await app.waitFor("role:button[Open file in preview browser]", LONG);
+  await app.press("role:button[Open file in preview browser]");
+  await called(app, "Berths");
+  await picture(app, "live-file");
+});
+
 live("a page that moves is followed", async () => {
   const app = await start();
   await go(app, `${SITE}/moving`, "Moving");

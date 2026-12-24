@@ -232,6 +232,22 @@ pub struct Found {
     pub more: bool,
 }
 
+/// What is where the viewer clicked with the right button, unless the page kept that click.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Place {
+    pub x: f64,
+    pub y: f64,
+    /// Where a link there leads. The page's word, but nothing else than http, https, mailto or tel.
+    pub link: Option<String>,
+    /// The address of a picture there.
+    pub image: Option<String>,
+    /// Text is selected.
+    pub selected: bool,
+    /// It takes text.
+    pub editable: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "type",
@@ -268,6 +284,7 @@ pub enum FromServer {
         text: String,
     },
     Pointer(Pointer),
+    Place(Place),
     FileChooser {
         id: String,
         multiple: bool,

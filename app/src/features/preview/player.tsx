@@ -56,7 +56,7 @@ export function Player(props: { session: Session; float: Float; tab: BrowserTab;
         <Button variant="ghost" size="icon-xs" icon="x" accessibilityLabel="Close floating preview" hint="Close" onPress={() => endFloat(home)} />
       </View>
       <View class="overflow-hidden" style={{ height: frame().height - BARS }}>
-        <Stage home={home} tab={tab} page={page} followSize={false} onPopup={(popup) => float(home, popup)} onLeave={() => {}} />
+        <Stage home={home} tab={props.tab} page={page} followSize={false} onPopup={(popup) => float(home, popup)} onOpen={(url) => void session.open({ url, profile: props.tab.profile }).then((opened) => opened && float(home, opened))} onLeave={() => {}} />
         <If when={props.tab.phase === "failed"}>
           <Unreachable tab={props.tab} disabled={!page.ours()} onReload={() => page.view()?.reload()} />
         </If>

@@ -1,7 +1,7 @@
 // The browser: pages of a browser that runs on the server, in the right panel and floating over the chat.
 import { computed, untracked, View } from "nsh";
-import { provideKeyContext, registerCommands, activateSurface, chatKey, navigate, openSurface, panel, panelKey, sameChat, setPanelOpen, type ChatProps, type ChatRef, type PanelProps } from "../../shell/api";
-import { Spinner } from "../../ui";
+import { provideKeyContext, registerCommands, activateSurface, openSurface, panel, panelKey, setPanelOpen, type ChatProps, type ChatRef, type PanelProps } from "../../shell/api";
+import { onPhone, Spinner } from "../../ui";
 import { Panel } from "./panel";
 import { Players } from "./player";
 import { reportProfiles } from "./profiles";
@@ -33,23 +33,19 @@ function toggle() {
   setPanelOpen(true);
 }
 
-const show = (session: Session, url: string) =>
-  void session.open({ url }).then((tab) => {
-    if (tab) showInPanel(session.home, tab, url.replace(/^https?:\/\//, "").replace(/^\/api\/assets\/.*\//, ""));
+function Host(props: { home: Omit<Home, "chat">; chat: ChatRef | null }) {
+  const session = startSession({
+    ...untracked(() => props.home),
+    // A new chat gets one when it is sent.
+    get chat() {
+      return untracked(() => props.chat);
+    },
   });
-
-// An address for a chat that is on its way to the screen.
-let waiting: { chat: string; url: string } | null = null;
-
-function Host(props: { home: Home }) {
-  const session = startSession(untracked(() => props.home));
-  const { chat } = session.home;
-  if (chat && waiting?.chat === chatKey(chat)) show(session, waiting.url);
-  waiting = null;
   provideKeyContext("previewOpen", () => panel().open && panel().surfaces.some((surface) => surface.id === panel().active && surface.kind === "preview"));
   registerCommands([{ id: "preview.toggle", title: "Toggle browser", icon: "globe", run: toggle }]);
   return (
-    <If when={floating(session.home)}>
+    // A phone has no room for a second page beside the chat.
+    <If when={!onPhone() && floating(session.home)}>
       <Players session={session} float={floating(session.home)} />
     </If>
   );
@@ -58,14 +54,14 @@ function Host(props: { home: Home }) {
 /** The browser of the chat on screen, for as long as it is: follows its tabs and lets one float over it. */
 export function BrowserHost(props: ChatProps) {
   reportProfiles();
-  const home = computed((): Home | null => {
+  const home = computed((): Omit<Home, "chat"> | null => {
     const key = panelKey();
     const { chat, server, projectId } = props;
-    return key === null ? null : { key, chat, server, project: projectId, thread: chat?.thread ?? `new-${projectId ?? "chat"}` };
+    return key === null ? null : { key, server, project: projectId, thread: chat?.thread ?? `new-${projectId ?? "chat"}` };
   });
   return (
-    <Each of={home() ? [home()!] : []} key={(home: Home) => `${home.key}/${home.thread}/${home.project}`}>
-      {(home) => <Host home={home()} />}
+    <Each of={home() ? [home()!] : []} key={(home) => `${home.key}/${home.thread}/${home.project}`}>
+      {(home) => <Host home={home()} chat={props.chat} />}
     </Each>
   );
 }
@@ -73,16 +69,11 @@ export function BrowserHost(props: ChatProps) {
 /** Opens an address in a new tab of the chat on screen. False without one there. */
 export function openInBrowser(url: string): boolean {
   const here = untracked(session);
-  if (here) show(here, url);
-  return here !== null;
-}
-
-/** Opens an address in the browser of a chat, which the main window then shows. */
-export function openInBrowserOf(chat: ChatRef, url: string) {
-  const here = untracked(session);
-  if (here?.home.chat && sameChat(here.home.chat, chat)) return show(here, url);
-  waiting = { chat: chatKey(chat), url };
-  navigate({ name: "chat", chat });
+  if (!here) return false;
+  void here.open({ url }).then((tab) => {
+    if (tab) showInPanel(here.home, tab, url.replace(/^https?:\/\//, "").replace(/^\/api\/assets\/.*\//, ""));
+  });
+  return true;
 }
 
 /** Where the browser of the chat on screen runs, also of one that is not sent yet. Reactive. */

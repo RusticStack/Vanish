@@ -14,7 +14,7 @@ use vanish_preview_wire::stream::{FromServer, FromViewer, KeyAction, MouseAction
 use super::keep::Wish;
 use super::note::Noting;
 use super::select::{self, Menu, Press};
-use super::{End, Viewer, lock};
+use super::{End, Viewer, lock, place};
 use crate::cdp::Ignored;
 use crate::error::OperationError;
 use crate::page::{MAIN, PageError, Size, WaitUntil, World};
@@ -39,6 +39,8 @@ pub(super) struct Hands {
     keys: HashMap<String, (String, String)>,
     buttons: HashMap<MouseButton, (f64, f64)>,
     press: Option<Press>,
+    /// Where the right button went down.
+    place: Option<Press>,
     pub(super) menu: Option<Menu>,
     pub(super) note: Option<Noting>,
     /// Matches of a search are marked.
@@ -255,14 +257,19 @@ impl Viewer {
                 modifiers,
             } => {
                 let left = button == MouseButton::Left;
+                let right = button == MouseButton::Right;
+                let answers = tab.state().dialog.is_none();
                 if left && action == MouseAction::Down {
-                    let answers = tab.state().dialog.is_none();
                     let press = if answers {
                         select::guard(&tab.page, x, y).await
                     } else {
                         None
                     };
                     lock(&self.hands).press.clone_from(&press);
+                }
+                if right && action == MouseAction::Down && answers {
+                    let place = place::look(&tab.page, x, y).await;
+                    lock(&self.hands).place = place;
                 }
                 let sent = self
                     .session
@@ -312,6 +319,12 @@ impl Viewer {
                     && let Some(press) = press
                 {
                     self.offer_menu(&tab.page, press).await;
+                }
+                if right && action == MouseAction::Up {
+                    let place = lock(&self.hands).place.take();
+                    if let Some(place) = place {
+                        self.tell_place(&tab.page, place, x, y).await;
+                    }
                 }
             }
             FromViewer::Wheel {
