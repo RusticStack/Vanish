@@ -47,11 +47,7 @@ enum Change {
 
 impl ItemCounts {
     pub(crate) fn add_one(&mut self, thread_id: &ThreadId) {
-        if let Change::Added(added) = self
-            .0
-            .entry(thread_id.clone())
-            .or_insert(Change::Added(0))
-        {
+        if let Change::Added(added) = self.0.entry(thread_id.clone()).or_insert(Change::Added(0)) {
             *added += 1;
         }
     }
