@@ -22,7 +22,7 @@ pub use shape::{SidebarMark, driver, millis, whole};
 use shape::{
     SidebarAction, SidebarChat, SidebarDetails, SidebarDrop, SidebarGroupVerb, SidebarHit,
     SidebarMenu, SidebarName, SidebarOptions, SidebarProject, SidebarRow, SidebarSnooze, SidebarSummary,
-    SidebarVerb, providers, whole,
+    SidebarVerb, providers,
 };
 
 /// How many threads a search lists.

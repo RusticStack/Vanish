@@ -28,7 +28,17 @@ function words(row: ThreadRow) {
   return [statusWords(row.status), row.projectTitle, row.pinned ? "Pinned" : null].filter(Boolean).join(", ");
 }
 
-function Title(props: { id: string; row: ThreadRow; class?: string }) {
+const isBusy = (row: ThreadRow) => row.status === "preparing" || row.status === "working" || row.status === "goal";
+
+/** Titles that need no look stand back until the pointer or the keyboard is on their row. */
+function titleInk(row: ThreadRow) {
+  if (row.section === "settled" || row.section === "snoozed")
+    return cx("group-hover:text-sidebar-foreground group-focus-visible:text-sidebar-foreground", row.recedes ? "text-sidebar-label" : "text-sidebar-muted-foreground");
+  if (row.recedes) return "text-sidebar-foreground/75 group-hover:text-sidebar-foreground group-focus-visible:text-sidebar-foreground";
+  return "font-medium text-sidebar-foreground";
+}
+
+function Title(props: { id: string; row: ThreadRow }) {
   let text = "";
   const finish = (save: boolean) => {
     if (untracked(renaming) !== props.id) return;
@@ -40,7 +50,7 @@ function Title(props: { id: string; row: ThreadRow; class?: string }) {
     <If
       when={renaming() === props.id}
       else={
-        <Text class={cx("min-w-0 flex-1 truncate text-sm", props.row.recedes ? "text-sidebar-muted-foreground" : "font-medium text-sidebar-foreground", props.class)}>
+        <Text class={cx("min-w-0 flex-1 truncate text-sm", titleInk(props.row))}>
           {props.row.title}
         </Text>
       }
@@ -230,7 +240,7 @@ function Line(props: LineProps) {
     <View class="w-full gap-0.5">
       <View class="min-h-5 flex-row items-center gap-1.5">
         <If when={alone()}><Mark row={props.row} class="opacity-60" /></If>
-        <Title id={props.id} row={props.row} class={props.row.section === "settled" || props.row.section === "snoozed" ? "font-normal text-sidebar-muted-foreground" : ""} />
+        <Title id={props.id} row={props.row} />
         <If when={props.row.pinned}><Icon name="pin" size="xs" tone="sidebar-muted" /></If>
         <Heavy row={props.row} />
         <End id={props.id} row={props.row} jump={props.jump} pointed={props.pointed} />
@@ -277,7 +287,7 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
                 "group my-0.5 justify-center rounded-md data-dragging:opacity-50",
                 insets[props.row.look],
                 props.row.open ? "bg-sidebar-active" : isSelected(props.id) || sweptBy(props.id) ? "bg-sidebar-selected" : cx(groupTint(props.row), "hover:bg-sidebar-hover"),
-                props.row.recedes && !props.row.open && props.row.status !== "none" && "opacity-70",
+                props.row.recedes && isBusy(props.row) && "opacity-70 hover:opacity-100 focus-visible:opacity-100",
                 focusRing,
               )}
               role="button"

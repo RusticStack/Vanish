@@ -27,7 +27,7 @@ pub fn key(thread: &str) -> ChatKey {
 pub trait Merge {
     fn merge(self, fields: Value) -> Value;
     /// The agent program made it.
-    fn from_provider(self) -> Value;
+    fn by_provider(self) -> Value;
 }
 
 impl Merge for Value {
@@ -38,7 +38,7 @@ impl Merge for Value {
         self
     }
 
-    fn from_provider(self) -> Value {
+    fn by_provider(self) -> Value {
         self.merge(json!({ "creationSource": "provider" }))
     }
 }
@@ -122,17 +122,13 @@ impl Home {
 pub fn open(id: &str, thread: Value, content: Value) -> ChatData {
     let mut chat: Value =
         serde_json::from_str(include_str!("../fixtures/thread-projection.json")).unwrap();
-    for (name, value) in chat.as_object_mut().unwrap() {
-        if value.is_array() {
-            *value = json!([]);
-        }
-        if name == "thread" {
-            let root =
-                json!({ "parentThreadId": null, "relationshipToParent": null, "rootThreadId": id });
-            let own = json!({ "id": id, "title": id, "lineage": root });
-            *value = value.take().merge(own).merge(thread.clone());
-        }
+    let fields = chat.as_object_mut().unwrap().values_mut();
+    for list in fields.filter(|field| field.is_array()) {
+        *list = json!([]);
     }
+    let root = json!({ "parentThreadId": null, "relationshipToParent": null, "rootThreadId": id });
+    let own = json!({ "id": id, "title": id, "lineage": root });
+    chat["thread"] = chat["thread"].take().merge(own).merge(thread);
     ChatData::from_projection(serde_json::from_value(chat.merge(content)).unwrap())
 }
 
