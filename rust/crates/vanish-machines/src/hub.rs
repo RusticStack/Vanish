@@ -10,8 +10,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::task::{AbortHandle, spawn_blocking, spawn_local};
 use vanish_ssh::{
-    Askpass, Connection, DiscoveredHost, PasswordPrompt, Platform, ServerInstall, SshError,
-    SshServers, SshTarget, TunnelState,
+    Askpass, Connection, DiscoveredHost, HostSource, PasswordPrompt, Platform, ServerInstall,
+    SshError, SshServers, SshTarget, TunnelState,
 };
 
 use crate::diagnosis::diagnose;
@@ -722,6 +722,58 @@ pub(crate) async fn add_ssh(
     open(&hub, id.clone(), target, port);
     hub.save().await?;
     Ok(id)
+}
+
+/// Whether two targets mean one server. What one of them leaves open is decided by ssh's config,
+/// so under the same name it does not make them different.
+fn same_server(a: &SshTarget, b: &SshTarget) -> bool {
+    if a.host().eq_ignore_ascii_case(b.host()) {
+        return a
+            .username
+            .as_ref()
+            .zip(b.username.as_ref())
+            .is_none_or(|(a, b)| a == b)
+            && a.port.zip(b.port).is_none_or(|(a, b)| a == b);
+    }
+    a.hostname.eq_ignore_ascii_case(&b.hostname)
+        && a.username == b.username
+        && a.port.unwrap_or(22) == b.port.unwrap_or(22)
+}
+
+pub(crate) async fn save_ssh(
+    hub: Rc<Hub>,
+    mut target: SshTarget,
+    label: String,
+) -> Result<(String, bool), MachineError> {
+    let named = hosts(hub.clone()).await.unwrap_or_default();
+    let configured = named
+        .iter()
+        .any(|host| host.source == HostSource::SshConfig && host.target.alias == target.alias);
+    if !configured {
+        target.alias.clone_from(&target.hostname);
+    }
+    let known = hub
+        .state
+        .borrow()
+        .saved
+        .machines
+        .iter()
+        .find_map(|machine| {
+            let Kind::Ssh { target: known, .. } = &machine.kind else {
+                return None;
+            };
+            same_server(known, &target).then(|| machine.id.clone())
+        });
+    if let Some(id) = known {
+        return Ok((id, false));
+    }
+    let id = format!("ssh-{}", uuid::Uuid::new_v4().simple());
+    let mut machine = SavedMachine::new(id.clone(), Kind::Ssh { target, port: None });
+    machine.enabled = false;
+    label.trim().clone_into(&mut machine.label);
+    hub.with(|state| state.saved.machines.push(machine));
+    hub.save().await?;
+    Ok((id, true))
 }
 
 /// Changes what is kept about a computer; one that Tailscale found is kept from then on.

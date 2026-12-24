@@ -47,7 +47,7 @@ export function Tabs(props: {
             )}
             onPress={() => props.onChange(tab().value)}
           >
-            {tab().icon ? <Icon name={tab().icon!} size="sm" tone={props.value === tab().value ? "foreground" : "muted"} /> : null}
+            <If when={tab().icon}>{(icon) => <Icon name={icon()} size="sm" tone={props.value === tab().value ? "foreground" : "muted"} />}</If>
             <Text class="font-medium truncate">
               {tab().label}
             </Text>
@@ -90,7 +90,7 @@ export function DocumentTabs(props: {
               class={cx("min-h-7 min-w-0 shrink flex-row items-center gap-1.5 rounded-md pl-2 pr-1", focusRing)}
               onPress={() => props.onActivate(tab().id)}
             >
-              {tab().icon ? <Icon name={tab().icon!} size="sm" tone={props.active === tab().id ? "foreground" : "muted"} /> : null}
+              <If when={tab().icon}>{(icon) => <Icon name={icon()} size="sm" tone={props.active === tab().id ? "foreground" : "muted"} />}</If>
               <Text class={cx("max-w-40 truncate text-xs font-medium", props.active === tab().id ? "text-foreground" : "text-muted-foreground")}>
                 {tab().label}
               </Text>

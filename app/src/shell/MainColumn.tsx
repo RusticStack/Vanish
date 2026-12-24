@@ -93,15 +93,15 @@ function TopBar(props: { rightmost: boolean }) {
     return at.name === "settings" ? at.page : null;
   };
   const openThread = () => (currentChat() ? findThread(currentChat()!) : undefined);
-  const panelButton = computed(() => currentChat() !== null && !panel().open);
-  const edgeButtons = computed(() => chatTarget() !== null && props.rightmost);
   return (
     <View
       class="flex-row items-center gap-2"
       desktop={{ windowDrag: true }}
       style={{ height: titleBar().height || 40, paddingLeft: setting("sidebarOpen") ? 20 : 8, paddingRight: props.rightmost ? titleBar().right + 8 : 8 }}
     >
-      {setting("sidebarOpen") ? null : <BrandCorner />}
+      <If when={!setting("sidebarOpen")}>
+        <BrandCorner />
+      </If>
       <Title />
       <If when={openThread()?.pullRequest}>
         {(pullRequest) => (
@@ -112,7 +112,7 @@ function TopBar(props: { rightmost: boolean }) {
       </If>
       <View class="flex-1" />
       <If when={settingsPage()}>{(page) => <SettingsActions page={page()} />}</If>
-      {panelButton() ? (
+      <If when={currentChat() !== null && !panel().open}>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -123,13 +123,13 @@ function TopBar(props: { rightmost: boolean }) {
           selected={setting("threadPanelOpen")}
           onPress={() => runCommand("threadPanel.toggle")}
         />
-      ) : null}
-      {edgeButtons() ? (
+      </If>
+      <If when={chatTarget() !== null && props.rightmost}>
         <View class="flex-row items-center gap-1">
           <Button variant="ghost" size="icon-sm" icon="panel-bottom" accessibilityLabel="Toggle terminal" hint="Toggle terminal" keys={shortcutFor("terminal.toggle")} selected={panel().terminal} onPress={() => runCommand("terminal.toggle")} />
           <Button variant="ghost" size="icon-sm" icon="panel-right" accessibilityLabel="Toggle right panel" hint="Toggle right panel" keys={shortcutFor("rightPanel.toggle")} selected={panel().open} onPress={() => runCommand("rightPanel.toggle")} />
         </View>
-      ) : null}
+      </If>
     </View>
   );
 }
@@ -162,8 +162,7 @@ function Page(): JSX.Element {
 const THREAD_PANEL = 280;
 
 function Body() {
-  const open = computed(() => Boolean(chatTarget()?.chat));
-  const card = computed(() => open() && setting("threadPanelOpen") && !panel().open && windowSize().width >= 1100);
+  const card = computed(() => Boolean(chatTarget()?.chat) && setting("threadPanelOpen") && !panel().open && windowSize().width >= 1100);
   // Nothing to write to yet; a chat without a project has a route of its own.
   const bare = computed(() => route().name === "home" && hasNoProjects());
   return (
@@ -171,29 +170,34 @@ function Body() {
       {(target) => (
         // The chat and composer move over, so the card covers neither.
         <View class="min-h-0 flex-1" style={{ paddingRight: card() ? THREAD_PANEL + 16 : 0 }}>
-          {open() ? (
+          <If
+            when={target().chat !== null}
+            else={
+              <Slot name="New thread">
+                <View class="flex-1 justify-end">
+                  <NewThreadHero server={target().server} projectId={target().projectId} />
+                </View>
+              </Slot>
+            }
+          >
             <Slot name="Chat">
               <Chat chat={target().chat} server={target().server} projectId={target().projectId} />
             </Slot>
-          ) : (
-            <Slot name="New thread">
-              <View class="flex-1 justify-end">
-                <NewThreadHero server={target().server} projectId={target().projectId} />
-              </View>
-            </Slot>
-          )}
+          </If>
           <Slot name="Composer">
             <Composer chat={target().chat} server={target().server} projectId={target().projectId} />
           </Slot>
           {/* A new chat keeps its question and composer in the middle. */}
-          {open() ? null : <View class="flex-1" />}
-          {card() ? (
+          <If when={target().chat === null}>
+            <View class="flex-1" />
+          </If>
+          <If when={card()}>
             <View class="absolute right-3 top-2">
               <Slot name="Thread panel">
                 <ThreadPanel chat={target().chat!} />
               </Slot>
             </View>
-          ) : null}
+          </If>
         </View>
       )}
     </If>
@@ -211,13 +215,13 @@ export function MainColumn(props: { rightmost: boolean }) {
           <Body />
         </SplitPanel>
         <SplitPanel size={setting("terminalHeight")} minSize={180} fixed visible={terminal()} onResize={(event) => setSetting("terminalHeight", event.size)}>
-          {terminal() ? (
+          <If when={terminal()}>
             <View class="min-h-0 flex-1 border-t border-border" role="region" accessibilityLabel="Terminal drawer">
               <Slot name="Terminal">
                 <TerminalDrawer chat={currentChat()} />
               </Slot>
             </View>
-          ) : null}
+          </If>
         </SplitPanel>
       </Split>
     </View>

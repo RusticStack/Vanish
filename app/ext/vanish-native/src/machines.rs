@@ -1,0 +1,620 @@
+//! The computers the app works with: this one, others over Tailscale and servers over SSH.
+//! `vanish-machines` keeps them and opens the ways; here each way becomes a server of the client,
+//! and how the way and the connection stand becomes one row for the settings.
+
+use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::UNIX_EPOCH;
+
+use nsh_core::prelude::*;
+use tokio::sync::Notify;
+use vanish_client::{Client, ConnectionStatus, Phase, ServerKey, ServerTarget};
+use vanish_machines as machines;
+use vanish_machines::{HopResult, SshTarget, TailscalePhase, Way};
+
+use crate::live::{self, LiveValue};
+use crate::server::LOCAL;
+
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum MachineKind {
+    Local,
+    Tailscale,
+    Ssh,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum MachinePhase {
+    Off,
+    Connecting,
+    Connected,
+    Reconnecting,
+    Failed,
+    Offline,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum MachineHopResult {
+    Ok,
+    Failed,
+    Unchecked,
+}
+
+/// One step on the way to a computer.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct MachineHop {
+    pub label: String,
+    pub result: MachineHopResult,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct MachineFact {
+    pub label: String,
+    pub value: String,
+}
+
+/// What went wrong on the way, in the order it was tried, and what to do.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct MachineDiagnosis {
+    pub headline: String,
+    pub hops: Vec<MachineHop>,
+    pub steps: Vec<String>,
+    pub facts: Vec<MachineFact>,
+}
+
+/// A computer the app works with.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct Machine {
+    /// Also the name of its server everywhere else.
+    pub id: String,
+    pub kind: MachineKind,
+    pub label: String,
+    /// `windows`, `linux` or `android`.
+    pub os: String,
+    pub address: String,
+    pub enabled: bool,
+    pub pinned: bool,
+    pub phase: MachinePhase,
+    /// What is being done right now.
+    pub activity: Option<String>,
+    pub attempt: u32,
+    /// Milliseconds since 1970.
+    pub retry_at: Option<f64>,
+    pub diagnosis: Option<MachineDiagnosis>,
+    pub version: Option<String>,
+    /// Older than this app, which can put the new one there.
+    pub update_available: bool,
+    /// This app put Vanish there and can stop and remove it.
+    pub managed: bool,
+    /// What to do on a computer where Vanish was not found.
+    pub hint: Option<String>,
+    /// 100 preferred, 50 normal, 25 less often, 0 only by hand.
+    pub weight: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum MachineTailscalePhase {
+    On,
+    Off,
+    Missing,
+}
+
+/// A question of the ssh program. The answer goes to it and is not kept by the app.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct MachinePrompt {
+    pub id: String,
+    pub destination: String,
+    /// As ssh words it.
+    pub prompt: String,
+    pub masked: bool,
+    /// 2 or more: the last answer was wrong.
+    pub attempt: u32,
+}
+
+/// Everything the page about computers shows.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct MachineList {
+    pub machines: Vec<Machine>,
+    /// None until `refresh` asked for the first time.
+    pub tailscale: Option<MachineTailscalePhase>,
+    /// This computer's name in the tailnet.
+    pub tailscale_name: Option<String>,
+    pub load_balancing: bool,
+    pub prompts: Vec<MachinePrompt>,
+    /// The address of Vanish's tools for other programs on this computer.
+    pub mcp_url: Option<String>,
+    /// Why the list could not be read.
+    pub error: Option<String>,
+}
+
+/// A server named in the user's ssh config or known hosts.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SshHost {
+    pub alias: String,
+    pub hostname: String,
+    pub username: Option<String>,
+    pub port: Option<u32>,
+    /// From known hosts; otherwise from the config.
+    pub known_host: bool,
+}
+
+/// What is on an SSH server.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SshProbe {
+    pub address: String,
+    pub platform: String,
+    /// The version of the server that runs there.
+    pub installed: Option<String>,
+    pub running: bool,
+    /// The label of the computer in the list that this one is.
+    pub same_as: Option<String>,
+}
+
+/// A server that `save` was asked to keep.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SavedSsh {
+    pub id: String,
+    /// False: the same server was in the list already, and nothing changed.
+    pub added: bool,
+}
+
+thread_local! {
+    static MACHINES: RefCell<Option<Rc<machines::Machines>>> = const { RefCell::new(None) };
+    static WOKEN: Arc<Notify> = Arc::default();
+    static LOADED: Cell<bool> = const { Cell::new(false) };
+    static SHOWN: LiveValue<MachineList> = LiveValue::new(
+        |changes| changes.server_list || changes.servers.values().any(|server| server.connection),
+        read,
+    );
+}
+
+fn beside(path: &[&str]) -> Option<PathBuf> {
+    let mut found = std::env::current_exe().ok()?.parent()?.join("server");
+    found.extend(path);
+    found.is_file().then_some(found)
+}
+
+/// Reads the list and opens the ways, once. Nothing here keeps the app from starting.
+pub fn start(folder: Option<PathBuf>) {
+    let Some(folder) = folder.filter(|_| !LOADED.replace(true)) else {
+        return;
+    };
+    let woken = WOKEN.with(Arc::clone);
+    let askpass = std::env::var_os("VANISH_SSH_ASKPASS_BIN")
+        .map(PathBuf::from)
+        .or_else(|| {
+            beside(&[if cfg!(windows) {
+                "vanish-ssh-askpass.exe"
+            } else {
+                "vanish-ssh-askpass"
+            }])
+        });
+    let started = machines::Machines::start(machines::Options {
+        file: folder.join("computers.json"),
+        binaries: machines::ServerBinaries {
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            linux_x64: beside(&["linux-x64", "vanish"]),
+            linux_arm64: beside(&["linux-arm64", "vanish"]),
+        },
+        ssh: machines::SshOptions::default(),
+        askpass,
+        home: std::env::home_dir(),
+        tailscale: machines::tailscale_program(),
+        on_change: Box::new(move || woken.notify_one()),
+    });
+    match started {
+        Ok(started) => {
+            MACHINES.with(|slot| slot.replace(Some(Rc::new(started))));
+            settle();
+        }
+        Err(error) => eprintln!("vanish: other computers cannot be used: {error}"),
+    }
+}
+
+/// Closes the ways. The servers at their ends keep running.
+pub fn stop() {
+    drop(MACHINES.with(RefCell::take));
+}
+
+fn all() -> Option<Rc<machines::Machines>> {
+    MACHINES.with(|slot| slot.borrow().clone())
+}
+
+/// Makes the client's servers those that there is a way to.
+fn settle() {
+    let (Some(all), Some(client)) = (all(), live::client()) else {
+        return;
+    };
+    let list = all.snapshot();
+    for machine in list.machines.iter().filter(|machine| machine.id != LOCAL) {
+        let key = ServerKey::new(&machine.id);
+        let known = client.server(&key);
+        if !machine.enabled {
+            if known.is_some() {
+                client.remove_server(key);
+            }
+            continue;
+        }
+        match (known, &machine.url) {
+            // Its list of the last run shows while the way is opened.
+            (None, url) => client.add_server(ServerTarget::new(
+                key,
+                machine.label.clone(),
+                url.clone().unwrap_or_default(),
+            )),
+            (Some(_), Some(url)) => client.move_server(key, url.clone()),
+            (Some(_), None) => {}
+        }
+    }
+    for server in client.servers() {
+        let id = server.key.as_str();
+        if id != LOCAL && !list.machines.iter().any(|machine| machine.id == id) {
+            client.remove_server(server.key.clone());
+        }
+    }
+}
+
+impl From<&machines::Diagnosis> for MachineDiagnosis {
+    fn from(from: &machines::Diagnosis) -> Self {
+        Self {
+            headline: from.headline.clone(),
+            hops: from
+                .hops
+                .iter()
+                .map(|hop| MachineHop {
+                    label: hop.label.clone(),
+                    result: match hop.result {
+                        HopResult::Ok => MachineHopResult::Ok,
+                        HopResult::Failed => MachineHopResult::Failed,
+                        HopResult::Unchecked => MachineHopResult::Unchecked,
+                    },
+                })
+                .collect(),
+            steps: from.steps.clone(),
+            facts: from
+                .facts
+                .iter()
+                .map(|(label, value)| MachineFact {
+                    label: label.clone(),
+                    value: value.clone(),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// How the whole way stands: the way to the computer, then the connection to its server.
+struct Standing {
+    phase: MachinePhase,
+    activity: Option<String>,
+    attempt: u32,
+    retry_at: Option<f64>,
+    diagnosis: Option<MachineDiagnosis>,
+}
+
+impl Standing {
+    fn plain(phase: MachinePhase) -> Self {
+        Self {
+            phase,
+            activity: None,
+            attempt: 0,
+            retry_at: None,
+            diagnosis: None,
+        }
+    }
+}
+
+fn standing(way: &Way, connection: Option<&ConnectionStatus>) -> Standing {
+    match way {
+        Way::Off => Standing::plain(MachinePhase::Off),
+        Way::Offline => Standing::plain(MachinePhase::Offline),
+        Way::Connecting => Standing {
+            activity: Some("Connecting over SSH…".to_owned()),
+            ..Standing::plain(MachinePhase::Connecting)
+        },
+        Way::Reconnecting {
+            attempt,
+            retry_at,
+            diagnosis,
+        } => Standing {
+            attempt: *attempt,
+            #[expect(clippy::cast_precision_loss, reason = "a time in JavaScript is a double")]
+            retry_at: retry_at.map(|at| at as f64),
+            diagnosis: Some(diagnosis.into()),
+            ..Standing::plain(MachinePhase::Reconnecting)
+        },
+        Way::Failed(diagnosis) => Standing {
+            diagnosis: Some(diagnosis.into()),
+            ..Standing::plain(MachinePhase::Failed)
+        },
+        Way::Open => connection.map_or_else(|| Standing::plain(MachinePhase::Connecting), connected),
+    }
+}
+
+fn connected(status: &ConnectionStatus) -> Standing {
+    let phase = match status.phase {
+        Phase::Connected => return Standing::plain(MachinePhase::Connected),
+        Phase::Available | Phase::Connecting => MachinePhase::Connecting,
+        Phase::Offline => MachinePhase::Offline,
+        Phase::Reconnecting => MachinePhase::Reconnecting,
+        Phase::Error | Phase::Unsupported => MachinePhase::Failed,
+    };
+    Standing {
+        phase,
+        activity: None,
+        attempt: status.attempt,
+        retry_at: status
+            .retry_at
+            .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
+            .map(|at| (at.as_secs_f64() * 1000.0).round()),
+        diagnosis: status.failure.as_ref().map(|failure| MachineDiagnosis {
+            headline: failure.message.clone(),
+            hops: Vec::new(),
+            steps: Vec::new(),
+            facts: Vec::new(),
+        }),
+    }
+}
+
+fn read(client: &Client) -> MachineList {
+    let Some(all) = all() else {
+        return MachineList::default();
+    };
+    let list = all.snapshot();
+    let rows = list.machines.iter().map(|machine| {
+        let key = ServerKey::new(&machine.id);
+        let standing = standing(&machine.way, client.connection(&key).as_ref());
+        let current = env!("CARGO_PKG_VERSION");
+        Machine {
+            id: machine.id.clone(),
+            kind: match machine.kind {
+                machines::MachineKind::Local => MachineKind::Local,
+                machines::MachineKind::Tailscale => MachineKind::Tailscale,
+                machines::MachineKind::Ssh => MachineKind::Ssh,
+            },
+            label: machine.label.clone(),
+            os: machine.os.clone(),
+            address: machine.address.clone(),
+            enabled: machine.enabled,
+            pinned: machine.pinned,
+            phase: standing.phase,
+            activity: standing.activity,
+            attempt: standing.attempt,
+            retry_at: standing.retry_at,
+            diagnosis: standing.diagnosis,
+            update_available: machine.managed
+                && machine
+                    .version
+                    .as_deref()
+                    .is_some_and(|version| version != current),
+            version: machine.version.clone(),
+            managed: machine.managed,
+            hint: (machine.has_vanish == Some(false) && !machine.enabled && machine.way == Way::Off)
+                .then(|| "Vanish does not run there. Start it on that computer.".to_owned()),
+            weight: u32::from(machine.weight),
+        }
+    });
+    let local = client.server(&ServerKey::new(LOCAL));
+    MachineList {
+        machines: rows.collect(),
+        tailscale: list.tailscale.as_ref().map(|(phase, _)| match phase {
+            TailscalePhase::On => MachineTailscalePhase::On,
+            TailscalePhase::Off => MachineTailscalePhase::Off,
+            TailscalePhase::Missing => MachineTailscalePhase::Missing,
+        }),
+        tailscale_name: list.tailscale.as_ref().and_then(|(_, name)| name.clone()),
+        load_balancing: list.load_balancing,
+        prompts: list
+            .prompts
+            .iter()
+            .map(|prompt| MachinePrompt {
+                id: prompt.id.to_string(),
+                destination: prompt.destination.clone(),
+                prompt: prompt.text.clone(),
+                masked: prompt.masked,
+                attempt: prompt.attempt,
+            })
+            .collect(),
+        mcp_url: local
+            .and_then(|local| Some(format!("http{}/mcp", local.url.strip_prefix("ws")?))),
+        error: list.error.clone(),
+    }
+}
+
+async fn ask<T>(
+    ask: impl FnOnce(&machines::Machines) -> machines::Answer<T>,
+) -> Result<T, String> {
+    let Some(all) = all() else {
+        return Err("Other computers cannot be used right now.".to_owned());
+    };
+    let answer = ask(&all);
+    drop(all);
+    answer.await.map_err(|error| error.to_string())
+}
+
+fn target(host: &str, username: &str, port: &str) -> Result<SshTarget, String> {
+    SshTarget::parse(host, username, port).map_err(|error| error.to_string())
+}
+
+/// The computers the app works with.
+#[module]
+pub struct Machines;
+
+#[module]
+impl Machines {
+    /// All of them and what is asked about them.
+    pub fn now() -> MachineList {
+        SHOWN.with(LiveValue::now)
+    }
+
+    /// Hears every later state.
+    pub fn on_change(#[args(list)] listener: Callback<MachineList>) -> Stop {
+        SHOWN.with(|shown| shown.on_change(listener))
+    }
+
+    /// Keeps the client's servers in step, for as long as the app runs. Call it once and do not
+    /// wait for it.
+    pub async fn run() {
+        let woken = WOKEN.with(Arc::clone);
+        let tunnels = live::listen(|client, changes| {
+            let Some(all) = all() else { return };
+            for (key, server) in &changes.servers {
+                let lost = || {
+                    client
+                        .connection(key)
+                        .is_some_and(|status| status.phase == Phase::Reconnecting)
+                };
+                if server.connection && key.as_str() != LOCAL && lost() {
+                    all.check(key.to_string());
+                }
+            }
+        });
+        loop {
+            settle();
+            SHOWN.with(LiveValue::refresh);
+            woken.notified().await;
+            // The end of the app closes the ways.
+            if all().is_none() {
+                break;
+            }
+        }
+        drop(tunnels);
+    }
+
+    /// Asks Tailscale for the owner's computers and each of them for Vanish.
+    pub async fn refresh() -> Result<(), String> {
+        ask(machines::Machines::refresh).await
+    }
+
+    /// The servers ssh knows.
+    pub async fn hosts() -> Result<Vec<SshHost>, String> {
+        let hosts = ask(machines::Machines::hosts).await?;
+        Ok(hosts
+            .into_iter()
+            .map(|host| SshHost {
+                alias: host.target.alias,
+                hostname: host.target.hostname,
+                username: host.target.username,
+                port: host.target.port.map(u32::from),
+                known_host: host.source == machines::HostSource::KnownHosts,
+            })
+            .collect())
+    }
+
+    /// Signs in over ssh and looks, without changing anything there.
+    pub async fn probe(host: String, username: String, port: String) -> Result<SshProbe, String> {
+        let target = target(&host, &username, &port)?;
+        let found = ask(|all| all.probe(target)).await?;
+        Ok(SshProbe {
+            address: found.address,
+            platform: found.platform.to_owned(),
+            installed: found.version,
+            running: found.running,
+            same_as: found.same_as,
+        })
+    }
+
+    /// Gives up a running `probe` or `addSsh`.
+    pub fn cancel_probe() {
+        if let Some(all) = all() {
+            all.cancel_probe();
+        }
+    }
+
+    /// Puts Vanish there if needed, starts it and connects. Gives the id of the new computer.
+    pub async fn add_ssh(
+        host: String,
+        username: String,
+        port: String,
+        label: String,
+    ) -> Result<String, String> {
+        let target = target(&host, &username, &port)?;
+        ask(|all| all.add_ssh(target, label)).await
+    }
+
+    /// Keeps a server without connecting to it: it is off until the user switches it on. The
+    /// `alias` counts only when ssh's config knows it.
+    pub async fn save(
+        alias: String,
+        hostname: String,
+        username: String,
+        port: String,
+        label: String,
+    ) -> Result<SavedSsh, String> {
+        let host = if hostname.trim().is_empty() {
+            &alias
+        } else {
+            &hostname
+        };
+        let mut target = target(host, &username, &port)?;
+        if !alias.trim().is_empty() {
+            alias.trim().clone_into(&mut target.alias);
+        }
+        let (id, added) = ask(|all| all.save_ssh(target, label)).await?;
+        Ok(SavedSsh { id, added })
+    }
+
+    /// Off: no connection, and its projects and chats are not shown.
+    pub async fn set_enabled(id: String, enabled: bool) -> Result<(), String> {
+        ask(|all| all.set_enabled(id, enabled)).await
+    }
+
+    pub async fn set_pinned(id: String, pinned: bool) -> Result<(), String> {
+        ask(|all| all.set_pinned(id, pinned)).await
+    }
+
+    /// An empty label brings back the computer's own name.
+    pub async fn rename(id: String, label: String) -> Result<(), String> {
+        ask(|all| all.rename(id, label)).await
+    }
+
+    /// How much of the new work it gets, 0 to 100.
+    pub async fn set_weight(id: String, weight: u32) -> Result<(), String> {
+        let weight = u8::try_from(weight.min(100)).unwrap_or(100);
+        ask(|all| all.set_weight(id, weight)).await
+    }
+
+    /// Whether new threads are spread over the computers.
+    pub async fn set_load_balancing(enabled: bool) -> Result<(), String> {
+        ask(|all| all.set_load_balancing(enabled)).await
+    }
+
+    /// Tries again now.
+    pub async fn retry(id: String) -> Result<(), String> {
+        if let Some(client) = live::client() {
+            client.retry(ServerKey::new(&id));
+        }
+        ask(|all| all.retry(id)).await
+    }
+
+    /// Stops the server there with its agents and starts this app's version.
+    pub async fn update(id: String) -> Result<(), String> {
+        ask(|all| all.update(id)).await
+    }
+
+    /// Stops the server there, and the agents it runs.
+    pub async fn stop(id: String) -> Result<(), String> {
+        ask(|all| all.stop(id)).await
+    }
+
+    /// Takes it from the list, with `uninstall` also Vanish from the computer. Projects and
+    /// chats stay there.
+    pub async fn remove(id: String, uninstall: bool) -> Result<(), String> {
+        ask(|all| all.remove(id, uninstall)).await
+    }
+
+    /// Hands the answer to ssh.
+    pub fn answer(prompt: String, text: String) {
+        if let (Some(all), Ok(prompt)) = (all(), prompt.parse()) {
+            all.answer(prompt, text);
+        }
+    }
+
+    /// Leaves the question unanswered, which gives up the connection.
+    pub fn dismiss(prompt: String) {
+        if let (Some(all), Ok(prompt)) = (all(), prompt.parse()) {
+            all.dismiss(prompt);
+        }
+    }
+}

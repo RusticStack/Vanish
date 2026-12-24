@@ -72,8 +72,12 @@ function StartAnimation() {
   const done = () => show.set(null);
   return (
     <>
-      {show() === "first" || show() === "still" ? <Intro still={show() === "still"} onDone={done} /> : null}
-      {show() === "quick" ? <QuickIntro onDone={done} /> : null}
+      <If when={show() === "first" || show() === "still"}>
+        <Intro still={show() === "still"} onDone={done} />
+      </If>
+      <If when={show() === "quick"}>
+        <QuickIntro onDone={done} />
+      </If>
       <If when={setting("firstRunPending") && show() !== "first" && show() !== "still"}>
         <FirstRun />
       </If>
@@ -124,7 +128,9 @@ export function Shell() {
           visible={beside()}
           onResize={(event) => setSetting("rightPanelWidth", event.size)}
         >
-          {beside() ? <RightPanel /> : null}
+          <If when={beside()}>
+            <RightPanel />
+          </If>
         </SplitPanel>
       </Split>
       <Sheet open={panel().open && narrow()} onOpenChange={setPanelOpen} title="Right panel" bare>

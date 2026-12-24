@@ -265,6 +265,12 @@ impl Machines {
         self.ask(move |hub| hub::add_ssh(hub, target, label))
     }
 
+    /// Keeps a server without connecting to it: it is off until the user switches it on. `alias`
+    /// counts only when ssh's config knows it. Answers with its id, and whether it is new.
+    pub fn save_ssh(&self, target: SshTarget, label: String) -> Answer<(String, bool)> {
+        self.ask(move |hub| hub::save_ssh(hub, target, label))
+    }
+
     pub fn set_enabled(&self, id: String, enabled: bool) -> Answer<()> {
         self.ask(move |hub| hub::set_enabled(hub, id, enabled))
     }

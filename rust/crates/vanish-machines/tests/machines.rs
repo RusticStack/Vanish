@@ -120,6 +120,41 @@ fn a_saved_server_says_what_is_wrong_and_can_be_switched_off() {
 }
 
 #[test]
+fn a_server_from_elsewhere_is_kept_once_and_stays_off() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::create_dir(folder.path().join(".ssh")).unwrap();
+    std::fs::write(
+        folder.path().join(".ssh/config"),
+        "Host build\n  HostName build.example\n  User ada\n",
+    )
+    .unwrap();
+    let (machines, _changes) = start(folder.path());
+    let save = |alias: &str, host: &str, user: &str, port: &str| {
+        let mut target = SshTarget::parse(host, user, port).unwrap();
+        target.alias = alias.to_owned();
+        wait(machines.save_ssh(target, "Attic".to_owned())).unwrap()
+    };
+    let (build, added) = save("build", "build.example", "ada", "");
+    assert!(added);
+    let row = machines.snapshot().machines[1].clone();
+    assert_eq!((row.label.as_str(), &row.way), ("Attic", &Way::Off));
+    assert_eq!(row.address, "ada@build");
+
+    assert_eq!(
+        save("build", "build.example", "", ""),
+        (build.clone(), false)
+    );
+    assert_eq!(save("other", "BUILD.example", "ada", "22"), (build, false));
+    // An alias ssh does not know is only a name; another user is another server.
+    let (_, added) = save("My server", "build.example", "root", "");
+    assert!(added);
+    assert_eq!(
+        machines.snapshot().machines[2].address,
+        "root@build.example"
+    );
+}
+
+#[test]
 fn a_list_that_cannot_be_read_is_not_overwritten() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("machines.json");

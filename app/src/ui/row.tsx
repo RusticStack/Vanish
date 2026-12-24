@@ -43,11 +43,13 @@ export function ListRow(props: ListRowProps) {
         <Text class="text-sm truncate">
           {props.title}
         </Text>
-        {props.subtitle ? (
-          <Text class={cx("truncate", "text-xs", sidebar() ? "text-sidebar-muted-foreground" : "text-muted-foreground")}>
-            {props.subtitle}
-          </Text>
-        ) : null}
+        <If when={props.subtitle}>
+          {(subtitle) => (
+            <Text class={cx("truncate", "text-xs", sidebar() ? "text-sidebar-muted-foreground" : "text-muted-foreground")}>
+              {subtitle()}
+            </Text>
+          )}
+        </If>
       </View>
       {props.trailing}
     </Base>
@@ -65,8 +67,10 @@ export function TreeRow(props: {
 }) {
   return (
     <View class="min-w-0 flex-1 flex-row items-center gap-1.5" style={{ paddingLeft: props.depth * 14 }}>
-      {props.folder ? <Icon name={props.expanded ? "chevron-down" : "chevron-right"} size="sm" /> : <View class="size-3.5" />}
-      {props.icon ? <Icon name={props.icon} size="sm" /> : null}
+      <If when={props.folder} else={<View class="size-3.5" />}>
+        <Icon name={props.expanded ? "chevron-down" : "chevron-right"} size="sm" />
+      </If>
+      <If when={props.icon}>{(icon) => <Icon name={icon()} size="sm" />}</If>
       <Text class="min-w-0 flex-1 text-sm text-foreground truncate">
         {props.label}
       </Text>

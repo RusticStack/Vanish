@@ -42,16 +42,16 @@ export function Dialog(props: DialogProps) {
           <Text class="text-lg font-semibold text-popover-foreground" role="header">
             {props.title}
           </Text>
-          {props.description ? <Text class="text-sm text-muted-foreground">{props.description}</Text> : null}
+          <If when={props.description}>{(description) => <Text class="text-sm text-muted-foreground">{description()}</Text>}</If>
         </View>
-        {(props.dismissible ?? true) ? (
+        <If when={props.dismissible ?? true}>
           <Button variant="ghost" size="icon-xs" icon="x" accessibilityLabel="Close" onPress={() => props.onOpenChange(false)} />
-        ) : null}
+        </If>
       </View>
       <View class="min-h-0 shrink gap-4 px-6 py-4">{props.children}</View>
-      {props.footer ? (
-        <View class="flex-row justify-end gap-2 border-t border-border bg-muted px-6 py-4">{props.footer}</View>
-      ) : null}
+      <If when={props.footer}>
+        {(footer) => <View class="flex-row justify-end gap-2 border-t border-border bg-muted px-6 py-4">{footer()}</View>}
+      </If>
     </Base>
   );
 }
@@ -87,7 +87,7 @@ export function AlertDialog(props: AlertDialogProps) {
         <Text class="text-lg font-semibold text-popover-foreground" role="header">
           {props.title}
         </Text>
-        {props.description ? <Text class="text-sm text-muted-foreground">{props.description}</Text> : null}
+        <If when={props.description}>{(description) => <Text class="text-sm text-muted-foreground">{description()}</Text>}</If>
       </View>
       <View class="flex-row justify-end gap-2 border-t border-border bg-muted px-6 py-4">
         <Button variant="outline" label={props.cancelLabel ?? "Cancel"} onPress={props.onCancel} />
