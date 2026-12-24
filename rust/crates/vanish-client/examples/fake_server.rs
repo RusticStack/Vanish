@@ -81,7 +81,17 @@ impl Fake {
                 row["id"] = thread_id(index).into();
                 row["title"] = format!("{} {index}", TITLES[index % TITLES.len()]).into();
                 row["projectId"] = projects[index % projects.len()]["id"].clone();
-                row["updatedAt"] = time(updated);
+                for name in [
+                    "createdAt",
+                    "latestUserMessageAt",
+                    "latestUserAuthoredMessageAt",
+                    "latestRunRequestedAt",
+                    "latestRunStartedAt",
+                    "latestRunCompletedAt",
+                    "updatedAt",
+                ] {
+                    row[name] = time(updated);
+                }
                 row["status"] = if index < streaming {
                     "running"
                 } else {
@@ -91,8 +101,16 @@ impl Fake {
                 row
             })
             .collect();
+        let mut config: Value = fixture(include_str!("../tests/fixtures/server-config.json"));
+        // The recorded server is older than this command.
+        if let Some(rules) = config["keybindings"].as_array_mut() {
+            rules.push(json!({ "command": "commandPalette.toggle", "shortcut": {
+                "key": "k", "metaKey": false, "ctrlKey": false, "shiftKey": false,
+                "altKey": false, "modKey": true,
+            } }));
+        }
         Self {
-            config: fixture(include_str!("../tests/fixtures/server-config.json")),
+            config,
             projects,
             projection: fixture(include_str!("../tests/fixtures/thread-projection.json")),
             state: Mutex::new(State {

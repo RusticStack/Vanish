@@ -28,6 +28,9 @@ if command -v cygpath > /dev/null; then
     for name in HOME USERPROFILE APPDATA LOCALAPPDATA XDG_CONFIG_HOME; do echo "set \"$name=$home\""; done
     for name in CLAUDE_CONFIG_DIR CODEX_HOME ANTHROPIC_API_KEY OPENAI_API_KEY; do echo "set $name="; done
     echo "set VANISH_REPLAY=1"
+    # Git Bash puts the real values back for what it starts, and the server would find this
+    # computer's own Tailscale and programs.
+    for name in ProgramFiles 'ProgramFiles(x86)' ProgramW6432; do echo "set \"$name=$home\""; done
     echo "\"$(windows "$program")\" %*"
   } > "$serve"
 else
