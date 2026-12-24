@@ -49,7 +49,7 @@ export function StashButton(props: { data: Composing; onTake: (entry: Stashed) =
                   >
                     <Icon name="file-text" size="sm" />
                     <Text class="min-w-0 flex-1 truncate text-sm text-popover-foreground">{entry().snippet || fileCount(entry().files)}</Text>
-                    {entry().snippet && entry().files > 0 ? <Text class="shrink-0 text-xs text-muted-foreground">{fileCount(entry().files)}</Text> : null}
+                    <If when={entry().snippet && entry().files > 0}><Text class="shrink-0 text-xs text-muted-foreground">{fileCount(entry().files)}</Text></If>
                     <Text class="shrink-0 text-xs text-muted-foreground">{age(entry().at, Date.now())}</Text>
                   </Press>
                   <Button variant="ghost-muted" size="icon-xs" icon="x" accessibilityLabel="Delete from the stash" hint="Delete" onPress={() => void attempt("Could not delete the prompt", props.data.dropStashed(entry().id))} />
