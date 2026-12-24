@@ -1,5 +1,6 @@
 // What features may use of the shell. Features never import each other.
 export * from "./client";
+export { DEFAULT_KEYBINDINGS } from "./keys/defaults";
 export { command, listedCommands, registerCommands, runCommand, type Command } from "./commands";
 export { confirm, prompt } from "./dialogs";
 export * from "./contexts";
@@ -32,4 +33,6 @@ export interface ChatProps {
   chat: ChatRef | null;
   server: string;
   projectId: string | null;
+  /** It stands in the right panel, beside the main chat. */
+  embedded?: boolean;
 }

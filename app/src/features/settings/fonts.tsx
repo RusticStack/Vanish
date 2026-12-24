@@ -1,11 +1,12 @@
 // A font's row: its family, its size, and a line of text in it.
 import { signal, Text, View } from "nsh";
-import { Fonts, type InstalledFont } from "vanish-native";
+import type { InstalledFont } from "vanish-native";
 import { deviceDefaults, setSetting, setting } from "../../shell/api";
 import { Combobox, Select, type Option } from "../../ui";
 import type { Bound } from "./bound";
 import type { Entry } from "./catalogue/types";
 import { SettingRow } from "./row";
+import { settingsData } from "./source";
 
 type FamilyKey = "fontFamilySans" | "fontFamilyComposer" | "fontFamilyCode" | "fontFamilyTerminal";
 type SizeKey = "fontSizePrompt" | "fontSizeCode" | "fontSizeTerminal";
@@ -17,7 +18,7 @@ let asked = false;
 function installedFonts() {
   if (!asked) {
     asked = true;
-    Fonts.installed().then(installed.set, (error) => {
+    settingsData().Fonts.installed().then(installed.set, (error) => {
       asked = false;
       console.warn("the installed fonts could not be read", error);
       installed.set([]);
