@@ -19,7 +19,7 @@ test("quitting while agents work asks, and can be taken back", async () => {
   await app.waitUntil(() => !app.shows(question));
   expect(app.quit()).toBe(false);
   await app.quitRequest();
-  await app.press("role:button[Let them work and quit]");
+  await app.press("role:button[Keep running and quit]");
   await app.waitUntil(() => app.quit());
 });
 
@@ -28,7 +28,7 @@ test("closing the window asks too", async () => {
   await app.waitFor("Refactor the event queue");
   await app.window("main").pressClose();
   await app.waitFor(question);
-  await app.press("role:button[Stop them and quit]");
+  await app.press("role:button[Stop and quit]");
   await app.waitUntil(() => app.quit());
 });
 

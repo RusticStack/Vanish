@@ -70,15 +70,15 @@ export function QuitDialog() {
       open={asking() !== null}
       size="lg"
       title={asking() === 1 ? "An agent is still working" : `${asking() ?? 0} agents are still working`}
-      description="They can go on without the window. Open Vanish again to see what they did."
+      description="Agents can go on without the window. Open Vanish again to see what they did."
       onOpenChange={(open) => {
         if (!open) cancel();
       }}
       footer={
         <>
           <Button variant="outline" label="Cancel" onPress={cancel} />
-          <Button variant="destructive-outline" label="Stop them and quit" onPress={() => void finish("stop")} />
-          <Button label="Let them work and quit" onPress={() => void finish("keep")} />
+          <Button variant="destructive-outline" label="Stop and quit" onPress={() => void finish("stop")} />
+          <Button label="Keep running and quit" onPress={() => void finish("keep")} />
         </>
       }
     />
