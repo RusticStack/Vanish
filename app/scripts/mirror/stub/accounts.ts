@@ -35,3 +35,25 @@ declare class Followed<T> { constructor(server: string, id: string); now(): T; o
 const missing = class { constructor() { throw new Error("not in the stand-in"); } };
 export const SignIn = missing as unknown as typeof Followed<SignInState>;
 export const ProgramInstall = missing as unknown as typeof Followed<InstallState>;
+
+// Stands in for ext/vanish-native/src/machines.rs in the same way.
+export interface MachineDiagnosis { headline: string; hops: { label: string; result: "ok" | "failed" | "unchecked" }[]; steps: string[]; facts: { label: string; value: string }[] }
+export interface Machine {
+  id: string; kind: "local" | "tailscale" | "ssh"; label: string; os: string; address: string; enabled: boolean; pinned: boolean;
+  phase: "off" | "connecting" | "connected" | "reconnecting" | "failed" | "offline"; activity?: string | null; attempt: number; retryAt?: number | null; diagnosis?: MachineDiagnosis | null;
+  version?: string | null; updateAvailable: boolean; managed: boolean; hint?: string | null; weight: number;
+}
+export interface MachinePrompt { id: string; destination: string; prompt: string; masked: boolean; attempt: number }
+export interface MachineList { machines: Machine[]; tailscale?: "on" | "off" | "missing" | null; tailscaleName?: string | null; loadBalancing: boolean; prompts: MachinePrompt[]; mcpUrl?: string | null; error?: string | null }
+export interface SshHost { alias: string; hostname: string; username?: string | null; port?: number | null; knownHost: boolean }
+export interface SshProbe { address: string; platform: string; installed?: string | null; running: boolean; sameAs?: string | null }
+export interface SavedSsh { id: string; added: boolean }
+export interface MachinesModule {
+  now(): MachineList; onChange(listener: (list: MachineList) => void): () => void; refresh(): Promise<void>; hosts(): Promise<SshHost[]>;
+  probe(host: string, username: string, port: string): Promise<SshProbe>; cancelProbe(): void; addSsh(host: string, username: string, port: string, label: string): Promise<string>;
+  save(alias: string, hostname: string, username: string, port: string, label: string): Promise<SavedSsh>;
+  setEnabled(id: string, enabled: boolean): Promise<void>; setPinned(id: string, pinned: boolean): Promise<void>; rename(id: string, label: string): Promise<void>;
+  setWeight(id: string, weight: number): Promise<void>; setLoadBalancing(enabled: boolean): Promise<void>; retry(id: string): Promise<void>; update(id: string): Promise<void>;
+  stop(id: string): Promise<void>; remove(id: string, uninstall: boolean): Promise<void>; answer(prompt: string, text: string): void; dismiss(prompt: string): void;
+}
+export const Machines = new Proxy({}, { get: () => { throw new Error("Machines is not in the stand-in"); } }) as MachinesModule;
