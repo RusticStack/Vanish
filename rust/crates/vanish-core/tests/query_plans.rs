@@ -35,7 +35,7 @@ const WHOLE_LIST: [(&str, &str); 6] = [
 ];
 
 /// Indexes that hold only unfinished work, so reading one whole costs what is open.
-const PARTIAL: [&str; 14] = [
+const PARTIAL: [&str; 16] = [
     "runs_owing",
     "runs_live",
     "items_open",
@@ -50,6 +50,9 @@ const PARTIAL: [&str; 14] = [
     "outbox_failed",
     "records_owned_open",
     "provider_sessions_live",
+    // Errors that ended a run, and chats a usage limit stopped: few, whatever the chats hold.
+    "items_failed",
+    "threads_limit_recovery",
 ];
 
 const TABLES: [&str; 13] = [
@@ -286,6 +289,17 @@ async fn decisions_use_indexes() {
     let statements: BTreeSet<String> = DECISIONS
         .iter()
         .flat_map(|source| statements_in(source))
+        .flat_map(|sql| match sql.as_str() {
+            // The start of the statements `handoff/reads.rs` puts together, with their ends.
+            "SELECT row, id, run_id, type, ordinal FROM items" => vec![
+                format!("{sql} WHERE thread_id = ?1 ORDER BY ordinal, id"),
+                format!("{sql} WHERE thread_id = ?1 AND run_id IS NULL"),
+                format!(
+                    "{sql} WHERE run_id IN (SELECT value FROM json_each(?2)) AND +thread_id = ?1"
+                ),
+            ],
+            _ => vec![sql],
+        })
         .collect();
     let (walks, unprepared) = walks(&conn, &statements);
     println!(
