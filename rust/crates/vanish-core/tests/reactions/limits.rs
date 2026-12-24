@@ -194,6 +194,11 @@ async fn a_refused_continuation_waits_and_gives_up() -> Outcome {
     server.skip(HOUR);
     for pause in [2 * MINUTE, 5 * MINUTE, 15 * MINUTE] {
         server.turn().await.reach_limit(None).await;
+        // The reaction rests a little after everything it does.
+        for _ in 0..2 {
+            server.settled().await;
+            server.skip(MINUTE / 6);
+        }
         server.settled().await;
         server.skip(pause - MINUTE);
         server.stays_quiet().await;
@@ -255,25 +260,28 @@ async fn a_continuation_that_came_at_the_wrong_time_is_asked_for_again() -> Outc
     Ok(())
 }
 
-/// A delegated task goes on after its limit like any thread; its parent hears of the end only.
+/// The parent hears of the limit as of any failure; the task goes on by itself like any thread.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_delegated_task_goes_on_unless_it_was_cancelled() -> Outcome {
     let mut server = Server::new(resuming()).await?;
     let (_, parent_turn) = server.working("parent").await?;
+    // Both work before the first limit: from then on no task starts on this account.
+    let kept = server.delegate(&parent_turn, "kept", "always").await?;
+    let cancelled = server.delegate(&parent_turn, "cancelled", "always").await?;
     let mut children = Vec::new();
-    for (task, cancel) in [("kept", false), ("cancelled", true)] {
-        let turn = server.delegate(&parent_turn, task, "always").await?;
+    for turn in [kept, cancelled] {
         let child = turn.thread_id().clone();
         let reset = server.in_time(HOUR);
         turn.reach_limit(Some(reset)).await;
         armed(&server, &child, reset).await;
-        if cancel {
-            server
-                .send(json!({ "type": "thread.stop", "threadId": child }))
-                .await?;
-        }
+        let told = server.steer().await;
+        assert!(told.text().contains("hit your limit"), "{}", told.text());
+        told.read().await;
         children.push(child);
     }
+    server
+        .send(json!({ "type": "thread.stop", "threadId": children[1] }))
+        .await?;
     server.stays_quiet().await;
     server.skip(HOUR);
     let turn = server.turn().await;

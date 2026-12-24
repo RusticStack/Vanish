@@ -148,13 +148,14 @@ impl Reactors {
                 self.settle_delivery(thread_id, run_id).await,
             );
         }
+        let mut queued = ended.queued;
         if run.status == RunStatus::Completed && ended.held {
-            warned(
+            queued |= warned(
                 "releasing held messages",
                 self.release_holds(thread_id, run_id).await,
-            );
+            )
+            .is_some();
         }
-        let mut queued = ended.queued;
         if ended.pending_steers {
             // What it sends again queues behind the runs read above.
             queued = true;

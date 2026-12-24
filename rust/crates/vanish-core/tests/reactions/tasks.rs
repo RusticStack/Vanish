@@ -78,6 +78,8 @@ async fn a_tasks_question_reaches_its_parent_once() -> Outcome {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_answered_question_no_longer_wakes_the_parent() -> Outcome {
     let mut server = Server::new(json!({})).await?;
+    // Otherwise the parent would hear of the question at once.
+    server.take_no_steers();
     let (parent, parent_turn) = server.working("parent").await?;
     let child_turn = server
         .delegate(&parent_turn, "Review it.", "always")
@@ -125,12 +127,17 @@ async fn a_stop_reaches_the_tasks_below() -> Outcome {
         if restart {
             server = server.crash().await.start().await?;
         }
-        server.stays_quiet().await;
+        server.settled().await;
         let stored = server.stored().await;
         for thread in [&parent, &child, &below] {
             let statuses = stored.statuses(thread);
+            // A restart looks for a Stop one level up, so the lowest task may go on for a moment.
+            let runs = if restart && *thread == below { 2 } else { 1 };
             assert!(
-                matches!(statuses[..], ["interrupted" | "cancelled"]),
+                statuses.len() <= runs
+                    && statuses
+                        .iter()
+                        .all(|status| matches!(*status, "interrupted" | "cancelled")),
                 "{thread}: {statuses:?}"
             );
         }

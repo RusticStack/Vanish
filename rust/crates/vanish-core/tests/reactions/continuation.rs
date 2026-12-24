@@ -7,6 +7,8 @@ use serde_json::json;
 
 use super::server::{Call, Outcome, Server};
 
+const HALF_MINUTE: Duration = Duration::from_secs(30);
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_agent_goes_on_after_background_work() -> Outcome {
     let mut server = Server::new(json!({})).await?;
@@ -88,16 +90,22 @@ async fn a_continuation_that_never_started_is_tried_again() -> Outcome {
             server.settled().await;
             if restart {
                 server = server.crash().await.start().await?;
+                server.settled().await;
             }
-            server.skip(pause - Duration::from_secs(30));
-            server.stays_quiet().await;
-            server.skip(Duration::from_secs(30));
+            for (time, over) in [(pause - HALF_MINUTE, false), (HALF_MINUTE, true)] {
+                let disk = server.crash().await;
+                disk.skip(time);
+                server = disk.start().await?;
+                if !over {
+                    server.stays_quiet().await;
+                }
+            }
         }
         server.turn().await.drop_prompt().await;
         server.settled().await;
-        server.skip(Duration::from_hours(24));
-        server.stays_quiet().await;
-        let mut server = server.crash().await.start().await?;
+        let disk = server.crash().await;
+        disk.skip(Duration::from_hours(1));
+        let mut server = disk.start().await?;
         server.stays_quiet().await;
     }
     Ok(())

@@ -13,12 +13,12 @@ async fn a_finished_task_is_archived_once_its_parent_has_the_result() -> Outcome
     server.share_process(Duration::from_secs(1));
     let (parent, parent_turn) = server.working("parent").await?;
     let child_turn = server
-        .delegate(&parent_turn, "Review it.", "always")
+        .delegate(&parent_turn, "Review it.", "settled_only")
         .await?;
     let child = child_turn.thread_id().clone();
     child_turn.say("Looks good.").await;
     child_turn.complete().await;
-    // The parent works on, so it does not know the result yet.
+    // The parent hears of the result after its turn, and works on.
     server.settled().await;
     tokio::time::sleep(Duration::from_secs(3)).await;
     assert_eq!(server.calls(), []);

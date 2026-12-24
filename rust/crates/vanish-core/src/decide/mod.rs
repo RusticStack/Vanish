@@ -148,7 +148,9 @@ fn route(command: &Command) -> Planner {
             | S::DelegatedTaskFinalize { .. }
             | S::DelegatedTaskDeliverySettle { .. }
             | S::DelegatedTaskDeliveryReopen { .. } => delegation::decide,
-            S::ThreadHoldsRelease { .. } | S::RestartContinuationRetry { .. } => reactions::decide,
+            S::DelegatedTaskSessionsRelease { .. }
+            | S::ThreadHoldsRelease { .. }
+            | S::RestartContinuationRetry { .. } => reactions::decide,
             S::ThreadHandoffUpdate { .. } => handoff::decide,
         },
     }

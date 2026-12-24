@@ -192,6 +192,8 @@ impl Accounts for Known {
 struct Process {
     /// All conversations of an account live in one process.
     shared: bool,
+    /// The agent takes messages while it works.
+    steers: bool,
     idle: Duration,
 }
 
@@ -221,6 +223,7 @@ impl ProviderAdapter for Account {
         capabilities
             .sessions
             .supports_multiple_provider_threads_per_session = self.process().shared;
+        capabilities.turns.supports_active_steering &= self.process().steers;
         capabilities
     }
 
@@ -573,6 +576,18 @@ impl Turn {
             "resolvedAt": null,
         });
         self.asked.lock().expect("asked").push(request.clone());
+        let mut card = json!({
+            "type": "user_input_request", "requestId": id, "status": "waiting",
+            "completedAt": null,
+            "questions": [{
+                "id": name, "header": name, "question": "Which one?",
+                "options": [{ "label": "Blue", "description": "The blue one." }],
+            }],
+        });
+        if !live {
+            card["responseMode"] = json!("message");
+        }
+        self.item(name, 2, card).await;
         self.report(json!({
             "type": "runtime_request.updated", "threadId": self.thread_id(),
             "runtimeRequest": request,
@@ -712,6 +727,7 @@ impl Disk {
             calls: Arc::default(),
             process: Arc::new(Mutex::new(Process {
                 shared: false,
+                steers: true,
                 idle: Duration::from_secs(600),
             })),
         })
@@ -837,7 +853,13 @@ impl Server {
 
     /// All conversations live in one process, which lets one go after `idle`.
     pub fn share_process(&self, idle: Duration) {
-        *self.disk.process.lock().expect("process") = Process { shared: true, idle };
+        let mut process = self.disk.process.lock().expect("process");
+        (process.shared, process.idle) = (true, idle);
+    }
+
+    /// The agent reads nothing until its turn is over.
+    pub fn take_no_steers(&self) {
+        self.disk.process.lock().expect("process").steers = false;
     }
 
     /// The agent takes no turn until the guard is dropped.

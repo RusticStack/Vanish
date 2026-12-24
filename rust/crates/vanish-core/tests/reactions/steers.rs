@@ -73,7 +73,8 @@ async fn a_steer_waits_for_its_turn_to_run() -> Outcome {
     Ok(())
 }
 
-/// The server ends before the agent took the turn the steer is for.
+/// The server ends before the agent took the turn the steer is for. After a crash the user looks at
+/// what never reached the agent; their next message lets it go, in the order it was written.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_waiting_steer_survives_a_restart() -> Outcome {
     let server = Server::new(json!({})).await?;
@@ -94,25 +95,25 @@ async fn a_waiting_steer_survives_a_restart() -> Outcome {
     drop(held);
 
     let mut server = disk.start().await?;
+    server.stays_quiet().await;
+    let stored = server.stored().await;
+    assert_eq!(stored.statuses(&thread), ["queued", "queued"]);
+    server.write(&thread, "Go on.", json!({})).await?;
     let mut given = Vec::new();
-    // The first message again, then the steer: into that turn or as the next one.
-    let turn = server.turn().await;
-    given.push(turn.text().to_owned());
-    server.settled().await;
-    if let Some(steer) = server.steer_that_came() {
-        given.push(steer.text().to_owned());
-        steer.read().await;
-        server.settled().await;
-    }
-    turn.complete().await;
-    if given.len() < 2 {
+    while given.len() < 3 {
         let turn = server.turn().await;
         given.push(turn.text().to_owned());
+        server.settled().await;
+        // It may go into the turn it was written for, or be the next one.
+        while let Some(steer) = server.steer_that_came() {
+            given.push(steer.text().to_owned());
+            steer.read().await;
+            server.settled().await;
+        }
         turn.complete().await;
     }
     server.stays_quiet().await;
-    assert_eq!(given[1], STEER);
-    assert_ne!(given[0], STEER);
+    assert_eq!(given, ["Do the work.", STEER, "Go on."]);
     Ok(())
 }
 
