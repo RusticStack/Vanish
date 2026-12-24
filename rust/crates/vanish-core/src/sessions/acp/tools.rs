@@ -10,14 +10,16 @@ use regex::Regex;
 use serde_json::{Map, Value, json};
 use vanish_acp::{ChangedPaths, Progress, ToolState, first_text, output_text, unified};
 use vanish_contracts::{
-    OrchestrationV2FileChangeDetail, OrchestrationV2FileOperation, OrchestrationV2FileSearchResult,
+    DateTimeUtc, OrchestrationV2FileChangeDetail, OrchestrationV2FileOperation, OrchestrationV2FileSearchResult,
     OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus as Status,
     OrchestrationV2WebSearchResult,
 };
 
 use super::grep;
+use super::records::Records;
 use super::settings::OWN_SERVER;
-use crate::sessions::bridge::{ItemBase, turn_item};
+use crate::model::Update;
+use crate::sessions::bridge::{ItemBase, Position, turn_item};
 use crate::sessions::presentation::{
     McpTool, mcp_presentation, mcp_result_output, search_label, t3_tools, viewed_image,
 };
@@ -32,13 +34,21 @@ pub(super) const COMPACTION: &str = "acp-compaction:";
 /// A running call that changes nothing the timeline shows is written again this rarely.
 const SKIPPED_UPDATES: u8 = 10;
 
+/// Who waits for a command the agent goes on from by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Waits {
+    Turn,
+    /// The turn ends without it, and the thread names it as running.
+    Thread,
+    Nobody,
+}
+
 /// One tool call of a turn.
 pub(super) struct Call {
     pub state: ToolState,
     /// Cancelled by Stop: its failure shows as interrupted.
     pub stopped: bool,
-    /// The turn no longer waits for it.
-    pub released: bool,
+    pub waits: Waits,
     /// How it ends without a word of the agent.
     pub ended: Option<Status>,
     shown: Option<Shown>,
@@ -57,7 +67,7 @@ impl Call {
         Self {
             state: ToolState::default(),
             stopped: false,
-            released: false,
+            waits: Waits::Turn,
             ended: None,
             shown: None,
             skipped: 0,
@@ -108,20 +118,27 @@ impl Call {
         false
     }
 
-    /// The agent goes on with this after its reply: a scheduled wake, or a command that is no
-    /// daemon.
-    pub(super) fn outlives_prompt(&self) -> bool {
-        if self.released || self.status() != Status::Running {
-            return false;
-        }
+    fn is_schedule(&self) -> bool {
         matches!(
             self.state.text_field("title"),
             Some("Run schedule" | "Running schedule")
-        ) || (self.state.kind() == Some("execute")
+        )
+    }
+
+    /// A running command the agent hears of when it ends. A daemon is none.
+    pub(super) fn is_background_command(&self) -> bool {
+        self.status() == Status::Running
+            && !self.is_schedule()
+            && self.state.kind() == Some("execute")
             && self
                 .state
                 .input()
-                .is_none_or(|input| input["IsDaemon"] != true))
+                .is_none_or(|input| input["IsDaemon"] != true)
+    }
+
+    /// The agent goes on with this after its reply.
+    pub(super) fn wakes_agent(&self) -> bool {
+        self.is_background_command() || (self.status() == Status::Running && self.is_schedule())
     }
 }
 
@@ -159,8 +176,21 @@ fn heading(state: &ToolState) -> Option<String> {
     }
 }
 
+/// The node and the timeline item of a call at its place: its id here, its id for the agent and
+/// its position in the turn.
+pub(super) fn rows(
+    records: &Records,
+    (native_id, id, position): (&str, &str, Position),
+    call: &Call,
+    cwd: &Path,
+    now: DateTimeUtc,
+) -> [Update; 2] {
+    let (node, base) = records.tool(native_id, id, position, call.status(), now);
+    [node, records.scope.item_update(item(base, &call.state, cwd))]
+}
+
 /// The timeline item of a call. `status` may differ from the reported one at the end of a turn.
-pub(super) fn item(mut base: ItemBase, state: &ToolState, cwd: &Path) -> OrchestrationV2TurnItem {
+fn item(mut base: ItemBase, state: &ToolState, cwd: &Path) -> OrchestrationV2TurnItem {
     if let Some((server, tool, input)) = mcp_call(state) {
         return mcp(base, &server, &tool, input, state.output());
     }
@@ -375,7 +405,7 @@ fn edit(base: ItemBase, state: &ToolState) -> OrchestrationV2TurnItem {
     let file_name = target(state)
         .map(|(path, _)| path)
         .or_else(|| text("path").map(str::to_owned))
-        .or_else(|| state.text_field("title").map(str::to_owned))
+        .or_else(|| base.title.clone())
         .unwrap_or_else(|| "File change".to_owned());
     let single = diffs.len() <= 1
         && matches!(&state.changed, ChangedPaths::Known(paths)

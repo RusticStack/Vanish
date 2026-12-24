@@ -551,6 +551,10 @@ impl ProviderSession for AcpSession {
         })
     }
 
+    fn has_running_detached_command(&self) -> BoxFuture<'_, Option<bool>> {
+        Box::pin(async move { self.with(|state| state.has_detached_command()).await.ok() })
+    }
+
     fn background_tasks_end_with_process(&self) -> bool {
         true
     }

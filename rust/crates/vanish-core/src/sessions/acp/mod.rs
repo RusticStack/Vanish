@@ -15,6 +15,7 @@
 //! [`super::replay`] uses the same bridge with an agent that lives in this process.
 #![warn(unused_variables, dead_code)]
 
+mod background;
 mod grep;
 mod input;
 mod late;

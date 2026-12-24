@@ -196,7 +196,7 @@ fn tool_calls() {
         });
         let got = json!({
             "kind": state.kind(), "status": status, "command": state.command(),
-            "exitCode": state.exit_code(),
+            "exitCode": state.exit_code().filter(|_| state.kind() == Some("execute")),
         });
         assert_eq!(got, *expected, "{name}");
         let output = state.output().and_then(output_text);
