@@ -137,7 +137,7 @@ impl Launch {
                 return false;
             }
             if !asked && let Some(running) = self.running().filter(answers) {
-                if ask_to_stop(&running).is_err() {
+                if ask_to_stop(&running, "").is_err() {
                     return free();
                 }
                 asked = true;
@@ -146,6 +146,13 @@ impl Launch {
             std::thread::sleep(LOOK_EVERY);
         }
         true
+    }
+
+    /// Asks the server to end as soon as no agent works, which may be hours later. True when it
+    /// will. Whoever wants the new one after an update calls [`Self::ensure`] once it is gone.
+    #[must_use]
+    pub fn stop_when_idle(&self) -> bool {
+        self.running().is_some_and(|running| ask_to_stop(&running, "?when=idle").is_ok())
     }
 
     fn words_path(&self) -> PathBuf {
@@ -198,13 +205,13 @@ fn answers(server: &Running) -> bool {
         })
 }
 
-fn ask_to_stop(server: &Running) -> io::Result<()> {
+fn ask_to_stop(server: &Running, when: &str) -> io::Result<()> {
     let refused = || io::Error::other("the server does not stop on request");
     let address = server.origin.strip_prefix("http://").ok_or_else(refused)?;
     let mut stream = TcpStream::connect(address)?;
     stream.set_read_timeout(Some(ENDED_WITHIN))?;
     let request = format!(
-        "POST /api/shutdown HTTP/1.1\r\nhost: {address}\r\nx-vanish-app: desktop\r\n\
+        "POST /api/shutdown{when} HTTP/1.1\r\nhost: {address}\r\nx-vanish-app: desktop\r\n\
          content-length: 0\r\nconnection: close\r\n\r\n"
     );
     stream.write_all(request.as_bytes())?;

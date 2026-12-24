@@ -67,6 +67,16 @@ test("the drawer opens with a shell that has the keyboard, and keeps it while it
   await app.waitFor("hello");
 });
 
+test("a chat that comes with its terminals leaves the keyboard to the message", async () => {
+  const app = await queue();
+  await app.press("role:button[Fix the flaky upload test]");
+  await gone(app, "role:region[Terminal drawer]");
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("label:Terminal 1");
+  await app.keyboard.press("o");
+  await app.waitUntil(() => app.value("id:message") === "o");
+});
+
 test("tabs and splits by key, and closing asks first", async () => {
   const app = await queue();
   await app.keyboard.press("ctrl+d");
@@ -114,9 +124,7 @@ test("a project script runs in the drawer", async () => {
   const app = await start();
   await app.press("role:button[Refactor the event queue]");
   await app.press("role:button[Run Dev server]");
-  const ran = () => app.texts().filter((text) => text.includes("pnpm dev")).length;
-  await app.waitUntil(() => ran() > 0);
-  const before = ran();
+  await app.waitUntil(() => app.texts().some((text) => text.includes("pnpm dev")));
   // In the terminal that key is the shell's own.
   await app.keyboard.press("ctrl+j");
   await gone(app, "role:region[Terminal drawer]");
@@ -124,5 +132,6 @@ test("a project script runs in the drawer", async () => {
   await app.waitFor("role:dialog[Command palette]");
   await app.type("label:Commands", "run dev server");
   await app.keyboard.press("enter");
-  await app.waitUntil(() => ran() > before);
+  // It ends with the chat, so each run has a shell of its own.
+  await app.waitFor("role:tab[Terminal 2]");
 });

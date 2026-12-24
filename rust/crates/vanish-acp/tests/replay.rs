@@ -1,7 +1,6 @@
 //! Runs the client against a fake `agy`: this test binary, started again with a script to follow.
 //!
-//! `acp_*.ndjson` are the recorded transcripts of `apps/server/testkit/fixtures`, unchanged.
-//! `antigravity_*.ndjson` are derived from the frames of the TypeScript Antigravity tests; no
+//! `acp_*.ndjson` are recorded transcripts. `antigravity_*.ndjson` are written by hand; no
 //! recording of `agy` itself exists.
 #![allow(
     clippy::unwrap_used,
@@ -246,8 +245,7 @@ impl Fake {
         std::fs::write(workspace.with_file_name("secret.txt"), "secret").unwrap();
         let copy = folder.path().join(script);
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-        let recorded = std::fs::read_to_string(fixtures.join(script)).unwrap();
-        std::fs::write(&copy, vanish_recordings::renamed(&recorded)).unwrap();
+        std::fs::copy(fixtures.join(script), &copy).unwrap();
         Self {
             folder,
             script: copy,

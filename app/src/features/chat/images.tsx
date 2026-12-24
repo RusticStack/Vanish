@@ -1,6 +1,6 @@
 // Pictures and videos in messages.
-import { Image, Text, View } from "nsh";
-import { Button, ContextMenu, cx, Icon, tooltip } from "../../ui";
+import { Image, signal, Text, Video, View } from "nsh";
+import { Button, ContextMenu, cx, Icon, tooltip, type MenuEntry } from "../../ui";
 import { isWebPage, loading, mediaMenu, type Asset } from "./assets";
 import { openLink } from "./links";
 import { TextButton } from "./parts";
@@ -26,11 +26,43 @@ export function Media(props: { view: ChatView; asset: Asset; beside?: readonly A
   };
   return (
     <If when={props.asset.media} else={<Picture view={props.view} asset={props.asset} beside={props.beside} size={size()} onPress={props.link === undefined ? undefined : () => openLink(props.view, props.link!)} />}>
-      {(media) => (
-        <If when={media() === "video"} else={<Button variant="outline" size="sm" icon="play" class="self-start" label={name()} onPress={() => show(props.view, props.asset)} />}>
-          <ContextMenu items={mediaMenu(props.view, props.asset)} trigger={<Playable name={name()} class="aspect-video w-full max-w-120 rounded-lg" onPress={() => show(props.view, props.asset)} />} />
+      {(media) => <Player view={props.view} asset={props.asset} media={media()} name={name()} />}
+    </If>
+  );
+}
+
+/** Plays a video or sound where it stands. It is loaded once someone wants it. */
+function Player(props: { view: ChatView; asset: Asset; media: "video" | "audio"; name: string }) {
+  const playing = signal(false);
+  const video = () => props.media === "video";
+  const items = (): MenuEntry[] => [...mediaMenu(props.view, props.asset), { label: "Open large", icon: "maximize-2", onSelect: () => show(props.view, props.asset) }];
+  return (
+    <ContextMenu
+      class="max-w-full self-stretch"
+      items={items()}
+      trigger={
+        <If
+          when={playing()}
+          else={
+            <If when={video()} else={<Button variant="outline" size="sm" icon="play" class="self-start" label={props.name} accessibilityLabel={`Play ${props.name}`} onPress={() => playing.set(true)} />}>
+              <Playable name={props.name} class="aspect-video w-full max-w-120 rounded-lg" onPress={() => playing.set(true)} />
+            </If>
+          }
+        >
+          <Playing view={props.view} asset={props.asset} class={video() ? "aspect-video max-w-120" : "h-12 max-w-120"} />
         </If>
-      )}
+      }
+    />
+  );
+}
+
+function Playing(props: { view: ChatView; asset: Asset; class: string }) {
+  const file = loading(props.view, () => props.asset);
+  return (
+    <If when={!file.failed()} else={<Text class="text-xs text-muted-foreground">File unavailable. It may have been moved or deleted.</Text>}>
+      <View class={cx("w-full overflow-hidden rounded-lg bg-black", props.class)}>
+        <If when={file.src()}>{(src) => <Video src={src()} controls class="h-full w-full object-contain" onError={file.onError} />}</If>
+      </View>
     </If>
   );
 }

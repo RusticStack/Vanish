@@ -2,16 +2,17 @@
 import { Scroll, signal, Text, View, type JSX } from "nsh";
 import { TextView, type TextViewCustomNode } from "nsh/base";
 import { ChatLinks, type ChatNamed, type ChatPointed, type ChatPointedPart, type ChatPromptContext, type ChatPull } from "vanish-native";
-import { attempt, client, findThread } from "../../shell/api";
-import { fileMenu, openDiff, openFile } from "../../shell/files";
+import { client, findThread } from "../../shell/api";
+import { fileMenu, openAttachment, openDiff, openFile } from "../../shell/files";
 import { Button, ContextMenu, cx, fileIcon, HoverCard, Icon, Popover, ProviderIcon, tooltip, type IconName } from "../../ui";
 import { ThreadDetails } from "../sidebar/details";
-import { assetAt, isPicture, mediaMenu, openOutside, type Asset } from "./assets";
+import { assetAt, isPicture, mediaMenu, type Asset } from "./assets";
 import { partsOf } from "./chip-text";
 import { Picture, show } from "./images";
 import { Quote } from "./quote";
 import { openChat, openPlace, opens, placeOf, places, type ChatPlace } from "./links";
 import { appendHere } from "./answer";
+import { PullCard, PullLink, pulls } from "./pulls";
 import { type ChatView } from "./view";
 import { openWeb } from "./web";
 
@@ -39,19 +40,12 @@ const kinds: Record<Kind, Look> = {
   other: { icon: "circle-dashed", tone: "text-foreground", tint: "tint-muted-foreground", says: "Context" },
 };
 
-export const pulls: Record<ChatPull["state"], Look & { word: string }> = {
-  open: { icon: "git-pull-request", tone: "text-success-foreground", tint: "tint-success-foreground", says: "Open pull request", word: "Open" },
-  draft: { icon: "git-pull-request", tone: "text-muted-foreground", tint: "tint-muted-foreground", says: "Draft pull request", word: "Draft" },
-  merged: { icon: "git-merge", tone: "text-info-foreground", tint: "tint-info-foreground", says: "Merged pull request", word: "Merged" },
-  closed: { icon: "git-pull-request-closed", tone: "text-destructive-foreground", tint: "tint-destructive-foreground", says: "Closed pull request", word: "Closed" },
-};
-
-/** An icon and a name in the text's own size. */
+/** An icon and a name in the text's own size: a line as high as the font itself stands on the text's line. */
 function Label(props: { icon: IconName; label: string; tone: string; tint: string; pressed?: boolean }) {
   return (
     <>
       <Icon name={props.icon} size="sm" class={props.tint} />
-      <Text class={cx("min-w-0 shrink truncate text-sm font-medium", props.tone, props.pressed && "group-hover:underline")}>{props.label}</Text>
+      <Text class={cx("min-w-0 shrink truncate text-sm font-medium leading-[17px]", props.tone, props.pressed && "group-hover:underline")}>{props.label}</Text>
     </>
   );
 }
@@ -106,7 +100,7 @@ function AttachmentChip(props: { view: ChatView; context: ChatPromptContext; id:
   const open = () => {
     if (context.kind === "picture") show(view, asset, pictures());
     else if (asset.media) show(view, asset);
-    else void attempt(`Could not open ${context.title}`, openOutside(view, asset));
+    else openAttachment(props.id, context.title);
   };
   return (
     <ContextMenu
@@ -254,19 +248,7 @@ function PullChip(props: { context: ChatPromptContext; pull: ChatPull }) {
         </View>
       }
     >
-      <View class="max-w-80 gap-1">
-        <View class="flex-row items-center gap-1.5">
-          <Icon name={look.icon} size="sm" class={look.tint} />
-          <Text class="text-xs font-medium text-popover-foreground">{`Pull request #${pull.number}`}</Text>
-          <Text class={cx("text-xs font-medium", look.tone)}>{look.word}</Text>
-        </View>
-        <Text class="text-sm text-popover-foreground">{context.title}</Text>
-        <View class="flex-row items-center gap-1">
-          <Text class="min-w-0 shrink truncate font-mono text-2xs text-muted-foreground">{pull.head}</Text>
-          <Icon name="arrow-right" size="xs" />
-          <Text class="min-w-0 shrink truncate font-mono text-2xs text-muted-foreground">{pull.base}</Text>
-        </View>
-      </View>
+      <PullCard pull={{ ...pull, title: context.title }} />
     </HoverCard>
   );
 }
@@ -423,6 +405,7 @@ export function Chip(props: { view: ChatView; node: TextViewCustomNode; contexts
   const wide = kind === "quote" || kind === "template" || context?.quote || context?.kind === "excerpt";
   const chip = (): JSX.Element => {
     if (kind === "file") return <FileChip view={view} label={label} path={target} />;
+    if (kind === "pull") return <PullLink view={view} label={label} address={target} />;
     if (kind === "named-skill") return <NamedChip view={view} kind="skill" label={label} named={() => view.feed.skill(target)} />;
     if (kind === "named-model") return <NamedChip view={view} kind="model" label={label} named={() => view.feed.model(target)} source={source} />;
     if (kind === "quote") {
@@ -450,7 +433,7 @@ export function Chip(props: { view: ChatView; node: TextViewCustomNode; contexts
     return <Unavailable label={label} why="This context is no longer available." />;
   };
   return (
-    <View class={cx("max-w-full align-middle", wide && "w-full")} copyText={source}>
+    <View class={cx("max-w-full align-text-bottom", wide && "w-full")} copyText={source}>
       {chip()}
     </View>
   );

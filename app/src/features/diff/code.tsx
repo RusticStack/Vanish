@@ -2,7 +2,7 @@
 import { computed, effect, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { DiffView, type DiffDecoration, type DiffFile, type DiffLineRange, type DiffSeparator, type DiffViewRef } from "nsh/base";
 import type { ComparisonState, DiffHeader, Quote } from "vanish-native";
-import { Button, CommentCard, CommentForm, ContextMenu, cx, emptyQuery, FindBar, focusRing, Icon, tooltip, type FindQuery, type IconName, type IconTone } from "../../ui";
+import { Button, CommentCard, CommentForm, ContextMenu, cx, emptyQuery, FindBar, focusRing, Icon, onePage, tooltip, type FindQuery, type IconName, type IconTone } from "../../ui";
 import { attempt, codeFont, contextId, diffColors, DiffStat, draftContexts, draftKey, putContext, focusRegion, removeContext, setting, type ChatRef, type ReviewComment } from "../../shell/api";
 import { fileMenu, openFile } from "../../shell/files";
 import type { Shown } from "./comparison";
@@ -39,7 +39,8 @@ export function Code(props: {
   const state = props.shown.state;
   const drawing = computed(() => state().drawing);
   const text = computed(() => (drawing(), rust.text()));
-  const lines = signal<DiffLineRange | null>(null);
+  /** The lines selected on their numbers. */
+  let picked: DiffLineRange | null = null;
   const writing = signal<Quote | null>(null);
   // What is written stays while its lines are out of view.
   const written = signal("");
@@ -98,7 +99,7 @@ export function Code(props: {
     writing.set(quote);
     written.set("");
     view?.setSelectedLines(null);
-    lines.set(null);
+    picked = null;
   };
   const add = (comment: string) => {
     const quote = untracked(draft);
@@ -244,6 +245,7 @@ export function Code(props: {
                     accessible
                     accessibilityLabel={`Open ${now().path}`}
                     onMouseEnter={() => pointed.set(now().path)}
+                    onTouchStart={() => pointed.set(now().path)}
                     onFocus={() => pointed.set(now().path)}
                     onPress={() => show(now().path)}
                   >
@@ -339,8 +341,12 @@ export function Code(props: {
     };
   };
 
+  // One line waits for the button beside it: a press on a number can also be meant to copy the line.
+  const released = () => {
+    if (picked && picked.end > picked.start) write(picked);
+  };
   return (
-    <View class="min-h-0 min-w-0 flex-1">
+    <View class="min-h-0 min-w-0 flex-1" onTouchEnd={released}>
       <DiffView
         ref={(ref: DiffViewRef) => {
           view = ref;
@@ -350,7 +356,7 @@ export function Code(props: {
         testID="diff"
         accessibilityLabel="Changed lines"
         patch={text()}
-        layout={setting("diffLayout") === "split" ? "split" : "unified"}
+        layout={setting("diffLayout") === "split" && !onePage() ? "split" : "unified"}
         softWrap={props.wrap}
         indicators="bars"
         inline="none"
@@ -371,7 +377,7 @@ export function Code(props: {
             <CommentForm text={written} range={untracked(draft)?.label ?? ""} onCancel={() => writing.set(null)} onQuote={() => add("")} onSubmit={add} />
           </If>
         )}
-        onLineSelectionChange={(event) => lines.set(event.range)}
+        onLineSelectionChange={(event) => (picked = event.range)}
         onScroll={(event) => {
           props.shown.offset = event.offset.y;
         }}

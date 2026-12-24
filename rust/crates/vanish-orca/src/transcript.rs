@@ -11,7 +11,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::types::Provider;
 use crate::{Models, antigravity, claude, codex, files};
 
-/// `MAX_IMPORTED_MESSAGES` of the TypeScript importer.
+/// The newest messages kept of one conversation.
 const MAX_MESSAGES: usize = 200;
 /// Text held for one conversation.
 const MAX_TEXT_BYTES: usize = 8 * 1024 * 1024;
@@ -214,7 +214,7 @@ fn read_messages(provider: Provider, path: &Path) -> io::Result<History> {
     Ok(window.history(start > 0, first))
 }
 
-/// JavaScript's `text.replace(/^\s*\n/, "").trimEnd()`.
+/// The text without the blank lines at its start and the white space at its end.
 pub(crate) fn trim_blank_lines(text: &str) -> &str {
     let lead = text.len() - text.trim_start().len();
     let start = text[..lead].rfind('\n').map_or(0, |at| at + 1);
@@ -259,7 +259,7 @@ pub(crate) fn cut(text: &str, limit: usize) -> String {
 /// A prompt without the notes Orca puts around it, as far as they are clearly Orca's: at the start
 /// `<orca_context>` blocks and whole `[Orca: …]` lines, with the quoted block a data label opens; at
 /// the end `[Orca: …]` lines of their own paragraph. Notes whose extent is not marked stay, and so
-/// does a prompt that is nothing but notes. After Orca's `antigravity-orca-context-prefix.ts`.
+/// does a prompt that is nothing but notes.
 pub(crate) fn without_orca_notes(text: &str) -> &str {
     let mut rest = text;
     while let Some(end) = leading_note(rest.trim_start_matches(['\r', '\n'])) {

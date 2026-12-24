@@ -28,6 +28,8 @@ export function TextEditor(props: {
   wrap: boolean;
   /** Takes the keyboard as it appears. */
   focus: boolean;
+  /** Its lines can go to the agent with a comment. */
+  comments: boolean;
   /** The user changed the text. */
   onEdit: () => void;
   control: (control: TextControl) => void;
@@ -154,6 +156,7 @@ export function TextEditor(props: {
   let resting: number | null = null;
   let size = { width: 0, height: 0 };
   const selectionChanged = () => {
+    if (!props.comments) return;
     bar.set(null);
     if (resting !== null) clearTimeout(resting);
     const selection = props.document.selections?.at(-1);
@@ -179,10 +182,12 @@ export function TextEditor(props: {
 
   const query = signal<FindQuery | null>(null);
   const replacement = signal<string | null>(null);
-  const found = signal<{ count: number; current: number | null; error: string | null }>({ count: 0, current: null, error: null });
+  /** Null until the first search is over. */
+  const found = signal<{ count: number; current: number | null; error: string | null } | null>(null);
   const result = () => {
-    const { count, current, error } = found();
-    if (!query()?.text) return "";
+    const now = found();
+    if (!query()?.text || !now) return "";
+    const { count, current, error } = now;
     if (error) return "Invalid expression";
     if (count === 0) return "No results";
     const total = count >= 10_000 ? "10,000+" : String(count);
@@ -200,6 +205,7 @@ export function TextEditor(props: {
   };
   const closeFind = () => {
     query.set(null);
+    found.set(null);
     replacement.set(null);
     editor?.focus();
   };
@@ -273,7 +279,7 @@ export function TextEditor(props: {
           if (untracked(bar)) bar.set(null);
         }}
         onSearchChange={(event) => found.set({ count: event.result.count, current: event.result.current ?? null, error: event.result.error ?? null })}
-        onLineNumberPress={(event) => write({ first: event.line, last: event.line })}
+        onLineNumberPress={(event) => props.comments && write({ first: event.line, last: event.line })}
         onFindWithSelection={(event) => query.set({ ...emptyQuery, text: event.query })}
         onFocus={editable.onFocus}
         onBlur={editable.onBlur}
@@ -284,7 +290,7 @@ export function TextEditor(props: {
             ref={(input) => (field = input)}
             query={now()}
             result={result()}
-            invalid={now().text !== "" && (found().error !== null || found().count === 0)}
+            invalid={now().text !== "" && (found()?.error != null || found()?.count === 0)}
             replacement={replacement() ?? undefined}
             onReplacementChange={replacement.set}
             onReplace={() => editor?.replace(untracked(replacement) ?? "")}

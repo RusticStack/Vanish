@@ -22,10 +22,11 @@ providers.check_new();                                       // one check per ac
 
 - `registry`: the accounts and their snapshots (`subscribe`). A check runs at the start, when an
   account changes, after a sign-in, installation or update, and when a client asks. There is no
-  timer: an idle registry does nothing.
+  timer in here: the server's clock calls `check_on_time` while somebody uses Vanish.
 - `view`: what clients are sent (`statuses`, `refresh_request`).
 - `auth`: sign-in and sign-out, one at a time per sign-in folder. Closes the chats that use it.
 - `install`, `maintenance`: the vendors' own installers and update commands, only when asked.
+- `autoupdate`: runs those update commands without being asked, for who switched that on.
 - `adapters`: an adapter belongs to an id of the settings and looks up its account for each chat.
 - `models`: the list shipped with Vanish (`model-manifest.json`); it adds to what the programs list.
 - `skills`: skills and slash commands per folder, read once and on demand.
@@ -41,9 +42,8 @@ make an empty one. It is shown as signed out with the folder's path; signing in 
 ## Tests
 
 `cargo test -p vanish-providers` needs `node` on `PATH`. The programs are fakes in `tests/fake`, with
-temporary homes. `tests/fixtures` holds what today's TypeScript answered for the same fakes
-(`generate.ts`, `checks.ts` and `skills.ts` there, run from a copy in `apps/server`); snapshots, models and skills are compared
-field by field.
+temporary homes. `tests/fixtures` holds recorded answers for the same fakes; snapshots, models and
+skills are compared field by field.
 
 ## Left out, to keep vendor accounts safe
 
@@ -52,13 +52,14 @@ field by field.
 - Antigravity: the sign-in helper that reads its token file, its usage and the account's address.
 - Codex: the shared token broker and moving ChatGPT profiles between servers
   (`provider.chatgpt.*`), OpenAI's models endpoint, the originator override.
-- CLIProxyAPI, the model list fetched from another project, version lookups of our own, automatic
-  updates, private copies of the programs.
+- CLIProxyAPI, the model list fetched from another project, version lookups of our own (`npm` is
+  asked), private copies of the programs.
 
 ## Different from the TypeScript
 
-- No update is announced for a program its own installer put there; npm's is asked through `npm`.
-  "Update" is offered for both.
+- The newest version is asked through `npm`, also for a program its own installer put there: at most
+  every six hours, and only while automatic updates are on or somebody asks for the accounts. Without
+  `npm`, and for Antigravity, no update is announced. "Update" is offered for all.
 - Claude always signs in with the code its page shows. Sign in with ChatGPT needs a browser on the
   computer that runs the server.
 - The Codex process of a check stays 30 seconds for the next question, then ends.

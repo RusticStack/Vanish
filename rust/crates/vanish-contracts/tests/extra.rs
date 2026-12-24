@@ -64,14 +64,17 @@ fn server_config_digest_matches() {
     let fixtures = fixtures();
     let mut digests = 0;
     for case in cases(&fixtures, "configs") {
-        // A digest covers the names, so only a config without the original's can be compared.
-        let config = if let Ok(config) = ServerConfig::deserialize(&case["input"]) {
-            let digest = config.snapshot_digest().expect("a config is JSON");
-            assert_eq!(digest, case["digest"], "{}", case["input"]);
-            digests += 1;
-            config
-        } else {
-            read(&with_our_names(&case["input"]))
+        // A digest covers the names. Where one of the original's is more than text of the user, we
+        // do not know it: such a config is not read, or its installation is dropped.
+        let installed = &case["input"]["environment"]["capabilities"]["serverInstallation"];
+        let config = match ServerConfig::deserialize(&case["input"]) {
+            Ok(config) if with_our_names(installed) == *installed => {
+                let digest = config.snapshot_digest().expect("a config is JSON");
+                assert_eq!(digest, case["digest"], "{}", case["input"]);
+                digests += 1;
+                config
+            }
+            _ => read(&with_our_names(&case["input"])),
         };
         let unchanged =
             serde_json::to_value(config.snapshot_unchanged()).expect("an event is JSON");

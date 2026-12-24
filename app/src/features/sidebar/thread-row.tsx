@@ -273,7 +273,7 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
   const pointed = signal(false);
   const press = (modifiers: { control: boolean; shift: boolean }, clicks: number) => {
     if (untracked(renaming) === props.id) return;
-    if (modifiers.control) return toggleSelected(props.id);
+    if (modifiers.control || (onPhone() && untracked(selectionSize) > 0)) return toggleSelected(props.id);
     if (modifiers.shift) return selectTo(props.id);
     if (clicks === 2) return void renaming.set(props.id);
     openThread(chat());

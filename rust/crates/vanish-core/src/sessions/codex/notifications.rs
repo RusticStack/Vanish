@@ -588,6 +588,13 @@ impl State {
 
     /// `account/*`: the allowance Codex pushes.
     pub(super) fn account_notification(&mut self, method: &str, params: &Value) {
+        if method == "mcpServer/oauthLogin/completed" {
+            let sign_in = str_of(params, "name").and_then(|name| self.mcp_sign_ins.get(name));
+            if let Some(sign_in) = sign_in {
+                sign_in.end.send_replace(Some(params["success"] == true));
+            }
+            return;
+        }
         if method != "account/rateLimits/updated" {
             return;
         }

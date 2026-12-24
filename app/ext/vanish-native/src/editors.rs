@@ -48,6 +48,7 @@ impl Editors {
         server: String,
         path: String,
         editor: String,
+        is_file: bool,
         line: Option<u32>,
         column: Option<u32>,
     ) -> Result<Option<String>, String> {
@@ -59,7 +60,7 @@ impl Editors {
         let open = live::client()
             .and_then(|client| client.server(&server))
             .ok_or_else(|| "Not connected to a server.".to_owned())
-            .and_then(|server| editors::open(&server, editor, &path, place))?;
+            .and_then(|server| editors::open(&server, editor, &path, is_file, place))?;
         match open {
             Open::Visit(address) => Ok(Some(address)),
             Open::Ask(input) => {

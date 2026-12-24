@@ -2,7 +2,8 @@
 import { computed, signal, untracked, type Accessor, type Signal } from "nsh";
 import { ChatFeed, type ChatFoldKind, type ChatMark, type ChatRow, type ChatRowBody, type ChatState } from "vanish-native";
 import type { Asset } from "./assets";
-import { attempt, chatKey, liveList, liveValue, type ChatRef, type LiveList } from "../../shell/api";
+import { instanceState } from "../../shell/instance";
+import { attempt, chatKey, liveList, type ChatRef, type LiveList } from "../../shell/api";
 
 /** What a row of one kind holds. */
 export type RowData<K extends ChatRowBody["kind"]> = Extract<ChatRowBody, { kind: K }>["data"];
@@ -21,6 +22,8 @@ export interface ChatView {
   /** It stands in the right panel, not in the main area. */
   readonly embedded: boolean;
   state: Accessor<ChatState>;
+  /** The chat goes from the screen. */
+  end(): void;
   /** Opens or closes something; the row that was pressed stays where it is. */
   toggle(kind: ChatFoldKind, id: string): void;
   /** Told before anything opens or closes, so the list stops following its end. */
@@ -57,12 +60,14 @@ export function openView(chat: ChatRef | null, feed: ChatFeed, embedded: boolean
   if (!held || !chat) keptByChat.set(id, (held = new Map()));
   const states = held;
   const rows = liveList(feed);
+  const { state, end } = instanceState({ onChange: (hear) => feed.onState(hear), dispose: () => feed.dispose() }, () => feed.state());
   const view: ChatView = {
     chat,
     feed,
     rows,
     embedded,
-    state: liveValue({ now: () => feed.state(), onChange: (listener) => feed.onState(listener) }),
+    state,
+    end,
     toggle(kind, id) {
       view.hold();
       feed.toggle(kind, id);

@@ -1,5 +1,5 @@
-//! Turns a run of entries into rows (`deriveMessagesTimelineRows`). The same
-//! code builds the whole chat and each cached part of it.
+//! Turns a run of entries into rows. The same code builds the whole chat and each cached part of
+//! it.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -236,7 +236,7 @@ fn without_delegation_rows(entries: Vec<Entry>) -> Vec<Entry> {
         .collect()
 }
 
-/// The entries the settings show (`timelineRowEntries`).
+/// The entries the settings show.
 fn row_entries(input: &[Entry], chat: &Chat<'_>) -> Vec<Entry> {
     let blank = folds::superseded_blank_replies(input);
     let entries: Vec<&Entry> = input
