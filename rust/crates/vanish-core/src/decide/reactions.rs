@@ -1,13 +1,11 @@
 //! Server commands the reactions send that change one thread only: releasing held messages
-//! nobody reviews and the sessions of a finished task, and queueing a restart continuation again.
-//! Package D.
+//! nobody reviews, and queueing a restart continuation again. Package D.
 
 use std::collections::BTreeSet;
 
 use vanish_contracts::{
-    CommandId, DateTimeUtc, MessageId, OrchestrationV2Actor, OrchestrationV2ConversationMessage,
-    OrchestrationV2ProviderSessionStatus as SessionStatus, OrchestrationV2ProviderTurn,
-    OrchestrationV2RunStatus as RunStatus, RunId, ThreadId,
+    DateTimeUtc, MessageId, OrchestrationV2Actor, OrchestrationV2ConversationMessage,
+    OrchestrationV2ProviderTurn, OrchestrationV2RunStatus as RunStatus, RunId, ThreadId,
 };
 
 use super::plan::PlanBuilder;
@@ -70,62 +68,6 @@ fn release_holds(
             .run(&released.id)
             .instance(&released.provider_instance_id);
         plan.push(meta, EventBody::RunUpdated(Box::new(released)));
-    }
-    Ok(())
-}
-
-/// A finished delegate otherwise keeps its provider process until the idle timeout
-/// (`releaseFinishedDelegateSessions`). A follow-up that came meanwhile keeps the process too.
-fn release_sessions(
-    plan: &mut PlanBuilder<'_>,
-    command_id: &CommandId,
-    thread_id: &ThreadId,
-) -> Result<(), Error> {
-    let view = plan.decision().view;
-    // Background tasks nobody awaits still die with the process.
-    if view
-        .provider_threads(thread_id)?
-        .iter()
-        .any(|thread| !thread.pending_background_tasks.is_empty())
-        || view.run_window(thread_id, &[])?.iter().any(|run| {
-            matches!(
-                run.status,
-                RunStatus::Queued
-                    | RunStatus::Preparing
-                    | RunStatus::Starting
-                    | RunStatus::Running
-                    | RunStatus::Waiting
-            )
-        })
-    {
-        return Ok(());
-    }
-    let facts = plan.decision().facts;
-    for session in view.provider_sessions(thread_id)?.iter() {
-        // Shared processes unload their threads themselves; only a per-thread process lingers.
-        if matches!(
-            session.status,
-            SessionStatus::Stopped | SessionStatus::Error
-        ) || session
-            .capabilities
-            .sessions
-            .supports_multiple_provider_threads_per_session
-        {
-            continue;
-        }
-        // A resumed subagent or a command past its wait limit can still report.
-        if facts.sessions.get(&session.id).is_some_and(|facts| {
-            facts.has_background_work || facts.running_detached_command == Some(true)
-        }) {
-            continue;
-        }
-        super::runs::detach_session(
-            plan,
-            command_id,
-            session,
-            thread_id,
-            Some("Delegated task finished."),
-        )?;
     }
     Ok(())
 }
@@ -196,10 +138,6 @@ fn retry_continuation(
 pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<(), Error> {
     match command {
         Command::Server(server) => match server.as_ref() {
-            ServerCommand::DelegatedTaskSessionsRelease {
-                command_id,
-                thread_id,
-            } => release_sessions(plan, command_id, thread_id),
             ServerCommand::ThreadHoldsRelease {
                 thread_id,
                 completed_run_id,

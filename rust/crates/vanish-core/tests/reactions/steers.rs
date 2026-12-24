@@ -74,7 +74,7 @@ async fn a_steer_waits_for_its_turn_to_run() -> Outcome {
 }
 
 /// The server ends before the agent took the turn the steer is for. After a crash the user looks at
-/// what never reached the agent; their next message lets it go, in the order it was written.
+/// what never reached the agent; their next message starts, and lets the rest follow in its order.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_waiting_steer_survives_a_restart() -> Outcome {
     let server = Server::new(json!({})).await?;
@@ -113,7 +113,7 @@ async fn a_waiting_steer_survives_a_restart() -> Outcome {
         turn.complete().await;
     }
     server.stays_quiet().await;
-    assert_eq!(given, ["Do the work.", STEER, "Go on."]);
+    assert_eq!(given, ["Go on.", "Do the work.", STEER]);
     Ok(())
 }
 

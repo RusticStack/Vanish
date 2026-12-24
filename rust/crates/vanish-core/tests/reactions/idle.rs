@@ -11,9 +11,10 @@ use super::server::{Call, Outcome, Server};
 async fn a_finished_task_is_archived_once_its_parent_has_the_result() -> Outcome {
     let mut server = Server::new(json!({})).await?;
     server.share_process(Duration::from_secs(1));
+    server.take_no_steers();
     let (parent, parent_turn) = server.working("parent").await?;
     let child_turn = server
-        .delegate(&parent_turn, "Review it.", "settled_only")
+        .delegate(&parent_turn, "Review it.", "always")
         .await?;
     let child = child_turn.thread_id().clone();
     child_turn.say("Looks good.").await;
@@ -38,14 +39,21 @@ async fn a_finished_task_is_archived_once_its_parent_has_the_result() -> Outcome
 #[tokio::test(flavor = "multi_thread")]
 async fn an_idle_thread_compacts_once_before_its_cache_expires() -> Outcome {
     let chosen = json!({ "idleCompaction": "beforeCacheExpires" });
-    for (settings, tokens) in [
-        (json!({}), 250_000),
-        (chosen.clone(), 150_000),
-        (chosen, 250_000),
+    for (settings, tokens, limited) in [
+        (json!({}), 250_000, false),
+        (chosen.clone(), 150_000, false),
+        (chosen.clone(), 250_000, true),
+        (chosen, 250_000, false),
     ] {
-        let compacts = settings != json!({}) && tokens > 200_000;
+        let compacts = settings != json!({}) && tokens > 200_000 && !limited;
         let mut server = Server::new(settings).await?;
         let (_, turn) = server.working("chat").await?;
+        if limited {
+            // Another chat of the account met its limit.
+            let (_, other) = server.working("other").await?;
+            let reset = server.in_time(Duration::from_hours(3));
+            other.reach_limit(Some(reset)).await;
+        }
         turn.fill_context(tokens, server.in_time(Duration::from_mins(60)))
             .await;
         turn.complete().await;
@@ -63,6 +71,10 @@ async fn an_idle_thread_compacts_once_before_its_cache_expires() -> Outcome {
             server.stays_quiet().await;
             server.skip(Duration::from_mins(59));
         }
+        server.stays_quiet().await;
+        let mut server = server.crash().await.start().await?;
+        server.stays_quiet().await;
+        server.skip(Duration::from_mins(59));
         server.stays_quiet().await;
     }
     Ok(())

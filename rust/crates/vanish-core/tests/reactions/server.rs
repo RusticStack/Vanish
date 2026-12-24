@@ -1036,7 +1036,7 @@ impl Server {
         self.read(|conn| {
             Ok(conn.query_row(
                 "SELECT count(*) FROM outbox WHERE status IN ('pending', 'running')
-                   AND available_at <= (SELECT max(created_at) + 60000 FROM outbox)",
+                   AND available_at <= (SELECT max(created_at) + 30000 FROM outbox)",
                 [],
                 |row| row.get(0),
             )?)

@@ -146,11 +146,10 @@ fn route(command: &Command) -> Planner {
             | S::DelegatedTaskRemoteComplete { .. }
             | S::DelegatedTaskRemoteStop { .. }
             | S::DelegatedTaskFinalize { .. }
+            | S::DelegatedTaskSessionsRelease { .. }
             | S::DelegatedTaskDeliverySettle { .. }
             | S::DelegatedTaskDeliveryReopen { .. } => delegation::decide,
-            S::DelegatedTaskSessionsRelease { .. }
-            | S::ThreadHoldsRelease { .. }
-            | S::RestartContinuationRetry { .. } => reactions::decide,
+            S::ThreadHoldsRelease { .. } | S::RestartContinuationRetry { .. } => reactions::decide,
             S::ThreadHandoffUpdate { .. } => handoff::decide,
         },
     }

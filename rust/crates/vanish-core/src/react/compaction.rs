@@ -1,6 +1,7 @@
 //! Idle compaction (`IdleCompactionService.ts`): sends `/compact` to an idle Claude thread shortly
 //! before its prompt cache expires, or at once when its scheduled task fires again after that. It
-//! costs a turn, so only the user's setting starts it. The wait is in memory: a restart skips it.
+//! costs a turn, so only the user's setting starts it, and not on an account that is at its limit.
+//! The wait is in memory: a restart skips it.
 
 use std::sync::Arc;
 
@@ -15,6 +16,7 @@ use super::{Reactors, Timer, Waiting};
 use crate::decide::idle_compaction::{Window, window};
 use crate::decide::view::View;
 use crate::model::{BoxFuture, Error};
+use crate::recovery::active_usage_limits;
 use crate::threads::instance_enabled;
 
 /// When a scheduled task writes into the same conversation of a thread again; `None` when it does
@@ -23,6 +25,7 @@ pub type NextRun =
     Arc<dyn Fn(ScheduledTaskId, ThreadId) -> BoxFuture<'static, Option<DateTimeUtc>> + Send + Sync>;
 
 struct Idle {
+    account: ProviderInstanceId,
     window: Window,
     /// The scheduled task that sent the run.
     task: Option<ScheduledTaskId>,
@@ -71,6 +74,13 @@ impl Reactors {
         }
         // The thread is busy until the capture commits, which reports the run again.
         if idle.capturing {
+            return Ok(());
+        }
+        // The TypeScript server sent it all the same, straight into the limit.
+        let limits = (self.env.store)
+            .read(move |conn| active_usage_limits(conn, now))
+            .await?;
+        if (limits.iter()).any(|limit| limit.provider_instance_id == idle.account) {
             return Ok(());
         }
         // One compaction for each run, also when it is reported twice.
@@ -123,6 +133,7 @@ fn read_idle(
         return Ok(None);
     };
     Ok(Some(Idle {
+        account: instance_id.clone(),
         window,
         task,
         before_expiry,
