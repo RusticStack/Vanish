@@ -4,6 +4,7 @@ import { cleanup, computed, effect, keymap, signal, untracked, View, type PasteE
 import { Editor, type EditorDecoration, type EditorPosition, type EditorRef } from "nsh/base";
 import { editableFocus, trackEditable } from "../../ui";
 import { draft, setDraft } from "../../shell/api";
+import type { ChatScroll } from "../../shell/chat-scroll";
 import type { Suggestion } from "./data";
 import { CHIP_BEFORE, chipsOf, continueList, isListItem, lineOf, triggerAt, type Trigger } from "./logic";
 
@@ -46,6 +47,8 @@ export interface FieldProps {
   onPaste: (paste: PasteEvent, plain: boolean) => boolean;
   /** The message the user sent `steps` ago. */
   recall: (steps: number) => Promise<string | null>;
+  /** False when there is no chat to scroll. */
+  onScrollChat: (to: ChatScroll) => boolean;
   onFocus: () => void;
   onBlur: () => void;
   ref: (field: FieldHandle | null) => void;
@@ -167,6 +170,13 @@ export function Field(props: FieldProps) {
   };
   const recalling = computed(() => empty() || recalled()?.text === draft(key));
 
+  /** The page keys move the text while it goes on in that direction, and then the chat. */
+  const page = async (step: -1 | 1) => {
+    const { start, end } = await editor!.visibleRange();
+    const all = step < 0 ? start.line === 0 && start.column === 0 : (await editor!.positionToOffset(end)) >= text.length;
+    if (!all || !props.onScrollChat(step < 0 ? "pageUp" : "pageDown")) editor!.run(step < 0 ? "movePageUp" : "movePageDown");
+  };
+
   effect(() => {
     if (!focused()) return;
     const bind = (keys: Record<string, () => void>, repeat = false) => cleanup(keymap.bind(keys, { when: "always", overFocused: true, repeat }));
@@ -188,6 +198,8 @@ export function Field(props: FieldProps) {
       tab: () => (isListItem(lineOf(text, caret.line)) ? editor!.run("indent") : props.onLeave(1)),
       "shift+tab": () => (isListItem(lineOf(text, caret.line)) ? editor!.run("outdent") : props.onLeave(-1)),
     });
+    bind({ pageup: () => void page(-1), pagedown: () => void page(1) }, true);
+    if (empty()) bind({ home: () => void props.onScrollChat("start"), end: () => void props.onScrollChat("end") });
     if (chipBefore() > 0) {
       const length = chipBefore();
       bind({ backspace: () => editor!.edit([{ range: { start: { line: caret.line, column: caret.column - length }, end: caret }, text: "" }]) });

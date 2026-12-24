@@ -5,6 +5,7 @@ mod shape;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use nsh_core::prelude::*;
@@ -157,7 +158,7 @@ fn picture_places(project: &str) -> Option<Vec<Place>> {
     Some(shape::places(entry))
 }
 
-fn connected() -> Result<Rc<Client>, String> {
+fn connected() -> Result<Arc<Client>, String> {
     live::client().ok_or_else(|| "Not connected to a server.".to_owned())
 }
 
