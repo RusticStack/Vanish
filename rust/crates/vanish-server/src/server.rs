@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use vanish_assets::Assets;
 use vanish_core::dispatch::Dispatcher;
-use vanish_core::dispatch::launch::Launches;
+use vanish_core::dispatch::launch::{LaunchHost, Launches};
 use vanish_core::effects::Effects;
 use vanish_core::model::SettingsSource as _;
 use vanish_core::recovery;
@@ -27,6 +27,7 @@ use vanish_git::checkpoint::Checkpoints;
 use vanish_github::clone::CloneTracker;
 use vanish_github::{GhProgram, GitHub};
 use vanish_http::secrets::{SecretError, SecretStore};
+use vanish_mcp::{Mcp, Services};
 use vanish_http::{Body, Limits, ListenError, ServerOptions};
 use vanish_machine::{Editors, HostResources, LocalServers, Processes};
 use vanish_providers::registry::Providers;
@@ -55,6 +56,7 @@ use crate::host::chats::ChatHost;
 use crate::host::cleanup::CleanupHost;
 use crate::host::core::{CoreHost, Policy, Preparing};
 use crate::host::launch::ChatStarts;
+use crate::host::mcp::ToolHost;
 use crate::host::projects::{Overrides, ProjectsHost};
 use crate::host::records::{CurrentSettings, Records};
 use crate::host::secret_requests::SecretRequests;
@@ -70,7 +72,7 @@ use crate::methods::providers;
 use crate::replay::{self, Replay};
 use crate::rpc::{Connection, blocking};
 use crate::stopping::Stopping;
-use crate::tools::Tools;
+use crate::tools::{Offer, Tools};
 use crate::{VERSION, awake, logs};
 
 /// How long background work may take to end.
@@ -134,7 +136,7 @@ pub enum StartError {
 /// Everything the methods work with.
 pub(crate) struct Server {
     pub(crate) paths: DataPaths,
-    pub(crate) environment: Environment,
+    pub(crate) environment: Arc<Environment>,
     pub(crate) settings: Arc<Settings>,
     pub(crate) keybindings: Arc<Keybindings>,
     pub(crate) lifecycle: Lifecycle,
@@ -142,13 +144,14 @@ pub(crate) struct Server {
     pub(crate) records: Records,
     pub(crate) disk: Disk,
     pub(crate) background: Arc<Background>,
-    pub(crate) source: Source,
+    pub(crate) source: Arc<Source>,
     pub(crate) terminals: TerminalManager,
     pub(crate) clones: CloneTracker,
     pub(crate) usage: Usage,
     pub(crate) core: Core,
     pub(crate) assets: Assets,
-    pub(crate) machine: Machine,
+    pub(crate) machine: Arc<Machine>,
+    pub(crate) launch_host: Arc<dyn LaunchHost>,
     pub(crate) effects: Effects,
     pub(crate) setups: WorktreeSetups,
     pub(crate) cleanup: StorageCleanup<CleanupHost>,
@@ -161,6 +164,7 @@ pub(crate) struct Server {
     pub(crate) identities: Arc<RepositoryIdentities>,
     pub(crate) providers: Providers,
     pub(crate) threads: Threads,
+    pub(crate) tools: Arc<Tools>,
     pub(crate) secrets: Arc<SecretRequests>,
     pub(crate) asked_to_end: Notify,
     pub(crate) scheduled: ScheduledTasks,
@@ -383,7 +387,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         Arc::clone(&wake),
         workflow::Config {
             directory: paths.workflows_dir.clone(),
-            github,
+            github: github.clone(),
         },
     )
     .await?;
@@ -500,19 +504,20 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         vanish_workspace::paths::text(&paths.base_dir),
         tokio::runtime::Handle::current(),
     );
+    let launch_host: Arc<dyn LaunchHost> = Arc::new(ChatStarts {
+        records: records.clone(),
+        driver: disk.driver.clone(),
+        task_folders: Arc::clone(&disk.task_folders),
+        clones: clones.clone(),
+        managed: Arc::clone(workspaces.folders()),
+        setup_scripts,
+        terminals: terminals.clone(),
+        providers: providers.clone(),
+        stop: stop.clone(),
+    });
     let launches = Launches::new(
         Dispatcher::clone(&core.dispatcher),
-        Arc::new(ChatStarts {
-            records: records.clone(),
-            driver: disk.driver.clone(),
-            task_folders: Arc::clone(&disk.task_folders),
-            clones: clones.clone(),
-            managed: Arc::clone(workspaces.folders()),
-            setup_scripts,
-            terminals: terminals.clone(),
-            providers: providers.clone(),
-            stop: stop.clone(),
-        }),
+        Arc::clone(&launch_host),
         setups.clone(),
     );
     // The projects behind a launch ask the schedules, which ask this host.
@@ -527,6 +532,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         },
         providers,
         threads,
+        tools: Arc::new(Tools::new(records.clone())),
         projects,
         workspaces,
         identities,
@@ -541,7 +547,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             checkpoints: Checkpoints::new(disk.git.clone()),
         },
         paths,
-        environment,
+        environment: Arc::new(environment),
         settings,
         keybindings,
         lifecycle: Lifecycle::default(),
@@ -549,13 +555,14 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         records,
         disk,
         background,
-        source,
+        source: Arc::new(source),
         terminals,
         clones,
         usage,
         core,
         assets,
-        machine,
+        launch_host,
+        machine: Arc::new(machine),
         secrets,
         asked_to_end: Notify::new(),
         scheduled,
@@ -573,8 +580,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     if recovered.threads > 0 {
         tracing::info!(?recovered, "took up what the last run left");
     }
-    let tools = Arc::new(Tools::new(server.records.clone()));
-    let accounts = start_core(&server, replay, &tools);
+    let accounts = start_core(&server, replay);
     server.spawn(vanish_workflows::run_timer(
         server.scheduled.clone(),
         server.workflows.clone(),
@@ -624,8 +630,15 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         }
     };
 
-    tools.offer(None);
     let descriptor = server.environment.descriptor();
+    // Behind a socket file agents have no address to reach their tools at.
+    let origin = options.socket.is_none().then(|| address.clone());
+    let offer = origin.and_then(|origin| {
+        agents_tools(&server, github, &descriptor, origin)
+            .inspect_err(|error| tracing::error!(error, "agents get no tools of Vanish"))
+            .ok()
+    });
+    server.tools.offer(offer);
     server
         .lifecycle
         .welcome(&descriptor, &server.environment.home.to_string_lossy());
@@ -641,8 +654,48 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     })
 }
 
+/// Vanish's own tools, for the agents of its chats.
+fn agents_tools(
+    server: &Arc<Server>,
+    github: GitHub,
+    descriptor: &Value,
+    origin: String,
+) -> Result<Offer, String> {
+    let descriptor = serde_json::from_value(descriptor.clone()).map_err(|error| error.to_string())?;
+    let endpoint = format!("{origin}{}", crate::routes::MCP);
+    let mcp = Mcp::new(Services {
+        threads: server.threads.clone(),
+        launches: server.intake.launches.clone(),
+        tasks: server.scheduled.clone(),
+        workflows: server.workflows.clone(),
+        projects: server.projects.clone(),
+        workspaces: server.workspaces.clone(),
+        assets: server.assets.clone(),
+        settings: Arc::clone(&server.settings),
+        source: server.source.control.clone(),
+        clones: server.clones.clone(),
+        host: Arc::new(ToolHost {
+            environment: Arc::clone(&server.environment),
+            sessions: Arc::clone(&server.core.sessions),
+            providers: server.providers.clone(),
+            launch: Arc::clone(&server.launch_host),
+            source: Arc::clone(&server.source),
+            github,
+            machine: Arc::clone(&server.machine),
+            secrets: Arc::clone(&server.secrets),
+            descriptor,
+            origin,
+            runtime: tokio::runtime::Handle::current(),
+        }),
+    });
+    Ok(Offer {
+        mcp: Arc::new(mcp.map_err(|error| error.to_string())?),
+        endpoint,
+    })
+}
+
 /// What follows from commands, once recovery has run.
-fn start_core(server: &Arc<Server>, replay: bool, tools: &Arc<Tools>) -> [JoinHandle<()>; 2] {
+fn start_core(server: &Arc<Server>, replay: bool) -> [JoinHandle<()>; 2] {
     let replay = replay
         .then(|| Replay::new(server.core.env.clone()))
         .and_then(|agent| {
@@ -657,7 +710,7 @@ fn start_core(server: &Arc<Server>, replay: bool, tools: &Arc<Tools>) -> [JoinHa
         &server.core.sessions,
         server.core.env.clone(),
         providers::Chats {
-            mcp: Arc::clone(tools) as _,
+            mcp: Arc::clone(&server.tools) as _,
             attachments_dir: server.paths.attachments_dir.clone(),
             settings: Arc::clone(&server.settings),
             replay: replay.map(|agent| Arc::new(agent) as _),

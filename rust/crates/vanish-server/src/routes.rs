@@ -16,6 +16,8 @@ use vanish_workflows::{HookHttpRequest, handle_hook};
 use crate::server::Server;
 
 /// Ends the server as Ctrl+C does. For the app on this PC, which decides when it quits.
+/// The tools of agents.
+pub(crate) const MCP: &str = "/mcp";
 const SHUTDOWN: &str = "/api/shutdown";
 const UPLOADS: &str = "/api/attachments/upload/";
 const HOOKS: &str = "/api/hooks/";
@@ -49,6 +51,15 @@ pub(crate) async fn answer(server: Arc<Server>, request: Request<Incoming>) -> R
         }
         server.asked_to_end.notify_one();
         return empty(StatusCode::ACCEPTED);
+    }
+    if path == MCP {
+        // Agents run on this PC and carry a token of their chat.
+        return match server.tools.mcp() {
+            Some(mcp) if request.extensions().get::<FromThisPc>().is_some() => {
+                Arc::clone(mcp).handle(request).await
+            }
+            _ => empty(StatusCode::NOT_FOUND),
+        };
     }
     if path.starts_with(vanish_http::ASSETS) || path.starts_with(UPLOADS) {
         return server.assets.answer(request).await;

@@ -30,6 +30,8 @@ pub(crate) struct ToolHost {
     pub(crate) github: GitHub,
     pub(crate) machine: Arc<Machine>,
     pub(crate) secrets: Arc<SecretRequests>,
+    /// As it was at the start; only the name can change.
+    pub(crate) descriptor: ExecutionEnvironmentDescriptor,
     pub(crate) origin: String,
     pub(crate) runtime: Handle,
 }
@@ -99,7 +101,10 @@ impl Host for ToolHost {
     }
 
     fn environment(&self) -> BoxFuture<'_, ExecutionEnvironmentDescriptor> {
-        Box::pin(std::future::ready(self.environment.typed()))
+        Box::pin(std::future::ready(ExecutionEnvironmentDescriptor {
+            label: self.environment.label(),
+            ..self.descriptor.clone()
+        }))
     }
 
     fn machine(&self) -> BoxFuture<'_, (HostResourcesSnapshot, HostPressure)> {
