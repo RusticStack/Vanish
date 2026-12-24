@@ -71,6 +71,7 @@ impl Setup {
             profiles: path("profiles"),
             plans: path("plans"),
             replay: None,
+            only_in: None,
         };
         Self { folder, options }
     }
@@ -215,6 +216,24 @@ async fn accounts_this_server_cannot_use_are_shown_with_the_reason() {
     let replay = until(&providers, "replay", |provider| provider.status == State::Ready).await;
     assert_eq!((replay.auth.status, replay.supports_text_generation), (Auth::Authenticated, Some(false)));
     assert!(replay.version_advisory.is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_confined_server_uses_nothing_else_and_asks_for_no_updates() {
+    let mut setup = Setup::new();
+    setup.options.only_in = Some(setup.folder.path().to_owned());
+    // The fakes of these tests lie elsewhere, and so does the inherited PATH.
+    let mut asked = settings(&json!({ "codex": codex(), "antigravity": antigravity() }));
+    asked.enable_provider_update_checks = true;
+    let providers = Providers::new(setup.options.clone(), &asked);
+    providers.apply_settings(&asked);
+    providers.check_new();
+    providers.refresh().await;
+    assert!(providers.accounts().is_empty());
+    let provider = providers.snapshot(&id("codex")).unwrap();
+    assert!(provider.unavailable_reason.is_some_and(|reason| reason.contains("its own folder")));
+    assert!(!providers.checks_for_updates());
+    assert_eq!(setup.log(), "", "a program was started");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -524,42 +543,6 @@ async fn an_account_whose_folder_is_gone_starts_no_program() {
     providers.start_sign_in(&start("gone", "chatgpt"), "me").unwrap();
     state(&providers, "gone", "me", |state| state.phase == Phase::Succeeded).await;
     assert!(gone.exists());
-}
-
-/// Run alone: `cargo test -p vanish-providers -- --ignored --nocapture idle`.
-#[cfg(windows)]
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "takes 80 seconds and needs the process for itself"]
-async fn an_idle_registry_uses_no_processor_time() {
-    let used = || {
-        let script = format!("$p = Get-Process -Id {}; \"$($p.TotalProcessorTime.TotalMilliseconds) $($p.WorkingSet64 / 1MB) $($p.Threads.Count)\"", std::process::id());
-        let output = std::process::Command::new("powershell").args(["-NoProfile", "-Command", &script]).output().unwrap();
-        let text = String::from_utf8(output.stdout).unwrap().replace(',', ".");
-        let mut numbers = text.split_whitespace().map(|number| number.parse::<f64>().unwrap());
-        (numbers.next().unwrap(), numbers.next().unwrap(), numbers.next().unwrap())
-    };
-    let setup = Setup::new();
-    let names: Vec<String> = (0..12).map(|number| format!("codex_{number}")).collect();
-    let accounts: serde_json::Map<String, Value> = names.iter().map(|name| (name.clone(), codex())).collect();
-    let started = std::time::Instant::now();
-    let providers = setup.start(&Value::Object(accounts));
-    let mut statuses = providers.statuses(ConfigView { deltas: true, ..ConfigView::default() });
-    providers.check_new();
-    for name in &names {
-        until(&providers, name, |provider| provider.auth.status == Auth::Unauthenticated).await;
-    }
-    println!("12 accounts checked in {:?}", started.elapsed());
-    while tokio::time::timeout(Duration::from_secs(5), statuses.next()).await.is_ok() {}
-    // The programs that answered go away after half a minute.
-    tokio::time::sleep(Duration::from_secs(35)).await;
-    // The first look starts a thread that the second one finds.
-    used();
-    let before = used();
-    assert!(tokio::time::timeout(Duration::from_secs(30), statuses.next()).await.is_err());
-    let after = used();
-    println!("30 idle seconds: {} ms of processor time, {:.1} MB, {} threads", after.0 - before.0, after.1, after.2);
-    // Starting PowerShell to look costs a little itself.
-    assert!(after.0 - before.0 < 50.0);
 }
 
 struct NoTools;

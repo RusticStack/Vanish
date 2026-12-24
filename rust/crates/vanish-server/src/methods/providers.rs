@@ -62,6 +62,7 @@ pub(crate) fn open(paths: &DataPaths, home: &Path, settings: &Settings, replay: 
         profiles: folder.join("antigravity"),
         plans: folder.join("chatgpt"),
         replay,
+        only_in: None,
     };
     Ok(Providers::new(options, &settings))
 }
