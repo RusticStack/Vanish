@@ -3,7 +3,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use http::{Request, Response};
@@ -96,6 +96,8 @@ pub struct Options {
     pub port: u16,
     /// Listen on this socket file and nowhere else.
     pub socket: Option<PathBuf>,
+    /// A service of this computer started it, so it goes on when the app quits.
+    pub is_service: bool,
 }
 
 impl Options {
@@ -105,6 +107,7 @@ impl Options {
             base_dir: None,
             port,
             socket: None,
+            is_service: false,
         }
     }
 }
@@ -194,6 +197,9 @@ pub(crate) struct Server {
     pub(crate) tasks: TaskTracker,
     pub(crate) stop: CancellationToken,
     connections: AtomicU64,
+    /// How many of them are open.
+    pub(crate) connected: AtomicU32,
+    pub(crate) is_service: bool,
 }
 
 impl Server {
@@ -258,6 +264,7 @@ impl vanish_http::App for Door {
 
     fn rpc(&self) -> Arc<Connection> {
         let number = self.0.connections.fetch_add(1, Ordering::Relaxed);
+        self.0.connected.fetch_add(1, Ordering::Relaxed);
         Arc::new(Connection {
             server: Arc::clone(&self.0),
             id: format!("connection-{number}"),
@@ -669,6 +676,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         effects,
         setups,
         connections: AtomicU64::new(1),
+        connected: AtomicU32::new(0),
+        is_service: options.is_service,
     });
     watch_files(&server);
     // Before anybody can ask for a turn, or it would end what they just started.
@@ -797,6 +806,8 @@ fn agents_tools(
         workspaces: server.workspaces.clone(),
         assets: server.assets.clone(),
         settings: Arc::clone(&server.settings),
+        secrets: SecretStore::open(&server.paths.secrets_dir).map_err(|error| error.to_string())?,
+        sessions: Arc::clone(&server.core.sessions),
         source: server.source.control.clone(),
         clones: server.clones.clone(),
         host: Arc::new(ToolHost {

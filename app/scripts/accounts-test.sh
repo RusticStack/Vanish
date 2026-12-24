@@ -58,7 +58,7 @@ if real "$without"; then
   echo "an orca or tailscale program is in the PATH of the test: $without" >&2
   exit 1
 fi
-env -u VANISH_SERVER PATH="$without" HOME="$home" USERPROFILE="$home" APPDATA="$home/AppData/Roaming" \
+env -u VANISH_SERVER -u VANISH_REAL_ACCOUNTS -u CLAUDE_CONFIG_DIR -u CODEX_HOME -u ORCA_HOME PATH="$without" HOME="$home" USERPROFILE="$home" APPDATA="$home/AppData/Roaming" \
   LOCALAPPDATA="$home/AppData/Local" XDG_CONFIG_HOME="$home/.config" \
   NSH_HOME="${NSH_HOME:-$(windows "${USERPROFILE:-$HOME}")/.nsh}" \
   VANISH_HOME="$(windows "$folder/data")" VANISH_SERVER_BIN="$(windows "$folder/none")" \

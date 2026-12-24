@@ -34,6 +34,9 @@ Start: folders, owner lock, log, database, settings, hosts, tasks and workflows,
 Stop: the published address goes, the door closes, workflows close, background work, terminals, the
 log, the database, the lock. Whoever started the server can wait for the lock.
 
+`server.getQuitEffects` (not in the TypeScript server) tells the app what would stop with the server when
+its last window closes. A server started with `--service` answers that it goes on.
+
 While nobody is connected and no chat works, only file watches and the next due task are waited for.
 
 ## Which accounts it uses
@@ -47,10 +50,10 @@ A development build does not use Tailscale either: it listens on 127.0.0.1 only 
 the tailnet, unless `VANISH_TAILNET=1` is set, which is for the owner of the tailnet to decide.
 
 `VANISH_FAKE_PROGRAMS=<absolute folder>` lets a development build run fakes of the vendors' programs:
-`codex`, `claude` and `agy` directly in the folder, and `claude-worker/worker.mjs` in place of
+`codex`, `claude`, `agy` and `gh` directly in the folder, and `claude-worker/worker.mjs` in place of
 Claude's worker. `<folder>/home` is the home folder of the server and of every account. Of its own
 variables it hands on none that could name a program, a folder or a key; an account that leads
-outside of the folder is refused; nothing is fetched by itself. `tests/orca.rs` shows how to use it.
+outside of the folder is refused; nothing is fetched by itself. `tests/orca.rs` shows how to use it, `tests/pull_requests.rs` with `gh`.
 
 With the replay agent alone the server does not follow the pull requests of chats either, so it leaves
 the GitHub account of its user alone.
@@ -77,7 +80,6 @@ capability is announced only when its methods work (`environment`).
 | Methods | |
 | --- | --- |
 | `preview.*`, `subscribePreviewEvents` | come with the browser |
-| `mcpGateway.*`, `provider.mcpSignIn.*` | later: signing in to the user's MCP servers |
 | `provider.chatgpt.*` | later: a second ChatGPT profile |
 | `server.listTextGeneratorModels` | dropped with the text generators that need a key |
 | `server.checkSecretSource` | dropped with secrets from password managers |
