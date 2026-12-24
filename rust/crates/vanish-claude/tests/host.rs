@@ -104,6 +104,31 @@ async fn one_worker_serves_accounts_side_by_side() {
     );
 }
 
+/// The SDK puts a settings object on the command line, where other programs can read it.
+#[tokio::test]
+async fn settings_reach_the_program_in_a_file_that_leaves_with_the_session() {
+    let claude = common::fake_worker(Duration::from_secs(60));
+    let mut session = open(&claude, common::account(&[]), |o| {
+        o.settings
+            .insert("apiKeyHelper".to_owned(), json!("print-my-key"));
+    })
+    .await;
+    let reply = run(&mut session, "settings").await;
+    let (path, content): (std::path::PathBuf, String) =
+        serde_json::from_str(&reply).expect("a path and its content");
+    let settings: Value = serde_json::from_str(&content).expect("settings");
+    assert_eq!(settings["apiKeyHelper"], "print-my-key");
+    drop(session);
+    let gone = async {
+        while path.exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), gone)
+        .await
+        .expect("the file is removed");
+}
+
 #[tokio::test]
 async fn a_crash_closes_every_session_and_the_next_one_gets_a_new_worker() {
     let claude = common::fake_worker(Duration::from_secs(60));
