@@ -1,6 +1,7 @@
 // What the providers page and the first run know about the owner's accounts, and what they can ask
 // for. Names follow packages/contracts (ServerProvider, ProviderAuthState, ProviderInstallState,
 // ServerProviderUsageLimits). Times are epoch milliseconds.
+import type { Accessor } from "nsh";
 import type { Provider } from "../../../shell/api";
 
 export interface AccountModel {
@@ -41,8 +42,9 @@ export interface UsageLimits {
 
 /** A newer version of the vendor's program, and how an update of it goes. */
 export interface ProgramUpdate {
-  latestVersion: string;
-  /** Null when the program was installed in a way Vanish cannot update. */
+  /** Null when only the program knows. */
+  latestVersion: string | null;
+  /** False when the program was installed in a way Vanish cannot update. */
   canUpdate: boolean;
   /** What to run by hand instead. */
   command: string | null;
@@ -69,6 +71,8 @@ export interface Account {
   /** Something differs from how it came, so a reset does something. */
   changed: boolean;
   installed: boolean;
+  /** Vanish can run the vendor's installer; not for a program at a path of the owner's own. */
+  canInstall: boolean;
   version: string | null;
   status: "checking" | "ready" | "warning" | "error";
   auth: { status: AuthStatus; email: string | null; label: string | null };
@@ -87,7 +91,6 @@ export interface Account {
 export type AuthInteraction =
   | { type: "browser"; id: string; url: string; /** What the page hands back to paste here. */ accepts: "code" | "url" | null }
   | { type: "deviceCode"; id: string; url: string; userCode: string }
-  | { type: "terminal"; id: string; output: string }
   | { type: "credentials"; id: string; fields: readonly { name: string; label: string; secret: boolean }[] };
 
 export interface AuthMethod {
@@ -99,27 +102,22 @@ export interface AuthMethod {
 /** The vendor's own sign-in, as its program runs it. */
 export interface AuthState {
   phase: "idle" | "starting" | "waiting" | "verifying" | "succeeded" | "failed" | "cancelled";
+  /** Names the running sign-in in the commands. */
+  flow: string | null;
   message: string | null;
+  /** The ways to sign in; without a choice the program takes the first. */
+  methods: readonly AuthMethod[];
   interaction: AuthInteraction | null;
 }
 
-/** The vendor's program on one computer; every account of the provider uses it. */
+/** The vendor's installer at work. Whether the program is there is the account's `installed`. */
 export interface InstallState {
-  phase: "missing" | "resolving" | "downloading" | "extracting" | "verifying" | "installed" | "failed";
+  phase: "idle" | "downloading" | "extracting" | "verifying" | "failed";
+  /** Names the running installation in the commands. */
+  operation: string | null;
   downloadedBytes: number;
   totalBytes: number | null;
   message: string | null;
-  /** Vanish downloaded it, so Vanish can remove it. */
-  canRemove: boolean;
-  documentationUrl: string;
-}
-
-export interface ProviderPreferences {
-  /** Keep the vendors' programs up to date by themselves. */
-  autoUpdate: boolean;
-  /** Minutes between checks; 0 turns them off. */
-  checkMinutes: number;
-  idleCompaction: "onReturn" | "beforeCacheExpires" | "off";
 }
 
 export interface AccountsState {
@@ -152,10 +150,10 @@ export interface AccountsData {
   /** Reactive reads: each returns the same value until something changed. */
   state(server: string): AccountsState;
   accounts(server: string): readonly Account[];
-  preferences(server: string): ProviderPreferences;
-  auth(server: string, id: string): AuthState;
-  methods(server: string, id: string): readonly AuthMethod[];
-  install(server: string, provider: Provider): InstallState;
+  /** Follows the sign-in of an account until the component that asks is gone. */
+  signIn(server: string, id: string): Accessor<AuthState>;
+  /** Follows the installation of an account's program in the same way. */
+  install(server: string, id: string): Accessor<InstallState>;
 
   /** Commands reject with an Error whose message can be shown as it is. */
   refresh(server: string): Promise<void>;
@@ -168,16 +166,17 @@ export interface AccountsData {
   setDefault(server: string, id: string | null): Promise<void>;
   reset(server: string, id: string): Promise<void>;
   remove(server: string, id: string): Promise<void>;
-  changePreferences(server: string, change: Partial<ProviderPreferences>): Promise<void>;
 
   startSignIn(server: string, id: string, method: string | null): Promise<void>;
-  /** The pasted code or address, or the credential fields by name. */
-  answerSignIn(server: string, id: string, interaction: string, values: Readonly<Record<string, string>>): Promise<void>;
-  cancelSignIn(server: string, id: string): Promise<void>;
+  /** What the page gave the owner to paste: a code or an address. */
+  finishSignIn(server: string, id: string, flow: string, pasted: string): Promise<void>;
+  /** The fields the program asks for, by name. */
+  answerSignIn(server: string, id: string, flow: string, interaction: string, values: Readonly<Record<string, string>>): Promise<void>;
+  cancelSignIn(server: string, id: string, flow: string): Promise<void>;
   signOut(server: string, id: string): Promise<void>;
 
-  startInstall(server: string, provider: Provider): Promise<void>;
-  cancelInstall(server: string, provider: Provider): Promise<void>;
-  removeProgram(server: string, provider: Provider): Promise<void>;
-  updateProgram(server: string, provider: Provider): Promise<void>;
+  /** For the program of an account; every account of its provider uses it. */
+  startInstall(server: string, id: string): Promise<void>;
+  cancelInstall(server: string, id: string, operation: string): Promise<void>;
+  updateProgram(server: string, id: string): Promise<void>;
 }

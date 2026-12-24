@@ -5,6 +5,8 @@
 pub(crate) mod bounded;
 mod cursor;
 mod find;
+mod lists;
+mod message_search;
 pub(crate) mod items;
 pub(crate) mod projection;
 mod rows;
@@ -19,7 +21,7 @@ pub(crate) mod wire;
 
 use indexmap::IndexSet;
 use vanish_contracts::{
-    ApplicationProjectEvent, DateTimeUtc, OrchestrationV2SearchThreadInput, OrchestrationV2SearchThreadResult,
+    ApplicationProjectEvent, DateTimeUtc, OrchestrationV2SearchThreadInput, OrchestrationV2SearchThreadsResult, OrchestrationV2SearchThreadResult,
     OrchestrationV2ThreadHistoryPage, OrchestrationV2ThreadProjection,
     OrchestrationV2ThreadShell,
     OrchestrationV2ThreadShellSnapshot, OrchestrationV2ThreadStreamItemSnapshot, ProjectId,
@@ -185,6 +187,25 @@ pub fn search_thread(
     input: &OrchestrationV2SearchThreadInput,
 ) -> Result<OrchestrationV2SearchThreadResult, Error> {
     find::search_thread(conn, input)
+}
+
+pub use lists::{active_threads, list_threads};
+
+/// The best message of each chat that matches, best chats first (`ThreadSearch.search`).
+///
+/// # Errors
+///
+/// A stored record that cannot be read.
+pub fn search_threads(
+    conn: &Connection,
+    query: &str,
+    limit: usize,
+    projects: Option<&[ProjectId]>,
+) -> Result<OrchestrationV2SearchThreadsResult, Error> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX));
+    message_search::search(conn, query, limit, projects, now)
 }
 
 /// [`RepositoryIdentities`] as a subscription holds it.
