@@ -2185,6 +2185,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "vanish-assets"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "bytes",
+ "hmac",
+ "http",
+ "http-body-util",
+ "hyper",
+ "imagesize",
+ "percent-encoding",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "uuid",
+ "vanish-contracts",
+ "vanish-http",
+ "vanish-workspace",
+]
+
+[[package]]
 name = "vanish-claude"
 version = "0.1.0"
 dependencies = [
@@ -2287,6 +2313,7 @@ dependencies = [
  "unicode-segmentation",
  "url",
  "vanish-acp",
+ "vanish-ansi",
  "vanish-claude",
  "vanish-codex",
  "vanish-contracts",
@@ -2295,6 +2322,8 @@ dependencies = [
  "vanish-git",
  "vanish-github",
  "vanish-rpc",
+ "vanish-timeline",
+ "vanish-workspace",
 ]
 
 [[package]]
@@ -2380,6 +2409,42 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror",
+ "vanish-client",
+]
+
+[[package]]
+name = "vanish-machine"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "indexmap",
+ "rustix",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "ureq",
+ "url",
+ "vanish-contracts",
+ "vanish-terminal",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "vanish-machines"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "uuid",
+ "vanish-ssh",
 ]
 
 [[package]]
@@ -2393,15 +2458,19 @@ dependencies = [
  "http-body",
  "http-body-util",
  "hyper",
+ "indexmap",
  "serde",
  "serde_json",
  "sha2",
  "thiserror",
  "tokio",
  "tracing",
+ "unicode-normalization",
  "vanish-contracts",
  "vanish-core",
+ "vanish-db",
  "vanish-http",
+ "vanish-workflows",
 ]
 
 [[package]]
@@ -2422,6 +2491,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "vanish-projects"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+ "vanish-contracts",
+ "vanish-core",
+ "vanish-db",
+ "vanish-git",
+ "vanish-github",
+ "vanish-workspace",
+]
+
+[[package]]
 name = "vanish-providers"
 version = "0.1.0"
 dependencies = [
@@ -2431,15 +2520,18 @@ dependencies = [
  "saphyr-parser",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror",
  "tokio",
  "tracing",
  "url",
  "vanish-acp",
+ "vanish-ansi",
  "vanish-claude",
  "vanish-codex",
  "vanish-contracts",
+ "vanish-core",
  "vanish-settings",
 ]
 
@@ -2466,10 +2558,12 @@ dependencies = [
  "base64 0.23.1",
  "bytes",
  "getrandom 0.4.4",
+ "hmac",
  "http",
  "http-body-util",
  "hyper",
  "indexmap",
+ "percent-encoding",
  "serde",
  "serde_json",
  "sha2",
@@ -2479,15 +2573,20 @@ dependencies = [
  "tokio-util",
  "tracing",
  "tracing-subscriber",
+ "vanish-assets",
+ "vanish-client",
  "vanish-contracts",
  "vanish-core",
  "vanish-db",
  "vanish-git",
  "vanish-github",
  "vanish-http",
+ "vanish-machine",
  "vanish-orca",
+ "vanish-projects",
  "vanish-rpc",
  "vanish-settings",
+ "vanish-setup",
  "vanish-terminal",
  "vanish-usage",
  "vanish-workflows",
@@ -2515,6 +2614,21 @@ dependencies = [
  "vanish-http",
  "vanish-workspace",
  "winapi-util",
+]
+
+[[package]]
+name = "vanish-setup"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "unicode-segmentation",
+ "vanish-contracts",
+ "vanish-terminal",
 ]
 
 [[package]]

@@ -818,7 +818,10 @@ impl ChatFeed {
         let input = serde_json::json!({ "threadId": &*chat.thread });
         let input: WorktreeSetupCancelInput =
             serde_json::from_value(input).map_err(|error| error.to_string())?;
-        live::command(|client| client.call::<methods::WorktreeSetupCancel>(chat.server.clone(), &input)).await?;
+        live::command(|client| {
+            client.call::<methods::WorktreeSetupCancel>(chat.server.clone(), &input)
+        })
+        .await?;
         Ok(())
     }
 

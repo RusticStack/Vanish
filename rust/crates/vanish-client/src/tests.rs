@@ -52,6 +52,7 @@ struct Fake {
     /// Socket reads that carried data, which is what a phone's radio would have sent.
     received: AtomicUsize,
     sent: AtomicUsize,
+    files: transfers::Files,
 }
 
 impl Fake {
@@ -78,6 +79,7 @@ impl Fake {
             push: broadcast::Sender::new(1024),
             received: AtomicUsize::new(0),
             sent: AtomicUsize::new(0),
+            files: transfers::Files::default(),
         }
     }
 
@@ -134,6 +136,9 @@ impl Service for Fake {
             .push((request.tag.clone(), payload.clone()));
         if request.tag == "server.probe" {
             return Exit::success(&json!({}));
+        }
+        if let Some(exit) = transfers::answer(&request.tag, &payload) {
+            return exit;
         }
         let mut pushes = self.push.subscribe();
         let first = match request.tag.as_str() {
@@ -244,6 +249,9 @@ fn host(fake: &Arc<Fake>) -> Host {
             let (stream, _) = listener.accept().await.unwrap();
             let fake = fake.clone();
             tokio::spawn(async move {
+                if transfers::is_plain(&stream).await {
+                    return transfers::serve(stream, &fake.files).await;
+                }
                 let stream = Counted {
                     stream,
                     fake: fake.clone(),
@@ -558,3 +566,4 @@ fn a_server_that_moves_keeps_its_list_and_connects_at_the_new_address() {
 }
 
 mod measure;
+mod transfers;

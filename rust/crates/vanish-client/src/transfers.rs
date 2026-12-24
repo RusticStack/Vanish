@@ -229,7 +229,9 @@ pub(crate) async fn upload(
     {
         discard(&core, &key, attachment).await;
     }
-    Steps::new(&core, id, &out).end(result.map(UploadStep::Stored)).await;
+    Steps::new(&core, id, &out)
+        .end(result.map(UploadStep::Stored))
+        .await;
 }
 
 /// Lets the server forget an upload nobody sends. It would do so by itself after a while.
@@ -355,7 +357,10 @@ async fn check(answer: Result<Answer, HttpError>) -> Result<Answer, CommandError
             break;
         }
     }
-    let reason: String = String::from_utf8_lossy(&reason).chars().take(REASON).collect();
+    let reason: String = String::from_utf8_lossy(&reason)
+        .chars()
+        .take(REASON)
+        .collect();
     let reason = reason.trim();
     Err(CommandError::Refused {
         tag: None,
@@ -415,7 +420,9 @@ pub(crate) async fn save(
         () = out.closed() => return,
         result = receive(&core, &key, id, &resource, to, &out) => result,
     };
-    Steps::new(&core, id, &out).end(result.map(|()| SaveStep::Saved)).await;
+    Steps::new(&core, id, &out)
+        .end(result.map(|()| SaveStep::Saved))
+        .await;
 }
 
 /// Writes beside the wanted place and renames at the end, so that half a file never has its name.
@@ -479,7 +486,8 @@ async fn receive(
         }
     }
     drop(pieces);
-    let not_saved = |error: std::io::Error| unreadable(format!("The file cannot be saved: {error}"));
+    let not_saved =
+        |error: std::io::Error| unreadable(format!("The file cannot be saved: {error}"));
     let (size, unfinished) = writer.await.map_err(unreadable)?.map_err(not_saved)?;
     if total.is_some_and(|total| total != size) {
         return Err(CommandError::ConnectionLost);

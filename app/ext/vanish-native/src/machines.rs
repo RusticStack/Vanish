@@ -230,6 +230,13 @@ pub fn stop() {
     WOKEN.with(|woken| woken.notify_one());
 }
 
+/// The computer slept.
+pub fn resumed() {
+    if let Some(all) = all() {
+        all.resumed();
+    }
+}
+
 /// Keeps the client's servers in step, until `stop`.
 pub async fn run() {
     let woken = WOKEN.with(Arc::clone);
@@ -355,7 +362,10 @@ fn standing(way: &Way, connection: Option<&ConnectionStatus>) -> Standing {
             diagnosis,
         } => Standing {
             attempt: *attempt,
-            #[expect(clippy::cast_precision_loss, reason = "a time in JavaScript is a double")]
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "a time in JavaScript is a double"
+            )]
             retry_at: retry_at.map(|at| at as f64),
             diagnosis: Some(diagnosis.into()),
             ..Standing::plain(MachinePhase::Reconnecting)
@@ -364,7 +374,9 @@ fn standing(way: &Way, connection: Option<&ConnectionStatus>) -> Standing {
             diagnosis: Some(diagnosis.into()),
             ..Standing::plain(MachinePhase::Failed)
         },
-        Way::Open => connection.map_or_else(|| Standing::plain(MachinePhase::Connecting), connected),
+        Way::Open => {
+            connection.map_or_else(|| Standing::plain(MachinePhase::Connecting), connected)
+        }
     }
 }
 
@@ -429,7 +441,9 @@ fn read(client: &Client) -> MachineList {
                     .is_some_and(|version| version != current),
             version: machine.version.clone(),
             managed: machine.managed,
-            hint: (machine.has_vanish == Some(false) && !machine.enabled && machine.way == Way::Off)
+            hint: (machine.has_vanish == Some(false)
+                && !machine.enabled
+                && machine.way == Way::Off)
                 .then(|| "Vanish does not run there. Start it on that computer.".to_owned()),
             weight: u32::from(machine.weight),
         }
@@ -455,18 +469,17 @@ fn read(client: &Client) -> MachineList {
                 attempt: prompt.attempt,
             })
             .collect(),
-        mcp_url: local
-            .and_then(|local| Some(format!("http{}/mcp", local.url.strip_prefix("ws")?))),
+        mcp_url: local.and_then(|local| Some(format!("http{}/mcp", local.url.strip_prefix("ws")?))),
         error: list.error.clone(),
     }
 }
 
-async fn ask<T>(
-    ask: impl FnOnce(&machines::Machines) -> machines::Answer<T>,
-) -> Result<T, String> {
+async fn ask<T>(ask: impl FnOnce(&machines::Machines) -> machines::Answer<T>) -> Result<T, String> {
     let Some(all) = all() else {
         let failed = FAILED.with(|failed| failed.borrow().clone());
-        return Err(failed.unwrap_or_else(|| "Other computers cannot be used right now.".to_owned()));
+        return Err(
+            failed.unwrap_or_else(|| "Other computers cannot be used right now.".to_owned())
+        );
     };
     let answer = ask(&all);
     drop(all);

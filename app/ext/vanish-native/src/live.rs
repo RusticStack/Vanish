@@ -235,7 +235,8 @@ impl<T: JsValue + Clone + PartialEq + Default + 'static> LiveValue<T> {
 
     /// Reads the value again because something besides the client's state changed.
     pub fn refresh(&self) {
-        if let (Some(client), true) = (client(), self.0.held.borrow().is_some()) {
+        let asked_for = self.0.held.borrow().is_some();
+        if let (Some(client), true) = (client(), asked_for) {
             self.0.reread(&client);
         }
     }
@@ -357,7 +358,8 @@ impl<R: Clone + PartialEq + 'static> LiveList<R> {
     /// Reads the rows again because something besides the client's state changed: a filter, a
     /// folded section. TSX hears the difference like any other.
     pub fn refresh(&self) {
-        if let (Some(client), true) = (client(), self.0.held.borrow().is_some()) {
+        let asked_for = self.0.held.borrow().is_some();
+        if let (Some(client), true) = (client(), asked_for) {
             self.0.reread(&client);
         }
     }
