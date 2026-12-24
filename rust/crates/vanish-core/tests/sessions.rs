@@ -875,23 +875,24 @@ async fn recorded_run_endings_are_written_as_today() -> Outcome {
     Ok(())
 }
 
-/// The threads and the session of one recorded write about a provider session.
-fn recorded_session(events: &[Value]) -> Option<(Vec<String>, Value)> {
-    let session = events
-        .iter()
-        .find(|event| event["type"] == "provider-session.updated")?;
-    let threads = events
-        .iter()
-        .filter(|event| event["type"] == "provider-session.updated")
+/// The kind of a recorded write about a provider session, with its threads and session.
+fn recorded_session(events: &[Value]) -> Option<(&'static str, Vec<String>, Value)> {
+    let kind = ["provider-session.attached", "provider-session.updated"]
+        .into_iter()
+        .find(|kind| events.iter().any(|event| event["type"] == *kind))?;
+    let mut of_session = events.iter().filter(|event| event["type"] == kind);
+    let first = of_session.next()?;
+    let threads = std::iter::once(first)
+        .chain(of_session)
         .filter_map(|event| event["threadId"].as_str().map(str::to_owned))
         .collect();
-    Some((threads, session["payload"].clone()))
+    Some((kind, threads, first["payload"].clone()))
 }
 
-/// Every end of a session the TypeScript code wrote: closing our session on the same state for
-/// the same reason writes the same events.
+/// What the TypeScript code wrote when a session opened, reported itself or ended: the same on
+/// our session, from the same state, writes the same events.
 #[tokio::test]
-async fn recorded_session_releases_are_written_as_today() -> Outcome {
+async fn recorded_session_writes_are_written_as_today() -> Outcome {
     let fixture = Fixture::load("writes")?;
     let (mut checked, mut failures) = (0, Vec::new());
     for (index, case) in fixture.cases.iter().enumerate() {
@@ -899,25 +900,26 @@ async fn recorded_session_releases_are_written_as_today() -> Outcome {
         if !from.ends_with("ProviderSessionManager.ts") {
             continue;
         }
-        let expected = case["events"].as_array().ok_or("events")?.clone();
-        let Some((threads, payload)) = recorded_session(&expected) else {
+        let mut expected = case["events"].as_array().ok_or("events")?.clone();
+        let Some((kind, threads, payload)) = recorded_session(&expected) else {
             continue;
         };
-        let status = payload["status"].as_str().unwrap_or_default();
-        if status == "ready" {
-            continue;
-        }
         checked += 1;
-        let detached = expected
-            .iter()
-            .any(|event| event["type"] == "provider-session.detached");
-        match replay_release(&fixture, case, &expected, &threads, &payload, detached).await {
+        // With a real clock the TypeScript code reads it twice for one release.
+        if payload["status"] != "ready" {
+            for event in &mut expected {
+                if event["type"] == kind {
+                    event["payload"]["updatedAt"] = event["occurredAt"].clone();
+                }
+            }
+        }
+        match replay_session_write(&fixture, case, &expected, kind, &threads, &payload).await {
             Ok(None) => {}
             Ok(Some(difference)) => failures.push(format!("case {index}:\n{difference}")),
             Err(error) => failures.push(format!("case {index}: {error}")),
         }
     }
-    println!("{checked} recorded session releases");
+    println!("{checked} recorded session writes");
     assert!(checked > 0);
     assert!(
         failures.is_empty(),
@@ -928,18 +930,24 @@ async fn recorded_session_releases_are_written_as_today() -> Outcome {
     Ok(())
 }
 
-async fn replay_release(
+async fn replay_session_write(
     fixture: &Fixture,
     case: &Value,
     expected: &[Value],
+    kind: &str,
     threads: &[String],
     payload: &Value,
-    detached: bool,
 ) -> Result<Option<String>, Box<dyn std::error::Error>> {
     let records = fixture.state(&case["state"])?;
-    let mut session: OrchestrationV2ProviderSession = serde_json::from_value(payload.clone())?;
-    session.status = serde_json::from_value(json!("ready"))?;
-    session.last_error = None;
+    let recorded: OrchestrationV2ProviderSession = serde_json::from_value(payload.clone())?;
+    let mut session = recorded.clone();
+    if kind == "provider-session.updated" {
+        session.status = serde_json::from_value(json!("ready"))?;
+        session.last_error = None;
+    }
+    let detached = expected
+        .iter()
+        .any(|event| event["type"] == "provider-session.detached");
     let mut thread: OrchestrationV2ProviderThread = serde_json::from_value(json!({
         "id": "provider-thread:fake",
         "driver": session.driver,
@@ -989,6 +997,7 @@ async fn replay_release(
         settings: Arc::new(FixedSettings(fixture.settings(case)?)),
     };
     let sessions = Sessions::new(env, Arc::new(Live::default()), vec![Arc::new(adapter)]);
+    let mut published = store.subscribe();
     for thread_id in threads {
         let model = json!({ "instanceId": instance_id, "model": payload["model"] });
         let request = OpenSession {
@@ -1014,31 +1023,42 @@ async fn replay_release(
         };
         sessions.open(&instance_id, request).await?;
     }
-    let mut published = store.subscribe();
     let stream = crash.lock().map_err(|_| "poisoned")?.clone();
-    if let Some(error) = error {
-        let stream: Sender = stream.ok_or("no stream")?;
-        let lost = ProviderError::new(ProviderErrorKind::EventStream, error);
-        stream.send(Err(lost)).await?;
-    } else if detached {
-        let thread_id = ThreadId::new(threads[0].as_str())?;
-        sessions.detach(&session_id, &thread_id, None).await?;
-    } else {
-        sessions.shutdown().await;
+    let stream: Sender = stream.ok_or("no stream")?;
+    if kind == "provider-session.updated" {
+        // What opening wrote is not part of the case.
+        while published.try_recv().is_ok() {}
+        if payload["status"] == "ready" {
+            let driver = recorded.driver.clone();
+            let update = Update::ProviderSessionUpdated {
+                driver,
+                provider_session: Box::new(recorded),
+            };
+            stream.send(Ok(update)).await?;
+        } else if let Some(error) = error {
+            let lost = ProviderError::new(ProviderErrorKind::EventStream, error);
+            stream.send(Err(lost)).await?;
+        } else if detached {
+            let thread_id = ThreadId::new(threads[0].as_str())?;
+            sessions.detach(&session_id, &thread_id, None).await?;
+        } else {
+            sessions.shutdown().await;
+        }
     }
+    let wanted = expected.iter().filter(|event| event["type"] == kind).count();
     let written = tokio::time::timeout(Duration::from_secs(60), async {
+        // One write per thread when the provider reports itself, else one write.
+        let mut written: Vec<Value> = Vec::new();
         loop {
             let publication = published.recv().await?;
-            let events: Vec<Value> = publication
-                .events
-                .iter()
-                .map(|stored| serde_json::to_value(stored).map(|mut value| value["event"].take()))
-                .collect::<Result<_, _>>()?;
-            if events
-                .iter()
-                .any(|event| event["type"] == "provider-session.updated")
-            {
-                return Ok::<_, Box<dyn std::error::Error>>(events);
+            for stored in &publication.events {
+                let event = serde_json::to_value(stored)?["event"].take();
+                if event["type"] == kind || event["type"] == "provider-session.detached" {
+                    written.push(event);
+                }
+            }
+            if written.iter().filter(|event| event["type"] == kind).count() >= wanted {
+                return Ok::<_, Box<dyn std::error::Error>>(written);
             }
         }
     })
