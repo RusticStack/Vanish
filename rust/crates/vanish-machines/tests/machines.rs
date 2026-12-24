@@ -223,7 +223,22 @@ fn a_distribution_is_off_until_it_is_chosen() {
     assert_eq!(row.version.as_deref(), Some("0.1.0"));
     drop(machines);
 
-    // The next start of the app opens the way by itself.
+    // The next start of the app opens the way by itself, also when quitting ended the server.
+    let pid = || {
+        let script = "cat ~/.vanish/ssh/pid 2>/dev/null || true";
+        let read = std::process::Command::new("wsl.exe")
+            .args(["-d", &name, "--exec", "sh", "-c", script])
+            .output()
+            .unwrap();
+        String::from_utf8(read.stdout).unwrap()
+    };
+    let first = pid();
+    let (machines, changes) = start_with(folder.path(), Some(program.clone()));
+    let row = until(&machines, &changes, &Way::Open);
+    assert!(!first.is_empty() && pid() == first, "it went on");
+    wait(machines.end(row.id)).unwrap();
+    assert_eq!(pid(), "", "it ended");
+    drop(machines);
     let (machines, changes) = start_with(folder.path(), Some(program));
     let row = until(&machines, &changes, &Way::Open);
     wait(machines.remove(row.id.clone(), true)).unwrap();

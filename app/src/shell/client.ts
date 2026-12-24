@@ -63,10 +63,10 @@ export interface Client {
   deleteThread(chat: ChatRef): Promise<void>;
   sendMessage(chat: ChatRef, text: string): Promise<void>;
   retryLocalServer(): void;
-  /** Ends the server on this computer and what its agents do. */
-  stopLocalServer(): Promise<boolean>;
-  /** What would end with it; null without a connection to it. */
-  quitEffects(): Promise<QuitEffects | null>;
+  /** Ends the server of this computer or of one of its WSL distributions, and what its agents do. */
+  endServer(server: string): Promise<unknown>;
+  /** What would end with each of these servers; leaves out those without a connection. */
+  quitEffects(): Promise<readonly QuitEffects[]>;
 }
 
 let current: Client | null = null;

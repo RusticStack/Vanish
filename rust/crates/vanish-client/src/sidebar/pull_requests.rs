@@ -1,5 +1,5 @@
-//! Which pull request a row names, and how a thread's pull requests stack up
-//! (`threadPullRequests.ts`). GitHub only: host, repository and number name one.
+//! Which pull request a row names, and how a thread's pull requests stack up. GitHub only: host,
+//! repository and number name one.
 
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};

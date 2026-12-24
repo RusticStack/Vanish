@@ -1,5 +1,3 @@
-//! Types of `packages/contracts/src/composerContextClipboard.ts`.
-
 use crate::check::{self};
 use crate::de;
 use crate::lit;

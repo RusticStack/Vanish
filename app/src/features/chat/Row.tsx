@@ -1,11 +1,10 @@
 // One row of a chat, by its kind.
 import { computed, View, type JSX } from "nsh";
 import type { ChatRow, ChatRowBody } from "vanish-native";
-import { attempt } from "../../shell/api";
 import { Answer, Meta, Sent } from "./answer";
-import { openOutside } from "./assets";
 import { Images, Leftover } from "./media";
 import { Opening } from "./opening";
+import { Page } from "./page";
 import { Plan } from "./plan";
 import { Prompt } from "./prompt";
 import { Setup } from "./setup";
@@ -93,14 +92,7 @@ export function Row(props: { view: ChatView; row: ChatRow }) {
       }
       case "page": {
         const page = data(now);
-        return (
-          <Leftover
-            icon="globe"
-            label={page().title}
-            action="Open in browser"
-            onPress={() => void attempt("Unable to open the page", openOutside(props.view, { kind: "attachment", at: page().attachment, name: page().title }))}
-          />
-        );
+        return <Page view={props.view} page={page()} />;
       }
       case "app": {
         const app = data(now);

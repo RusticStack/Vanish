@@ -1,5 +1,3 @@
-//! Types of `packages/contracts/src/workflow.ts`.
-
 use crate::de;
 use crate::json;
 use crate::lit;

@@ -7,7 +7,9 @@ import { bind, type Bound } from "./bound";
 import type { Entry } from "./catalogue/types";
 import { Control } from "./control";
 import { revealed } from "./reveal";
-import { scope, serverName, setScope } from "./scope";
+import { scope, setScope } from "./scope";
+import { serversInView } from "./servers";
+import { settingsData } from "./source";
 
 /** A value in the words of its control. */
 export function valueText(entry: Entry, value: unknown): string {
@@ -116,7 +118,7 @@ function SaveNote(props: { bound: Bound; path: string }) {
     const now = setting();
     if (now === null) return client().connections().some((connection) => connection.connected) ? "Loading…" : "Connect to a server to see and change this.";
     if (now.serverOnly) return "This belongs to the whole server. Choose All projects to change it.";
-    if (now.save === "failed") return `Not saved: ${now.error}`;
+    if (now.save === "failed") return serversInView().some(({ server }) => settingsData().SettingsFile.now(server)) ? "Not saved: The settings file is damaged. Repair it, then try again." : `Not saved: ${now.error}`;
     if (now.save === "waiting") return `Not saved yet: ${away()} is away. It is saved when the connection is back.`;
     return now.mixed ? "The servers differ. A change goes to all of them." : null;
   };

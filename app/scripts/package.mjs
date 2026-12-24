@@ -100,11 +100,11 @@ function withConfig(change, work) {
   }
 }
 
-/** The notices in the app are those of what it is built from. */
-function licenses() {
+/** The notices in the app are those of what it is built from. Checked for Windows only: the list is the same everywhere. */
+function licenses(worker) {
   const file = join(app, "ext/vanish-native/src/settings/licenses.json");
   const before = readFileSync(file, "utf8");
-  run(process.execPath, [join(app, "scripts/licenses.mjs"), join(dirname(nsh), "..")]);
+  run(process.execPath, [join(app, "scripts/licenses.mjs"), join(dirname(nsh), ".."), worker]);
   if (readFileSync(file, "utf8") !== before) {
     console.error(`${file} was old and has been written anew. Look at it, commit it and start again.`);
     process.exit(1);
@@ -142,7 +142,8 @@ if (target === "android") {
   process.exit(0);
 }
 
-licenses();
+const worker = windows && claude("win-x64");
+if (worker) licenses(worker);
 let linux = values.linux && resolve(values.linux);
 if (!linux) {
   linux = join(parts, "linux");
@@ -155,7 +156,7 @@ if (windows) {
   const programs = ["vanish", "vanish-ssh-askpass", "vanish-service"];
   run("cargo", ["build", "--release", "--locked", "-p", "vanish-server", "--bin", "vanish", "--bin", "vanish-service", "-p", "vanish-ssh", "--bin", "vanish-ssh-askpass"], rust);
   for (const program of programs) server.set(`${program}.exe`, join(built, "release", `${program}.exe`));
-  server.set("claude", claude("win-x64"));
+  server.set("claude", worker);
 } else {
   // Its own server is the one of linux-<architecture>, which it carries anyway.
   server.set("vanish-ssh-askpass", join(linux, process.arch === "arm64" ? "linux-arm64" : "linux-x64", "vanish-ssh-askpass"));

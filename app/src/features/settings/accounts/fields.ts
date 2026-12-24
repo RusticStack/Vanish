@@ -1,5 +1,5 @@
 // The settings each vendor's program takes, as the page shows them. The keys are those of
-// ClaudeSettings, CodexSettings and AntigravitySettings in packages/contracts.
+// ClaudeSettings, CodexSettings and AntigravitySettings in vanish-contracts.
 import type { Provider } from "../../../shell/api";
 
 export interface ConfigField {

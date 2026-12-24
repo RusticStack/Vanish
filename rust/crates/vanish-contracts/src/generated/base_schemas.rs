@@ -1,5 +1,3 @@
-//! Types of `packages/contracts/src/baseSchemas.ts`.
-
 use crate::check::Rule;
 #[allow(unused_imports)]
 use crate::*;
