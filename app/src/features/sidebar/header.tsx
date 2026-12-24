@@ -3,6 +3,7 @@ import { computed, Scroll, signal, Text, View, type InputRef } from "nsh";
 import { client, navigate, shortcutFor } from "../../shell/api";
 import { Button, cx, focusRing, Icon, Input, Popover, ProjectIcon, SearchInput } from "../../ui";
 import { newThread } from "./actions";
+import { Choice } from "./choice";
 import { sidebarData, type ProjectEntry } from "./data";
 import { addProject } from "./add-project";
 import { pinProject } from "./menus";
@@ -54,6 +55,7 @@ function ScopeMenu() {
   const servers = () => client().connections();
   const filtered = () => viewed("hiddenServers").some((key) => servers().some((server) => server.server === key));
   return (
+    <View>
     <Popover
       open={open()}
       onOpenChange={(next) => {
@@ -61,10 +63,9 @@ function ScopeMenu() {
         open.set(next);
       }}
       padding="none"
-      align="end"
-      class="w-64 p-1"
+      align="start"
+      class="w-72 p-1"
       trigger={
-        <View>
           <Button
             size="icon-sm"
             variant="ghost"
@@ -76,14 +77,12 @@ function ScopeMenu() {
           >
             {scoped()[0] ? <ProjectIcon name={scoped()[0]!.title} src={scoped()[0]!.picture ?? undefined} size="xs" /> : undefined}
           </Button>
-          {filtered() ? <View class="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-warning" /> : null}
-        </View>
       }
     >
       <Input bare size="sm" icon="search" autoFocus placeholder="Search projects…" accessibilityLabel="Search projects" value={filter()} onChange={filter.set} />
       <View class="my-1 h-px bg-border" />
-      <Button variant="ghost" size="sm" class="justify-start" icon="plus" label="Add project" onPress={() => { close(); addProject(); }} />
-      <Button variant="ghost" size="sm" class="justify-start" icon="folder" label="All projects" trailingIcon={scoped().length === 0 ? "check" : undefined} onPress={() => { close(); scopeTo(null); }} />
+      <Choice icon="plus" label="Add project" onPress={() => { close(); addProject(); }} />
+      <Choice icon="folder" label="All projects" chosen={scoped().length === 0} onPress={() => { close(); scopeTo(null); }} />
       <Scroll class="max-h-80">
         <Each of={found()} key={(project) => project.key}>
           {(project) => <ProjectLine project={project()} close={close} />}
@@ -96,20 +95,14 @@ function ScopeMenu() {
           <Text class="px-2 py-1 text-xs font-medium text-muted-foreground">Servers</Text>
           <Each of={servers()} key={(server) => server.server}>
             {(server) => (
-              <Button
-                variant="ghost"
-                size="sm"
-                class="justify-start"
-                icon="server"
-                label={server().label}
-                trailingIcon={viewed("hiddenServers").includes(server().server) ? undefined : "check"}
-                onPress={() => toggleServer(server().server)}
-              />
+              <Choice icon="server" label={server().label} chosen={!viewed("hiddenServers").includes(server().server)} onPress={() => toggleServer(server().server)} />
             )}
           </Each>
         </View>
       ) : null}
     </Popover>
+    {filtered() ? <View class="pointer-events-none absolute right-0.5 top-0.5 size-1.5 rounded-full bg-warning" /> : null}
+    </View>
   );
 }
 
@@ -121,8 +114,8 @@ export function Header() {
   return (
     <View class="flex-row items-center gap-1 px-2 pb-2">
       <SearchInput
-        size="sm"
-        class="min-w-0 flex-1"
+        bare
+        class="min-w-0 flex-1 hover:bg-sidebar-hover focus-within:border-ring/70 focus-within:bg-sidebar-hover"
         placeholder="Search"
         accessibilityLabel="Search threads"
         ref={(input) => (field = input)}

@@ -150,17 +150,13 @@ CREATE INDEX items_thread_run ON items (thread_id, run_id);
 CREATE INDEX items_open ON items (thread_id, ordinal)
   WHERE status IN ('pending', 'running', 'waiting');
 CREATE INDEX items_user ON items (thread_id, ordinal) WHERE type = 'user_message';
+-- A steer no agent confirmed reading, whose sender is still to be told.
+CREATE INDEX items_dropped ON items (thread_id, run_id)
+  WHERE type = 'user_message' AND status = 'cancelled';
 CREATE INDEX items_node ON items (node_id) WHERE node_id IS NOT NULL;
 CREATE INDEX items_message ON items (thread_id, json_extract(body, '$.messageId'), ordinal)
   WHERE type IN ('user_message', 'assistant_message');
 CREATE INDEX items_failed ON items (thread_id) WHERE type = 'error' AND status = 'failed';
--- A steer no agent confirmed reading, whose sender is still to be told.
-CREATE INDEX items_dropped ON items (thread_id, run_id)
-  WHERE type = 'user_message' AND status = 'cancelled';
--- Usage-limit recovery looks for the threads a limit stopped.
-CREATE INDEX items_limited ON items (thread_id)
-  WHERE type = 'error' AND status = 'failed'
-    AND json_extract(body, '$.failure.class') = 'usage_limit';
 
 -- Positions taken for items that are not written yet. An item that is stored keeps its
 -- position in `items`, and its row here is removed.
