@@ -62,6 +62,10 @@ pub trait App: Send + Sync + 'static {
     }
 }
 
+/// Among the extensions of a request that a program on this PC sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FromThisPc;
+
 /// The defaults are those of the TypeScript server unless the README says otherwise.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {

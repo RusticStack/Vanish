@@ -52,7 +52,12 @@ pub fn check(
         .collect();
     if !unknown.is_empty() {
         let accepted = properties
-            .map(|all| all.keys().map(String::as_str).collect::<Vec<_>>().join(", "))
+            .map(|all| {
+                all.keys()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
             .filter(|names| !names.is_empty())
             .unwrap_or_else(|| "none".to_owned());
         return Err(invalid(tool, &unknown_arguments(&unknown, &accepted)));
@@ -63,9 +68,9 @@ pub fn check(
             .and_then(|all| all.get(name)?.get("type"))
             .is_some_and(|kind| kind == "object");
         if object
-            && let Some(parsed) = value.as_str().and_then(|text| {
-                serde_json::from_str::<Map<String, Value>>(text).ok()
-            })
+            && let Some(parsed) = value
+                .as_str()
+                .and_then(|text| serde_json::from_str::<Map<String, Value>>(text).ok())
         {
             *value = Value::Object(parsed);
         }
@@ -231,11 +236,19 @@ fn bounds(schema: &Value, value: &Value) -> Result<(), String> {
     };
     let numeric = value.is_number();
     if let Some(low) = low.filter(|low| size < *low) {
-        let relation = if numeric { "greater than or equal to" } else { "of at least" };
+        let relation = if numeric {
+            "greater than or equal to"
+        } else {
+            "of at least"
+        };
         return Err(format!("Expected {what} {relation} {low}"));
     }
     if let Some(high) = high.filter(|high| size > *high) {
-        let relation = if numeric { "less than or equal to" } else { "of at most" };
+        let relation = if numeric {
+            "less than or equal to"
+        } else {
+            "of at most"
+        };
         return Err(format!("Expected {what} {relation} {high}"));
     }
     Ok(())
@@ -299,11 +312,17 @@ mod tests {
     #[test]
     fn null_stands_for_an_argument_left_out_unless_it_means_something() {
         assert_eq!(
-            read("vanish_thread_read", json!({"threadId": "a", "limit": null})),
+            read(
+                "vanish_thread_read",
+                json!({"threadId": "a", "limit": null})
+            ),
             Ok(json!({"threadId": "a"}))
         );
         assert_eq!(
-            read("vanish_queue", json!({"action": "reorder", "beforeRunId": null})),
+            read(
+                "vanish_queue",
+                json!({"action": "reorder", "beforeRunId": null})
+            ),
             Ok(json!({"action": "reorder", "beforeRunId": null}))
         );
         assert_eq!(
@@ -318,16 +337,23 @@ mod tests {
     #[test]
     fn says_where_an_argument_is_wrong() {
         assert_eq!(
-            read("create_threads", json!({"threads": [{"prompt": "a"}, {"prompt": 1}]})),
-            Err("Invalid parameters for tool 'create_threads': Expected string\n  at \
+            read(
+                "create_threads",
+                json!({"threads": [{"prompt": "a"}, {"prompt": 1}]})
+            ),
+            Err(
+                "Invalid parameters for tool 'create_threads': Expected string\n  at \
                  [\"threads\"][1][\"prompt\"]"
-                .to_owned())
+                    .to_owned()
+            )
         );
         assert_eq!(
             read("create_threads", json!({"threads": []})),
-            Err("Invalid parameters for tool 'create_threads': Expected a value with a length of \
+            Err(
+                "Invalid parameters for tool 'create_threads': Expected a value with a length of \
                  at least 1\n  at [\"threads\"]"
-                .to_owned())
+                    .to_owned()
+            )
         );
     }
 }
