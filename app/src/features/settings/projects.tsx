@@ -16,6 +16,7 @@ import { scope, serverName, setScope } from "./scope";
 import { ScopeBar } from "./ScopeBar";
 import { AwayRow, LoadingRows, serversInView } from "./servers";
 import { settingsData } from "./source";
+import { Target } from "./target";
 
 const several = () => client().connections().length > 1;
 const connected = (server: string) => client().connections().find((entry) => entry.server === server)?.connected ?? false;
@@ -32,8 +33,8 @@ function ProjectLine(props: { project: Project }) {
       <View class="min-w-0 flex-1 gap-0.5">
         <View class="flex-row items-center gap-1.5">
           <Text class="min-w-0 shrink text-sm font-medium text-foreground truncate">{props.project.title}</Text>
-          <If when={details()?.pinned}><Badge variant="outline" label="Pinned" /></If>
-          <If when={details()?.archived}><Badge variant="outline" label="Archived" /></If>
+          <If when={details()?.pinned}><Badge class="self-center" variant="outline" label="Pinned" /></If>
+          <If when={details()?.archived}><Badge class="self-center" variant="outline" label="Archived" /></If>
         </View>
         <Text class="text-xs text-muted-foreground truncate">{several() ? `${serverName(props.project.server)} · ${props.project.path}` : props.project.path}</Text>
       </View>
@@ -46,55 +47,66 @@ function AllProjects() {
   const projects = () => client().projects().filter((project) => !scope().server || project.server === scope().server);
   return (
     <>
-      <SettingsGroup title="Your projects">
-        <SettingsRow title="Add a project" description="A folder on this computer or on a server, or a repository to clone.">
-          <Button variant="outline" size="sm" icon="plus" label="Add project" onPress={() => runCommand("project.add")} />
-        </SettingsRow>
-        <SettingsRow title="Bring projects over from Orca" description="Takes over its projects, worktrees and chats. Orca keeps its own.">
-          <Button variant="outline" size="sm" label="Open" accessibilityLabel="Open the import from Orca" onPress={() => navigate({ name: "settings", page: "orca" })} />
-        </SettingsRow>
-        <List each={projects()} viewport="parent" keyExtractor={(project) => `${project.server}/${project.id}`} accessibilityLabel="Your projects">
-          {(project) => <ProjectLine project={project()} />}
-        </List>
-        <If when={projects().length === 0}>
-          <View class="border-t border-border">
-            <EmptyState icon="folder" title="No projects yet" description="Add a folder to let agents work in it." />
-          </View>
-        </If>
-      </SettingsGroup>
-      <Each of={serversInView()} key={(connection) => connection.server}>
-        {(connection) => {
-          const server = untracked(connection).server;
-          return (
-            <If
-              when={connection().connected}
-              else={
-                <SettingsGroup title={`Default actions on ${connection().label}`}>
-                  <AwayRow label={connection().label} />
-                </SettingsGroup>
-              }
-            >
-              <Actions
-                server={server}
-                project={null}
-                title={several() ? `Default actions on ${connection().label}` : "Default actions"}
-                description="Every project has these actions until it gets a list of its own."
-              />
-            </If>
-          );
-        }}
-      </Each>
+      <Target id="projects">
+        <SettingsGroup title="Your projects">
+          <SettingsRow title="Add a project" description="A folder on this computer or on a server, or a repository to clone.">
+            <Button variant="outline" size="sm" icon="plus" label="Add project" onPress={() => runCommand("project.add")} />
+          </SettingsRow>
+          <SettingsRow title="Bring projects over from Orca" description="Takes over its projects, worktrees and chats. Orca keeps its own.">
+            <Button variant="outline" size="sm" label="Open" accessibilityLabel="Open the import from Orca" onPress={() => navigate({ name: "settings", page: "orca" })} />
+          </SettingsRow>
+          <List each={projects()} viewport="parent" keyExtractor={(project) => `${project.server}/${project.id}`} accessibilityLabel="Your projects">
+            {(project) => <ProjectLine project={project()} />}
+          </List>
+          <If when={projects().length === 0}>
+            <View class="border-t border-border">
+              <EmptyState icon="folder" title="No projects yet" description="Add a folder to let agents work in it." />
+            </View>
+          </If>
+        </SettingsGroup>
+      </Target>
+      <Target id="project-actions">
+        <Each of={serversInView()} key={(connection) => connection.server}>
+          {(connection) => {
+            const server = untracked(connection).server;
+            return (
+              <If
+                when={connection().connected}
+                else={
+                  <SettingsGroup title={`Default actions on ${connection().label}`}>
+                    <AwayRow label={connection().label} />
+                  </SettingsGroup>
+                }
+              >
+                <Actions
+                  server={server}
+                  project={null}
+                  title={several() ? `Default actions on ${connection().label}` : "Default actions"}
+                  description="Every project has these actions until it gets a list of its own."
+                />
+              </If>
+            );
+          }}
+        </Each>
+      </Target>
     </>
   );
 }
 
 function NameControl(props: { at: At; title: string }) {
   const typed = signal<string | null>(null);
+  let saving = false;
   const commit = async () => {
     const text = untracked(typed)?.trim();
-    if (text === undefined) return;
-    // What could not be saved stays in the field.
-    if (text === "" || text === props.title || (await attempt("Could not rename the project", settingsData().ProjectDetails.rename(props.at.server, props.at.project, text)))) typed.set(null);
+    if (text === undefined || saving) return;
+    if (text !== "" && text !== untracked(() => props.title)) {
+      saving = true;
+      const saved = await attempt("Could not rename the project", settingsData().ProjectDetails.rename(props.at.server, props.at.project, text));
+      saving = false;
+      // What could not be saved stays in the field.
+      if (!saved) return;
+    }
+    typed.set(null);
   };
   return (
     <Input
@@ -154,7 +166,9 @@ function ThisProject(props: { at: At; details: ProjectInfo }) {
         <ModelRow entry={entryOf("default-model")} none="Automatic" />
         <SettingRow entry={entryOf("new-threads")} />
       </SettingsGroup>
-      <Actions server={server} project={project} title="Actions" description="Commands you run from the bar above a chat, or with a shortcut." />
+      <Target id="project-actions">
+        <Actions server={server} project={project} title="Actions" description="Commands you run from the bar above a chat, or with a shortcut." />
+      </Target>
       <Folders at={props.at} />
       <LayoutCommands at={props.at} />
       <SettingsGroup title="Remove">
