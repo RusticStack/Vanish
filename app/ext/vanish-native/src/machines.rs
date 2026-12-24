@@ -2,7 +2,7 @@
 //! `vanish-machines` keeps them and opens the ways; here each way becomes a server of the client,
 //! and how the way and the connection stand becomes one row for the settings.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -162,7 +162,8 @@ pub struct SavedSsh {
 thread_local! {
     static MACHINES: RefCell<Option<Rc<machines::Machines>>> = const { RefCell::new(None) };
     static WOKEN: Arc<Notify> = Arc::default();
-    static LOADED: Cell<bool> = const { Cell::new(false) };
+    /// Why there are none, as text for the user.
+    static FAILED: RefCell<Option<String>> = const { RefCell::new(None) };
     static SHOWN: LiveValue<MachineList> = LiveValue::new(
         |changes| changes.server_list || changes.servers.values().any(|server| server.connection),
         read,
@@ -175,10 +176,15 @@ fn beside(path: &[&str]) -> Option<PathBuf> {
     found.is_file().then_some(found)
 }
 
+fn fail(why: String) {
+    eprintln!("vanish: other computers cannot be used: {why}");
+    FAILED.with(|failed| failed.replace(Some(why)));
+}
+
 /// Reads the list and opens the ways, once. Nothing here keeps the app from starting.
 pub fn start(folder: Option<PathBuf>) {
-    let Some(folder) = folder.filter(|_| !LOADED.replace(true)) else {
-        return;
+    let Some(folder) = folder else {
+        return fail("This account has no folder for the data of apps.".to_owned());
     };
     let woken = WOKEN.with(Arc::clone);
     let askpass = std::env::var_os("VANISH_SSH_ASKPASS_BIN")
@@ -208,13 +214,43 @@ pub fn start(folder: Option<PathBuf>) {
             MACHINES.with(|slot| slot.replace(Some(Rc::new(started))));
             settle();
         }
-        Err(error) => eprintln!("vanish: other computers cannot be used: {error}"),
+        Err(error) => fail(error.to_string()),
     }
+}
+
+/// Without other computers, because the app was told which server to use.
+pub fn do_without() {
+    let why = "This app was started with VANISH_SERVER and uses only that server.";
+    FAILED.with(|failed| failed.replace(Some(why.to_owned())));
 }
 
 /// Closes the ways. The servers at their ends keep running.
 pub fn stop() {
     drop(MACHINES.with(RefCell::take));
+    WOKEN.with(|woken| woken.notify_one());
+}
+
+/// Keeps the client's servers in step, until `stop`.
+pub async fn run() {
+    let woken = WOKEN.with(Arc::clone);
+    let _tunnels = live::listen(|client, changes| {
+        let Some(all) = all() else { return };
+        for (key, server) in &changes.servers {
+            let lost = || {
+                client
+                    .connection(key)
+                    .is_some_and(|status| status.phase == Phase::Reconnecting)
+            };
+            if server.connection && key.as_str() != LOCAL && lost() {
+                all.check(key.to_string());
+            }
+        }
+    });
+    while all().is_some() {
+        settle();
+        SHOWN.with(LiveValue::refresh);
+        woken.notified().await;
+    }
 }
 
 fn all() -> Option<Rc<machines::Machines>> {
@@ -359,7 +395,10 @@ fn connected(status: &ConnectionStatus) -> Standing {
 
 fn read(client: &Client) -> MachineList {
     let Some(all) = all() else {
-        return MachineList::default();
+        return MachineList {
+            error: FAILED.with(|failed| failed.borrow().clone()),
+            ..MachineList::default()
+        };
     };
     let list = all.snapshot();
     let rows = list.machines.iter().map(|machine| {
@@ -426,7 +465,8 @@ async fn ask<T>(
     ask: impl FnOnce(&machines::Machines) -> machines::Answer<T>,
 ) -> Result<T, String> {
     let Some(all) = all() else {
-        return Err("Other computers cannot be used right now.".to_owned());
+        let failed = FAILED.with(|failed| failed.borrow().clone());
+        return Err(failed.unwrap_or_else(|| "Other computers cannot be used right now.".to_owned()));
     };
     let answer = ask(&all);
     drop(all);
@@ -451,35 +491,6 @@ impl Machines {
     /// Hears every later state.
     pub fn on_change(#[args(list)] listener: Callback<MachineList>) -> Stop {
         SHOWN.with(|shown| shown.on_change(listener))
-    }
-
-    /// Keeps the client's servers in step, for as long as the app runs. Call it once and do not
-    /// wait for it.
-    pub async fn run() {
-        let woken = WOKEN.with(Arc::clone);
-        let tunnels = live::listen(|client, changes| {
-            let Some(all) = all() else { return };
-            for (key, server) in &changes.servers {
-                let lost = || {
-                    client
-                        .connection(key)
-                        .is_some_and(|status| status.phase == Phase::Reconnecting)
-                };
-                if server.connection && key.as_str() != LOCAL && lost() {
-                    all.check(key.to_string());
-                }
-            }
-        });
-        loop {
-            settle();
-            SHOWN.with(LiveValue::refresh);
-            woken.notified().await;
-            // The end of the app closes the ways.
-            if all().is_none() {
-                break;
-            }
-        }
-        drop(tunnels);
     }
 
     /// Asks Tailscale for the owner's computers and each of them for Vanish.

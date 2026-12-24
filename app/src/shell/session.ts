@@ -1,5 +1,5 @@
 // The run of the app: written to the local log, and said once if the last one broke off.
-import { appInfo } from "nsh";
+import { appInfo, effect, lifecycle, network, wakeCount } from "nsh";
 import { Application } from "nsh/desktop";
 import { Diagnostics, Live } from "vanish-native";
 import { toast } from "../ui";
@@ -22,6 +22,11 @@ Application.on("quit", async () => {
 
 /** Call once as the shell starts. */
 export function useSession() {
+  effect(() => Live.setVisible(lifecycle() !== "background"));
+  effect(() => Live.setOnline(network().online));
+  effect(() => {
+    if (wakeCount() > 0) Live.woke();
+  });
   if (Diagnostics.start(appInfo().version ?? "unknown").uncleanEnd) {
     toast({
       id: "unclean-end",

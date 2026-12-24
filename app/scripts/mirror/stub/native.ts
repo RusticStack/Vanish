@@ -2,6 +2,12 @@
 // screens get their data from `src/fixtures`; these only have to be there.
 import type { ConnectionsModule, LiveModule, ProjectsModule, ThreadsModule } from "./types";
 
+interface WatchfulLive extends LiveModule {
+  setVisible(visible: boolean): void;
+  setOnline(online: boolean): void;
+  woke(): void;
+}
+
 export type LocalServerState = "starting" | "running" | "failed";
 export interface LocalServerStatus { state: LocalServerState; error?: string | null }
 export interface LocalServerModule {
@@ -22,7 +28,7 @@ interface AllThreads extends ThreadsModule {
 
 const none = () => () => {};
 const nothing = async () => {};
-export const Live: LiveModule = { fixtures: () => true, start() {}, run: nothing, stop() {} };
+export const Live: WatchfulLive = { fixtures: () => true, start() {}, run: nothing, stop() {}, setVisible() {}, setOnline() {}, woke() {} };
 export const Connections: ConnectionsModule = { now: () => [], onChange: none, retry() {} };
 export const Projects: ProjectsModule = { now: () => [], onChange: none };
 export const LocalServer: LocalServerModule = { now: () => ({ state: "running" }), onChange: none, keep: nothing, retry() {}, stop: async () => true };

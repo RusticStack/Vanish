@@ -11,6 +11,8 @@ thiserror = "2"
 
 [dev-dependencies]
 tempfile = "3"
+# For the example.
+vanish-client = { path = "../vanish-client" }
 
 [lints]
 workspace = true

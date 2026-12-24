@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::rc::Rc;
 use std::task::{Context, Poll};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bytes::Bytes;
 use http_body_util::BodyExt;
@@ -15,7 +15,7 @@ use hyper::body::{Body, Frame, SizeHint};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
-use vanish_contracts::{AssetResource, ChatAttachment, methods};
+use vanish_contracts::{AssetCreateUrlResult, AssetResource, ChatAttachment, methods};
 
 use crate::ServerKey;
 use crate::commands::{current_session, request};
@@ -233,7 +233,7 @@ pub(crate) async fn upload(
 }
 
 /// Lets the server forget an upload nobody sends. It would do so by itself after a while.
-async fn discard(core: &Core, key: &ServerKey, attachment: String) {
+pub(crate) async fn discard(core: &Core, key: &ServerKey, attachment: String) {
     if let Ok(session) = current_session(core, key) {
         let input = json!({ "attachmentId": attachment });
         let _ = request::<methods::AttachmentsDelete>(core, key, session, &input, false).await;
@@ -367,30 +367,39 @@ async fn check(answer: Result<Answer, HttpError>) -> Result<Answer, CommandError
     })
 }
 
-/// The full address of a picture or file of the server, good for a while.
-pub(crate) async fn address(
-    core: &Core,
-    key: &ServerKey,
-    resource: &AssetResource,
-) -> Result<String, CommandError> {
-    let path = path_of(core, key, resource).await?;
-    let target = target(core, key)?;
-    let authority = crate::http::authority(&target.url)
-        .ok_or_else(|| CommandError::NotConnected(target.label.clone()))?;
-    Ok(format!("http://{authority}{path}"))
+/// Where a picture or file of a server can be read without anything else.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssetAddress {
+    pub url: String,
+    /// When the server stops answering there.
+    pub expires_at: SystemTime,
 }
 
-async fn path_of(
+pub(crate) async fn address(
+    core: Rc<Core>,
+    key: ServerKey,
+    resource: AssetResource,
+) -> Result<AssetAddress, CommandError> {
+    let asset = create(&core, &key, &resource).await?;
+    let target = target(&core, &key)?;
+    let authority = crate::http::authority(&target.url)
+        .ok_or_else(|| CommandError::NotConnected(target.label.clone()))?;
+    let expires = Duration::try_from_secs_f64(asset.expires_at / 1000.0).map_err(unreadable)?;
+    Ok(AssetAddress {
+        url: format!("http://{authority}{}", asset.relative_url),
+        expires_at: UNIX_EPOCH + expires,
+    })
+}
+
+async fn create(
     core: &Core,
     key: &ServerKey,
     resource: &AssetResource,
-) -> Result<String, CommandError> {
+) -> Result<AssetCreateUrlResult, CommandError> {
     let session = current_session(core, key)?;
     let input: Value = json!({ "resource": resource });
     let answer = request::<methods::AssetsCreateUrl>(core, key, session, &input, true).await?;
-    let asset: vanish_contracts::AssetCreateUrlResult =
-        vanish_contracts::json::from_str(answer.get()).map_err(unreadable)?;
-    Ok(asset.relative_url)
+    vanish_contracts::json::from_str(answer.get()).map_err(unreadable)
 }
 
 pub(crate) async fn save(
@@ -428,9 +437,9 @@ async fn receive(
     to: PathBuf,
     out: &Out<SaveStep>,
 ) -> Result<(), CommandError> {
-    let path = path_of(core, key, resource).await?;
+    let asset = create(core, key, resource).await?;
     let target = target(core, key)?;
-    let mut answer = check(crate::http::get_stream(&target, &path).await).await?;
+    let mut answer = check(crate::http::open(&target, &asset.relative_url).await).await?;
     let total = answer.body().size_hint().exact();
 
     let mut name = to.file_name().unwrap_or_default().to_owned();
