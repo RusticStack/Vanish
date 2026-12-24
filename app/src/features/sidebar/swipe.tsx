@@ -1,6 +1,6 @@
 // What a finger does to a row of the list: to the left it settles the thread, to the right it asks
 // until when to snooze it. The menu of a long press has both as well.
-import { computed, createAnimatedValue, effect, signal, untracked, View, windowSize, type JSX, type PanEvent } from "nsh";
+import { computed, createAnimatedValue, effect, reduceMotion, signal, untracked, View, windowSize, type JSX, type PanEvent } from "nsh";
 import { Haptics } from "nsh/mobile";
 import type { ChatRef } from "../../shell/api";
 import { cx, Icon, Menu, type IconName } from "../../ui";
@@ -55,20 +55,24 @@ export function Swipe(props: { id: string; row: ThreadRow; children: JSX.Element
   const width = () => untracked(windowSize).width;
   // A side without an action gives way a little.
   const shift = computed(() => x.interpolate({ inputRange: [-width(), 0, width()], outputRange: [-width(), 0, right(props.row) ? width() : 24] }));
+  const back = () => {
+    if (untracked(reduceMotion)) x.set(0);
+    else void x.spring(0, { stiffness: 320, damping: 32 });
+  };
   const end = async (event: PanEvent) => {
     const { row, id } = untracked(() => ({ row: props.row, id: props.id }));
     const moved = event.translation.x;
     const side = moved < 0 ? left(row) : right(row);
     const fast = Math.abs(event.velocity.x) > FLING && Math.sign(event.velocity.x) === Math.sign(moved) && Math.abs(moved) > 32;
-    if (event.cancelled || !side || !(fast || Math.abs(moved) > Math.max(FAR, width() * 0.4))) return void x.spring(0, { stiffness: 320, damping: 32 });
+    if (event.cancelled || !side || !(fast || Math.abs(moved) > Math.max(FAR, width() * 0.4))) return back();
     Haptics.impact("light");
     if (side.verb === "snooze") {
       asked.set({ chat: chatOf(row), woke: row.status === "woke" });
-      return void x.spring(0, { stiffness: 320, damping: 32 });
+      return back();
     }
-    await x.timing(-width(), { duration: FLIGHT });
+    if (!untracked(reduceMotion)) await x.timing(-width(), { duration: FLIGHT });
     await act([chatOf(row)], { verb: side.verb });
-    if (untracked(() => props.id) === id) void x.spring(0, { stiffness: 320, damping: 32 });
+    if (untracked(() => props.id) === id) back();
   };
   return (
     <View class="overflow-hidden" pan={{ x }} panActivation={{ activeOffsetX: 14, failOffsetY: 10 }} onPanEnd={(event) => void end(event)}>
