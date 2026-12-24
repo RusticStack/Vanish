@@ -33,6 +33,8 @@ const KEYS_FAILED: &str = "Could not secure all keys. Try again.";
 /// A message as the user wrote it, ready for the server.
 #[derive(Debug, Clone)]
 pub struct Outgoing {
+    /// Of the message. Sent again with the same one, it is no second message.
+    pub id: Id,
     pub target: OutgoingTarget,
     pub text: String,
     pub context: Option<Value>,
@@ -141,10 +143,9 @@ pub fn send(client: &Client, server: &ServerKey, message: Outgoing) -> Sending {
         server: server.clone(),
         thread: thread.clone(),
     };
-    let id = crate::new_id();
-    let message_id = id.clone();
+    let id = message.id.clone();
     let reply = run(client, move |core| async move {
-        deliver(&core, chat, message, message_id).await
+        deliver(&core, chat, message).await
     });
     Sending {
         chat: thread,
@@ -153,12 +154,7 @@ pub fn send(client: &Client, server: &ServerKey, message: Outgoing) -> Sending {
     }
 }
 
-async fn deliver(
-    core: &Rc<Core>,
-    chat: ChatKey,
-    message: Outgoing,
-    message_id: Id,
-) -> Result<(), CommandError> {
+async fn deliver(core: &Rc<Core>, chat: ChatKey, message: Outgoing) -> Result<(), CommandError> {
     let mut delivery = message.delivery;
     let mut new_chat = None;
     match message.target {
@@ -205,7 +201,7 @@ async fn deliver(
     }
     let send = SendMessage {
         thread: chat.thread,
-        message_id: Some(message_id),
+        message_id: None,
         text: message.text,
         attachments: message
             .attachments
@@ -219,7 +215,7 @@ async fn deliver(
         fresh_context: message.fresh_context,
         new_chat,
     };
-    commands::send_message(core.clone(), chat.server, send, crate::new_id()).await
+    commands::send_message(core.clone(), chat.server, send, message.id).await
 }
 
 /// The project of chats without a project. The server makes it with the first of them.

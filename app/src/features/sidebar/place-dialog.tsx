@@ -1,9 +1,12 @@
 // Lets a thread go on on another computer, with its conversation and its code.
 import { computed, signal, Text, untracked, View } from "nsh";
-import type { ChatRef } from "../../shell/api";
+import { attempt, findThread, type ChatRef } from "../../shell/api";
 import { movingAway } from "../../shell/moved";
 import { Button, Dialog, RadioGroup, Select, Spinner } from "../../ui";
+import { addElsewhere } from "./add-project";
 import { sidebarData, type ThreadPlace } from "./data";
+
+const isOpen = (place: ThreadPlace) => place.problem == null || !!place.addTo;
 
 function Form(props: { chat: ChatRef }) {
   const chat = untracked(() => props.chat);
@@ -16,7 +19,7 @@ function Form(props: { chat: ChatRef }) {
   const close = () => movingAway.set(null);
   void sidebarData().places(chat).then(places.set, say);
 
-  const open = computed(() => (places() ?? []).filter((place) => place.problem === null));
+  const open = computed(() => (places() ?? []).filter(isOpen));
   const place = computed(() => open().find((one) => one.environmentId === picked()) ?? (open().length === 1 ? open()[0] : undefined));
   const projects = () => place()?.projects ?? [];
   const chosen = () => projects().find((one) => one.id === project());
@@ -24,6 +27,12 @@ function Form(props: { chat: ChatRef }) {
   const move = async () => {
     const [to, into] = untracked(() => [place(), chosen()]);
     if (!to || !untracked(ready) || untracked(busy)) return;
+    const projectId = untracked(() => findThread(chat)?.projectId);
+    if (to.addTo && projectId) {
+      close();
+      addElsewhere({ server: chat.server, projectId }, to.addTo, (added) => void attempt("Could not move the thread", sidebarData().moveAway(chat, to.environmentId, added)));
+      return;
+    }
     busy.set(true);
     problem.set(null);
     try {
@@ -44,7 +53,7 @@ function Form(props: { chat: ChatRef }) {
       footer={
         <>
           <Button variant="outline" label="Cancel" disabled={busy()} onPress={close} />
-          <Button label={place() ? `Move to ${place()!.label}` : "Move thread"} loading={busy()} disabled={!ready()} onPress={() => void move()} />
+          <Button label={place()?.addTo ? "Add project and move" : place() ? `Move to ${place()!.label}` : "Move thread"} loading={busy()} disabled={!ready()} onPress={() => void move()} />
         </>
       }
     >
@@ -61,7 +70,7 @@ function Form(props: { chat: ChatRef }) {
         <RadioGroup
           accessibilityLabel="Machine to continue on"
           value={place()?.environmentId ?? ""}
-          options={(places() ?? []).map((one) => ({ value: one.environmentId, label: one.label, description: one.problem ?? undefined, disabled: one.problem !== null }))}
+          options={(places() ?? []).map((one) => ({ value: one.environmentId, label: one.label, description: one.problem ?? undefined, disabled: !isOpen(one) }))}
           onChange={(id) => {
             picked.set(id);
             project.set(null);

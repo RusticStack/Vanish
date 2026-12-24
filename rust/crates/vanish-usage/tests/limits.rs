@@ -19,7 +19,7 @@ fn same(at: &str, expected: &Value, actual: &impl serde::Serialize, wrong: &mut 
 }
 
 #[test]
-fn converts_and_merges_limits_as_the_typescript_server_did() {
+fn converts_and_merges_limits_as_recorded() {
     let cases = fixture("limits.json");
     let mut wrong = Vec::new();
     for (n, case) in cases["responses"].as_array().unwrap().iter().enumerate() {

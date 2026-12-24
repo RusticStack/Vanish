@@ -33,6 +33,7 @@ fn again(data: &ChatData) -> Option<Outgoing> {
     })?;
     let thread = &data.thread;
     Some(Outgoing {
+        id: vanish_client::new_id(),
         target: OutgoingTarget::New {
             thread: vanish_client::new_id(),
             project: Some(thread.project_id.as_str().into()),

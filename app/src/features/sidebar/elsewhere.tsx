@@ -36,7 +36,7 @@ function Side(props: { label: string; folder: string }) {
 /** What adding `from` to a server begins with; null for a project without a Git remote. */
 export const startElsewhere = (from: Place, to: string) => elsewhere().start(from.server, from.projectId, to);
 
-export function ElsewhereDialog(props: { from: Place; to: string; start: ElsewhereStart; onAdded: (project: Place) => void; onClose: () => void }) {
+export function ElsewhereDialog(props: { from: Place; to: string; start: ElsewhereStart; onAdded: (project: Place, cloning: boolean) => void; onClose: () => void }) {
   const { from, to, start } = untracked(() => ({ from: props.from, to: props.to, start: props.start }));
   const label = untracked(() => client().connections().find((one) => one.server === to)?.label ?? "the other computer");
   const address = signal(start.address);
@@ -96,7 +96,7 @@ export function ElsewhereDialog(props: { from: Place; to: string; start: Elsewhe
       const files = [...untracked(chosen)];
       const projectId = await elsewhere().cloneTo(from.server, from.projectId, to, { address: untracked(address), folder: untracked(folder), files });
       if (files.length > 0) void bringFiles(to, projectId, label, () => elsewhere().bringFiles(to, projectId));
-      props.onAdded({ server: to, projectId });
+      props.onAdded({ server: to, projectId }, true);
       props.onClose();
     } catch (error) {
       problem.set(reason(error));

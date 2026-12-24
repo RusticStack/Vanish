@@ -214,8 +214,8 @@ export function fixtureSidebar(): SidebarData {
     rank: (query, names) => names.flatMap((item, at) => ([item.name, ...item.words].some((text) => has(text, query)) ? [at] : [])),
     moveToProject: async () => {},
     places: async () => [
-      { environmentId: "laptop", label: "Laptop", problem: null, projects: [] },
-      { environmentId: "tower", label: "Tower", problem: "No project there has this repository (example/harbor-api). Add it there first.", projects: [] },
+      { environmentId: "laptop", label: "Laptop", problem: null, projects: [], addTo: null },
+      { environmentId: "tower", label: "Tower", problem: "No project there has this repository (example/harbor-api). Add it there first.", projects: [], addTo: "tower" },
     ],
     moveAway: async () => {},
     becomeProject: async () => {},

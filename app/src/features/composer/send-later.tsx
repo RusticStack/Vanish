@@ -12,15 +12,16 @@ function Message(props: { item: Later }) {
   const out = outbox({ target, data, state, question: () => null, approvals: () => [], textKey: () => key, files: data.attachments });
   const uploading = () => data.attachments().some((file) => file.state === "preparing" || file.state === "uploading");
   const ready = computed(() => data.connected() && data.blocked() === null && !uploading());
-  const sent = signal(false);
+  const tried = signal(false);
   effect(() => {
-    if (sent()) {
-      // The connection to its state in Rust goes with this component.
-      if (!state.sending()) untracked(() => forgetLater(key));
-    } else if (ready()) {
-      untracked(() => out.send("background"));
-      sent.set(true);
-    }
+    // Sending takes it from the list, and with it this component, unless the computer went away again.
+    if (tried()) return void (!out.busy() && tried.set(false));
+    if (!ready()) return;
+    untracked(() => {
+      out.send("background");
+      if (out.busy()) tried.set(true);
+      else forgetLater(key);
+    });
   });
   return null;
 }

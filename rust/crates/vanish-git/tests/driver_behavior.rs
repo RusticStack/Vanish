@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use driver_support::driver;
-use support::{run, write};
+use support::{run, write, write_hook};
 use tokio_util::sync::CancellationToken;
 use vanish_git::refs::ListRefsInput;
 use vanish_git::worktree::{
@@ -66,13 +66,7 @@ async fn cancel_during_checkout(driver: &GitDriver, cwd: &Path, root: &Path) {
         "#!/bin/sh\nexec node \"{}\"\n",
         gate.to_string_lossy().replace('\\', "/")
     );
-    write(&repo, ".git/hooks/post-checkout", hook);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let hook = repo.join(".git/hooks/post-checkout");
-        std::fs::set_permissions(hook, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    write_hook(&repo, ".git/hooks/post-checkout", hook);
     let connection = std::thread::spawn(move || {
         let (mut socket, _) = listener.accept().unwrap();
         // Ends when the hook's process does, which closes the socket.

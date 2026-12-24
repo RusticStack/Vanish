@@ -79,7 +79,6 @@
   "promptSuggestionsEnabled": true,
   "backgroundCompactionEnabled": false,
   "mcpGatewayEnabled": false,
-  "eagerMcpServers": [],
   "dismissedMcpSignIns": [],
   "disabledAgentMcpServers": [],
   "sidebarAutoSettleKeepPullRequests": false,
@@ -488,16 +487,9 @@
     "setAgentMcpServerOff": {
      "name": "git",
      "off": true
-    },
-    "setMcpServerEager": {
-     "name": "db",
-     "eager": true
     }
    },
    "changed": {
-    "eagerMcpServers": [
-     "db"
-    ],
     "disabledAgentMcpServers": [
      "git"
     ]
