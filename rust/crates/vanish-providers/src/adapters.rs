@@ -37,6 +37,11 @@ pub trait ChatHost: McpSessions + 'static {
     /// The folder of attached files.
     fn attachments_dir(&self) -> PathBuf;
 
+    /// The replay agent, on a server that offers it.
+    fn replay(&self) -> Option<Arc<dyn ProviderAdapter>> {
+        None
+    }
+
     /// Saves an approved tool of Vanish for its project. `false` when it could not be saved.
     fn remember_tool_approval(&self, approval: CodexMcpToolApproval) -> BoxFuture<'_, bool> {
         let _ = approval;
@@ -252,6 +257,11 @@ fn bridge(link: Link, env: vanish_core::Env, cwd: Option<&Path>, chat: Chat) -> 
             let app = Arc::new(ClaudeLink { link, cwd: cwd.map(Path::to_owned) });
             let bridge = ClaudeAdapter::new(env, config, app).map_err(|error| refused(error.to_string()))?;
             return Ok(Arc::new(bridge));
+        }
+        if account.replay().is_some()
+            && let Some(agent) = link.host.replay()
+        {
+            return Ok(agent);
         }
         Err(refused("Vanish cannot run chats on this provider yet."))
 }
