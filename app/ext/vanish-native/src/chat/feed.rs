@@ -28,7 +28,7 @@ use super::about::{self, ChatOrigin};
 use super::begin::{self, ChatHandoff, ChatStarting};
 use super::detail::{self, ChatMissing};
 use super::folder::{self, ChatMissingFolder};
-use super::links;
+use super::links::{self, ChatLinked};
 use super::media;
 use super::named::{ChatNamed, Names};
 use super::overview::{self, ChatHit, ChatMark};
@@ -1089,6 +1089,20 @@ impl ChatFeed {
             about::server_of(&client, &chat.as_ref()?.server, environment)
         };
         quotes::from_address(&address, &server_of)
+    }
+
+    /// The chat that a link names, or null for another link.
+    pub fn linked_chat(&self, address: String) -> Option<ChatLinked> {
+        let (environment, thread) = links::thread(&address)?;
+        let chat = self.shared.open.borrow().chat.clone();
+        let server = environment.and_then(|environment| {
+            let client = live::client()?;
+            about::server_of(&client, &chat.as_ref()?.server, &environment)
+        });
+        Some(ChatLinked {
+            server,
+            thread: shared(thread),
+        })
     }
 
     /// Starts the sign-in to an MCP server that a conversation waits for. Gives the page to approve

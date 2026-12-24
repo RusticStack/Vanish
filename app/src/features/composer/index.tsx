@@ -302,7 +302,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     registerRegion("composer", (typed) => {
       focusField();
       if (typed) field?.insert(typed);
-    });
+    }, fieldFocused);
   });
   const stop = () => {
     if (!untracked(stopping)) void attempt("Could not stop the agent", data.stop());

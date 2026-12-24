@@ -17,6 +17,7 @@ export { canGoBack, canGoForward, currentChat, goBack, goForward, hasSettingsPag
 export { activateSurface, closeSurface, keepSurface, markUnsaved, openSurface, setPanelOpen, setTerminalOpen, type OpenSurfaceOptions, type Surface, type SurfaceKind } from "./panels";
 export { Placeholder } from "./Placeholder";
 export { attempt, liveList, liveText, liveValue, type LiveList } from "./live";
+export { chatInFront } from "./front";
 export { focusRegion, registerRegion, type Region } from "./regions";
 export { clockTime, timeAgo } from "./time";
 export { chatWidths, codeFont, promptFont, terminalFont, type TextFont } from "./appearance";

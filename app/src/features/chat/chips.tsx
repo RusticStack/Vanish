@@ -2,7 +2,7 @@
 import { Scroll, signal, Text, View, type JSX } from "nsh";
 import { TextView, type TextViewCustomNode } from "nsh/base";
 import { ChatLinks, type ChatNamed, type ChatPromptContext } from "vanish-native";
-import { attempt, findThread } from "../../shell/api";
+import { attempt, client, findThread } from "../../shell/api";
 import { fileMenu, openDiff, openFile } from "../../shell/files";
 import { Button, ContextMenu, cx, fileIcon, HoverCard, Icon, Popover, ProviderIcon, tooltip, type IconName } from "../../ui";
 import { ThreadDetails } from "../sidebar/details";
@@ -132,11 +132,11 @@ function Details(props: { view: ChatView; context: ChatPromptContext }) {
   );
 }
 
-/** Another chat, called what it is called now. */
-function ThreadChip(props: { view: ChatView; context: ChatPromptContext; thread: string }) {
-  const { context, view } = props;
-  const chat = { server: context.server ?? view.chat?.server ?? "local", thread: props.thread };
-  const title = () => findThread(chat)?.title || context.title;
+/** Another chat, called what it is called now, or else as the text calls it. */
+function ThreadChip(props: { view: ChatView; server?: string | null; thread: string; title: string }) {
+  const { view } = props;
+  const chat = { server: props.server ?? view.chat?.server ?? "local", thread: props.thread };
+  const title = () => findThread(chat)?.title || props.title || "Thread";
   const place = (): ChatPlace => ({ ...chat, title: title() });
   return (
     <ContextMenu
@@ -211,7 +211,7 @@ export function ContextChip(props: { view: ChatView; context: ChatPromptContext 
   const target = context.target;
   if (context.kind === "mention" && target) return <FileChip view={view} label={context.label} path={target} panel />;
   if ((context.kind === "picture" || context.kind === "attachment") && target) return <AttachmentChip view={view} context={context} id={target} />;
-  if (context.kind === "thread" && target) return <ThreadChip view={view} context={context} thread={target} />;
+  if (context.kind === "thread" && target) return <ThreadChip view={view} server={context.server} thread={target} title={context.title} />;
   if (context.kind === "skill") return <NamedChip view={view} kind="skill" label={context.label} named={() => view.feed.skill(context.title)} />;
   if (context.quote) return <Quote view={view} quote={context.quote} reply />;
   if (!context.text && !context.code) {
@@ -238,6 +238,12 @@ export function ContextChip(props: { view: ChatView; context: ChatPromptContext 
   );
 }
 
+const Unavailable = (props: { label: string; why: string }) => (
+  <View class={line} accessible accessibilityLabel={`Unavailable context, ${props.label}`} tooltip={tooltip(props.why)}>
+    <Label icon="circle-dashed" label={props.label} tone="text-foreground" tint="tint-muted-foreground" />
+  </View>
+);
+
 /** A chip of the text. A context whose record is gone still says what it was called. */
 export function Chip(props: { view: ChatView; node: TextViewCustomNode; contexts?: readonly ChatPromptContext[] }) {
   const { view } = props;
@@ -257,13 +263,14 @@ export function Chip(props: { view: ChatView; node: TextViewCustomNode; contexts
         </View>
       );
     }
+    if (kind === "chat") {
+      const chat = view.feed.linkedChat(target);
+      if (chat && (!chat.server || client().connections().some((one) => one.server === chat.server))) return <ThreadChip view={view} server={chat.server} thread={chat.thread} title={label} />;
+      return <Unavailable label={label || "Thread on another machine"} why="Thread on another machine" />;
+    }
     const context = props.contexts?.find((context) => context.id === target.slice(target.lastIndexOf("/") + 1));
     if (context) return <ContextChip view={view} context={context} />;
-    return (
-      <View class={line} accessible accessibilityLabel={`Unavailable context, ${label}`} tooltip={tooltip("This context is no longer available.")}>
-        <Label icon="circle-dashed" label={label} tone="text-foreground" tint="tint-muted-foreground" />
-      </View>
-    );
+    return <Unavailable label={label} why="This context is no longer available." />;
   };
   return (
     <View class={cx("max-w-full align-middle", kind === "quote" && "w-full")} copyText={source}>

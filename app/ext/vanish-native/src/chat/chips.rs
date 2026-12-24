@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 
 use vanish_client::chat::Mentions;
 
-use super::links::{ChatFileLink, file_link, has_drive};
+use super::links::{self, ChatFileLink, file_link, has_drive};
 use super::quotes::QUOTE;
 use super::rows::shared;
 
@@ -72,7 +72,7 @@ pub fn marked(text: &str, names: &Mentions) -> Option<String> {
                     .get(name(&file.path))
                     .is_some_and(|same| same.len() > 1),
             ),
-            None => chip.label.unwrap_or_default().to_owned(),
+            None => unescaped(chip.label.unwrap_or_default()),
         };
         out.push(START);
         for (at, part) in [chip.kind, &label, &chip.target, &text[chip.from..chip.to]]
@@ -231,6 +231,15 @@ fn in_line<'a>(
                         target: Cow::Borrowed(target),
                         file: None,
                     });
+                } else if !image && links::thread(target).is_some() {
+                    found.push(Found {
+                        from: at,
+                        to: end,
+                        kind: "chat",
+                        label: Some(label),
+                        target: Cow::Borrowed(target),
+                        file: None,
+                    });
                 } else if target.starts_with(QUOTE) {
                     found.push(Found {
                         from: at,
@@ -253,6 +262,24 @@ fn in_line<'a>(
                         file: Some(file),
                     });
                 }
+                at = end;
+            }
+            b'<' => {
+                let length = text[at + 1..to].find('>');
+                let target = length.map(|length| &text[at + 1..at + 1 + length]);
+                let Some(target) = target.filter(|target| links::thread(target).is_some()) else {
+                    at += 1;
+                    continue;
+                };
+                let end = at + target.len() + 2;
+                found.push(Found {
+                    from: at,
+                    to: end,
+                    kind: "chat",
+                    label: None,
+                    target: Cow::Borrowed(target),
+                    file: None,
+                });
                 at = end;
             }
             b':' if text[at..to].starts_with(CITATION) => {
@@ -524,13 +551,24 @@ fn repeats(label: &str, file: &ChatFileLink) -> bool {
     ends(label.replace('\\', "/")) || label.contains('\\') && ends(unescaped(label))
 }
 
-/// `my\_file` as Markdown shows it.
+/// `my\_file` and `my&#95;file` as Markdown shows them.
 fn unescaped(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        let escaped = chars.next_if(|next| c == '\\' && next.is_ascii_punctuation());
-        out.push(escaped.unwrap_or(c));
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        let sign = rest
+            .strip_prefix("&#")
+            .and_then(|rest| rest.split_once(';'))
+            .and_then(|(code, after)| Some((char::from_u32(code.parse().ok()?)?, after)));
+        let escaped = rest[c.len_utf8()..].chars().next();
+        let escaped = escaped.filter(|next| c == '\\' && next.is_ascii_punctuation());
+        let (shown, after) = match (sign, escaped) {
+            (Some(sign), _) => sign,
+            (None, Some(next)) => (next, &rest[2..]),
+            (None, None) => (c, &rest[c.len_utf8()..]),
+        };
+        out.push(shown);
+        rest = after;
     }
     out
 }
@@ -679,6 +717,14 @@ mod tests {
                 &["terminal|Terminal 1|t3-context://v1/terminal/7"],
             ),
             (
+                r"See [Fix \*the\* C:&#92;parser](vanish-thread://v2/home/thread%3A1) or <t3-thread://v1/7>.",
+                &[
+                    r"chat|Fix *the* C:\parser|vanish-thread://v2/home/thread%3A1",
+                    "chat||t3-thread://v1/7",
+                ],
+            ),
+            ("See [x](vanish-thread://v3/a/b) and <b>.", &[]),
+            (
                 "Use $nsh, **$nsh** and `$nsh`, not $HOME, $nsh$ or $20.",
                 &[
                     "named-skill|Native Shell|nsh",
@@ -706,6 +752,7 @@ mod tests {
             "Plain words.",
             "A `word` and [a link](https://a.b).",
             "Unclosed [x](src/a.rs and `y",
+            "Less a/b < c/d > e/f",
         ] {
             assert_eq!(marked(text, &Mentions::default()), None, "{text}");
         }

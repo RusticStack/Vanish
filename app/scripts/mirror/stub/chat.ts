@@ -406,6 +406,7 @@ export interface ChatLiveOutput {
   started: boolean;
   error?: string | null;
 }
+export interface ChatLinked { server: string | null; thread: string }
 export interface ChatFileLink {
   path: string;
   line?: number | null;
@@ -724,6 +725,7 @@ export class ChatFeed {
     return marked === text ? null : marked;
   }
   quote(_address: string): ChatQuote | null { return null; }
+  linkedChat(_address: string): ChatLinked | null { return null; }
   async signIn(_name: string, _place: string): Promise<string | null> { return "https://example.com/approve"; }
   async finishSignIn(_name: string, _place: string, _address: string) {}
   withoutSignIn(_name: string): ChatWithoutSignIn { return "turnOff"; }
