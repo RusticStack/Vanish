@@ -290,6 +290,13 @@ impl ClaudeApp for ClaudeLink {
         }
     }
 
+    fn model_slug(&self, reported: &str) -> String {
+        match self.link.account.claude() {
+            Some(account) => account.catalog(self.cwd.as_deref()).reported_slug(reported),
+            None => reported.to_owned(),
+        }
+    }
+
     fn skills<'a>(&'a self, cwd: Option<&'a str>) -> BoxFuture<'a, HashMap<String, Skill>> {
         let (account, cwd) = (self.link.account.clone(), cwd.map(PathBuf::from));
         Box::pin(async move {

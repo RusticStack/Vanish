@@ -63,6 +63,8 @@ pub struct SessionOptions {
     pub effort: Option<String>,
     pub permission_mode: PermissionMode,
     pub title: Option<String>,
+    /// Predict the user's next message after each turn.
+    pub prompt_suggestions: bool,
     /// Appended to Claude Code's own system prompt.
     pub append_system_prompt: Option<String>,
     pub additional_directories: Vec<PathBuf>,
@@ -111,6 +113,7 @@ impl SessionOptions {
             effort: None,
             permission_mode: PermissionMode::Default,
             title: None,
+            prompt_suggestions: false,
             append_system_prompt: None,
             additional_directories: Vec::new(),
             tools: None,
@@ -154,7 +157,7 @@ impl SessionOptions {
             ),
         );
         set("includePartialMessages", json!(true));
-        set("promptSuggestions", json!(false));
+        set("promptSuggestions", json!(self.prompt_suggestions));
         // Keeps server headers and plugin paths off the command line.
         set("mcpServersDelivery", json!("initialize"));
         set("pluginDelivery", json!("initialize"));

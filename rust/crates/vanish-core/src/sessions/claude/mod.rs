@@ -87,6 +87,11 @@ pub trait ClaudeApp: McpSessions {
         CompiledModel::plain(selection)
     }
 
+    /// The catalog's slug for a model the program names by its id.
+    fn model_slug(&self, reported: &str) -> String {
+        reported.to_owned()
+    }
+
     /// The program reported a subscription window, during a turn or between turns.
     fn usage_limit(&self, limit: &vanish_claude::event::RateLimit) {
         let _ = limit;

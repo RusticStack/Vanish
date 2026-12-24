@@ -22,6 +22,7 @@ pub mod replay;
 mod run;
 mod shared;
 mod stall;
+mod suggestion;
 mod trim;
 
 use std::collections::BTreeMap;

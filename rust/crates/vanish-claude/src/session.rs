@@ -18,6 +18,9 @@ use crate::translate::{Decision, Out, Translator};
 
 /// Claude Code writes its transcript in batches; a subagent can end before its reply is there.
 const TRANSCRIPT_FLUSH: Duration = Duration::from_millis(500);
+/// How the program refuses `bypassPermissions` as root, which it explains only on stderr.
+const ROOT_REFUSAL: &str =
+    "--dangerously-skip-permissions cannot be used with root/sudo privileges for security reasons";
 
 #[derive(Debug, thiserror::Error)]
 pub enum SessionError {
@@ -111,6 +114,7 @@ pub struct Session {
     start_timeout: Duration,
     /// The program has said something.
     heard: bool,
+    refused_root: bool,
     /// When a program that has said nothing yet is given up.
     start_by: Option<Instant>,
     /// Why auto mode is off, being looked up.
@@ -172,6 +176,7 @@ impl Claude {
             unanswered_timeout: options.unanswered_timeout,
             start_timeout: options.start_timeout,
             heard: false,
+            refused_root: false,
             start_by: None,
             auto_reason: None,
             launch: None,
@@ -213,11 +218,19 @@ impl Session {
                 server, message, ..
             }) => return out.events.push_back(Event::Mcp { server, message }),
             Some(Frame::Stderr { data, .. }) => {
+                self.refused_root |= !self.heard && data.contains(ROOT_REFUSAL);
                 return tracing::debug!(target: "claude_stderr", "{}", data.trim_end());
             }
             Some(Frame::Result { .. }) => return,
             Some(Frame::End { error, .. }) => error,
             None => Some("the Claude worker stopped".to_owned()),
+        };
+        let error = if self.refused_root {
+            Some(format!(
+                "Claude Code exited before it started: {ROOT_REFUSAL}"
+            ))
+        } else {
+            error
         };
         self.translator.closed(error, out);
         if let Some(link) = self.link.take() {
@@ -265,6 +278,12 @@ impl Session {
         self.query("interrupt", json!([])).await.map(drop)
     }
 
+    /// Whether the program is in plan mode, which it can also enter by itself.
+    #[must_use]
+    pub fn planning(&self) -> bool {
+        self.translator.planning
+    }
+
     /// Asks the running CLI for something and returns its answer as the SDK gives it.
     ///
     /// # Errors
@@ -272,8 +291,15 @@ impl Session {
     /// When the session has ended, the CLI refuses or it does not answer in time.
     pub async fn control(&mut self, control: Control) -> Result<Value, SessionError> {
         let usage = matches!(control, Control::Usage);
+        let mode = match &control {
+            Control::SetPermissionMode(mode) => Some(*mode),
+            _ => None,
+        };
         let (method, args) = control.call();
         let value = self.query(method, args).await?;
+        if let Some(mode) = mode {
+            self.translator.planning = mode == PermissionMode::Plan;
+        }
         if usage {
             self.translator.learn_usage(&value);
         }
