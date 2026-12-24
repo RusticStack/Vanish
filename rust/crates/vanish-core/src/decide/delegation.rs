@@ -1,7 +1,6 @@
 //! Delegated tasks, created-thread records and completion delivery: what a parent thread knows
 //! about the work it handed to another thread, and how the results come back to it. Tasks run on
 //! another server of the user are records and commands only; their transport comes later.
-//! Package D.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;

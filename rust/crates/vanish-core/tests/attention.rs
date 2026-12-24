@@ -1,5 +1,4 @@
-//! `orchestration.subscribeAttention` has no recording: these are the rules of DESIGN.md, one
-//! commit at a time.
+//! `orchestration.subscribeAttention` has no recording: these are its rules, one commit at a time.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::Arc;

@@ -1,5 +1,4 @@
-//! When an idle Claude thread should compact (`IdleCompaction.ts`). Package C; the service that
-//! sends the `/compact` asks here too.
+//! When an idle Claude thread should compact. The reaction that sends the `/compact` asks here too.
 
 use vanish_contracts::{
     DateTimeUtc, OrchestrationV2AppThread, OrchestrationV2AppThreadSettledOverride as Settled,

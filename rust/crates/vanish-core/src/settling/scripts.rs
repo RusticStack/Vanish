@@ -1,6 +1,5 @@
 //! The settle script of a project: run once per settlement, in the worktree the chat worked in,
-//! when no other open chat needs that worktree (`PendingSettleScripts.ts` and the script half of
-//! `ThreadSettlementService.ts`).
+//! when no other open chat needs that worktree.
 //!
 //! A row of `settle_scripts` is written with the settlement and stays until the script's command
 //! reached its shell, so a restart in between runs it again.

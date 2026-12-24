@@ -1,5 +1,4 @@
-//! The rows an event changes (`ProjectionStore.ts` apply), after the rewrites a write makes to
-//! events before it stores them (`EventSink.ts`).
+//! The rows an event changes, after the rewrites a write makes to events before it stores them.
 
 use std::collections::{HashMap, HashSet};
 

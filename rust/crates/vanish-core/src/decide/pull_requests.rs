@@ -1,6 +1,5 @@
-//! Pull request links of a thread and the watch wakes queued for them
-//! (`threadPullRequests.ts`, the stamp rules of `Orchestrator.ts`). GitHub only, so a link's
-//! key is its host, repository and number. Package C.
+//! Pull request links of a thread and the watch wakes queued for them. GitHub only, so a link's key
+//! is its host, repository and number.
 
 use std::borrow::Cow;
 

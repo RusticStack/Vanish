@@ -1,4 +1,4 @@
-//! Quotes of earlier answers inside a prompt (`assistantCitations.ts`). Package C.
+//! Quotes of earlier answers inside a prompt.
 
 use std::borrow::Cow;
 

@@ -1,5 +1,5 @@
-//! The history one provider gets about what happened in another (today's
-//! `provider-core/handoffBudget.ts`): items as messages, rendered and cut to a budget.
+//! The history one provider gets about what happened in another: items as messages, rendered and
+//! cut to a budget.
 
 use std::borrow::Cow;
 

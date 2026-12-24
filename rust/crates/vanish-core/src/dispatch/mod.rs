@@ -1,7 +1,5 @@
-//! A command's way through the core: receipt check, per-thread lock, facts,
-//! [`crate::decide`], commit, follow-ups (`dispatchWithReceipt`,
-//! `ThreadCommandExecutor.ts`, `ThreadManagementService.ts`, `ThreadLaunchService.ts`).
-//! Package C.
+//! A command's way through the core: receipt check, per-thread lock, facts, [`crate::decide`],
+//! commit, follow-ups.
 
 mod command;
 mod context;

@@ -1,5 +1,5 @@
-//! Search over the messages of all chats (`ThreadSearch.ts`, `paletteSearch.ts`): the index finds
-//! candidates, the words of each are graded as written, one hit per thread, best threads first.
+//! Search over the messages of all chats: the index finds candidates, the words of each are graded
+//! as written, one hit per thread, best threads first.
 
 use std::collections::HashMap;
 

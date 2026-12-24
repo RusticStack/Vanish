@@ -1,5 +1,5 @@
-//! The Codex bridge: `vanish-codex` behind [`crate::model::ProviderAdapter`]
-//! (`Adapters/CodexAdapter.ts`). Records are built with [`super::bridge`].
+//! The Codex bridge: `vanish-codex` behind [`crate::model::ProviderAdapter`]. Records are built
+//! with [`super::bridge`].
 //!
 //! One app-server process serves every Codex thread of an instance. A task owns its state and
 //! its event stream ([`process`]), routes each message by native thread id and ends the

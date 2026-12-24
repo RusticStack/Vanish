@@ -1,6 +1,5 @@
-//! What a run holds back before writing: streamed assistant text, which paragraph mode delivers
-//! at Markdown boundaries (`assistantStreaming.ts`), and counter-only turn snapshots
-//! (`turnUsageCheckpoints.ts`).
+//! What a run holds back before writing: streamed assistant text, which paragraph mode delivers at
+//! Markdown boundaries, and counter-only turn snapshots.
 
 use std::collections::HashMap;
 use std::time::Duration;
