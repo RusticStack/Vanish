@@ -3,7 +3,7 @@ import { Image, Scroll, signal, Text, View } from "nsh";
 import type { ChatFile, ChatPrompt, ChatShot } from "vanish-native";
 import { attempt } from "../../shell/api";
 import { openAttachment } from "../../shell/files";
-import { Button, ContextMenu, cx, fileIcon, Icon, Popover, tooltip } from "../../ui";
+import { Button, ContextMenu, cx, fileIcon, FittedImage, Icon, Popover, tooltip } from "../../ui";
 import { loading, mediaMenu, save, type Asset } from "./assets";
 import { Picture, Playable, show } from "./images";
 import { TextButton } from "./parts";
@@ -83,7 +83,11 @@ function Tile(props: { view: ChatView; file: ChatFile; files: readonly ChatFile[
           onPress={() => show(props.view, assetOf(props.file), props.files.map(assetOf))}
         >
           <If when={picture.failed() ? null : picture.src()} else={<Text class="px-2 text-center text-2xs text-muted-foreground/70">{props.file.name}</Text>}>
-            {(src) => <Image src={src()} class={props.alone ? "max-h-48 min-h-6 min-w-6 max-w-80 object-contain" : "h-full w-full object-cover"} onError={picture.onError} />}
+            {(src) => (
+              <If when={props.alone} else={<Image src={src()} class="h-full w-full object-cover" onError={picture.onError} />}>
+                <FittedImage src={src()} most={{ width: 320, height: 192 }} class="min-h-6 min-w-6" onError={picture.onError} />
+              </If>
+            )}
           </If>
           <If when={props.file.shot}>{(shot) => <Shot shot={shot()} />}</If>
         </View>
@@ -149,7 +153,7 @@ export function AnswerFiles(props: { view: ChatView; files: readonly ChatFile[] 
       <Each of={props.files} key={(file) => file.id}>
         {(file) => (
           <If when={file().kind === "image"} else={<TextButton class="max-w-60" tone="foreground" label={file().name} hint={about(file())} onPress={() => openFileOf(props.view, file())} />}>
-            <Picture view={props.view} asset={assetOf(file())} beside={pictures().map(assetOf)} class="max-h-20 max-w-32 rounded-sm" />
+            <Picture view={props.view} asset={assetOf(file())} beside={pictures().map(assetOf)} most={{ width: 128, height: 80 }} class="rounded-sm" />
           </If>
         )}
       </Each>

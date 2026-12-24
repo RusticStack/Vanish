@@ -1,6 +1,6 @@
 // Pictures and videos in messages.
 import { Image, signal, Text, Video, View } from "nsh";
-import { Button, ContextMenu, cx, Icon, tooltip, type MenuEntry } from "../../ui";
+import { Button, ContextMenu, cx, FittedImage, Icon, tooltip, type MenuEntry } from "../../ui";
 import { isWebPage, loading, mediaMenu, type Asset } from "./assets";
 import { openLink } from "./links";
 import { TextButton } from "./parts";
@@ -84,7 +84,7 @@ export const Original = (props: { view: ChatView; asset: Asset }) => (
   <If when={isWebPage.test(props.asset.at)}><TextButton label="Open original" onPress={() => void openWeb(props.view, props.asset.at)} /></If>
 );
 
-export function Picture(props: { view: ChatView; asset: Asset; beside?: readonly Asset[]; class?: string; size?: { width: number; height: number } | null; /** In place of the large view. */ onPress?: () => void }) {
+export function Picture(props: { view: ChatView; asset: Asset; beside?: readonly Asset[]; class?: string; size?: { width: number; height: number } | null; /** How large it may be when its size is not known. */ most?: { width?: number; height?: number }; /** In place of the large view. */ onPress?: () => void }) {
   const picture = loading(props.view, () => props.asset);
   const label = () => props.asset.name || "image";
   return (
@@ -116,7 +116,14 @@ export function Picture(props: { view: ChatView; asset: Asset; beside?: readonly
             onPress={() => (props.onPress ? props.onPress() : show(props.view, props.asset, props.beside))}
           >
             <If when={picture.src()} else={<View class={cx("rounded-lg bg-muted/60", props.size ? "h-full w-full" : "h-32 w-56 max-w-full")} accessibilityLabel="Loading image" />}>
-              {(src) => <Image src={src()} class={cx("rounded-lg border border-border object-contain", props.size ? "h-full w-full" : "max-h-120 max-w-120", props.class)} onError={picture.onError} />}
+              {(src) => (
+                <If
+                  when={props.size}
+                  else={<FittedImage src={src()} most={{ width: LARGEST, height: LARGEST, ...props.most }} before={{ width: 224, height: 128 }} class={cx("rounded-lg border border-border", props.class)} onError={picture.onError} />}
+                >
+                  <Image src={src()} class={cx("h-full w-full rounded-lg border border-border object-contain", props.class)} onError={picture.onError} />
+                </If>
+              )}
             </If>
           </View>
         }
