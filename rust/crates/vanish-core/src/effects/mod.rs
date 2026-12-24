@@ -20,6 +20,7 @@ pub mod worker;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use tokio::task::JoinSet;
 use vanish_contracts::{ModelSelection, OrchestrationV2AppThread, RunId, ThreadId};
 use vanish_git::Git;
 use vanish_git::checkpoint::Checkpoints;
@@ -122,8 +123,11 @@ impl Effects {
 
     /// Claims and runs effects until the future is dropped. Call
     /// [`crate::store::Tx::reconcile_after_process_loss`] first.
-    pub async fn run(&self) -> Result<(), Error> {
-        self.purge_left_over().await?;
+    pub async fn run(&self) {
+        // Beside the lanes: what cannot be cleared, or takes long, holds up no message.
+        let mut left_over = JoinSet::new();
+        let this = self.clone();
+        left_over.spawn(async move { this.purge_left_over().await });
         worker::Worker {
             store: self.inner.env.store.clone(),
             clock: Arc::clone(&self.inner.env.clock),
@@ -131,7 +135,7 @@ impl Effects {
             passes: Arc::clone(&self.inner.passes),
         }
         .run(lane_limits)
-        .await
+        .await;
     }
 
     /// The runtime policy of a thread. It looks at folders and may run git or read the store

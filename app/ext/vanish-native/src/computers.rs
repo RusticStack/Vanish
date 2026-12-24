@@ -255,16 +255,22 @@ pub enum ComputerProblem {
     NoServer,
     NoAnswer,
     NotVanish,
+    /// Vanish runs there and answers only to another name of the computer.
+    OtherName,
+    /// Vanish runs there and says why this phone may not connect.
+    NotLetIn,
 }
 
-impl From<Trouble> for ComputerProblem {
-    fn from(trouble: Trouble) -> Self {
+impl From<&Trouble> for ComputerProblem {
+    fn from(trouble: &Trouble) -> Self {
         match trouble {
             Trouble::UnknownName => Self::UnknownName,
             Trouble::NotTailnet => Self::NotTailscale,
             Trouble::Refused => Self::NoServer,
             Trouble::Silent => Self::NoAnswer,
             Trouble::NotVanish => Self::NotVanish,
+            Trouble::OtherName => Self::OtherName,
+            Trouble::NotLetIn(_) => Self::NotLetIn,
         }
     }
 }
@@ -273,6 +279,8 @@ impl From<Trouble> for ComputerProblem {
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct ComputerAnswer {
     pub problem: Option<ComputerProblem>,
+    /// The server's own words about it.
+    pub said: Option<String>,
     /// The computer's own name.
     pub name: Option<String>,
     pub version: Option<String>,
@@ -382,11 +390,15 @@ impl Computers {
         match live::command(|client| client.look(url, Reach::Tailnet)).await {
             Ok(Ok(found)) => ComputerAnswer {
                 problem: None,
+                said: None,
                 name: Some(found.label),
                 version: found.server_version,
                 known,
             },
-            Ok(Err(trouble)) => refused(trouble.into()),
+            Ok(Err(trouble)) => ComputerAnswer {
+                said: matches!(trouble, Trouble::NotLetIn(_)).then(|| trouble.to_string()),
+                ..refused((&trouble).into())
+            },
             Err(_) => refused(ComputerProblem::NoAnswer),
         }
     }

@@ -77,7 +77,8 @@ function StartAnimation() {
   );
 }
 
-function Panes() {
+/** Sidebar, main area and right panel. */
+export function Panes() {
   const place = usePanelPlace(() => (setting("sidebarOpen") ? sidebarWidth() : 0));
   return (
     <>

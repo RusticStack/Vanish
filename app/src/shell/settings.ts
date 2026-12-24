@@ -156,7 +156,8 @@ export const deviceDefaults: DeviceSettings = {
   browserDefaultViewport: null,
   browserDefaultZoomFactor: 1,
   browserDefaultAppearance: "system",
-  browserAutoShowFloatingPreview: true,
+  // On a phone it would cover the chat and stream pictures nobody asked for.
+  browserAutoShowFloatingPreview: !onPhone(),
   browserProfiles: [],
   browserDefaultProfileId: "default",
   browserSearchEngine: "duckduckgo",
