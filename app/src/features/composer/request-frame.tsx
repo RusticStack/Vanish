@@ -53,7 +53,7 @@ export function KeyButton(props: {
   return (
     <Button size="sm" variant={props.variant ?? "outline"} icon={props.icon} disabled={props.disabled} hint={props.hint} accessibilityLabel={props.label} onPress={props.onPress}>
       <Text class="truncate text-sm font-medium">{props.label}</Text>
-      {props.keys ? <Kbd keys={props.keys} /> : null}
+      {props.keys ? <Kbd keys={props.keys} variant={props.variant === "default" ? "on-primary" : "default"} /> : null}
     </Button>
   );
 }

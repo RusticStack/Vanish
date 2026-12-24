@@ -231,6 +231,12 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
   const stopping = () => data.turn().phase === "stopping" && !data.turn().stopTimedOut;
   const hasContent = () => (literal() ? text().trim() !== "" : out.hasContent());
   const refuses = () => approvals().length > 0 && draft(key).trim() !== "";
+  const hint = () => {
+    const asked = front();
+    if (asked?.plan) return "Say what to change in the plan";
+    if (approvals().length === 0) return "Ask anything. @ files, $ skills, / commands";
+    return approvals()[0]!.approval!.supportsFeedback ? "Decline and say what to do instead" : "Decline and send a message instead";
+  };
   const button = computed((): { icon: Parameters<typeof RoundButton>[0]["icon"]; label: string; hint: string; disabled: boolean } | null => {
     const flow = question();
     if (flow) return { icon: flow.last() ? "check" : "arrow-right", label: flow.last() ? (flow.count() > 1 ? "Submit answers" : "Submit answer") : "Next question", hint: flow.last() ? "Send the answer" : "Next question", disabled: !flow.complete() || state.answered().has(front()!.id) || !data.connected() };
@@ -321,7 +327,7 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
                   field = made;
                   if (made && focused) queueMicrotask(made.focus);
                 }}
-                placeholder={question()?.placeholder() ?? "Ask anything. @ files, $ skills, / commands"}
+                placeholder={question()?.placeholder() ?? hint()}
                 accessibilityLabel={question() ? "Your answer" : "Message"}
                 readOnly={question() !== null && !question()!.question().allowCustomAnswer}
                 requiresModifier={setting("composerRequiresModifier")}
@@ -381,7 +387,19 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
               {target.chat ? <PermissionMenu data={data} size="sm" disabled={false} onClosed={focusField} /> : null}
             </If>
             {running() ? <StopButton stopping={stopping()} disabled={stopping() || !data.connected()} onPress={stop} /> : null}
-            {button() ? (
+            {button() && question() ? (
+              <Button
+                variant="default"
+                size="sm"
+                label={state.answered().has(front()!.id) ? "Submitting…" : button()!.label}
+                hint={button()!.disabled ? undefined : button()!.hint}
+                disabled={button()!.disabled}
+                onPress={() => {
+                  send("send");
+                  focusField();
+                }}
+              />
+            ) : button() ? (
               <RoundButton
                 icon={button()!.icon}
                 label={button()!.label}
