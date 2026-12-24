@@ -3406,9 +3406,13 @@ dependencies = [
  "unicode-normalization",
  "unicode-segmentation",
  "unicode-width",
+ "url",
  "vanish-contracts",
+ "vanish-preview-wire",
  "vanish-rpc",
  "zip",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -3478,6 +3482,18 @@ dependencies = [
  "vanish-launch",
  "vanish-machines",
  "vanish-timeline",
+]
+
+[[package]]
+name = "vanish-preview-wire"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+ "url",
+ "vanish-contracts",
 ]
 
 [[package]]
