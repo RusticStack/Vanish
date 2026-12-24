@@ -155,7 +155,7 @@ fn differences(at: &str, ours: &Value, theirs: &Value, out: &mut Vec<String>) {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs VANISH_TEST_BROWSER"]
-async fn the_tools_answer_as_the_typescript_server() {
+async fn the_tools_answer_as_recorded() {
     let pages = read("tests/fixtures/scenarios.json")["pages"].clone();
     let recorded = read("tests/fixtures/tools.json");
     let only = std::env::var("VANISH_ONLY").ok();

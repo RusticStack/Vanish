@@ -11,7 +11,7 @@ use std::path::Path;
 
 use driver_support::{Step, call, compare};
 use serde_json::{Value, json};
-use support::{Recording, commit_all, remove, run, write};
+use support::{Recording, commit_all, remove, run, write, write_hook};
 
 /// `root/repo` with an ignore rule and one commit.
 fn repository(root: &Path) {
@@ -638,14 +638,7 @@ async fn honors_project_files_and_hooks_as_recorded() {
     let hook = |script: &'static str| {
         move |root: &Path| {
             repository(root);
-            let hook = root.join("repo/.git/hooks/post-checkout");
-            write(root, "repo/.git/hooks/post-checkout", script);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
-            }
-            let _ = hook;
+            write_hook(root, "repo/.git/hooks/post-checkout", script);
         }
     };
     let passing = hook("#!/bin/sh\necho from-hook > hooked.txt\n");

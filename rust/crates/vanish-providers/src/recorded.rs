@@ -154,7 +154,7 @@ fn without_nulls(value: &mut Value) {
 }
 
 #[test]
-fn answers_are_those_of_the_typescript() {
+fn answers_are_the_recorded_ones() {
     let recorded = include_str!("../tests/fixtures/pure.jsonl");
     let mut wrong = Vec::new();
     let mut count = 0;

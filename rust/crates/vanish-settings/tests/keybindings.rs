@@ -26,7 +26,7 @@ fn parse<T: serde::de::DeserializeOwned>(value: Value) -> T {
 }
 
 #[test]
-fn defaults_and_compiled_rules_match_the_typescript() {
+fn defaults_and_compiled_rules_match_the_recording() {
     let fixture = fixture();
     assert_eq!(
         serde_json::to_value(&*DEFAULT_RULES).unwrap(),

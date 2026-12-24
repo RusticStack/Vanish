@@ -75,7 +75,7 @@ fn portable(value: Value, home: &Home) -> Value {
 }
 
 #[tokio::test]
-async fn answers_as_the_typescript_server_did() {
+async fn answers_as_recorded() {
     let cases = fixture("cases.json");
     let expected = fixture("expected.json");
     let home = Home::new();
