@@ -40,15 +40,16 @@ real("a first message makes the chat and is answered; the choices stay with the 
   await newChat(app, "Reply");
   await app.press("role:button[Permissions: Full access]");
   await app.press("role:radio[Supervised]");
-  await send(app, "Hello from the composer");
-  await app.waitFor("role:header[Hello from the composer]");
-  await app.waitFor("You wrote: Hello from the composer");
+  const hello = `Hello at ${Date.now()}`;
+  await send(app, hello);
+  await app.waitFor(`role:header[${hello}]`);
+  await app.waitFor(`You wrote: ${hello}`);
   expect(app.value(message)).toBe("");
   await app.waitUntil(() => !app.shows(stop));
   await app.waitFor("role:button[Permissions: Supervised]");
   await pickModel(app, "Slow reply");
   const again = await start({ storage: app.storage() });
-  await again.press("role:button[Hello from the composer]");
+  await again.press(`role:button[${hello}]`);
   await again.waitFor("role:button[Slow reply]");
   await again.waitFor("role:button[Permissions: Supervised]");
 });
@@ -71,8 +72,11 @@ real("waiting messages are edited, moved, removed and sent in order", async () =
   await app.type(message, ", edited");
   await app.keyboard.press("enter");
   await app.waitFor(queued("queued one, edited"));
+  // What waits stays after a stop until the user goes on.
   await app.press(stop);
-  await app.waitFor("You wrote: queued one, edited");
+  await app.press("role:button[Resume]");
+  await app.waitFor("You wrote: queued one, edited", { timeout: 40_000 });
+  await app.waitFor("You wrote: queued three", { timeout: 40_000 });
 });
 
 real("Stop ends the turn, and a message steers a running one", async () => {
@@ -136,5 +140,8 @@ real("a side chat answers beside its chat", async () => {
   await app.waitFor("You wrote: The main thing");
   await app.waitUntil(() => !app.shows(stop));
   await send(app, "/side What did I ask?");
-  await app.waitFor("You wrote: What did I ask?");
+  await app.waitUntil(() => app.count(message) === 2);
+  await app.waitFor("What did I ask?");
+  // The answer of the replay agent, in both chats.
+  await app.waitUntil(() => app.count("with bold words") === 2);
 });

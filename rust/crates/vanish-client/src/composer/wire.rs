@@ -16,7 +16,7 @@ use crate::core::Core;
 use crate::{ChatKey, CommandError, ServerKey};
 
 /// The answer to something the composer asked for, when it arrives.
-pub struct Reply<T>(oneshot::Receiver<Result<T, CommandError>>);
+pub struct Reply<T>(pub(super) oneshot::Receiver<Result<T, CommandError>>);
 
 impl<T> Reply<T> {
     /// An answer that is known already.

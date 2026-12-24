@@ -53,6 +53,9 @@ pub enum Driver {
     Claude,
     Codex,
     Antigravity,
+    /// The server's own agent, for trying the app without an account. Only a server that was
+    /// started for it lists it.
+    Replay,
 }
 
 impl Driver {
@@ -61,6 +64,7 @@ impl Driver {
             "claudeAgent" => Some(Self::Claude),
             "codex" => Some(Self::Codex),
             "antigravity" => Some(Self::Antigravity),
+            "devReplay" => Some(Self::Replay),
             _ => None,
         }
     }
@@ -70,6 +74,7 @@ impl Driver {
             Self::Claude => "Claude",
             Self::Codex => "Codex",
             Self::Antigravity => "Antigravity",
+            Self::Replay => "Replay",
         }
     }
 }
