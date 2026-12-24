@@ -1,5 +1,6 @@
 // Invented folders for the add project dialog, for tests and pictures.
-import { client } from "../../shell/api";
+import { client, findProject } from "../../shell/api";
+import type { Elsewhere } from "vanish-native";
 import type { Adding } from "./add-data";
 import type { PullRequestSource } from "./pull-request";
 
@@ -40,6 +41,33 @@ export function fixtureAdding(): Adding {
     create: async (_server, name) => ({ projectId: await projectOf(name), path: `C:/work/${name}` }),
   };
 }
+
+const ignored = [".env", ".env.local", "apps/web/.dev.vars", "coverage.json", "fixtures/tides-2026.sqlite", "logs/worker.log"];
+
+export const fixtureElsewhere = (): typeof Elsewhere => ({
+  start: (server, project) => ({
+    name: findProject(server, project)?.title ?? project,
+    server: "This computer",
+    folder: "C:/work/harbor-api",
+    address: "https://github.com/acme/harbor-api.git",
+    ways: [
+      { label: "SSH", address: "git@github.com:acme/harbor-api.git" },
+      { label: "HTTPS", address: "https://github.com/acme/harbor-api.git" },
+    ],
+    into: "~/code/harbor-api",
+  }),
+  files: async (_server, _project, query) => ({
+    files: ignored
+      .filter((path) => path.includes(query))
+      .map((path) => ({ path, size: path.endsWith(".sqlite") ? "Over 1 MB" : "1.25 KB", tooLarge: path.endsWith(".sqlite"), wanted: /\.env|\.dev\.vars/.test(path) })),
+    more: true,
+  }),
+  cloneTo: async (_server, project, _to, choice) => {
+    if (choice.folder.trim() === "") throw new Error("Choose a folder on the other computer.");
+    return project;
+  },
+  bringFiles: async () => [],
+});
 
 export const fixturePullRequests = (): PullRequestSource => ({
   reference: (typed) => /^#?(\d+)$/.exec(typed.trim())?.[1] ?? null,
