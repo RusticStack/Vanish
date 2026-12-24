@@ -35,7 +35,7 @@ fn again(data: &ChatData) -> Option<Outgoing> {
     Some(Outgoing {
         target: OutgoingTarget::New {
             thread: vanish_client::new_id(),
-            project: thread.project_id.as_str().into(),
+            project: Some(thread.project_id.as_str().into()),
             workspace: Workspace::Root { branch: None },
             group: thread.group.clone().flatten(),
             title: thread.title.clone(),

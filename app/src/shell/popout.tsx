@@ -1,10 +1,13 @@
 // A chat in a window of its own, as the web app's pop-out.
 import { effect, Text, untracked, View } from "nsh";
 import { currentWindow, Window, windows } from "nsh/desktop";
-import { Button, EmptyState, Split, SplitPanel } from "../ui";
+import { FileDialog } from "../features/files";
+import { Button, EmptyState, Split, SplitPanel, Toaster } from "../ui";
 import { CardToggle, ChatPane, MAIN_BESIDE_PANEL, PanelButtons, PanelSheet, useCard, usePanelPlace, WithDrawer, type Target } from "./chat-pane";
 import { client, findThread, type ChatRef } from "./client";
+import { DialogHost } from "./dialogs";
 import { popoutInFront, showsChat } from "./front";
+import { GitDialogs } from "./git";
 import { navigate, route } from "./navigation";
 import { chatWindowId, focusMain } from "./notify";
 import { PanelsOf } from "./panels";
@@ -119,6 +122,10 @@ function PopoutContent(props: { chat: ChatRef }) {
       <PanelsOf value={{ chat }}>
         <Panes chat={chat} />
       </PanelsOf>
+      <GitDialogs />
+      <DialogHost />
+      <FileDialog />
+      <Toaster />
     </View>
   );
 }

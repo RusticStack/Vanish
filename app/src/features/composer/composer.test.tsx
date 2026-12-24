@@ -62,6 +62,35 @@ test("Shift and Enter makes a line and goes on with a list", async () => {
   expect(sentOf(app, "send").length).toBe(0);
 });
 
+test("with Control and Enter to send, Enter alone makes a line", async () => {
+  const app = await start({ storage: { "vanish.settings": JSON.stringify({ introSeen: true, sendShortcut: "mod-enter" }) } });
+  await openChat(app, "Refactor the event queue");
+  await app.type(message, "one");
+  await app.keyboard.press("enter");
+  await app.type(message, "two");
+  expect(text(app)).toBe("one\ntwo");
+  expect(sentOf(app, "send").length).toBe(0);
+  await app.keyboard.press("mod+enter");
+  await app.waitUntil(() => sentOf(app, "send").length === 1);
+  expect(sentOf(app, "send")[0].text).toBe("one\ntwo");
+});
+
+test("Tab takes the suggested message, Escape puts it away, and nothing is sent", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await change(app, { thread: "queue", set: { nextPrompt: "Run the tests" } });
+  await app.waitFor("role:button[Use the suggested message]");
+  await app.keyboard.press("tab");
+  expect(text(app)).toBe("Run the tests");
+  await app.keyboard.press("mod+a");
+  await app.keyboard.press("backspace");
+  await app.waitFor("role:button[Use the suggested message]");
+  await app.keyboard.press("escape");
+  await app.waitFor("role:button[Use the suggested message]", { state: "gone" });
+  expect(text(app)).toBe("");
+  expect(sentOf(app, "send").length).toBe(0);
+});
+
 test("a digit is text in the field, and answers a request outside it", async () => {
   const app = await start();
   await openChat(app, "Add rate limits to the public routes");
@@ -270,12 +299,41 @@ test("a project's own worktree commands are agreed to before the first message g
   expect(sentOf(app, "send")[0].workspace.mode).toBe("worktree");
 });
 
-test("a pasted key stays out of the message", async () => {
+test("a pasted key is asked about, and stays out of the message unless the user wants it there", async () => {
   const app = await start();
   await openChat(app, "Refactor the event queue");
-  await app.paste(message, { text: "OPENAI_API_KEY=sk-abcdefghijklmnop1234" });
+  const key = "sk-abcdefghijklmnop1234";
+  await app.paste(message, { text: `OPENAI_API_KEY=${key}` });
+  await app.waitFor("Keep the key out of the chat?");
+  await app.press("role:button[Add to message]");
+  await app.waitUntil(() => text(app)!.includes("key-2"));
+  expect(text(app)).not.toContain(key);
+  await app.paste(message, { text: key });
+  await app.press("role:button[Paste as text]");
+  await app.waitUntil(() => text(app)!.includes(key));
+  // Keys within a longer text go without a question.
+  await app.paste(message, { text: `first\n${key.replace("a", "b")}\nlast` });
   await app.waitUntil(() => text(app)!.includes("key-1"));
-  expect(text(app)).not.toContain("sk-abcdefghijklmnop1234");
+});
+
+test("a prompt put aside comes back with the same key", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.type(message, "for later");
+  await app.keyboard.press("mod+s");
+  await app.waitUntil(() => text(app) === "");
+  await openChat(app, "Seed the database with sample orchards");
+  await app.keyboard.press("mod+s");
+  await app.waitUntil(() => text(app) === "for later");
+});
+
+test("a colon and a skill put what the skill says into the message", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.type(message, "First :revi");
+  await app.waitFor("id:suggestions");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => text(app)!.startsWith("First Do what review"));
 });
 
 test("a request folds away and comes back with its keys", async () => {

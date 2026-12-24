@@ -110,6 +110,7 @@ fn host(alias: &str, hostname: &str, port: Option<u16>, source: HostSource) -> D
             hostname: hostname.to_owned(),
             username: None,
             port,
+            wsl: false,
         },
         source,
     }

@@ -1,9 +1,11 @@
-//! Whether a server can use GitHub, through the GitHub CLI and the sign-in that program keeps.
+//! Whether a server has Git, and can use GitHub through the GitHub CLI and the sign-in that
+//! program keeps.
 
 use nsh_core::prelude::*;
 use vanish_client::ServerKey;
 use vanish_client::contracts::{
-    Empty, SourceControlDiscoveryStatus as Found, SourceControlProviderAuthStatus as Auth, methods,
+    Empty, SourceControlDiscoveryStatus as Found, SourceControlProviderAuthStatus as Auth,
+    VcsDriverKind, methods,
 };
 
 use crate::live;
@@ -20,9 +22,11 @@ pub enum SignedIn {
     Unknown,
 }
 
-/// The GitHub CLI of a server.
+/// Git and the GitHub CLI of a server.
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct GitHubState {
+    /// How to install Git, when it is missing.
+    pub git_missing: Option<String>,
     /// The program is there.
     pub installed: bool,
     /// Its version, such as "2.83.1".
@@ -52,20 +56,29 @@ pub struct GitHub;
 
 #[module]
 impl GitHub {
-    /// Asks the server to look for the program and its sign-in.
+    /// Asks the server to look for Git, the GitHub CLI and its sign-in.
     pub async fn check(server: String) -> Result<GitHubState, String> {
         let found = live::command(|client| {
             client.call::<methods::ServerDiscoverSourceControl>(ServerKey::new(server), &Empty {})
         })
         .await?;
+        let mut systems = found.version_control_systems.into_iter();
+        let git_missing = systems
+            .find(|system| system.kind == VcsDriverKind::Git)
+            .filter(|git| git.status != Found::Available)
+            .map(|git| git.install_hint);
         let github = found
             .source_control_providers
             .into_iter()
             .find(|provider| provider.kind.as_str() == "github");
         let Some(github) = github else {
-            return Ok(GitHubState::default());
+            return Ok(GitHubState {
+                git_missing,
+                ..GitHubState::default()
+            });
         };
         Ok(GitHubState {
+            git_missing,
             installed: github.status == Found::Available,
             version: github.version.0.as_deref().map(number),
             signed_in: match github.auth.status {

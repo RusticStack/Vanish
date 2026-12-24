@@ -17,7 +17,8 @@ use tokio::sync::Notify;
 use vanish_client::ServerKey;
 use vanish_client::contracts::PreviewStreamHostSetupNeed;
 use vanish_client::preview::wire::{
-    Controller, Dialog, DialogAnswer, FromViewer, Note, NoteTool, PointerPhase, SelectMenu,
+    Controller, Dialog, DialogAnswer, FromViewer, MouseAction, MouseButton, Note, NoteTool,
+    PointerPhase, SelectMenu,
 };
 use vanish_client::preview::{
     BrowserTab, Button, Hand, KeyPress, Link, Modifiers, Picture, Point, Shown, TabEvent, TabState,
@@ -185,6 +186,48 @@ pub struct BrowserNote {
     pub picture: Option<Vec<u8>>,
 }
 
+/// What a search on the page found.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct BrowserFound {
+    pub query: String,
+    pub count: u32,
+    /// Which of them is shown, from 1.
+    pub at: u32,
+    /// There are more than were counted.
+    pub more: bool,
+}
+
+/// A picture of the page.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct BrowserShot {
+    pub name: String,
+    pub bytes: Vec<u8>,
+}
+
+/// What is at the place of a right click.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct BrowserPlace {
+    /// In the view.
+    pub x: f64,
+    pub y: f64,
+    /// Where a link there leads, which is the page's word.
+    pub link: Option<String>,
+    /// The address of a picture there.
+    pub image: Option<String>,
+    pub selected: bool,
+    /// It takes text.
+    pub editable: bool,
+}
+
+/// What the menu of a page does with its text.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum BrowserEdit {
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+}
+
 /// A page as its viewer has it, without its picture.
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct BrowserPageState {
@@ -201,6 +244,10 @@ pub struct BrowserPageState {
     pub menu: Option<BrowserMenu>,
     /// The user writes a note about the page, which gets no input meanwhile.
     pub note: Option<BrowserNoteMarks>,
+    /// Null while nothing is searched for, or the page is another one.
+    pub found: Option<BrowserFound>,
+    /// The page is recorded for the user.
+    pub recording: bool,
     /// There is a picture of the page.
     pub drawn: bool,
     /// The browser loaded the page and draws nothing.
@@ -262,6 +309,15 @@ pub enum BrowserPageViewEvent {
     /// The note is finished.
     #[args(event)]
     Note(BrowserNote),
+    /// The picture that was asked for.
+    #[args(event)]
+    Shot(BrowserShot),
+    /// Why there is no picture or no video.
+    #[args(message)]
+    Problem(String),
+    /// A right click that the page did not keep for itself.
+    #[args(event)]
+    Place(BrowserPlace),
     /// The keys that leave the page were pressed.
     Leave,
 }
@@ -545,6 +601,13 @@ impl View {
                 first: marks.first.clone(),
                 style: styles(&marks.style),
             }),
+            found: state.found.as_ref().map(|found| BrowserFound {
+                query: found.query.clone(),
+                count: found.count,
+                at: found.at,
+                more: found.more,
+            }),
+            recording: state.recording,
             drawn: self.number.get().is_some(),
             stalled: state.stalled,
             ratio: state
@@ -611,6 +674,28 @@ impl View {
                 })
             }
             TabEvent::Noted(note) => BrowserPageViewEvent::Note(finished(&note)),
+            TabEvent::Shot(picture) => match STANDARD.decode(picture) {
+                Ok(bytes) => BrowserPageViewEvent::Shot(shot(bytes)),
+                Err(error) => {
+                    let message = format!("The picture of the page cannot be read: {error}");
+                    BrowserPageViewEvent::Problem(message)
+                }
+            },
+            TabEvent::Failed(message) => BrowserPageViewEvent::Problem(message),
+            TabEvent::Place(place) => {
+                let (x, y) = (place.x, place.y);
+                let Some(at) = self.shown().in_view(Point { x, y }) else {
+                    return;
+                };
+                BrowserPageViewEvent::Place(BrowserPlace {
+                    x: at.x,
+                    y: at.y,
+                    link: place.link,
+                    image: place.image,
+                    selected: place.selected,
+                    editable: place.editable,
+                })
+            }
             TabEvent::Copied(text) => {
                 // The write happens whether or not somebody waits for it.
                 self.owner.run(|| drop(set_clipboard_text(text)));
@@ -653,10 +738,28 @@ impl View {
         let Some(tab) = self.sample.borrow().clone() else {
             return false;
         };
-        if message == FromViewer::NoteDone
-            && let Some(note) = sample::note(&tab)
-        {
-            self.cx.emit(BrowserPageViewEvent::Note(finished(&note)));
+        match message {
+            FromViewer::NoteDone => {
+                if let Some(note) = sample::note(&tab) {
+                    self.cx.emit(BrowserPageViewEvent::Note(finished(&note)));
+                }
+            }
+            FromViewer::Shoot => {
+                let picture = shot(sample::PAGE.to_vec());
+                self.cx.emit(BrowserPageViewEvent::Shot(picture));
+            }
+            FromViewer::Mouse {
+                action: MouseAction::Up,
+                button: MouseButton::Right,
+                x,
+                y,
+                ..
+            } => self.happened(TabEvent::Place(sample::place(x, y))),
+            FromViewer::Record { on: false } => {
+                self.cx
+                    .emit(BrowserPageViewEvent::Download(sample::recording()));
+            }
+            _ => {}
         }
         if let Some(url) = sample::take(&tab, message) {
             tabs::go_sample(&tab, &url);
@@ -918,6 +1021,18 @@ fn styles(style: &BTreeMap<String, String>) -> Vec<BrowserStyle> {
     style.iter().map(declaration).collect()
 }
 
+fn shot(bytes: Vec<u8>) -> BrowserShot {
+    let extension = if bytes.starts_with(b"\x89PNG") {
+        "png"
+    } else {
+        "jpg"
+    };
+    BrowserShot {
+        name: format!("browser-page.{extension}"),
+        bytes,
+    }
+}
+
 fn finished(note: &Note) -> BrowserNote {
     let picture = note.picture.as_deref().and_then(|picture| {
         let picture = STANDARD.decode(picture);
@@ -1059,6 +1174,48 @@ impl BrowserPageViewApi {
         self.view.send(FromViewer::NoteDone);
     }
 
+    /// What an entry of the page's menu says, as its keys do.
+    pub fn edit(&self, edit: BrowserEdit) {
+        self.view.keys.focus();
+        let key = match edit {
+            BrowserEdit::Cut => 'X',
+            BrowserEdit::Copy => 'C',
+            BrowserEdit::SelectAll => 'A',
+            BrowserEdit::Paste => return self.view.paste(),
+        };
+        let press = KeyPress {
+            key: key.to_ascii_lowercase().to_string(),
+            code: format!("Key{key}"),
+            modifiers: Modifiers {
+                control: true,
+                ..Modifiers::default()
+            },
+        };
+        let messages = {
+            let mut hand = self.view.hand.borrow_mut();
+            [hand.key_down(press.clone()), hand.key_up(press)]
+        };
+        for message in messages {
+            self.view.send(message);
+        }
+    }
+
+    /// Marks a text wherever the page shows it, and goes to the next place (1), the one before (-1)
+    /// or, while it is typed, the first one in sight (0). An empty text ends the search.
+    pub fn find(&self, query: String, step: i32) -> bool {
+        self.view.send(FromViewer::Find { query, step })
+    }
+
+    /// Asks for a picture of what the page shows: the event `shot` brings it.
+    pub fn shoot(&self) -> bool {
+        self.view.send(FromViewer::Shoot)
+    }
+
+    /// Records the page, or ends that: the event `download` offers the video.
+    pub fn record(&self, on: bool) -> bool {
+        self.view.send(FromViewer::Record { on })
+    }
+
     /// Connects again after the server had no browser.
     pub fn retry(&self) {
         if let Some(tab) = self.view.tab() {
@@ -1157,6 +1314,7 @@ pub fn BrowserPageView(
         .on_wheel(move |event: &WheelEvent| wheel.wheel(event));
 
     // The keyboard goes to a small view at the last click, where input methods show their window.
+    // It lies under the page: to one the pointer can never reach, Windows gives no keyboard.
     let (down, up, typed, blur) = (on(), on(), on(), on());
     let caret = view.caret;
     let keys = nsh_core::prelude::view()
@@ -1166,7 +1324,6 @@ pub fn BrowserPageView(
         .top(move || Length::from(Points(caret.get().1)))
         .w(Points(1.0))
         .h(Points(16.0))
-        .pointer_events(PointerEvents::None)
         .focusable(true)
         .capture_keys(page_keys())
         .label("Browser page")
@@ -1179,8 +1336,8 @@ pub fn BrowserPageView(
 
     nsh_core::prelude::view()
         .overflow_hidden()
-        .child(screen)
         .child(keys)
+        .child(screen)
 }
 
 #[cfg(test)]

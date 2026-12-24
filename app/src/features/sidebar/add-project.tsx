@@ -15,6 +15,8 @@ export interface AddProjectProps {
   server?: string;
   /** What it opens with. Default "folder"; the user can go to the others from there. */
   start?: "folder" | "clone" | "new";
+  /** The address "Clone" opens with. */
+  repository?: string;
   /** It is there now, or was already: a folder that is a project is not added twice. */
   onAdded: (project: AddedProject) => void;
   /** Asked to close, also after `onAdded`: set `open` to false. */
@@ -95,7 +97,7 @@ function Form(props: AddProjectProps) {
   const way = signal<Way>(untracked(() => props.start ?? "folder"));
   const path = signal(untracked(() => adding().home(server())));
   const name = signal("");
-  const repository = signal("");
+  const repository = signal(untracked(() => props.repository ?? ""));
   const listing = signal<NewProjectListing | null>(null);
   const busy = signal(false);
   const problem = signal<string | null>(null);
@@ -203,15 +205,19 @@ export function AddProjectDialog(props: AddProjectProps) {
   // Made anew at each opening, so it never begins with what was typed before.
   return (
     <If when={props.open}>
-      <Form open server={props.server} start={props.start} onAdded={props.onAdded} onClose={props.onClose} />
+      <Form open server={props.server} start={props.start} repository={props.repository} onAdded={props.onAdded} onClose={props.onClose} />
     </If>
   );
 }
 
-const asked = signal<AddProjectProps["start"] | null>(null);
+const goThere = (project: AddedProject) => navigate({ name: "draft", ...project });
+const asked = signal<Pick<AddProjectProps, "start" | "repository" | "onAdded"> | null>(null);
 
 /** Opens the dialog of the window and begins a chat in what was added. */
-export const addProject = (start: NonNullable<AddProjectProps["start"]> = "folder") => asked.set(start);
+export const addProject = (start: NonNullable<AddProjectProps["start"]> = "folder") => asked.set({ start, onAdded: goThere });
+
+/** The same with the address of a repository; `onAdded` runs in place of beginning a chat. */
+export const askToClone = (repository: string, onAdded: AddProjectProps["onAdded"]) => asked.set({ start: "clone", repository, onAdded });
 
 /** The same from a popover, which gives the focus back to its button at the end of its exit: the
  *  dialog comes after that. */
@@ -235,8 +241,9 @@ export function AddProjectHost() {
   return (
     <AddProjectDialog
       open={asked() !== null}
-      start={asked() ?? "folder"}
-      onAdded={(project) => navigate({ name: "draft", ...project })}
+      start={asked()?.start}
+      repository={asked()?.repository}
+      onAdded={(project) => untracked(asked)?.onAdded(project)}
       onClose={() => asked.set(null)}
     />
   );

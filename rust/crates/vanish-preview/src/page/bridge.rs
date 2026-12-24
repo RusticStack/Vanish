@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::model::{Context, FrameKey, World};
 use super::{Page, PageError};
-use crate::cdp::{CdpError, Session};
+use crate::cdp::{CdpError, Ignored, Session};
 
 /// The unchanged script of playwright-core 1.64.1; see `playwright/LICENSE`.
 pub(crate) const INJECTED: &str = include_str!("../playwright/injectedScript.js");
@@ -72,6 +72,17 @@ impl Drop for Handle {
 impl Handle {
     pub(crate) fn id(&self) -> &str {
         &self.object
+    }
+
+    /// Scrolls until a place in this element is in sight, in every box and frame around it.
+    pub(crate) async fn scroll_to(&self, place: &impl Serialize) -> Result<(), PageError> {
+        self.session
+            .call::<Ignored>(
+                "DOM.scrollIntoViewIfNeeded",
+                json!({ "objectId": &*self.object, "rect": place }),
+            )
+            .await?;
+        Ok(())
     }
 }
 

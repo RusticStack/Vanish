@@ -33,7 +33,7 @@ use vanish_preview_wire::viewport;
 use crate::error::OperationError;
 use crate::manager::{Adjustment, Opening};
 use crate::page::{PageError, WaitUntil};
-use crate::recording::Recording;
+use crate::recording::{Recorder, Recording};
 use crate::tabs::{Dialog, NAVIGATION_TIMEOUT, Service, Tab, net_error, no_tab};
 use crate::text::{self, first_line, without_data};
 use crate::time::iso_now;
@@ -467,6 +467,7 @@ impl Service {
                 tab.thread == request.thread
                     && tab.control.agent_may_act(agent)
                     && tab.state().recording.is_some()
+                    && !tab.is_recorded()
             })
             .collect();
         let wanted = request.tab.clone().or_else(|| {
@@ -485,7 +486,8 @@ impl Service {
             })?;
         // Without a deadline: a stop that comes late would leave the recording running.
         let _turn = tab.control.agent(agent, None).await?;
-        value(Recording::stop(self, tab, &request.attachments).await?)
+        let (folder, owner) = (&self.attachments, &request.attachments);
+        value(Recording::stop(tab, Recorder::Agent, folder, owner).await?)
     }
 
     async fn perform(
@@ -587,7 +589,7 @@ impl Service {
             Operation::Evaluate(input) => acting.evaluate(&input).await,
             Operation::WaitFor(input) => acting.wait_for(&input).await.map(|()| Value::Null),
             Operation::RecordingStart => {
-                let recording = Recording::start(self, tab).await?;
+                let recording = Recording::start(self, tab, Recorder::Agent).await?;
                 value(PreviewAutomationRecordingStatus {
                     tab_id: tab.id.clone(),
                     recording: true,

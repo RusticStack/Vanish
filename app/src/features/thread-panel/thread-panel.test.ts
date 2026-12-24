@@ -1,4 +1,4 @@
-import { open, test, type OpenOptions } from "nsh/test";
+import { expect, open, test, type OpenOptions } from "nsh/test";
 import { fixtureSettings } from "../settings/fixture";
 import { provideSettings } from "../settings/source";
 
@@ -16,6 +16,35 @@ test("the script that ran last is the one to run again, and the action to add st
   await app.press("role:button[Script actions]");
   await app.press("role:menuitem[Add project script]");
   await app.waitFor("role:dialog");
+});
+
+test("the card shows all pull requests of a chat and the agent's tasks", async () => {
+  const app = await start();
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("#42: Refactor the event queue");
+  expect(app.shows("#40: Split the queue from the scheduler")).toBe(false);
+  await app.press("Show 2 more");
+  await app.waitFor("#40: Split the queue from the scheduler");
+  await app.rightClick("label:Thread details");
+  await app.press("role:menuitemcheckbox[Agent tasks]");
+  await app.waitFor("Drop the oldest entry when the buffer is full, and count what was dropped");
+  await app.press("label:Expand tasks, 2 of 4 completed");
+  await app.waitFor("Test wrap-around and overflow");
+});
+
+test("a part of the card moves with its grip and stays there for every chat", async () => {
+  const app = await start();
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("label:Move Lineage and side chats");
+  const card = () => app.texts("label:Thread details").join();
+  const before = card();
+  expect(before.indexOf("Servers")).toBeLessThan(before.indexOf("Automations"));
+  await app.drag("label:Move Automations", "label:Move Servers");
+  await app.waitUntil(() => card().indexOf("Automations") < card().indexOf("Servers"));
+  await app.press("role:button[Fix the flaky upload test]");
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitUntil(() => card().includes("Automations"));
+  expect(card().indexOf("Automations")).toBeLessThan(card().indexOf("Servers"));
 });
 
 test("the limits and the machine's load show once they are chosen", async () => {
@@ -65,10 +94,12 @@ test("beside a new chat the panel offers its folder, scripts and branch", async 
   const app = await start();
   await app.waitFor("role:header[New thread]");
   await app.waitFor("role:button[Open in VS Code]");
-  await app.press("role:button[Run Dev server]");
   await app.waitFor("role:button[Script actions]");
   await app.press("role:button[Toggle thread panel]");
   await app.waitFor("role:button[Script actions]", { state: "gone" });
+  await app.press("role:button[Toggle thread panel]");
+  await app.press("role:button[Run Dev server]");
+  await app.waitFor("text:pnpm: not found");
 });
 
 test("the automations of a chat show beside it, and one can be paused", async () => {

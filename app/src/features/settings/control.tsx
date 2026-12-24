@@ -1,6 +1,6 @@
 // The control of a setting that the catalogue describes.
 import { signal, Text, untracked, View } from "nsh";
-import { Button, Input, Select, Slider, Switch } from "../../ui";
+import { Button, Input, onPhone, Select, Slider, Switch } from "../../ui";
 import type { Bound } from "./bound";
 import type { Choice, Entry } from "./catalogue/types";
 
@@ -11,7 +11,7 @@ export function ChoiceControl(props: { label: string; choices: readonly Choice[]
   const at = () => (mixed() ? -1 : props.choices.findIndex((choice) => same(choice.value, props.bound.value())));
   return (
     <Select
-      class={props.choices.some((choice) => choice.label.length > 18) ? "w-60" : "w-48"}
+      class={onPhone() || props.choices.some((choice) => choice.label.length > 18) ? "w-60" : "w-48"}
       accessibilityLabel={props.label}
       disabled={props.bound.locked()}
       placeholder={mixed() ? "Mixed" : undefined}

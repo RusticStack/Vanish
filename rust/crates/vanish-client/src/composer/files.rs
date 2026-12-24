@@ -158,8 +158,10 @@ fn attach_picture(
     name: &str,
     bytes: &[u8],
     format: image::ImageFormat,
+    resize: bool,
 ) -> Result<Prepared, CommandError> {
-    let fitted = picture::fit(bytes, format).map_err(|why| told(format!("'{name}': {why}.")))?;
+    let fitted =
+        picture::fit(bytes, format, resize).map_err(|why| told(format!("'{name}': {why}.")))?;
     let digest = Some(digest(bytes));
     let (bytes, format, name) = match &fitted {
         Some((smaller, format)) => (
@@ -190,7 +192,12 @@ fn read_all(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn intake(folder: &Path, file: NewFile, place: ServerPlace) -> Result<Intake, CommandError> {
+fn intake(
+    folder: &Path,
+    file: NewFile,
+    place: ServerPlace,
+    resize: bool,
+) -> Result<Intake, CommandError> {
     let (name, bytes, path) = match file {
         NewFile::Bytes { name, bytes } => (name, Some(bytes), None),
         NewFile::Path(path) => {
@@ -257,7 +264,7 @@ fn intake(folder: &Path, file: NewFile, place: ServerPlace) -> Result<Intake, Co
     if bytes.len() as u64 <= MAX_SOURCE
         && let Some(format) = picture::kind(&bytes)
     {
-        return attach_picture(folder, &name, &bytes, format).map(Intake::Attached);
+        return attach_picture(folder, &name, &bytes, format, resize).map(Intake::Attached);
     }
     if bytes.len() as u64 > MAX_FILE {
         return Err(told(format!(
@@ -294,15 +301,17 @@ pub(super) async fn blocking<T: Send + 'static>(
         .unwrap_or(Err(CommandError::Stopped))
 }
 
-/// Reads a new file. Copies and smaller pictures go into `folder`.
+/// Reads a new file. Copies and smaller pictures go into `folder`. Without `resize` only a picture
+/// too large for a message is made smaller.
 pub fn prepare(
     client: &Client,
     folder: PathBuf,
     file: NewFile,
     place: ServerPlace,
+    resize: bool,
 ) -> Reply<Intake> {
     run(client, move |_| {
-        blocking(move || intake(&folder, file, place))
+        blocking(move || intake(&folder, file, place, resize))
     })
 }
 
@@ -337,7 +346,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let place = ServerPlace::ThisComputer;
         let Intake::Attached(pasted) =
-            intake(folder.path(), bytes("note.txt", b"hello"), place).unwrap()
+            intake(folder.path(), bytes("note.txt", b"hello"), place, true).unwrap()
         else {
             panic!("linked");
         };
@@ -347,7 +356,7 @@ mod tests {
         let source = folder.path().join("own.bin");
         fs::write(&source, b"hello").unwrap();
         let Intake::Attached(picked) =
-            intake(folder.path(), NewFile::Path(source.clone()), place).unwrap()
+            intake(folder.path(), NewFile::Path(source.clone()), place, true).unwrap()
         else {
             panic!("linked");
         };
@@ -360,9 +369,10 @@ mod tests {
     fn a_folder_is_linked_only_where_the_agent_can_open_it() {
         let folder = tempfile::tempdir().unwrap();
         let path = NewFile::Path(folder.path().to_owned());
-        let linked = intake(folder.path(), path.clone(), ServerPlace::ThisComputer).unwrap();
+        let take = |file, place| intake(folder.path(), file, place, true);
+        let linked = take(path.clone(), ServerPlace::ThisComputer).unwrap();
         assert!(matches!(linked, Intake::Linked(link) if link.starts_with('[')));
-        assert!(intake(folder.path(), path, ServerPlace::Elsewhere).is_err());
-        assert!(intake(folder.path(), bytes("a.txt", b""), ServerPlace::Elsewhere).is_err());
+        assert!(take(path, ServerPlace::Elsewhere).is_err());
+        assert!(take(bytes("a.txt", b""), ServerPlace::Elsewhere).is_err());
     }
 }

@@ -2,7 +2,7 @@
 import { navigate } from "../../shell/api";
 import { Button } from "../../ui";
 import { BackgroundActivityRow } from "./background";
-import { DatabaseSection, DeleteNowRow } from "./cleanup";
+import { DeleteNowRow } from "./cleanup";
 import { CataloguePage, type CustomRows } from "./page";
 import { SettingRow } from "./row";
 
@@ -16,4 +16,4 @@ const custom: CustomRows = {
   ),
 };
 
-export const MaintenancePage = () => <CataloguePage page="maintenance" scoped="servers" custom={custom} after={<DatabaseSection />} />;
+export const MaintenancePage = () => <CataloguePage page="maintenance" scoped="servers" custom={custom} />;

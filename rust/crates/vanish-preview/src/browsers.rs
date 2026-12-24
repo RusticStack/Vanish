@@ -20,7 +20,7 @@ use crate::cdp::CdpError;
 use crate::host::{self, HostProblem};
 use crate::identity;
 use crate::install::{Install, InstallError, VERSION};
-use crate::launch;
+use crate::launch::{self, LaunchError, Process};
 use crate::page::{Page, PageError, PageOptions, Size};
 
 /// Pages are drawn at twice their size: a screencast ignores an emulated scale, so only a real one
@@ -103,6 +103,14 @@ struct Inner {
 
 #[derive(Clone)]
 pub struct Browsers(Arc<Inner>);
+
+/// What a start needs. The folder `run` ends with the browser.
+struct Prepared {
+    executable: PathBuf,
+    arguments: Vec<OsString>,
+    run: PathBuf,
+    downloads: PathBuf,
+}
 
 /// The right to a browser and one of its contexts. While one is held the browser stays.
 #[derive(Clone)]
@@ -264,7 +272,7 @@ impl Browsers {
         Ok(browser)
     }
 
-    async fn start(&self, profile: Option<&str>) -> Result<Browser, BrowserError> {
+    async fn prepare(&self, profile: Option<&str>) -> Result<Prepared, BrowserError> {
         let options = &self.0.options;
         let executable = options.install.executable().await?;
         let unusable = |error: io::Error| BrowserError::Launch(error.to_string());
@@ -277,18 +285,60 @@ impl Browsers {
         };
         private_folder(&user_data).await.map_err(unusable)?;
         let user_agent = identity::user_agent(VERSION);
-        let arguments = launch::arguments(&user_data, user_agent.as_deref());
-        let (program, arguments) = match &options.launcher {
-            Some(launcher) => launcher(executable.clone(), arguments).await,
-            None => (executable.clone(), arguments),
-        };
+        Ok(Prepared {
+            arguments: launch::arguments(&user_data, user_agent.as_deref()),
+            executable,
+            run,
+            downloads,
+        })
+    }
+
+    async fn launched(
+        &self,
+        executable: &Path,
+        arguments: Vec<OsString>,
+    ) -> (PathBuf, Vec<OsString>) {
+        match &self.0.options.launcher {
+            Some(launcher) => launcher(executable.to_owned(), arguments).await,
+            None => (executable.to_owned(), arguments),
+        }
+    }
+
+    /// Why the browser did not start, in words that help.
+    async fn refused(&self, executable: &Path, error: LaunchError) -> BrowserError {
+        let command = &self.0.options.setup_command;
+        let problem = host::diagnose(executable, &error.output, command).await;
+        tracing::warn!(message = error.message, "the preview browser did not start");
+        problem.map_or(BrowserError::Launch(error.message), BrowserError::Host)
+    }
+
+    /// A process that has nothing to do with the tabs. Whoever starts it ends it.
+    pub(crate) async fn apart(&self, switches: &[&str]) -> Result<Process, BrowserError> {
+        if self.0.closed.load(Ordering::Acquire) {
+            return Err(BrowserError::Closed);
+        }
+        let mut prepared = self.prepare(None).await?;
+        let switches = switches.iter().map(OsString::from);
+        prepared.arguments.extend(switches);
+        let executable = &prepared.executable;
+        let (program, arguments) = self.launched(executable, prepared.arguments).await;
+        match launch::start(&program, arguments, vec![prepared.run]).await {
+            Ok(process) => Ok(process),
+            Err(error) => Err(self.refused(executable, error).await),
+        }
+    }
+
+    async fn start(&self, profile: Option<&str>) -> Result<Browser, BrowserError> {
+        let prepared = self.prepare(profile).await?;
+        let executable = &prepared.executable;
+        let (program, arguments) = self.launched(executable, prepared.arguments).await;
         let release = os_release().await;
-        let scripts = options.scripts.clone();
+        let scripts = self.0.options.scripts.clone();
         let started = Browser::start(BrowserOptions {
             executable: &program,
             arguments,
-            temporary: vec![run],
-            downloads,
+            temporary: vec![prepared.run],
+            downloads: prepared.downloads,
             page: Box::new(move |version| PageOptions {
                 viewport: DEFAULT_SIZE,
                 scale: RENDER_SCALE,
@@ -298,12 +348,7 @@ impl Browsers {
         });
         match started.await {
             Ok(browser) => Ok(browser),
-            Err(error) => {
-                let problem =
-                    host::diagnose(&executable, &error.output, &options.setup_command).await;
-                tracing::warn!(message = error.message, "the preview browser did not start");
-                Err(problem.map_or(BrowserError::Launch(error.message), BrowserError::Host))
-            }
+            Err(error) => Err(self.refused(executable, error).await),
         }
     }
 
@@ -377,6 +422,11 @@ impl Browsers {
             .iter()
             .filter_map(|slot| slot.browser.try_lock().ok()?.as_ref()?.pid())
             .collect()
+    }
+
+    /// How long a browser without tabs stays, when that is not the usual time.
+    pub(crate) fn idle(&self) -> Option<Duration> {
+        self.0.options.idle
     }
 
     /// Ends every browser. No other starts.

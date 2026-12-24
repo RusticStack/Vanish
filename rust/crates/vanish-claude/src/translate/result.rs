@@ -1,5 +1,9 @@
 //! A `result` message ends the turn: its status, failure and fallback reply.
 
+use std::sync::LazyLock;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use regex::Regex;
 use serde_json::Value;
 
 use super::{Out, Translator, Turn, collapsed, echoed, str_of};
@@ -135,6 +139,76 @@ fn failure_of(result: &Value, hint: Option<&str>, usage_limited: bool) -> Option
     })
 }
 
+/// When a gateway between Claude Code and the API says to try again.
+struct Cooldown {
+    /// Its own error wraps the API's 429; the program only sees the outer one.
+    wrapped: bool,
+    seconds: i64,
+}
+
+#[allow(clippy::expect_used, reason = "constant patterns")]
+fn pattern(text: &str) -> Regex {
+    Regex::new(text).expect("constant pattern")
+}
+
+macro_rules! after {
+    ($before:literal, $after:literal) => {
+        LazyLock::new(|| {
+            pattern(concat!(
+                $before,
+                r"(?:(\d+)h ?)?(?:(\d+)m ?)?(?:(\d+)s)?\)",
+                $after
+            ))
+        })
+    };
+}
+
+static WRAPPED: LazyLock<Regex> = after!(
+    r#"^API Error: 503 \[[^\]\r\n]+\] \[429\]: \{"type":"error","error":\{"type":"rate_limit_error",[^\r\n]*\} \(reset after "#,
+    ""
+);
+/// CLIProxyAPI nests upstream errors in its message; only its own cooldown counts.
+static OWN_COOLDOWN: LazyLock<Regex> = after!(
+    r"^API Error: Request rejected \(429\) · All credentials for model [^\s()]+ are cooling down(?: via provider [^\s()]+)? \((?:reset|retry) after ",
+    ""
+);
+static OWN_COOLDOWN_AFTER_ERROR: LazyLock<Regex> = after!(
+    r"^API Error: Request rejected \(429\) · All credentials for model [^\s()]+ are cooling down(?: via provider [^\s()]+)? \(last error: [\s\S]*\) \((?:reset|retry) after ",
+    "$"
+);
+static NAMED_COOLDOWN: LazyLock<Regex> = after!(r"\((?:reset|retry) after ", "");
+
+fn cooldown(result: &Value) -> Option<Cooldown> {
+    if result["subtype"] != "success" {
+        return None;
+    }
+    let text = str_of(result, "result");
+    let api = result["api_error_status"].as_i64();
+    let wrapped =
+        result["is_error"] == true && result["terminal_reason"] == "api_error" && api == Some(503);
+    let found = if wrapped {
+        WRAPPED.captures(text)
+    } else if api != Some(429) || !text.starts_with("API Error:") {
+        None
+    } else if text.starts_with("API Error: Request rejected (429) · All credentials for model ") {
+        OWN_COOLDOWN
+            .captures(text)
+            .or_else(|| OWN_COOLDOWN_AFTER_ERROR.captures(text))
+    } else {
+        NAMED_COOLDOWN.captures(text)
+    }?;
+    let part = |at: usize, unit: i64| {
+        found
+            .get(at)
+            .map_or(Some(0), |n| n.as_str().parse::<i64>().ok())
+            .and_then(|n| n.checked_mul(unit))
+    };
+    let seconds = part(1, 3600)?
+        .checked_add(part(2, 60)?)?
+        .checked_add(part(3, 1)?)?;
+    (seconds > 0).then_some(Cooldown { wrapped, seconds })
+}
+
 /// The reset that lets the turn continue: the latest, unknown when any window's is unknown.
 /// A model's own window does not park the others.
 fn reset_time(limits: &[(String, Option<i64>)]) -> Option<i64> {
@@ -212,6 +286,27 @@ impl Translator {
             .filter(|f| f.class == FailureClass::UsageLimit)
         {
             failure.resets_at = reset_time(&self.turn.rejected);
+        }
+        if !interrupted && let Some(cooldown) = cooldown(result) {
+            let at = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .ok()
+                .and_then(|now| i64::try_from(now.as_secs()).ok())
+                .and_then(|now| now.checked_add(cooldown.seconds));
+            if cooldown.wrapped && hint.is_none() {
+                failure = Some(Failure {
+                    class: FailureClass::UsageLimit,
+                    message: "Claude API rate limit reached. Try again later.".to_owned(),
+                    code: Some("api_error_429".to_owned()),
+                    retryable: Some(true),
+                    resets_at: at,
+                });
+            } else if let Some(failure) = failure
+                .as_mut()
+                .filter(|f| f.class == FailureClass::UsageLimit)
+            {
+                failure.resets_at = failure.resets_at.or(at);
+            }
         }
 
         // A command that answers without a model request has only the result's text.
@@ -295,5 +390,36 @@ impl Translator {
                 self.block(block.id, None, block.channel, block.text, status, out);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::cooldown;
+
+    #[test]
+    fn a_gateways_reset_time_is_read() {
+        let wrapped = json!({
+            "subtype": "success", "is_error": true, "terminal_reason": "api_error",
+            "api_error_status": 503,
+            "result": r#"API Error: 503 [proxy] [429]: {"type":"error","error":{"type":"rate_limit_error","message":"slow down"}} (reset after 1h 2m 3s)"#,
+        });
+        let found = cooldown(&wrapped).map(|c| (c.wrapped, c.seconds));
+        assert_eq!(found, Some((true, 3723)));
+        let own = json!({
+            "subtype": "success", "is_error": true, "api_error_status": 429,
+            "result": "API Error: Request rejected (429) · All credentials for model m are cooling down (last error: busy (retry after 9s)) (reset after 5m)",
+        });
+        assert_eq!(
+            cooldown(&own).map(|c| (c.wrapped, c.seconds)),
+            Some((false, 300))
+        );
+        let plain = json!({
+            "subtype": "success", "is_error": true, "api_error_status": 429,
+            "result": "API Error: 429 Too many requests",
+        });
+        assert!(cooldown(&plain).is_none());
     }
 }

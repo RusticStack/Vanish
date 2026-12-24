@@ -159,6 +159,14 @@ live("a turn has its own changes, and one that changed much opens them", async (
   await app.waitUntil(() => app.shows("src/e.ts") && !app.shows("src/c.ts"), { timeout: 60_000 });
 });
 
+live("a file that came with a message, and a file of another project", async () => {
+  const app = await start("Work with an agent");
+  await app.press("role:button[Preview queue.log]");
+  await app.waitUntil(() => text(app, "queue.log").includes("job 118 failed"), LONG);
+  await app.press("role:link[Open moon.ts]");
+  await app.waitUntil(() => text(app, "moon.ts").includes("needle"), LONG);
+});
+
 live("a folder without a repository", async () => {
   const app = await start("Work in a plain folder");
   await showDiff(app);
