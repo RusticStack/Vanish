@@ -806,7 +806,7 @@ impl View {
         let view = self.clone();
         self.owner.run(|| {
             let text = clipboard_text();
-            spawn(async move { view.write(text.await) });
+            drop(live::keep_running(async move { view.write(text.await) }));
         });
     }
 

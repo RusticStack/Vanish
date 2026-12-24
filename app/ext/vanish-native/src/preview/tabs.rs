@@ -566,15 +566,12 @@ impl Shared {
         let server = self.server.clone();
         let me = Rc::downgrade(self);
         // An answer without anybody waiting for it is dropped with the instance.
-        drop(Owner::detached().run(|| {
-            spawn(async move {
-                let answer =
-                    live::command(|client| client.call::<methods::PreviewList>(server, &input))
-                        .await;
-                if let Some(me) = me.upgrade() {
-                    me.answered(answer);
-                }
-            })
+        drop(live::keep_running(async move {
+            let answer =
+                live::command(|client| client.call::<methods::PreviewList>(server, &input)).await;
+            if let Some(me) = me.upgrade() {
+                me.answered(answer);
+            }
         }));
     }
 

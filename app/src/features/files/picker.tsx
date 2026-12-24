@@ -4,7 +4,7 @@ import { Files, type FoundPath } from "vanish-native";
 import { cx, fileIcon, Icon, Marked, SearchPalette } from "../../ui";
 import { currentChat, findProject } from "../../shell/api";
 import { openFile, projectFolder, workspaceOf } from "./open";
-import { fileName, parentOf } from "./paths";
+import { errorText, fileName, parentOf } from "./paths";
 
 const WAIT = 120;
 
@@ -32,7 +32,7 @@ export function FilePicker(props: { open: boolean; onClose: () => void }) {
     } catch (error) {
       if (request !== asked) return;
       found.set([]);
-      problem.set(error instanceof Error ? error.message : String(error));
+      problem.set(errorText(error));
     }
     searching.set(false);
   };
