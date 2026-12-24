@@ -121,7 +121,7 @@ function RemoveDialog(props: { machine: Machine; open: boolean; onClose: () => v
         </>
       }
     >
-      {props.machine.managed ? <Checkbox label="Also stop Vanish there and remove its program" checked={uninstall()} onChange={uninstall.set} /> : null}
+      <If when={props.machine.managed}><Checkbox label="Also stop Vanish there and remove its program" checked={uninstall()} onChange={uninstall.set} /></If>
     </Dialog>
   );
 }
@@ -177,14 +177,15 @@ export function MachineRow(props: { machine: Machine }) {
         <View class={cx("min-w-0 flex-1", !at().enabled && "opacity-64")}>
           <View class="flex-row items-center gap-1.5">
             <Text class="min-w-0 shrink text-sm font-medium text-foreground truncate">{at().label}</Text>
-            {at().pinned ? <Icon name="pin" size="xs" /> : null}
+            <If when={at().pinned}><Icon name="pin" size="xs" /></If>
           </View>
           <View class="flex-row items-center gap-1.5">
-            {at().phase === "connecting" ? <Spinner size="xs" /> : at().enabled && at().phase === "connected" ? <Icon name="circle-check" size="xs" tone="success" /> : null}
+            <If when={at().phase === "connecting"}><Spinner size="xs" /></If>
+            <If when={at().enabled && at().phase === "connected"}><Icon name="circle-check" size="xs" tone="success" /></If>
             <Text class={cx("min-w-0 shrink text-xs text-muted-foreground", hint() === null && "truncate")} accessibilityLiveRegion="polite">{hint() ?? subtitle()}</Text>
           </View>
         </View>
-        {updatable() ? <Button size="xs" variant="outline" icon="circle-arrow-up" label="Update" accessibilityLabel={`Update Vanish on ${at().label}`} hint="This server runs an older Vanish" onPress={() => void attempt("Could not update Vanish there", () => data.update(at().id))} /> : null}
+        <If when={updatable()}><Button size="xs" variant="outline" icon="circle-arrow-up" label="Update" accessibilityLabel={`Update Vanish on ${at().label}`} hint="This server runs an older Vanish" onPress={() => void attempt("Could not update Vanish there", () => data.update(at().id))} /></If>
         <Switch size="sm" checked={at().enabled} disabled={!usable()} accessibilityLabel={`Connect to ${at().label}`} onChange={(enabled) => void attempt("Could not change the connection", () => data.setEnabled(at().id, enabled))} />
         <Menu
           align="end"
@@ -206,13 +207,13 @@ export function MachineRow(props: { machine: Machine }) {
               <Icon name="circle-alert" size="xs" tone="destructive" />
               <Text class="text-xs text-destructive-foreground">{diagnosis().headline}</Text>
               <If when={at().retryAt}>{(time) => <Retry at={time()} />}</If>
-              {at().attempt > 1 ? <Text class="text-xs text-muted-foreground">{`Try ${at().attempt}`}</Text> : null}
+              <If when={at().attempt > 1}><Text class="text-xs text-muted-foreground">{`Try ${at().attempt}`}</Text></If>
               <Press class={cx("flex-row items-center gap-0.5 rounded-sm hover:opacity-80", focusRing)} expanded={details()} accessibilityLabel={`Details for ${at().label}`} onPress={() => details.set(!details())}>
                 <Text class="text-xs text-foreground">Details</Text>
                 <Icon name={details() ? "chevron-down" : "chevron-right"} size="xs" />
               </Press>
             </View>
-            {details() ? <DiagnosisPanel machine={at()} diagnosis={diagnosis()} /> : null}
+            <If when={details()}><DiagnosisPanel machine={at()} diagnosis={diagnosis()} /></If>
           </View>
         )}
       </If>
