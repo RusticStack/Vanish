@@ -54,27 +54,6 @@ pub(super) async fn runs(
     Ok(())
 }
 
-pub(super) async fn counts(
-    server: Arc<Server>,
-    _: WorkflowRunsSubscribeInput,
-    mut out: Out<m::WorkflowsCounts>,
-) -> Result<(), End<Never>> {
-    let mut changes = server.workflows.subscribe_changes();
-    let mut sent = None;
-    loop {
-        changes.borrow_and_update();
-        if let Ok(counts) = server.workflows.counts().await
-            && sent.as_ref() != Some(&counts)
-        {
-            out.send(&counts).await?;
-            sent = Some(counts);
-        }
-        if changes.changed().await.is_err() {
-            return Ok(());
-        }
-    }
-}
-
 pub(super) async fn run(
     server: Arc<Server>,
     input: WorkflowRunGetInput,

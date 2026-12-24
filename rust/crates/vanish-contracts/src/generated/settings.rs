@@ -468,13 +468,6 @@ pub struct ServerSettingsFullWire {
     pub default_appearance_set_at: String,
     #[serde(
         default,
-        deserialize_with = "de_null_default_index_map_string_vec_string"
-    )]
-    pub default_sidebar_row_layout: IndexMap<String, Vec<String>>,
-    #[serde(default, deserialize_with = "de_string_2")]
-    pub default_sidebar_row_layout_set_at: String,
-    #[serde(
-        default,
         deserialize_with = "de_lenient_option_environment_machine_kind"
     )]
     pub environment_icon: Option<EnvironmentMachineKind>,
@@ -680,8 +673,6 @@ impl Default for ServerSettingsFullWire {
             default_theme_set_at: String::new(),
             default_appearance: DefaultAppearancePreference::Empty,
             default_appearance_set_at: String::new(),
-            default_sidebar_row_layout: IndexMap::new(),
-            default_sidebar_row_layout_set_at: String::new(),
             environment_icon: None,
             environment_name: String::new(),
             default_thread_env_mode: None,
@@ -2361,13 +2352,6 @@ pub struct ClientSettingsSchema {
     #[serde(default, deserialize_with = "de_null_default_vec_string_2")]
     pub thread_details_order: Vec<String>,
     #[serde(
-        default,
-        deserialize_with = "de_null_default_index_map_string_vec_string"
-    )]
-    pub sidebar_row_layout: IndexMap<String, Vec<String>>,
-    #[serde(default, deserialize_with = "de_null_default_string")]
-    pub sidebar_row_layout_set_at: String,
-    #[serde(
         default = "default_server_settings_full_wire_enable_provider_update_checks",
         deserialize_with = "de_null_default_bool_2"
     )]
@@ -2512,8 +2496,6 @@ impl Default for ClientSettingsSchema {
             thread_details_usage_enabled: false,
             thread_details_items: IndexMap::new(),
             thread_details_order: Vec::new(),
-            sidebar_row_layout: IndexMap::new(),
-            sidebar_row_layout_set_at: String::new(),
             sidebar_working_shelf_enabled: true,
             sidebar_thread_group_tint: false,
             sidebar_project_grouping_mode: SidebarProjectGroupingMode::Repository,
@@ -2597,12 +2579,6 @@ checked!(SnapShotKeyChord, check_snap_shot_key_chord);
 #[serde(rename_all = "camelCase")]
 pub struct CodexSettings {
     #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub setup_mode: Option<CodexSettingsSetupMode>,
-    #[serde(
         default = "default_server_settings_full_wire_enable_provider_update_checks",
         deserialize_with = "de_null_default_bool_2"
     )]
@@ -2624,7 +2600,6 @@ pub struct CodexSettings {
 impl Default for CodexSettings {
     fn default() -> Self {
         Self {
-            setup_mode: None,
             enabled: true,
             binary_path: "codex".to_owned(),
             home_path: String::new(),
@@ -2633,13 +2608,6 @@ impl Default for CodexSettings {
             custom_models: Vec::new(),
         }
     }
-}
-
-string_enum! {
-pub enum CodexSettingsSetupMode {
-Managed = "managed",
-Existing = "existing",
-}
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -3060,13 +3028,6 @@ pub struct ServerSettings {
     pub default_appearance_set_at: String,
     #[serde(
         default,
-        deserialize_with = "de_null_default_index_map_string_vec_string"
-    )]
-    pub default_sidebar_row_layout: IndexMap<String, Vec<String>>,
-    #[serde(default, deserialize_with = "de_string_2")]
-    pub default_sidebar_row_layout_set_at: String,
-    #[serde(
-        default,
         deserialize_with = "de_lenient_option_environment_machine_kind"
     )]
     pub environment_icon: Option<EnvironmentMachineKind>,
@@ -3272,8 +3233,6 @@ impl Default for ServerSettings {
             default_theme_set_at: String::new(),
             default_appearance: DefaultAppearancePreference::Empty,
             default_appearance_set_at: String::new(),
-            default_sidebar_row_layout: IndexMap::new(),
-            default_sidebar_row_layout_set_at: String::new(),
             environment_icon: None,
             environment_name: String::new(),
             default_thread_env_mode: None,
@@ -3729,18 +3688,6 @@ pub struct ServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub default_sidebar_row_layout: Option<IndexMap<String, Vec<String>>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_4"
-    )]
-    pub default_sidebar_row_layout_set_at: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub environment_icon: Option<Option<EnvironmentMachineKind>>,
     #[serde(
         default,
@@ -4080,13 +4027,6 @@ pub struct ServerSettingsUpdateResult {
     pub default_appearance_set_at: String,
     #[serde(
         default,
-        deserialize_with = "de_null_default_index_map_string_vec_string"
-    )]
-    pub default_sidebar_row_layout: IndexMap<String, Vec<String>>,
-    #[serde(default, deserialize_with = "de_string_2")]
-    pub default_sidebar_row_layout_set_at: String,
-    #[serde(
-        default,
         deserialize_with = "de_lenient_option_environment_machine_kind"
     )]
     pub environment_icon: Option<EnvironmentMachineKind>,
@@ -4302,8 +4242,6 @@ impl Default for ServerSettingsUpdateResult {
             default_theme_set_at: String::new(),
             default_appearance: DefaultAppearancePreference::Empty,
             default_appearance_set_at: String::new(),
-            default_sidebar_row_layout: IndexMap::new(),
-            default_sidebar_row_layout_set_at: String::new(),
             environment_icon: None,
             environment_name: String::new(),
             default_thread_env_mode: None,
@@ -4772,12 +4710,6 @@ fn de_null_default_default_appearance_preference<'de, D: Deserializer<'de>>(
         Option::deserialize(d)?
             .unwrap_or_else(default_server_settings_full_wire_default_appearance),
     )
-}
-
-fn de_null_default_index_map_string_vec_string<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<IndexMap<String, Vec<String>>, D::Error> {
-    Ok(Option::deserialize(d)?.unwrap_or_default())
 }
 
 fn de_lenient_option_environment_machine_kind<'de, D: Deserializer<'de>>(

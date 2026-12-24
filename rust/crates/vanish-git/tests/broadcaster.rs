@@ -17,9 +17,9 @@ use std::time::Duration;
 use support::{commit_all, git, init, run, write};
 use vanish_git::broadcaster::{Broadcaster, StatusSubscription};
 use vanish_git::status::{
-    AutoPull, BranchStatus, ChangeRequest, ChangeRequestLookup, ChangeRequestState,
-    FoundChangeRequest, SourceControlProviderInfo, Status, StatusError, StatusEvent, StatusHost,
-    StatusWorkflow, SubscriptionInput,
+    AutoPull, ChangeRequest, ChangeRequestLookup, ChangeRequestState, FoundChangeRequest,
+    SourceControlProviderInfo, Status, StatusError, StatusEvent, StatusHost, StatusWorkflow,
+    SubscriptionInput,
 };
 
 /// Long enough for a slow machine; a passing test never waits it out.
@@ -240,20 +240,8 @@ async fn reads_changes_totals_only_while_a_subscriber_shows_them() {
 async fn a_terminal_checkout_and_commit_publish_without_a_poll() {
     let fixture = Fixture::new(Duration::ZERO);
     let mut status = fixture.subscribe(true).await;
-    let mut branch = fixture
-        .broadcaster
-        .stream_branch_status(&fixture.cwd())
-        .await
-        .unwrap();
-    let main = BranchStatus {
-        ref_name: Some("main".to_owned()),
-        is_repo: true,
-    };
-    assert_eq!(branch.next().await, Some(main));
 
     run(&fixture.repo(), &["checkout", "-q", "-b", "topic"]);
-    let next = tokio::time::timeout(DEADLINE, branch.next()).await.unwrap();
-    assert_eq!(next.unwrap().ref_name.as_deref(), Some("topic"));
     until(&mut status, "local status of topic", |e| {
         local_on(e, "topic")
     })
@@ -282,25 +270,17 @@ async fn a_directory_initialized_later_is_published() {
     let plain = fixture.root.join("plain");
     std::fs::create_dir_all(&plain).unwrap();
     let cwd = plain.to_string_lossy().into_owned();
-    let mut branch = fixture
-        .broadcaster
-        .stream_branch_status(&cwd)
-        .await
-        .unwrap();
-    let none = BranchStatus {
-        ref_name: None,
-        is_repo: false,
+    let input = SubscriptionInput {
+        cwd,
+        ..fixture.input(false, false)
     };
-    assert_eq!(branch.next().await, Some(none));
+    let mut status = fixture.broadcaster.stream_status(&input).await.unwrap();
+    assert!(!snapshot_of(status.next().await.unwrap()).is_repo);
     run(&plain, &["init", "-q"]);
-    let next = tokio::time::timeout(DEADLINE, branch.next()).await.unwrap();
-    assert_eq!(
-        next,
-        Some(BranchStatus {
-            ref_name: Some("main".to_owned()),
-            is_repo: true,
-        })
-    );
+    until(&mut status, "the new repository", |event| {
+        local_on(event, "main")
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -277,32 +277,6 @@ Unknown = "unknown",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationGetWorkflowScriptError {
-    #[serde(rename = "_tag")]
-    pub tag: lit::OrchestrationGetWorkflowScriptError,
-    pub reason: OrchestrationGetWorkflowScriptErrorReason,
-    pub script_path: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub cause: Option<Value>,
-}
-
-string_enum! {
-pub enum OrchestrationGetWorkflowScriptErrorReason {
-InvalidPath = "invalid-path",
-RootUnavailable = "root-unavailable",
-NotFound = "not-found",
-OutsideRoot = "outside-root",
-NotJs = "not-js",
-NotRegularFile = "not-regular-file",
-ChangedDuringRead = "changed-during-read",
-ReadFailed = "read-failed",
-}
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -6944,23 +6918,6 @@ pub struct OrchestrationV2GetTurnItemResult {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2GetWorkflowScriptInput {
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de_string_2")]
-    pub script_path: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2GetWorkflowScriptResult {
-    #[serde(deserialize_with = "de_string_2")]
-    pub script_path: String,
-    pub contents: String,
-    pub truncated: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2GetWorktreeThreadIdsInput {
     #[serde(deserialize_with = "de_string_2")]
     pub worktree_path: String,
@@ -8805,8 +8762,6 @@ pub struct OrchestrationV2ThreadTranscript {
     pub updated_at: DateTimeUtc,
     pub items: Vec<OrchestrationV2ProjectedTurnItem>,
 }
-
-pub type OrchestrationV2WorktreeThreadIds = OrchestrationV2GetThreadTitlesInput;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]

@@ -25,10 +25,9 @@ export interface UsageReport {
   providers: UsageByProvider[]; models: UsageByModel[]; accounts: UsageByAccount[]; periods: UsagePeriod[]; notes: string[]; access: UsageAccess[];
 }
 export interface UsageLimitWindow { id: string; kind: UsageLimitKind; label: string; usedPercent: number; resetsAt?: number | null; minutes?: number | null }
-export interface UsagePage { label: string; url: string }
 export interface UsageLimitAccount {
   key: string; driver: string; name: string; plan?: string | null; color?: string | null; servers: string[]; server: string; instance: string;
-  checkedAt: number; windows: UsageLimitWindow[]; problem?: string | null; needsAccess: boolean; resets: number; resetsExpireAt?: number | null; page?: UsagePage | null;
+  checkedAt: number; windows: UsageLimitWindow[]; problem?: string | null; needsAccess: boolean; resets: number; resetsExpireAt?: number | null;
 }
 export interface UsageLimits { standing: UsageStanding; servers: UsageServer[]; busy: boolean; accounts: UsageLimitAccount[]; notes: string[] }
 export interface UsagePrice { model: string; countsAs: string; input: string; output: string; cacheRead: string; cacheWrite: string }

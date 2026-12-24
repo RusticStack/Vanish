@@ -13,7 +13,7 @@ use super::head_watch::WatchHandle;
 use super::refresh::TotalsDemand;
 use super::{Broadcaster, push_bounded};
 use crate::status::{
-    BranchStatus, FileChange, LocalStatus, RemoteStatus, StatusError, StatusEvent, StatusHost,
+    FileChange, LocalStatus, RemoteStatus, StatusError, StatusEvent, StatusHost,
     SubscriptionInput, lock,
 };
 
@@ -104,74 +104,6 @@ impl Mailbox {
     }
 }
 
-#[derive(Default)]
-struct BranchQueue {
-    pending: VecDeque<BranchStatus>,
-    lagged: bool,
-    closed: bool,
-    sent: Option<BranchStatus>,
-    started: bool,
-}
-
-#[derive(Default)]
-pub(super) struct BranchMailbox {
-    queue: Mutex<BranchQueue>,
-    arrived: Notify,
-}
-
-impl BranchMailbox {
-    pub(super) fn push(&self, ref_name: Option<String>, is_repo: bool) {
-        let mut queue = lock(&self.queue);
-        let queue = &mut *queue;
-        push_bounded(
-            &mut queue.pending,
-            BranchStatus { ref_name, is_repo },
-            &mut queue.lagged,
-        );
-        self.arrived.notify_one();
-    }
-
-    pub(super) fn close(&self) {
-        lock(&self.queue).closed = true;
-        self.arrived.notify_one();
-    }
-
-    fn start(&self, branch: BranchStatus) {
-        let mut queue = lock(&self.queue);
-        queue.pending.clear();
-        queue.lagged = false;
-        queue.pending.push_back(branch);
-        queue.started = true;
-        self.arrived.notify_one();
-    }
-
-    async fn next(&self) -> Option<BranchStatus> {
-        loop {
-            {
-                let mut queue = lock(&self.queue);
-                if queue.closed {
-                    return None;
-                }
-                if queue.started {
-                    if queue.lagged {
-                        queue.lagged = false;
-                        let latest = queue.pending.pop_back();
-                        queue.pending.clear();
-                        queue.pending.extend(latest);
-                    }
-                    while let Some(branch) = queue.pending.pop_front() {
-                        if queue.sent.as_ref() != Some(&branch) {
-                            queue.sent = Some(branch.clone());
-                            return Some(branch);
-                        }
-                    }
-                }
-            }
-            self.arrived.notified().await;
-        }
-    }
-}
-
 pub(super) struct Poller {
     pub task: AbortHandle,
     subscribers: usize,
@@ -226,24 +158,6 @@ impl<H> Drop for Registration<H> {
             }
         }
         state.evict(None);
-    }
-}
-
-struct BranchRegistration<H> {
-    broadcaster: Broadcaster<H>,
-    cwd: PathBuf,
-    mailbox: Arc<BranchMailbox>,
-}
-
-impl<H> Drop for BranchRegistration<H> {
-    fn drop(&mut self) {
-        let mut state = lock(&self.broadcaster.inner.state);
-        if let Some(mailboxes) = state.branch_subscribers.get_mut(&self.cwd) {
-            mailboxes.retain(|mailbox| !Arc::ptr_eq(mailbox, &self.mailbox));
-            if mailboxes.is_empty() {
-                state.branch_subscribers.remove(&self.cwd);
-            }
-        }
     }
 }
 
@@ -304,25 +218,6 @@ impl<H> StatusSubscription<H> {
             },
             remote @ StatusEvent::RemoteUpdated { .. } => remote,
         })
-    }
-}
-
-/// The branch of one directory, as it changes.
-pub struct BranchSubscription<H> {
-    mailbox: Arc<BranchMailbox>,
-    _watch: WatchHandle<H>,
-    _registration: BranchRegistration<H>,
-}
-
-impl<H> std::fmt::Debug for BranchSubscription<H> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("BranchSubscription").finish_non_exhaustive()
-    }
-}
-
-impl<H> BranchSubscription<H> {
-    pub async fn next(&mut self) -> Option<BranchStatus> {
-        self.mailbox.next().await
     }
 }
 
@@ -394,36 +289,6 @@ impl<H: StatusHost> Broadcaster<H> {
             _poller: poller,
             _watch: watch,
             _totals: totals,
-            _registration: registration,
-        })
-    }
-
-    /// Subscribes to the branch of `cwd` alone.
-    ///
-    /// # Errors
-    /// If the branch cannot be read.
-    pub async fn stream_branch_status(
-        &self,
-        cwd: &str,
-    ) -> Result<BranchSubscription<H>, StatusError> {
-        let cwd = Self::normalize(cwd).await;
-        let mailbox = Arc::<BranchMailbox>::default();
-        self.state()
-            .branch_subscribers
-            .entry(cwd.clone())
-            .or_default()
-            .push(Arc::clone(&mailbox));
-        let registration = BranchRegistration {
-            broadcaster: self.clone(),
-            cwd: cwd.clone(),
-            mailbox: Arc::clone(&mailbox),
-        };
-        let watch = self.retain_head_watch(&cwd).await;
-        let branch = self.refresh_branch_core(&cwd).await?;
-        mailbox.start(branch);
-        Ok(BranchSubscription {
-            mailbox,
-            _watch: watch,
             _registration: registration,
         })
     }

@@ -11,8 +11,8 @@ use notify::{RecursiveMode, Watcher};
 use tokio::sync::{mpsc, watch};
 use tokio::task::AbortHandle;
 
-use super::{Branch, Broadcaster};
-use crate::status::{BranchStatus, StatusError, StatusHost, lock};
+use super::Broadcaster;
+use crate::status::{StatusError, StatusHost, lock};
 
 /// Git recognizes a new repository only once its HEAD and refs are written, and a gitfile's
 /// target can lag the gitfile.
@@ -377,75 +377,8 @@ impl<H: StatusHost> Broadcaster<H> {
         Ok((observation, ref_name, is_repo))
     }
 
-    fn known_branch(&self, cwd: &Path, ref_name: Option<String>, is_repo: bool) -> BranchStatus {
-        self.state().branches.get(cwd).map_or(
-            BranchStatus { ref_name, is_repo },
-            |Branch {
-                 ref_name, is_repo, ..
-             }| BranchStatus {
-                ref_name: ref_name.clone(),
-                is_repo: *is_repo,
-            },
-        )
-    }
-
-    /// Kept behind the local lock, so it cannot cross a detailed read.
-    pub(super) async fn refresh_branch_core(
-        &self,
-        cwd: &Path,
-    ) -> Result<BranchStatus, StatusError> {
-        let _guard = self.inner.local_locks.lock(cwd).await;
-        if self.has_status_subscriber(cwd) {
-            let local = self.get_or_load_local_unlocked(cwd, false).await?;
-            return Ok(self.known_branch(cwd, local.ref_name.clone(), local.is_repo));
-        }
-        let (observation, ref_name, is_repo) = self.read_head_branch(cwd).await?;
-        // HEAD cannot vouch for working-tree totals, even when it has not moved.
-        self.state().local_results.remove(cwd);
-        self.inner.workflow.invalidate_local_status(cwd).await;
-        if let Some(cached) = self.state().cache.get_mut(cwd) {
-            cached.local = None;
-        }
-        if self.has_status_subscriber(cwd) {
-            let local = self.get_or_load_local_unlocked(cwd, false).await?;
-            return Ok(self.known_branch(cwd, local.ref_name.clone(), local.is_repo));
-        }
-        {
-            let mut state = self.state();
-            self.publish_branch(&mut state, cwd, ref_name.as_deref(), is_repo, observation);
-        }
-        Ok(self.known_branch(cwd, ref_name, is_repo))
-    }
-
-    /// The branch now, published at once; the full local status follows.
-    ///
-    /// # Errors
-    /// If the branch cannot be read.
-    pub async fn refresh_branch_status(&self, cwd: &str) -> Result<BranchStatus, StatusError> {
-        let cwd = Self::normalize(cwd).await;
-        if !self.has_status_subscriber(&cwd) {
-            return self.refresh_branch_core(&cwd).await;
-        }
-        let (observation, ref_name, is_repo) = self.read_head_branch(&cwd).await?;
-        {
-            let mut state = self.state();
-            self.publish_branch(&mut state, &cwd, ref_name.as_deref(), is_repo, observation);
-        }
-        let broadcaster = self.clone();
-        tokio::spawn(async move {
-            if let Err(error) = broadcaster.refresh_branch_core(&cwd).await {
-                tracing::warn!(%error, "branch refresh failed");
-            }
-        });
-        Ok(BranchStatus { ref_name, is_repo })
-    }
-
     /// A checkout made elsewhere calls no request, so the new branch is published first.
     async fn publish_checked_out_ref(&self, cwd: &Path) -> Result<(), StatusError> {
-        if !self.has_status_subscriber(cwd) {
-            self.refresh_branch_core(cwd).await?;
-            return Ok(());
-        }
         let (observation, ref_name, is_repo) = self.read_head_branch(cwd).await?;
         let mut state = self.state();
         self.publish_branch(&mut state, cwd, ref_name.as_deref(), is_repo, observation);

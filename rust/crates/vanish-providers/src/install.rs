@@ -71,7 +71,6 @@ fn idle(driver: Driver) -> ProviderInstallState {
         installed_version: None,
         executable_path: None,
         source: None,
-        can_remove: false,
         message: None,
     }
 }
@@ -345,12 +344,5 @@ impl Providers {
         id: &ProviderInstanceId,
     ) -> Result<watch::Receiver<ProviderInstallState>, ProviderSetupError> {
         Ok(self.installable(id, "subscribe")?.1.state.subscribe())
-    }
-
-    /// Programs belong to the user and their vendors, so none is removed from here.
-    #[must_use]
-    pub fn remove_install(&self, id: &ProviderInstanceId) -> ProviderSetupError {
-        let detail = "Vanish did not install this CLI, so it cannot remove it. Use the vendor's uninstall steps.";
-        setup_error(id, "remove", detail)
     }
 }

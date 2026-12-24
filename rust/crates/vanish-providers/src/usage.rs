@@ -55,7 +55,6 @@ pub(crate) fn limits(
         zero_spend_cap: None,
         credential_fingerprint: None,
         reset_credits: None,
-        external_usage: None,
         needs_usage_access: None,
         unavailable: None,
     }

@@ -83,7 +83,6 @@ use crate::host::upkeep::{NobodyWorks, Upkeep};
 use crate::host::usage::UsageHost;
 use crate::host::workflows::{self, WorkflowHost};
 use crate::intake::Intake;
-use crate::lifecycle::Lifecycle;
 use crate::methods::machine::Machine;
 use crate::methods::providers;
 use crate::ports::Ports;
@@ -163,7 +162,6 @@ pub(crate) struct Server {
     pub(crate) environment: Arc<Environment>,
     pub(crate) settings: Arc<Settings>,
     pub(crate) keybindings: Arc<Keybindings>,
-    pub(crate) lifecycle: Lifecycle,
     pub(crate) db: Database,
     pub(crate) records: Records,
     pub(crate) disk: Disk,
@@ -814,7 +812,6 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         peers,
         settings,
         keybindings,
-        lifecycle: Lifecycle::default(),
         db,
         records,
         disk,
@@ -993,10 +990,6 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     server.tools.connect(mcp);
     // Only now: a command asks for the tools as soon as it finds the address.
     let published = published(&server, &state);
-    server
-        .lifecycle
-        .welcome(&descriptor, &server.environment.home.to_string_lossy());
-    server.lifecycle.ready(&descriptor);
     tracing::info!(%address, milliseconds = began.elapsed().as_millis(), "ready");
     Ok(Running {
         server,

@@ -10,7 +10,7 @@ use url::Url;
 use vanish_codex::protocol::{Account as Login, GetAccountResponse, SkillMetadata};
 use vanish_codex::{AccountUsage, Codex, Error, HomeError, HomeLayout, Launch};
 use vanish_contracts::{
-    CodexSettings, CodexSettingsSetupMode, CustomModelSetting, ProviderOptionDescriptor,
+    CodexSettings, CustomModelSetting, ProviderOptionDescriptor,
     RuntimeMode, ServerProvider, ServerProviderAuth, ServerProviderAuthStatus as Auth,
     ServerProviderModel, ServerProviderRuntimePaths, ServerProviderSetup, ServerProviderSkill,
     ServerProviderSlashCommand, ServerProviderSlashCommandInput, ServerProviderState as State,
@@ -20,7 +20,6 @@ use vanish_contracts::{
 use crate::env::{self, Env};
 use crate::instances::Instance;
 use crate::models::{self, codex_family, codex_update_required, with_custom_models};
-use crate::plan::{self, Plan};
 use crate::snapshot::{self, Presentation, now};
 use crate::{process, regex, usage};
 
@@ -29,8 +28,6 @@ const CHECK_LIMIT: Duration = Duration::from_secs(20);
 const MARGIN: Duration = Duration::from_millis(250);
 const CONFIG_LIMIT: Duration = Duration::from_secs(3);
 const VERSION_LIMIT: Duration = Duration::from_secs(4);
-const PLAN_FAILED: &str =
-    "Could not check Codex right now. Retry, or reconnect in provider settings.";
 /// Long enough for a burst of requests; Windows cannot replace a program that is running.
 const KEPT_FOR: Duration = Duration::from_secs(30);
 
@@ -48,8 +45,6 @@ pub struct CodexAccount {
     launch: Launch,
     layout: HomeLayout,
     setup: ServerProviderSetup,
-    /// Set for an account that signs in to Vanish with ChatGPT instead of to Codex.
-    plan: Option<Plan>,
     process: Kept,
 }
 
@@ -335,7 +330,6 @@ impl CodexAccount {
         settings: &CodexSettings,
         base: &Env,
         folder: &Path,
-        plans: &Path,
     ) -> Result<Self, HomeError> {
         let variables = instance.config.environment.as_deref().unwrap_or_default();
         let mut env = env::for_instance(base, variables);
@@ -345,24 +339,7 @@ impl CodexAccount {
             .filter(|home| !home.trim().is_empty())
             .or_else(|| env::get(&env, "CODEX_HOME"))
             .unwrap_or_default();
-        let id = instance.id.as_str();
-        let managed = settings.setup_mode == Some(CodexSettingsSetupMode::Managed);
-        // Two ids can differ in case only, which Windows folders do not.
-        let own = managed.then(|| {
-            plans.join(format!(
-                "{}-{}",
-                id.to_lowercase(),
-                &crate::short_hash(id.as_bytes())[..8]
-            ))
-        });
-        let shadow = match &own {
-            // Such an account keeps nothing of its own in the folder that others use.
-            Some(own) if settings.shadow_home_path.trim().is_empty() && id != "codex" => {
-                own.join("codex").to_string_lossy().into_owned()
-            }
-            _ => settings.shadow_home_path.clone(),
-        };
-        let layout = HomeLayout::new(home, &shadow, &user);
+        let layout = HomeLayout::new(home, &settings.shadow_home_path, &user);
         if instance.enabled {
             layout.materialize()?;
         }
@@ -388,9 +365,6 @@ impl CodexAccount {
             env,
             launch,
             layout,
-            plan: own
-                .filter(|_| instance.enabled)
-                .map(|own| Plan::open(&own.join("chatgpt"))),
             process: Kept::default(),
         })
     }
@@ -420,24 +394,6 @@ impl CodexAccount {
         process::limit("CODEX", usual, self.environment())
     }
 
-    pub(crate) fn plan(&self) -> Option<&Plan> {
-        self.plan.as_ref()
-    }
-
-    /// How to start `codex` for work of this account, as [`Self::launch`], with the token of a
-    /// ChatGPT sign-in where the account has one. Start it right away: the token does not last.
-    ///
-    /// # Errors
-    ///
-    /// When the user has to sign in first.
-    pub async fn ready(&self, folder: &Path) -> Result<Launch, Error> {
-        let launch = self.launch(folder);
-        match &self.plan {
-            Some(plan) => Ok(plan.ready(launch).await?.launch),
-            None => Ok(launch),
-        }
-    }
-
     fn probe_launch(&self) -> Launch {
         let mut launch = self.launch.clone();
         launch.env = env::for_probe(&launch.env.into_iter().collect())
@@ -457,7 +413,7 @@ impl CodexAccount {
         let settings = &self.settings;
         let alone =
             !settings.home_path.trim().is_empty() && settings.shadow_home_path.trim().is_empty();
-        (alone && self.plan.is_none()).then(|| self.sign_in_folder())
+        alone.then(|| self.sign_in_folder())
     }
 
     /// The file with the user's own settings for `codex`, which accounts can share.
@@ -516,10 +472,7 @@ impl CodexAccount {
     }
 
     async fn ask(&self, limit: Instant) -> Result<Report, Error> {
-        let mut launch = self.probe_launch();
-        if let Some(plan) = &self.plan {
-            launch = plan.ready(launch).await?.launch;
-        }
+        let launch = self.probe_launch();
         let codex = self.process.get(&launch, true).await?;
         let account = codex.account().await?;
         let version = codex.version().map(str::to_owned);
@@ -573,63 +526,8 @@ impl CodexAccount {
         })
     }
 
-    /// Checks an account that spends a ChatGPT plan.
-    async fn check_plan(&self, plan: &Plan, provider: ServerProvider) -> ServerProvider {
-        let mut provider = self.blank(provider);
-        plan::without_unshared(&mut provider);
-        provider.models = Vec::new();
-        provider.runtime_paths = Some(ServerProviderRuntimePaths {
-            home_path: self.layout.shared_home().to_string_lossy().into_owned(),
-            shadow_home_path: self
-                .launch
-                .home
-                .as_deref()
-                .filter(|home| *home != self.layout.shared_home())
-                .map(|home| home.to_string_lossy().into_owned()),
-        });
-        provider.status = State::Warning;
-        provider.installed = process::locate(self.program_name(), &self.env).is_some();
-        if !provider.installed {
-            provider.auth = snapshot::auth(Auth::Unauthenticated);
-            provider.message = Some("Set up Codex to get started.".to_owned());
-            return provider;
-        }
-        provider.version = self.cli_version().await;
-        if !plan.describe(&mut provider) {
-            return provider;
-        }
-        let limit = Instant::now() + self.limit(CHECK_LIMIT);
-        match timeout_at(limit, self.ask(limit - MARGIN)).await {
-            Ok(Ok(report)) => {
-                provider.status = State::Ready;
-                provider.version = report.version.or(provider.version);
-                provider.skills = report.skills;
-                provider.supported_runtime_modes = report.modes;
-                provider.models = with_own_models(
-                    report.models.unwrap_or_default(),
-                    &self.settings.custom_models,
-                    None,
-                );
-            }
-            Ok(Err(error)) => {
-                tracing::warn!(%error, "codex could not use a ChatGPT connection");
-                provider.message = Some(PLAN_FAILED.to_owned());
-            }
-            Err(_) => {
-                self.release().await;
-                provider.message = Some(PLAN_FAILED.to_owned());
-            }
-        }
-        let mut provider = with_shipped_models(provider);
-        plan::without_unshared(&mut provider);
-        provider
-    }
-
     /// Asks the program how the account is doing.
     pub(crate) async fn check(&self, provider: ServerProvider) -> ServerProvider {
-        if let Some(plan) = &self.plan {
-            return self.check_plan(plan, provider).await;
-        }
         let limit = Instant::now() + self.limit(CHECK_LIMIT);
         let mut provider = self.blank(provider);
         let report = match timeout_at(limit, self.ask(limit - MARGIN)).await {
@@ -744,9 +642,6 @@ impl CodexAccount {
         &self,
     ) -> Option<(ServerProviderUsageLimits, Option<ServerProviderAuth>)> {
         let checked_at = now();
-        if self.plan.is_some() {
-            return Some((plan::limits(&checked_at), None));
-        }
         let limit = Instant::now() + self.limit(CHECK_LIMIT);
         let failed = |message: String| {
             usage::unavailable(checked_at.clone(), usage::ProbeFailed, Some(message))

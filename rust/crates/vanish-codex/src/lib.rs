@@ -4,11 +4,8 @@
 //! local process. Start with [`Codex::spawn`].
 
 mod approval;
-mod chatgpt;
 mod client;
 mod compatibility;
-#[cfg(windows)]
-mod dpapi;
 mod elicitation;
 mod error;
 mod event;
@@ -26,9 +23,7 @@ mod session;
 mod skill;
 mod stderr;
 mod usage;
-mod vault;
 
-pub use chatgpt::{ChatGptAccount, ChatGptSignIn, SignInAttempt, SignInError, use_chatgpt_plan};
 pub use client::StartedTurn;
 pub use compatibility::{Compatibility, RECOMMENDED_VERSIONS, broken_version, compatibility};
 pub use client::{

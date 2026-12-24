@@ -441,27 +441,6 @@ impl Workflows {
         })
     }
 
-    pub async fn counts(&self) -> Result<wire::WorkflowCounts, Error> {
-        self.enabled()?;
-        let (needs_you, active, total): (i64, i64, i64) = self
-            .read(|c| {
-                Ok(c.prepare_cached(
-                    "SELECT
-                        (SELECT COUNT(*) FROM workflow_steps WHERE open = 1 AND kind = 'ask')
-                        + (SELECT COUNT(*) FROM workflow_runs WHERE status = 'paused'),
-                        (SELECT COUNT(*) FROM workflow_runs WHERE ended_at IS NULL),
-                        (SELECT COUNT(*) FROM workflow_runs)",
-                )?
-                .query_row([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?)
-            })
-            .await?;
-        Ok(wire::WorkflowCounts {
-            needs_you: needs_you as f64,
-            active: active as f64,
-            total: total as f64,
-        })
-    }
-
     pub async fn list(&self, filter: Filter) -> Result<Vec<wire::WorkflowRun>, Error> {
         self.enabled()?;
         self.read(move |c| Ok(list(c, &filter)?.into_iter().map(present).collect()))

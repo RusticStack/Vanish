@@ -794,13 +794,8 @@ impl State {
                     .flatten()
                     .is_none()
             } else {
-                // The account read only reports the ordinary allowance, never a sharing cap's.
                 failure.class == Class::UsageLimit
                     && failure.reset_at.as_ref().is_none_or(Option::is_none)
-                    && !failure.code.as_deref().is_some_and(|code| {
-                        super::errors::classify(&Value::from(code))
-                            .is_some_and(|managed| managed.usage_limit)
-                    })
                     && super::errors::reset_at(failure, &self.rate_limits, None, None).is_none()
             }
         });

@@ -749,9 +749,7 @@ impl Replay {
                     env: Vec::new(),
                     clear_env: false,
                     version: None,
-                    overrides: Vec::new(),
                 },
-                subscription_sharing: false,
                 continuation_key: "codex:home:/rec/home/.codex".to_owned(),
                 enabled: true,
             };

@@ -30,17 +30,6 @@ pub struct WorkflowAnswerInput {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct WorkflowCounts {
-    #[serde(serialize_with = "json::numbers")]
-    pub needs_you: f64,
-    #[serde(serialize_with = "json::numbers")]
-    pub active: f64,
-    #[serde(serialize_with = "json::numbers")]
-    pub total: f64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct WorkflowDefinitionChangeResult {
     pub changed: bool,
     pub problems: Vec<WorkflowDefinitionProblem>,

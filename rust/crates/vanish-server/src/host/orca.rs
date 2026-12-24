@@ -620,16 +620,12 @@ impl Host for OrcaHost {
             }
             (Provider::Codex, Access::NeedsSignIn, _) => {
                 let parent = Some(("shadowHomePath", "~/.codex-accounts"));
-                let config = json!({ "setupMode": "existing" });
-                self.save_account(driver, name, parent, config).await?
+                self.save_account(driver, name, parent, json!({})).await?
             }
             // The program's own default, whose plain id the user set up for another folder.
             (_, Access::InPlace, None) => self.save_account(driver, None, None, json!({})).await?,
-            (provider, Access::InPlace, Some(folder)) => {
-                let mut config = json!({ "homePath": paths::text(folder) });
-                if provider == Provider::Codex {
-                    config["setupMode"] = "existing".into();
-                }
+            (_, Access::InPlace, Some(folder)) => {
+                let config = json!({ "homePath": paths::text(folder) });
                 self.save_account(driver, name, None, config).await?
             }
         };

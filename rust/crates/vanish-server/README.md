@@ -97,7 +97,6 @@ capability is announced only when its methods work (`environment`).
 
 | Methods | |
 | --- | --- |
-| `provider.chatgpt.*` | later: a second ChatGPT profile |
 | `server.listTextGeneratorModels` | left out: there are no text generators that need a key |
 | `tools.agentMcpServers` | left out: the files it reads can hold keys |
 | `mcpApps.*`, `subscribeHtmlPreviewTheme` | left out: widgets |

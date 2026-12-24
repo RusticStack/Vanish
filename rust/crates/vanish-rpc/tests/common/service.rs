@@ -180,7 +180,7 @@ impl TestService {
 impl Service for TestService {
     fn pacing(&self, tag: &str) -> Pacing {
         match tag {
-            "terminal.attach" | "terminal.observe" => Pacing::Bytes,
+            "terminal.attach" => Pacing::Bytes,
             "orchestration.subscribeThread" => Pacing::Pipelined,
             _ => Pacing::Standard,
         }
@@ -218,7 +218,7 @@ impl Service for TestService {
                 Exit::success(&Value::Null)
             }
             "count" | "orchestration.subscribeThread" => self.count(&request, &mut sink).await,
-            "terminal.attach" | "terminal.observe" => self.terminal(&request, &mut sink).await,
+            "terminal.attach" => self.terminal(&request, &mut sink).await,
             "forever" => match sink.send_item("started").await {
                 Ok(()) => std::future::pending().await,
                 Err(_) => Exit::void(),

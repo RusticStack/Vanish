@@ -4,7 +4,7 @@ Terminals and the process trees behind them.
 
 ## Covers
 
-- `TerminalManager`: open, attach, observe, write (split pastes, query replies, held long lines),
+- `TerminalManager`: open, attach, write (split pastes, query replies, held long lines),
   resize (smallest attached viewer), clear, restart, close, close idle, close on settle, metadata,
   exit states, eviction of old sessions, history on disk restored after a restart.
 - ConPTY on Windows (`windows-sys`), `pty-process` on Linux. `PtySpawner` is the one seam.
@@ -13,10 +13,10 @@ Terminals and the process trees behind them.
   server end providers a crashed one left.
 
 The server owns the wiring: build `Options`, give a `Host` for folder recovery, workspace
-leases, provider environments and port discovery, and call `shutdown`. The `terminalAttach` and
-`terminalObserve` handlers answer `Pacing::Bytes` and send each `OutputStream::next` batch with
-one `Sink::send`; the stream coalesces and bounds what waits. A cancelled `open` still finishes;
-project setup scripts use `open_closing_on_cancel`.
+leases, provider environments and port discovery, and call `shutdown`. The `terminal.attach`
+handler answers `Pacing::Bytes` and sends each `OutputStream::next` batch with one `Sink::send`;
+the stream coalesces and bounds what waits. A cancelled `open` still finishes; project setup
+scripts use `open_closing_on_cancel`.
 
 `types` and `TerminalError` stand in for `vanish-contracts`.
 

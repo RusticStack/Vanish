@@ -590,15 +590,6 @@ pub struct GitRunStackedActionInput {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct VcsBranchStatus {
-    #[serde(deserialize_with = "de::required")]
-    pub ref_name: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub is_repo: Option<bool>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct VcsCreateRefInput {
     #[serde(deserialize_with = "de_string_2")]
     pub cwd: String,
@@ -915,8 +906,6 @@ pub struct VcsRemoveWorktreeInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub force: Option<bool>,
 }
-
-pub type VcsStatusInput = VcsPullInput;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]

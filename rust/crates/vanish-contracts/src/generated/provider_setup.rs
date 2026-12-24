@@ -9,74 +9,6 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ChatGptHandoffInput {
-    pub instance_id: ProviderInstanceId,
-    pub environment_id: EnvironmentId,
-    #[serde(deserialize_with = "de_string")]
-    pub attempt_id: String,
-    #[serde(deserialize_with = "de_string_2")]
-    pub return_url: String,
-    #[serde(deserialize_with = "de::required")]
-    pub profile: Option<ChatGptReconnectProfile>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ChatGptReconnectProfile {
-    #[serde(deserialize_with = "de_string_3")]
-    pub client_id: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub subject: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub email: Option<Option<String>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub redirect_uri: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub connection_label: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub sharing_enabled: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2"
-    )]
-    pub id_token_hint: Option<String>,
-}
-
-tagged_union! {
-pub enum ChatGptHandoffState: "phase" {
-Auth(Box<ChatGptHandoffStateAuth>) = Some("auth"),
-Finished(Box<ChatGptHandoffStateFinished>) = Some("finished"),
-}
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ChatGptHandoffStateAuth {
-    pub phase: lit::Auth,
-    pub state: ProviderAuthState,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -129,18 +61,6 @@ Cancelled = "cancelled",
 pub struct ProviderAuthMethod {
     #[serde(deserialize_with = "de_string_4")]
     pub id: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_5"
-    )]
-    pub account_email: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub can_remove: Option<bool>,
     #[serde(deserialize_with = "de_string_5")]
     pub name: String,
     #[serde(deserialize_with = "de::required")]
@@ -252,55 +172,6 @@ Vanish = "vanish",
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct ChatGptHandoffStateFinished {
-    pub phase: lit::Finished,
-    pub profile: ChatGptTransferredProfile,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ChatGptTransferredProfile {
-    pub registration: ChatGptReconnectProfile,
-    pub credentials: ChatGptTransferredProfileCredentials,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ChatGptTransferredProfileCredentials {
-    pub client_id: String,
-    #[serde(deserialize_with = "de_string_9")]
-    pub access_token: String,
-    #[serde(deserialize_with = "de_option_string_2_2")]
-    pub refresh_token: Option<String>,
-    #[serde(deserialize_with = "de_string_9")]
-    pub id_token: String,
-    pub issuer: String,
-    #[serde(serialize_with = "json::numbers")]
-    pub expires_at: f64,
-    #[serde(deserialize_with = "de::required", serialize_with = "json::numbers")]
-    pub earliest_refresh_at: Option<f64>,
-    pub scopes: Vec<String>,
-    pub subject: String,
-    #[serde(deserialize_with = "de::required")]
-    pub email: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ChatGptImportProfileInput {
-    pub instance_id: ProviderInstanceId,
-    pub profile: ChatGptTransferredProfile,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ChatGptReconnectProfileInput {
-    pub instance_id: ProviderInstanceId,
-    pub method_id: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct ProviderAuthCancelInput {
     pub instance_id: ProviderInstanceId,
     #[serde(deserialize_with = "de_string_4")]
@@ -315,14 +186,6 @@ pub struct ProviderAuthCompleteInput {
     pub flow_id: String,
     #[serde(deserialize_with = "de_string_10")]
     pub callback_url: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderAuthRemoveMethodInput {
-    pub instance_id: ProviderInstanceId,
-    #[serde(deserialize_with = "de_string_4")]
-    pub method_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -461,7 +324,6 @@ pub struct ProviderInstallState {
         deserialize_with = "de::some"
     )]
     pub source: Option<Option<ProviderInstallStateSource>>,
-    pub can_remove: bool,
     #[serde(deserialize_with = "de::required")]
     pub message: Option<String>,
 }
@@ -509,17 +371,6 @@ pub struct ProviderSetupInput {
 
 pub type SignInUrl = String;
 
-fn check_string(v: &mut String) -> check::Checked {
-    check::text(v, &[Rule::Max(128)])?;
-    Ok(())
-}
-
-fn de_string<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = <String>::deserialize(d)?;
-    check_string(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
 fn check_string_2(v: &mut String) -> check::Checked {
     check::text(v, &[Rule::Max(4096)])?;
     Ok(())
@@ -528,48 +379,6 @@ fn check_string_2(v: &mut String) -> check::Checked {
 fn de_string_2<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let mut value = <String>::deserialize(d)?;
     check_string_2(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_string_3(v: &mut String) -> check::Checked {
-    check::text(v, &[Rule::Pattern("^oaiapp_[0-9A-Za-z_-]+$")])?;
-    Ok(())
-}
-
-fn de_string_3<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = <String>::deserialize(d)?;
-    check_string_3(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_string(v: &mut Option<String>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::text(
-            x0,
-            &[Rule::Pattern(
-                "^http://(?:127\\.0\\.0\\.1|localhost):[1-9][0-9]{0,4}/auth/callback$",
-            )],
-        )?;
-    }
-    Ok(())
-}
-
-fn de_option_string<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = de::some(d)?;
-    check_option_string(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_string_2(v: &mut Option<String>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::text(x0, &[Rule::Max(16384)])?;
-    }
-    Ok(())
-}
-
-fn de_option_string_2<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = de::some(d)?;
-    check_option_string_2(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }
 
@@ -654,12 +463,6 @@ fn check_option_string_5(v: &mut Option<String>) -> check::Checked {
     Ok(())
 }
 
-fn de_option_string_5<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = <Option<String>>::deserialize(d)?;
-    check_option_string_5(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
 fn check_string_5(v: &mut String) -> check::Checked {
     check::text(v, &[Rule::Trim, Rule::NonBlank])?;
     Ok(())
@@ -737,23 +540,6 @@ fn de_vec_provider_auth_interaction_credential<'de, D: Deserializer<'de>>(
 ) -> Result<Vec<ProviderAuthInteractionCredentialsFieldsItem>, D::Error> {
     let mut value = <Vec<ProviderAuthInteractionCredentialsFieldsItem>>::deserialize(d)?;
     check_vec_provider_auth_interaction_credential(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_string_9(v: &mut String) -> check::Checked {
-    check::text(v, &[Rule::Min(1), Rule::Max(16384)])?;
-    Ok(())
-}
-
-fn de_string_9<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = <String>::deserialize(d)?;
-    check_string_9(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn de_option_string_2_2<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = de::required(d)?;
-    check_option_string_2(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }
 

@@ -547,7 +547,6 @@ impl CodexSession {
             &prepared.models,
             prepared.mcp.as_ref(),
             prepared.summary,
-            self.shared.config.subscription_sharing,
         );
         if self.shared.host.only_reads() {
             request.options.permissions.keep_read_only();
@@ -1142,11 +1141,8 @@ impl CodexSession {
         Ok(())
     }
 
-    /// Changes the speed of the thread's running turn. A shared ChatGPT plan has none.
+    /// Changes the speed of the thread's running turn.
     async fn apply_service_tier(&self, selection: &ModelSelection) {
-        if self.shared.config.subscription_sharing {
-            return;
-        }
         let Some(tier) = service_tier(selection) else {
             return;
         };

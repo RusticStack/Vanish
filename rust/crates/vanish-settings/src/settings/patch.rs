@@ -566,10 +566,9 @@ pub fn apply(current: &Value, patch: &Value) -> Value {
         (None, Some(derived)) => derived,
         (None, None) => current_activity,
     };
-    // These replace rather than merge: a set layout or selection is the whole value.
+    // These replace rather than merge: a set selection is the whole value.
     for key in [
         "providerInstances",
-        "defaultSidebarRowLayout",
         "defaultModelSelection",
         "defaultProjectScripts",
         "disabledSkills",

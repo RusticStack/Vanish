@@ -6,8 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use serde_json::Value;
 use vanish_codex::HomeLayout;
 use vanish_contracts::{
-    ClaudeSettings, CodexSettings, CodexSettingsSetupMode, ProviderInstanceConfig,
-    ProviderUsageAccess, ServerSettings,
+    ClaudeSettings, CodexSettings, ProviderInstanceConfig, ProviderUsageAccess, ServerSettings,
 };
 
 use crate::reader::Format;
@@ -189,10 +188,8 @@ impl Places<'_> {
             }
             CODEX => {
                 let config: CodexSettings = settings_of(instance)?;
-                let from_env = variable(&env, "CODEX_HOME").filter(|_| {
-                    config.setup_mode != Some(CodexSettingsSetupMode::Managed)
-                        && config.home_path.trim().is_empty()
-                });
+                let from_env = variable(&env, "CODEX_HOME")
+                    .filter(|_| config.home_path.trim().is_empty());
                 let layout = HomeLayout::new(
                     from_env.unwrap_or(&config.home_path),
                     &config.shadow_home_path,
