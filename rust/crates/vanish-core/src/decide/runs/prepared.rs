@@ -1,16 +1,15 @@
 //! A run that waits for its workspace: `prepared-run.progress`, `release`, `fail` and `retry`.
 
 use vanish_contracts::{
-    OrchestrationV2CommandPreparedRunFail, OrchestrationV2CommandPreparedRunProgress,
+    CommandId, OrchestrationV2CommandPreparedRunFail, OrchestrationV2CommandPreparedRunProgress,
     OrchestrationV2CommandPreparedRunProgressPhase as Phase,
     OrchestrationV2CommandPreparedRunRelease, OrchestrationV2CommandPreparedRunRetry,
     OrchestrationV2ExecutionNode, OrchestrationV2ExecutionNodeStatus as NodeStatus,
     OrchestrationV2ProviderThread, OrchestrationV2Run, OrchestrationV2RunAttempt,
     OrchestrationV2RunAttemptStatus as AttemptStatus, OrchestrationV2RunStatus as RunStatus,
     OrchestrationV2ThreadHandoff, OrchestrationV2ThreadLaunchWorkspaceStrategy as Workspace,
-    OrchestrationV2TurnItem, OrchestrationV2TurnItemCommandExecution,
-    OrchestrationV2TurnItemError, OrchestrationV2TurnItemStatus as ItemStatus, CommandId, RunId,
-    ThreadId, lit,
+    OrchestrationV2TurnItem, OrchestrationV2TurnItemCommandExecution, OrchestrationV2TurnItemError,
+    OrchestrationV2TurnItemStatus as ItemStatus, RunId, ThreadId, lit,
 };
 
 use super::root_run_scope;
@@ -50,9 +49,7 @@ impl Prepared {
         Ok(())
     }
 
-    fn command_item(
-        item: OrchestrationV2TurnItemCommandExecution,
-    ) -> OrchestrationV2TurnItem {
+    fn command_item(item: OrchestrationV2TurnItemCommandExecution) -> OrchestrationV2TurnItem {
         OrchestrationV2TurnItem::CommandExecution(Box::new(item))
     }
 }
@@ -292,10 +289,11 @@ pub(super) fn retry(
     let view = plan.decision().view;
     let now = plan.decision().now;
     let thread_id = &command.thread_id;
-    let refused =
-        |cause: String| policy::refused(&command.command_id, "prepared-run.retry", cause);
+    let refused = |cause: String| policy::refused(&command.command_id, "prepared-run.retry", cause);
     if plan.decision().context.workspace_retry_stopped {
-        return Err(refused("Workspace preparation retry was stopped.".to_owned()));
+        return Err(refused(
+            "Workspace preparation retry was stopped.".to_owned(),
+        ));
     }
     let Some(thread) = plan.thread(thread_id)? else {
         return Err(policy::thread_not_found(thread_id));

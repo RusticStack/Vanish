@@ -68,6 +68,10 @@ pub struct ClaudeConfig {
     /// The instance's Claude settings (launch arguments already parsed).
     pub settings: Map<String, Value>,
     pub attachments_dir: PathBuf,
+    /// Further folders the launch arguments let the program use (`--add-dir`).
+    pub additional_directories: Vec<PathBuf>,
+    /// The mode of the launch arguments, which wins over the thread's own.
+    pub permission_mode: Option<vanish_claude::PermissionMode>,
     pub extra_args: Vec<(String, Option<String>)>,
     pub plugins: Vec<PathBuf>,
     pub append_system_prompt: Option<String>,
@@ -81,6 +85,17 @@ pub trait ClaudeApp: McpSessions {
     /// The model and options of a selection, from the model catalog.
     fn model(&self, selection: &ModelSelection) -> CompiledModel {
         CompiledModel::plain(selection)
+    }
+
+    /// The program reported a subscription window, during a turn or between turns.
+    fn usage_limit(&self, limit: &vanish_claude::event::RateLimit) {
+        let _ = limit;
+    }
+
+    /// A process started in `cwd` and ran its `SessionStart` hooks, which may have changed the
+    /// folder's skills and commands.
+    fn session_started(&self, cwd: &str) {
+        let _ = cwd;
     }
 
     /// The id of the next message sent to the program, where a replay needs the recorded one.
@@ -150,9 +165,9 @@ impl ClaudeAdapter {
         };
         let recorded = request.provider_thread.as_deref().and_then(native_of);
         let mut persisted = false;
-        if let (true, Some(native_id), Some(cwd)) =
-            (request.resume_from_session.is_some(), &recorded, &cwd)
-        {
+        // An imported chat brings the program's conversation without a session record of ours.
+        let resumes = request.resume_from_session.is_some() || request.imported_native_session;
+        if let (true, Some(native_id), Some(cwd)) = (resumes, &recorded, &cwd) {
             persisted = self
                 .has_conversation(native_id, cwd, request.imported_native_session)
                 .await?;

@@ -129,11 +129,21 @@ pub fn is_enabled(config: &ProviderInstanceConfig) -> bool {
 }
 
 /// The accounts the settings ask for: the user's, one per driver without any, and accounts only
-/// a project turned on.
+/// a project turned on. With `replay`, also the replay agent.
 #[must_use]
-pub fn configured(settings: &ServerSettings) -> IndexMap<ProviderInstanceId, ProviderInstanceConfig> {
+pub fn configured(
+    settings: &ServerSettings,
+    replay: bool,
+) -> IndexMap<ProviderInstanceId, ProviderInstanceConfig> {
     let mut instances = settings.provider_instances.clone();
-    for driver in Driver::DEFAULTS {
+    let replay = replay
+        && !instances
+            .values()
+            .any(|known| known.driver.as_str() == Driver::Replay.kind());
+    for driver in Driver::DEFAULTS
+        .into_iter()
+        .chain(replay.then_some(Driver::Replay))
+    {
         if let (Ok(id), Ok(kind)) = (
             ProviderInstanceId::new(driver.kind()),
             ProviderDriverKind::new(driver.kind()),
@@ -159,7 +169,10 @@ pub fn configured(settings: &ServerSettings) -> IndexMap<ProviderInstanceId, Pro
         if wanted.enabled != Some(true) {
             continue;
         }
-        if let Some(instance) = instances.get_mut(id).filter(|instance| !is_enabled(instance)) {
+        if let Some(instance) = instances
+            .get_mut(id)
+            .filter(|instance| !is_enabled(instance))
+        {
             instance.enabled = Some(true);
             if config_flag(instance.config.as_ref()) == Some(false)
                 && let Some(config) = &mut instance.config
@@ -188,7 +201,9 @@ pub enum Unusable {
     UnknownDriver(String),
     #[error("Invalid config for instance '{id}': {detail}")]
     Invalid { id: String, detail: String },
-    #[error("Could not read {0} from its secret provider. Enter the value itself in this provider's settings.")]
+    #[error(
+        "Could not read {0} from its secret provider. Enter the value itself in this provider's settings."
+    )]
     SecretReference(String),
 }
 
@@ -197,7 +212,10 @@ impl Instance {
     ///
     /// # Errors
     /// Returns why the account is shown as unavailable.
-    pub fn read(id: &ProviderInstanceId, config: &ProviderInstanceConfig) -> Result<Self, Unusable> {
+    pub fn read(
+        id: &ProviderInstanceId,
+        config: &ProviderInstanceConfig,
+    ) -> Result<Self, Unusable> {
         let driver = Driver::parse(config.driver.as_str())
             .ok_or_else(|| Unusable::UnknownDriver(config.driver.to_string()))?;
         let settings = DriverSettings::read(driver, config.config.as_ref()).map_err(|error| {
@@ -283,8 +301,14 @@ mod tests {
             (json!({ "driver": "codex" }), true),
             (json!({ "driver": "antigravity" }), false),
             (json!({ "driver": "antigravity", "enabled": true }), true),
-            (json!({ "driver": "codex", "enabled": true, "config": { "enabled": false } }), false),
-            (json!({ "driver": "codex", "enabled": false, "config": { "enabled": true } }), false),
+            (
+                json!({ "driver": "codex", "enabled": true, "config": { "enabled": false } }),
+                false,
+            ),
+            (
+                json!({ "driver": "codex", "enabled": false, "config": { "enabled": true } }),
+                false,
+            ),
         ] {
             assert_eq!(read(value.clone()).unwrap().enabled, expected, "{value}");
             assert_eq!(is_enabled(&instance(value)), expected);

@@ -1,5 +1,31 @@
-// Times as text, the way the setting "Time format" says.
+// Times as text, the way the setting "Time format" says, and a clock for those that move.
+import { cleanup, signal, type Signal } from "nsh";
 import { setting } from "./settings";
+
+interface Clock {
+  now: Signal<number>;
+  users: number;
+  timer: number | null;
+}
+
+const clocks = new Map<number, Clock>();
+
+/** The time, moving every `period` milliseconds while the caller lives. */
+export function useClock(period: number): () => number {
+  let clock = clocks.get(period);
+  if (!clock) clocks.set(period, (clock = { now: signal(Date.now()), users: 0, timer: null }));
+  const shared = clock;
+  if (shared.users++ === 0) {
+    shared.now.set(Date.now());
+    shared.timer = setInterval(() => shared.now.set(Date.now()), period);
+  }
+  cleanup(() => {
+    if (--shared.users > 0 || shared.timer === null) return;
+    clearInterval(shared.timer);
+    shared.timer = null;
+  });
+  return shared.now;
+}
 
 /** "14:05", "2:05 PM". Reactive. */
 export function clockTime(at: number): string {
@@ -25,4 +51,12 @@ export function timeAgo(at: number, now = Date.now()): string {
   const past = now - at;
   for (const [size, unit] of steps) if (past >= size) return `${Math.floor(past / size)}${unit} ago`;
   return "just now";
+}
+
+/** "in 20m", "in 3h", "in 2d": when a snoozed thread comes back. */
+export function timeUntil(time: number, now: number): string {
+  const minutes = Math.ceil(Math.max(0, time - now) / 60_000);
+  if (minutes < 60) return `in ${Math.max(1, minutes)}m`;
+  const hours = Math.round(minutes / 60);
+  return hours < 24 ? `in ${hours}h` : `in ${Math.round(hours / 24)}d`;
 }

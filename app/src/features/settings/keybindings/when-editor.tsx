@@ -38,7 +38,7 @@ function Fact(props: { name: string; negated: boolean; onChange: (node: When) =>
         value={props.name}
         onChange={(name) => props.onChange(node(name, props.negated))}
       />
-      {props.onRemove ? <Remove label="Remove this condition" onPress={props.onRemove} /> : null}
+      <If when={props.onRemove}><Remove label="Remove this condition" onPress={() => props.onRemove?.()} /></If>
     </View>
   );
 }
@@ -57,20 +57,18 @@ function Node(props: { node: When; depth: number; onChange: (node: When) => void
     <If
       when={fact()}
       else={
-        negated() ? (
+        <If when={negated()} else={<Group node={node()} depth={props.depth} onChange={props.onChange} onRemove={props.onRemove} />}>
           <View class="gap-1.5">
             <View class="flex-row items-center gap-1.5">
               <Text class="min-w-0 flex-1 text-xs text-muted-foreground">Not all of this:</Text>
               <Button variant="ghost-muted" size="xs" label="Turn around" onPress={() => props.onChange(negated()!)} />
-              {props.onRemove ? <Remove label="Remove this group" onPress={props.onRemove} /> : null}
+              <If when={props.onRemove}><Remove label="Remove this group" onPress={() => props.onRemove?.()} /></If>
             </View>
             <View class="border-l border-border pl-3">
               <Node node={negated()!} depth={props.depth + 1} onChange={(inner) => props.onChange({ type: "not", node: inner })} />
             </View>
           </View>
-        ) : (
-          <Group node={node()} depth={props.depth} onChange={props.onChange} onRemove={props.onRemove} />
-        )
+        </If>
       }
     >
       {(name) => <Fact name={name()} negated={negated() !== null} onChange={props.onChange} onRemove={props.onRemove} />}
@@ -86,7 +84,7 @@ function Group(props: { node: When; depth: number; onChange: (node: When) => voi
     <View class="gap-1.5">
       <View class="flex-row flex-wrap items-center gap-1.5">
         <Select
-          class="w-32 min-w-32"
+          class="w-28 min-w-28"
           size="compact"
           accessibilityLabel="How the conditions combine"
           options={[
@@ -104,7 +102,7 @@ function Group(props: { node: When; depth: number; onChange: (node: When) => voi
           label="Group"
           onPress={() => change([...children(), { type: type() === "and" ? "or" : "and", left: first, right: { type: "not", node: first } }])}
         />
-        {props.onRemove ? <Remove label="Remove this group" onPress={props.onRemove} /> : null}
+        <If when={props.onRemove}><Remove label="Remove this group" onPress={() => props.onRemove?.()} /></If>
       </View>
       <View class="gap-1.5 border-l border-border pl-3">
         <Each of={children()} key={(_, index) => index}>
@@ -153,20 +151,20 @@ export function WhenEditor(props: { value: string; onChange: (when: string) => v
       <If
         when={tree()}
         else={
-          wrong() ? null : (
+          <If when={!wrong()}>
             <View class="flex-row gap-2">
               <Button variant="outline" size="xs" icon="plus" label="Condition" onPress={() => put(first)} />
               <Button variant="outline" size="xs" icon="plus" label="Group" onPress={() => put({ type: "or", left: first, right: { type: "not", node: first } })} />
             </View>
-          )
+          </If>
         }
       >
         {(node) => (
           <View class="gap-2">
             <Node node={node()} depth={0} onChange={put} onRemove={() => put(null)} />
-            {node().type === "identifier" || node().type === "not" ? (
+            <If when={node().type === "identifier" || node().type === "not"}>
               <Button variant="outline" size="xs" class="self-start" icon="plus" label="Condition" onPress={() => put({ type: "and", left: node(), right: first })} />
-            ) : null}
+            </If>
           </View>
         )}
       </If>

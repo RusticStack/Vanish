@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use tokio::sync::watch;
 use vanish_contracts::lit;
 use vanish_contracts::{
     OrchestrationSearchThreadsError as SearchThreadsError,
@@ -54,6 +55,8 @@ pub struct CoreStreams {
     env: Env,
     live: Arc<Live>,
     identities: Arc<Identities>,
+    named: watch::Sender<()>,
+    opened: Box<dyn Fn(&ThreadId) + Send + Sync>,
     unchanged_resend: std::time::Duration,
 }
 
@@ -97,6 +100,8 @@ impl CoreStreams {
             env,
             live,
             identities: Arc::new(|_: &str| None),
+            named: watch::Sender::new(()),
+            opened: Box::new(|_: &ThreadId| ()),
             unchanged_resend: shell::UNCHANGED_RESEND,
         }
     }
@@ -109,7 +114,8 @@ impl CoreStreams {
         self
     }
 
-    /// How project rows learn which repository a folder belongs to.
+    /// How project rows learn which repository a folder belongs to. Called while the database is
+    /// read, so it answers from memory.
     #[must_use]
     pub fn with_repository_identities(
         mut self,
@@ -120,6 +126,18 @@ impl CoreStreams {
     ) -> Self {
         self.identities = Arc::new(identities);
         self
+    }
+
+    /// Told whenever a client opens a thread.
+    #[must_use]
+    pub fn with_opened(mut self, opened: impl Fn(&ThreadId) + Send + Sync + 'static) -> Self {
+        self.opened = Box::new(opened);
+        self
+    }
+
+    /// Other repositories are known now: open shells get their projects again.
+    pub fn identities_changed(&self) {
+        self.named.send_replace(());
     }
 
     fn projection_exit(&self, thread_id: &ThreadId, message: String, error: &Error) -> Exit {
@@ -135,6 +153,7 @@ impl CoreStreams {
         let input: vanish_contracts::OrchestrationV2SubscribeThreadInput = decoded(payload)?;
         let thread_id = input.thread_id.clone();
         let _viewing = self.live.view(&thread_id);
+        (self.opened)(&thread_id);
         match thread::subscribe(&self.env.store, input, out).await {
             Ok(()) | Err(Stop::Gone) => Ok(Exit::void()),
             Err(stop) => {
@@ -159,6 +178,7 @@ impl CoreStreams {
         match shell::subscribe(
             &self.env.store,
             identities,
+            self.named.subscribe(),
             input,
             self.unchanged_resend,
             out,

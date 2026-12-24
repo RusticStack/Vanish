@@ -1,0 +1,1191 @@
+//! The sidebar as TSX sees it. Small copies of what `vanish_client::sidebar` decided.
+
+use nsh_core::prelude::*;
+use vanish_client::contracts::{ProjectIconOverride, ServerConfig, json};
+use vanish_client::sidebar::{self as side, drop, search, snooze};
+use vanish_client::{ChatKey, Id, ServerKey};
+
+use crate::pictures::{self, Picture, Place};
+use crate::threads::{Checks, Provider, PullRequestStatus};
+
+#[allow(clippy::cast_precision_loss)]
+pub fn millis(at: i64) -> f64 {
+    at as f64
+}
+
+#[allow(clippy::cast_possible_truncation)]
+pub fn whole(at: f64) -> i64 {
+    at as i64
+}
+
+pub fn driver(name: &str) -> Option<Provider> {
+    match name {
+        "claudeAgent" => Some(Provider::Claude),
+        "codex" => Some(Provider::Codex),
+        "antigravity" => Some(Provider::Antigravity),
+        _ => None,
+    }
+}
+
+/// The agents of accounts, as far as the server lists them.
+pub fn providers(config: Option<&ServerConfig>, accounts: &[Id]) -> Vec<Provider> {
+    let Some(config) = config else {
+        return Vec::new();
+    };
+    accounts
+        .iter()
+        .filter_map(|account| {
+            let known = config
+                .providers
+                .iter()
+                .find(|provider| provider.instance_id.as_str() == &**account)?;
+            driver(known.driver.as_str())
+        })
+        .collect()
+}
+
+/// A thread by the server it is on and its id there.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarChat {
+    /// The server it is on.
+    pub server: String,
+    /// Its id on that server.
+    pub thread: String,
+}
+
+impl From<&ChatKey> for SidebarChat {
+    fn from(chat: &ChatKey) -> Self {
+        Self {
+            server: chat.server.to_string(),
+            thread: chat.thread.to_string(),
+        }
+    }
+}
+
+impl From<&SidebarChat> for ChatKey {
+    fn from(chat: &SidebarChat) -> Self {
+        Self::new(ServerKey::new(chat.server.as_str()), chat.thread.as_str())
+    }
+}
+
+/// A part of the list.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum SidebarSection {
+    Pinned,
+    Active,
+    Working,
+    Snoozed,
+    Settled,
+}
+
+impl From<side::Section> for SidebarSection {
+    fn from(section: side::Section) -> Self {
+        match section {
+            side::Section::Pinned => Self::Pinned,
+            side::Section::Active => Self::Active,
+            side::Section::Working => Self::Working,
+            side::Section::Snoozed => Self::Snoozed,
+            side::Section::Settled => Self::Settled,
+        }
+    }
+}
+
+/// Three lines, one line in a shelf, one or two under a project, or under a thread group.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum SidebarLook {
+    Card,
+    Slim,
+    Folder,
+    FolderTwoLines,
+    Member,
+}
+
+impl From<side::Look> for SidebarLook {
+    fn from(look: side::Look) -> Self {
+        match look {
+            side::Look::Card => Self::Card,
+            side::Look::Slim => Self::Slim,
+            side::Look::Folder => Self::Folder,
+            side::Look::FolderTwoLines => Self::FolderTwoLines,
+            side::Look::Member => Self::Member,
+        }
+    }
+}
+
+/// What takes the place of the time; `none` shows the time.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum SidebarStatus {
+    None,
+    Connecting,
+    Reconnecting,
+    Offline,
+    Pending,
+    Preparing,
+    Working,
+    Goal,
+    Waiting,
+    Approval,
+    Input,
+    Action,
+    Limited,
+    Failed,
+    Woke,
+    Done,
+}
+
+impl From<side::RowStatus> for SidebarStatus {
+    fn from(status: side::RowStatus) -> Self {
+        use side::RowStatus as From;
+        match status {
+            From::None => Self::None,
+            From::Connecting => Self::Connecting,
+            From::Reconnecting => Self::Reconnecting,
+            From::Offline => Self::Offline,
+            From::Pending => Self::Pending,
+            From::Preparing => Self::Preparing,
+            From::Working => Self::Working,
+            From::Goal => Self::Goal,
+            From::Waiting => Self::Waiting,
+            From::Approval => Self::Approval,
+            From::Input => Self::Input,
+            From::Action => Self::Action,
+            From::Limited => Self::Limited,
+            From::Failed => Self::Failed,
+            From::Woke => Self::Woke,
+            From::Done => Self::Done,
+        }
+    }
+}
+
+fn standing(state: side::PullRequestState) -> PullRequestStatus {
+    match state {
+        side::PullRequestState::Open => PullRequestStatus::Open,
+        side::PullRequestState::Draft => PullRequestStatus::Draft,
+        side::PullRequestState::Merged => PullRequestStatus::Merged,
+        side::PullRequestState::Closed => PullRequestStatus::Closed,
+    }
+}
+
+/// A pull request of a thread.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarPullRequest {
+    /// Its number on GitHub.
+    pub number: f64,
+    /// Its address on GitHub.
+    pub url: String,
+    /// Null until GitHub answered.
+    pub state: Option<PullRequestStatus>,
+    /// Null when the server does not say.
+    pub checks: Option<Checks>,
+}
+
+/// A thread's row.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarThread {
+    /// The server it is on.
+    pub server: String,
+    /// Its id on that server.
+    pub thread: String,
+    /// How much of it the row shows.
+    pub look: SidebarLook,
+    /// The part of the list it is in.
+    pub section: SidebarSection,
+    /// Its name.
+    pub title: String,
+    /// The server is writing a new title.
+    pub retitling: bool,
+    /// Key of its project; null for a chat without one.
+    pub project: Option<SharedString>,
+    /// The project's name.
+    pub project_title: Option<SharedString>,
+    /// The server's name.
+    pub server_label: SharedString,
+    /// The server is this computer.
+    pub this_machine: bool,
+    /// The git branch it works on.
+    pub branch: Option<String>,
+    /// It works in a folder of its own.
+    pub in_worktree: bool,
+    /// The agent it runs, then those it was handed off from, newest first.
+    pub providers: Vec<Provider>,
+    /// What takes the place of the time.
+    pub status: SidebarStatus,
+    /// Epoch milliseconds since when it works or waits.
+    pub status_since: Option<f64>,
+    /// Nothing here needs a look.
+    pub recedes: bool,
+    /// Finished since it was last looked at.
+    pub unread: bool,
+    /// The last activity, or when it was settled.
+    pub time: Option<f64>,
+    /// When it wakes.
+    pub wakes_at: Option<f64>,
+    /// Kept at the top.
+    pub pinned: bool,
+    /// The pull request the row names.
+    pub pull_request: Option<SidebarPullRequest>,
+    /// How many pull requests it has.
+    pub pull_requests: u32,
+    /// How many subagents it runs.
+    pub subagents: u32,
+    /// It is the chat on screen.
+    pub open: bool,
+    /// It can be snoozed now.
+    pub can_snooze: bool,
+    /// The thread group it is listed under.
+    pub group: Option<SharedString>,
+    /// The last of its group.
+    pub last_in_group: bool,
+}
+
+/// The icon someone chose.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarMark {
+    /// What `value` is.
+    pub kind: SidebarMarkKind,
+    /// A lucide name, an emoji or letters.
+    pub value: String,
+    /// The name of its color.
+    pub color: Option<String>,
+}
+
+impl SidebarMark {
+    /// As the servers keep it. They would refuse what is not an icon, so that is said here.
+    pub fn chosen(&self) -> Result<ProjectIconOverride, String> {
+        let (value, color) = (self.value.trim(), self.color.as_deref().unwrap_or("gray"));
+        let icon = match self.kind {
+            SidebarMarkKind::Lucide => {
+                serde_json::json!({ "kind": "lucide", "name": value, "color": color })
+            }
+            SidebarMarkKind::Emoji => serde_json::json!({ "kind": "emoji", "emoji": value }),
+            SidebarMarkKind::Monogram => {
+                serde_json::json!({ "kind": "monogram", "text": value, "color": color })
+            }
+        };
+        json::from_str(&icon.to_string())
+            .map_err(|_: serde_json::Error| "That is not an icon.".to_owned())
+    }
+}
+
+/// What an icon is drawn from.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum SidebarMarkKind {
+    Lucide,
+    Emoji,
+    Monogram,
+}
+
+/// Null for a kind this version does not know.
+fn mark(icon: Option<&ProjectIconOverride>) -> Option<SidebarMark> {
+    let made = |kind, value: &str, color| {
+        Some(SidebarMark {
+            kind,
+            value: value.to_owned(),
+            color,
+        })
+    };
+    match icon? {
+        ProjectIconOverride::Lucide(icon) => made(
+            SidebarMarkKind::Lucide,
+            &icon.name,
+            Some(icon.color.as_str().to_owned()),
+        ),
+        ProjectIconOverride::Emoji(icon) => made(SidebarMarkKind::Emoji, &icon.emoji, None),
+        ProjectIconOverride::Monogram(icon) => made(
+            SidebarMarkKind::Monogram,
+            &icon.text,
+            Some(icon.color.as_str().to_owned()),
+        ),
+        #[allow(unreachable_patterns)]
+        _ => None,
+    }
+}
+
+/// The heading of a thread group.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarGroup {
+    /// The group's id.
+    pub group: SharedString,
+    /// What the options call its fold.
+    pub collapse_key: SharedString,
+    /// The part of the list it is in.
+    pub section: SidebarSection,
+    /// Its name.
+    pub name: String,
+    /// The icon someone chose.
+    pub icon: Option<SidebarMark>,
+    /// Its threads in this part of the list.
+    pub members: Vec<SidebarChat>,
+    /// The settled shelf shows only some of its threads.
+    pub partial: bool,
+    /// Its threads are folded away.
+    pub collapsed: bool,
+    /// The open chat is one of its threads.
+    pub active: bool,
+    /// The most urgent status of its threads, while collapsed.
+    pub status: SidebarStatus,
+    /// How many pull requests its threads have.
+    pub pull_requests: u32,
+    /// All its threads wake at this time.
+    pub wakes_at: Option<f64>,
+}
+
+/// What the threads a folder hides want.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum SidebarDot {
+    Attention,
+    Failed,
+    Working,
+    Unread,
+}
+
+/// The heading of a project.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarFolder {
+    /// The project's key.
+    pub project: SharedString,
+    /// Its name.
+    pub title: SharedString,
+    /// Kept at the top.
+    pub pinned: bool,
+    /// Its threads are folded away.
+    pub collapsed: bool,
+    /// How many threads it hides.
+    pub hidden: u32,
+    /// What the threads it hides want.
+    pub dot: Option<SidebarDot>,
+}
+
+/// The parts of the list that fold.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum SidebarShelfKind {
+    Working,
+    Snoozed,
+    Settled,
+}
+
+/// The heading of the working, snoozed or settled threads.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarShelf {
+    /// Which of them.
+    pub section: SidebarShelfKind,
+    /// How many threads it holds.
+    pub count: u32,
+    /// They are listed.
+    pub open: bool,
+    /// The first shelf of the list: it is pushed to the bottom of a short list.
+    pub first: bool,
+}
+
+/// Shows more rows.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarMore {
+    /// Null for the settled shelf.
+    pub project: Option<SharedString>,
+    /// How many are hidden.
+    pub count: u32,
+    /// All are shown: the row folds them again.
+    pub less: bool,
+}
+
+/// A new chat with text that is not sent.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarDraft {
+    /// Its key among the drafts.
+    pub draft: SharedString,
+    /// The server it would start on.
+    pub server: String,
+    /// The project's id on that server.
+    pub project_id: Option<String>,
+    /// The project's key.
+    pub project: Option<SharedString>,
+    /// Its first line.
+    pub preview: String,
+    /// It is on screen.
+    pub open: bool,
+}
+
+/// What a row is.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum SidebarRowKind {
+    Thread,
+    Group,
+    Folder,
+    Shelf,
+    More,
+    Draft,
+    Divider,
+}
+
+/// One line of the list. Exactly the part that `kind` names is there.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarRow {
+    /// Which part is there.
+    pub kind: SidebarRowKind,
+    /// The number of its jump shortcut.
+    pub jump: Option<u32>,
+    /// A thread.
+    pub thread: Option<SidebarThread>,
+    /// The heading of a thread group.
+    pub group: Option<SidebarGroup>,
+    /// The heading of a project.
+    pub folder: Option<SidebarFolder>,
+    /// The heading of a shelf.
+    pub shelf: Option<SidebarShelf>,
+    /// Shows more rows.
+    pub more: Option<SidebarMore>,
+    /// An unsent new chat.
+    pub draft: Option<SidebarDraft>,
+}
+
+fn thread(row: &side::ThreadRow, label: SharedString, providers: Vec<Provider>) -> SidebarThread {
+    SidebarThread {
+        server: row.chat.server.to_string(),
+        thread: row.chat.thread.to_string(),
+        look: row.look.into(),
+        section: row.section.into(),
+        title: row.title.clone(),
+        retitling: row.retitling,
+        project: row.project.clone().map(Into::into),
+        project_title: row.project_title.clone().map(Into::into),
+        server_label: label,
+        this_machine: row.this_machine,
+        branch: row.branch.clone(),
+        in_worktree: row.in_worktree,
+        providers,
+        status: row.status.into(),
+        status_since: row.status_since.map(millis),
+        recedes: row.recedes,
+        unread: row.unread,
+        time: row.time.map(millis),
+        wakes_at: row.wakes_at.map(millis),
+        pinned: row.pinned,
+        pull_request: row
+            .pull_requests
+            .shown
+            .as_ref()
+            .map(|shown| SidebarPullRequest {
+                number: number(shown.number),
+                url: shown.url.clone(),
+                state: Some(standing(row.pull_requests.state)),
+                checks: None,
+            }),
+        pull_requests: row.pull_requests.count,
+        subagents: row.subagents,
+        open: row.open,
+        can_snooze: row.can_snooze,
+        group: row.group.clone().map(Into::into),
+        last_in_group: row.last_in_group,
+    }
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn number(number: u64) -> f64 {
+    number as f64
+}
+
+impl SidebarRow {
+    /// `label` and `providers` are for a thread's row.
+    pub fn new(row: &side::Row, label: SharedString, providers: Vec<Provider>) -> Self {
+        let mut made = Self {
+            kind: SidebarRowKind::Divider,
+            jump: row.jump.map(u32::from),
+            thread: None,
+            group: None,
+            folder: None,
+            shelf: None,
+            more: None,
+            draft: None,
+        };
+        match &row.body {
+            side::RowBody::Divider => {}
+            side::RowBody::Thread(row) => {
+                made.kind = SidebarRowKind::Thread;
+                made.thread = Some(thread(row, label, providers));
+            }
+            side::RowBody::Group(row) => {
+                made.kind = SidebarRowKind::Group;
+                made.group = Some(SidebarGroup {
+                    group: row.group.clone().into(),
+                    collapse_key: row.collapse_key.clone().into(),
+                    section: row.section.into(),
+                    name: row.name.clone(),
+                    icon: mark(row.icon.as_ref()),
+                    members: row.members.iter().map(SidebarChat::from).collect(),
+                    partial: row.partial,
+                    collapsed: row.collapsed,
+                    active: row.active,
+                    status: row.status.into(),
+                    pull_requests: row.pull_requests,
+                    wakes_at: row.wakes_at.map(millis),
+                });
+            }
+            side::RowBody::Folder(row) => {
+                made.kind = SidebarRowKind::Folder;
+                made.folder = Some(SidebarFolder {
+                    project: row.project.clone().into(),
+                    title: row.title.clone().into(),
+                    pinned: row.pinned,
+                    collapsed: row.collapsed,
+                    hidden: row.hidden,
+                    dot: row.dot.map(|dot| match dot {
+                        side::Dot::Attention => SidebarDot::Attention,
+                        side::Dot::Failed => SidebarDot::Failed,
+                        side::Dot::Working => SidebarDot::Working,
+                        side::Dot::Unread => SidebarDot::Unread,
+                    }),
+                });
+            }
+            side::RowBody::Shelf(row) => {
+                made.kind = SidebarRowKind::Shelf;
+                made.shelf = Some(SidebarShelf {
+                    section: match row.section {
+                        side::Section::Working => SidebarShelfKind::Working,
+                        side::Section::Snoozed => SidebarShelfKind::Snoozed,
+                        _ => SidebarShelfKind::Settled,
+                    },
+                    count: row.count,
+                    open: row.open,
+                    first: row.first,
+                });
+            }
+            side::RowBody::More(row) => {
+                made.kind = SidebarRowKind::More;
+                made.more = Some(SidebarMore {
+                    project: row.project.clone().map(Into::into),
+                    count: row.count,
+                    less: row.less,
+                });
+            }
+            side::RowBody::Draft(row) => {
+                made.kind = SidebarRowKind::Draft;
+                made.draft = Some(SidebarDraft {
+                    draft: row.draft.clone().into(),
+                    server: row.server.to_string(),
+                    project_id: row.project_id.as_ref().map(ToString::to_string),
+                    project: row.project.clone().map(Into::into),
+                    preview: row.preview.clone(),
+                    open: row.open,
+                });
+            }
+        }
+        made
+    }
+}
+
+/// Why there is nothing to show.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum SidebarEmpty {
+    Loading,
+    NoProjects,
+    NoThreads,
+    NoneInScope,
+    NoneActiveInScope,
+    NoneOnServers,
+}
+
+/// The list as a whole.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarSummary {
+    /// Null while there are rows.
+    pub empty: Option<SidebarEmpty>,
+    /// When time alone changes the list: call `tick` then.
+    pub changes_at: Option<f64>,
+}
+
+impl Default for SidebarSummary {
+    fn default() -> Self {
+        Self {
+            empty: Some(SidebarEmpty::Loading),
+            changes_at: None,
+        }
+    }
+}
+
+impl From<&side::List> for SidebarSummary {
+    fn from(list: &side::List) -> Self {
+        Self {
+            empty: list.empty.as_ref().map(|empty| match empty {
+                side::Empty::Loading => SidebarEmpty::Loading,
+                side::Empty::NoProjects => SidebarEmpty::NoProjects,
+                side::Empty::NoThreads => SidebarEmpty::NoThreads,
+                side::Empty::NoneInScope { settled: false } => SidebarEmpty::NoneInScope,
+                side::Empty::NoneInScope { settled: true } => SidebarEmpty::NoneActiveInScope,
+                side::Empty::NoneOnServers => SidebarEmpty::NoneOnServers,
+            }),
+            changes_at: list.changes_at.map(millis),
+        }
+    }
+}
+
+/// One checkout of a project.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarMember {
+    /// The server it is on.
+    pub server: String,
+    /// The project's id on that server.
+    pub id: String,
+    /// The folder on that server.
+    pub path: String,
+}
+
+/// A project as the sidebar groups it: one repository can be on several servers.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarProject {
+    /// Stays the same while it is the same project.
+    pub key: SharedString,
+    /// The name people see.
+    pub title: SharedString,
+    /// Its checkouts. A new chat starts in the first.
+    pub members: Vec<SidebarMember>,
+    /// Kept at the top.
+    pub pinned: bool,
+    /// The icon someone chose.
+    pub icon: Option<SidebarMark>,
+    /// The address of the picture it brings along, unless it has an icon.
+    pub picture: Option<String>,
+    /// Whether it brings one along is not known yet: `lookForPicture` finds out.
+    pub picture_open: bool,
+}
+
+/// Where a picture of the project may be.
+pub fn places(entry: &side::ProjectEntry) -> Vec<Place> {
+    let chosen = |member: &side::ProjectMember| {
+        let favicon = entry.favicon.as_ref()?;
+        (favicon.server == member.server && favicon.project == member.project)
+            .then(|| favicon.path.clone())
+    };
+    let members = entry.members.iter().filter(|member| !member.archived);
+    members
+        .map(|member| Place {
+            server: member.server.clone(),
+            folder: member.path.clone(),
+            chosen: chosen(member),
+        })
+        .collect()
+}
+
+impl From<&side::ProjectEntry> for SidebarProject {
+    fn from(entry: &side::ProjectEntry) -> Self {
+        let picture = if entry.icon.is_some() {
+            Picture::default()
+        } else {
+            pictures::known(&places(entry))
+        };
+        Self {
+            key: entry.key.clone().into(),
+            title: entry.title.clone().into(),
+            members: entry
+                .members
+                .iter()
+                .filter(|member| !member.archived)
+                .map(|member| SidebarMember {
+                    server: member.server.to_string(),
+                    id: member.project.to_string(),
+                    path: member.path.clone(),
+                })
+                .collect(),
+            pinned: entry.pinned,
+            icon: mark(entry.icon.as_ref()),
+            picture: picture.url,
+            picture_open: picture.open,
+        }
+    }
+}
+
+/// The order of projects.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum SidebarProjectOrder {
+    Updated,
+    Created,
+    Manual,
+}
+
+/// Which checkouts are one project.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum SidebarGrouping {
+    Repository,
+    RepositoryPath,
+    Separate,
+}
+
+/// An unsent new chat as the app keeps it.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarUnsent {
+    /// Its key among the drafts.
+    pub key: String,
+    /// The server it would start on.
+    pub server: String,
+    /// The project's id on that server.
+    pub project_id: Option<String>,
+    /// Its first line.
+    pub preview: String,
+    /// Epoch milliseconds.
+    pub created_at: f64,
+}
+
+/// The choices the list follows. They are this device's, not the server's.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarOptions {
+    /// The chat on screen.
+    pub open: Option<SidebarChat>,
+    /// The unsent new chat on screen.
+    pub open_draft: Option<String>,
+    /// Only these projects; empty shows all.
+    pub scope: Vec<String>,
+    /// Servers whose threads are left out.
+    pub hidden_servers: Vec<String>,
+    /// The working shelf lists its threads.
+    pub working_open: bool,
+    /// The snoozed shelf lists its threads.
+    pub snoozed_open: bool,
+    /// The settled shelf lists its threads.
+    pub settled_open: bool,
+    /// How many settled threads an open shelf shows.
+    pub settled_shown: u32,
+    /// Groups whose fold differs from how their section starts.
+    pub toggled_groups: Vec<String>,
+    /// Threads under their project's heading instead of cards.
+    pub by_project: bool,
+    /// Two lines for each thread under a project.
+    pub two_lines: bool,
+    /// The order of the projects.
+    pub project_order: SidebarProjectOrder,
+    /// The order someone made.
+    pub manual_order: Vec<String>,
+    /// Projects whose threads are folded away.
+    pub collapsed_projects: Vec<String>,
+    /// Projects that show all their threads.
+    pub expanded_projects: Vec<String>,
+    /// Running threads get their own shelf.
+    pub working_shelf: bool,
+    /// Which checkouts are one project.
+    pub grouping: SidebarGrouping,
+    /// Unsent new chats.
+    pub drafts: Vec<SidebarUnsent>,
+}
+
+impl SidebarOptions {
+    /// These choices as the list reads them.
+    pub fn list(&self, now: i64) -> side::ListOptions {
+        let keys = |list: &[String]| list.iter().map(|key| key.as_str().into()).collect();
+        side::ListOptions {
+            now,
+            open: self.open.as_ref().map(ChatKey::from),
+            scope: self.scope.iter().map(|key| key.as_str().into()).collect(),
+            hidden_servers: self
+                .hidden_servers
+                .iter()
+                .map(|key| ServerKey::new(key.as_str()))
+                .collect(),
+            working_open: self.working_open,
+            snoozed_open: self.snoozed_open,
+            settled_open: self.settled_open,
+            settled_shown: self.settled_shown as usize,
+            toggled_groups: keys(&self.toggled_groups),
+            folders: self.by_project.then(|| side::Folders {
+                order: self.order(),
+                manual: self.manual(),
+                collapsed: keys(&self.collapsed_projects),
+                shown_all: keys(&self.expanded_projects),
+                two_lines: self.two_lines,
+            }),
+            working_shelf: self.working_shelf,
+            grouping: side::ProjectGrouping {
+                mode: match self.grouping {
+                    SidebarGrouping::Repository => side::GroupingMode::Repository,
+                    SidebarGrouping::RepositoryPath => side::GroupingMode::RepositoryPath,
+                    SidebarGrouping::Separate => side::GroupingMode::Separate,
+                },
+                ..side::ProjectGrouping::default()
+            },
+            drafts: self
+                .drafts
+                .iter()
+                .map(|draft| side::Draft {
+                    key: draft.key.as_str().into(),
+                    server: ServerKey::new(draft.server.as_str()),
+                    project: draft.project_id.as_deref().map(Into::into),
+                    preview: draft.preview.clone(),
+                    created_at: whole(draft.created_at),
+                })
+                .collect(),
+            open_draft: self.open_draft.as_deref().map(Into::into),
+        }
+    }
+
+    pub fn order(&self) -> side::ProjectOrder {
+        match self.project_order {
+            SidebarProjectOrder::Updated => side::ProjectOrder::Updated,
+            SidebarProjectOrder::Created => side::ProjectOrder::Created,
+            SidebarProjectOrder::Manual => side::ProjectOrder::Manual,
+        }
+    }
+
+    pub fn manual(&self) -> Vec<side::ProjectKey> {
+        self.manual_order
+            .iter()
+            .map(|key| key.as_str().into())
+            .collect()
+    }
+}
+
+impl Default for SidebarOptions {
+    fn default() -> Self {
+        Self {
+            open: None,
+            open_draft: None,
+            scope: Vec::new(),
+            hidden_servers: Vec::new(),
+            working_open: false,
+            snoozed_open: false,
+            settled_open: false,
+            settled_shown: 10,
+            toggled_groups: Vec::new(),
+            by_project: false,
+            two_lines: false,
+            project_order: SidebarProjectOrder::Updated,
+            manual_order: Vec::new(),
+            collapsed_projects: Vec::new(),
+            expanded_projects: Vec::new(),
+            working_shelf: false,
+            grouping: SidebarGrouping::Repository,
+            drafts: Vec::new(),
+        }
+    }
+}
+
+/// One choice of the snooze menu.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarSnooze {
+    /// Its id in the settings.
+    pub id: String,
+    /// Its words.
+    pub label: String,
+    /// When that is, such as "Tue 9:00 AM".
+    pub when: String,
+    /// Epoch milliseconds.
+    pub until: f64,
+}
+
+impl From<snooze::Preset> for SidebarSnooze {
+    fn from(preset: snooze::Preset) -> Self {
+        Self {
+            id: preset.id,
+            label: preset.label,
+            when: preset.when,
+            until: millis(preset.until),
+        }
+    }
+}
+
+/// A thread group a menu offers.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarGroupChoice {
+    /// The group's id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+}
+
+/// What a menu over one or several threads has to know. The counts say how many of them each
+/// action is for.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarMenu {
+    /// How many threads there are.
+    pub count: u32,
+    /// Kept at the top.
+    pub pinned: u32,
+    /// Finished and put away.
+    pub settled: u32,
+    /// Asleep.
+    pub snoozed: u32,
+    /// A run holds these: they can be neither archived nor moved.
+    pub running: u32,
+    /// All of them can be snoozed now.
+    pub can_snooze: bool,
+    /// They can be marked as unread.
+    pub can_mark_unread: u32,
+    /// The server is writing a title for these.
+    pub retitling: u32,
+    /// They are in a group.
+    pub grouped: u32,
+    /// The groups they can join; null while a server has groups off.
+    pub groups: Option<Vec<SidebarGroupChoice>>,
+    /// The name of a single thread, else empty.
+    pub title: String,
+    /// The branch of a single thread.
+    pub branch: Option<String>,
+    /// The folder a single thread works in.
+    pub path: Option<String>,
+    /// A single thread can move to another project.
+    pub can_move: bool,
+    /// The folder of a single chat without a project can become one.
+    pub can_become_project: bool,
+}
+
+impl From<side::Menu> for SidebarMenu {
+    fn from(menu: side::Menu) -> Self {
+        let single = menu.single;
+        Self {
+            count: menu.count,
+            pinned: menu.pinned,
+            settled: menu.settled,
+            snoozed: menu.snoozed,
+            running: menu.running,
+            can_snooze: menu.can_snooze,
+            can_mark_unread: menu.can_mark_unread,
+            retitling: menu.retitling,
+            grouped: menu.grouped,
+            groups: menu.groups.map(|groups| {
+                groups
+                    .into_iter()
+                    .map(|group| SidebarGroupChoice {
+                        id: group.id,
+                        name: group.name,
+                    })
+                    .collect()
+            }),
+            can_move: single.as_ref().is_some_and(|single| single.can_move),
+            can_become_project: single
+                .as_ref()
+                .is_some_and(|single| single.can_become_project),
+            branch: single.as_ref().and_then(|single| single.branch.clone()),
+            path: single.as_ref().and_then(|single| single.path.clone()),
+            title: single.map(|single| single.title).unwrap_or_default(),
+        }
+    }
+}
+
+/// Why a thread stopped.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum SidebarProblem {
+    Limit,
+    Error,
+}
+
+/// The hover card of a thread.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarDetails {
+    /// Its name.
+    pub title: String,
+    /// Key of its project; null for a chat without one.
+    pub project: Option<SharedString>,
+    /// The project's name.
+    pub project_title: Option<String>,
+    /// The server's name.
+    pub server: String,
+    /// The server is this computer.
+    pub this_machine: bool,
+    /// The git branch it works on.
+    pub branch: Option<String>,
+    /// The last folder of its worktree's path.
+    pub worktree: Option<String>,
+    /// Whose agent it runs.
+    pub provider: Option<Provider>,
+    /// The model's name.
+    pub model: Option<String>,
+    /// The account's name while there are several.
+    pub account: Option<String>,
+    /// The accounts it was handed off from, oldest first.
+    pub earlier: Vec<String>,
+    /// Why it stopped.
+    pub problem: Option<SidebarProblem>,
+    /// Its pull requests in the order they were linked.
+    pub pull_requests: Vec<SidebarPullRequest>,
+}
+
+impl From<side::Details> for SidebarDetails {
+    fn from(details: side::Details) -> Self {
+        let agent = details.agent;
+        Self {
+            title: details.title,
+            project: details.project.map(Into::into),
+            project_title: details.project_title,
+            server: details.server_label,
+            this_machine: details.this_machine,
+            branch: details.branch,
+            worktree: details.worktree,
+            provider: agent.as_ref().and_then(|agent| driver(&agent.driver)),
+            model: agent.as_ref().map(|agent| agent.model.clone()),
+            account: agent.and_then(|agent| agent.name),
+            earlier: details.earlier,
+            problem: details.problem.map(|problem| match problem {
+                side::Problem::UsageLimit => SidebarProblem::Limit,
+                side::Problem::Error => SidebarProblem::Error,
+            }),
+            pull_requests: details
+                .pull_requests
+                .into_iter()
+                .map(|linked| SidebarPullRequest {
+                    number: number(linked.number),
+                    url: linked.url,
+                    state: linked.state.map(standing),
+                    checks: None,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// What to do with threads.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum SidebarVerb {
+    Pin,
+    Unpin,
+    Settle,
+    Unsettle,
+    Snooze,
+    Wake,
+    DismissWoke,
+    MarkUnread,
+    Rename,
+    Retitle,
+    Archive,
+    Unarchive,
+    Delete,
+    Group,
+    Ungroup,
+}
+
+/// What to do with threads, and what that needs.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarAction {
+    /// What to do.
+    pub verb: SidebarVerb,
+    /// For `snooze`: epoch milliseconds.
+    pub until: Option<f64>,
+    /// For `rename`.
+    pub title: Option<String>,
+    /// For `group`: the id of one the menu offers.
+    pub group: Option<String>,
+    /// For `group`: the name of a new one.
+    pub name: Option<String>,
+}
+
+/// What a drop does to a thread besides moving it.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum SidebarDropVerb {
+    None,
+    Pin,
+    Unpin,
+    Settle,
+    Unsettle,
+    Wake,
+}
+
+/// Where a drop would put the dragged row.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarDrop {
+    /// The part of the list.
+    pub section: SidebarSection,
+    /// The row the line is drawn before; null at the end of the section.
+    pub before: Option<SharedString>,
+    /// The group it would be in.
+    pub group: Option<SharedString>,
+    /// What happens to it besides.
+    pub verb: SidebarDropVerb,
+}
+
+impl From<drop::Target> for SidebarDrop {
+    fn from(target: drop::Target) -> Self {
+        Self {
+            section: target.section.into(),
+            before: target.before.map(Into::into),
+            group: target.group.map(Into::into),
+            verb: match target.verb {
+                drop::Verb::None => SidebarDropVerb::None,
+                drop::Verb::Pin => SidebarDropVerb::Pin,
+                drop::Verb::Unpin => SidebarDropVerb::Unpin,
+                drop::Verb::Settle => SidebarDropVerb::Settle,
+                drop::Verb::Unsettle => SidebarDropVerb::Unsettle,
+                drop::Verb::Wake => SidebarDropVerb::Wake,
+            },
+        }
+    }
+}
+
+/// What to do with the threads under a group's heading.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum SidebarGroupVerb {
+    /// Pins them, or unpins the group where it is pinned.
+    Pin,
+    /// Settles them, or opens them again where they are settled.
+    Settle,
+    Snooze,
+    Wake,
+    /// Its threads stay where they are, on their own.
+    Dissolve,
+}
+
+/// A stretch of a message.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarPart {
+    /// Its words.
+    pub text: String,
+    /// The query found this.
+    pub hit: bool,
+}
+
+/// A thread the search lists.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarHit {
+    /// The server it is on.
+    pub server: String,
+    /// Its id on that server.
+    pub thread: String,
+    /// Its name.
+    pub title: String,
+    /// Key of its project; null for a chat without one.
+    pub project: Option<SharedString>,
+    /// The project's name.
+    pub project_title: Option<SharedString>,
+    /// Finished and put away.
+    pub settled: bool,
+    /// The last activity.
+    pub time: Option<f64>,
+    /// The number of the pull request the query found.
+    pub pull_request: Option<f64>,
+    /// Where a message has the query, in parts; empty when the title has it.
+    pub excerpt: Vec<SidebarPart>,
+    /// What find in that chat starts with, when a message has the query.
+    pub find: Option<String>,
+    /// The message find starts at.
+    pub message: Option<String>,
+}
+
+/// Something else the command palette offers.
+#[derive(Debug, Clone, JsObject)]
+pub struct SidebarName {
+    /// What it is called.
+    pub name: String,
+    /// Other words that lead to it.
+    pub words: Vec<String>,
+}
+
+impl From<search::Hit> for SidebarHit {
+    fn from(hit: search::Hit) -> Self {
+        let (parts, find, message) = hit.excerpt.map_or_else(Default::default, |excerpt| {
+            (excerpt.parts, Some(excerpt.find), excerpt.message)
+        });
+        Self {
+            server: hit.chat.server.to_string(),
+            thread: hit.chat.thread.to_string(),
+            title: hit.title,
+            project: hit.project.map(Into::into),
+            project_title: hit.project_title.map(Into::into),
+            settled: hit.settled,
+            time: Some(millis(hit.time)),
+            pull_request: hit.pull_request.map(number),
+            excerpt: parts
+                .into_iter()
+                .map(|part| SidebarPart {
+                    text: part.text,
+                    hit: part.hit,
+                })
+                .collect(),
+            find,
+            message,
+        }
+    }
+}

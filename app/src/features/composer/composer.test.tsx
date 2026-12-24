@@ -230,6 +230,46 @@ test("the first message makes the chat, opens it and carries where it works", as
   expect(text(app)).toBe("");
 });
 
+test("the page keys scroll the chat, and in a long text the text first", async () => {
+  const app = await start({ height: 520 });
+  await openChat(app, "Refactor the event queue");
+  const place = () => app.layout("id:chat-rows >> Add clamp next to sum and run the tests.")?.y ?? -Infinity;
+  await app.wait(300);
+  const end = place();
+  await app.keyboard.press("pageup");
+  await app.waitUntil(() => place() > end);
+  await app.keyboard.press("end");
+  await app.waitUntil(() => place() === end);
+  await app.keyboard.press("home");
+  await app.waitUntil(() => place() > end);
+  const top = place();
+  await app.type(message, Array.from({ length: 40 }, (_, line) => `line ${line}`).join("\n"));
+  await app.keyboard.press("pageup");
+  await app.wait(200);
+  expect(place()).toBe(top);
+  await app.keyboard.press("x");
+  expect(text(app)!.endsWith("line 39")).toBe(true);
+});
+
+test("a project's own worktree commands are agreed to before the first message goes out", async () => {
+  const app = await start();
+  await app.waitFor("id:strip");
+  const project = { server: "local", project: "harbor", folder: "C:/work/harbor-api", repositories: [], worktreeByDefault: true, fromOriginByDefault: false };
+  await app.host.send("git", { projects: [{ ...project, commands: [{ kind: "create", command: "pnpm install", approved: false }] }] });
+  await app.waitFor("New worktree");
+  await app.type(message, "Try it");
+  await app.keyboard.press("enter");
+  await app.waitFor("pnpm install");
+  await app.press("role:button[Cancel]");
+  await app.wait(200);
+  expect(text(app)).toBe("Try it");
+  expect(sentOf(app, "send")).toEqual([]);
+  await app.press("id:send");
+  await app.press("role:button[Approve and continue]");
+  await app.waitUntil(() => sentOf(app, "send").length === 1);
+  expect(sentOf(app, "send")[0].workspace.mode).toBe("worktree");
+});
+
 test("a pasted key stays out of the message", async () => {
   const app = await start();
   await openChat(app, "Refactor the event queue");
@@ -260,6 +300,7 @@ test("a plan starts in a new chat by its key", async () => {
   await app.keyboard.press("alt+2");
   await app.waitUntil(() => sentOf(app, "implement").length === 1);
   expect(sentOf(app, "implement")[0].value.newChat).toBe(true);
+  await app.waitUntil(() => !app.shows("role:header[Refactor the event queue]"));
 });
 
 test("a secret goes out once and never through the text", async () => {
@@ -282,6 +323,16 @@ test("dropped files are attached and Tab leaves the field", async () => {
   await app.keyboard.press("tab");
   await app.keyboard.press("x");
   expect(text(app)).toBe("");
+});
+
+test("a chat dragged from the list onto the message is named in it, its own is not", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.type(message, "Compare with");
+  await app.drag("role:button[Refactor the event queue]", message);
+  expect(text(app)).toBe("Compare with");
+  await app.drag("role:button[Seed the database with sample orchards]", message);
+  await app.waitUntil(() => /^Compare with \[Seed the database with sample orchards\]\(\S+\) $/.test(text(app)!));
 });
 
 test("a digit in another field or a menu answers nothing", async () => {
@@ -313,7 +364,7 @@ test("a dropped folder is named in the text, a secret is added under its name", 
   await app.type("label:Name", "DEPLOY_KEY");
   await app.type("label:Value", "hunter22");
   await app.press("role:button[Add to message]");
-  await app.waitUntil(() => text(app)!.includes("DEPLOY_KEY (saved in"));
+  await app.waitUntil(() => text(app)!.startsWith("[assets](C:/work/assets) DEPLOY_KEY (saved in"));
   expect(JSON.stringify(app.storage())).not.toContain("hunter22");
 });
 
@@ -363,4 +414,42 @@ test("the shell's shortcuts work from the field, and Control and B makes a selec
   await app.waitUntil(() => !app.shows("label:Command palette"));
   await app.type(message, "still selected");
   expect(text(app)).toBe("still selected");
+});
+
+test("a reply quotes the answer, and the next key goes on below it", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.press("label:Reply to this response >> nth=1");
+  await app.waitUntil(() => text(app)!.startsWith("> One test expected"));
+  await app.keyboard.press("x");
+  expect(text(app)!.endsWith("\n\nx")).toBe(true);
+});
+
+test("of a chat and its side chat, the one used last has the shortcuts", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.press("label:Toggle right panel");
+  await app.waitFor("Open a surface");
+  await app.keyboard.press("s");
+  await app.waitUntil(() => app.count(message) === 2);
+  await app.waitUntil(() => sentOf(app, "startSideChat").length === 1);
+  await app.wait(100);
+  await app.keyboard.press("y");
+  expect(app.value(`${message} >> nth=1`)).toBe("y");
+  await change(app, { thread: "queue", ask: "command" });
+  await app.waitFor("id:request");
+  await app.wait(2000);
+  await app.keyboard.press("alt+1");
+  await app.wait(100);
+  expect(sentOf(app, "decide").length).toBe(0);
+  await app.type(`${message} >> nth=0`, "z");
+  await app.wait(2000);
+  await app.keyboard.press("alt+1");
+  await app.waitUntil(() => sentOf(app, "decide").length === 1);
+  await openChat(app, "Seed the database with sample orchards");
+  await openChat(app, "Refactor the event queue");
+  await app.waitUntil(() => app.count(message) === 2);
+  await app.wait(100);
+  await app.keyboard.press("w");
+  expect(app.value(`${message} >> nth=0`)).toBe("zw");
 });

@@ -1,6 +1,6 @@
 // The row above a comparison: what is compared, its totals and how it is shown.
-import { signal, Text, View } from "nsh";
-import { Diffs, type ChatFolderState, type CommitList, type ComparisonState } from "vanish-native";
+import { computed, signal, Text, View } from "nsh";
+import { Diffs, type ChatFolderState, type ChatRepository, type CommitList, type ComparisonState } from "vanish-native";
 import { Button, Icon, Menu, Tabs, tooltip, type MenuEntry } from "../../ui";
 import { clockTime, DiffStat, setSetting, setting, timeAgo, type ChatRef } from "../../shell/api";
 import { BasePicker } from "./base-picker";
@@ -11,6 +11,11 @@ const sha7 = (sha: string) => sha.slice(0, 7);
 export interface ToolbarProps {
   chat: ChatRef;
   folder: ChatFolderState;
+  /** The folder Git is asked about. Null: there is none, or it is not known yet. */
+  repository: string | null;
+  /** The repositories the chat works in beside its folder. */
+  others: readonly ChatRepository[];
+  project: string;
   /** What is shown now: "latest-turn" without a turn is "changes". */
   scope: DiffScope;
   title: string;
@@ -27,12 +32,12 @@ export function Toolbar(props: ToolbarProps) {
   const width = signal(0);
   const commits = signal<CommitList | null>(null);
   const failure = signal<string | null>(null);
-  const path = () => props.folder.path ?? "";
+  const path = () => props.repository ?? "";
   const git = () => props.scope.kind === "changes" || props.scope.kind === "uncommitted" || props.scope.kind === "commit";
   const pick = (scope: DiffScope) => choose(props.chat, { scope });
 
   const readCommits = () => {
-    if (!props.folder.repository) return;
+    if (props.repository === null) return;
     Diffs.commits(props.chat.server, path(), choice(props.chat).base).then(
       (list) => {
         failure.set(null);
@@ -46,7 +51,6 @@ export function Toolbar(props: ToolbarProps) {
     const list = commits();
     const note = (label: string): MenuEntry => ({ label, disabled: true });
     if (failure()) return [note(failure()!)];
-    if (props.folder.access) return [note(props.folder.access)];
     if (!list) return [note("Loading commits...")];
     if (list.commits.length === 0) return [note("No commits on this branch.")];
     const scope = props.scope;
@@ -64,13 +68,41 @@ export function Toolbar(props: ToolbarProps) {
     ];
   };
 
+  // Commits and branches of one repository mean nothing in another.
+  const pickRepository = (repository: string | null) =>
+    choose(props.chat, { repository, base: null, ...(props.scope.kind === "commit" ? { scope: { kind: "changes" } as const } : {}) });
+  const repositories = computed<{ name: string; items: MenuEntry[] } | null>(() => {
+    if (props.scope.kind === "turn") {
+      const parts = props.state?.repositories ?? [];
+      if (parts.length === 0) return null;
+      const chosen = parts.find((part) => part.path === choice(props.chat).repository);
+      return {
+        name: chosen?.name ?? "All repositories",
+        items: [
+          { label: "All repositories", checked: !chosen, onSelect: () => pickRepository(null) },
+          ...parts.map((part) => ({ label: part.name, detail: part.place === part.name ? undefined : part.place, checked: part === chosen, onSelect: () => pickRepository(part.path) })),
+        ],
+      };
+    }
+    if (!git() || props.others.length === 0) return null;
+    const chosen = props.others.find((other) => other.path === props.repository);
+    return {
+      name: chosen?.name ?? props.project,
+      items: [
+        props.folder.repository === true && { label: props.project, checked: !chosen, onSelect: () => pickRepository(null) },
+        ...props.others.map((other) => ({ label: other.name, checked: other === chosen, onSelect: () => pickRepository(other.path) })),
+      ],
+    };
+  });
+
+  const known = () => props.repository !== null || props.folder.repository !== false;
   const items = (): MenuEntry[] => {
     const turns = props.folder.turns;
     const scope = props.scope;
     const latest = scope.kind === "turn" && turns[0]?.number === scope.turn;
     return [
-      props.folder.repository !== false && { label: "Changes", checked: scope.kind === "changes", onSelect: () => pick({ kind: "changes" }) },
-      props.folder.repository !== false && { label: "Uncommitted", checked: scope.kind === "uncommitted", onSelect: () => pick({ kind: "uncommitted" }) },
+      known() && { label: "Changes", checked: scope.kind === "changes", onSelect: () => pick({ kind: "changes" }) },
+      known() && { label: "Uncommitted", checked: scope.kind === "uncommitted", onSelect: () => pick({ kind: "uncommitted" }) },
       turns.length > 0 && { label: "Latest turn", checked: latest, onSelect: () => pick({ kind: "latest-turn" }) },
       turns.length > 0 && {
         label: "Turn",
@@ -81,7 +113,7 @@ export function Toolbar(props: ToolbarProps) {
           onSelect: () => pick({ kind: "turn", turn: turn.number }),
         })),
       },
-      props.folder.repository !== false && { label: "Commits", items: commitItems() },
+      known() && { label: "Commits", items: commitItems() },
     ];
   };
 
@@ -106,18 +138,23 @@ export function Toolbar(props: ToolbarProps) {
             <Button variant="secondary" size="xs" class="max-w-52 shrink" trailingIcon="chevron-down" label={props.title} accessibilityLabel={`Diff scope: ${props.title}`} />
           }
         />
-        {props.scope.kind === "commit" ? <Text class="font-mono text-xs text-muted-foreground">{sha7(props.scope.sha)}</Text> : null}
-        <If when={props.scope.kind === "changes" && props.folder.repository}>
+        <If when={props.scope.kind === "commit" ? props.scope.sha : null}>{(sha) => <Text class="font-mono text-xs text-muted-foreground">{sha7(sha())}</Text>}</If>
+        <If when={repositories()}>
+          {(now) => (
+            <Menu
+              class="max-h-80 w-72"
+              items={now().items}
+              trigger={<Button variant="ghost-muted" size="xs" class="min-w-14 max-w-48 shrink" icon="folder-git-2" trailingIcon="chevron-down" label={now().name} accessibilityLabel={`Repository: ${now().name}`} />}
+            />
+          )}
+        </If>
+        <If when={props.scope.kind === "changes" && props.repository !== null}>
           <View class="min-w-0 shrink flex-row items-center gap-1.5" accessibilityLabel={`Comparing ${refs().head} against ${refs().base || "the default branch"}`}>
             <View class="min-w-0 shrink flex-row items-center gap-1.5" tooltip={tooltip(`${refs().head} → ${refs().base || "automatic"}`)}>
-              {narrow() ? (
-                <Text class="text-xs text-muted-foreground">vs</Text>
-              ) : (
-                <>
-                  <Text class="max-w-48 min-w-0 shrink truncate text-xs text-muted-foreground">{refs().head}</Text>
-                  <Icon name="arrow-right" size="xs" />
-                </>
-              )}
+              <If when={!narrow()} else={<Text class="text-xs text-muted-foreground">vs</Text>}>
+                <Text class="max-w-48 min-w-0 shrink truncate text-xs text-muted-foreground">{refs().head}</Text>
+                <Icon name="arrow-right" size="xs" />
+              </If>
             </View>
             <BasePicker
               server={props.chat.server}
@@ -133,7 +170,7 @@ export function Toolbar(props: ToolbarProps) {
         <If when={files() > 0}>
           <DiffStat class="mr-1" added={props.state?.added ?? 0} deleted={props.state?.deleted ?? 0} />
         </If>
-        <If when={git() && props.folder.repository}>
+        <If when={git() && props.repository !== null}>
           <Button
             variant="ghost"
             size="icon-xs"

@@ -1,11 +1,17 @@
 //! What clients are sent of the accounts, and the request to refresh them. Replaces the provider
 //! parts of `ws.ts`.
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tokio::sync::watch;
+use tokio::time::Instant;
 use vanish_contracts::{
-    ProviderRuntimeModeLimitsInput, ProviderRuntimeModeLimitsResult, ProviderSetupError,
-    ServerProvider, ServerProviderSkill, ServerProviderSlashCommand, ServerProviderUpdatedPayload,
-    ServerProviderWorkspaceSnapshot, ServerRefreshProvidersInput,
+    DateTimeUtc, ProviderRuntimeModeLimitsInput, ProviderRuntimeModeLimitsResult,
+    ProviderSetupError, ServerProvider, ServerProviderSkill, ServerProviderSlashCommand,
+    ServerProviderUpdatedPayload, ServerProviderWorkspaceSnapshot, ServerRefreshProvidersInput,
+    SubscribeServerConfigInput,
 };
 
 use crate::auth::setup_error;
@@ -23,6 +29,113 @@ pub struct ConfigView {
     pub catalogs_on_demand: bool,
     /// `providerCatalogDigests`
     pub catalog_digests: bool,
+    /// `providerStatusDeltas`
+    pub deltas: bool,
+}
+
+impl From<&SubscribeServerConfigInput> for ConfigView {
+    fn from(input: &SubscribeServerConfigInput) -> Self {
+        let wants = |option: Option<bool>| option == Some(true);
+        Self {
+            usage_limits_command: wants(input.usage_limits_command),
+            folders_on_demand: wants(input.workspace_snapshots_on_demand),
+            catalogs_on_demand: wants(input.provider_catalogs_on_demand),
+            catalog_digests: wants(input.provider_catalog_digests),
+            deltas: wants(input.provider_status_deltas),
+        }
+    }
+}
+
+/// A check changes a few fields one after the other.
+const SETTLE: Duration = Duration::from_millis(200);
+/// A check that found nothing new is only sent to a client whose last one is this old.
+const STAMP_AGE: i64 = 5 * 60_000;
+
+/// The accounts as one client follows them. Holds nothing but what the client has.
+#[derive(Debug)]
+pub struct Statuses {
+    view: ConfigView,
+    sent: Vec<ServerProvider>,
+    changes: watch::Receiver<Arc<[ServerProvider]>>,
+    due: Option<Instant>,
+}
+
+impl Statuses {
+    /// What the first snapshot of the config contains.
+    #[must_use]
+    pub fn first(&self) -> &[ServerProvider] {
+        &self.sent
+    }
+
+    /// The next event of the config stream. Can be dropped while waiting, without a loss. `None`
+    /// when the server stops.
+    pub async fn next(&mut self) -> Option<Value> {
+        loop {
+            if let Some(due) = self.due {
+                tokio::time::sleep_until(due).await;
+                self.due = None;
+                let now = for_config(&self.changes.borrow_and_update().clone(), self.view);
+                if !only_checked_again(&self.sent, &now) {
+                    let event = self.event(&now);
+                    self.sent = now;
+                    return Some(event);
+                }
+            }
+            self.changes.changed().await.ok()?;
+            self.due = Some(Instant::now() + SETTLE);
+        }
+    }
+
+    fn event(&self, now: &[ServerProvider]) -> Value {
+        if !self.view.deltas {
+            return json!({ "version": 1, "type": "providerStatuses", "payload": { "providers": now } });
+        }
+        let changed: Vec<Value> = now
+            .iter()
+            .map(|provider| {
+                let mut value = json!(provider);
+                let known = self
+                    .sent
+                    .iter()
+                    .find(|known| known.instance_id == provider.instance_id);
+                if let (Some(known), Some(fields)) = (known, value.as_object_mut()) {
+                    for (field, same) in [
+                        ("models", known.models == provider.models),
+                        (
+                            "slashCommands",
+                            known.slash_commands == provider.slash_commands,
+                        ),
+                        ("skills", known.skills == provider.skills),
+                    ] {
+                        if same {
+                            fields.shift_remove(field);
+                        }
+                    }
+                }
+                value
+            })
+            .collect();
+        json!({ "version": 1, "type": "providerStatusDeltas", "payload": { "providers": changed } })
+    }
+}
+
+fn only_checked_again(sent: &[ServerProvider], now: &[ServerProvider]) -> bool {
+    let millis = |provider: &ServerProvider| {
+        provider
+            .checked_at
+            .parse::<DateTimeUtc>()
+            .map_or(0, DateTimeUtc::epoch_millis)
+    };
+    sent.len() == now.len()
+        && sent.iter().zip(now).all(|(sent, now)| {
+            sent == now
+                || ((0..STAMP_AGE).contains(&(millis(now) - millis(sent)))
+                    && *sent
+                        == ServerProvider {
+                            checked_at: sent.checked_at.clone(),
+                            ..now.clone()
+                        })
+        })
 }
 
 /// Whether the account's commands and skills are read per folder.
@@ -51,7 +164,10 @@ fn with_usage_command(providers: &mut [ServerProvider]) {
         })
         .map(|provider| provider.driver.clone())
         .collect();
-    for provider in providers.iter_mut().filter(|provider| limited.contains(&provider.driver)) {
+    for provider in providers
+        .iter_mut()
+        .filter(|provider| limited.contains(&provider.driver))
+    {
         add(&mut provider.slash_commands);
         for folder in provider.workspace_snapshots.iter_mut().flatten() {
             add(&mut folder.slash_commands);
@@ -63,21 +179,28 @@ fn with_usage_command(providers: &mut [ServerProvider]) {
 /// The same after a restart.
 fn digest(provider: &ServerProvider) -> Option<String> {
     let text = serde_json::to_vec(&(&provider.slash_commands, &provider.skills)).ok()?;
-    let hash = Sha256::digest(&text);
-    Some(hash.iter().take(8).map(|byte| format!("{byte:02x}")).collect())
+    Some(crate::short_hash(&text))
 }
 
 fn names(commands: &[ServerProviderSlashCommand]) -> Vec<ServerProviderSlashCommand> {
     commands
         .iter()
-        .map(|command| ServerProviderSlashCommand { name: command.name.clone(), description: None, input: None })
+        .map(|command| ServerProviderSlashCommand {
+            name: command.name.clone(),
+            description: None,
+            input: None,
+        })
         .collect()
 }
 
 fn skill_names(skills: &[ServerProviderSkill]) -> Vec<ServerProviderSkill> {
     skills
         .iter()
-        .map(|skill| ServerProviderSkill { description: None, short_description: None, ..skill.clone() })
+        .map(|skill| ServerProviderSkill {
+            description: None,
+            short_description: None,
+            ..skill.clone()
+        })
         .collect()
 }
 
@@ -112,7 +235,11 @@ pub fn for_config(providers: &[ServerProvider], view: ConfigView) -> Vec<ServerP
 }
 
 /// One account with one folder, for a client that asked for that folder.
-fn for_folder(mut provider: ServerProvider, cwd: &str, input: &ServerRefreshProvidersInput) -> ServerProvider {
+fn for_folder(
+    mut provider: ServerProvider,
+    cwd: &str,
+    input: &ServerRefreshProvidersInput,
+) -> ServerProvider {
     let on_demand = input.provider_catalogs_on_demand == Some(true) && reads_folders(&provider);
     let mut folders = provider.workspace_snapshots.take().unwrap_or_default();
     folders.retain(|folder| folder.cwd == cwd);
@@ -134,13 +261,34 @@ fn for_folder(mut provider: ServerProvider, cwd: &str, input: &ServerRefreshProv
     provider.catalog_digest = catalog.then(|| digest(&provider)).flatten();
     // The config carries the rest.
     provider.models = Vec::new();
-    provider.slash_commands = if catalog { names(&provider.slash_commands) } else { Vec::new() };
-    provider.skills = if catalog { skill_names(&provider.skills) } else { Vec::new() };
+    provider.slash_commands = if catalog {
+        names(&provider.slash_commands)
+    } else {
+        Vec::new()
+    };
+    provider.skills = if catalog {
+        skill_names(&provider.skills)
+    } else {
+        Vec::new()
+    };
     provider.workspace_snapshots = Some(folders);
     provider
 }
 
 impl Providers {
+    /// Follows the accounts for one client.
+    #[must_use]
+    pub fn statuses(&self, view: ConfigView) -> Statuses {
+        let mut changes = self.subscribe();
+        let sent = for_config(&changes.borrow_and_update().clone(), view);
+        Statuses {
+            view,
+            sent,
+            changes,
+            due: None,
+        }
+    }
+
     /// Answers `server.refreshProviders`. `scan_cwd` is the folder to read when `cwd` of the
     /// request does not exist yet.
     ///
@@ -152,7 +300,9 @@ impl Providers {
         input: &ServerRefreshProvidersInput,
         scan_cwd: Option<String>,
     ) -> Result<ServerProviderUpdatedPayload, ProviderSetupError> {
-        let nothing = Ok(ServerProviderUpdatedPayload { providers: Vec::new() });
+        let nothing = Ok(ServerProviderUpdatedPayload {
+            providers: Vec::new(),
+        });
         // Vanish ships its list of models, so there is none to fetch.
         if input.model_catalog_only == Some(true) {
             return nothing;
@@ -165,15 +315,28 @@ impl Providers {
         match (id, &input.cwd) {
             (Some(id), Some(cwd)) => {
                 let fresh = input.fresh == Some(true) || input.refresh_models == Some(true);
-                self.refresh_folder(id, FolderRequest { cwd: cwd.clone(), scan_cwd, fresh }).await;
+                self.refresh_folder(
+                    id,
+                    FolderRequest {
+                        cwd: cwd.clone(),
+                        scan_cwd,
+                        fresh,
+                    },
+                )
+                .await;
             }
             (Some(id), None) => self.refresh_account(id).await,
             (None, _) => self.refresh().await,
         }
         if input.refresh_models == Some(true) {
             for account in self.accounts() {
-                let installed = self.snapshot(account.id()).is_some_and(|provider| provider.installed);
-                if installed && account.antigravity().is_some() && id.is_none_or(|id| id == account.id()) {
+                let installed = self
+                    .snapshot(account.id())
+                    .is_some_and(|provider| provider.installed);
+                if installed
+                    && account.antigravity().is_some()
+                    && id.is_none_or(|id| id == account.id())
+                {
                     self.refresh_models(account.id())
                         .await
                         .map_err(|detail| setup_error(account.id(), "refresh-models", detail))?;
@@ -196,13 +359,22 @@ impl Providers {
                 .filter(|provider| provider.instance_id == *id)
                 .map(|provider| for_folder(provider, cwd, input))
                 .collect(),
-            _ => for_config(&providers, ConfigView { folders_on_demand: true, ..ConfigView::default() }),
+            _ => for_config(
+                &providers,
+                ConfigView {
+                    folders_on_demand: true,
+                    ..ConfigView::default()
+                },
+            ),
         };
         Ok(ServerProviderUpdatedPayload { providers })
     }
 
     /// Answers `server.getProviderRuntimeModeLimits`: modes the user's own settings turn off.
-    pub async fn runtime_mode_limits(&self, input: &ProviderRuntimeModeLimitsInput) -> ProviderRuntimeModeLimitsResult {
+    pub async fn runtime_mode_limits(
+        &self,
+        input: &ProviderRuntimeModeLimitsInput,
+    ) -> ProviderRuntimeModeLimitsResult {
         let limits = match self.account(&input.instance_id) {
             Some(account) if account.enabled() => match account.claude() {
                 Some(claude) => claude.mode_limits(std::path::Path::new(&input.cwd)).await,

@@ -1,12 +1,13 @@
 // The computers this app works with. Nobody signs in here: this computer, the owner's others over
 // Tailscale, and servers over ssh.
 import { computed, signal, Text, View } from "nsh";
-import { confirm } from "../../shell/api";
-import { Button, EmptyState, Icon, Select, SettingsGroup, SettingsRow, Skeleton, Switch } from "../../ui";
+import { confirm, prompt } from "../../shell/api";
+import { Button, EmptyState, Icon, Menu, Select, SettingsGroup, SettingsRow, Skeleton, Switch } from "../../ui";
 import { attempt, openWebPage, Page, useCopy } from "./accounts/parts";
 import { AddServer } from "./connections/add-server";
 import type { Machine } from "./connections/data";
-import { MachineRow, machineIcon } from "./connections/machine-row";
+import { iconEntry, machineIcon } from "./connections/machine-icon";
+import { MachineRow } from "./connections/machine-row";
 import { connectionsData } from "./connections/source";
 
 const shares = [
@@ -19,42 +20,68 @@ const shares = [
 /** Pinned ones first; otherwise the order they came in. */
 const pinnedFirst = (machines: readonly Machine[]) => [...machines.filter((machine) => machine.pinned), ...machines.filter((machine) => !machine.pinned)];
 
+/** Its name is unknown until its server answered once. */
+const thisName = (machine: Machine) => machine.address || machine.label;
+
+/** For an agent that Vanish did not start. The header is what the server knows a program of this computer by. */
+function AgentAddress(props: { url: string }) {
+  const address = useCopy();
+  const command = useCopy();
+  const line = () => `claude mcp add --transport http vanish ${props.url} --header "x-vanish-app: 1"`;
+  return (
+    <SettingsRow
+      title="Address for agents"
+      description={`Gives an agent that you start yourself on this computer Vanish's tools (MCP): ${props.url} with the header x-vanish-app: 1. For Claude Code, run this once:`}
+      below={
+        <View class="flex-row items-center gap-2 rounded-lg border border-border bg-code py-1 pl-3 pr-1">
+          <Text class="min-w-0 flex-1 font-mono text-xs text-foreground">{line()}</Text>
+          <Button size="icon-xs" variant="ghost-muted" icon={command.copied() ? "check" : "copy"} accessibilityLabel="Copy the command for Claude Code" hint={command.copied() ? "Copied" : "Copy command"} onPress={() => command.copy(line())} />
+        </View>
+      }
+    >
+      <Button size="sm" variant="outline" icon={address.copied() ? "check" : "copy"} label={address.copied() ? "Copied" : "Copy"} accessibilityLabel="Copy the address for agents" onPress={() => address.copy(props.url)} />
+    </SettingsRow>
+  );
+}
+
 function ThisComputer(props: { machine: Machine }) {
   const data = connectionsData();
-  const { copied, copy } = useCopy();
   const tailscale = () => data.tailscale();
-  const missing = computed(() => tailscale().phase === "missing");
   const toggle = async (enabled: boolean) => {
     const { id } = props.machine;
     if (!enabled && !(await confirm({ title: "Stop running agents on this computer?", description: "Agents and terminals running here stop, and your other devices cannot reach this computer. Projects and chats stay.", confirmLabel: "Turn off", destructive: true }))) return;
     void attempt("Could not change this computer", () => data.setEnabled(id, enabled));
   };
+  const rename = async () => {
+    const { id, address } = props.machine;
+    const name = await prompt({ title: "Rename this computer", description: "All your devices show this name.", label: "Name", value: address, emptyMeans: "Its own name", confirmLabel: "Rename" });
+    if (name !== null) void attempt("Could not rename this computer", () => data.rename(id, name));
+  };
   const words = () =>
     ({
+      unknown: "Looking for it…",
       on: `On, as “${tailscale().name}”. Your phone and your other computers reach this one without signing in, as long as they use your Tailscale account.`,
       off: "Tailscale is off, so only this computer can use Vanish here. Turn it on to use your phone or another computer.",
       missing: "Not installed. With it, your phone and your other computers reach this one safely, from anywhere and without signing in to Vanish.",
     })[tailscale().phase];
   return (
     <SettingsGroup title="This computer">
-      <SettingsRow title={props.machine.address} description={props.machine.enabled ? "Agents run here." : "Off. Agents run only on the computers below."}>
+      <SettingsRow title={thisName(props.machine)} description={props.machine.enabled ? "Agents run here." : "Off. Agents run only on the computers below."}>
         <Switch checked={props.machine.enabled} accessibilityLabel="Run agents on this computer" onChange={(enabled) => void toggle(enabled)} />
+        <Menu align="end" trigger={<Button size="icon-xs" variant="ghost-muted" icon="ellipsis" accessibilityLabel="More for this computer" hint="More" />} items={[iconEntry(props.machine, data), { label: "Rename…", icon: "pencil", disabled: props.machine.phase !== "connected", onSelect: () => void rename() }]} />
       </SettingsRow>
       <SettingsRow title="Tailscale" description={words()}>
-        {missing() ? (
+        <If when={tailscale().phase === "missing"}>
           <Button size="sm" variant="outline" icon="external-link" label="Get Tailscale" onPress={() => void openWebPage("https://tailscale.com/download")} />
-        ) : (
+        </If>
+        <If when={tailscale().phase === "on" || tailscale().phase === "off"}>
           <View class="flex-row items-center gap-1.5">
             <Icon name={tailscale().phase === "on" ? "circle-check" : "circle-minus"} size="sm" tone={tailscale().phase === "on" ? "success" : "muted"} />
             <Text class="text-sm text-foreground">{tailscale().phase === "on" ? "On" : "Off"}</Text>
           </View>
-        )}
+        </If>
       </SettingsRow>
-      <If when={data.mcpUrl() && props.machine.enabled}>
-        <SettingsRow title="Address for agents" description={`Gives an agent on this computer Vanish's tools (MCP): ${data.mcpUrl()}`}>
-          <Button size="sm" variant="outline" icon={copied() ? "check" : "copy"} label={copied() ? "Copied" : "Copy"} accessibilityLabel="Copy the address for agents" onPress={() => copy(data.mcpUrl()!)} />
-        </SettingsRow>
-      </If>
+      <If when={props.machine.enabled ? data.mcpUrl() : null}>{(url) => <AgentAddress url={url()} />}</If>
     </SettingsGroup>
   );
 }
@@ -64,15 +91,15 @@ function LoadBalancing(props: { machines: readonly Machine[] }) {
   const value = () => data.loadBalancing();
   return (
     <SettingsGroup title="New chats">
-      <SettingsRow title="Choose the computer by itself" description="A new chat of a project that is on several computers starts on the one with the most free processor and memory.">
-        <Switch checked={value().enabled} accessibilityLabel="Choose the computer by itself" onChange={(enabled) => void attempt("Could not save the setting", () => data.setLoadBalancing({ enabled }))} />
+      <SettingsRow title="Choose the computer automatically" description="A new chat of a project that is on several computers starts on the one with the most free processor and memory.">
+        <Switch checked={value().enabled} accessibilityLabel="Choose the computer automatically" onChange={(enabled) => void attempt("Could not save the setting", () => data.setLoadBalancing({ enabled }))} />
       </SettingsRow>
       <If when={value().enabled}>
         <Each of={props.machines} key={(machine) => machine.id}>
           {(machine) => (
             <View class="flex-row items-center gap-3 border-t border-border px-4 py-2">
               <Icon name={machineIcon(machine())} />
-              <Text class="min-w-0 flex-1 text-sm text-foreground truncate">{machine().kind === "local" ? machine().address : machine().label}</Text>
+              <Text class="min-w-0 flex-1 text-sm text-foreground truncate">{machine().kind === "local" ? thisName(machine()) : machine().label}</Text>
               <Select size="compact" class="w-36" accessibilityLabel={`How often new chats start on ${machine().label}`} options={shares} value={String(value().weights[machine().id] ?? 50)} onChange={(share) => void attempt("Could not save the setting", () => data.setLoadBalancing({ weights: { ...value().weights, [machine().id]: Number(share) } }))} />
             </View>
           )}
@@ -84,6 +111,7 @@ function LoadBalancing(props: { machines: readonly Machine[] }) {
 
 export function ConnectionsPage() {
   const data = connectionsData();
+  const phase = computed(() => data.phase());
   const adding = signal(false);
   const refreshing = signal(false);
   const of = (kind: Machine["kind"]) => pinnedFirst(data.machines().filter((machine) => machine.kind === kind));
@@ -93,12 +121,13 @@ export function ConnectionsPage() {
     await attempt("Could not look for computers", () => data.refresh());
     refreshing.set(false);
   };
+  void refresh();
   return (
     <Page
       title="Environments"
       description="The computers your projects and agents run on."
       actions={
-        data.phase() === "ready" ? (
+        phase() === "ready" ? (
           <View class="flex-row items-center gap-1">
             <Button size="icon-sm" variant="ghost-muted" icon="refresh-cw" loading={refreshing()} accessibilityLabel="Look for computers again" hint="Look again" onPress={() => void refresh()} />
             <Button size="sm" variant="outline" icon="plus" label="Add server" onPress={() => adding.set(true)} />
@@ -106,13 +135,13 @@ export function ConnectionsPage() {
         ) : undefined
       }
     >
-      {data.phase() === "loading" ? (
+      {phase() === "loading" ? (
         <View class="gap-3 rounded-2xl border border-border bg-card p-4" accessibilityLabel="Loading computers">
           <Skeleton class="h-4 w-40" />
           <Skeleton class="h-4 w-full" />
           <Skeleton class="h-4 w-2/3" />
         </View>
-      ) : data.phase() === "failed" ? (
+      ) : phase() === "failed" ? (
         <EmptyState class="min-h-80" icon="circle-alert" title="Computers could not be loaded" description={data.message() ?? undefined} actions={<Button variant="outline" icon="refresh-cw" label="Try again" loading={refreshing()} onPress={() => void refresh()} />} />
       ) : (
         <View class="gap-6">
@@ -120,7 +149,7 @@ export function ConnectionsPage() {
           <If when={data.tailscale().phase === "on"}>
             <SettingsGroup title="Your other computers" description="Found in your Tailscale network. No sign-in needed.">
               <If when={of("tailscale").length === 0}>
-                <SettingsRow title="No other computer found" description="Start Vanish on another computer that uses the same Tailscale account. It shows here by itself." />
+                <SettingsRow title="No other computer found" description="Start Vanish on another computer that uses the same Tailscale account. It then shows here." />
               </If>
               <Each of={of("tailscale")} key={(machine) => machine.id}>
                 {(machine) => <MachineRow machine={machine()} />}

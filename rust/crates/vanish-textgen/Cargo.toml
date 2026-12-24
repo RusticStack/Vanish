@@ -1,0 +1,36 @@
+[package]
+name = "vanish-textgen"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64 = "0.23.1"
+dunce = "1.0.5"
+jiff = "1.1.1"
+regex = "1.13.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+tempfile = "3.27.0"
+thiserror = "2.0.24"
+tokio = { version = "1.55.0", features = ["fs", "macros", "rt", "sync", "time"] }
+tokio-util = "0.7.20"
+tracing = "0.1.45"
+url = "2.5.9"
+uuid = "1.29.0"
+vanish-acp = { path = "../vanish-acp" }
+vanish-claude = { path = "../vanish-claude" }
+vanish-codex = { path = "../vanish-codex" }
+vanish-contracts = { path = "../vanish-contracts" }
+vanish-git = { path = "../vanish-git" }
+vanish-github = { path = "../vanish-github" }
+vanish-providers = { path = "../vanish-providers" }
+vanish-settings = { path = "../vanish-settings" }
+
+[dev-dependencies]
+flate2 = "1"
+tokio = { version = "1.55.0", features = ["rt-multi-thread"] }
+vanish-http = { path = "../vanish-http" }

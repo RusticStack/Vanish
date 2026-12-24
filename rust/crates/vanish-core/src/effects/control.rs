@@ -13,7 +13,7 @@ use vanish_contracts::{
 };
 
 use crate::model::{
-    EventExt as _, Effect, EffectRequest, Error, ProviderError, ProviderErrorKind, ProviderSession,
+    Effect, EffectRequest, Error, EventExt as _, ProviderError, ProviderErrorKind, ProviderSession,
     SessionTransition, SteerInput, StoppedOutcome, TurnMessage,
 };
 use crate::store::reads;
@@ -135,14 +135,17 @@ impl Effects {
         turn: &ProviderTurnId,
         restart_runtime: bool,
     ) -> Result<(), ProviderError> {
-        tokio::time::timeout(INTERRUPT_LIMIT, session.interrupt(turn.clone(), restart_runtime))
-            .await
-            .unwrap_or_else(|_| {
-                Err(ProviderError::new(
-                    ProviderErrorKind::InterruptTimeout,
-                    "The provider did not confirm the stop in time.",
-                ))
-            })
+        tokio::time::timeout(
+            INTERRUPT_LIMIT,
+            session.interrupt(turn.clone(), restart_runtime),
+        )
+        .await
+        .unwrap_or_else(|_| {
+            Err(ProviderError::new(
+                ProviderErrorKind::InterruptTimeout,
+                "The provider did not confirm the stop in time.",
+            ))
+        })
     }
 
     /// Waits until neither the turn nor its attempt runs any more.
@@ -532,17 +535,17 @@ impl Effects {
         if !is_running(status) && !continuing {
             return Err(SteerFailure {
                 failure: Failure::Execution(
-                    "The provider turn ended before the steering message was delivered."
-                        .to_owned(),
+                    "The provider turn ended before the steering message was delivered.".to_owned(),
                 ),
                 turn_completed: is_completed(status),
                 declined: false,
             });
         }
         let Some(session) = self.session_of(&target, thread_id).await else {
-            return Err(
-                Failure::Execution(format!("Provider session {session_id} is not active.")).into(),
-            );
+            return Err(Failure::Execution(format!(
+                "Provider session {session_id} is not active."
+            ))
+            .into());
         };
         let (Some(message), Some(run)) = (message, run) else {
             return Err(Failure::Execution(
@@ -622,9 +625,9 @@ impl Effects {
         let Some((run, provider_thread)) = run.zip(provider_thread) else {
             return Ok(());
         };
-        let running = turns.iter().any(|turn| {
-            turn.run_attempt_id == run.active_attempt_id && is_running(&turn.status)
-        });
+        let running = turns
+            .iter()
+            .any(|turn| turn.run_attempt_id == run.active_attempt_id && is_running(&turn.status));
         if run.provider_thread_id.as_ref() != Some(&provider_thread.id)
             || provider_thread.provider_session_id.as_ref() != Some(session_id)
             || !running
@@ -648,8 +651,8 @@ impl Effects {
             .env
             .store
             .read(move |conn| {
-                let active = reads::thread(conn, &id)?
-                    .and_then(|thread| thread.active_provider_thread_id);
+                let active =
+                    reads::thread(conn, &id)?.and_then(|thread| thread.active_provider_thread_id);
                 let Some(active) = active else {
                     return Ok(None);
                 };
@@ -684,7 +687,7 @@ impl Effects {
                 request_id,
                 crate::model::RequestAnswer {
                     request_id: request_id.clone(),
-                    decision: decision.clone(),
+                    decision: *decision,
                     feedback: feedback.clone(),
                     answers: answers.clone(),
                 },

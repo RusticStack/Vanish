@@ -1,0 +1,255 @@
+// The terminals of one place, the drawer or a panel: the one tab on screen, its splits, and
+// what opening, closing and the server's own list do to them.
+import { cleanup, effect, signal, Text, untracked, View } from "nsh";
+import { TerminalList as Listing, Terminals, type TerminalListing } from "vanish-native";
+import { attempt, client, confirm, focusRegion, focusWithin, liveValue, provideKeyContext, registerCommands, registerRegion, setting } from "../../shell/api";
+import { Button, EmptyState, Split, SplitPanel, trackEditable } from "../../ui";
+import { activate, activeGroup, add, canSplit, close, ended, follow, freeId, idleTerminal, labelOf, split, step, terminalsOf, type Layout } from "./layout";
+import { Pane, type PaneRef } from "./pane";
+import { change, closingOf, inPanel, layoutOf, layoutsReady, setClosing, takeScripts, type Home, type Script } from "./state";
+import { Buttons, TerminalList, type Actions } from "./tabs";
+
+/** An area on screen, as the commands need it. */
+interface Area {
+  focused: () => boolean;
+  layout: () => Layout;
+  actions: Actions;
+  step: (by: 1 | -1) => void;
+  pane: () => PaneRef | undefined;
+}
+
+// The drawer and the panel can both be on screen: a command goes to the one with the focus,
+// else to the one that had it last.
+const areas = signal<readonly Area[]>([]);
+const current = () => areas().find((area) => area.focused()) ?? areas().at(-1);
+const focusedArea = () => areas().some((area) => area.focused());
+
+function useArea(area: Area) {
+  areas.set([...untracked(areas), area]);
+  cleanup(() => areas.set(untracked(areas).filter((item) => item !== area)));
+  effect(() => {
+    if (area.focused()) untracked(() => areas.set([...areas().filter((item) => item !== area), area]));
+  });
+  provideKeyContext("terminalFocus", focusedArea);
+  const some = () => (current()?.layout().active ?? null) !== null;
+  const open = () => {
+    const area = current();
+    return area !== undefined && canSplit(area.layout());
+  };
+  registerCommands([
+    { id: "terminal.new", title: "New terminal", icon: "square-terminal", run: () => current()?.actions.add() },
+    { id: "terminal.split", title: "Split terminal right", icon: "square-split-horizontal", enabled: open, run: () => current()?.actions.split(false) },
+    { id: "terminal.splitVertical", title: "Split terminal down", icon: "square-split-vertical", enabled: open, run: () => current()?.actions.split(true) },
+    { id: "terminal.close", title: "Close terminal", icon: "trash-2", enabled: some, run: () => { const area = current(); const active = area?.layout().active; if (area && active) area.actions.close(active); } },
+    { id: "terminal.previous", title: "Previous terminal", enabled: some, run: () => current()?.step(-1) },
+    { id: "terminal.next", title: "Next terminal", enabled: some, run: () => current()?.step(1) },
+    { id: "terminal.find", title: "Find in terminal", icon: "search", enabled: some, run: () => current()?.pane()?.find() },
+    { id: "terminal.clear", title: "Clear terminal", icon: "eraser", enabled: some, run: () => current()?.pane()?.clear() },
+  ]);
+}
+
+export function TerminalArea(props: {
+  home: Home;
+  /** Where its layout is kept. */
+  place: string;
+  /** The drawer also shows the terminals of the chat that nobody shows yet. */
+  drawer: boolean;
+  /** Hides it, or takes it away once its last terminal closed. */
+  onHide?: () => void;
+  onEmpty: () => void;
+}) {
+  // An area belongs to one chat: it is made anew for another.
+  const { home, place, drawer } = untracked(() => ({ home: props.home, place: props.place, drawer: props.drawer }));
+  const area = focusWithin();
+  const editable = trackEditable();
+  const listing = liveValue<TerminalListing | null>(new Listing(home.server, home.thread));
+  const layout = () => layoutOf(place);
+  const update = (next: (layout: Layout) => Layout) => change(place, next);
+  const panes = new Map<string, PaneRef>();
+  const finding = signal(false);
+  // Grows when the terminal in front should take the keyboard.
+  const wanted = signal(1);
+  const focus = () => wanted.update((n) => n + 1);
+
+  if (drawer) {
+    registerRegion("terminal", focus, area.focused);
+    // A drawer that hides while one types in it hands the keyboard to the composer.
+    cleanup(() => {
+      if (untracked(area.focused)) requestAnimationFrame(() => focusRegion("composer"));
+    });
+  }
+
+  const label = (terminal: string) => listing()?.terminals.find((item) => item.id === terminal)?.label || labelOf(terminal);
+
+  const fresh = () =>
+    untracked(() => {
+      const listed = listing()?.terminals.map((terminal) => terminal.id) ?? [];
+      return freeId([...terminalsOf(layout()), ...inPanel(home), ...terminalsOf(layoutOf(`${home.server}/${home.thread}`)), ...closingOf(home), ...listed], listing() === null);
+    });
+
+  const open = (next: (layout: Layout, terminal: string) => Layout) => {
+    const terminal = fresh();
+    update((layout) => next(layout, terminal));
+    focus();
+    return terminal;
+  };
+
+  const remove = async (terminal: string) => {
+    setClosing(home, terminal, true);
+    update((layout) => close(layout, terminal));
+    if (terminalsOf(untracked(layout)).length === 0) props.onEmpty();
+    else focus();
+    const gone = await attempt("Could not close the terminal", Terminals.close(home.server, home.thread, terminal));
+    setClosing(home, terminal, false);
+    // It still runs: it must not be out of sight.
+    if (!gone) update((layout) => add(layout, terminal, true));
+  };
+
+  const actions: Actions = {
+    add: () => void open((layout, terminal) => add(layout, terminal)),
+    split: (stacked) => void open((layout, terminal) => split(layout, terminal, stacked)),
+    close: async (terminal) => {
+      if (setting("confirmTerminalClose")) {
+        const sure = await confirm({
+          title: `Close terminal "${untracked(() => label(terminal))}"?`,
+          description: "This stops the running process and clears its history.",
+          confirmLabel: "Close",
+          destructive: true,
+        });
+        if (!sure) return focus();
+      }
+      await remove(terminal);
+    },
+    activate: (terminal) => {
+      update((layout) => activate(layout, terminal));
+      focus();
+    },
+    get hide() {
+      return props.onHide;
+    },
+  };
+
+  useArea({
+    focused: area.focused,
+    layout,
+    actions,
+    step: (by) => {
+      update((layout) => step(layout, by));
+      focus();
+    },
+    pane: () => panes.get(untracked(layout).active ?? ""),
+  });
+
+  const runScript = async (script: Script) => {
+    const idle = untracked(() => idleTerminal(layout(), listing(), closingOf(home)));
+    const terminal = idle ?? open((layout, terminal) => add(layout, terminal));
+    if (idle) actions.activate(idle);
+    try {
+      await Terminals.run(home.server, home.thread, home.project, terminal, script.command);
+      script.done();
+    } catch (error) {
+      script.failed(error);
+    }
+  };
+
+  const scripts = signal<readonly Script[]>([]);
+  let before: TerminalListing | null = null;
+  effect(() => {
+    const now = listing();
+    if (!layoutsReady()) return;
+    untracked(() => {
+      const shown = terminalsOf(layout()).length;
+      if (now) {
+        const elsewhere = new Set([...closingOf(home), ...(drawer ? inPanel(home) : [])]);
+        update((layout) => follow(layout, before, now, { elsewhere, adopt: drawer }));
+        for (const { id } of ended(now)) {
+          if (!elsewhere.has(id)) void Terminals.close(home.server, home.thread, id).catch((error) => console.warn("an ended terminal was not cleared away", error));
+        }
+      }
+      const first = before === null;
+      before = now;
+      if (!now || terminalsOf(layout()).length > 0) return;
+      if (!first && shown > 0) props.onEmpty();
+      // Opened with nothing to show, unless a script brings its own.
+      else if (first && untracked(scripts).length === 0) actions.add();
+    });
+  });
+
+  // Scripts wait until it is known which terminals are idle.
+  effect(() => {
+    const more = takeScripts(home);
+    if (more.length > 0) scripts.set([...untracked(scripts), ...more]);
+  });
+  effect(() => {
+    const next = scripts();
+    if (next.length === 0 || !layoutsReady() || listing() === null) return;
+    scripts.set([]);
+    untracked(() => {
+      for (const script of next) void runScript(script);
+    });
+  });
+
+  const group = () => activeGroup(layout());
+  const several = () => terminalsOf(layout()).length > 1;
+  // A split is laid out anew when its terminals change; what they show is kept in Rust.
+  const panesKey = () => (group() ? `${group()!.stacked}/${group()!.terminals.join("/")}` : "");
+  const connection = () => client().connections().find((item) => item.server === home.server);
+
+  return (
+    <View class="min-h-0 flex-1 flex-row bg-background" onFocusIn={() => { area.handlers.onFocusIn(); editable.onFocus(); }} onFocusOut={() => { area.handlers.onFocusOut(); editable.onBlur(); }}>
+      <View class="min-h-0 min-w-0 flex-1">
+        <If when={!group()}>
+          <Nothing waits={connection()?.connected === false ? connection()!.text : null} onNew={actions.add} />
+        </If>
+        <Each of={group() ? [panesKey()] : []} key={(key) => key}>
+          {() => {
+            const shown = untracked(group)!;
+            cleanup(() => finding.set(false));
+            return (
+              <Split axis={shown.stacked ? "vertical" : "horizontal"}>
+                {shown.terminals.map((terminal) => (
+                  <SplitPanel minSize={shown.stacked ? 48 : 120}>
+                    <View class="min-h-0 min-w-0 flex-1" onFocusIn={() => update((layout) => activate(layout, terminal))}>
+                      <Pane
+                        home={home}
+                        terminal={terminal}
+                        label={label(terminal)}
+                        wanted={layout().active === terminal ? wanted() : 0}
+                        ref={(pane) => panes.set(terminal, pane)}
+                        onFinding={finding.set}
+                        onClose={() => void actions.close(terminal)}
+                      />
+                    </View>
+                  </SplitPanel>
+                ))}
+              </Split>
+            );
+          }}
+        </Each>
+        <If when={group() !== undefined && !several() && !finding()}>
+          <View class="absolute right-2 top-2 flex-row items-center rounded-md border border-border bg-background">
+            <Buttons layout={layout()} actions={actions} />
+          </View>
+        </If>
+      </View>
+      <If when={several()}>
+        <TerminalList layout={layout()} label={label} actions={actions} />
+      </If>
+    </View>
+  );
+}
+
+function Nothing(props: { waits: string | null; onNew: () => void }) {
+  return (
+    <EmptyState
+      icon="square-terminal"
+      title={props.waits ?? "No terminal is open"}
+      description={props.waits ? "The terminals show once the server answers." : undefined}
+      actions={
+        <If when={!props.waits}>
+          <Button variant="outline" size="sm" icon="plus" label="New terminal" onPress={() => props.onNew()} />
+        </If>
+      }
+    />
+  );
+}

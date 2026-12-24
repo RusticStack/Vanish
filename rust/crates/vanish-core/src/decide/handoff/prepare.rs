@@ -214,6 +214,7 @@ fn delta_line(item: &OrchestrationV2TurnItem) -> Option<String> {
 }
 
 /// What a fork did, for the thread it is merged back into.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn fork_delta(
     plan: &PlanBuilder<'_>,
     prepare: &Prepare<'_>,
@@ -339,7 +340,7 @@ fn side_chat_text(parent_thread_id: &ThreadId, digest: &[String]) -> String {
     const HEADER: &str = "Main thread activity since this side chat's starting point:";
     const TRUNCATED: &str = "- Earlier items truncated.";
     let footer = format!(
-        "Use t3_thread_read on thread {} to see the main thread's live state.",
+        "Use vanish_thread_read on thread {} to see the main thread's live state.",
         parent_thread_id.as_str()
     );
     // The cap covers the whole block, so the fixed lines are reserved before any digest line.
@@ -553,7 +554,7 @@ fn with_context_sources(item: &OrchestrationV2TurnItem) -> Cow<'_, Orchestration
                 (
                     format!("response:{}", response.context_id.as_str()),
                     format!(
-                        "\n[Reply {}: t3_thread_read({source})]",
+                        "\n[Reply {}: vanish_thread_read({source})]",
                         response.context_id.as_str()
                     ),
                 )
@@ -566,7 +567,7 @@ fn with_context_sources(item: &OrchestrationV2TurnItem) -> Cow<'_, Orchestration
                 (
                     format!("thread:{}", thread.context_id.as_str()),
                     format!(
-                        "\n[Thread {}: t3_thread_read({source})]",
+                        "\n[Thread {}: vanish_thread_read({source})]",
                         thread.context_id.as_str()
                     ),
                 )

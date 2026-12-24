@@ -9,10 +9,10 @@ use vanish_contracts::{
     OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, OrchestrationV2ExecutionNode,
     OrchestrationV2ExecutionNodeStatus as NodeStatus, OrchestrationV2ProviderGoalStatus,
     OrchestrationV2ProviderTurn, OrchestrationV2ProviderTurnStatus as TurnStatus,
-    OrchestrationV2Run, OrchestrationV2RunAttempt, OrchestrationV2RunAttemptStatus as AttemptStatus,
-    OrchestrationV2RunStatus as RunStatus, OrchestrationV2TurnItem,
-    OrchestrationV2UserMessageInputIntent as Intent, ProjectId, ProviderInstanceId, RunId,
-    ServerSettings, ThreadId,
+    OrchestrationV2Run, OrchestrationV2RunAttempt,
+    OrchestrationV2RunAttemptStatus as AttemptStatus, OrchestrationV2RunStatus as RunStatus,
+    OrchestrationV2TurnItem, OrchestrationV2UserMessageInputIntent as Intent, ProjectId,
+    ProviderInstanceId, RunId, ServerSettings, ThreadId,
 };
 
 use super::{
@@ -24,9 +24,7 @@ use crate::decide::messages::{
     steer::{Steer, ensure_steering_message, steer_into_run},
     unattended_steer_allowed, update_thread,
 };
-use crate::decide::{
-    PlanBuilder, delegation, limit_recovery, policy, runs, stop, thread_state,
-};
+use crate::decide::{PlanBuilder, delegation, limit_recovery, policy, runs, stop, thread_state};
 use crate::model::{Command, EffectRequest, Error, EventBody};
 
 const PROMOTE: &str = "queued-message.promote-to-steer";
@@ -107,7 +105,7 @@ pub(super) fn model_selection(
 }
 
 /// The provider instance is turned off for the project (`instanceDisabledForProject`).
-pub(super) fn disabled_for_project(
+pub(crate) fn disabled_for_project(
     settings: &ServerSettings,
     project_id: &ProjectId,
     instance: &ProviderInstanceId,
@@ -121,18 +119,21 @@ pub(super) fn disabled_for_project(
     if let Some(enabled) = project {
         return !enabled;
     }
-    settings.provider_instances.get(instance).is_some_and(|instance| {
-        let configured = instance
-            .config
-            .as_ref()
-            .and_then(|config| config.get("enabled"))
-            .and_then(serde_json::Value::as_bool);
-        instance.enabled == Some(false)
-            || configured == Some(false)
-            || (instance.enabled.is_none()
-                && configured.is_none()
-                && instance.driver.as_str() == "antigravity")
-    })
+    settings
+        .provider_instances
+        .get(instance)
+        .is_some_and(|instance| {
+            let configured = instance
+                .config
+                .as_ref()
+                .and_then(|config| config.get("enabled"))
+                .and_then(serde_json::Value::as_bool);
+            instance.enabled == Some(false)
+                || configured == Some(false)
+                || (instance.enabled.is_none()
+                    && configured.is_none()
+                    && instance.driver.as_str() == "antigravity")
+        })
 }
 
 /// `queued-run.start` and `queue.resume`: releases the held queue, a named message first.
@@ -217,7 +218,11 @@ fn resume(
         }
     }
     if selected.is_some()
-        && disabled_for_project(&plan.decision().facts.settings, &thread.project_id, &instance)
+        && disabled_for_project(
+            &plan.decision().facts.settings,
+            &thread.project_id,
+            &instance,
+        )
     {
         return Err(refused(format!(
             "Provider instance {instance} is disabled for this project. Choose another provider or enable it before sending this message."
@@ -261,8 +266,7 @@ fn reorder(
     plan: &mut PlanBuilder<'_>,
     command: &OrchestrationV2CommandQueuedRunReorder,
 ) -> Result<(), Error> {
-    let refused =
-        |cause: String| policy::refused(&command.command_id, "queued-run.reorder", cause);
+    let refused = |cause: String| policy::refused(&command.command_id, "queued-run.reorder", cause);
     if plan.thread(&command.thread_id)?.is_none() {
         return Err(policy::thread_not_found(&command.thread_id));
     }
@@ -346,7 +350,8 @@ pub(in crate::decide) fn cancel(
                 parent_run_id: &completion.parent_run_id,
                 disposition: Disposition::Disposed,
                 cancel_queued_delivery: false,
-                interrupted_wake_task_ids: (!whole_cohort).then_some(completion.task_ids.as_slice()),
+                interrupted_wake_task_ids: (!whole_cohort)
+                    .then_some(completion.task_ids.as_slice()),
                 interrupted_run_id: None,
             },
         )?;
@@ -379,7 +384,10 @@ fn edit(
         return Err(refused(format!("Run {} is not queued.", command.run_id)));
     };
     let Some(message) = plan.message(&queued.user_message_id)? else {
-        return Err(refused(format!("Queued run {} has no user message.", queued.id)));
+        return Err(refused(format!(
+            "Queued run {} has no user message.",
+            queued.id
+        )));
     };
     if message.delegated_completion.is_some() || message.notification.is_some() {
         return Err(refused(
@@ -525,7 +533,10 @@ fn promote(
         .find(|run| run.id == command.queued_run_id && run.status == RunStatus::Queued)
         .cloned()
     else {
-        return Err(refused(format!("Run {} is not queued.", command.queued_run_id)));
+        return Err(refused(format!(
+            "Run {} is not queued.",
+            command.queued_run_id
+        )));
     };
     let node: Option<OrchestrationV2ExecutionNode> = match &queued.root_node_id {
         Some(id) => view.record("node", id.as_str())?,
@@ -627,9 +638,8 @@ fn promote(
     // A steered command replaces the turn's task, so promoting one only moves it first.
     let is_command = goal.is_some() || is_slash_command(&message.text, &message.attachments);
     // The agent would decline this steer and queue it again, so it runs next like a command.
-    let needs_own_turn = !is_command
-        && target.is_some_and(is_live)
-        && plan.decision().context.needs_own_turn;
+    let needs_own_turn =
+        !is_command && target.is_some_and(is_live) && plan.decision().context.needs_own_turn;
     if is_command || needs_own_turn {
         if command.unattended == Some(true) {
             return Err(unattended());
@@ -705,12 +715,7 @@ fn promote(
                 "The current turn is not running yet. Try again once it is.".to_owned(),
             ));
         }
-        ensure_steering_message(
-            command_id,
-            PROMOTE,
-            &message.text,
-            &message.attachments,
-        )?;
+        ensure_steering_message(command_id, PROMOTE, &message.text, &message.attachments)?;
         let capabilities = plan
             .decision()
             .facts

@@ -151,7 +151,7 @@ export function BackgroundActivityRow(props: { entry: Entry }) {
           value={bound.server()?.mixed ? null : value().profile}
           onChange={(profile) => (profile === "custom" ? open.set(true) : bound.set(preset(profile as Profile)))}
         />
-        {custom() ? <Button variant="outline" size="icon-sm" icon="settings-2" hint="Change the rules" accessibilityLabel="Change the background rules" onPress={() => open.set(true)} /> : null}
+        <If when={custom()}><Button variant="outline" size="icon-sm" icon="settings-2" hint="Change the rules" accessibilityLabel="Change the background rules" onPress={() => open.set(true)} /></If>
       </View>
       <AdvancedDialog open={open()} bound={bound} value={value()} onOpenChange={open.set} />
     </SettingRow>

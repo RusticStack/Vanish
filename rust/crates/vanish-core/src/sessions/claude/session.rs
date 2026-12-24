@@ -196,6 +196,8 @@ pub(super) struct Actor {
     stopping: Option<(Vec<Answer<()>>, Instant)>,
     subagent_stops: Vec<(String, Answer<Option<StoppedOutcome>>, Instant)>,
     bypass_noticed: bool,
+    /// The running turn is one the program began itself.
+    continuing: bool,
     /// The running turn's prompt, until the program says it has read it.
     gate: Option<Gate>,
     /// Until the next turn end, what arrives belongs to a turn of the program's own.
@@ -281,6 +283,7 @@ impl Actor {
             stopping: None,
             subagent_stops: Vec::new(),
             bypass_noticed: false,
+            continuing: false,
             gate: None,
             diverting: false,
             sent_notes: IndexMap::new(),
@@ -489,7 +492,9 @@ impl Actor {
             turn.max_tokens = query.model.context_window;
         }
         self.goal.turn_started();
+        self.continuing = continuation;
         if !continuation {
+            self.background.prompted();
             self.prompt(&input).await?;
         }
         let downgraded = self
@@ -546,10 +551,20 @@ impl Actor {
         }
         self.close_query();
 
-        let start = self.session_start(cwd.as_deref()).await;
+        let mut start = self.session_start(cwd.as_deref()).await;
+        let goes_on = input.resume && self.goes_on(&mut start, cwd.as_deref()).await;
         let title = matches!(start, SessionStart::New { .. } | SessionStart::Fork { .. })
             .then(|| input.app_thread.title.clone());
-        let options = session_options(config, &launch, &model, start, title.as_deref());
+        let mut options = session_options(config, &launch, &model, start, title.as_deref());
+        if goes_on {
+            options.env.extend(
+                [
+                    ("CLAUDE_CODE_RESUME_INTERRUPTED_TURN", "1"),
+                    ("CLAUDE_CODE_RESUME_REASON", "user_resume"),
+                ]
+                .map(|(name, value)| (name.to_owned(), value.to_owned())),
+            );
+        }
         let mut session = config
             .claude
             .open(options)
@@ -575,6 +590,44 @@ impl Actor {
             self.title = Some(input.app_thread.title.clone());
         }
         Ok(())
+    }
+
+    /// Whether the program is to take up the turn a restart cut off, and where its history then
+    /// ends. Not after a failed request: it would run that again by itself, and then the resume
+    /// prompt as a second turn.
+    async fn goes_on(&self, start: &mut SessionStart, cwd: Option<&std::path::Path>) -> bool {
+        let (SessionStart::Resume { id, at }, Some(cwd)) = (start, cwd) else {
+            return true;
+        };
+        let config = &self.shared.config;
+        let read = config.claude.session_messages(&config.account, id, cwd);
+        let messages = match read.await {
+            Ok(messages) => messages,
+            Err(cause) => {
+                tracing::warn!("reading the session's history: {cause}");
+                return true;
+            }
+        };
+        let Some(messages) = messages.as_array() else {
+            return true;
+        };
+        let messages: Vec<Value> = messages
+            .iter()
+            .filter(|message| message["type"] != "system")
+            .cloned()
+            .collect();
+        let end = at.as_deref().map_or(messages.len(), |at| {
+            let found = messages.iter().position(|message| message["uuid"] == at);
+            found.map_or(0, |index| index + 1)
+        });
+        let history = &messages[..end];
+        if let Some(before) = vanish_claude::resume_session_at(history) {
+            *at = Some(before);
+        }
+        // The program records a failed request as a reply of no model.
+        !history.last().is_some_and(|message| {
+            message["type"] == "assistant" && message["message"]["model"] == "<synthetic>"
+        })
     }
 
     async fn session_start(&mut self, cwd: Option<&std::path::Path>) -> SessionStart {
@@ -839,6 +892,21 @@ impl Actor {
             self.process_gone(None).await;
             return;
         };
+        // These are about the account and the process, whatever turn they arrive in.
+        match &event {
+            Event::Unknown { kind } => {
+                tracing::debug!("skipped a Claude message of type {kind}");
+                return;
+            }
+            Event::RateLimit(limit) => self.shared.app.usage_limit(limit),
+            Event::Started => {
+                if let Some(cwd) = self.query.as_ref().and_then(|q| q.launch.cwd.as_deref()) {
+                    self.shared.app.session_started(cwd);
+                }
+                return;
+            }
+            _ => {}
+        }
         if self.diverting {
             self.diverting = !matches!(event, Event::TurnEnd { .. });
             self.hold(event);
@@ -1071,13 +1139,13 @@ impl Actor {
                     self.finish(status, failure).await;
                 }
             }
-            Event::Unknown { kind } => tracing::debug!("skipped a Claude message of type {kind}"),
             Event::Closed { error } => {
                 self.outbox.extend(std::mem::take(&mut out));
                 self.process_gone(error).await;
             }
-            // Said before the result of another turn; see `event`.
-            Event::OtherTurn => {}
+            // Handled as they arrive; see `event`.
+            Event::OtherTurn | Event::Started | Event::Unknown { .. } => {}
+            Event::StopHookGaveUp => self.goal.unchecked(),
         }
         self.outbox.extend(out);
         self.settle_stops();
@@ -1124,13 +1192,14 @@ impl Actor {
         status: Status,
         out: &mut Vec<Update>,
     ) {
-        if self.synthetic && channel == Channel::Text {
-            if let Some(changed) = self.goal.reply(text) {
-                if changed {
-                    self.thread_update(None);
-                }
-                return;
+        if self.synthetic
+            && channel == Channel::Text
+            && let Some(changed) = self.goal.reply(text)
+        {
+            if changed {
+                self.thread_update(None);
             }
+            return;
         }
         let now = self.now();
         if let Some(turn) = &mut self.turn {
@@ -1427,6 +1496,14 @@ impl Actor {
             .query
             .as_ref()
             .and_then(|q| usage::reported_window(&result["modelUsage"], &q.model.api_model));
+        // Claude told of its background work inside our turn: no notice is owed for it.
+        if self.turn.is_some()
+            && !self.continuing
+            && result["origin"]["kind"] == "task-notification"
+            && result["num_turns"] != 0
+        {
+            self.background.reports_seen();
+        }
         if let Some(turn) = &mut self.turn {
             turn.result(result, window, now, out);
         }
@@ -1451,7 +1528,7 @@ impl Actor {
             let Some(name) = status["name"].as_str() else {
                 continue;
             };
-            if status["scope"] == "claudeai" || name == "t3-code" {
+            if status["scope"] == "claudeai" || name == "vanish" {
                 continue;
             }
             let failure = match status["status"].as_str() {
@@ -1540,7 +1617,7 @@ impl Actor {
             .results
             .iter()
             .filter_map(|r| usage::ledger(&r["modelUsage"]))
-            .last();
+            .next_back();
         let growth = usage::ledger_growth(self.ledger.as_ref(), ledger.as_ref());
         if ledger.is_some() {
             self.ledger = ledger;
@@ -1570,8 +1647,14 @@ impl Actor {
         self.outbox.extend(out);
 
         let completed = status == Status::Completed;
+        // A turn cut short, such as by its limit of steps, has checked no goal.
+        let ran_out = turn.results.last().is_some_and(|result| {
+            result["terminal_reason"]
+                .as_str()
+                .is_some_and(|reason| reason != "completed")
+        });
         self.goal.turn_ended(
-            completed,
+            completed && !ran_out,
             !self.background.is_empty() || self.subagents.has_running(),
         );
         if completed || turn.cursor.is_some() {

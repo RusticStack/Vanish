@@ -1,18 +1,77 @@
 import { open, test, type OpenOptions } from "nsh/test";
+import { fixtureSettings } from "../settings/fixture";
+import { provideSettings } from "../settings/source";
 
 const settled = { "vanish.settings": JSON.stringify({ introSeen: true }) };
 const start = (options: OpenOptions = {}) => open("../../../App.tsx", { platform: "windows", width: 1280, height: 800, storage: settled, ...options });
-const SHOTS = "C:/Projects/Vanish-port-audit/shots/sidebar";
 
-test("a script added in the panel is there to run, and limits open to their windows", async () => {
+test("the script that ran last is the one to run again, and the action to add stands beside it", async () => {
+  provideSettings(fixtureSettings());
   const app = await start();
   await app.press("role:button[Refactor the event queue]");
-  await app.press("role:button[Add project script]");
-  await app.type("label:Name", "Dev server");
-  await app.type("label:Command", "npm run dev");
-  await app.press("role:button[Save]");
   await app.waitFor("role:button[Run Dev server]");
+  await app.press("role:button[Script actions]");
+  await app.press("role:menuitem[Tests]");
+  await app.waitFor("role:button[Run Tests]");
+  await app.press("role:button[Script actions]");
+  await app.press("role:menuitem[Add project script]");
+  await app.waitFor("role:dialog");
+});
+
+test("the limits open to their windows", async () => {
+  const app = await start();
+  await app.press("role:button[Refactor the event queue]");
   await app.press("role:button[Claude limits]");
   await app.waitFor("5h");
-  await app.screenshot(`${SHOTS}/thread-panel.png`);
+});
+
+test("the agents and side chats of a chat show beside it, and one can be stopped", async () => {
+  const app = await start();
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("Lineage · 3 running");
+  // Stop shows under the pointer and is in the row's menu as well.
+  await app.rightClick("role:button[Read the queue's callers]");
+  await app.press("role:menuitem[Stop subagent]");
+  await app.waitFor("Lineage · 2 running");
+  await app.press("role:button[Collapse Compare three designs]");
+  await app.waitFor("role:button[Check]", { state: "gone" });
+  await app.press("role:button[Why a ring buffer?]");
+  await app.waitFor("role:tab[Why a ring buffer?]");
+  await app.waitFor("role:button[Delete side chat]");
+  await app.press("role:button[Add to chat]");
+  // In its tab, in its title line, and now in the message to the chat it belongs to.
+  await app.waitUntil(() => app.texts().filter((text) => text === "Why a ring buffer?").length === 3);
+});
+
+test("the tab Subagents lists the agents of agents and folds workflows", async () => {
+  const app = await start();
+  await app.press("role:button[Refactor the event queue]");
+  await app.press("role:button[Open subagents in panel]");
+  await app.waitFor("role:button[Check the migration]");
+  await app.waitFor("4 working · 3 done · 1 failed · 8 subagents");
+  await app.press("role:button[Review the public API]");
+  await app.waitFor("role:button[Open parent]");
+  await app.press("role:button[Back to subagents]");
+  await app.press("role:button[Check]");
+  await app.waitFor("role:button[Ring buffer]", { state: "gone" });
+});
+
+test("beside a new chat the panel offers its folder, scripts and branch", async () => {
+  const app = await start();
+  await app.waitFor("role:header[New thread]");
+  await app.waitFor("role:button[Open in VS Code]");
+  await app.press("role:button[Run Dev server]");
+  await app.waitFor("role:button[Script actions]");
+  await app.press("role:button[Toggle thread panel]");
+  await app.waitFor("role:button[Script actions]", { state: "gone" });
+});
+
+test("the automations of a chat show beside it, and one can be paused", async () => {
+  const app = await start();
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("role:header[Automations]");
+  await app.press("role:switch[Pause Triage new issues]");
+  await app.waitFor("role:switch[Resume Triage new issues]");
+  await app.press("role:button[Edit Triage new issues]");
+  await app.waitFor("Edit scheduled task");
 });

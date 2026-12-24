@@ -58,9 +58,8 @@ pub fn compare(left: &str, right: &str) -> Ordering {
     let (Some(a), Some(b)) = (parse(left), parse(right)) else {
         return left.cmp(right);
     };
-    a.numbers
-        .cmp(&b.numbers)
-        .then_with(|| match (a.prerelease.is_empty(), b.prerelease.is_empty()) {
+    a.numbers.cmp(&b.numbers).then_with(|| {
+        match (a.prerelease.is_empty(), b.prerelease.is_empty()) {
             (true, true) => Ordering::Equal,
             (true, false) => Ordering::Greater,
             (false, true) => Ordering::Less,
@@ -71,7 +70,8 @@ pub fn compare(left: &str, right: &str) -> Ordering {
                 .map(|(left, right)| compare_identifiers(left, right))
                 .find(|order| order.is_ne())
                 .unwrap_or_else(|| a.prerelease.len().cmp(&b.prerelease.len())),
-        })
+        }
+    })
 }
 
 /// Whether a version lies in a range such as `>=1.5.1 <2`. Prerelease labels are ignored.
@@ -155,7 +155,10 @@ mod tests {
 
     #[test]
     fn versions_in_program_output() {
-        assert_eq!(first_in("2.1.301 (Claude Code)").as_deref(), Some("2.1.301"));
+        assert_eq!(
+            first_in("2.1.301 (Claude Code)").as_deref(),
+            Some("2.1.301")
+        );
         assert_eq!(first_in("codex-cli v0.177.3").as_deref(), Some("0.177.3"));
         assert_eq!(first_in("no version"), None);
     }

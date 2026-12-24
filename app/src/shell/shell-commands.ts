@@ -3,14 +3,14 @@ import { appInfo, Clipboard } from "nsh";
 import { chatKey, client, findProject, findThread } from "./client";
 import { registerCommands, type Command } from "./commands";
 import { openPullRequest } from "./PullRequestBadge";
-import { toast } from "../ui";
-import { confirm, prompt } from "./dialogs";
+import { prompt } from "./dialogs";
+import { chatInFront, popoutInFront } from "./front";
 import { provideKeyContext } from "./keys/context";
 import { attempt } from "./live";
-import { canGoBack, canGoForward, currentChat, goBack, goForward, navigate, replace, route } from "./navigation";
-import { canReopen, closeSurface, openSurface, panel, panelKey, reopenSurface, setPanelOpen, showSurfaceList, toggleMaximized, togglePanel, toggleTerminal, type SurfaceKind } from "./panels";
+import { canGoBack, canGoForward, currentChat, goBack, goForward, navigate, route } from "./navigation";
+import { canReopen, closeSurfaces, openSurface, panel, panelKey, reopenSurface, setPanelOpen, showSurfaceList, toggleMaximized, togglePanel, toggleTerminal, type SurfaceKind } from "./panels";
 import { openPalette, togglePalette } from "./Palette";
-import { popOut } from "./popout";
+import { bringBack, popOut } from "./popout";
 import { focusNextRegion } from "./regions";
 import { setSetting, setting } from "./settings";
 import { resetZoom, zoomBy } from "./zoom";
@@ -29,37 +29,6 @@ function newThread(withProject: boolean) {
   if (withProject && !project) return openPalette("new-thread");
   const server = project?.server ?? client().connections()[0]?.server ?? "local";
   navigate({ name: "draft", server, projectId: withProject ? project!.id : null });
-}
-
-// A number, "#12", or the pull request's address on GitHub.
-const pullRequestReference = /^(#?\d{1,9}|https:\/\/github\.com\/[^\s/]+\/[^\s/]+\/pull\/\d{1,9}\/?)$/;
-
-async function startFromPullRequest() {
-  const project = currentProject();
-  if (!project) return toast({ type: "info", title: "Add a project first" });
-  const reference = (await prompt({ title: "New thread from pull request", description: `In ${project.title}`, label: "Number or address", confirmLabel: "Start" }))?.trim();
-  if (!reference) return;
-  if (!pullRequestReference.test(reference)) return toast({ type: "error", title: "That is not a pull request number or GitHub address" });
-  try {
-    navigate({ name: "chat", chat: await client().startFromPullRequest(project.server, project.id, reference) });
-  } catch (error) {
-    toast({ type: "error", title: "Could not start from the pull request", description: String(error) });
-  }
-}
-
-async function cloneRepository() {
-  const server = currentProject()?.server ?? client().connections()[0]?.server;
-  if (!server) return toast({ type: "info", title: "Connect to a server first" });
-  const url = (await prompt({ title: "Clone repository", label: "Repository address", confirmLabel: "Clone" }))?.trim();
-  if (!url) return;
-  // Anything git would read as an option or a local command is refused.
-  if (!/^(https:\/\/|ssh:\/\/|git@)[^\s]+$/.test(url)) return toast({ type: "error", title: "Enter an https or ssh repository address" });
-  try {
-    const project = await client().cloneRepository(server, url);
-    navigate({ name: "draft", server: project.server, projectId: project.id });
-  } catch (error) {
-    toast({ type: "error", title: "Could not clone the repository", description: String(error) });
-  }
 }
 
 /** Opens a surface, or closes the panel when it already shows it. */
@@ -98,7 +67,7 @@ export function useShellCommands() {
       enabled: () => panel().open,
       run: () => {
         const active = panel().active;
-        if (active) closeSurface(active);
+        if (active) closeSurfaces([active]);
         else setPanelOpen(false);
       },
     },
@@ -106,13 +75,11 @@ export function useShellCommands() {
     { id: "diff.toggle", title: "Toggle diff", icon: "file-diff", enabled: panels, run: () => toggleSurface("diff") },
     { id: "preview.toggle", title: "Toggle browser", icon: "globe", enabled: panels, run: () => toggleSurface("preview") },
     { id: "terminal.toggle", title: "Toggle terminal", icon: "panel-bottom", enabled: panels, run: toggleTerminal },
-    { id: "threadPanel.toggle", title: "Toggle thread panel", icon: "panels-top-left", enabled: inChat, run: () => setSetting("threadPanelOpen", !setting("threadPanelOpen")) },
+    { id: "threadPanel.toggle", title: "Toggle thread panel", icon: "panels-top-left", enabled: panels, run: () => setSetting("threadPanelOpen", !setting("threadPanelOpen")) },
     { id: "workspace.focusNext", run: () => focusNextRegion(1) },
     { id: "workspace.focusPrevious", run: () => focusNextRegion(-1) },
     { id: "settings.open", title: "Open settings", icon: "settings", run: () => navigate({ name: "settings", page: "general" }) },
     { id: "usage.open", title: "Open usage", icon: "chart-no-axes-column", run: () => navigate({ name: "usage" }) },
-    { id: "thread.fromPullRequest", title: "New thread from pull request…", icon: "git-pull-request", run: startFromPullRequest },
-    { id: "project.clone", title: "Clone repository…", icon: "git-branch", keywords: ["add project"], run: cloneRepository },
     {
       id: "thread.openPullRequest",
       title: "Open pull request on GitHub",
@@ -135,67 +102,33 @@ export function useShellCommands() {
       id: "thread.rename",
       title: "Rename thread",
       icon: "pencil",
-      enabled: inChat,
+      enabled: () => chatInFront() !== null,
       run: async () => {
-        const chat = currentChat()!;
-        const title = await prompt({ title: "Rename thread", label: "Thread name", value: thread()?.title ?? "", confirmLabel: "Rename" });
+        const chat = chatInFront()!;
+        const title = await prompt({ title: "Rename thread", label: "Thread name", value: findThread(chat)?.title ?? "", confirmLabel: "Rename" });
         if (title) await attempt("Could not rename the thread", client().renameThread(chat, title));
       },
     },
     {
-      id: "thread.pin",
-      get title() {
-        return thread()?.pinned ? "Unpin thread" : "Pin thread";
-      },
-      icon: "pin",
-      enabled: inChat,
-      run: () => {
-        const pinned = thread()?.pinned;
-        void attempt(pinned ? "Could not unpin the thread" : "Could not pin the thread", client().setThreadPinned(currentChat()!, !pinned));
-      },
-    },
-    {
-      id: "thread.settle",
-      get title() {
-        return thread()?.settled ? "Reopen thread" : "Settle thread";
-      },
-      icon: "check",
-      enabled: inChat,
-      run: () => {
-        const settled = thread()?.settled;
-        void attempt(settled ? "Could not reopen the thread" : "Could not settle the thread", client().setThreadSettled(currentChat()!, !settled));
-      },
-    },
-    {
       id: "thread.popout",
-      title: "Pop out into window",
+      // In that window it is the way back.
+      get title() {
+        return popoutInFront() ? "Return to main window" : "Pop out into window";
+      },
       icon: "app-window",
-      enabled: () => inChat() && setting("threadPopoutWindowsEnabled"),
-      run: () => popOut(currentChat()!),
+      enabled: () => popoutInFront() !== null || (inChat() && setting("threadPopoutWindowsEnabled")),
+      run: () => {
+        const chat = popoutInFront();
+        if (chat) bringBack(chat);
+        else popOut(currentChat()!);
+      },
     },
     {
       id: "thread.copyReference",
       title: "Copy thread link",
       icon: "copy",
-      enabled: inChat,
-      run: () => void Clipboard.writeText(`vanish://thread/${chatKey(currentChat()!)}`),
-    },
-    {
-      id: "thread.delete",
-      title: "Delete thread",
-      icon: "trash-2",
-      enabled: inChat,
-      run: async () => {
-        const chat = currentChat()!;
-        const ok = await confirm({
-          title: `Delete “${thread()?.title ?? "this thread"}”?`,
-          description: "The thread and its history are removed. This cannot be undone.",
-          confirmLabel: "Delete",
-          destructive: true,
-        });
-        if (!ok) return;
-        if (await attempt("Could not delete the thread", client().deleteThread(chat))) replace({ name: "home" });
-      },
+      enabled: () => chatInFront() !== null,
+      run: () => void Clipboard.writeText(`vanish://thread/${chatKey(chatInFront()!)}`),
     },
     { id: "gallery.open", title: "Open control gallery", icon: "panels-top-left", enabled: () => appInfo().development, run: () => navigate({ name: "gallery" }) },
   ];

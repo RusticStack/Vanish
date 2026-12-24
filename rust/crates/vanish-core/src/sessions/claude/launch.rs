@@ -16,43 +16,36 @@ use super::ClaudeConfig;
 use super::model::CompiledModel;
 use crate::model::RuntimePolicy;
 use crate::sessions::instructions::{
-    self, BROWSER_TOOL_INSTRUCTIONS, DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH, Orchestration,
-    Runtime,
+    self, BROWSER_TOOL_INSTRUCTIONS, DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH, Runtime,
 };
-use crate::sessions::mcp::McpSession;
+use crate::sessions::mcp::{BRIDGE_ARGUMENTS, McpSession, Reach};
 
 const READ_ONLY_TOOLS: [&str; 3] = ["Read", "Glob", "Grep"];
-const MCP_SERVER: &str = "t3-code";
+const MCP_SERVER: &str = "vanish";
 const MCP_TOOL_TIMEOUT_MS: u64 = 65 * 60 * 1_000;
 /// The app's tools a read-only sandbox may use.
-const READ_ONLY_MCP_TOOLS: [&str; 20] = [
+const READ_ONLY_MCP_TOOLS: [&str; 14] = [
     "orchestrator_capabilities",
     "list_scheduled_tasks",
-    "t3_background_wait",
-    "t3_thread_list",
-    "t3_thread_wait",
-    "t3_worktree_status",
-    "t3_worktree_list",
-    "t3_project_list",
-    "t3_project_read",
-    "t3_thread_search",
-    "t3_preview_list",
-    "t3_environment_read",
-    "t3_environment_links",
-    "t3_mcp_servers_read",
-    "t3_theme_read",
-    "t3_widget_list",
-    "html_preview",
-    "html_render",
+    "vanish_background_wait",
+    "vanish_thread_list",
+    "vanish_thread_wait",
+    "vanish_worktree_status",
+    "vanish_worktree_list",
+    "vanish_project_list",
+    "vanish_project_read",
+    "vanish_thread_search",
+    "vanish_environment_read",
+    "vanish_mcp_servers_read",
     "send_to_user",
-    "t3_submit_output",
+    "vanish_submit_output",
 ];
 
-const BACKGROUND_MOVE_INSTRUCTIONS: &str = "\n\n\"Manually backgrounded by user\" means T3 Code moved it to deliver a message, not the user.";
+const BACKGROUND_MOVE_INSTRUCTIONS: &str = "\n\n\"Manually backgrounded by user\" means Vanish moved it to deliver a message, not the user.";
 const BACKGROUND_WAIT_INSTRUCTIONS: &str = "
 ### Waiting
 
-To wait for background work (not dev servers), call `t3_background_wait` before your turn ends. If only the user can end it (sign-in), add `needsUserAction: true`.
+To wait for background work (not dev servers), call `vanish_background_wait` before your turn ends. If only the user can end it (sign-in), add `needsUserAction: true`.
 ";
 const SEND_TO_USER_INSTRUCTIONS: &str = "
 ### Text the user must read mid-turn
@@ -175,6 +168,43 @@ fn variables(list: &[McpServerVariable]) -> Value {
     )
 }
 
+/// The headers of a request to the app's own server.
+fn headers(mcp: &McpSession) -> Value {
+    let mut headers: Map<String, Value> = mcp
+        .headers
+        .iter()
+        .map(|(name, value)| (name.clone(), value.clone().into()))
+        .collect();
+    headers.insert(
+        "Authorization".to_owned(),
+        mcp.authorization.expose().as_str().into(),
+    );
+    headers.into()
+}
+
+fn own_server(mcp: &McpSession) -> Value {
+    match &mcp.reach {
+        Reach::Http(url) => json!({
+            "type": "http",
+            "url": url,
+            "headers": headers(mcp),
+            "timeout": MCP_TOOL_TIMEOUT_MS,
+        }),
+        Reach::Bridge { program, socket } => {
+            let environment = mcp.bridge_environment(socket, None).into_iter();
+            json!({
+                "type": "stdio",
+                "command": program,
+                "args": BRIDGE_ARGUMENTS,
+                "env": environment
+                    .map(|(name, value)| (name.to_owned(), value.into()))
+                    .collect::<Map<String, Value>>(),
+                "timeout": MCP_TOOL_TIMEOUT_MS,
+            })
+        }
+    }
+}
+
 fn mcp_server(transport: &McpServerTransport) -> Value {
     match transport {
         McpServerTransport::Stdio(stdio) => json!({
@@ -233,15 +263,7 @@ pub(super) fn launch(
         for server in &mcp.servers {
             mcp_servers.insert(server.name.clone(), mcp_server(&server.transport));
         }
-        mcp_servers.insert(
-            MCP_SERVER.to_owned(),
-            json!({
-                "type": "http",
-                "url": mcp.endpoint,
-                "headers": { "Authorization": mcp.authorization.expose() },
-                "timeout": MCP_TOOL_TIMEOUT_MS,
-            }),
-        );
+        mcp_servers.insert(MCP_SERVER.to_owned(), own_server(mcp));
         if !mcp.disabled_skills.is_empty() {
             let overrides = settings
                 .entry("skillOverrides".to_owned())
@@ -286,6 +308,11 @@ pub(super) fn launch(
     if (subagent || app_thread.delegated_from.is_some()) && !set(&env, "CLAUDE_CODE_ARTIFACT") {
         env.push(("CLAUDE_CODE_ARTIFACT".to_owned(), "0".to_owned()));
     }
+    // The program keys its task list by session, so `/clear` would start an empty one.
+    if !set(&env, "CLAUDE_CODE_TASK_LIST_ID") {
+        let thread = app_thread.id.as_str().to_owned();
+        env.push(("CLAUDE_CODE_TASK_LIST_ID".to_owned(), thread));
+    }
     if let Some(mcp) = mcp {
         for (name, value) in &mcp.device_environment {
             let mut value = value.expose().clone();
@@ -312,20 +339,16 @@ pub(super) fn launch(
         additional_directories.extend(roots.iter().filter_map(Value::as_str).map(PathBuf::from));
     }
     additional_directories.push(config.attachments_dir.clone());
+    additional_directories.extend(config.additional_directories.iter().cloned());
 
-    // Without the pull request section: this app has no pull request pages.
     let mut prompt = instructions::runtime_instructions(Runtime {
         harness: "Claude Code",
-        without_pull_request_linking: true,
         policy: Some(runtime),
         ..Runtime::default()
     });
     prompt.push_str(BACKGROUND_MOVE_INSTRUCTIONS);
     if let Some(mcp) = mcp {
-        prompt.push_str(&instructions::orchestration_instructions(Orchestration {
-            widget_routing: mcp.home_widgets,
-            ..Orchestration::default()
-        }));
+        prompt.push_str(&instructions::orchestration_instructions());
         prompt.push_str(BACKGROUND_WAIT_INSTRUCTIONS);
         prompt.push_str(SEND_TO_USER_INSTRUCTIONS);
         if mcp.browser_tools {
@@ -376,7 +399,7 @@ pub(super) fn session_options(
     );
     options.cwd = launch.cwd.as_ref().map(PathBuf::from);
     options.effort = model.effort.clone();
-    options.permission_mode = launch.policy.mode;
+    options.permission_mode = config.permission_mode.unwrap_or(launch.policy.mode);
     options.title = title.map(str::to_owned);
     options.append_system_prompt = Some(launch.append_system_prompt.clone());
     options.additional_directories = launch.additional_directories.clone();

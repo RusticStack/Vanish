@@ -1,14 +1,56 @@
 //! The servers' settings, one row of the settings pages at a time. The rules are in
 //! `vanish_client::settings`; here they meet the connection and TSX.
 
-use std::cell::RefCell;
+mod actions;
+mod archive;
+mod area;
+mod diagnostics;
+mod fonts;
+mod github;
+mod keybindings;
+mod licenses;
+mod mcp;
+mod models;
+mod project_file;
+mod projects;
+mod secrets;
+mod storage;
+mod tasks;
 
+pub use area::save;
+
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+
+use nsh_core::JsonValue;
 use nsh_core::prelude::*;
 use vanish_client::contracts::{ServerSettings as Values, ServerUpdateSettingsInput, methods};
 use vanish_client::settings::{SaveState, Scope, SettingState, Settings, Source};
 use vanish_client::{Changes, Client, CommandError, Phase, ServerKey};
 
+use self::project_file::ProjectFile;
 use crate::live::{self, Listening};
+
+/// Adds the modules of the settings pages.
+pub fn register(registry: &mut Registry) {
+    registry
+        .module::<ServerSettings>()
+        .module::<actions::ProjectActions>()
+        .module::<archive::Archive>()
+        .module::<diagnostics::ServerDiagnostics>()
+        .module::<diagnostics::ServerInfo>()
+        .module::<fonts::Fonts>()
+        .module::<github::GitHub>()
+        .module::<keybindings::Keybindings>()
+        .module::<licenses::Licenses>()
+        .module::<mcp::Mcp>()
+        .module::<models::ModelChoices>()
+        .module::<projects::ProjectDetails>()
+        .module::<secrets::SecretStores>()
+        .module::<storage::Cleanup>()
+        .module::<storage::Database>()
+        .module::<tasks::Tasks>();
+}
 
 /// Whose settings are shown: a project's, a server's, or with neither all servers'.
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -163,6 +205,8 @@ struct State {
     last_id: u64,
     hears: Option<Listening>,
     samples: Vec<SampleServer>,
+    /// Projects whose file is read, or on its way.
+    files: BTreeSet<(ServerKey, String)>,
 }
 
 thread_local! {
@@ -198,6 +242,7 @@ fn take(client: &Client, changes: &Changes) {
         }
     }
     if any || changes.server_list {
+        read_files(client);
         send();
         post();
     }
@@ -214,6 +259,47 @@ fn read(client: &Client, key: &ServerKey) {
     });
 }
 
+/// Reads the file of every project in view once. It says what holds where nobody set anything.
+fn read_files(client: &Client) {
+    let wanted = with(|state| {
+        let State {
+            watchers, files, ..
+        } = state;
+        let scopes = watchers.iter().filter_map(|watcher| match &watcher.scope {
+            Scope::Project { server, project } => Some((server, project)),
+            Scope::Server(_) | Scope::AllServers => None,
+        });
+        let mut wanted = Vec::new();
+        for (server, project) in scopes {
+            let known = client.server(server);
+            let connected = known.is_some_and(|server| server.connection.phase == Phase::Connected);
+            if connected && files.insert((server.clone(), project.clone())) {
+                wanted.push((server.clone(), project.clone()));
+            }
+        }
+        wanted
+    });
+    for (server, project) in wanted {
+        live::keep_running(async move {
+            let file = project_file::read(server.clone(), &project).await;
+            with(|state| match file {
+                Ok(ProjectFile::Read(file)) => {
+                    let values = serde_json::to_value(&*file).ok();
+                    state.settings.set_project_file(&server, &project, values);
+                }
+                Ok(ProjectFile::None | ProjectFile::Broken) => {
+                    state.settings.set_project_file(&server, &project, None);
+                }
+                // The next change of the connection asks again.
+                Err(_) => {
+                    state.files.remove(&(server, project));
+                }
+            });
+            post();
+        });
+    }
+}
+
 /// Sends the next change to every server that can take one.
 fn send() {
     let Some(client) = live::client() else {
@@ -224,9 +310,14 @@ fn send() {
         let Some(save) = with(|state| state.settings.next_save(&key)) else {
             continue;
         };
-        let input = ServerUpdateSettingsInput { patch: save.patch };
+        let input = ServerUpdateSettingsInput {
+            patch: save.patch,
+            provider_instance_mutation: None,
+            sparse_result: None,
+            settings_defaults_digest: None,
+        };
         let answer = client.call::<methods::ServerUpdateSettings>(key.clone(), &input);
-        spawn(async move {
+        live::keep_running(async move {
             let outcome = answer.await.map(|_| ());
             with(|state| state.settings.saved(&key, save.id, outcome));
             send();
@@ -303,7 +394,22 @@ impl ServerSettings {
             });
             state.last_id
         });
-        Stop::new(move || with(|state| state.watchers.retain(|watcher| watcher.id != id)))
+        if let Some(client) = live::client() {
+            read_files(&client);
+        }
+        Stop::new(move || {
+            with(|state| {
+                state.watchers.retain(|watcher| watcher.id != id);
+                let watchers = &state.watchers;
+                // The next visit reads the file again.
+                state.files.retain(|(server, project)| {
+                    watchers.iter().any(|watcher| {
+                        matches!(&watcher.scope, Scope::Project { server: of, project: held }
+                            if of == server && held == project)
+                    })
+                });
+            });
+        })
     }
 
     /// Every place that says something about the setting, the one that decides last.

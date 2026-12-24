@@ -12,7 +12,7 @@ const VERSION = "0.1.0";
 const machine = (id: string, kind: Machine["kind"], label: string, address: string, rest: Partial<Machine> = {}): Machine => ({
   id, kind, label, address,
   os: "linux", enabled: true, pinned: false, phase: "connected", activity: null, attempt: 0, retryAt: null,
-  diagnosis: null, version: VERSION, updateAvailable: false, managed: kind === "ssh", hint: null, ...rest,
+  diagnosis: null, version: VERSION, updateAvailable: false, managed: kind === "ssh", hint: null, icon: null, seenAs: null, ...rest,
 });
 
 const local = machine("local", "local", "This computer", "DESK", { os: "windows" });
@@ -20,10 +20,10 @@ const local = machine("local", "local", "This computer", "DESK", { os: "windows"
 function invented(now: number): Machine[] {
   return [
     local,
-    machine("laptop", "tailscale", "Harbor laptop", "harbor-laptop", { os: "windows" }),
+    machine("laptop", "tailscale", "Harbor laptop", "harbor-laptop", { os: "windows", seenAs: "laptop" }),
     machine("attic", "tailscale", "attic-server", "attic-server", { phase: "offline", version: null, enabled: false }),
     machine("tablet", "tailscale", "living-room-pc", "living-room-pc", { os: "windows", phase: "off", enabled: false, version: null, hint: "Vanish does not run there. Start it on that computer." }),
-    machine("build", "ssh", "build", "ada@build.harbor.example:2222", { pinned: true, version: "0.0.9", updateAvailable: true }),
+    machine("build", "ssh", "build", "ada@build.harbor.example:2222", { pinned: true, seenAs: "cloud", version: "0.0.9", updateAvailable: true }),
     machine("gpu", "ssh", "gpu-box", "ada@gpu.lantern.example", {
       phase: "reconnecting", attempt: 3, retryAt: now + 14_000,
       diagnosis: {
@@ -70,14 +70,15 @@ export function fixtureConnections(scenario: ConnectionsScenario = "content"): C
   const prompts = signal<readonly SshPrompt[]>([]);
   const waiting = new Map<string, (text: string | null) => void>();
   let serial = 0;
+  let failing = scenario === "failed";
   let probing = 0;
   const patch = (id: string, change: Partial<Machine>) => machines.update((list) => list.map((item) => (item.id === id ? { ...item, ...change } : item)));
   const get = (id: string) => untracked(machines).find((item) => item.id === id);
-  const ask = (destination: string, prompt: string, masked = true) =>
+  const ask = (destination: string, prompt: string, attempt = 1, masked = true) =>
     new Promise<string | null>((done) => {
       const id = `prompt-${++serial}`;
       waiting.set(id, done);
-      prompts.update((list) => [...list, { id, destination, prompt, masked }]);
+      prompts.update((list) => [...list, { id, destination, prompt, masked, attempt }]);
     });
   const settle = (id: string, text: string | null) => {
     prompts.update((list) => list.filter((item) => item.id !== id));
@@ -103,7 +104,12 @@ export function fixtureConnections(scenario: ConnectionsScenario = "content"): C
     prompts,
 
     refresh: async () => {
+      if (scenario === "loading") return;
       await wait(4 * STEP);
+      if (failing) {
+        failing = false;
+        throw new Error("The list of computers could not be read.");
+      }
       if (untracked(phase) !== "ready") machines.set(invented(Date.now()));
       phase.set("ready");
     },
@@ -117,10 +123,14 @@ export function fixtureConnections(scenario: ConnectionsScenario = "content"): C
       const address = addressOf(target);
       if (target.host === "stranger") throw new Error("This server's key is not known yet. Connect once with ssh in a terminal, check the key and accept it, then try again.");
       if (target.host === "orchard-prod") {
-        const text = await ask(address, `${address}'s password:`);
-        if (text === null || mine !== probing) throw new Error("The sign-in was cancelled.");
-        await wait(STEP);
-        if (text === "wrong") throw new Error("The server refused the sign-in. Check the user name and the password.");
+        // ssh itself asks three times.
+        for (let attempt = 1; ; attempt += 1) {
+          const text = await ask(address, `${address}'s password:`, attempt);
+          if (text === null || mine !== probing) throw new Error("The sign-in was cancelled.");
+          await wait(STEP);
+          if (text !== "wrong") break;
+          if (attempt === 3) throw new Error("The server refused the sign-in. Check the user name and the password.");
+        }
       }
       if (mine !== probing) throw new Error("Cancelled.");
       const same = untracked(machines).find((item) => item.kind === "ssh" && item.address === address);
@@ -141,7 +151,8 @@ export function fixtureConnections(scenario: ConnectionsScenario = "content"): C
       if (enabled) void connect(id, ["Connecting…"]);
     },
     setPinned: async (id, pinned) => patch(id, { pinned }),
-    rename: async (id, label) => patch(id, { label }),
+    rename: async (id, label) => (id === local.id ? patch(id, { address: label || local.address }) : patch(id, { label })),
+    setIcon: async (id, icon) => patch(id, { icon }),
     retry: async (id) => {
       patch(id, { retryAt: null });
       await connect(id, ["Connecting…"]);

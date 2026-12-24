@@ -2,7 +2,6 @@ import { expect, open, test, type OpenOptions } from "nsh/test";
 
 const settled = { "vanish.settings": JSON.stringify({ introSeen: true }) };
 const start = (options: OpenOptions = {}) => open("../../../App.tsx", { platform: "windows", width: 1100, height: 780, storage: settled, ...options });
-const SHOTS = "C:/Projects/Vanish-port-audit/shots/sidebar";
 
 test("the list shows pinned, active and settled threads with what they wait for", async () => {
   const app = await start();
@@ -11,7 +10,6 @@ test("the list shows pinned, active and settled threads with what they wait for"
   await app.waitFor("Input");
   await app.waitFor("Failed");
   await app.waitFor("role:button[Settled]");
-  await app.screenshot(`${SHOTS}/list.png`);
 });
 
 test("settling the open thread moves on to the next one, and undo brings it back", async () => {
@@ -30,5 +28,127 @@ test("search narrows the list to the threads whose title matches", async () => {
   await app.type("label:Search threads", "setup");
   await app.waitFor("role:button[Write the setup guide]");
   expect(app.shows("role:button[Refactor the event queue]")).toBe(false);
-  await app.screenshot(`${SHOTS}/search.png`);
+  await app.clear("label:Search threads");
+  await app.type("label:Search threads", "the");
+  await app.keyboard.press("down");
+  await app.keyboard.press("enter");
+  await app.waitFor("role:header[Fix the flaky upload test]");
+});
+
+test("the settle button drawn over other rows settles them all", async () => {
+  const app = await start();
+  await app.hover("role:button[Add rate limits to the public routes]");
+  await app.drag("role:button[Settle]", { x: 0, y: 160 });
+  await app.waitFor("Settled 3,");
+  await app.waitUntil(() => !app.shows("Input"));
+  expect(app.shows("Failed")).toBe(true);
+  await app.press("undo");
+  await app.waitFor("Input");
+});
+
+test("a thread's details go when it is opened, and come back with the pointer", async () => {
+  const app = await start();
+  const row = "role:button[Seed the database with sample orchards]";
+  await app.hover(row);
+  await app.waitFor("Error occurred");
+  await app.press(row);
+  await app.waitUntil(() => !app.shows("Error occurred"));
+  // Longer than a resting pointer takes to open them.
+  await app.wait(1000);
+  expect(app.shows("Error occurred")).toBe(false);
+  await app.hover("role:button[Write the setup guide]");
+  await app.hover(row);
+  await app.waitFor("Error occurred");
+});
+
+test("a right click opens the menu of a thread while its details show", async () => {
+  const app = await start();
+  const row = "role:button[Write the setup guide]";
+  await app.waitFor(row);
+  const elsewhere = app.count("main");
+  await app.hover(row);
+  await app.waitUntil(() => app.count("main") > elsewhere);
+  await app.rightClick(row);
+  await app.waitFor("role:menuitem[Rename…]");
+  expect(app.count("main")).toBe(elsewhere);
+});
+
+test("a title being typed stays while its thread goes on changing", async () => {
+  const app = await open("./sample-app.tsx", { platform: "windows", width: 1100, height: 780, storage: settled });
+  await app.rightClick("role:button[Fix the flaky upload test]");
+  await app.press("role:menuitem[Rename…]");
+  await app.clear("label:Thread title");
+  await app.type("label:Thread title", "Upload test");
+  await app.wait(1000);
+  expect(app.value("label:Thread title")).toBe("Upload test");
+});
+
+test("a folder found by going through the folders becomes the project of a new thread", async () => {
+  const app = await start();
+  await app.waitFor("role:button[Refactor the event queue]");
+  await app.keyboard.press("mod+k");
+  await app.type("label:Commands", "add project");
+  await app.keyboard.press("enter");
+  await app.press("role:button[lighthouse]");
+  await app.waitFor("role:button[docs]");
+  await app.press("role:button[Up one folder]");
+  await app.press("role:button[orchard]");
+  await app.waitFor("No folders in here.");
+  expect(app.value("label:Folder")).toBe("C:/work/orchard/");
+  await app.press("role:button[Add]");
+  await app.waitFor("role:header[What should we build in orchard?]");
+});
+
+test("a new thread leaves its project and takes another one, with its text", async () => {
+  const app = await start();
+  await app.type("label:Message", "Draw the map");
+  await app.press("role:button[or start without a project]");
+  await app.waitFor("role:header[What should we work on?]");
+  expect(app.value("label:Message")).toBe("Draw the map");
+  await app.press("role:button[Project: No project]");
+  await app.press("role:menuitem[orchard]");
+  await app.waitFor("role:header[What should we build in orchard?]");
+  expect(app.value("label:Message")).toBe("Draw the map");
+});
+
+test("a thread starts on the branch of a pull request, in a worktree of its own", async () => {
+  const app = await start();
+  await app.waitFor("role:button[Refactor the event queue]");
+  await app.keyboard.press("mod+k");
+  await app.type("label:Commands", "from pull request");
+  await app.keyboard.press("enter");
+  await app.type("label:Pull request", "#404");
+  await app.waitFor("There is no pull request #404 in acme/harbor.");
+  await app.clear("label:Pull request");
+  await app.type("label:Pull request", "#42");
+  await app.waitFor("Show the tide tables offline");
+  await app.press("role:button[In a new worktree]");
+  await app.waitUntil(() => !app.shows("label:Pull request"));
+  expect(app.shows("role:group[Where the chat starts]")).toBe(true);
+});
+
+test("deleting a thread asks once more about a worktree nobody else uses", async () => {
+  const app = await start();
+  await app.rightClick("role:button[Refactor the event queue]");
+  await app.press("role:menuitem[Delete…]");
+  await app.press("role:alertdialog >> role:button[Delete]");
+  await app.press("role:alertdialog[Delete the worktree too?] >> role:button[Keep worktree]");
+  await app.waitFor("role:button[Refactor the event queue]", { state: "gone" });
+});
+
+test("the project filter goes by keyboard: arrows, Enter, and the pin shortcut for the marked project", async () => {
+  const app = await start();
+  await app.waitFor("role:button[Refactor the event queue]");
+  await app.press("role:button[Filter threads]");
+  await app.type("label:Search projects", "lantern");
+  await app.keyboard.press("mod+shift+p");
+  await app.waitFor("role:button[Unpin paper-lantern]");
+  await app.keyboard.press("enter");
+  await app.waitFor("role:button[Refactor the event queue]", { state: "gone" });
+  await app.waitFor("role:button[Write the setup guide]");
+  await app.press("role:button[Shown: paper-lantern]");
+  expect(app.value("label:Search projects")).toBe("");
+  await app.keyboard.press("up");
+  await app.keyboard.press("enter");
+  await app.waitFor("role:button[Refactor the event queue]");
 });

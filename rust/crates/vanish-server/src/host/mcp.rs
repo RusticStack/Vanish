@@ -1,0 +1,184 @@
+//! What the agents' tools ask of the server besides its services.
+
+use std::sync::{Arc, Weak};
+
+use tokio::runtime::Handle;
+use vanish_contracts::{
+    EnvironmentId, ExecutionEnvironmentDescriptor, HostPressure, HostResourcesSnapshot, ProjectId,
+    ProviderDriverKind, ProviderInstanceId, SecretRequestError, ServerProvider, ThreadId,
+    TurnItemId,
+};
+use vanish_core::dispatch::launch::LaunchHost;
+use vanish_core::model::BoxFuture;
+use vanish_core::pulls::PullRequests;
+use vanish_core::sessions::Sessions;
+use vanish_github::pull::{PullRef, PullRequest};
+use vanish_mcp::host::{Bridge, Fresh, Host, Saved, SecretError};
+use vanish_providers::registry::Providers;
+
+use super::secret_requests::{self, SecretRequests};
+use super::source::Source;
+use crate::environment::Environment;
+use crate::methods::machine::Machine;
+
+pub(crate) struct ToolHost {
+    pub(crate) environment: Arc<Environment>,
+    pub(crate) sessions: Arc<Sessions>,
+    pub(crate) providers: Providers,
+    pub(crate) launch: Arc<dyn LaunchHost>,
+    pub(crate) source: Arc<Source>,
+    pub(crate) pulls: PullRequests,
+    pub(crate) machine: Arc<Machine>,
+    pub(crate) secrets: Arc<SecretRequests>,
+    /// As it was at the start; only the name can change.
+    pub(crate) descriptor: ExecutionEnvironmentDescriptor,
+    /// Not there when the server listens on a socket file only.
+    pub(crate) origin: Option<String>,
+    pub(crate) bridge: Option<Bridge>,
+    pub(crate) runtime: Handle,
+}
+
+fn told(error: &SecretRequestError) -> SecretError {
+    SecretError(error.to_string())
+}
+
+impl Host for ToolHost {
+    fn environment_id(&self) -> EnvironmentId {
+        self.environment.id.clone()
+    }
+
+    /// No program Vanish works with gets more models from a folder.
+    fn providers<'a>(
+        &'a self,
+        _folder: Option<&'a str>,
+        fresh: Fresh<'a>,
+    ) -> BoxFuture<'a, Vec<ServerProvider>> {
+        Box::pin(async move {
+            match fresh {
+                Fresh::Known => {}
+                Fresh::Of(ids) => {
+                    for id in ids {
+                        self.providers.refresh_account(id).await;
+                    }
+                }
+                Fresh::All => {
+                    self.providers.refresh().await;
+                    for account in self.providers.accounts() {
+                        if account.antigravity().is_none() {
+                            continue;
+                        }
+                        let id = account.id();
+                        if let Err(detail) = self.providers.refresh_models(id).await {
+                            tracing::warn!(detail, account = %id, "could not read the models again");
+                        }
+                    }
+                }
+            }
+            self.providers.snapshots().to_vec()
+        })
+    }
+
+    fn driver(&self, instance: &ProviderInstanceId) -> Option<ProviderDriverKind> {
+        self.sessions
+            .adapter(instance)
+            .map(|adapter| adapter.driver().clone())
+    }
+
+    fn worktrees(&self) -> Arc<dyn LaunchHost> {
+        Arc::clone(&self.launch)
+    }
+
+    fn checkout_changed(&self, path: &str) {
+        let (source, path) = (Arc::downgrade(&self.source), path.to_owned());
+        self.runtime.spawn(async move {
+            let Some(source) = Weak::upgrade(&source) else { return };
+            if let Err(error) = source.broadcaster.refresh_status(&path, true).await {
+                tracing::debug!(%error, path, "could not read a changed checkout");
+            }
+        });
+    }
+
+    fn origin(&self) -> Option<String> {
+        self.origin.clone()
+    }
+
+    fn bridge(&self) -> Option<Bridge> {
+        self.bridge.clone()
+    }
+
+    /// Those of the login shell are this process's own, see `login`.
+    fn variable(&self, name: &str) -> Option<String> {
+        std::env::var(name).ok()
+    }
+
+    fn environment(&self) -> BoxFuture<'_, ExecutionEnvironmentDescriptor> {
+        Box::pin(std::future::ready(ExecutionEnvironmentDescriptor {
+            label: self.environment.label(),
+            ..self.descriptor.clone()
+        }))
+    }
+
+    fn machine(&self) -> BoxFuture<'_, (HostResourcesSnapshot, HostPressure)> {
+        Box::pin(async move {
+            let resources = &self.machine.resources;
+            tokio::join!(resources.read(), resources.pressure())
+        })
+    }
+
+    fn pull_request<'a>(
+        &'a self,
+        pull: &'a PullRef,
+    ) -> BoxFuture<'a, Result<PullRequest, vanish_github::Error>> {
+        Box::pin(self.pulls.read(pull))
+    }
+
+    fn refresh_pull_requests(&self, pulls: Vec<PullRef>) {
+        self.pulls.refresh(pulls);
+    }
+
+    fn saved_secret<'a>(
+        &'a self,
+        thread: &'a ThreadId,
+        item: &'a TurnItemId,
+    ) -> BoxFuture<'a, Option<String>> {
+        Box::pin(self.secrets.saved_ref(thread, item))
+    }
+
+    fn take_secret<'a>(
+        &'a self,
+        project: &'a ProjectId,
+        name: &'a str,
+    ) -> BoxFuture<'a, Result<String, SecretError>> {
+        Box::pin(async move {
+            let taken = self.secrets.consume(name, project).await;
+            taken.map_err(|error| told(&error))
+        })
+    }
+
+    fn secret_to_file<'a>(
+        &'a self,
+        thread: &'a ThreadId,
+        item: &'a TurnItemId,
+    ) -> BoxFuture<'a, Result<Saved, SecretError>> {
+        Box::pin(async move {
+            match self.secrets.save_to_file(thread, item).await {
+                Ok(secret_requests::Saved::File(path)) => Ok(Saved::File(path)),
+                Ok(secret_requests::Saved::Files(paths)) => Ok(Saved::Files(paths)),
+                Err(error) => Err(told(&error)),
+            }
+        })
+    }
+
+    fn pasted_secret<'a>(
+        &'a self,
+        thread: &'a ThreadId,
+        namespace: &'a str,
+        key: &'a str,
+        value: &'a str,
+    ) -> BoxFuture<'a, Result<String, SecretError>> {
+        Box::pin(async move {
+            let saved = self.secrets.save_pasted(thread, namespace, key, value.to_owned()).await;
+            saved.map_err(|error| told(&error))
+        })
+    }
+}

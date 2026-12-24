@@ -30,7 +30,9 @@ use vanish_contracts::{
 use vanish_db::rusqlite::Connection;
 
 use crate::model::{DomainEvent, Error, EventExt as _, StoredEvent};
+pub use rows::ItemCounts;
 pub use snapshot::{OlderSettled, RepositoryIdentities};
+pub use text::without_webhook_token;
 pub use timeline::{TimelinePage, TimelineQuery};
 
 use crate::store::{one, reads};
@@ -354,6 +356,7 @@ pub fn thread_shell(
 pub fn apply_derived(
     conn: &Connection,
     events: &[StoredEvent],
+    counts: &ItemCounts,
     _now: DateTimeUtc,
 ) -> Result<(), Error> {
     let mut threads = IndexSet::new();
@@ -385,7 +388,7 @@ pub fn apply_derived(
             _ => {}
         }
     }
-    rows::refresh(conn, threads)
+    rows::refresh(conn, threads, Some(counts))
 }
 
 /// Derives again what [`apply_derived`] keeps, for threads whose records were written directly.
@@ -401,5 +404,5 @@ pub fn rebuild_derived(
     for thread_id in thread_ids {
         search::index_thread(conn, thread_id, search::is_searchable(conn, thread_id)?)?;
     }
-    rows::refresh(conn, thread_ids.iter().cloned().collect())
+    rows::refresh(conn, thread_ids.iter().cloned().collect(), None)
 }

@@ -38,7 +38,7 @@ pub(super) struct LoadedConfig {
     /// The user's MCP servers the thread has overrides for.
     pub servers: HashSet<String>,
     pub background_compaction: bool,
-    pub has_t3_mcp: bool,
+    pub has_vanish_mcp: bool,
 }
 
 /// Keeps the process while a session opens in it, even with no session yet.
@@ -133,9 +133,13 @@ pub(super) async fn open(shared: Arc<Shared>, request: OpenSession) -> ProviderR
         if request.restart_continuation_run_id.is_some() {
             options.load_permissions = Some(permissions(policy));
         }
-        codex
-            .resume_thread(native, &options)
-            .await
+        // Another program may have the imported thread open: go on in a copy.
+        let loaded = if request.fork_native_session {
+            codex.fork_thread(native, None, &options).await
+        } else {
+            codex.resume_thread(native, &options).await
+        };
+        loaded
             .map_err(|error| {
                 let text = error.to_string();
                 if text.contains("already has an active writer") {
@@ -224,7 +228,7 @@ pub(super) async fn open(shared: Arc<Shared>, request: OpenSession) -> ProviderR
     let loaded = LoadedConfig {
         servers: names.all().iter().cloned().collect(),
         background_compaction,
-        has_t3_mcp: mcp.is_some(),
+        has_vanish_mcp: mcp.is_some(),
     };
     let restart = request
         .restart_continuation_run_id
@@ -236,6 +240,7 @@ pub(super) async fn open(shared: Arc<Shared>, request: OpenSession) -> ProviderR
     let native_id = thread.id.clone();
     let thread_id = request.thread_id.clone();
     let records = (provider_thread.clone(), provider_session.clone());
+    let reloaded = resumed.map(|_| thread.clone());
     let token = process
         .with(move |state| {
             let token = state.add_session(
@@ -248,6 +253,9 @@ pub(super) async fn open(shared: Arc<Shared>, request: OpenSession) -> ProviderR
             );
             if let Some(session) = state.sessions.get_mut(&token) {
                 session.turns.goals.restart_load = restart;
+            }
+            if let Some(thread) = &reloaded {
+                state.thread_resumed(thread);
             }
             state.replay_early(&native_id);
             token

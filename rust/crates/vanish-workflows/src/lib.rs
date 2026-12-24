@@ -8,7 +8,7 @@ mod expr;
 pub mod hook;
 pub mod host;
 pub mod schedule;
-mod schema;
+pub mod schema;
 pub mod tasks;
 pub mod time;
 pub mod workflow;
@@ -28,6 +28,8 @@ pub use yaml::{Pos, Problem};
 
 /// The longest sleep. A machine that slept, or a clock that was set, is noticed within it.
 const LONGEST_SLEEP: Duration = Duration::from_secs(60);
+/// The shortest, so that something that stays due cannot keep a core busy.
+const SHORTEST_SLEEP: Duration = Duration::from_millis(50);
 
 /// The one timer: sleeps until the next thing is due, or until something changes. With nothing
 /// waiting for time it does not wake at all.
@@ -50,7 +52,7 @@ pub async fn run_timer(
         let left = Duration::from_millis(u64::try_from(left).unwrap_or(0));
         tokio::select! {
             () = wake.notified() => {}
-            () = tokio::time::sleep(left.min(LONGEST_SLEEP)) => {}
+            () = tokio::time::sleep(left.clamp(SHORTEST_SLEEP, LONGEST_SLEEP)) => {}
         }
     }
 }

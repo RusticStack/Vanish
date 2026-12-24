@@ -153,7 +153,9 @@ pub(crate) fn account_usage(response: &Value) -> AccountUsage {
     AccountUsage {
         windows,
         reset_credits,
-        plan_type: response["rateLimits"]["planType"].as_str().map(str::to_owned),
+        plan_type: response["rateLimits"]["planType"]
+            .as_str()
+            .map(str::to_owned),
         account_id: response["accountId"].as_str().map(str::to_owned),
     }
 }

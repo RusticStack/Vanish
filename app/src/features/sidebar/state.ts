@@ -1,7 +1,8 @@
 // What the sidebar remembers on this device: what is folded, filtered and selected.
 import { batch, computed, effect, signal, Storage, untracked } from "nsh";
-import { chatKey, client, currentChat, draftKey, route, setting, unsentChats, type ChatRef } from "../../shell/api";
-import { sidebarData, type Options, type ProjectEntry } from "./data";
+import { client, currentChat, draftKey, route, setting, unsentChats, type ChatRef } from "../../shell/api";
+import { rowKey, sidebarData, type Options, type ProjectEntry } from "./data";
+import { rowsWillMove } from "./motion";
 
 /** Kept between starts. */
 interface View {
@@ -19,9 +20,9 @@ const KEY = "vanish.sidebar";
 const initial: View = {
   scope: [],
   hiddenServers: [],
-  workingOpen: true,
+  workingOpen: false,
   snoozedOpen: false,
-  settledOpen: true,
+  settledOpen: false,
   toggledGroups: [],
   manualOrder: [],
   collapsedProjects: [],
@@ -59,8 +60,16 @@ export function setView(patch: Partial<View>) {
 const toggled = (list: readonly string[], item: string) =>
   list.includes(item) ? list.filter((other) => other !== item) : [...list, item];
 
-export const toggleGroup = (key: string) => setView({ toggledGroups: toggled(untracked(view).toggledGroups, key) });
-export const toggleProjectFolder = (key: string) => setView({ collapsedProjects: toggled(untracked(view).collapsedProjects, key) });
+export function toggleGroup(key: string) {
+  rowsWillMove();
+  setView({ toggledGroups: toggled(untracked(view).toggledGroups, key) });
+}
+
+export function toggleProjectFolder(key: string) {
+  rowsWillMove();
+  setView({ collapsedProjects: toggled(untracked(view).collapsedProjects, key) });
+}
+
 export const toggleServer = (key: string) => setView({ hiddenServers: toggled(untracked(view).hiddenServers, key) });
 
 /** Shows one project, or with `add` takes it into or out of those shown. */
@@ -84,6 +93,7 @@ const expandedProjects = signal<readonly string[]>([]);
 export const toggleProjectRest = (key: string) => expandedProjects.update((list) => toggled(list, key));
 
 export function toggleShelf(section: "working" | "snoozed" | "settled") {
+  rowsWillMove();
   const now = untracked(view);
   if (section === "working") return setView({ workingOpen: !now.workingOpen });
   if (section === "snoozed") return setView({ snoozedOpen: !now.snoozedOpen });
@@ -113,6 +123,10 @@ export function useOptions() {
     const value = setting("sidebarProjectSortOrder");
     return value === "manual" ? "manual" : value === "created_at" ? "created" : "updated";
   };
+  const grouping = () => {
+    const value = setting("sidebarProjectGroupingMode");
+    return value === "repository_path" ? "repositoryPath" : value;
+  };
   effect(() => {
     const options: Options = {
       open: currentChat(),
@@ -131,6 +145,7 @@ export function useOptions() {
       collapsedProjects: viewed("collapsedProjects"),
       expandedProjects: [...expandedProjects()],
       workingShelf: setting("sidebarWorkingShelfEnabled"),
+      grouping: grouping(),
       drafts: unsentChats().map(draftOf),
     };
     untracked(() => sidebarData().setOptions(options));
@@ -161,7 +176,7 @@ export function toggleSelected(key: string) {
 /** Selects the threads from the last chosen one, else the open one, to `key`. */
 export function selectTo(key: string) {
   const open = untracked(currentChat);
-  const from = anchor ?? (open ? chatKey(open) : key);
+  const from = anchor ?? (open ? rowKey(open) : key);
   const data = sidebarData();
   const threads = untracked(() => data.keys().filter((item) => data.row(item).kind === "thread"));
   const a = threads.indexOf(from);
@@ -174,7 +189,7 @@ export function selectTo(key: string) {
 /** The chats an action on `chat` means: the selection when it is part of it. */
 export function chosen(chat: ChatRef): ChatRef[] {
   const keys = untracked(selected);
-  if (!keys.has(chatKey(chat)) || keys.size < 2) return [chat];
+  if (!keys.has(rowKey(chat)) || keys.size < 2) return [chat];
   const data = sidebarData();
   return untracked(() =>
     data.keys().flatMap((key) => {

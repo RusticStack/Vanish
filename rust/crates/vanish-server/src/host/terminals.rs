@@ -5,12 +5,14 @@ use std::path::Path;
 use std::sync::Arc;
 
 use vanish_contracts::{AuthMcpClientAccess, OrchestrationV2AppThread};
+use vanish_machine::LocalServers;
 use vanish_terminal::{Host, HostFuture};
 use vanish_workspace::lease::Leases;
 use vanish_workspace::paths;
 use vanish_workspace::restore::{RestoreThread, Restorer};
 use vanish_workspace::taskfolders::ProjectCommands;
 
+use super::core::Preparing;
 use super::records::Records;
 use crate::rpc::blocking;
 
@@ -18,6 +20,8 @@ pub(crate) struct TerminalHost {
     pub(crate) records: Records,
     pub(crate) leases: Leases,
     pub(crate) restorer: Arc<Restorer>,
+    pub(crate) preparing: Preparing,
+    pub(crate) local_servers: LocalServers,
 }
 
 /// What brings the worktree of `thread` back when it is gone.
@@ -73,8 +77,16 @@ impl Host for TerminalHost {
     fn workspace_lease<'a>(&'a self, cwd: &'a Path) -> HostFuture<'a, Box<dyn Any + Send>> {
         let leases = self.leases.clone();
         let cwd = paths::text(cwd);
+        if self.preparing.holds(&cwd) {
+            return Box::pin(std::future::ready(Box::new(()) as Box<dyn Any + Send>));
+        }
         Box::pin(async move {
             Box::new(blocking(move || leases.terminal(&cwd)).await) as Box<dyn Any + Send>
         })
+    }
+
+    fn terminal_processes(&self, thread_id: &str, terminal_id: &str, pids: Option<&[u32]>) {
+        self.local_servers
+            .set_terminal_processes(thread_id, terminal_id, pids);
     }
 }

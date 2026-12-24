@@ -1,13 +1,16 @@
 // The diff panel: what changed on the branch, since the last commit, in a commit or a turn.
-import { batch, computed, effect, signal, Text, untracked, View } from "nsh";
+import { batch, computed, effect, linkedSignal, signal, Text, untracked, View } from "nsh";
 import type { ComparisonInput } from "vanish-native";
 import { Button, EmptyState, ScrollArea, Skeleton, Split, SplitPanel } from "../../ui";
-import { findThread, registerCommands, setting, type PanelProps } from "../../shell/api";
+import { chatFolder, copyReference, findProject, findThread, registerCommands, setting, type PanelProps } from "../../shell/api";
+import { chatRepositories } from "../../shell/git";
 import { Code, type CodeControl } from "./code";
-import { chatFolder, comparing, type Shown } from "./comparison";
+import { comparing, type Shown } from "./comparison";
 import { FileTree } from "./file-tree";
 import { choice, hideTests, setHideTests, setTreeWidth, takeWanted, TREE, treeOpen, treeWidth, whitespaceHidden, type DiffScope } from "./state";
 import { Toolbar } from "./toolbar";
+
+export { TurnOpening } from "./opening";
 
 const loading: Record<ComparisonInput["kind"], string> = {
   toolCall: "Loading tool call diff...",
@@ -18,12 +21,15 @@ const loading: Record<ComparisonInput["kind"], string> = {
 };
 
 export function DiffPanel(props: PanelProps) {
-  return props.chat ? <Panel {...props} chat={props.chat} /> : <Message text="Select a thread to inspect turn diffs." />;
+  return (
+    <If when={props.chat} else={<Message text="Select a thread to inspect turn diffs." />}>
+      {(chat) => <Panel {...props} chat={chat()} />}
+    </If>
+  );
 }
 
 function Panel(props: PanelProps & { chat: NonNullable<PanelProps["chat"]> }) {
   let code: CodeControl | undefined;
-  registerCommands([{ id: "preview.find", run: () => code?.find() }]);
 
   const thread = () => findThread(props.chat);
   const folder = chatFolder(
@@ -31,6 +37,14 @@ function Panel(props: PanelProps & { chat: NonNullable<PanelProps["chat"]> }) {
     () => thread()?.projectId ?? null,
     () => props.chat.server,
   );
+  // The folder Git is asked about: the chat's own, or another repository it works in.
+  const others = chatRepositories(() => props.chat);
+  const repository = computed(() => {
+    const place = folder();
+    if (!place?.path) return null;
+    const chosen = others().find((other) => other.path === now().repository);
+    return chosen?.path ?? (place.repository ? place.path : place.repository === false ? (others()[0]?.path ?? null) : null);
+  });
   const wrap = signal(setting("wordWrap"));
   const blank = () => whitespaceHidden() ?? setting("diffIgnoreWhitespace");
   const now = () => choice(props.chat);
@@ -44,24 +58,27 @@ function Panel(props: PanelProps & { chat: NonNullable<PanelProps["chat"]> }) {
   });
   const missingTurn = () => {
     const at = scope();
-    return at.kind === "turn" && folder()?.turns.length === 0;
+    return at.kind === "turn" && folder()?.ready === true && folder()?.turns.length === 0;
   };
   const input = computed<ComparisonInput | null>(() => {
     const at = scope();
     const place = folder();
     if (!place || missingTurn()) return null;
+    // Whether "Latest turn" is one is known when the chat was read.
+    if (now().scope.kind === "latest-turn" && !place.ready) return null;
     const git = at.kind === "changes" || at.kind === "uncommitted" || at.kind === "commit";
-    if (git && (!place.path || place.repository !== true || place.access)) return null;
+    const root = git ? repository() : place.path;
+    if (git && !root) return null;
     return {
       server: props.chat.server,
-      folder: place.path ?? "",
+      folder: root ?? "",
       thread: props.chat.thread,
       kind: ({ changes: "branch", uncommitted: "workingTree", commit: "commit", turn: "turn", "latest-turn": "turn", "tool-call": "toolCall" } as const)[at.kind],
       base: at.kind === "changes" ? now().base : null,
       commit: at.kind === "commit" ? at.sha : null,
       turn: at.kind === "turn" ? at.turn : null,
       item: at.kind === "tool-call" ? at.item : null,
-      repository: now().repository,
+      repository: at.kind === "turn" ? now().repository : null,
       ignoreWhitespace: blank(),
       open: !setting("diffFilesCollapsed"),
       hideTests: hideTests(),
@@ -95,20 +112,56 @@ function Panel(props: PanelProps & { chat: NonNullable<PanelProps["chat"]> }) {
     return { id: "branch", title: "Changes" };
   };
 
+  // Another repository than the chat's folder: the paths are from there.
+  const root = () => {
+    const at = scope();
+    if (at.kind === "tool-call") return null;
+    const of = at.kind === "turn" ? (state()?.repositories.some((part) => part.path === now().repository) ? now().repository : null) : repository();
+    return of === folder()?.path ? null : of;
+  };
+
+  const revealed = linkedSignal<string | null>(() => (scope(), null));
+  const reveal = (path: string) => {
+    revealed.set(path);
+    code?.reveal(path);
+  };
   // A file asked for from outside, once its comparison is there.
   effect(() => {
     if (state()?.phase !== "ready") return;
     const path = takeWanted(props.chat);
-    if (path) requestAnimationFrame(() => code?.reveal(path));
+    if (path) requestAnimationFrame(() => reveal(path));
   });
+
+  const reference = computed(() => {
+    const at = scope();
+    if (at.kind === "commit") return { text: at.sha, what: "Commit SHA" };
+    const path = at.kind === "turn" ? revealed() : null;
+    return path === null ? null : { text: folder()?.windows ? path.replaceAll("/", "\\") : path, what: "File path" };
+  });
+  registerCommands([{ id: "preview.find", run: () => code?.find() }]);
+  registerCommands(
+    [
+      {
+        id: "thread.copyReference",
+        get title() {
+          return reference()?.what === "Commit SHA" ? "Copy commit SHA" : "Copy file path";
+        },
+        icon: "copy",
+        run: () => {
+          const now = untracked(reference);
+          if (now) void copyReference(now.text, now.what);
+        },
+      },
+    ],
+    () => reference() !== null,
+  );
 
   const problem = () => {
     const place = folder();
     if (!place) return null;
     const at = scope();
-    if (place.repository === false && place.repositories.length === 0 && at.kind !== "tool-call") return "Turn diffs are unavailable because this project is not a git repository.";
+    if (place.repository === false && others().length === 0 && at.kind !== "tool-call") return "Turn diffs are unavailable because this project is not a git repository.";
     if (missingTurn()) return "No completed turns yet.";
-    if (at.kind !== "turn" && at.kind !== "tool-call" && place.access) return place.access;
     return null;
   };
 
@@ -119,6 +172,9 @@ function Panel(props: PanelProps & { chat: NonNullable<PanelProps["chat"]> }) {
         <Toolbar
           chat={props.chat}
           folder={place()}
+          repository={repository()}
+          others={others()}
+          project={findProject(props.chat.server, thread()?.projectId ?? null)?.title ?? "Project folder"}
           scope={scope()}
           title={title()}
           state={state()}
@@ -141,9 +197,10 @@ function Panel(props: PanelProps & { chat: NonNullable<PanelProps["chat"]> }) {
               wrap={wrap()}
               section={section()}
               windows={folder()?.windows ?? false}
+              root={root()}
               label={loading[untracked(input)?.kind ?? "branch"]}
               control={(control) => (code = control)}
-              onOpen={(path) => code?.reveal(path)}
+              onOpen={reveal}
             />
           )}
         </Each>
@@ -162,6 +219,7 @@ function Comparison(
     wrap: boolean;
     section: { id: string; title: string };
     windows: boolean;
+    root: string | null;
     label: string;
     control: (control: CodeControl) => void;
     onOpen: (path: string) => void;
@@ -170,6 +228,7 @@ function Comparison(
   const state = props.shown.state;
   const phase = computed(() => state().phase);
   const none = computed(() => state().files === 0);
+  const tests = () => state().tests;
   const withTree = computed(() => treeOpen() && phase() === "ready" && !none());
   const body = () => {
     if (phase() === "loading") return <Loading label={props.label} />;
@@ -185,17 +244,16 @@ function Comparison(
     }
     if (phase() === "raw") return <Raw reason={state().message ?? ""} text={props.shown.rust.text()} />;
     if (none()) {
-      const tests = state().tests;
-      return tests > 0 ? (
-        <View class="flex-1 items-center justify-center gap-2 px-5">
-          <Text class="text-center text-xs text-muted-foreground">{`${tests} test ${tests === 1 ? "file" : "files"} hidden`}</Text>
-          <Button variant="link" size="xs" label="Show test files" onPress={() => setHideTests(false)} />
-        </View>
-      ) : (
-        <Message text="No net changes in this selection." />
+      return (
+        <If when={tests() > 0} else={<Message text="No net changes in this selection." />}>
+          <View class="flex-1 items-center justify-center gap-2 px-5">
+            <Text class="text-center text-xs text-muted-foreground">{`${tests()} test ${tests() === 1 ? "file" : "files"} hidden`}</Text>
+            <Button variant="link" size="xs" label="Show test files" onPress={() => setHideTests(false)} />
+          </View>
+        </If>
       );
     }
-    return <Code chat={props.chat} shown={props.shown} wrap={props.wrap} section={props.section} windows={props.windows} control={props.control} />;
+    return <Code chat={props.chat} shown={props.shown} wrap={props.wrap} section={props.section} windows={props.windows} root={props.root} control={props.control} />;
   };
   return (
     <View class="min-h-0 flex-1">
@@ -206,16 +264,14 @@ function Comparison(
           </View>
         )}
       </If>
-      {withTree() ? (
-        <Split onResize={(sizes) => batch(() => sizes[1] && setTreeWidth(sizes[1]))}>
-          <SplitPanel minSize={256}>{body()}</SplitPanel>
-          <SplitPanel size={untracked(treeWidth)} minSize={TREE.min} maxSize={TREE.max}>
+      <Split onResize={(sizes) => batch(() => sizes[1] && setTreeWidth(sizes[1]))}>
+        <SplitPanel minSize={256}>{body()}</SplitPanel>
+        <SplitPanel size={untracked(treeWidth)} minSize={TREE.min} maxSize={TREE.max} visible={withTree()}>
+          <If when={withTree()}>
             <FileTree shown={props.shown} onOpen={props.onOpen} />
-          </SplitPanel>
-        </Split>
-      ) : (
-        body()
-      )}
+          </If>
+        </SplitPanel>
+      </Split>
     </View>
   );
 }

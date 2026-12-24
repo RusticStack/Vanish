@@ -4,7 +4,6 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -22,9 +21,7 @@ use super::delivery::{native_thread_id, wire};
 use super::isolation::{SHARED_WORKSPACE_RESTORE_MESSAGE, restore_isolated};
 use super::{Effects, Failure};
 use crate::decide::thread_state::provider_turn_for_run;
-use crate::model::{
-    DomainEvent, Effect, Error, EventBody, OpenSession, PolicyInput, RollbackTarget, Write,
-};
+use crate::model::{DomainEvent, Effect, Error, EventBody, OpenSession, RollbackTarget, Write};
 use crate::store::reads;
 
 pub(super) const ROLLBACK_FAILED: &str = "The provider could not roll back this conversation. Try again; if it keeps failing, check the provider and server logs.";
@@ -188,8 +185,12 @@ fn load(conn: &Connection, thread_id: &ThreadId, rewind: &Rewind) -> Result<Load
     let checkpoint = reads::checkpoint(conn, &rewind.checkpoint_id)?
         .filter(|checkpoint| &checkpoint.thread_id == thread_id);
     let scopes = reads::checkpoint_scopes(conn, thread_id)?;
-    let scope = scopes.iter().find(|scope| scope.id == rewind.scope_id).cloned();
-    let (Some(provider_thread), Some(checkpoint), Some(scope)) = (provider_thread, checkpoint, scope)
+    let scope = scopes
+        .iter()
+        .find(|scope| scope.id == rewind.scope_id)
+        .cloned();
+    let (Some(provider_thread), Some(checkpoint), Some(scope)) =
+        (provider_thread, checkpoint, scope)
     else {
         return Ok(Loaded::Invalid);
     };
@@ -226,10 +227,11 @@ fn load(conn: &Connection, thread_id: &ThreadId, rewind: &Rewind) -> Result<Load
             handoff_at_boundary(&provider_thread, source, handoff.clone())
         })
         .flatten();
-    let target_run = runs.iter().find(|run| {
-        run.ordinal == target_ordinal && wire(&run.status) != "rolled_back"
-    });
-    let target_turn = target_run.and_then(|run| provider_turn_for_run(&turns, &attempts, run).cloned());
+    let target_run = runs
+        .iter()
+        .find(|run| run.ordinal == target_ordinal && wire(&run.status) != "rolled_back");
+    let target_turn =
+        target_run.and_then(|run| provider_turn_for_run(&turns, &attempts, run).cloned());
     let runs_to_rollback: Vec<OrchestrationV2Run> = runs
         .iter()
         .filter(|run| {
@@ -260,7 +262,8 @@ fn load(conn: &Connection, thread_id: &ThreadId, rewind: &Rewind) -> Result<Load
         .filter(|found| {
             wire(&found.status) != "stale"
                 && ((found.scope_id == scope.id
-                    && found.app_run_ordinal.unwrap_or(found.ordinal_within_scope) > target_ordinal)
+                    && found.app_run_ordinal.unwrap_or(found.ordinal_within_scope)
+                        > target_ordinal)
                     || (found.ordinal_within_scope > target_ordinal
                         && manual.contains(&found.scope_id)))
         })
@@ -479,8 +482,7 @@ impl Effects {
         // task folder is no repository: it has no snapshot, by design.
         let restorable = checkpoint_status == "ready"
             || (!restore_files && matches!(checkpoint_status.as_str(), "error" | "missing"))
-            || (checkpoint_status == "missing"
-                && !self.is_repository(&context.scope.cwd).await?);
+            || (checkpoint_status == "missing" && !self.is_repository(&context.scope.cwd).await?);
         if !restorable {
             return Err(invalid_target(thread_id, rewind));
         }
@@ -495,10 +497,15 @@ impl Effects {
         {
             return Err(invalid_target(thread_id, rewind));
         }
-        let target = self.rollback_target(thread_id, rewind, &context, intermediate).await?;
+        let target = self
+            .rollback_target(thread_id, rewind, &context, intermediate)
+            .await?;
 
         let provider_thread = &context.provider_thread;
-        let adapter = self.inner.sessions.adapter(&context.thread.model_selection.instance_id);
+        let adapter = self
+            .inner
+            .sessions
+            .adapter(&context.thread.model_selection.instance_id);
         let driver = provider_thread
             .native_thread_ref
             .as_ref()
@@ -515,7 +522,10 @@ impl Effects {
 
         // Before the provider conversation changes: a rewind with nothing to restore is refused.
         let repositories = if restore_files {
-            let Some(found) = self.repository_scopes(&context.scope, &context.thread).await? else {
+            let Some(found) = self
+                .repository_scopes(&context.scope, &context.thread)
+                .await?
+            else {
                 return Err(Failure::Execution(
                     "The thread's repositories could not be read.".to_owned(),
                 ));
@@ -566,21 +576,19 @@ impl Effects {
             .provider_session_id
             .clone()
             .ok_or_else(|| invalid_target(thread_id, rewind))?;
-        let id = context.thread.clone();
-        let policy_input = Arc::clone(&self.inner.policy);
-        let policy = self
+        let project_id = context.thread.project_id.clone();
+        let project = self
             .inner
             .env
             .store
-            .read(move |conn| {
-                let project = reads::project(conn, &id.project_id)?;
-                policy_input.resolve(PolicyInput {
-                    thread: &id,
-                    model_selection: &id.model_selection,
-                    project: project.as_ref(),
-                    include_workspace: true,
-                })
-            })
+            .read(move |conn| reads::project(conn, &project_id))
+            .await?;
+        let policy = self
+            .runtime_policy(
+                context.thread.clone(),
+                context.thread.model_selection.clone(),
+                project,
+            )
             .await?;
         let session = self
             .inner
@@ -629,17 +637,19 @@ impl Effects {
             session.session.rollback(target, turns).await?
         };
         if restore_files {
-            let scopes: Vec<&OrchestrationV2CheckpointScope> =
-                std::iter::once(&context.scope).chain(&repositories).collect();
+            let scopes: Vec<&OrchestrationV2CheckpointScope> = std::iter::once(&context.scope)
+                .chain(&repositories)
+                .collect();
             self.restore_files(&restore_targets, &scopes).await?;
         }
         let labels = unrestorable
             .iter()
             .map(|scope| {
                 scope.label.clone().unwrap_or_else(|| {
-                    Path::new(&scope.cwd)
-                        .file_name()
-                        .map_or_else(|| scope.cwd.clone(), |name| name.to_string_lossy().into_owned())
+                    Path::new(&scope.cwd).file_name().map_or_else(
+                        || scope.cwd.clone(),
+                        |name| name.to_string_lossy().into_owned(),
+                    )
                 })
             })
             .collect();
@@ -685,7 +695,9 @@ impl Effects {
         let path = Path::new(worktree);
         let leftover = rewind.restore_files
             && tokio::fs::try_exists(path).await.unwrap_or(false)
-            && !tokio::fs::try_exists(path.join(".git")).await.unwrap_or(true)
+            && !tokio::fs::try_exists(path.join(".git"))
+                .await
+                .unwrap_or(true)
             && self.inner.host.is_managed_worktree(worktree);
         let mut set_aside = None;
         if leftover {
@@ -694,7 +706,11 @@ impl Effects {
             }
             let name = scope_ref(&context.scope.id, &effect.id);
             let name = name.rsplit('/').next().unwrap_or("leftover");
-            let name: String = name.chars().filter(char::is_ascii_alphanumeric).take(16).collect();
+            let name: String = name
+                .chars()
+                .filter(char::is_ascii_alphanumeric)
+                .take(16)
+                .collect();
             set_aside = Some(SetAside::take(path, &name).map_err(|error| {
                 Failure::Execution(format!("Could not set the worktree folder aside: {error}"))
             })?);
@@ -733,7 +749,9 @@ impl Effects {
             .store
             .read(move |conn| {
                 let attempts = reads::run_attempts(conn, &thread_id)?;
-                let Some(attempt) = attempts.iter().find(|found| Some(&found.id) == attempt_id.as_ref())
+                let Some(attempt) = attempts
+                    .iter()
+                    .find(|found| Some(&found.id) == attempt_id.as_ref())
                 else {
                     return Ok(None);
                 };
@@ -760,16 +778,20 @@ impl Effects {
         for (scope, checkpoint) in targets {
             let status = wire(&checkpoint.status);
             if status != "ready" {
-                return Err(Failure::Execution(format!("Checkpoint status is {status}.")));
+                return Err(Failure::Execution(format!(
+                    "Checkpoint status is {status}."
+                )));
             }
             let cwd = Path::new(&scope.cwd);
             if !self
                 .inner
                 .checkpoints
-                .has_ref(cwd, &checkpoint.r#ref.to_string())
+                .has_ref(cwd, &checkpoint.r#ref.as_ref())
                 .await?
             {
-                return Err(Failure::Execution("Checkpoint ref is unavailable.".to_owned()));
+                return Err(Failure::Execution(
+                    "Checkpoint ref is unavailable.".to_owned(),
+                ));
             }
         }
         let nested = nested_paths(scopes).await;
@@ -835,22 +857,14 @@ impl Effects {
         let cwd = PathBuf::from(&scope.cwd);
         let before = scope_ref(&scope.id, "pre-rewind");
         // One an earlier failed rewind left is still the only copy of how the folder was.
-        if !self
-            .inner
-            .checkpoints
-            .has_ref(&cwd, &before)
-            .await?
-        {
+        if !self.inner.checkpoints.has_ref(&cwd, &before).await? {
             let input = CaptureInput {
                 cwd: cwd.clone(),
                 checkpoint_ref: before.clone(),
                 previous_checkpoint_ref: None,
                 exclude_paths: excluded.clone(),
             };
-            self.inner
-                .checkpoints
-                .capture(input, None)
-                .await?;
+            self.inner.checkpoints.capture(input, None).await?;
         }
         snapshots.push((cwd.clone(), before, excluded.clone()));
         // What this process knew of the folder no longer holds.
@@ -868,7 +882,9 @@ impl Effects {
         if restored {
             Ok(())
         } else {
-            Err(Failure::Execution("Checkpoint ref is unavailable.".to_owned()))
+            Err(Failure::Execution(
+                "Checkpoint ref is unavailable.".to_owned(),
+            ))
         }
     }
 
@@ -883,6 +899,7 @@ impl Effects {
         let effects = self.clone();
         let (thread_id, request_id, rewind_) =
             (effect.thread_id.clone(), effect.command_id.clone(), rewind.clone());
+        self.inner.sessions.barrier(&thread_id).await;
         let committed = self
             .inner
             .env
@@ -951,7 +968,11 @@ impl Effects {
         events.push(thread_meta.event(EventBody::ProviderThreadUpdated(Box::new(updated))));
         // Inline history was part of a discarded prompt, even if the native session kept its id.
         let mut seen = HashSet::new();
-        for handoff in context.rewind_handoff.iter().chain(&context.discarded_handoffs) {
+        for handoff in context
+            .rewind_handoff
+            .iter()
+            .chain(&context.discarded_handoffs)
+        {
             if !seen.insert(&handoff.id) {
                 continue;
             }
@@ -977,9 +998,16 @@ impl Effects {
             meta.node_id = Some(node_id.clone());
             events.push(meta.event(EventBody::PlanUpdated(Box::new(superseded(plan)?))));
         }
-        let nodes: HashMap<_, _> = context.root_nodes.iter().map(|node| (&node.id, node)).collect();
+        let nodes: HashMap<_, _> = context
+            .root_nodes
+            .iter()
+            .map(|node| (&node.id, node))
+            .collect();
         for run in &context.runs_to_rollback {
-            let node = run.root_node_id.as_ref().and_then(|id| nodes.get(id).copied());
+            let node = run
+                .root_node_id
+                .as_ref()
+                .and_then(|id| nodes.get(id).copied());
             let run_meta = || {
                 let mut meta = self.meta(thread_id)?;
                 meta.run_id = Some(run.id.clone());
@@ -1025,7 +1053,10 @@ impl Effects {
         if context.runs_to_rollback.is_empty() {
             return;
         }
-        let repositories = match self.repository_scopes(&context.scope, &context.thread).await {
+        let repositories = match self
+            .repository_scopes(&context.scope, &context.thread)
+            .await
+        {
             Ok(found) => found.unwrap_or_default(),
             Err(error) => {
                 tracing::warn!(%error, "Stale repository snapshots kept");
@@ -1040,7 +1071,11 @@ impl Effects {
                 .collect();
             let _lock = self.inner.folders.lock(&scope.cwd).await;
             self.inner.folders.forget_repository(&scope.id);
-            let deleted = self.inner.checkpoints.delete_refs(Path::new(&scope.cwd), &refs).await;
+            let deleted = self
+                .inner
+                .checkpoints
+                .delete_refs(Path::new(&scope.cwd), &refs)
+                .await;
             if let Err(error) = deleted {
                 tracing::warn!(scope_id = %scope.id, %error, "Stale repository snapshots kept");
             }

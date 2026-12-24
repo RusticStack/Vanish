@@ -14,7 +14,10 @@ regex!(NOT_PLAIN, r#"^(?:["'\[\]{}|>&*!#%@`]|[-?:](?:[ \t]|$))"#);
 regex!(VALUE, r"(?m)^([a-zA-Z_-]+:[ \t]+)(\S[^\r\n]*)");
 regex!(COMMENT, r"[ \t]#");
 regex!(BLOCK, r"^[|>](?:[1-9][+-]?|[+-][1-9]?)?(?:[ \t]+#.*)?$");
-regex!(QUOTED, r#"^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')(?:[ \t]+#.*)?$"#);
+regex!(
+    QUOTED,
+    r#"^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')(?:[ \t]+#.*)?$"#
+);
 regex!(NODE, r"^(?:#|(?:!!?\S*|[&*]\S+)(?:\s|$))");
 regex!(SPECIAL, r"[{}\[\]*&#!|>%@`]|:[ \t]");
 regex!(
@@ -57,7 +60,9 @@ impl Field {
 
     /// Both programs' yes and no.
     pub(super) fn truth(&self) -> Option<bool> {
-        let (Self::Plain(text) | Self::Quoted(text)) = self else { return None };
+        let (Self::Plain(text) | Self::Quoted(text)) = self else {
+            return None;
+        };
         if let Self::Plain(text) = self
             && let Ok(number) = text.parse::<f64>()
         {
@@ -83,7 +88,9 @@ fn quote(text: &str) -> String {
 pub(super) fn quote_colons(head: &str) -> String {
     LINE.replace_all(head, |line: &Captures<'_>| {
         let (key, value) = (&line[1], &line[2]);
-        let raw = COMMENT.find(value).map_or(value, |comment| &value[..comment.start()]);
+        let raw = COMMENT
+            .find(value)
+            .map_or(value, |comment| &value[..comment.start()]);
         let scalar = raw.trim_end_matches([' ', '\t']);
         if !COLON.is_match(raw) || NOT_PLAIN.is_match(scalar) {
             return line[0].to_owned();
@@ -101,9 +108,9 @@ pub(super) fn quote_special(head: &str) -> String {
             if BLOCK.is_match(value) || QUOTED.is_match(value) || NODE.is_match(value) {
                 return line[0].to_owned();
             }
-            let scalar = COMMENT
-                .find(value)
-                .map_or(value, |comment| value[..comment.start()].trim_end_matches([' ', '\t']));
+            let scalar = COMMENT.find(value).map_or(value, |comment| {
+                value[..comment.start()].trim_end_matches([' ', '\t'])
+            });
             if !SPECIAL.is_match(scalar) {
                 return line[0].to_owned();
             }
@@ -112,8 +119,9 @@ pub(super) fn quote_special(head: &str) -> String {
         .into_owned()
 }
 
-/// The fields of a head; none when it says nothing. Fails when it is not a YAML map.
-pub(super) fn fields(head: &str) -> Result<Option<Fields>, ()> {
+/// The fields of a head; none when it says nothing. Fails when it is not a YAML map; `or_list`
+/// takes a list for a map without fields.
+pub(super) fn fields(head: &str, or_list: bool) -> Result<Option<Fields>, ()> {
     let mut events = Parser::new_from_str(head);
     let mut next = move || match events.next() {
         Some(Ok((event, _))) => Ok(event),
@@ -127,6 +135,10 @@ pub(super) fn fields(head: &str) -> Result<Option<Fields>, ()> {
             _ if found.is_some() => return Err(()),
             Event::Scalar(text, ScalarStyle::Plain, ..) if is_null(&text) => {}
             Event::MappingStart(..) => found = Some(mapping(&mut next)?),
+            list @ Event::SequenceStart(..) if or_list => {
+                skip(list, &mut next)?;
+                found = Some(Fields::new());
+            }
             _ => return Err(()),
         }
     }

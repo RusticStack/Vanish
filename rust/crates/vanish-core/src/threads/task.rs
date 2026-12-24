@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 use vanish_contracts::{
-    ContextTransferId, NodeId, OrchestrationV2AppThread,
+    ContextTransferId, MessageId, NodeId, OrchestrationV2AppThread,
     OrchestrationV2AppThreadForkedFrom as ForkedFrom, OrchestrationV2ContextTransfer,
     OrchestrationV2ContextTransferType as TransferType, OrchestrationV2ConversationMessage,
     OrchestrationV2DelegatedCompletionTaskDeliveryState as DeliveryState,
@@ -13,7 +13,7 @@ use vanish_contracts::{
     OrchestrationV2RuntimeRequestResponseCapability as Capability, OrchestrationV2Subagent,
     OrchestrationV2SubagentOrigin as Origin, OrchestrationV2TurnItem,
     OrchestrationV2TurnItemStatus as ItemStatus, ProviderRequestKind, RunId, RuntimeRequestId,
-    ThreadId,
+    ThreadId, TurnItemId,
 };
 use vanish_db::rusqlite::Connection;
 
@@ -23,8 +23,9 @@ use crate::decide::View;
 use crate::decide::delegation::is_unread_steer;
 use crate::decide::items::TurnItemExt as _;
 use crate::decide::task_result::{
-    ChildOutput, Progress, ProgressState, delegated_task_progress, delegated_task_report_runs,
-    is_terminal_run, monitor_update_run_ids, subagent_result_for_run,
+    ChildOutput, Progress, ProgressState, TaskResult, delegated_task_progress,
+    delegated_task_report_runs, is_terminal_run, monitor_update_run_ids, stop_notice,
+    subagent_result_for_run,
 };
 use crate::decide::thread_state::{latest_provider_turn_for_attempt, run_ran_after};
 use crate::model::{DomainEvent, Error, EventExt as _, Publication};
@@ -153,13 +154,14 @@ impl TaskRead {
         self.delivery() == Some(DeliveryState::Disposed)
     }
 
-    /// The result still has to be marked as read by the parent.
+    /// There is a result, and it still has to be marked as read by the parent.
     #[must_use]
     pub fn is_unacknowledged(&self) -> bool {
-        !matches!(
-            self.delivery(),
-            Some(DeliveryState::Acknowledged | DeliveryState::Disposed)
-        )
+        self.status.ended()
+            && !matches!(
+                self.delivery(),
+                Some(DeliveryState::Acknowledged | DeliveryState::Disposed)
+            )
     }
 }
 
@@ -412,6 +414,15 @@ fn pending_approval(
     Ok(None)
 }
 
+/// Where the chat of a task shows a result that its parent was sent.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TaskReport {
+    pub message_id: Option<MessageId>,
+    pub turn_item_id: Option<TurnItemId>,
+    /// The notice with the reason for the stop, which ends the result.
+    pub notice: Option<String>,
+}
+
 /// The text a run of the child reports.
 fn result_text(
     view: &View<'_>,
@@ -419,6 +430,16 @@ fn result_text(
     run: &OrchestrationV2Run,
     look_back: bool,
 ) -> Result<String, Error> {
+    Ok(result(view, child, run, look_back)?.0.text)
+}
+
+/// What a run of the child reports, and the notice that ends it.
+fn result(
+    view: &View<'_>,
+    child: &ChildRecords,
+    run: &OrchestrationV2Run,
+    look_back: bool,
+) -> Result<(TaskResult, Option<String>), Error> {
     let refs: Vec<&OrchestrationV2Run> = child.runs.iter().collect();
     let scope: Vec<&OrchestrationV2Run> = if look_back {
         delegated_task_report_runs(&refs, &child.messages, run)
@@ -448,16 +469,64 @@ fn result_text(
     items.sort_by_key(|item: &OrchestrationV2TurnItem| item.item_ordinal());
     provider_turns.extend(view.provider_turns(thread_id)?.iter().cloned());
     messages.extend(child.messages.iter().cloned());
-    Ok(subagent_result_for_run(
-        &ChildOutput {
-            messages: &messages,
-            items: &items,
-            provider_turns: &provider_turns,
-        },
-        &scope,
-        run,
-    )
-    .text)
+    let output = ChildOutput {
+        messages: &messages,
+        items: &items,
+        provider_turns: &provider_turns,
+    };
+    Ok((
+        subagent_result_for_run(&output, &scope, run),
+        stop_notice(&output, run).map(str::to_owned),
+    ))
+}
+
+fn report(
+    conn: &Connection,
+    parent: &ThreadId,
+    task_id: &NodeId,
+) -> Result<Option<TaskReport>, Error> {
+    let view = View::new(conn);
+    let task = view
+        .subagent(task_id)?
+        .filter(|task| task.origin == Origin::AppOwned && task.thread_id == *parent);
+    let Some((task, child_id)) = task.and_then(|task| {
+        let child = task.child_thread_id.clone()?;
+        Some((task, child))
+    }) else {
+        return Ok(None);
+    };
+    let Some(child) = ChildRecords::read(&view, &child_id)? else {
+        return Ok(None);
+    };
+    let transfers = view.context_transfers(&child_id)?;
+    let own_run = task_run(&child, &transfers, &task);
+    let results: Vec<&OrchestrationV2ContextTransfer> = transfers
+        .iter()
+        .filter(|transfer| {
+            transfer.r#type == TransferType::SubagentResult
+                && transfer.source_thread_id == child_id
+                && transfer.target_thread_id == *parent
+        })
+        .collect();
+    let Some(transfer) = result_transfer(&child, &results, &task, own_run) else {
+        return Ok(None);
+    };
+    let run = match &transfer.source_point.run_id {
+        Some(id) => child.runs.iter().find(|run| run.id == *id),
+        None => own_run,
+    };
+    let Some(run) = run.filter(|run| exposes_result(run)) else {
+        return Ok(None);
+    };
+    let (found, notice) = result(&view, &child, run, true)?;
+    if found.message_id.is_none() && found.turn_item_id.is_none() {
+        return Ok(None);
+    }
+    Ok(Some(TaskReport {
+        message_id: found.message_id,
+        turn_item_id: found.turn_item_id,
+        notice,
+    }))
 }
 
 fn read(conn: &Connection, parent: &ThreadId, task_id: &NodeId) -> Result<Option<TaskRead>, Error> {
@@ -649,6 +718,38 @@ impl Threads {
             .env
             .store
             .read(move |conn| read(conn, &parent, &task_id))
+            .await?)
+    }
+
+    /// What the agent reports with `run`, in any chat: its last message, or why there is none.
+    pub async fn reply(&self, run: &OrchestrationV2Run) -> Result<String, ThreadError> {
+        let run = run.clone();
+        Ok(self
+            .env
+            .store
+            .read(move |conn| {
+                let view = View::new(conn);
+                match ChildRecords::read(&view, &run.thread_id)? {
+                    Some(chat) => result_text(&view, &chat, &run, true),
+                    None => Err(Error::ThreadNotFound {
+                        thread_id: run.thread_id.clone(),
+                    }),
+                }
+            })
+            .await?)
+    }
+
+    /// The place of the result the task's parent was sent, `None` while there is none.
+    pub async fn task_report(
+        &self,
+        parent: &ThreadId,
+        task_id: &NodeId,
+    ) -> Result<Option<TaskReport>, ThreadError> {
+        let (parent, task_id) = (parent.clone(), task_id.clone());
+        Ok(self
+            .env
+            .store
+            .read(move |conn| report(conn, &parent, &task_id))
             .await?)
     }
 

@@ -4,12 +4,15 @@
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::sync::mpsc::UnboundedReceiver;
 use vanish_contracts as wire;
 use vanish_contracts::{ProjectId, ThreadId};
+use vanish_github::pull::{Detail, PullRef};
 
 pub type HostFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub type HostResult<'a, T> = HostFuture<'a, Result<T, HostError>>;
@@ -120,6 +123,16 @@ pub struct AgentStart {
     pub interaction_mode: Option<String>,
     /// The JSON Schema a submitted result has to fit.
     pub returns: Option<Value>,
+    /// Shown on the chat the step starts.
+    #[serde(default)]
+    pub origin: Option<AgentOrigin>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentOrigin {
+    pub run_id: String,
+    pub workflow: String,
+    pub step: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -194,6 +207,12 @@ pub trait Host: std::marker::Send + Sync + 'static {
     fn project<'a>(&'a self, reference: &'a str) -> HostResult<'a, Option<Project>>;
     /// The GitHub repository a project's folder is a clone of.
     fn repository<'a>(&'a self, project: &'a str) -> HostResult<'a, Option<Repository>>;
+    /// What GitHub says about a pull request, now and after every change, until the receiver is
+    /// dropped. An error is one that does not pass by itself; a later reading can still follow.
+    fn follow_pull_request(
+        &self,
+        pull: PullRef,
+    ) -> UnboundedReceiver<Result<Arc<Detail>, vanish_github::Error>>;
     /// `Ok(None)` for a thread that never existed.
     fn thread<'a>(&'a self, id: &'a ThreadId) -> HostResult<'a, Option<Thread>>;
     fn launch_thread(&self, launch: Launch) -> HostResult<'_, ThreadId>;

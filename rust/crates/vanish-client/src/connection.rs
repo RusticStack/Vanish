@@ -16,7 +16,7 @@ use crate::config;
 use crate::core::{Control, Core, Session};
 use crate::mode::{Mode, Quiet};
 use crate::{
-    ConnectionStatus, Failure, FailureReason, Phase, ServerKey, ServerTarget, Stage, Wake,
+    ConnectionStatus, Failure, FailureReason, Phase, ServerKey, ServerTarget, Stage, Wake, time,
 };
 
 const OPEN_TIMEOUT: Duration = Duration::from_secs(15);
@@ -89,6 +89,14 @@ impl Supervisor {
     async fn run(mut self) {
         let mut woke_retry_used = false;
         loop {
+            self.look_up_target();
+            if self.target.url.is_empty() {
+                self.status(Phase::Available, None, None);
+                match self.control.recv().await {
+                    None => return,
+                    Some(_) => continue,
+                }
+            }
             // The server on this computer needs no network.
             if self.offline && !self.target.this_machine {
                 self.status(Phase::Offline, None, None);
@@ -99,7 +107,7 @@ impl Supervisor {
                         self.failures = 0;
                     }
                     // An explicit retry ignores what the system says about the network.
-                    Some(Control::Retry) => self.failures = 0,
+                    Some(Control::Retry | Control::Moved) => self.failures = 0,
                     Some(_) => continue,
                 }
             }
@@ -130,7 +138,7 @@ impl Supervisor {
                         }
                         control = self.control.recv() => match control {
                             None => return,
-                            Some(Control::Retry) => break None,
+                            Some(Control::Retry | Control::Moved) => break None,
                             Some(Control::Wake(Wake::Offline)) => {
                                 self.offline = true;
                                 if !self.target.this_machine {
@@ -212,6 +220,15 @@ impl Supervisor {
         }
     }
 
+    fn look_up_target(&mut self) {
+        let target = self
+            .core
+            .with(|state| Some(state.servers.get(&self.key)?.target.clone()));
+        if let Some(target) = target {
+            self.target = target;
+        }
+    }
+
     fn connecting(&self) -> Phase {
         if self.attempt <= 1 && self.last_failure.is_none() {
             Phase::Connecting
@@ -283,7 +300,7 @@ impl Supervisor {
                             return true;
                         }
                     }
-                    Some(Control::Retry | Control::Wake(_)) => {
+                    Some(Control::Retry | Control::Moved | Control::Wake(_)) => {
                         self.offline = false;
                         self.failures = 0;
                         return true;
@@ -369,6 +386,10 @@ impl Supervisor {
                 control = self.control.recv() => match control {
                     None => return End::Removed,
                     Some(Control::Retry) => Some((Duration::from_secs(3), 1)),
+                    Some(Control::Moved) => {
+                        session.client.close();
+                        return End::Replace;
+                    }
                     Some(Control::Wake(Wake::Offline)) => {
                         self.offline = true;
                         // In the background nothing is worth a probe: wait for the network.
@@ -591,6 +612,7 @@ async fn establish(
             changes.connection = true;
         }
     });
+    let asked = time::now();
     let first = async {
         let mut config = subscribe_config(&client, label).await?;
         match config.next_chunk().await {
@@ -605,7 +627,7 @@ async fn establish(
     let (config, events) = tokio::time::timeout(SETUP_TIMEOUT, first)
         .await
         .map_err(|_| timed_out(label))??;
-    let environment = config::first(core, key, target, &events)?;
+    let environment = config::first(core, key, target, asked, &events)?;
     if let Some(window) = environment.capabilities.ws_ack_window {
         client.set_ack_window(u32::try_from(window).unwrap_or(1));
     }

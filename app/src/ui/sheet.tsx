@@ -33,14 +33,14 @@ export function Sheet(props: {
         props.class,
       )}
     >
-      {props.bare ? null : (
+      <If when={!props.bare}>
         <View class="flex-row items-center gap-3 border-b border-border px-4 py-3">
           <Text class="min-w-0 flex-1 text-base font-semibold truncate" role="header">
             {props.title}
           </Text>
           <Button variant="ghost" size="icon-xs" icon="x" accessibilityLabel="Close" onPress={() => props.onOpenChange(false)} />
         </View>
-      )}
+      </If>
       <View class="min-h-0 flex-1">{props.children}</View>
     </Base>
   );

@@ -2,6 +2,7 @@ import { Text, untracked, View, windowSize } from "nsh";
 import { TextView, type TextViewClasses } from "nsh/base";
 import { Button, ScrollArea } from "../../ui";
 import { KeyButton, RequestFrame, useNumberKeys, type RequestCardProps } from "./request-frame";
+import { currentChat, navigate } from "../../shell/api";
 import { answerOnce } from "./state";
 
 /** Markdown inside a request: the size of the app's text, code as elsewhere. */
@@ -24,10 +25,17 @@ const CHOICES = [
 
 export function PlanCard(props: RequestCardProps) {
   const plan = () => props.request.plan!;
-  const implement = (index: number) => void answerOnce(props.state, props.request, () => props.data.implement(props.request, CHOICES[index]!.newChat));
+  const implement = (index: number) => {
+    const from = untracked(currentChat);
+    void answerOnce(props.state, props.request, async () => {
+      const chat = await props.data.implement(props.request, CHOICES[index]!.newChat);
+      // Somebody who went on to another chat meanwhile stays there.
+      if (chat && untracked(currentChat) === from) navigate({ name: "chat", chat });
+    });
+  };
   const dismiss = () => void answerOnce(props.state, props.request, () => props.data.dismissPlan(props.request));
   const expanded = () => props.state.expanded();
-  useNumberKeys(() => (props.disabled ? 0 : CHOICES.length), implement);
+  useNumberKeys(props.data, () => (props.disabled ? 0 : CHOICES.length), implement);
   return (
     <RequestFrame
       icon="list-todo"

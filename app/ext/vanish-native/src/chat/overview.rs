@@ -1,11 +1,11 @@
-//! What the screen knows of a chat besides its rows: its turns, what goes on in the background, what find found.
+//! What the screen knows of a chat besides its rows: its turns, and what find found.
 
 use nsh_core::prelude::*;
 use vanish_client::ChatKey;
 use vanish_client::contracts::{OrchestrationV2SearchThreadInput, methods};
-use vanish_timeline::{BackgroundKind, BackgroundTask, Role, RowKind, Timeline};
+use vanish_timeline::{Role, RowKind, Timeline};
 
-use super::rows::{millis, shared};
+use super::rows::{entry_id, shared};
 use crate::live;
 
 /// One message of the user, for the strip at the edge of the chat.
@@ -15,17 +15,6 @@ pub struct ChatMark {
     pub text: SharedString,
     /// How the last answer to it starts.
     pub answer: Option<SharedString>,
-}
-
-/// Work that goes on after the turn ended.
-#[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct ChatWaiting {
-    pub title: SharedString,
-    pub detail: Option<SharedString>,
-    /// Only commands and monitors.
-    pub commands: bool,
-    /// Epoch milliseconds, when it is one task.
-    pub started_at: Option<f64>,
 }
 
 /// A match of find.
@@ -78,115 +67,86 @@ pub fn marks(timeline: &Timeline) -> Vec<ChatMark> {
     marks
 }
 
-/// The newest message of the user, and the newest finished answer.
-pub fn latest(timeline: &Timeline) -> (Option<SharedString>, Option<SharedString>) {
-    let mut found = (None, None);
+/// The newest message of the agent after which it went on: the answer that closes a turn is never
+/// that.
+pub fn last_said(timeline: &Timeline) -> Option<SharedString> {
+    let mut went_on = false;
     for row in timeline.rows().iter().rev() {
-        let RowKind::Message(message) = &row.kind else {
-            continue;
+        let message = match &row.kind {
+            RowKind::Message(message) => message,
+            RowKind::Work(_)
+            | RowKind::WorkLive(_)
+            | RowKind::WorkToggle(_)
+            | RowKind::ProposedPlan(_) => {
+                went_on = true;
+                continue;
+            }
+            _ => continue,
         };
-        let id = || Some(shared(message.source.source_item_id.as_str()));
         if message.role == Role::User {
-            found.0 = id();
-            break;
+            return None;
         }
-        if found.1.is_none() && !message.streaming {
-            found.1 = id();
+        if went_on && !message.streaming {
+            return Some(shared(entry_id(&message.source)));
         }
+        went_on = true;
     }
-    found
+    None
 }
 
-fn word(kind: BackgroundKind) -> &'static str {
-    match kind {
-        BackgroundKind::Subagent => "subagent",
-        BackgroundKind::Command => "command",
-        BackgroundKind::Monitor => "monitor",
-        BackgroundKind::BackgroundTask => "background task",
-    }
-}
-
-/// "2 subagents, 1 command and 1 monitor".
-fn counted(tasks: &[BackgroundTask]) -> String {
-    use BackgroundKind::{BackgroundTask, Command, Monitor, Subagent};
-    let parts: Vec<String> = [Subagent, Command, Monitor, BackgroundTask]
-        .into_iter()
-        .filter_map(|kind| {
-            let count = tasks.iter().filter(|task| task.kind == kind).count();
-            let plural = if count == 1 { "" } else { "s" };
-            (count > 0).then(|| format!("{count} {}{plural}", word(kind)))
-        })
-        .collect();
-    match parts.split_last() {
-        Some((last, [])) => last.clone(),
-        Some((last, before)) => format!("{} and {last}", before.join(", ")),
-        None => String::new(),
-    }
-}
-
-pub fn waiting(timeline: &Timeline) -> Option<ChatWaiting> {
-    let tasks = timeline.background_work();
-    let held = tasks.iter().any(|task| task.awaited);
-    let commands = tasks
-        .iter()
-        .all(|task| matches!(task.kind, BackgroundKind::Command | BackgroundKind::Monitor));
-    let names: Vec<&str> = tasks.iter().filter_map(|task| task.description.as_deref()).collect();
-    let (title, detail, started_at) = match tasks.as_slice() {
-        [] => return None,
-        [task] => {
-            let doing = if held { "Waiting" } else { "Running" };
-            let title = match &task.description {
-                Some(name) => format!("{doing} · {name}"),
-                None if held => format!("Waiting on a {}", word(task.kind)),
-                None => format!("Running a {}", word(task.kind)),
-            };
-            let item = timeline.item(task.native_item_id.as_deref().unwrap_or(&task.task_id));
-            let started = item.and_then(|source| serde_json::to_value(&source.item).ok());
-            let started = started.as_ref().and_then(|item| item.get("startedAt")?.as_str());
-            (title, None, millis(started))
-        }
-        tasks => {
-            let doing = if held { "Waiting on" } else { "Running" };
-            let detail = (!names.is_empty()).then(|| shared(names.join(", ")));
-            (format!("{doing} {}", counted(tasks)), detail, None)
-        }
-    };
-    Some(ChatWaiting {
-        title: shared(title),
-        detail,
-        commands,
-        started_at,
+/// The first message at or below a row.
+pub fn message_from(timeline: &Timeline, row: &str) -> Option<String> {
+    let mut rows = timeline.rows().iter().skip_while(|one| *one.key != *row);
+    rows.find_map(|row| match &row.kind {
+        RowKind::Message(message) => Some(entry_id(&message.source).to_owned()),
+        _ => None,
     })
 }
 
 /// Asks the server, which searches the whole chat, also what is not loaded here.
-pub async fn search(chat: ChatKey, query: &str, from: Option<&(String, u64)>, step: i64) -> Result<ChatHit, String> {
-    let start = from.map(|(item, occurrence)| serde_json::json!({ "entryId": item, "occurrence": occurrence }));
+pub async fn search(
+    chat: ChatKey,
+    query: &str,
+    from: Option<&(String, u64)>,
+    step: i64,
+) -> Result<ChatHit, String> {
+    let start = from
+        .map(|(item, occurrence)| serde_json::json!({ "entryId": item, "occurrence": occurrence }));
     let mut input = serde_json::json!({ "threadId": &*chat.thread, "query": query, "theme": "dark", "offset": step });
     if let (Some(start), Some(fields)) = (start, input.as_object_mut()) {
         fields.insert("start".to_owned(), start);
     }
     let input: OrchestrationV2SearchThreadInput =
         serde_json::from_value(input).map_err(|error| error.to_string())?;
-    let found = live::command(|client| client.call::<methods::SearchThread>(chat.server.clone(), &input)).await?;
+    let found =
+        live::command(|client| client.call::<methods::SearchThread>(chat.server.clone(), &input))
+            .await?;
     #[allow(clippy::cast_precision_loss)]
     let number = |value: u64| value as f64;
     Ok(ChatHit {
         total: number(found.total_matches),
         index: number(found.active_index),
-        occurrence: found.r#match.as_ref().map_or(0.0, |hit| number(hit.occurrence)),
+        occurrence: found
+            .r#match
+            .as_ref()
+            .map_or(0.0, |hit| number(hit.occurrence)),
         item: found.r#match.map(|hit| shared(hit.entry_id)),
     })
 }
 
 /// The same for a sample, in what its messages say.
-pub fn search_rows(timeline: &Timeline, query: &str, from: Option<&(String, u64)>, step: i64) -> ChatHit {
+pub fn search_rows(
+    timeline: &Timeline,
+    query: &str,
+    from: Option<&(String, u64)>,
+    step: i64,
+) -> ChatHit {
     let query = query.to_lowercase();
     let mut hits: Vec<(String, u64)> = Vec::new();
     for row in timeline.rows() {
         if let RowKind::Message(message) = &row.kind {
             let count = message.text().to_lowercase().matches(&query).count() as u64;
-            let id = message.source.source_item_id.as_str();
+            let id = entry_id(&message.source);
             hits.extend((0..count).map(|occurrence| (id.to_owned(), occurrence)));
         }
     }
@@ -195,7 +155,9 @@ pub fn search_rows(timeline: &Timeline, query: &str, from: Option<&(String, u64)
         return ChatHit::default();
     }
     let at = from.and_then(|from| hits.iter().position(|hit| hit == from));
-    let index = at.map_or(count - 1, |at| (i64::try_from(at).unwrap_or(0) + step).rem_euclid(count));
+    let index = at.map_or(count - 1, |at| {
+        (i64::try_from(at).unwrap_or(0) + step).rem_euclid(count)
+    });
     let (item, occurrence) = hits.swap_remove(usize::try_from(index).unwrap_or(0));
     #[allow(clippy::cast_precision_loss)]
     ChatHit {

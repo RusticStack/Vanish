@@ -4,17 +4,46 @@
 //!
 //! Live data goes through `live`; README.md shows how an area adds its own module.
 
+#[cfg(target_os = "android")]
+mod android;
+mod accounts;
+mod alerts;
+mod ask;
 mod chat;
+mod composer;
 mod connections;
+mod dev_servers;
+mod editors;
+mod family;
+mod files;
+mod git;
 pub mod live;
 mod log;
+mod machines;
+mod new_project;
+mod orca;
+pub mod pictures;
 mod projects;
+mod pull_request;
+mod server;
+mod settings;
+mod sidebar;
+mod terminal;
+mod thread_panel;
 mod threads;
+mod usage;
+mod work;
+mod workflows;
 
+#[cfg(not(target_os = "android"))]
+use std::cell::Cell;
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use nsh_core::prelude::*;
-use vanish_client::{Options, ServerKey, ServerTarget};
+#[cfg(not(target_os = "android"))]
+use vanish_client::{Mode, Quiet};
+use vanish_client::{Options, Wake};
 
 /// How many log lines TSX is given.
 const RECENT: usize = 100;
@@ -27,10 +56,39 @@ fn native(registry: &mut Registry) {
     registry
         .module::<Diagnostics>()
         .module::<Live>()
+        .module::<alerts::Alerts>()
         .module::<connections::Connections>()
+        .module::<machines::Machines>()
         .module::<projects::Projects>()
+        .module::<editors::Editors>()
+        .module::<new_project::NewProjects>()
+        .module::<pull_request::PullRequestChats>()
+        .class::<new_project::ProjectClones>()
+        .module::<sidebar::Sidebar>()
+        .class::<thread_panel::ThreadPanelFeed>()
+        .class::<dev_servers::DevServers>()
+        .class::<family::FamilyFeed>()
+        .class::<family::AgentsFeed>()
+        .class::<family::SideThreadFeed>()
+        .module::<server::LocalServer>()
         .module::<threads::Threads>();
+    accounts::register(registry);
+    orca::register(registry);
     chat::register(registry);
+    composer::register(registry);
+    files::register(registry);
+    git::register(registry);
+    settings::register(registry);
+    terminal::register(registry);
+    usage::register(registry);
+    workflows::register(registry);
+    #[cfg(target_os = "android")]
+    registry.module::<android::Background>();
+}
+
+#[cfg(not(target_os = "android"))]
+thread_local! {
+    static ONLINE: Cell<bool> = const { Cell::new(true) };
 }
 
 /// The client behind the app: starting it, running it, ending it.
@@ -39,6 +97,11 @@ pub struct Live;
 
 fn asked(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
+}
+
+/// Where the app keeps its own files: beside the server's when `VANISH_HOME` moves those.
+fn folder(usual: Option<PathBuf>) -> Option<PathBuf> {
+    asked("VANISH_HOME").map_or(usual, |home| Some(PathBuf::from(home).join("app")))
 }
 
 #[module]
@@ -59,24 +122,70 @@ impl Live {
             return Ok(());
         }
         let client = live::start(Options {
-            cache_dir: nsh_core::cache_dir().map(|dir| dir.join("client")),
+            cache_dir: folder(nsh_core::cache_dir()).map(|dir| dir.join("client")),
             ..Options::default()
         })?;
-        if let Some(url) = asked("VANISH_SERVER") {
-            let mut target = ServerTarget::new(ServerKey::new("local"), "This computer", url);
-            target.this_machine = true;
-            client.add_server(target);
+        if cfg!(target_os = "android") {
+            // A phone runs no server of its own; android.rs connects to the one that was named.
+            machines::do_without();
+            return Ok(());
         }
+        let named = asked("VANISH_SERVER");
+        if named.is_none() {
+            machines::start(folder(nsh_core::data_dir()));
+        } else {
+            machines::do_without();
+        }
+        server::add(&client, named);
         Ok(())
     }
 
     /// Delivers changes for as long as the app runs. Call it once and do not wait for it.
     pub async fn run() {
-        live::run().await;
+        tokio::join!(live::run(), machines::run());
+    }
+
+    /// Whether any window can be seen. While none can, less is followed.
+    pub fn set_visible(visible: bool) {
+        // A phone's connection is shared with its service, which also sets the timing.
+        #[cfg(target_os = "android")]
+        android::set_visible(visible);
+        #[cfg(not(target_os = "android"))]
+        if let Some(client) = live::client() {
+            client.set_mode(if visible {
+                Mode::Foreground
+            } else if cfg!(target_os = "ios") {
+                Mode::Background(Quiet::default())
+            } else {
+                Mode::Minimized
+            });
+        }
+    }
+
+    /// The computer slept, which connections do not outlive.
+    pub fn woke() {
+        machines::resumed();
+        if let Some(client) = live::client() {
+            client.wake(Wake::Resumed);
+        }
+    }
+
+    /// Whether there is a network at all.
+    pub fn set_online(online: bool) {
+        // On a phone a network alone is not enough: Tailscale has to be up too.
+        #[cfg(target_os = "android")]
+        android::set_online(online);
+        #[cfg(not(target_os = "android"))]
+        if let Some(client) = live::client()
+            && ONLINE.replace(online) != online
+        {
+            client.wake(if online { Wake::Online } else { Wake::Offline });
+        }
     }
 
     /// Saves what the next start shows first and closes the connections.
     pub fn stop() {
+        machines::stop();
         live::stop();
     }
 }

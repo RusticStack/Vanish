@@ -14,6 +14,46 @@ state. `DESIGN.md` is the design; this page says what exists.
 - `testing` (feature `testing`): reads the recordings in `tests/fixtures` into the crate's types
   and compares a result with its recording (`compare`, `diff`).
 
+## Sessions (`sessions`)
+
+Open provider sessions and what comes out of them. One `ProviderSession` is one native thread;
+a live session is keyed by (session id, thread id), because Codex gives several threads one id.
+One task per live session reads its updates; an open, idle session waits on its channels and its
+one idle deadline.
+
+The server builds `Sessions::new(env, live, adapters)` and then calls:
+
+- `use_git`, `use_viewers`, `use_launches` (the same `Arc<Launches>` the effects hold),
+  `use_runtime_modes`;
+- `viewed(thread)` when a client opens a thread;
+- `use_adapters` when accounts change, with `are_working` and `close_instances` around it;
+- `continuation_requests` once, and `shutdown`.
+
+A command or effect that writes a thread's records first awaits `barrier(thread)`: provider
+snapshots that are still queued come before it.
+
+A bridge answers `has_pending_background_work` and `has_running_detached_command` without
+waiting for its update channel to be read.
+
+Proved by `tests/ingest.rs` (the recorded provider updates) and `tests/sessions.rs` (a scripted
+provider: turns, failures, close, detach, shutdown, lost work, an idle session's cost, and the
+recorded run endings and session releases).
+
+**Antigravity** (`sessions::acp`): `AcpAdapter::new(env, host, config)` drives the user's own
+`agy acp` through `vanish-acp`. The server implements `AcpHost`: the thread's MCP session, the
+attachments folder, and `connect` and `session_changed` when its list of accounts wants to know
+what a session reported. A chat can be copied only when the running `agy` says so. A command that
+runs on after its turn stays a row of that turn; its end, or a reply after a turn, asks for a
+continuation run.
+
+**Replay (dev)** (`sessions::replay`): `adapter(env, ReplayConfig)` is the same bridge with an
+agent in this process. Each of its `SCENES` is a model; every message plays the scene's next turn.
+
+Proof of both: `tests/acp_replay.rs` gives the bridge what the TypeScript adapter was given in
+100 recorded tests and compares every update, request and answer. Its lists `LEFT_OUT`, `UNTIL`
+and `ANY_ORDER` name what is not compared and why. `tests/acp_record` made the recording: a vitest
+config that puts `hooks.ts` into the adapter's own tests, and `scenarios.ts` with more of them.
+
 ## What is missing
 
 Everything that does work: storage, reading and streaming, decisions, reactions, recovery,
@@ -87,7 +127,84 @@ step also when the one before failed.
 Proof: `tests/recovery.rs` builds 86 states and recovers each in five ways (430 cases); the
 TypeScript recovery did the same for `tests/fixtures/recovery.jsonl.gz`
 (`tests/recovery_record/README.md`). Differences from the original: a damaged thread does not
-stop the recovery, and the last step (outbox and resends) is one transaction.
+stop the recovery, and the last step (outbox and resends) is one transaction. With 2,000 threads
+of 21 turns (341 MB), 20 of them at work, a debug build on a busy PC took 0.9 s to stop, 0.7 s to
+recover from a crash and 0.05 s to start after a planned stop (the ignored test in the same file).
+
+## Reactions (`react`)
+
+`Reactors::run` answers committed events. It starts with a pass over the rows, which it repeats
+when it falls behind the publications, so nothing below depends on memory. It waits only for known
+times (a failed wake's retry, a limit's reset). The server calls `run` after recovery and
+`settings_changed` after a settings change.
+
+| Reaction | On | Found again after a restart by |
+|---|---|---|
+| Queue unread steers again | run ended | pending steer items of an ended run |
+| Steer a queued message into the turn | provider turn running | nothing: the run is over, the queue takes the message |
+| Start the next queued run | run ended or held, a move or pull request change, a failed capture | queued runs not held, with no active run |
+| Release held messages of agents and tasks | run completed | held runs queued before the completed run started |
+| Retry a restart continuation | its start failed | failed continuation that is the thread's newest run |
+| End a restart load | continuation ended with no retry | nothing: the load ends with its process |
+| Give a delegated task its result | child run, subagent or provider thread | `subagents.owes` |
+| Settle and offer a completion wake | delivery run ended, task finished | `runs.owes` |
+| Dismiss a stopped task's questions | task result | pending requests of child threads |
+| Release a finished delegate's session | task result | nothing: no session outlives the server |
+| Tell the parent of a child's question, and withdraw it | request, task, parent run | pending requests; queued question wakes |
+| Tell a sender its steer was dropped | run ended | cancelled steer items of ended runs, receipt by id |
+| Agent went on by itself | `Sessions::continuation_requests` | stored at once as a queued run |
+| Usage limit: note the reset, continue | run, request, session, error item, settings | limit error items and `limitRecovery` of threads |
+
+## Pull requests of chats (`pulls`)
+
+`PullRequests::new(env, commands, github, source)` once per server, then `run()` beside the
+reactions after the recovery; dropping the future stops it. It finds the pull request of a chat's
+branch, links those an agent creates, keeps their state on the chat, and tells an agent what
+happened to one it watches: checks, comments and reviews, conflicts, the end.
+
+One loop reads all of them together, 25 in a request, and reads one in full only when a watch or a
+workflow follows it and its counters moved.
+
+| What | Read again after |
+|---|---|
+| Watched, checks pending | 30 s |
+| Watched | 2 min |
+| Open, somebody has the app in front of them | 1 min, 5 min when nothing changed for 30 min, 15 min after a day |
+| Open, nobody has looked for 10 min | 15 min |
+| Merged without a time, closed less than a day ago, or not readable | a look at the app, at most every 15 min |
+| Anything else, or a settled chat | never |
+
+With nothing open and nothing watched there is no timer and no request. A failed read waits 60 s,
+doubling to 15 min; a rate limit pauses its host. A branch is looked up when a chat gets one, when
+its run ends, and on a look for a pull request that somebody else opened.
+
+- `somebody_looks()`: call it whenever a client reports that it is in front. It is cheap.
+- `refresh(pulls)`: read these soon. `read(pull)`: the state now, for a caller who waits.
+- `follow(pull)`: every reading of one, for `Host::follow_pull_request` of vanish-workflows.
+- `checks_running()`: whether checks of a watched one run, for keeping the PC awake.
+
+## Chats that settle by themselves (`settling`)
+
+`Settling::open(env, commands, pulls, host)`, then `run()` like the above. A chat settles after its
+quiet days, after its pull request was merged or closed, when its run only looked and said nothing,
+and a delegate when its work is done. Each open chat has the next time at which it can become due;
+the loop sleeps until the earliest and looks at a chat again when something happens to it. A snooze
+that ends is such a time too.
+
+- `settings_changed()`: after every change of the settings.
+- `script_waits(thread)`: whether cleanup must leave the chat's worktree alone.
+- `Host`: whether a program runs in a chat's terminals, closing them, and running the project's
+  settle script. A row of `settle_scripts` is written with the settlement and goes when the script's
+  command has reached its shell, so a restart in between loses none. The last open chat of a worktree
+  decides when it runs, and it runs once for all of them.
+
+Differences from the TypeScript, both parts: no sweep every minute; an open pull request nobody
+looks at is read every 15 min; a closed one is read again only on a look; stacks come from branches
+only; the state of a branch's pull request is stored with it (`branchPullRequest.snapshot`), so
+settling needs no request; no lines added and deleted, no author picture.
+
+Proof: `tests/pulls.rs` and `tests/settling.rs` with a fake `gh` and a clock the tests move, and the
+rules in `settling/rules.rs`. 30 open pull requests of 4 repositories in 50 chats take 2 requests.
 
 ## Starts of delegated turns (`effects::launches`)
 

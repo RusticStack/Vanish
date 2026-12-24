@@ -1,11 +1,12 @@
 // A chat not yet started: the question over the composer with the project it goes to, and
 // the screen before there is any project. The server is chosen in the composer.
-import { computed, Scroll, signal, Text, View } from "nsh";
-import { draftKey, moveContexts, moveDraft, replace, runCommand } from "../../shell/api";
-import { Button, cx, EmptyState, focusRing, Icon, Input, Popover, ProjectIcon } from "../../ui";
-import { addProject } from "./add-project";
-import { Choice } from "./choice";
-import { sidebarData, type ProjectEntry } from "./data";
+import { signal, Text, untracked, View } from "nsh";
+import { draftKey, findProject, moveContexts, moveDraft, replace, runCommand, shortcutFor } from "../../shell/api";
+import { draftGroup, setDraftGroup } from "../../shell/draft-group";
+import { Button, cx, EmptyState, focusRing, Icon, Popover, ProjectIcon } from "../../ui";
+import { addProject, addProjectAfter } from "./add-project";
+import { entryOf, sidebarData, type ProjectEntry } from "./data";
+import { ProjectList, type ProjectChoice } from "./project-list";
 
 interface Target {
   server: string;
@@ -13,61 +14,44 @@ interface Target {
 }
 
 const keyOf = (to: Target) => draftKey({ chat: null, ...to });
-const holds = (project: ProjectEntry, at: Target) => project.members.some((member) => member.server === at.server && member.id === at.projectId);
-const entryOf = (at: Target) => sidebarData().projects().find((project) => holds(project, at));
+/** The name in the list, else the server's: the list may still be on its way. */
+const titleOf = (at: Target) => entryOf(at.server, at.projectId)?.title ?? findProject(at.server, at.projectId)?.title ?? "Choose a project";
 
 /** Moves what is being written to another project; its text goes along. */
 function moveTo(from: Target, to: Target) {
   moveContexts(keyOf(from), keyOf(to));
   moveDraft(keyOf(from), keyOf(to));
+  setDraftGroup(keyOf(to), untracked(() => draftGroup(keyOf(from))));
+  setDraftGroup(keyOf(from), null);
   replace({ name: "draft", server: to.server, projectId: to.projectId });
 }
 
-function Line(props: { project: ProjectEntry; chosen: boolean; onPress: () => void }) {
-  return (
-    <View
-      class={cx("min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)}
-      role="menuitem"
-      focusable
-      accessible
-      accessibilityLabel={props.project.title}
-      accessibilityState={{ checked: props.chosen }}
-      onPress={() => props.onPress()}
-    >
-      <ProjectIcon name={props.project.title} src={props.project.picture ?? undefined} size="xs" />
-      <Text class="min-w-0 flex-1 truncate text-sm text-popover-foreground">{props.project.title}</Text>
-      {props.project.pinned ? <Icon name="pin" size="xs" /> : null}
-      {props.chosen ? <Icon name="check" size="sm" tone="foreground" /> : null}
-    </View>
-  );
-}
-
-function ProjectPicker(props: Target) {
+function ProjectPicker(props: Target & { small?: boolean }) {
   const open = signal(false);
-  const filter = signal("");
-  const found = computed(() => {
-    const words = filter().trim().toLowerCase();
-    return sidebarData().projects().filter((project) => project.title.toLowerCase().includes(words));
-  });
-  const title = () => entryOf(props)?.title ?? "no project";
-  const choose = (projectId: string | null, server = props.server) => {
-    open.set(false);
-    moveTo({ server: props.server, projectId: props.projectId }, { server, projectId });
-  };
+  const title = () => (props.projectId === null ? "No project" : titleOf(props));
+  const current = () => entryOf(props.server, props.projectId)?.key;
+  const adding = addProjectAfter();
   const pick = (project: ProjectEntry) => {
     const member = project.members.find((item) => item.server === props.server) ?? project.members[0];
-    if (member) choose(member.id, member.server);
+    open.set(false);
+    // The folder's own project stays when an older one of it is chosen again.
+    if (member && project.key !== current()) moveTo({ server: props.server, projectId: props.projectId }, { server: member.server, projectId: member.id });
   };
+  const choices = (found: ProjectEntry[], searching: boolean): ProjectChoice[] => [
+    // The project the chat goes to now comes first.
+    ...found
+      .sort((a, b) => Number(b.key === current()) - Number(a.key === current()))
+      .map((project) => ({ key: project.key, label: project.title, project, chosen: project.key === current(), pick: () => pick(project) })),
+    ...(searching ? [] : [{ key: "add", icon: "folder-plus" as const, label: "Add project", pick: () => { adding.ask(); open.set(false); } }]),
+  ];
   return (
     <Popover
       open={open()}
-      onOpenChange={(next) => {
-        filter.set("");
-        open.set(next);
-      }}
+      onOpenChange={open.set}
       padding="none"
       align="center"
       class="w-72 p-1"
+      onClosed={adding.onClosed}
       trigger={
         <View
           class={cx("min-w-0 shrink flex-row items-center rounded-lg hover:bg-accent", focusRing)}
@@ -77,21 +61,11 @@ function ProjectPicker(props: Target) {
           accessibilityLabel={`Project: ${title()}`}
           accessibilityState={{ hasPopup: true, expanded: open() }}
         >
-          <Text class="max-w-96 truncate text-3xl font-medium tracking-tight text-foreground">{title()}</Text>
+          <Text class={cx("max-w-96 truncate", props.small ? "px-1.5 text-sm text-muted-foreground" : "text-3xl font-medium tracking-tight text-foreground")}>{title()}</Text>
         </View>
       }
     >
-      <Input bare size="sm" icon="search" autoFocus placeholder="Search projects…" accessibilityLabel="Search projects" value={filter()} onChange={filter.set} onSubmit={() => found()[0] && pick(found()[0]!)} />
-      <View class="my-1 h-px bg-border" />
-      <Scroll class="max-h-72">
-        <Each of={found()} key={(project) => project.key}>
-          {(project) => <Line project={project()} chosen={holds(project(), props)} onPress={() => pick(project())} />}
-        </Each>
-      </Scroll>
-      {found().length === 0 ? <Text class="px-2 py-2 text-xs text-muted-foreground">No projects found</Text> : null}
-      <View class="my-1 h-px bg-border" />
-      <Choice icon="plus" label="Add project" onPress={() => { open.set(false); addProject(); }} />
-      <Choice icon="message-square" label="No project" chosen={props.projectId === null} onPress={() => choose(null)} />
+      <ProjectList choices={choices} />
     </Popover>
   );
 }
@@ -100,17 +74,44 @@ function ProjectPicker(props: Target) {
 export function NewThreadHero(props: Target) {
   return (
     <View class="items-center px-6 pb-6">
-      {props.projectId === null ? (
-        <View class="flex-row flex-wrap items-center justify-center">
-          <Text class="text-3xl tracking-tight text-foreground" role="header">What should we build?</Text>
-        </View>
-      ) : (
-        <View class="flex-row flex-wrap items-center justify-center" accessibilityLabel={`What should we build in ${entryOf(props)?.title ?? "it"}?`} role="header">
-          <Text class="mr-2 text-3xl tracking-tight text-foreground">What should we build in</Text>
-          <ProjectPicker server={props.server} projectId={props.projectId} />
-          <Text class="text-3xl tracking-tight text-foreground">?</Text>
-        </View>
-      )}
+      <If
+        when={props.projectId !== null}
+        else={
+          <View class="items-center gap-2">
+            <Text class="text-3xl tracking-tight text-foreground" role="header">What should we work on?</Text>
+            <ProjectPicker small server={props.server} projectId={null} />
+          </View>
+        }
+      >
+        <>
+          <View class="flex-row flex-wrap items-center justify-center" accessibilityLabel={`What should we build in ${titleOf(props)}?`} role="header">
+            <Text class="mr-2 text-3xl tracking-tight text-foreground">What should we build in</Text>
+            <ProjectPicker server={props.server} projectId={props.projectId} />
+            <Text class="text-3xl tracking-tight text-foreground">?</Text>
+          </View>
+          <View class="mt-2 items-center">
+            <Button
+              size="sm"
+              variant="ghost-muted"
+              label="or start without a project"
+              hint="New thread without a project"
+              keys={shortcutFor("chat.newWithoutProject")}
+              onPress={() => moveTo({ server: props.server, projectId: props.projectId }, { server: props.server, projectId: null })}
+            />
+          </View>
+        </>
+      </If>
+      <If when={draftGroup(keyOf(props))}>
+        {(group) => (
+          <View class="mt-3 flex-row items-center gap-1.5 rounded-full border border-border py-0.5 pl-2.5 pr-1">
+            <If when={group().icon} else={<Icon name="folder" size="sm" />}>
+              {(mark) => <ProjectIcon name={group().name} mark={mark()} size="xs" />}
+            </If>
+            <Text class="max-w-64 truncate text-xs text-muted-foreground">{`In group ${group().name}`}</Text>
+            <Button size="icon-micro" variant="ghost-muted" icon="x" hint="Start it on its own" onPress={() => setDraftGroup(keyOf(props), null)} />
+          </View>
+        )}
+      </If>
     </View>
   );
 }

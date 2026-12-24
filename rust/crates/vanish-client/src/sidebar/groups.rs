@@ -10,13 +10,12 @@ use std::collections::BTreeSet;
 use crate::contracts::{DateTimeUtc, ProjectIconOverride, ThreadGroup};
 use crate::{ChatKey, ServerKey, ServerSnapshot, ThreadCommand};
 
+use super::act::Commands;
 use super::menu::joinable_groups;
 use super::model::{GroupRow, Millis, Section};
 use super::pins;
 use super::thread::Thread;
 use super::world::World;
-
-type Commands = Vec<(ChatKey, ThreadCommand)>;
 
 /// A typed group name as servers take it; None when nothing is left of it.
 #[must_use]
@@ -220,7 +219,106 @@ fn put(world: &World, chats: &[ChatKey], group: &ThreadGroup) -> Commands {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
+    use super::super::sample::{HOUR, NOW, at, chat, home, with_groups};
+    use super::super::{ListOptions, RowBody, build};
     use super::*;
+
+    /// Two threads of the group "Release", an archived one, and one without a group.
+    fn servers() -> [ServerSnapshot; 1] {
+        let group = json!({ "id": "g", "name": "Release" });
+        [with_groups(home(&[
+            ("one", json!({ "group": group })),
+            ("two", json!({ "group": group })),
+            ("old", json!({ "group": group, "archivedAt": at(-HOUR) })),
+            ("alone", json!({})),
+        ]))]
+    }
+
+    fn threads(commands: &Commands) -> Vec<&str> {
+        commands.iter().map(|(chat, _)| &*chat.thread).collect()
+    }
+
+    /// The only group heading of the list.
+    fn heading(servers: &[ServerSnapshot]) -> GroupRow {
+        let options = ListOptions {
+            now: NOW,
+            settled_open: true,
+            settled_shown: 9,
+            ..ListOptions::default()
+        };
+        let rows = build(servers, &options).rows.into_iter();
+        let mut groups = rows.filter_map(|row| match row.body {
+            RowBody::Group(group) => Some(group),
+            _ => None,
+        });
+        let group = groups.next().unwrap();
+        assert!(groups.next().is_none());
+        group
+    }
+
+    #[test]
+    fn a_typed_name_finds_the_group_that_has_it() {
+        let servers = servers();
+        let chats = [chat("one"), chat("alone")];
+        let group = |id: &str, name: &str| {
+            ThreadCommand::SetGroup(Some(ThreadGroup {
+                id: id.to_owned(),
+                name: name.to_owned(),
+                icon: None,
+            }))
+        };
+        // The first is in it already.
+        let commands = add(&servers, &chats, " release ", "new");
+        assert_eq!(commands, [(chat("alone"), group("g", "Release"))]);
+        assert_eq!(join(&servers, &chats, "g"), commands);
+        assert!(join(&servers, &chats, "gone").is_empty());
+        let commands = add(&servers, &chats, "Other", "new");
+        assert_eq!(threads(&commands), ["one", "alone"]);
+        assert_eq!(commands[0].1, group("new", "Other"));
+        assert_eq!(threads(&leave(&servers, &chats)), ["one"]);
+    }
+
+    #[test]
+    fn a_change_of_a_group_covers_its_archived_threads() {
+        let servers = servers();
+        let commands = edit(&servers, "g", "Launch", None);
+        assert_eq!(threads(&commands), ["one", "two", "old"]);
+        assert!(edit(&servers, "g", "Release", None).is_empty());
+        assert!(edit(&servers, "g", " ", None).is_empty());
+        assert_eq!(threads(&dissolve(&servers, "g")), ["one", "two", "old"]);
+    }
+
+    #[test]
+    fn a_heading_acts_on_the_threads_under_it() {
+        let servers = servers();
+        let heading = heading(&servers);
+        assert_eq!(heading.section, Section::Active);
+        let hidden = BTreeSet::new();
+        assert_eq!(pin(&servers, &hidden, &heading).len(), 2);
+        assert_eq!(settle(&servers, &heading).len(), 2);
+        assert!(can_snooze(&servers, &heading, NOW));
+        assert_eq!(snooze(&heading, at(HOUR)).len(), 2);
+    }
+
+    #[test]
+    fn a_settled_heading_opens_its_threads_again() {
+        let group = json!({ "id": "g", "name": "Release" });
+        let settled = json!({
+            "group": group,
+            "settledOverride": "settled",
+            "settledAt": at(-HOUR),
+        });
+        let servers = [with_groups(home(&[("one", settled)]))];
+        let heading = heading(&servers);
+        assert_eq!(heading.section, Section::Settled);
+        assert!(pin(&servers, &BTreeSet::new(), &heading).is_empty());
+        let open = ThreadCommand::Unsettle {
+            restore_unsettled_at: None,
+        };
+        assert_eq!(settle(&servers, &heading), [(chat("one"), open)]);
+    }
 
     #[test]
     fn names_are_cleaned() {

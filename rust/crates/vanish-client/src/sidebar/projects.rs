@@ -258,7 +258,7 @@ impl<'a> Directory<'a> {
     /// The time each group is ordered by: its newest thread's, else its own.
     pub fn times(&self, world: &World, order: ProjectOrder) -> Vec<Option<Millis>> {
         let mut times: Vec<Option<Millis>> = vec![None; self.groups.len()];
-        for (_, thread) in world.listed() {
+        for (_, thread) in world.listed(|_| true) {
             if let Some(group) = self.group_of(thread) {
                 let time = match order {
                     ProjectOrder::Created => thread.created(),

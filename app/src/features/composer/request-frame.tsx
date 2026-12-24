@@ -3,7 +3,7 @@ import { cleanup, effect, keymap, Text, View, type JSX } from "nsh";
 import { Button, Icon, Kbd, type ButtonVariant, type IconName } from "../../ui";
 import { keyContext } from "../../shell/api";
 import type { AgentRequest, Composing } from "./data";
-import type { ComposerState } from "./state";
+import { hasKeys, type ComposerState } from "./state";
 
 /** After an answer the next request takes no number key for this long: a second press of the
  *  same key was meant for the first. */
@@ -15,17 +15,19 @@ export interface RequestCardProps {
   request: AgentRequest;
   /** An answer is on its way, or none can be given. */
   disabled: boolean;
-  /** How a number key reads now: "1", or "alt+1" while the text field has the focus. */
-  keyFor: (index: number) => string;
+  /** How a number key reads now: "1", or "alt+1" while the text field has the focus. None while
+   *  another composer of the window has the keys. */
+  keyFor: (index: number) => string | undefined;
   /** Folds the card away to read what is behind it. */
   onFold: () => void;
 }
 
 /** Runs `choose` for the keys 1 to 9 while no text is written anywhere, and with Alt in the
  *  message field. A digit typed into a terminal or another field never answers. */
-export function useNumberKeys(count: () => number, choose: (index: number) => void) {
+export function useNumberKeys(data: Composing, count: () => number, choose: (index: number) => void) {
+  const mine = hasKeys(data);
   effect(() => {
-    const keys = Math.min(9, count());
+    const keys = mine() ? Math.min(9, count()) : 0;
     const inField = keyContext("composerFocus");
     if (keys === 0 || (!inField && ["editableFocus", "terminalFocus", "previewFocus", "modelPickerOpen"].some(keyContext))) return;
     const shown = Date.now();
@@ -51,7 +53,7 @@ export function KeyButton(props: {
   return (
     <Button size="sm" variant={props.variant ?? "outline"} icon={props.icon} disabled={props.disabled} hint={props.hint} accessibilityLabel={props.label} onPress={props.onPress}>
       <Text class="truncate text-sm font-medium">{props.label}</Text>
-      {props.keys ? <Kbd keys={props.keys} variant={props.variant === "default" ? "on-primary" : "default"} /> : null}
+      <If when={props.keys}><Kbd keys={props.keys} variant={props.variant === "default" ? "on-primary" : "default"} /></If>
     </Button>
   );
 }
@@ -68,6 +70,8 @@ export function RequestFrame(props: {
   footer?: JSX.Element;
   problem?: string | null;
 }) {
+  // Read once: every read makes its buttons.
+  const footer = props.footer;
   return (
     <View class="gap-2.5 px-3 pb-3 pt-2.5">
       <View class="min-h-6 flex-row items-center gap-2">
@@ -75,19 +79,19 @@ export function RequestFrame(props: {
         <Text class="shrink truncate text-sm font-medium text-foreground" role="header">
           {props.title}
         </Text>
-        {props.note ? <Text class="min-w-0 shrink truncate text-sm text-muted-foreground">{props.note}</Text> : null}
+        <If when={props.note}><Text class="min-w-0 shrink truncate text-sm text-muted-foreground">{props.note}</Text></If>
         <View class="flex-1" />
         {props.actions}
         <Button variant="ghost-muted" size="icon-xs" icon="chevron-down" accessibilityLabel="Fold away" hint="Fold away" onPress={props.onFold} />
       </View>
       {props.children}
-      {props.problem ? (
+      <If when={props.problem}>
         <View class="flex-row items-center gap-1.5" role="alert">
           <Icon name="circle-alert" size="sm" tone="destructive" />
           <Text class="min-w-0 flex-1 text-xs text-destructive-foreground">{props.problem}</Text>
         </View>
-      ) : null}
-      {props.footer ? <View class="flex-row flex-wrap items-center gap-2">{props.footer}</View> : null}
+      </If>
+      <If when={footer}><View class="flex-row flex-wrap items-center gap-2">{footer}</View></If>
     </View>
   );
 }

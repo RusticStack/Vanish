@@ -1,8 +1,12 @@
 // Where the user writes to the agents, and where the agents' requests are answered.
 import { computed, cleanup, effect, signal, Text, untracked, View, type PasteEvent, type ViewRef } from "nsh";
+import { currentWindow } from "nsh/desktop";
+import { Live } from "vanish-native";
 import { Button, cx, editableFocus, Icon, toast } from "../../ui";
 import {
   attempt,
+  chatWidths,
+  currentChat,
   draft,
   draftContexts,
   draftKey,
@@ -16,6 +20,10 @@ import {
   shortcutFor,
   type ChatProps,
 } from "../../shell/api";
+import { scrollChat } from "../../shell/chat-scroll";
+import { chatLink, draggedChat } from "../../shell/composer";
+import { setNextModel } from "../../shell/next-model";
+import { BranchNotice } from "../../shell/git";
 import { AddSecretDialog } from "./add-secret";
 import { AttachmentStrip } from "./attachments";
 import { composing, provideComposing, type NewFile, type Notice, type QueuedMessage, type Stashed, type Suggestion, type Target } from "./data";
@@ -24,26 +32,27 @@ import { fixtureComposing } from "./fixture";
 import { AttachButton, PermissionMenu, PlanSwitch, RoundButton, StopButton, UsageMeter } from "./footer";
 import { deliveryFor, LARGE_PASTE, tokenText, tooLong } from "./logic";
 import { ModelPicker } from "./model-picker";
-import { editKey, outbox, type Intent } from "./outbox";
+import { nativeComposing } from "./native";
+import { editKey, outbox, sideChatStarted, type Intent } from "./outbox";
 import { questionFlow } from "./question";
 import { GoalLine, Notices, Queue } from "./queue";
 import { Requests } from "./requests";
 import { StashButton } from "./stash";
-import { appendDraft, composerState, frontRequest, typingGate } from "./state";
+import { appendDraft, composerState, frontRequest, hasKeys, takeKeys, typingGate } from "./state";
 import { Strip } from "./strip";
 import { SuggestionList, suggestions } from "./suggestions";
 
-provideComposing(fixtureComposing);
+provideComposing(Live.fixtures() ? fixtureComposing : nativeComposing);
 
 /** A lost connection is mentioned after this long: most come back sooner. */
 const OFFLINE_AFTER = 2_000;
 
 export function Composer(props: ChatProps) {
   const key = computed(() => draftKey(props));
-  return <Each of={[key()]} key={(value) => value}>{(value) => <ChatComposer composerKey={value()} target={untracked(() => ({ chat: props.chat, server: props.server, projectId: props.projectId }))} />}</Each>;
+  return <Each of={[key()]} key={(value) => value}>{(value) => <ChatComposer composerKey={value()} embedded={props.embedded ?? false} target={untracked(() => ({ chat: props.chat, server: props.server, projectId: props.projectId }))} />}</Each>;
 }
 
-function ChatComposer(props: { composerKey: string; target: Target }) {
+function ChatComposer(props: { composerKey: string; target: Target; embedded: boolean }) {
   const { target, composerKey: key } = props;
   const data = composing(target);
   const state = composerState(key);
@@ -84,6 +93,11 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
     queueMicrotask(() => (now ? card?.focus() : focusField()));
   });
 
+  effect(() => {
+    const chosen = data.selection();
+    if (target.chat) setNextModel(target.chat, chosen && !state.fresh() ? { instance: chosen.instanceId, model: chosen.model } : null);
+  });
+
   // The text: the chat's own draft, the answer of the question in front, or a waiting message.
   const textKey = computed(() => question()?.draftKey() ?? (state.editing() ? editKey(state.editing()!) : key));
   const text = () => draft(textKey());
@@ -110,9 +124,15 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
     out.send(intent);
   };
 
+  // The composer of the page, not of the side chat beside it.
+  const main = untracked(currentChat);
+  const beside = currentWindow().id === "main" && main !== null && !(main.server === target.chat?.server && main.thread === target.chat.thread);
+  const justStarted = beside && sideChatStarted(key);
+
   // An open chat is ready to be written to, or its request to be answered.
   queueMicrotask(() => {
-    if (untracked(editableFocus)) return;
+    if (justStarted) return focusField();
+    if (beside || untracked(editableFocus)) return;
     if (card && untracked(front)) card.focus();
     else focusField();
   });
@@ -196,7 +216,7 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
     queueMicrotask(focusField);
   };
 
-  const canStash = () => !literal() && (draft(key).trim() !== "" || data.attachments().length > 0);
+  const canStash = computed(() => !literal() && (/\S/.test(draft(key)) || data.attachments().length > 0));
   const stash = async () => {
     const text = untracked(() => draft(key));
     setDraft(key, "");
@@ -215,7 +235,7 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
   const offline = signal(false);
   effect(() => {
     if (data.connected()) {
-      offline.set(false);
+      if (untracked(offline)) offline.set(false);
       return;
     }
     const timer = setTimeout(() => offline.set(true), OFFLINE_AFTER);
@@ -243,8 +263,8 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
   // The button at the end.
   const running = () => data.turn().phase !== "idle";
   const stopping = () => data.turn().phase === "stopping" && !data.turn().stopTimedOut;
-  const hasContent = () => (literal() ? text().trim() !== "" : out.hasContent());
-  const refuses = () => approvals().length > 0 && draft(key).trim() !== "";
+  const hasContent = computed(() => (literal() ? /\S/.test(text()) : out.hasContent()));
+  const refuses = computed(() => approvals().length > 0 && /\S/.test(draft(key)));
   const offersCompaction = () => data.compaction() !== null && !literal() && !state.fresh() && !running();
   const hint = () => {
     const asked = front();
@@ -272,11 +292,20 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
     return { icon: "corner-up-right", label: "Steer", hint: why ?? "Send into the running turn. Ctrl-click sends it after the turn.", disabled };
   });
 
-  provideKeyContext("composerFocus", fieldFocused);
-  provideKeyContext("composerEmpty", () => fieldFocused() && !question() && !state.editing() && !out.hasContent());
-  provideKeyContext("turnRunning", running);
-  provideKeyContext("draftThreadRoute", () => fieldFocused() && target.chat === null);
-  registerRegion("composer", focusField);
+  const useKeys = takeKeys(data, !beside || justStarted);
+  const mine = hasKeys(data);
+  provideKeyContext("composerFocus", fieldFocused, mine);
+  provideKeyContext("composerEmpty", () => fieldFocused() && !question() && !state.editing() && !out.hasContent(), mine);
+  provideKeyContext("turnRunning", running, mine);
+  provideKeyContext("draftThreadRoute", () => fieldFocused() && target.chat === null, mine);
+  effect(() => {
+    if (!mine()) return;
+    registerRegion("composer", (typed) => {
+      focusField();
+      if (typed === "paste") field?.paste();
+      else if (typed) field?.insert(typed.text);
+    }, fieldFocused);
+  });
   const stop = () => {
     if (!untracked(stopping)) void attempt("Could not stop the agent", data.stop());
   };
@@ -293,35 +322,57 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
     { id: "thread.editQueuedMessage", title: "Edit the last waiting message", icon: "pencil", enabled: () => data.queue().length > 0 && !question() && !state.editing(), run: () => edit(data.queue().at(-1)!) },
     { id: "composer.stash", title: "Put the prompt aside", icon: "bookmark", enabled: canStash, run: () => void stash() },
     { id: "composer.focus", title: "Write a message", icon: "square-pen", run: focusField },
-  ]);
+  ], mine);
+  // A side chat has none of its own.
+  if (target.chat && !beside)
+    registerCommands([{ id: "composer.sideChat", title: "Start a side chat", icon: "messages-square", enabled: data.started, run: () => void out.sideChat("") }]);
 
   const onEnter = () => {
     if (untracked(out.held)) return;
     send("send");
   };
 
+  // Its agent reads a dropped chat by the link, which reaches only chats of its own server.
+  const droppable = (value: unknown) => {
+    const dropped = draggedChat(value);
+    if (!dropped || dropped.chat.server !== target.server || dropped.chat.thread === target.chat?.thread) return null;
+    return untracked(() => question()?.question().allowCustomAnswer ?? true) ? dropped : null;
+  };
+  const chatOver = signal(false);
+
   return (
     <View
-      class="items-center px-6 pb-4"
+      class={cx("items-center px-3 pb-4", !props.embedded && "sm:px-12")}
       onFileDrop={(event) => {
         const files: NewFile[] = event.uris.map((uri) => ({ path: pathOf(uri) }));
         if (files.length > 0) attach(files);
         else if (event.links.length > 0) field?.insert(event.links.join(" "));
         focusField();
       }}
+      canDrop={(value: unknown) => droppable(value) !== null}
+      onDragOver={() => chatOver.set(true)}
+      onDragLeave={() => chatOver.set(false)}
+      onDrop={(event: { value: unknown }) => {
+        chatOver.set(false);
+        const dropped = droppable(event.value);
+        if (dropped) field?.insertWord(chatLink(dropped.chat, dropped.title));
+        focusField();
+      }}
+      onFocusIn={useKeys}
       testID="composer"
     >
-      <View class="w-full max-w-184">
+      <View class={cx("w-full", chatWidths[setting("chatWidth")])}>
         <Notices notices={notices()} onAct={act} />
         <If when={!question()}>
           <GoalLine data={data} />
           <Queue data={data} editing={state.editing()} onEdit={edit} />
         </If>
         <Requests data={data} state={state} requests={waiting()} fieldFocused={fieldFocused()} onCard={(made) => (card = made)} />
+        <If when={target.chat}>{(chat) => <BranchNotice chat={chat()} typed={hasContent()} />}</If>
         <View
           ref={(made: ViewRef) => box.set(made)}
           onLayout={(event) => width.set(event.bounds.size.width)}
-          class={cx("rounded-2xl border bg-card", fieldFocused() ? "border-ring/50" : "border-border")}
+          class={cx("rounded-2xl border bg-card", chatOver() ? "border-primary" : fieldFocused() ? "border-ring/50" : "border-border")}
         >
           <If when={!literal()}>
             <AttachmentStrip
@@ -362,6 +413,7 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
                   question()?.typed(typed);
                 }}
                 onEnter={onEnter}
+                onScrollChat={(to) => scrollChat(target.chat, to)}
                 onLeave={(step) => {
                   if (step === 1) afterField?.focus();
                   else if (card) card.focus();
@@ -377,22 +429,21 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
               />
             )}
           </Each>
-          {length() ? (
+          <If when={length()}>
             <View class="flex-row items-center gap-1.5 px-4 pt-1" role="alert">
               <Icon name="circle-alert" size="sm" tone="destructive" />
               <Text class="min-w-0 flex-1 text-xs text-destructive-foreground">{length()}</Text>
             </View>
-          ) : null}
+          </If>
           <View class="min-h-11 flex-row items-center gap-1 px-2 pb-2 pt-1">
-            {question() ? (
-              question()!.index() > 0 ? <Button variant="ghost-muted" size="sm" icon="arrow-left" label="Previous" accessibilityLabel="Previous question" onPress={question()!.back} /> : null
-            ) : (
-              <>
-                <AttachButton ref={(view) => (afterField = view)} disabled={state.editing() !== null} onFiles={attach} onClosed={focusField} />
-                <PlanSwitch data={data} disabled={false} />
-                <StashButton data={data} onTake={(entry) => void unstash(entry)} onClosed={focusField} />
-              </>
-            )}
+            <If when={!question()}>
+              <AttachButton data={data} ref={(view) => (afterField = view)} disabled={state.editing() !== null} onFiles={attach} onClosed={focusField} />
+              <PlanSwitch data={data} disabled={false} />
+              <StashButton data={data} onTake={(entry) => void unstash(entry)} onClosed={focusField} />
+            </If>
+            <If when={(question()?.index() ?? 0) > 0}>
+              <Button variant="ghost-muted" size="sm" icon="arrow-left" label="Previous" accessibilityLabel="Previous question" onPress={() => question()?.back()} />
+            </If>
             <View class="min-w-0 flex-1" />
             <If when={!question()}>
               <UsageMeter data={data} />
@@ -401,45 +452,52 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
               </View>
               {target.chat ? <PermissionMenu data={data} size="sm" disabled={false} onClosed={focusField} /> : null}
             </If>
-            {offersCompaction() ? (
+            <If when={offersCompaction()}>
               <Button
                 variant="ghost-muted"
                 size="sm"
                 icon="minimize-2"
-                label={`${state.keepHistory() ? "Keep" : "Compact"} ${tokenText(data.compaction()!)}`}
+                label={`${state.keepHistory() ? "Keep" : "Compact"} ${tokenText(data.compaction() ?? 0)}`}
                 selected={!state.keepHistory()}
-                accessibilityLabel={`Compact ${tokenText(data.compaction()!)} tokens of history before sending`}
+                accessibilityLabel={`Compact ${tokenText(data.compaction() ?? 0)} tokens of history before sending`}
                 hint={state.keepHistory() ? "The next message sends the whole history. Press to summarize it first." : "The next message summarizes the history first, which uses less of your limit. Press to keep all of it."}
                 onPress={() => state.keepHistory.update((on) => !on)}
               />
-            ) : null}
-            {running() ? <StopButton stopping={stopping()} disabled={stopping() || !data.connected()} onPress={stop} /> : null}
-            {button() && question() ? (
-              <Button
-                variant="default"
-                size="sm"
-                label={state.answered().has(front()!.id) ? "Submitting…" : button()!.label}
-                hint={button()!.disabled ? undefined : button()!.hint}
-                disabled={button()!.disabled}
-                onPress={() => {
-                  send("send");
-                  focusField();
-                }}
-              />
-            ) : button() ? (
-              <RoundButton
-                icon={button()!.icon}
-                label={button()!.label}
-                hint={button()!.hint}
-                keys={running() ? shortcutFor("composer.sendAlternate") : undefined}
-                disabled={button()!.disabled || out.held() !== null}
-                busy={out.held() !== null || (state.sending() && !hasContent())}
-                onPress={(modified) => {
-                  send(modified ? (target.chat === null ? "background" : "alternate") : "send");
-                  focusField();
-                }}
-              />
-            ) : null}
+            </If>
+            <If when={running()}>
+              <StopButton stopping={stopping()} disabled={stopping() || !data.connected()} onPress={stop} />
+            </If>
+            <If when={question() ? button() : null}>
+              {(shown) => (
+                <Button
+                  variant="default"
+                  size="sm"
+                  label={state.answered().has(front()?.id ?? "") ? "Submitting…" : shown().label}
+                  hint={shown().disabled ? undefined : shown().hint}
+                  disabled={shown().disabled}
+                  onPress={() => {
+                    send("send");
+                    focusField();
+                  }}
+                />
+              )}
+            </If>
+            <If when={question() ? null : button()}>
+              {(shown) => (
+                <RoundButton
+                  icon={shown().icon}
+                  label={shown().label}
+                  hint={shown().hint}
+                  keys={running() ? shortcutFor("composer.sendAlternate") : undefined}
+                  disabled={shown().disabled || out.held() !== null}
+                  busy={out.held() !== null || (state.sending() && !hasContent())}
+                  onPress={(modified) => {
+                    send(modified ? (target.chat === null ? "background" : "alternate") : "send");
+                    focusField();
+                  }}
+                />
+              )}
+            </If>
           </View>
         </View>
         {target.chat === null ? <Strip target={target} data={data} onClosed={focusField} /> : null}

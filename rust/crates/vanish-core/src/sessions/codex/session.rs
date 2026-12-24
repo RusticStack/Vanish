@@ -296,16 +296,17 @@ impl CodexSession {
                 background_compaction: background,
             });
             options.reasoning_effort = reasoning_effort(&models, &input.model_selection);
-            codex
+            let resumed = codex
                 .resume_thread(&self.native_id, &options)
                 .await
                 .map_err(text_of)?;
             let loaded = LoadedConfig {
                 servers: names.all().iter().cloned().collect(),
                 background_compaction: background,
-                has_t3_mcp: mcp.is_some(),
+                has_vanish_mcp: mcp.is_some(),
             };
             self.with(move |state| {
+                state.thread_resumed(&resumed);
                 if let Some(session) = state.sessions.get_mut(&token) {
                     session.loaded = loaded;
                 }
@@ -420,13 +421,16 @@ impl CodexSession {
         // Sent now: a dropped call still has to register the turn Codex starts.
         unsent.input = None;
         let started = match self.codex() {
-            Ok(codex) => codex.start_turn(request.options).await.map_err(text_of),
+            Ok(codex) => codex
+                .start_turn_reported(request.options)
+                .await
+                .map_err(text_of),
             Err(error) => Err(error),
         };
         let answered = match started {
-            Ok(turn_id) => {
+            Ok(turn) => {
                 let input = Arc::clone(&input);
-                self.with(move |state| state.start_answered(token, &turn_id, &input, &previous))
+                self.with(move |state| state.start_answered(token, &turn, &input, &previous))
                     .await?
             }
             Err(error) => Err(error),
@@ -1435,10 +1439,12 @@ impl CodexSession {
                     .settings()
                     .background_compaction_enabled,
             });
-            codex
+            let resumed = codex
                 .resume_thread(&native, &options)
                 .await
                 .map_err(text_of)?;
+            self.with(move |state| state.thread_resumed(&resumed))
+                .await?;
         }
         match &kept {
             Some(kept) => codex.revert_after(&native, kept, reverted.len()).await,
@@ -1460,7 +1466,18 @@ impl CodexSession {
     }
 
     async fn branch(&self, input: ForkInput) -> Result<OrchestrationV2ProviderThread, Cause> {
-        let source = self.provider_thread().await?;
+        let session_id = self.provider_thread().await?.provider_session_id;
+        let source = input.source_provider_thread.clone();
+        let native_source = source
+            .native_thread_ref
+            .as_ref()
+            .and_then(|native| native.native_id.clone())
+            .ok_or_else(|| {
+                format!(
+                    "Provider thread {} has no native thread id.",
+                    source.id.as_str()
+                )
+            })?;
         // Codex's lastTurnId is inclusive and omits later turns atomically, so it is preferred
         // over reverting the copy.
         let mut last_turn = None;
@@ -1516,7 +1533,7 @@ impl CodexSession {
             background_compaction: background,
         });
         let fork = codex
-            .fork_thread(&self.native_id, last_turn.as_deref(), &options)
+            .fork_thread(&native_source, last_turn.as_deref(), &options)
             .await
             .map_err(text_of)?;
         if drop > 0 {
@@ -1529,7 +1546,7 @@ impl CodexSession {
                     "Cannot fork Codex thread {} at provider turn {}: the source turn has no \
                      native Codex turn reference, and the forked thread uses legacy history \
                      which Codex 0.156 cannot revert.",
-                    self.native_id,
+                    native_source,
                     input
                         .provider_turn_id
                         .as_ref()
@@ -1549,7 +1566,7 @@ impl CodexSession {
             "id": ids::provider_thread(driver, None, &fork.id),
             "driver": driver,
             "providerInstanceId": self.shared.config.instance_id,
-            "providerSessionId": source.provider_session_id,
+            "providerSessionId": session_id,
             "appThreadId": input.target_thread_id,
             "ownerNodeId": input.owner_node_id,
             "nativeThreadRef": strong_ref(driver, &fork.id),
@@ -1696,7 +1713,8 @@ fn work(turn: &Turn) -> Work {
     Work {
         turn_id: turn.native_id.clone(),
         native_thread_id: turn.native_thread_id.clone(),
-        active: turn.is_active(),
+        // One Codex was already told to stop is not told again.
+        active: turn.is_active() && !turn.interrupting,
         processes: processes(turn),
     }
 }
@@ -1775,10 +1793,11 @@ impl State {
     fn start_answered(
         &mut self,
         token: u64,
-        turn_id: &str,
+        turn: &vanish_codex::StartedTurn,
         input: &Arc<TurnInput>,
         previous: &HashMap<String, RunAttemptId>,
     ) -> Result<(), Cause> {
+        let turn_id = turn.id.as_str();
         let attempt = previous
             .get(turn_id)
             .or_else(|| self.turns.get(turn_id).map(|turn| &turn.input.attempt_id));
@@ -1795,8 +1814,9 @@ impl State {
             .and_then(|session| session.turns.pending.as_ref())
             .is_some_and(|pending| Arc::ptr_eq(&pending.input, input));
         if ours {
-            let now = self.now();
-            self.register_root_turn(token, turn_id, now, false);
+            let started_at = super::open::seconds(turn.started_at, self.now());
+            // A turn Codex has queued can only be interrupted once it reports the start.
+            self.register_root_turn(token, turn_id, started_at, turn.started_at.is_some());
         }
         Ok(())
     }
@@ -1871,6 +1891,7 @@ impl State {
         record.token_usage = None;
         let running = turn.record_update(record.clone());
         self.emit(token, running);
+        self.emit_goal_update(token, false);
         if let Some(reply) = reply {
             let updates = turn.answer(&native_id, &reply, true, false, false, now);
             self.emit_all(token, updates);
@@ -2365,9 +2386,9 @@ impl ProviderSession for CodexSession {
         input: ForkInput,
     ) -> BoxFuture<'_, ProviderResult<OrchestrationV2ProviderThread>> {
         Box::pin(async move {
-            let source = self.provider_thread().await.map(|thread| thread.id);
+            let source = input.source_provider_thread.id.clone();
             self.branch(input).await.map_err(|cause| {
-                let id = source.as_ref().map_or("", |id| id.as_str());
+                let id = source.as_str();
                 failed(
                     ProviderErrorKind::ForkThread,
                     format!("Failed to fork codex provider thread {id}."),

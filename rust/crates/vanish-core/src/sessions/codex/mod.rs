@@ -59,6 +59,10 @@ pub struct CodexConfig {
     /// The instance runs on a ChatGPT plan signed in to this app: no service tiers and no
     /// native subagents.
     pub subscription_sharing: bool,
+    /// Instances with the same key resume each other's threads: `codex:home:<shared home>`.
+    pub continuation_key: String,
+    /// False for an instance the user turned off.
+    pub enabled: bool,
 }
 
 /// What the bridge needs from the server around it.
@@ -71,7 +75,7 @@ pub trait CodexHost: McpSessions + 'static {
         Box::pin(Codex::spawn(launch))
     }
 
-    /// Saves an approved T3 tool for its project. `false` when it could not be saved.
+    /// Saves an approved Vanish tool for its project. `false` when it could not be saved.
     fn remember_tool_approval(&self, approval: CodexMcpToolApproval) -> BoxFuture<'_, bool> {
         let _ = approval;
         Box::pin(std::future::ready(false))
@@ -154,6 +158,14 @@ impl ProviderAdapter for CodexAdapter {
 
     fn capabilities(&self) -> OrchestrationV2ProviderCapabilities {
         CAPABILITIES.clone()
+    }
+
+    fn continuation_key(&self) -> Option<String> {
+        Some(self.shared.config.continuation_key.clone())
+    }
+
+    fn enabled(&self) -> bool {
+        self.shared.config.enabled
     }
 
     fn open(&self, request: OpenSession) -> BoxFuture<'_, ProviderResult<Opened>> {

@@ -10,17 +10,27 @@ test("a server from the ssh config is looked at, then added; the password goes t
   await app.waitFor("role:dialog[Sign in to deploy@10.0.4.17]");
   await app.type("label:deploy@10.0.4.17's password:", "wrong");
   await app.submit("label:deploy@10.0.4.17's password:");
-  await app.waitFor("The server refused the sign-in. Check the user name and the password.");
-  expect(app.value("label:Server")).toBe("orchard-prod");
-  await app.press("role:button[Continue]");
-  await app.waitFor("label:deploy@10.0.4.17's password:");
+  await app.waitFor("The last answer was not accepted. Try again.");
+  expect(app.value("label:deploy@10.0.4.17's password:")).toBe("");
   await app.type("label:deploy@10.0.4.17's password:", "right");
   await app.submit("label:deploy@10.0.4.17's password:");
   await app.waitFor("role:dialog[Connect to deploy@10.0.4.17]");
   await app.waitFor("Ubuntu 24.04, x64");
   await app.press("role:button[Connect]");
   await app.waitFor("role:switch[Connect to orchard-prod]");
-  await app.waitFor("deploy@10.0.4.17 · Connected");
+  await app.waitFor("Connected · deploy@10.0.4.17");
+});
+
+test("the shortcuts of the first nine choose a server while the list is there", async () => {
+  const app = await page("connections");
+  await app.press("role:button[Add server]");
+  await app.waitFor("role:button[orchard-prod, deploy@10.0.4.17]");
+  await app.keyboard.press("mod+1");
+  expect(app.value("label:Server")).toBe("orchard-prod");
+  expect(app.value("label:User name")).toBe("deploy");
+  await app.clear("label:Server");
+  await app.type("label:Server", "10.9.9.9");
+  await app.waitFor("No server in your ssh config matches “10.9.9.9”. An address still works.");
 });
 
 test("an unknown host key is never accepted by the app", async () => {
@@ -39,16 +49,59 @@ test("a server that does not answer says what was tried and what to do", async (
   await app.waitFor("gpu.lantern.example answers on port 22");
   await app.waitFor("What to try");
   await app.press("role:button[Try now]");
-  await app.waitFor("ada@gpu.lantern.example · Connected");
+  await app.waitFor("Connected · ada@gpu.lantern.example");
   expect(app.shows("gpu-box does not answer.")).toBe(false);
 });
 
 test("an older server is updated", async () => {
   const app = await page("connections");
-  await app.waitFor("ada@build.harbor.example:2222 · Connected · v0.0.9");
+  await app.waitFor("Connected · ada@build.harbor.example:2222 · v0.0.9");
   await app.press("role:button[Update Vanish on build]");
-  await app.waitFor("ada@build.harbor.example:2222 · Connected");
+  await app.waitFor("Connected · ada@build.harbor.example:2222");
   await app.waitUntil(() => !app.shows("role:button[Update Vanish on build]"));
+});
+
+test("a computer is shown as what its owner chose", async () => {
+  const app = await page("connections");
+  await app.press("role:button[More for build]");
+  await app.press("role:menuitem[Icon]");
+  await app.waitFor("detected");
+  await app.press("role:menuitemcheckbox[Workstation]");
+  const closed = () => app.waitUntil(() => !app.shows("role:menuitem[Icon]"));
+  await closed();
+  await app.press("role:button[More for build]");
+  await app.press("role:menuitem[Icon]");
+  const ticked = (name: string) => app.accessibility("role:menuitemcheckbox[" + name + "]")?.checked;
+  expect([ticked("Workstation"), ticked("Cloud VM")]).toEqual(["true", "false"]);
+  await app.press("role:menuitemcheckbox[Cloud VM]");
+  await closed();
+  await app.press("role:button[More for gpu-box]");
+  await app.press("role:menuitem[Icon]");
+  await app.waitFor("Connect to this computer to change its icon.");
+});
+
+test("this computer gets a name, and its own back", async () => {
+  const app = await page("connections");
+  await app.press("role:button[More for this computer]");
+  await app.press("role:menuitem[Rename…]");
+  await app.clear("label:Name");
+  await app.type("label:Name", "Workshop");
+  await app.submit("label:Name");
+  await app.waitFor("Workshop");
+  await app.waitUntil(() => !app.shows("role:menuitem[Rename…]"));
+  await app.press("role:button[More for this computer]");
+  await app.press("role:menuitem[Rename…]");
+  await app.clear("label:Name");
+  await app.press("role:button[Rename]");
+  await app.waitFor("DESK");
+});
+
+test("an agent of one's own gets the address and a ready command", async () => {
+  const app = await page("connections");
+  await app.press("role:button[Copy the address for agents]");
+  await app.waitUntil(() => app.clipboard() === "http://127.0.0.1:4711/mcp");
+  await app.press("role:button[Copy the command for Claude Code]");
+  await app.waitUntil(() => app.clipboard() === 'claude mcp add --transport http vanish http://127.0.0.1:4711/mcp --header "x-vanish-app: 1"');
 });
 
 test("removing a server asks first and says what stays", async () => {
@@ -64,4 +117,12 @@ test("without Tailscale the page says how to get it", async () => {
   const app = await page("connections", { connections: "no-tailscale" });
   await app.waitFor("role:button[Get Tailscale]");
   expect(app.shows("Your other computers")).toBe(false);
+});
+
+test("a list that could not be read is tried again", async () => {
+  const app = await page("connections", { connections: "failed" });
+  await app.waitFor("Computers could not be loaded");
+  await app.waitFor("Could not look for computers");
+  await app.press("role:button[Try again]");
+  await app.waitFor("Your other computers");
 });

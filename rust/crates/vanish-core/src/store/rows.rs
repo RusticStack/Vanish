@@ -256,6 +256,12 @@ pub(super) fn item_columns(item: &OrchestrationV2TurnItem) -> ItemColumns<'_> {
     })
 }
 
+/// Takes the messages of thread `?1` out of the search index, before their rows go.
+pub(super) const UNINDEX: [&str; 2] = [
+    "DELETE FROM search WHERE rowid IN (SELECT row FROM messages WHERE thread_id = ?1)",
+    "DELETE FROM search_cjk WHERE rowid IN (SELECT row FROM messages WHERE thread_id = ?1)",
+];
+
 pub(super) fn set_item_ordinal(item: &mut OrchestrationV2TurnItem, ordinal: u64) {
     any_item!(item, i => i.ordinal = ordinal);
 }
@@ -279,7 +285,7 @@ fn is_inline_output(body: &str) -> bool {
         return false;
     };
     // The names count with any one character between their words.
-    let rest = body[start + "\"toolname\":\"".len()..].as_bytes();
+    let rest = &body.as_bytes()[start + "\"toolname\":\"".len()..];
     [
         ["delegate", "task\""].as_slice(),
         &["send", "to", "user\""],

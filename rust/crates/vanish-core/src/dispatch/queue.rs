@@ -5,13 +5,14 @@ use std::sync::atomic::Ordering;
 
 use serde_json::{Map, Value, json};
 use vanish_contracts::{
-    DateTimeUtc, OrchestrationV2ConversationMessage as Message,
-    OrchestrationV2CreationSource, OrchestrationV2LatestVisibleMessageSummaryRole as Role,
-    OrchestrationV2NotificationSource, OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus,
-    OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus as ItemStatus,
-    OrchestrationV2TurnItemSystemNotice, RunId, ThreadId, lit,
+    DateTimeUtc, OrchestrationV2ConversationMessage as Message, OrchestrationV2CreationSource,
+    OrchestrationV2LatestVisibleMessageSummaryRole as Role, OrchestrationV2NotificationSource,
+    OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus, OrchestrationV2TurnItem,
+    OrchestrationV2TurnItemStatus as ItemStatus, OrchestrationV2TurnItemSystemNotice, RunId,
+    ThreadId, lit,
 };
 
+use super::command::Waiting;
 use super::{Dispatcher, Rewind, StartQueued};
 use crate::decide::delegation::is_unread_steer;
 use crate::decide::items::TurnItemExt;
@@ -63,7 +64,7 @@ impl Dispatcher {
         thread_id: &ThreadId,
         why: StartQueued,
     ) -> Result<(), Error> {
-        let _lock = self.state.threads.lock(thread_id.as_str()).await;
+        let _lock = self.lock_thread(thread_id).await;
         self.start_queued_locked(thread_id, why).await
     }
 
@@ -82,7 +83,8 @@ impl Dispatcher {
             Ok(()) => Ok(()),
             Err((queued_run_id, error)) => {
                 tracing::warn!(thread = %thread_id, %error, "queued run could not start");
-                self.fail_queued_start(thread_id, queued_run_id, error).await
+                self.fail_queued_start(thread_id, queued_run_id, error)
+                    .await
             }
         }
     }
@@ -181,10 +183,13 @@ impl Dispatcher {
             if let Err(error) = dispatcher.env.store.effect_settled(&effect_id).await {
                 tracing::warn!(thread = %thread_id, %error, "rewind not waited for");
             }
-            let _lock = dispatcher.state.threads.lock(thread_id.as_str()).await;
+            let _lock = dispatcher.lock_thread(&thread_id).await;
             {
                 let mut rewinds = dispatcher.rewinds();
-                if rewinds.get(&thread_id).is_none_or(|wait| wait.token != token) {
+                if rewinds
+                    .get(&thread_id)
+                    .is_none_or(|wait| wait.token != token)
+                {
                     return;
                 }
                 rewinds.remove(&thread_id);
@@ -238,7 +243,7 @@ impl Dispatcher {
     ///
     /// The store. A steer that cannot be queued again is logged.
     pub async fn requeue_unread_steers(&self, thread_id: &ThreadId) -> Result<(), Error> {
-        let _lock = self.state.threads.lock(thread_id.as_str()).await;
+        let _lock = self.lock_thread(thread_id).await;
         self.requeue_locked(thread_id, None).await
     }
 
@@ -307,9 +312,7 @@ impl Dispatcher {
                     renamed = true;
                     command.insert(
                         "commandId".to_owned(),
-                        Value::String(format!(
-                            "command:unread-steer-retry:{run_id}:{message_id}"
-                        )),
+                        Value::String(format!("command:unread-steer-retry:{run_id}:{message_id}")),
                     );
                 }
                 Err(Error::Projection { .. }) if !retried => retried = true,
@@ -327,7 +330,7 @@ impl Dispatcher {
                         cause: error.to_string(),
                     }
                 })?;
-            self.dispatch_locked(command, DispatchOptions::default(), None)
+            self.dispatch_locked(command, DispatchOptions::default(), Waiting::default())
                 .await?;
             Ok(())
         })
@@ -396,10 +399,11 @@ fn dropped(
     let thread_id = item.item_thread_id().clone();
     let meta = || -> Result<EventMeta, Error> {
         let id = ids.allocate(IdRequest::Event);
-        let id = vanish_contracts::EventId::new(id.as_str()).map_err(|error| Error::Projection {
-            thread_id: thread_id.clone(),
-            cause: Some(error.to_string()),
-        })?;
+        let id =
+            vanish_contracts::EventId::new(id.as_str()).map_err(|error| Error::Projection {
+                thread_id: thread_id.clone(),
+                cause: Some(error.to_string()),
+            })?;
         let mut meta = EventMeta::new(id, thread_id.clone(), now)
             .run(&run.id)
             .instance(&run.provider_instance_id);
@@ -408,34 +412,36 @@ fn dropped(
     };
     let mut cancelled = item.clone();
     cancelled.settle(ItemStatus::Cancelled, Some(now), now);
-    let notice = OrchestrationV2TurnItem::SystemNotice(Box::new(OrchestrationV2TurnItemSystemNotice {
-        deferred_work: None,
-        tool_non_execution_kind: None,
-        tool_surface: None,
-        tool_icon: None,
-        tool_source: None,
-        id: ids::run_signal_turn_item(&run.id, &format!("unread-steer:{}", message.id)),
-        thread_id: thread_id.clone(),
-        run_id: Some(run.id.clone()),
-        node_id: item.item_node_id().cloned(),
-        provider_thread_id: item.item_provider_thread_id().cloned(),
-        provider_turn_id: item.item_provider_turn_id().cloned(),
-        native_item_ref: None,
-        parent_item_id: None,
-        ordinal: item.item_ordinal(),
-        status: ItemStatus::Completed,
-        title: Some("Steer delivery not confirmed".to_owned()),
-        started_at: Some(now),
-        completed_at: Some(now),
-        updated_at: now,
-        r#type: lit::SystemNotice,
-        message: format!(
-            "The agent did not confirm reading your steer before Stop. It may not have been delivered. Resend it if needed: \"{}\"",
-            message.text
-        ),
-        level: None,
-        mcp_sign_in: None,
-    }));
+    let notice = OrchestrationV2TurnItem::SystemNotice(Box::new(
+        OrchestrationV2TurnItemSystemNotice {
+            deferred_work: None,
+            tool_non_execution_kind: None,
+            tool_surface: None,
+            tool_icon: None,
+            tool_source: None,
+            id: ids::run_signal_turn_item(&run.id, &format!("unread-steer:{}", message.id)),
+            thread_id: thread_id.clone(),
+            run_id: Some(run.id.clone()),
+            node_id: item.item_node_id().cloned(),
+            provider_thread_id: item.item_provider_thread_id().cloned(),
+            provider_turn_id: item.item_provider_turn_id().cloned(),
+            native_item_ref: None,
+            parent_item_id: None,
+            ordinal: item.item_ordinal(),
+            status: ItemStatus::Completed,
+            title: Some("Steer delivery not confirmed".to_owned()),
+            started_at: Some(now),
+            completed_at: Some(now),
+            updated_at: now,
+            r#type: lit::SystemNotice,
+            message: format!(
+                "The agent did not confirm reading your steer before Stop. It may not have been delivered. Resend it if needed: \"{}\"",
+                message.text
+            ),
+            level: None,
+            mcp_sign_in: None,
+        },
+    ));
     Ok(vec![
         meta()?.event(EventBody::TurnItemUpdated(Box::new(cancelled))),
         meta()?.event(EventBody::TurnItemUpdated(Box::new(notice))),
@@ -445,17 +451,21 @@ fn dropped(
 /// Where the message goes in the queue. Its first steer effect recorded which runs were queued
 /// before it was sent; a promoted message also stays behind only the runs queued before its own.
 fn follow_up(view: &View<'_>, thread_id: &ThreadId, unread: Unread) -> Result<FollowUp, Error> {
-    let steer = reads::first_steers(view.conn(), thread_id, std::slice::from_ref(&unread.message.id))?
-        .into_iter()
-        .next()
-        .and_then(|effect| match effect.request {
-            EffectRequest::ProviderTurnSteer {
-                model_selection,
-                steer_follow_up_after_run_ordinal,
-                ..
-            } => Some((model_selection, steer_follow_up_after_run_ordinal)),
-            _ => None,
-        });
+    let steer = reads::first_steers(
+        view.conn(),
+        thread_id,
+        std::slice::from_ref(&unread.message.id),
+    )?
+    .into_iter()
+    .next()
+    .and_then(|effect| match effect.request {
+        EffectRequest::ProviderTurnSteer {
+            model_selection,
+            steer_follow_up_after_run_ordinal,
+            ..
+        } => Some((model_selection, steer_follow_up_after_run_ordinal)),
+        _ => None,
+    });
     let last: Option<u64> = view
         .conn()
         .prepare_cached("SELECT MAX(ordinal) FROM runs WHERE thread_id = ?1")?
@@ -489,9 +499,10 @@ fn follow_up(view: &View<'_>, thread_id: &ThreadId, unread: Unread) -> Result<Fo
     let model_selection = if message.follows_thread_selection.is_some() || launch {
         None
     } else {
-        let selection = steer
-            .and_then(|(selection, _)| selection)
-            .map_or_else(|| unread.run.model_selection.clone(), |selection| *selection);
+        let selection = steer.and_then(|(selection, _)| selection).map_or_else(
+            || unread.run.model_selection.clone(),
+            |selection| *selection,
+        );
         Some(json!(selection))
     };
     Ok(FollowUp {

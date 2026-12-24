@@ -5,18 +5,20 @@ use std::collections::{HashMap, HashSet};
 
 use vanish_contracts::{
     DateTimeUtc, OrchestrationV2AppThread, OrchestrationV2AppThreadForkedFrom,
-    OrchestrationV2DomainEventProviderSessionAttachedType, OrchestrationV2ExecutionNodeStatus,
-    OrchestrationV2PendingBackgroundTask, OrchestrationV2PendingRuntimeRequestSummaryKind,
-    OrchestrationV2ProviderThread, OrchestrationV2ProviderThreadStatus,
-    OrchestrationV2RuntimeRequestResponseCapability, OrchestrationV2RuntimeRequestStatus,
-    OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus, RunId, ThreadId,
-    ThreadLinkedPullRequest, ThreadPullRequestLink, TurnItemId,
+    OrchestrationV2DomainEventProviderSessionAttachedType,
+    OrchestrationV2DomainEventThreadArchivedType as ThreadEvent,
+    OrchestrationV2ExecutionNodeStatus, OrchestrationV2PendingBackgroundTask,
+    OrchestrationV2PendingRuntimeRequestSummaryKind, OrchestrationV2ProviderThread,
+    OrchestrationV2ProviderThreadStatus, OrchestrationV2RuntimeRequestResponseCapability,
+    OrchestrationV2RuntimeRequestStatus, OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus,
+    RunId, ThreadId, ThreadLinkedPullRequest, ThreadPullRequestLink, TurnItemId,
 };
-use vanish_db::rusqlite::{Connection, params};
+use vanish_db::rusqlite::{Connection, OptionalExtension as _, params};
 
 use super::positions::{self, ItemPlacement, Place};
 use super::{reads, rows};
 use crate::model::{DomainEvent, Error, EventExt as _, StoredEvent};
+use crate::read::ItemCounts;
 
 // --- Before an event is stored ---
 
@@ -256,12 +258,57 @@ impl Threads {
     }
 }
 
-/// Writes the rows of stored events, in order.
-pub(super) fn apply(conn: &Connection, events: &[StoredEvent]) -> Result<(), Error> {
+/// Queues the settle script of a new settlement in a worktree. A thread that is reopened, deleted
+/// or moved to another worktree loses it: the script tears down the one it was settled in.
+fn settle_script(
+    conn: &Connection,
+    kind: ThreadEvent,
+    thread: &OrchestrationV2AppThread,
+) -> Result<(), Error> {
+    match (kind, thread.settled_at) {
+        (ThreadEvent::ThreadSettled, Some(settled_at)) if thread.worktree_path.is_some() => {
+            rows::execute(
+                conn,
+                "INSERT INTO settle_scripts (thread_id, settled_at) SELECT ?1, ?2
+                 WHERE NOT EXISTS (SELECT 1 FROM threads WHERE id = ?1 AND settled_at = ?2)
+                 ON CONFLICT (thread_id) DO UPDATE SET settled_at = ?2",
+                params![thread.id.as_str(), settled_at.epoch_millis()],
+            )?;
+        }
+        (ThreadEvent::ThreadUnsettled | ThreadEvent::ThreadDeleted, _) => {
+            rows::execute(
+                conn,
+                "DELETE FROM settle_scripts WHERE thread_id = ?1",
+                [thread.id.as_str()],
+            )?;
+        }
+        (ThreadEvent::ThreadMetadataUpdated, _) => {
+            rows::execute(
+                conn,
+                "DELETE FROM settle_scripts WHERE thread_id = ?1
+                   AND EXISTS (SELECT 1 FROM threads WHERE id = ?1 AND worktree IS NOT ?2)",
+                params![thread.id.as_str(), thread.worktree_path],
+            )?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Writes the rows of stored events, in order. Gives what they did to the threads' item counts.
+pub(super) fn apply(conn: &Connection, events: &[StoredEvent]) -> Result<ItemCounts, Error> {
     let mut threads = Threads::default();
     let mut forks = Vec::new();
+    let mut counts = ItemCounts::default();
     for stored in events {
+        note_count(conn, &stored.event, &mut counts)?;
         apply_one(conn, &stored.event, &mut threads, &mut forks)?;
+    }
+    // Before the rows change: both compare with the thread as it was.
+    for stored in events {
+        if let DomainEvent::ThreadArchived(event) = &stored.event {
+            settle_script(conn, event.r#type, &event.payload)?;
+        }
     }
     for thread in &threads.changed {
         rows::thread(conn, thread)?;
@@ -276,6 +323,65 @@ pub(super) fn apply(conn: &Connection, events: &[StoredEvent]) -> Result<(), Err
              WHERE id = ?1 AND fork_runs IS NULL",
             params![fork_id.as_str(), source_id.as_str(), run_id.as_str()],
         )?;
+    }
+    Ok(counts)
+}
+
+/// Before the event is applied. An answer grows by many events that add no item; only what can
+/// change a count is worth counting a long chat again for.
+fn note_count(
+    conn: &Connection,
+    event: &DomainEvent,
+    counts: &mut ItemCounts,
+) -> Result<(), Error> {
+    let status_of = |run_id: &RunId| -> Result<Option<String>, Error> {
+        Ok(conn
+            .prepare_cached("SELECT status FROM runs WHERE id = ?1")?
+            .query_row([run_id.as_str()], |row| row.get(0))
+            .optional()?)
+    };
+    // Rewound items do not count, nor does the input of a run that has not started.
+    let counts_apart = |status: &str| matches!(status, "queued" | "cancelled" | "rolled_back");
+    match event {
+        DomainEvent::ThreadCreated(event) => counts.count_again(&event.payload.id),
+        DomainEvent::ThreadArchived(event) => counts.count_again(&event.payload.id),
+        DomainEvent::RunCreated(event) => counts.count_again(&event.payload.thread_id),
+        DomainEvent::RunUpdated(event) => {
+            let run = &event.payload;
+            let next = run.status.as_str();
+            if status_of(&run.id)?.is_none_or(|old| counts_apart(&old) || counts_apart(next)) {
+                counts.count_again(&run.thread_id);
+            }
+        }
+        DomainEvent::TurnItemUpdated(event) => {
+            let item = rows::item_columns(&event.payload);
+            let thread_id = crate::read::items::thread_id(&event.payload);
+            let stored: Option<(String, Option<String>)> = conn
+                .prepare_cached("SELECT thread_id, run_id FROM items WHERE id = ?1")?
+                .query_row([item.id], |row| Ok((row.get(0)?, row.get(1)?)))
+                .optional()?;
+            let same = stored.as_ref().is_some_and(|(thread, run)| {
+                thread == item.thread_id && run.as_deref() == item.run_id
+            });
+            if item.kind == "user_message" || (stored.is_some() && !same) {
+                counts.count_again(thread_id);
+            } else if stored.is_none() {
+                let started = match item.run_id {
+                    Some(run_id) => conn
+                        .prepare_cached("SELECT status FROM runs WHERE id = ?1")?
+                        .query_row([run_id], |row| row.get::<_, String>(0))
+                        .optional()?
+                        .is_some_and(|status| !counts_apart(&status)),
+                    None => true,
+                };
+                if started {
+                    counts.add_one(thread_id);
+                } else {
+                    counts.count_again(thread_id);
+                }
+            }
+        }
+        _ => {}
     }
     Ok(())
 }
@@ -399,8 +505,10 @@ fn apply_one(
             )?;
             rows::provider_thread(conn, provider_thread.as_ref().unwrap_or(&event.payload))?;
             let next = &event.payload;
-            if let Some(app_thread_id) =
-                next.app_thread_id.as_ref().filter(|_| !is_placeholder(next))
+            if let Some(app_thread_id) = next
+                .app_thread_id
+                .as_ref()
+                .filter(|_| !is_placeholder(next))
                 && let Some(thread) = threads.get(conn, app_thread_id)?
             {
                 thread.active_provider_thread_id = Some(next.id.clone());

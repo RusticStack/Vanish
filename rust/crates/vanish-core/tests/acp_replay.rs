@@ -1,0 +1,1674 @@
+//! Replays what the ACP adapter did as Antigravity in its own tests (`acp_record/`) against the
+//! Rust bridge: the same calls, the same messages of an agent in this process, and every prompt,
+//! answer and update compared in the order they happened. Time is virtual on both sides.
+//!
+//! `VANISH_ACP_TEST` runs only the tests whose name contains it.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Duration;
+
+use flate2::read::GzDecoder;
+use regex::Regex;
+use serde_json::{Map, Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, DuplexStream, ReadHalf, WriteHalf};
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+use tokio::time::Instant;
+use vanish_acp::{Agent, SessionInfo, SessionOptions};
+use vanish_contracts::{DateTimeUtc, ServerSettings, ThreadId};
+use vanish_core::Env;
+use vanish_core::ids::RandomIds;
+use vanish_core::model::{
+    BoxFuture, Clock, ForkInput, OpenSession, Opened, ProviderAdapter, ProviderError,
+    ProviderResult, ProviderSession, RequestAnswer, RollbackTarget, SteerInput, TurnInput,
+    TurnMessage, Update,
+};
+use vanish_core::sessions::acp::{AcpAdapter, AcpConfig, AcpHost};
+use vanish_core::sessions::mcp::{McpSession, McpSessions};
+use vanish_core::sessions::replay;
+use vanish_core::store::Store;
+use vanish_core::testing::FixedSettings;
+use vanish_db::Database;
+
+/// Virtual time a step may take; the clock is paused, so this costs nothing.
+const STEP: Duration = Duration::from_secs(3_600);
+
+// Recording
+
+/// The recording knows this app by its old name, and so may some texts still.
+fn product(text: &str) -> Cow<'_, str> {
+    static NAME: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?-u:\b)T3( Code)?(?-u:\b)").expect("constant pattern"));
+    NAME.replace_all(text, "Vanish")
+}
+
+/// The recording with the names of our MCP server and its tools as they are now.
+fn renamed(line: &str) -> String {
+    // The agent of this test is no process with an exit code.
+    vanish_core::testing::renamed(line).replace("process exited with code 3.", "process exited.")
+}
+
+/// Puts the folders of a test that reads files into `dir`, with the files it read.
+fn with_files(rows: Vec<Value>, dir: &Path) -> Vec<Value> {
+    static ROOT: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"/repo\b[^\s"'<>()]*"#).expect("constant pattern"));
+    fn moved(value: Value, dir: &Path) -> Value {
+        match value {
+            Value::String(text) => {
+                let place = |found: &regex::Captures<'_>| {
+                    let path = format!("{}{}", dir.display(), &found[0]);
+                    if cfg!(windows) {
+                        path
+                    } else {
+                        path.replace('\\', "/")
+                    }
+                };
+                Value::String(ROOT.replace_all(&text, place).into_owned())
+            }
+            Value::Array(items) => items.into_iter().map(|v| moved(v, dir)).collect(),
+            Value::Object(map) => {
+                Value::Object(map.into_iter().map(|(k, v)| (k, moved(v, dir))).collect())
+            }
+            other => other,
+        }
+    }
+    let reads = |row: &Value| row["k"] == "sreq" && row["m"] == "fs/read_text_file";
+    if !rows.iter().any(reads) {
+        return rows;
+    }
+    let rows: Vec<Value> = rows.into_iter().map(|row| moved(row, dir)).collect();
+    for row in rows.iter().filter(|row| reads(row)) {
+        let answer = rows
+            .iter()
+            .find(|r| r["k"] == "sres" && r["id"] == row["id"]);
+        let content = answer.and_then(|answer| answer["ok"]["content"].as_str());
+        let path = PathBuf::from(text_of(&row["params"]["path"]));
+        if let Some(content) = content {
+            std::fs::create_dir_all(path.parent().expect("a folder")).expect("the folder");
+            std::fs::write(path, content).expect("the file");
+        }
+    }
+    rows
+}
+
+fn recording() -> Vec<(String, Vec<Value>)> {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/acp_adapter.jsonl.gz"
+    );
+    let file = std::fs::File::open(path).expect("the recording");
+    let mut tests: Vec<(String, Vec<Value>)> = Vec::new();
+    let mut index = HashMap::new();
+    for line in BufReader::new(GzDecoder::new(file)).lines() {
+        let line = renamed(&line.expect("a line"));
+        let row: Value = serde_json::from_str(&line).expect("a JSON line");
+        let name = row["t"].as_str().unwrap_or_default().to_owned();
+        let at = *index.entry(name.clone()).or_insert_with(|| {
+            tests.push((name, Vec::new()));
+            tests.len() - 1
+        });
+        tests[at].1.push(row);
+    }
+    tests
+}
+
+// Comparison
+
+/// Matches recorded values against produced ones. Random ids differ between runs: the first
+/// sight of one pairs it with what stands in its place.
+#[derive(Default, Clone)]
+struct Matcher {
+    ids: HashMap<String, String>,
+    /// How far apart times may be, in milliseconds.
+    slack: u64,
+    /// The recorded conversation is older than ids that name the instance.
+    without_instance: bool,
+}
+
+impl Matcher {
+    fn new(name: &str) -> Self {
+        Self {
+            // Text is written in steps of 50 ms on both sides, counted from different moments.
+            // The recorded clock ran on while the adapter read files.
+            // The adapter withdrew a request 2 s after a stop; the bridge does so at once.
+            slack: match name {
+                name if name.contains("mid-turn restart recovery") => 1_000,
+                name if name.contains(ANY_ORDER[0].0) => 2_100,
+                _ => 100,
+            },
+            without_instance: ["cancels before a restart", "skips cancel on a regular"]
+                .iter()
+                .any(|part| name.contains(part)),
+            ..Self::default()
+        }
+    }
+
+    fn same_time(&self, expected: &str, actual: &str) -> bool {
+        let time = |text: &str| serde_json::from_value::<DateTimeUtc>(json!(text)).ok();
+        expected.len() == 24
+            && match (time(expected), time(actual)) {
+                (Some(a), Some(b)) => a.epoch_millis().abs_diff(b.epoch_millis()) <= self.slack,
+                _ => false,
+            }
+    }
+}
+
+fn is_uuid(text: &str) -> bool {
+    text.len() == 36
+        && text.char_indices().all(|(at, c)| match at {
+            8 | 13 | 18 | 23 => c == '-',
+            _ => c.is_ascii_hexdigit(),
+        })
+}
+
+/// Cuts a string into the text around its UUIDs and the UUIDs.
+fn split_ids(text: &str) -> (Vec<&str>, Vec<&str>) {
+    let (mut around, mut ids) = (Vec::new(), Vec::new());
+    let (mut start, mut at) = (0, 0);
+    while at + 36 <= text.len() {
+        if text.get(at..at + 36).is_some_and(is_uuid) {
+            around.push(&text[start..at]);
+            ids.push(&text[at..at + 36]);
+            at += 36;
+            start = at;
+        } else {
+            at += 1;
+        }
+    }
+    around.push(&text[start..]);
+    (around, ids)
+}
+
+impl Matcher {
+    fn text(&mut self, expected: &str, actual: &str) -> bool {
+        if self.without_instance && actual.contains("provider-instance%") {
+            let actual = actual
+                .replace("provider-instance%253Aantigravity-test%253A", "")
+                .replace("provider-instance%3Aantigravity-test%3A", "");
+            return expected == actual;
+        }
+        let (around, ids) = split_ids(expected);
+        let (their_around, their_ids) = split_ids(actual);
+        around == their_around
+            && ids.into_iter().zip(their_ids).all(|(id, theirs)| {
+                self.ids
+                    .entry(id.to_owned())
+                    .or_insert_with(|| theirs.to_owned())
+                    == theirs
+            })
+    }
+
+    /// A recorded value with the ids of this run.
+    fn translate(&self, value: &Value) -> Value {
+        match value {
+            Value::String(text) => {
+                let mut text = text.clone();
+                for (recorded, ours) in &self.ids {
+                    text = text.replace(recorded, ours);
+                }
+                Value::String(text)
+            }
+            Value::Array(items) => items.iter().map(|v| self.translate(v)).collect(),
+            Value::Object(map) => Value::Object(
+                map.iter()
+                    .map(|(k, v)| (k.clone(), self.translate(v)))
+                    .collect(),
+            ),
+            other => other.clone(),
+        }
+    }
+
+    /// The first place the two differ. An absent field and a null one are the same.
+    fn differ(&mut self, expected: &Value, actual: &Value, path: &str) -> Option<String> {
+        match (expected, actual) {
+            (Value::Object(a), Value::Object(b)) => {
+                let none = Value::Null;
+                // The real session marks a changed snippet, whose place in the file is not
+                // known; the recorded double did not, so it shows a diff from line 1.
+                let snippet = b.get("oldStr").is_some_and(Value::is_string);
+                for (key, value) in a {
+                    if snippet && key == "diffStr" {
+                        continue;
+                    }
+                    let theirs = b.get(key).unwrap_or(&none);
+                    if defaulted(key, value) && defaulted(key, theirs) {
+                        continue;
+                    }
+                    // Our ids always name the instance.
+                    if self.without_instance && key == "nativeMetadata" {
+                        continue;
+                    }
+                    let found = self.differ(value, theirs, &format!("{path}.{key}"));
+                    if found.is_some() {
+                        return found;
+                    }
+                }
+                b.iter()
+                    .find(|(key, value)| {
+                        !a.contains_key(*key)
+                            && !value.is_null()
+                            && !defaulted(key, value)
+                            && !(snippet && matches!(key.as_str(), "oldStr" | "newStr"))
+                    })
+                    .map(|(key, value)| format!("{path}.{key}: not recorded, got {}", brief(value)))
+            }
+            (_, Value::String(b)) if matches!(product(b), Cow::Owned(_)) => {
+                self.differ(expected, &product(b).into_owned().into(), path)
+            }
+            // A hunk of one line, written in both ways of a unified diff.
+            (Value::String(a), Value::String(b))
+                if a.contains("@@ -") && a.replace(",1 ", " ") == *b =>
+            {
+                None
+            }
+            (Value::Array(a), Value::Array(b)) if a.len() == b.len() => a
+                .iter()
+                .zip(b)
+                .enumerate()
+                .find_map(|(at, (a, b))| self.differ(a, b, &format!("{path}[{at}]"))),
+            (Value::String(a), Value::String(b)) if self.text(a, b) || self.same_time(a, b) => None,
+            (Value::Number(a), Value::Number(b)) if a.as_f64() == b.as_f64() => None,
+            (a, b) if a == b => None,
+            (a, b) => Some(format!("{path}: recorded {}, got {}", brief(a), brief(b))),
+        }
+    }
+}
+
+/// Values that mean the same as none to every reader of the record.
+fn defaulted(key: &str, value: &Value) -> bool {
+    value.is_null()
+        || match key {
+            "pendingBackgroundTasks" | "options" | "issues" => {
+                value.as_array().is_some_and(Vec::is_empty)
+            }
+            "multiSelect" => value == false,
+            _ => false,
+        }
+}
+
+fn brief(value: &Value) -> String {
+    let text = value.to_string();
+    match text.char_indices().nth(900) {
+        Some((at, _)) => format!("{}…", &text[..at]),
+        None => text,
+    }
+}
+
+// The agent
+
+/// What the session is set to.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Setup {
+    model: Option<String>,
+    mode: Option<String>,
+    options: BTreeMap<String, String>,
+}
+
+fn text_of(value: &Value) -> String {
+    value
+        .as_str()
+        .map_or_else(|| value.to_string(), str::to_owned)
+}
+
+impl Setup {
+    /// From the answer that opened a session.
+    fn of(opened: &Value) -> Self {
+        let mut setup = Self {
+            mode: opened["modes"]["currentModeId"].as_str().map(str::to_owned),
+            ..Self::default()
+        };
+        for option in opened["configOptions"].as_array().into_iter().flatten() {
+            setup.set(option, &option["currentValue"]);
+        }
+        setup
+    }
+
+    fn set(&mut self, option: &Value, value: &Value) {
+        let value = text_of(value);
+        match option["category"].as_str() {
+            Some("model") => self.model = Some(value),
+            Some("mode") => self.mode = Some(value),
+            _ => {
+                self.options.insert(text_of(&option["id"]), value);
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct AgentState {
+    /// How often a session was opened, and the answers to give, in order.
+    openings: VecDeque<Result<Value, Value>>,
+    initialize: Value,
+    fork: Option<Value>,
+    session: Value,
+    setup: Setup,
+    /// Values the recorded agent refused, with its answer.
+    refused: Vec<(String, Value)>,
+    prompts: VecDeque<(Value, Value, Setup)>,
+    answers: HashMap<String, Value>,
+    cancels: usize,
+    opened_with: Vec<(String, Value)>,
+    /// The client is gone.
+    closed: bool,
+}
+
+impl AgentState {
+    /// The answer to a request, `None` for one the recording answers.
+    fn answer(&mut self, frame: &Value) -> Option<Result<Value, Value>> {
+        let params = &frame["params"];
+        Some(match frame["method"].as_str().unwrap_or_default() {
+            "initialize" => Ok(self.initialize.clone()),
+            method @ ("session/new" | "session/resume" | "session/load") => {
+                self.opened_with.push((method.to_owned(), params.clone()));
+                let opening = if self.openings.len() > 1 {
+                    self.openings.pop_front()
+                } else {
+                    self.openings.front().cloned()
+                };
+                let answer = opening.unwrap_or_else(|| Ok(json!({"sessionId": "unrecorded"})));
+                if let Ok(session) = &answer {
+                    self.session = session.clone();
+                    self.setup = Setup::of(session);
+                }
+                answer
+            }
+            "session/fork" => Ok(self.fork.clone().unwrap_or(Value::Null)),
+            "session/set_mode" => match self.refusal(&params["modeId"]) {
+                Some(refusal) => Err(refusal),
+                None => {
+                    self.setup.mode = Some(text_of(&params["modeId"]));
+                    Ok(json!({}))
+                }
+            },
+            "session/set_config_option" => match self.refusal(&params["value"]) {
+                Some(refusal) => Err(refusal),
+                None => {
+                    let id = &params["configId"];
+                    let options = self.session["configOptions"].as_array_mut();
+                    let option = options
+                        .into_iter()
+                        .flatten()
+                        .find(|option| option["id"] == *id);
+                    if let Some(option) = option {
+                        option["currentValue"] = params["value"].clone();
+                        let option = option.clone();
+                        self.setup.set(&option, &params["value"]);
+                    }
+                    Ok(json!({"configOptions": self.session["configOptions"]}))
+                }
+            },
+            "session/prompt" => {
+                let entry = (
+                    frame["id"].clone(),
+                    params["prompt"].clone(),
+                    self.setup.clone(),
+                );
+                self.prompts.push_back(entry);
+                return None;
+            }
+            _ => Ok(json!({})),
+        })
+    }
+
+    fn refusal(&self, value: &Value) -> Option<Value> {
+        let value = text_of(value);
+        let refused = self.refused.iter().find(|(refused, _)| *refused == value);
+        refused.map(|(_, error)| error.clone())
+    }
+}
+
+/// One agent process of the recording.
+struct Double {
+    state: Arc<Mutex<AgentState>>,
+    writer: Arc<tokio::sync::Mutex<Option<WriteHalf<DuplexStream>>>>,
+    reader: JoinHandle<()>,
+    changed: Arc<tokio::sync::Notify>,
+    barriers: u64,
+}
+
+async fn send(writer: &tokio::sync::Mutex<Option<WriteHalf<DuplexStream>>>, frame: &Value) {
+    let line = format!("{frame}\n");
+    if let Some(writer) = &mut *writer.lock().await {
+        // A client that is gone shows up where its answer is missing.
+        let _ = writer.write_all(line.as_bytes()).await;
+    }
+}
+
+impl Double {
+    fn new(stream: DuplexStream, state: AgentState) -> Self {
+        let (read, write): (ReadHalf<DuplexStream>, _) = tokio::io::split(stream);
+        let state = Arc::new(Mutex::new(state));
+        let writer = Arc::new(tokio::sync::Mutex::new(Some(write)));
+        let changed = Arc::new(tokio::sync::Notify::new());
+        let (theirs, answers, note) = (state.clone(), writer.clone(), changed.clone());
+        let reader = tokio::spawn(async move {
+            let mut lines = tokio::io::BufReader::new(read).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                let frame: Value = serde_json::from_str(&line).expect("a JSON frame");
+                let id = &frame["id"];
+                let answer = {
+                    let mut state = theirs.lock().expect("agent");
+                    if frame.get("method").is_none() {
+                        state.answers.insert(text_of(id), frame.clone());
+                        None
+                    } else if id.is_null() {
+                        state.cancels += usize::from(frame["method"] == "session/cancel");
+                        None
+                    } else {
+                        state.answer(&frame)
+                    }
+                };
+                let frame = match answer {
+                    Some(Ok(result)) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
+                    Some(Err(error)) => json!({"jsonrpc": "2.0", "id": id, "error": error}),
+                    None => {
+                        note.notify_waiters();
+                        continue;
+                    }
+                };
+                send(&answers, &frame).await;
+                note.notify_waiters();
+            }
+            theirs.lock().expect("agent").closed = true;
+            note.notify_waiters();
+        });
+        Self {
+            state,
+            writer,
+            reader,
+            changed,
+            barriers: 0,
+        }
+    }
+
+    async fn send(&self, frame: &Value) {
+        send(&self.writer, frame).await;
+    }
+
+    async fn wait<T>(&self, find: impl Fn(&mut AgentState) -> Option<T>) -> Option<T> {
+        tokio::time::timeout(STEP, async {
+            loop {
+                let changed = self.changed.notified();
+                tokio::pin!(changed);
+                changed.as_mut().enable();
+                if let Some(found) = find(&mut self.state.lock().expect("agent")) {
+                    return found;
+                }
+                changed.await;
+            }
+        })
+        .await
+        .ok()
+    }
+
+    /// Returns once the client has handled everything sent so far.
+    async fn barrier(&mut self) {
+        self.barriers += 1;
+        let id = format!("barrier-{}", self.barriers);
+        self.send(&json!({"jsonrpc": "2.0", "id": id, "method": "test/barrier", "params": {}}))
+            .await;
+        if self.writer.lock().await.is_some() {
+            self.wait(|state| match state.closed {
+                true => Some(Value::Null),
+                false => state.answers.remove(&id),
+            })
+            .await;
+        }
+    }
+
+    async fn close(&self) {
+        *self.writer.lock().await = None;
+        self.reader.abort();
+    }
+}
+
+const OPENS: [&str; 4] = ["start", "newSession", "loadSession", "resumeSession"];
+
+/// The recorded answers of one agent process. The adapter opened further sessions in the running
+/// process where the bridge starts another one, so each of them gets a process of its own.
+fn agent_states(rows: &[Value], s: &Value, p: &Value) -> VecDeque<AgentState> {
+    let mut states = VecDeque::from([AgentState::default()]);
+    let mut asked: HashMap<u64, (&str, &Value)> = HashMap::new();
+    for row in rows.iter().filter(|row| row["s"] == *s && row["p"] == *p) {
+        let id = row["id"].as_u64().unwrap_or_default();
+        if row["k"] == "req" {
+            asked.insert(id, (row["m"].as_str().unwrap_or_default(), &row["args"]));
+        }
+        let (true, Some((method, args))) = (row["k"] == "res", asked.get(&id)) else {
+            continue;
+        };
+        let error = &row["err"];
+        let refusal = json!({
+            "code": error["code"].as_i64().unwrap_or(-32603),
+            "message": error["errorMessage"].as_str()
+                .or(error["message"].as_str()).unwrap_or_default(),
+        });
+        if OPENS.contains(method)
+            && states
+                .back()
+                .is_some_and(|state| matches!(state.openings.back(), Some(Ok(_))))
+        {
+            states.push_back(AgentState::default());
+        }
+        let state = states.back_mut().expect("a state");
+        match *method {
+            method if OPENS.contains(&method) && error.is_null() => {
+                state.initialize = row["ok"]["initializeResult"].clone();
+                let mut opened = row["ok"]["sessionSetupResult"].clone();
+                if !row["ok"]["sessionId"].is_null() {
+                    opened["sessionId"] = row["ok"]["sessionId"].clone();
+                }
+                state.openings.push_back(Ok(opened));
+            }
+            method if OPENS.contains(&method) && error["tag"] != "Interrupted" => {
+                state.openings.push_back(Err(refusal));
+            }
+            "forkSession" => state.fork = Some(row["ok"]["sessionSetupResult"].clone()),
+            "setModel" | "setMode" | "setConfigOption" if !error.is_null() => {
+                let value = args.as_array().and_then(|args| args.last());
+                let value = value.map(text_of).unwrap_or_default();
+                state.refused.push((value, refusal));
+            }
+            _ => {}
+        }
+    }
+    for state in &mut states {
+        if state.initialize["protocolVersion"].is_null() {
+            state.initialize =
+                json!({"protocolVersion": 1, "agentInfo": {"name": "agy", "version": "1.6.3"}});
+        }
+        let version = &mut state.initialize["agentInfo"]["version"];
+        if version == "1.5.11" || version == "1.5.29" {
+            // Older releases are refused; nothing these tests show changed with the next one.
+            *version = "1.5.30".into();
+        }
+    }
+    states
+}
+
+// The server around the bridge
+
+struct Host {
+    /// The next processes, by session.
+    states: Mutex<VecDeque<AgentState>>,
+    started: mpsc::UnboundedSender<Double>,
+}
+
+impl McpSessions for Host {
+    fn mcp_session<'a>(&'a self, _: &'a ThreadId) -> BoxFuture<'a, Option<McpSession>> {
+        Box::pin(async { None })
+    }
+}
+
+impl AcpHost for Host {
+    fn connect<'a>(
+        &'a self,
+        options: &'a SessionOptions,
+    ) -> BoxFuture<'a, Result<(Agent, SessionInfo), vanish_acp::Error>> {
+        let (ours, theirs) = tokio::io::duplex(1 << 20);
+        let state = self.states.lock().expect("states").pop_front();
+        let double = Double::new(theirs, state.unwrap_or_default());
+        // The test may have ended.
+        let _ = self.started.send(double);
+        let (read, write) = tokio::io::split(ours);
+        Box::pin(Agent::connect(read, write, options))
+    }
+
+    fn attachments_dir(&self) -> PathBuf {
+        PathBuf::from("/rec/attachments")
+    }
+}
+
+/// The test's clock: the recorded start and the virtual time since.
+struct VirtualClock(i64, Instant);
+
+impl Clock for VirtualClock {
+    fn now(&self) -> DateTimeUtc {
+        let passed = i64::try_from(self.1.elapsed().as_millis()).unwrap_or_default();
+        DateTimeUtc::from_epoch_millis(self.0 + passed).expect("a time")
+    }
+}
+
+// The driver
+
+type Updates = mpsc::UnboundedReceiver<Option<ProviderResult<Update>>>;
+
+/// One provider session of the recording.
+struct Recorded {
+    adapter: Arc<AcpAdapter>,
+    started: mpsc::UnboundedReceiver<Double>,
+    /// Processes by their recorded number, in the order they started.
+    doubles: Vec<(u64, Double)>,
+    updates: Updates,
+    /// Updates that were looked at and are still to be compared.
+    held: VecDeque<Value>,
+    forward: mpsc::UnboundedSender<Option<ProviderResult<Update>>>,
+    session: Option<Arc<dyn ProviderSession>>,
+    opening: Option<JoinHandle<ProviderResult<Opened>>>,
+    opened: Option<Result<Value, ProviderError>>,
+    /// What the recorded adapter has set its agent to.
+    setup: Setup,
+}
+
+enum Outcome {
+    Unit(JoinHandle<ProviderResult<()>>),
+    Value(JoinHandle<ProviderResult<Value>>),
+    Open,
+    Nothing,
+}
+
+struct Replay<'a> {
+    name: &'a str,
+    rows: &'a [Value],
+    /// The provider thread as the recording last reported it.
+    thread: Value,
+    env: Env,
+    began: Instant,
+    epoch: i64,
+    matcher: Matcher,
+    recorded: HashMap<u64, Recorded>,
+    /// Recorded prompt id to its process and JSON-RPC id.
+    prompts: HashMap<u64, (u64, Value)>,
+    requests: HashMap<u64, (String, Value)>,
+    calls: HashMap<u64, (String, Outcome)>,
+}
+
+fn read<T: serde::de::DeserializeOwned>(value: &Value, what: &str) -> Result<T, String> {
+    serde_json::from_value(value.clone()).map_err(|error| format!("{what}: {error}"))
+}
+
+fn turn_message(message: &Value, thread_id: &Value) -> Result<TurnMessage, String> {
+    let mut origin = Map::new();
+    origin.extend(message.as_object().cloned().unwrap_or_default());
+    for (key, value) in [
+        ("id", message["messageId"].clone()),
+        ("threadId", thread_id.clone()),
+        ("runId", Value::Null),
+        ("nodeId", Value::Null),
+        ("role", json!("user")),
+        ("streaming", json!(false)),
+        ("createdAt", json!("1970-01-01T00:00:00.000Z")),
+        ("updatedAt", json!("1970-01-01T00:00:00.000Z")),
+    ] {
+        origin.entry(key).or_insert(value);
+    }
+    origin.remove("messageId");
+    Ok(TurnMessage {
+        message_id: read(&message["messageId"], "messageId")?,
+        text: text_of(&message["text"]),
+        attachments: read(&message["attachments"], "attachments")?,
+        carried_steer_message_ids: Vec::new(),
+        origin: read(&Value::Object(origin), "message")?,
+    })
+}
+
+fn turn_input(args: &Value) -> Result<TurnInput, String> {
+    Ok(TurnInput {
+        app_thread: read(&args["appThread"], "appThread")?,
+        run_id: read(&args["runId"], "runId")?,
+        run_ordinal: read(&args["runOrdinal"], "runOrdinal")?,
+        attempt_id: read(&args["attemptId"], "attemptId")?,
+        root_node_id: read(&args["rootNodeId"], "rootNodeId")?,
+        provider_thread: read(&args["providerThread"], "providerThread")?,
+        provider_turn_ordinal: read(&args["providerTurnOrdinal"], "providerTurnOrdinal")?,
+        native_thread_has_turns: args["nativeThreadHasTurns"].as_bool().unwrap_or_default(),
+        restart_continuation_of_run_id: read(&args["restartContinuationOfRunId"], "runId")?,
+        resume: false,
+        message: turn_message(&args["message"], &args["threadId"])?,
+        inline_context_length: 0,
+        model_selection: read(&args["modelSelection"], "modelSelection")?,
+        runtime_policy: read(&args["runtimePolicy"], "runtimePolicy")?,
+        app_context: match &args["appContext"] {
+            Value::Null => Vec::new(),
+            notes => read(notes, "appContext")?,
+        },
+    })
+}
+
+fn error_json(error: &ProviderError) -> Value {
+    json!({"tag": error.kind.tag(), "message": error.message, "cause": error.cause})
+}
+
+impl Replay<'_> {
+    fn recorded(&mut self, s: u64, instance: &Value) -> &mut Recorded {
+        let (rows, env) = (self.rows, self.env.clone());
+        self.recorded.entry(s).or_insert_with(|| {
+            let states = rows
+                .iter()
+                .filter(|row| row["s"] == s && row["k"] == "open")
+                .flat_map(|row| agent_states(rows, &row["s"], &row["p"]))
+                .collect();
+            let (tx, started) = mpsc::unbounded_channel();
+            let host = Arc::new(Host {
+                states: Mutex::new(states),
+                started: tx,
+            });
+            let config = AcpConfig {
+                instance_id: read(instance, "instance").expect("an instance"),
+                launch: vanish_acp::Launch::default(),
+                default_model: None,
+                continuation_key: None,
+                enabled: true,
+            };
+            let (forward, updates) = mpsc::unbounded_channel();
+            Recorded {
+                adapter: Arc::new(AcpAdapter::new(env, host, config)),
+                started,
+                doubles: Vec::new(),
+                updates,
+                held: VecDeque::new(),
+                forward,
+                session: None,
+                opening: None,
+                opened: None,
+                setup: Setup::default(),
+            }
+        })
+    }
+
+    /// The process the recording calls `p`.
+    async fn double(&mut self, s: u64, p: u64) -> Result<&mut Double, String> {
+        let recorded = self.recorded(s, &Value::Null);
+        if !recorded.doubles.iter().any(|(known, _)| *known == p) {
+            let double = tokio::time::timeout(STEP, recorded.started.recv())
+                .await
+                .ok()
+                .flatten()
+                .ok_or("the bridge started no agent")?;
+            recorded.doubles.push((p, double));
+        }
+        let at = recorded.doubles.iter().position(|(known, _)| *known == p);
+        Ok(&mut recorded.doubles[at.expect("just added")].1)
+    }
+
+    async fn opened(&mut self, s: u64) -> Result<(), String> {
+        let recorded = self.recorded(s, &Value::Null);
+        let Some(opening) = recorded.opening.take() else {
+            return Ok(());
+        };
+        let opened = tokio::time::timeout(STEP, opening)
+            .await
+            .map_err(|_| "the session did not open")?
+            .map_err(|error| error.to_string())?;
+        recorded.opened = Some(opened.map(|mut opened| {
+            recorded.session = Some(opened.session);
+            let forward = recorded.forward.clone();
+            tokio::spawn(async move {
+                while let Some(update) = opened.updates.recv().await {
+                    if forward.send(Some(update)).is_err() {
+                        return;
+                    }
+                }
+                let _ = forward.send(None);
+            });
+            json!(opened.provider_thread)
+        }));
+        Ok(())
+    }
+
+    async fn session(&mut self, s: u64) -> Result<Arc<dyn ProviderSession>, String> {
+        self.opened(s).await?;
+        self.recorded(s, &Value::Null)
+            .session
+            .clone()
+            .ok_or_else(|| "no open session".to_owned())
+    }
+
+    /// Makes the call a recorded line names.
+    async fn call(&mut self, row: &Value, rest: &[Value]) -> Result<(), String> {
+        let s = row["s"].as_u64().unwrap_or_default();
+        let name = text_of(&row["m"]);
+        let args = self.matcher.translate(&row["args"][0]);
+        let id = row["id"].as_u64().unwrap_or_default();
+        let outcome = match name.as_str() {
+            "openSession" => {
+                // The bridge opens the conversation at once: that needs what comes next.
+                let load = rest.iter().find(|next| {
+                    next["s"] == row["s"]
+                        && next["k"] == "call"
+                        && matches!(next["m"].as_str(), Some("ensureThread" | "resumeThread"))
+                });
+                let load = load.map_or(Value::Null, |load| load["args"][0].clone());
+                let known = [&load["existingProviderThread"], &load["providerThread"]]
+                    .into_iter()
+                    .find(|thread| !thread.is_null());
+                let request = OpenSession {
+                    thread_id: read(&args["threadId"], "threadId")
+                        .or_else(|_| read(&load["threadId"], "threadId"))?,
+                    provider_session_id: read(&args["providerSessionId"], "providerSessionId")?,
+                    model_selection: read(&args["modelSelection"], "modelSelection")?,
+                    runtime_policy: read(&args["runtimePolicy"], "runtimePolicy")?,
+                    title: None,
+                    provider_thread: match known {
+                        Some(thread) => read(thread, "providerThread")?,
+                        None => None,
+                    },
+                    resume_from_session: None,
+                    initial_native_thread_id: read(&args["initialNativeThreadId"], "native id")?,
+                    imported_native_session: false,
+                    fork_native_session: false,
+                    restart_continuation_run_id: None,
+                };
+                let recorded = self.recorded(s, &row["instance"]);
+                let adapter = Arc::clone(&recorded.adapter);
+                recorded.opening = Some(tokio::spawn(async move { adapter.open(request).await }));
+                Outcome::Nothing
+            }
+            "ensureThread" | "resumeThread" => Outcome::Open,
+            "startTurn" => {
+                let turn = turn_input(&args)?;
+                let session = self.session(s).await?;
+                Outcome::Unit(tokio::spawn(async move { session.start_turn(turn).await }))
+            }
+            "compactThread" => {
+                let mut turn = turn_input(&args)?;
+                // The core calls it for this text only.
+                turn.message.text = "/compact".into();
+                let session = self.session(s).await?;
+                Outcome::Unit(tokio::spawn(async move { session.compact(turn).await }))
+            }
+            "steerTurn" => {
+                let input = SteerInput {
+                    run_id: read(&args["runId"], "runId")?,
+                    provider_turn_id: read(&args["providerTurnId"], "providerTurnId")?,
+                    message: turn_message(&args["message"], &args["threadId"])?,
+                    model_selection: read(&args["modelSelection"], "modelSelection")?,
+                    app_context: match &args["appContext"] {
+                        Value::Null => Vec::new(),
+                        notes => read(notes, "appContext")?,
+                    },
+                    requeued_if_unread: args["requeuedIfUnread"].as_bool().unwrap_or_default(),
+                };
+                let session = self.session(s).await?;
+                Outcome::Unit(tokio::spawn(async move { session.steer(input).await }))
+            }
+            "interruptTurn" => {
+                let turn = read(&args["providerTurnId"], "providerTurnId")?;
+                let restart = args["requestRuntimeRestart"].as_bool().unwrap_or_default();
+                let session = self.session(s).await?;
+                Outcome::Unit(tokio::spawn(async move {
+                    session.interrupt(turn, restart).await
+                }))
+            }
+            "respondToRuntimeRequest" => {
+                let answer = RequestAnswer {
+                    request_id: read(&args["requestId"], "requestId")?,
+                    decision: read(&args["decision"], "decision")?,
+                    feedback: read(&args["feedback"], "feedback")?,
+                    answers: read(&args["answers"], "answers")?,
+                };
+                let session = self.session(s).await?;
+                Outcome::Unit(tokio::spawn(async move { session.respond(answer).await }))
+            }
+            "rollbackThread" => {
+                let target = RollbackTarget::ThreadStart {
+                    checkpoint_id: read(&args["target"]["checkpointId"], "checkpointId")?,
+                };
+                let turns = read(&args["providerThreadTurns"], "providerThreadTurns")?;
+                let session = self.session(s).await?;
+                Outcome::Value(tokio::spawn(async move {
+                    Ok(json!(session.rollback(target, turns).await?))
+                }))
+            }
+            "forkThread" => {
+                let source = &args["sourceProviderThread"];
+                let recorded = self.recorded(s, &Value::Null);
+                let _ = recorded;
+                let input = ForkInput {
+                    source_provider_thread: read(source, "source")?,
+                    target_thread_id: read(&args["targetThreadId"], "targetThreadId")?,
+                    source_turns: read(&args["sourceProviderTurns"], "sourceProviderTurns")?,
+                    provider_turn_id: read(&args["providerTurnId"], "providerTurnId")?,
+                    message: None,
+                    owner_node_id: None,
+                    model_selection: self.selection(s)?,
+                    runtime_policy: self.policy(s)?,
+                };
+                let session = self.session(s).await?;
+                Outcome::Value(tokio::spawn(async move {
+                    Ok(json!(session.fork(input).await?))
+                }))
+            }
+            "hasPendingBackgroundWork" => {
+                let session = self.session(s).await?;
+                Outcome::Value(tokio::spawn(async move {
+                    Ok(Value::Bool(session.has_pending_background_work().await))
+                }))
+            }
+            "hasRunningDetachedCommand" => {
+                let session = self.session(s).await?;
+                Outcome::Value(tokio::spawn(async move {
+                    Ok(json!(session.has_running_detached_command().await))
+                }))
+            }
+            "awaitBackgroundTasks" => {
+                let ids = read(&args["taskIds"], "taskIds")?;
+                let awaited = args["awaited"].as_bool().unwrap_or(true);
+                let session = self.session(s).await?;
+                Outcome::Value(tokio::spawn(async move {
+                    let matched = session.await_background_tasks(ids, awaited, false).await?;
+                    Ok(json!({ "matched": matched }))
+                }))
+            }
+            // Nothing the core asks of this bridge.
+            _ => Outcome::Nothing,
+        };
+        self.calls.insert(id, (name, outcome));
+        Ok(())
+    }
+
+    fn opening_args(&self, s: u64) -> &Value {
+        self.rows
+            .iter()
+            .find(|row| row["s"] == s && row["m"] == "openSession")
+            .map_or(&Value::Null, |row| &row["args"][0])
+    }
+
+    fn selection<T: serde::de::DeserializeOwned>(&self, s: u64) -> Result<T, String> {
+        read(&self.opening_args(s)["modelSelection"], "modelSelection")
+    }
+
+    fn policy<T: serde::de::DeserializeOwned>(&self, s: u64) -> Result<T, String> {
+        read(&self.opening_args(s)["runtimePolicy"], "runtimePolicy")
+    }
+
+    async fn returned(&mut self, row: &Value) -> Result<(), String> {
+        let s = row["s"].as_u64().unwrap_or_default();
+        let id = row["id"].as_u64().unwrap_or_default();
+        let Some((name, outcome)) = self.calls.remove(&id) else {
+            return Ok(());
+        };
+        let failed = &row["err"];
+        let mut recorded = self.matcher.translate(&row["ok"]);
+        if name == "rollbackThread" {
+            recorded = recorded["providerThread"].take();
+        }
+        async fn done<T>(task: JoinHandle<ProviderResult<T>>) -> Result<ProviderResult<T>, String> {
+            tokio::time::timeout(STEP, task)
+                .await
+                .map_err(|_| "did not return".to_owned())?
+                .map_err(|error| error.to_string())
+        }
+        let actual = match outcome {
+            Outcome::Nothing => return Ok(()),
+            Outcome::Open => {
+                self.opened(s).await?;
+                match &self.recorded(s, &Value::Null).opened {
+                    Some(opened) => opened.clone(),
+                    None => return Ok(()),
+                }
+            }
+            // A test that ends drops what it still waits for.
+            _ if failed["tag"] == "Interrupted" => return Ok(()),
+            Outcome::Unit(task) => done(task)
+                .await
+                .map_err(|error| format!("{name} {error}"))?
+                .map(|()| Value::Null),
+            Outcome::Value(task) => done(task)
+                .await
+                .map_err(|error| format!("{name} {error}"))?,
+        };
+        match actual {
+            Ok(value) if failed.is_null() => {
+                if recorded.is_null() {
+                    return Ok(());
+                }
+                self.matcher
+                    .differ(&recorded, &value, &name)
+                    .map_or(Ok(()), Err)
+            }
+            Ok(value) => Err(format!(
+                "{name} succeeded with {}; recorded {}",
+                brief(&value),
+                brief(failed)
+            )),
+            // The core takes this one for a success, as the adapter did.
+            Err(error) if failed.is_null() && error.kind.tag() == "ProviderNothingToInterrupt" => {
+                Ok(())
+            }
+            Err(error) if failed.is_null() => Err(format!("{name} failed: {}", error_json(&error))),
+            Err(error) => {
+                if failed["tag"] == error.kind.tag() {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "{name} failed with {}; recorded {}",
+                        error_json(&error),
+                        brief(failed)
+                    ))
+                }
+            }
+        }
+    }
+
+    /// Lets everything that is due at the recorded time happen.
+    async fn wait_until(&self, at: i64) {
+        let passed = u64::try_from(at - self.epoch).unwrap_or_default();
+        let target = self.began + Duration::from_millis(passed);
+        if target > Instant::now() {
+            tokio::time::sleep_until(target).await;
+        }
+    }
+
+    async fn step(&mut self, row: &Value, rest: &[Value]) -> Result<(), String> {
+        let s = row["s"].as_u64().unwrap_or_default();
+        let p = row["p"].as_u64().unwrap_or_default();
+        let id = row["id"].as_u64().unwrap_or_default();
+        let method = row["m"].as_str().unwrap_or_default();
+        self.wait_until(row["at"].as_i64().unwrap_or_default())
+            .await;
+        match row["k"].as_str().unwrap_or_default() {
+            "call" => self.call(row, rest).await,
+            "ret" => self.returned(row).await,
+            "req" => self.asked(s, p, id, method, &row["args"]).await,
+            "res" => {
+                if method_of(self.rows, id) != "prompt" {
+                    if row["err"].is_null() {
+                        self.settled(s, id, &row["ok"]);
+                    }
+                    return Ok(());
+                }
+                let Some((p, rpc)) = self.prompts.remove(&id) else {
+                    return Ok(());
+                };
+                let error = &row["err"];
+                let frame = match error["tag"].as_str() {
+                    None => json!({"jsonrpc": "2.0", "id": rpc, "result": row["ok"]}),
+                    Some("AcpRequestError") => json!({"jsonrpc": "2.0", "id": rpc, "error": {
+                        "code": error["code"], "message": error["errorMessage"],
+                    }}),
+                    // The process ended, or the test did.
+                    Some(_) => return Ok(()),
+                };
+                let double = self.double(s, p).await?;
+                double.send(&frame).await;
+                double.barrier().await;
+                Ok(())
+            }
+            "n" => {
+                let frame = json!({"jsonrpc": "2.0", "method": "session/update",
+                    "params": self.matcher.translate(&row["params"])});
+                let double = self.double(s, p).await?;
+                double.send(&frame).await;
+                double.barrier().await;
+                Ok(())
+            }
+            "sreq" => {
+                let rpc = format!("agent-{id}");
+                let frame = json!({"jsonrpc": "2.0", "id": rpc, "method": method,
+                    "params": self.matcher.translate(&row["params"])});
+                self.requests.insert(id, (rpc, Value::Null));
+                let double = self.double(s, p).await?;
+                double.send(&frame).await;
+                double.barrier().await;
+                Ok(())
+            }
+            "sres" => {
+                let Some((rpc, _)) = self.requests.remove(&id) else {
+                    return Ok(());
+                };
+                let double = self.double(s, p).await?;
+                if row["err"]["tag"] == "Interrupted" {
+                    return Ok(());
+                }
+                let frame = double
+                    .wait(|state| state.answers.remove(&rpc))
+                    .await
+                    .ok_or("a request of the agent was not answered")?;
+                if self.name.contains("forwarded child tool updates") {
+                    self.child_read(s, p, id).await?;
+                }
+                if row["err"].is_null() {
+                    self.matcher
+                        .differ(&row["ok"], &frame["result"], "answer")
+                        .map_or(Ok(()), Err)
+                } else if frame.get("error").is_none() {
+                    Err(format!("answered {}, recorded a failure", brief(&frame)))
+                } else {
+                    Ok(())
+                }
+            }
+            "ev" | "wake" => self.event(s, row).await,
+            "exit" => {
+                self.double(s, p).await?.close().await;
+                // The bridge sees the end of the stream.
+                tokio::time::sleep(Duration::from_millis(1)).await;
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// The call of a subagent behind a read. The recorded double kept it to itself.
+    async fn child_read(&mut self, s: u64, p: u64, id: u64) -> Result<(), String> {
+        let read = self
+            .rows
+            .iter()
+            .find(|row| row["k"] == "sreq" && row["id"] == id);
+        let params = &read.ok_or("no read")?["params"];
+        let double = self.double(s, p).await?;
+        for status in ["in_progress", "completed"] {
+            let update = json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": format!("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee:call_{id}"),
+                "title": "Running client_view_file", "kind": "read", "status": status,
+                "locations": [{"path": params["path"]}],
+            });
+            let params = json!({"sessionId": params["sessionId"], "update": update});
+            let frame = json!({"jsonrpc": "2.0", "method": "session/update", "params": params});
+            double.send(&frame).await;
+        }
+        double.barrier().await;
+        Ok(())
+    }
+
+    /// The adapter asked something of its agent.
+    async fn asked(
+        &mut self,
+        s: u64,
+        p: u64,
+        id: u64,
+        method: &str,
+        args: &Value,
+    ) -> Result<(), String> {
+        match method {
+            "prompt" => {
+                let double = self.double(s, p).await?;
+                let (rpc, prompt, setup) = double
+                    .wait(|state| state.prompts.pop_front())
+                    .await
+                    .ok_or("no prompt was sent")?;
+                self.prompts.insert(id, (p, rpc));
+                let expected = self.matcher.translate(&args[0]["prompt"]);
+                if let Some(difference) = self.matcher.differ(&expected, &prompt, "prompt") {
+                    return Err(difference);
+                }
+                let recorded = &self.recorded(s, &Value::Null).setup;
+                if *recorded != setup {
+                    return Err(format!(
+                        "the agent is set to {setup:?}, recorded {recorded:?}"
+                    ));
+                }
+                Ok(())
+            }
+            "cancel" => {
+                let double = self.double(s, p).await?;
+                double
+                    .wait(|state| (state.cancels > 0).then(|| state.cancels -= 1))
+                    .await
+                    .ok_or_else(|| "no session/cancel was sent".to_owned())
+            }
+            method if OPENS.contains(&method) => {
+                let before = self.rows.iter().take_while(|row| row["id"] != id);
+                let opened = before
+                    .filter(|row| row["s"] == s && row["p"] == p && row["k"] == "res")
+                    .any(|row| row["ok"]["sessionSetupResult"].is_object());
+                if opened {
+                    let recorded = self.recorded(s, &Value::Null);
+                    recorded.doubles.retain(|(known, _)| *known != p);
+                }
+                // A process that was never started shows up where its answer is missing.
+                let _ = self.double(s, p).await;
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// The recorded agent took a setting.
+    fn settled(&mut self, s: u64, id: u64, result: &Value) {
+        let Some(asked) = self
+            .rows
+            .iter()
+            .find(|row| row["k"] == "req" && row["id"] == id)
+        else {
+            return;
+        };
+        let setup = &mut self.recorded(s, &Value::Null).setup;
+        let args = &asked["args"];
+        match asked["m"].as_str().unwrap_or_default() {
+            "start" | "newSession" | "loadSession" | "resumeSession" => {
+                *setup = Setup::of(&result["sessionSetupResult"]);
+            }
+            "setModel" => setup.model = Some(text_of(&args[0])),
+            "setMode" => setup.mode = Some(text_of(&args[0])),
+            "setConfigOption" => {
+                let options = result["configOptions"].as_array();
+                let option = options
+                    .into_iter()
+                    .flatten()
+                    .find(|option| option["id"] == args[0]);
+                if let Some(option) = option {
+                    setup.set(option, &args[1]);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    async fn event(&mut self, s: u64, row: &Value) -> Result<(), String> {
+        let mut expected = if row["k"] == "ev" {
+            row["e"].clone()
+        } else {
+            let mut request = row["request"].clone();
+            if let Some(request) = request.as_object_mut() {
+                request.remove("driver");
+            }
+            json!({"type": "continuation.requested", "driver": "antigravity", "request": request})
+        };
+        if let Some(expected) = expected.as_object_mut() {
+            expected.remove("sessionScoped");
+        }
+        let kind = text_of(&expected["type"]);
+        // The phases of a start are not reported.
+        if kind == "provider_session.updated" {
+            return Ok(());
+        }
+        self.opened(s).await?;
+        if kind == "provider_thread.updated" {
+            let mut thread = expected.clone();
+            thread["providerThread"]["updatedAt"].take();
+            let repeated = std::mem::replace(&mut self.thread, thread) == self.thread;
+            // The adapter reported the use of the context once more when a run took it over.
+            if repeated
+                && self
+                    .peek(s)
+                    .await
+                    .is_none_or(|next| next["type"] != kind.as_str())
+            {
+                return Ok(());
+            }
+            if self.name.contains(ABANDONED) && expected["providerThread"]["status"] == "idle" {
+                let id = read(&expected["providerThread"]["id"], "id")?;
+                self.session(s).await?.release_continuation(id).await;
+            }
+        }
+        let any_order = ANY_ORDER.iter().any(|(part, _)| self.name.contains(part));
+        let mut passed = VecDeque::new();
+        loop {
+            let Some(actual) = self.next_update(s, STEP).await else {
+                self.recorded(s, &Value::Null).held = passed;
+                let failed = self.failed_calls().await;
+                return Err(format!(
+                    "no further update; recorded {}{failed}",
+                    brief(&expected)
+                ));
+            };
+            let mut matcher = self.matcher.clone();
+            let difference = matcher.differ(&expected, &actual, &kind);
+            match difference {
+                None => {
+                    self.matcher = matcher;
+                    let held = &mut self.recorded(s, &Value::Null).held;
+                    for update in passed.into_iter().rev() {
+                        held.push_front(update);
+                    }
+                    return Ok(());
+                }
+                Some(_) if any_order => passed.push_back(actual),
+                Some(_) if actual["type"] != kind.as_str() => {
+                    return Err(format!(
+                        "recorded {}, got {}",
+                        brief(&expected),
+                        brief(&actual)
+                    ));
+                }
+                Some(difference) => return Err(difference),
+            }
+        }
+    }
+
+    async fn next_update(&mut self, s: u64, wait: Duration) -> Option<Value> {
+        let recorded = self.recorded(s, &Value::Null);
+        if let Some(held) = recorded.held.pop_front() {
+            return Some(held);
+        }
+        loop {
+            let update = tokio::time::timeout(wait, recorded.updates.recv()).await;
+            let mut update = match update.ok().flatten()? {
+                Some(Ok(update)) => json!(update),
+                Some(Err(error)) => error_json(&error),
+                None => json!({"type": "the stream closed"}),
+            };
+            let title = update["turnItem"]["title"].as_str().unwrap_or_default();
+            // The recorded double dropped what the real session shows as a row.
+            if title.starts_with("Unsupported ACP update") {
+                continue;
+            }
+            // What changes after a turn goes to the store, whether a run listens or not.
+            if let Some(update) = update.as_object_mut() {
+                update.remove("sessionScoped");
+            }
+            return Some(update);
+        }
+    }
+
+    async fn peek(&mut self, s: u64) -> Option<Value> {
+        let next = self.next_update(s, Duration::from_millis(1)).await?;
+        self.recorded(s, &Value::Null).held.push_front(next.clone());
+        Some(next)
+    }
+
+    /// The errors of calls whose recorded end was not reached.
+    async fn failed_calls(&mut self) -> String {
+        let mut text = String::new();
+        for (name, outcome) in std::mem::take(&mut self.calls).into_values() {
+            if let Outcome::Unit(task) = outcome
+                && task.is_finished()
+                && let Ok(Err(error)) = task.await
+            {
+                text.push_str(&format!("; {name} failed: {}", error_json(&error)));
+            }
+        }
+        text
+    }
+
+    /// Updates the recording does not have.
+    fn unrecorded(&mut self) -> Vec<String> {
+        self.recorded
+            .values_mut()
+            .flat_map(|recorded| {
+                let new = std::iter::from_fn(|| recorded.updates.try_recv().ok());
+                let new = new.filter_map(|update| Some(json!(update?.ok()?)));
+                recorded.held.drain(..).chain(new).collect::<Vec<_>>()
+            })
+            .map(|update| brief(&update))
+            .collect()
+    }
+}
+
+fn method_of(rows: &[Value], id: u64) -> &str {
+    rows.iter()
+        .find(|row| row["k"] == "req" && row["id"] == id)
+        .and_then(|row| row["m"].as_str())
+        .unwrap_or_default()
+}
+
+/// The core's surroundings with a clock that starts at `epoch`.
+async fn env(epoch: i64) -> Result<(tempfile::TempDir, Env, Instant), String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let database = Database::open(dir.path().join("store.sqlite")).map_err(|e| e.to_string())?;
+    let store = Store::open(database).await.map_err(|e| e.to_string())?;
+    let began = Instant::now();
+    let clock = Arc::new(VirtualClock(epoch, began));
+    let settings: ServerSettings = read(&json!({}), "settings")?;
+    let env = Env {
+        store,
+        ids: Arc::new(RandomIds::new(clock.clone())),
+        clock,
+        settings: Arc::new(FixedSettings(Arc::new(settings))),
+    };
+    Ok((dir, env, began))
+}
+
+fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()
+        .expect("a runtime")
+}
+
+/// Whether the recorded test was over at this line: it closed the session with a prompt open.
+fn is_over(rows: &[Value], at: usize) -> bool {
+    let row = &rows[at];
+    row["k"] == "res"
+        && row["err"]["tag"] == "Interrupted"
+        && method_of(rows, row["id"].as_u64().unwrap_or_default()) == "prompt"
+        && !rows[at..].iter().any(|row| {
+            matches!(
+                row["k"].as_str(),
+                Some("call" | "ret" | "n" | "sreq" | "req" | "wake")
+            )
+        })
+}
+
+async fn repeat(name: &str, rows: &[Value]) -> Result<(), String> {
+    let epoch = rows[0]["at"].as_i64().unwrap_or_default();
+    let (_dir, env, began) = env(epoch).await?;
+    let until = UNTIL.iter().find(|(part, ..)| name.contains(part));
+    let until = until.map_or(rows.len(), |(_, line, _)| *line);
+    let mut played = Replay {
+        name,
+        rows,
+        thread: Value::Null,
+        env,
+        began,
+        epoch,
+        matcher: Matcher::new(name),
+        recorded: HashMap::new(),
+        prompts: HashMap::new(),
+        requests: HashMap::new(),
+        calls: HashMap::new(),
+    };
+    for (at, row) in rows.iter().enumerate().take(until) {
+        if is_over(rows, at) {
+            break;
+        }
+        played.step(row, &rows[at + 1..]).await.map_err(|error| {
+            let kind = row["k"].as_str().unwrap_or_default();
+            let what = row["m"].as_str().unwrap_or_default();
+            format!("line {at} ({kind} {what}): {error}")
+        })?;
+    }
+    if until < rows.len() {
+        return Ok(());
+    }
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let extra = played.unrecorded();
+    if extra.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("updates the recording has not: {extra:?}"))
+    }
+}
+
+/// What a scene of the replay provider becomes.
+async fn play(rows: &[Value], scene: &str) -> Result<Vec<Value>, String> {
+    let args = |method: &str| {
+        let row = rows.iter().find(|row| row["m"] == method);
+        row.map_or(Value::Null, |row| row["args"][0].clone())
+    };
+    let (dir, env, _) = env(0).await?;
+    let config = replay::ReplayConfig {
+        instance_id: read(&json!(replay::DRIVER), "instance")?,
+        attachments_dir: dir.path().to_owned(),
+        longest_pause: Some(Duration::ZERO),
+    };
+    let adapter = replay::adapter(env, config);
+    let mut selection = args("openSession")["modelSelection"].clone();
+    selection["instanceId"] = replay::DRIVER.into();
+    selection["model"] = scene.into();
+    let opened = adapter.open(OpenSession {
+        thread_id: read(&args("ensureThread")["threadId"], "threadId")?,
+        provider_session_id: read(&args("openSession")["providerSessionId"], "session")?,
+        model_selection: read(&selection, "modelSelection")?,
+        runtime_policy: read(&args("openSession")["runtimePolicy"], "runtimePolicy")?,
+        title: None,
+        provider_thread: None,
+        resume_from_session: None,
+        initial_native_thread_id: None,
+        imported_native_session: false,
+        fork_native_session: false,
+        restart_continuation_run_id: None,
+    });
+    let mut opened = opened.await.map_err(|error| error.message)?;
+    let mut turn = args("startTurn");
+    turn["providerThread"] = json!(opened.provider_thread);
+    turn["modelSelection"] = selection;
+    let started = opened.session.start_turn(turn_input(&turn)?).await;
+    started.map_err(|error| error.message)?;
+    let mut updates = Vec::new();
+    loop {
+        let update = tokio::time::timeout(STEP, opened.updates.recv()).await;
+        let update = update
+            .map_err(|_| format!("the turn did not end: {updates:?}"))?
+            .ok_or("the session closed")?
+            .map_err(|error| error.message)?;
+        let update = json!(update);
+        let request = &update["runtimeRequest"];
+        if request["status"] == "pending" {
+            let form = request["kind"] == "user_input";
+            let answer = RequestAnswer {
+                request_id: read(&request["id"], "id")?,
+                decision: read(&json!("accept"), "decision")?,
+                feedback: None,
+                answers: read(
+                    &form
+                        .then(|| json!({"schema_vs_ui_flexibility": "UI flexibility"}))
+                        .into(),
+                    "answers",
+                )?,
+            };
+            let answered = opened.session.respond(answer).await;
+            answered.map_err(|error| error.message)?;
+        }
+        let ended = update["type"] == "turn.terminal";
+        updates.push(update);
+        if ended {
+            return Ok(updates);
+        }
+    }
+}
+
+#[test]
+fn the_replay_provider_plays_every_scene() {
+    let (_, rows) = recording()
+        .into_iter()
+        .find(|(name, _)| name.contains("approvals: once"))
+        .expect("a recorded test");
+    for scene in replay::SCENES {
+        let start = std::time::Instant::now();
+        let updates = runtime().block_on(play(&rows, scene.id));
+        let updates = updates.unwrap_or_else(|error| panic!("{}: {error}", scene.id));
+        println!(
+            "{}: {} updates in {:?}",
+            scene.id,
+            updates.len(),
+            start.elapsed()
+        );
+        let status = if scene.id == "failure" {
+            "failed"
+        } else {
+            "completed"
+        };
+        let last = updates.last().expect("an end");
+        assert_eq!(last["status"], status, "{}: {last}", scene.id);
+        let rows: std::collections::BTreeMap<_, _> = updates
+            .iter()
+            .filter(|update| update["type"] == "turn_item.updated")
+            .map(|update| (text_of(&update["turnItem"]["id"]), &update["turnItem"]))
+            .collect();
+        assert!(!rows.is_empty(), "{}", scene.id);
+        for row in rows.values() {
+            assert_ne!(row["status"], "running", "{}: {row}", scene.id);
+        }
+    }
+}
+
+/// Tests whose recorded behavior the bridge leaves out on purpose, by a part of the name.
+const LEFT_OUT: &[(&str, &str)] = &[
+    (
+        "negotiates native goals (true)",
+        "no goals of other ACP agents",
+    ),
+    ("serves confined reads and leaves edits", PARTIAL),
+    ("a silent prompt whose session log", PRIVATE_FILES),
+    ("html_render pages", PRIVATE_FILES),
+    ("classifies an agy exit after", PRIVATE_FILES),
+    ("while a woken swarm worker makes progress", SUBAGENT_FILES),
+    ("keeps a detached subagent running until", SUBAGENT_FILES),
+    ("subagent transcript thinking, typed tools", SUBAGENT_FILES),
+    ("subagent's closing assistant reply", SUBAGENT_FILES),
+    ("reactivates a parked swarm worker", SUBAGENT_FILES),
+    ("adopts a parked worker", SUBAGENT_FILES),
+    ("a reactivated swarm worker parks", SUBAGENT_FILES),
+    ("records the model agy's transcript reports", PRIVATE_FILES),
+    ("native session belongs to another checkout", PRIVATE_FILES),
+    ("once the native log finishes", PRIVATE_FILES),
+    (
+        "on 1.5.1, which does not advertise",
+        "releases before 1.5.30 are refused",
+    ),
+    (
+        "confines file requests to the workspace",
+        "the core opens another session for another folder",
+    ),
+    ("two parallel background commands", ENDS_EARLIER),
+    ("PLANNER_RESPONSE still has pending", ENDS_EARLIER),
+    ("skips cancel when detached subagents", PRIVATE_FILES),
+    ("with the next one and leaves its work", SUBAGENT_ROWS),
+    ("a subagent and what it does", SUBAGENT_ROWS),
+];
+
+/// Tests that are compared up to a line.
+const UNTIL: &[(&str, usize, &str)] = &[
+    (
+        "detaches a running background command",
+        67,
+        "a turn ends with the answer to its prompt, also when an older prompt is open; the \
+         adapter waited 10 s more",
+    ),
+    (
+        "keeps agy running for a wake's command",
+        82,
+        "a fault of the test's own files follows",
+    ),
+    (
+        "approvals the chat's mode answers",
+        20,
+        "our tools are allowed only when our server was given to the agent, which it was not here",
+    ),
+];
+
+/// Tests whose updates come in another order.
+const ANY_ORDER: &[(&str, &str)] = &[(
+    "Stop withdraws what the agent asked",
+    "a request is withdrawn before its turn ends, not after",
+)];
+
+/// The core tells the session that no run will come, which the recording does not show.
+const ABANDONED: &str = "when its wake ends without starting";
+
+const PRIVATE_FILES: &str = "read from agy's own files, which are not a documented interface";
+const SUBAGENT_FILES: &str =
+    "the work of a running subagent is only in agy's own files; a listed loss";
+const ENDS_EARLIER: &str = "whether another reply follows is only in agy's own files; the turn ends \
+    and what follows starts a continuation run";
+const SUBAGENT_ROWS: &str =
+    "a subagent is a row of the turn, not a thread of its own: its work is only in agy's own files";
+const PARTIAL: &str = "recorded in part: this PC may not create symbolic links";
+
+#[test]
+fn replays_the_antigravity_adapter_tests() {
+    let only = std::env::var("VANISH_ACP_TEST").unwrap_or_default();
+    let (mut passed, mut skipped, mut failures) = (0, 0, Vec::new());
+    for (name, rows) in recording() {
+        if !name.contains(&only) {
+            continue;
+        }
+        if let Some((_, reason)) = LEFT_OUT.iter().find(|(part, _)| name.contains(part)) {
+            println!("skipped {name}: {reason}");
+            skipped += 1;
+            continue;
+        }
+        let dir = tempfile::tempdir().expect("a folder");
+        let rows = with_files(rows, dir.path());
+        match runtime().block_on(repeat(&name, &rows)) {
+            Ok(()) => passed += 1,
+            Err(error) => failures.push(format!("## {name}\n{error}")),
+        }
+    }
+    println!(
+        "{passed} passed, {skipped} skipped, {} failed",
+        failures.len()
+    );
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

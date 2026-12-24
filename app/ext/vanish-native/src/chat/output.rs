@@ -5,7 +5,8 @@ use std::cell::RefCell;
 use nsh_core::prelude::*;
 use vanish_ansi::{Output, TerminalOutput};
 use vanish_client::contracts::{
-    OrchestrationV2CommandOutputFrameKind as FrameKind, OrchestrationV2SubscribeCommandOutputInput, methods,
+    OrchestrationV2CommandOutputFrameKind as FrameKind, OrchestrationV2SubscribeCommandOutputInput,
+    methods,
 };
 use vanish_client::{FeedEvent, ServerKey};
 

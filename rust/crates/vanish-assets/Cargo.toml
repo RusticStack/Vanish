@@ -1,0 +1,33 @@
+[package]
+name = "vanish-assets"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64 = "0.23.1"
+bytes = "1"
+hmac = "0.13.0"
+http = "1.6.0"
+http-body-util = "0.1.5"
+hyper = { version = "1.13.1", features = ["http1", "server"] }
+imagesize = { version = "0.15.0", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+percent-encoding = "2.3.2"
+regex = "1.13.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+thiserror = "2.0.24"
+tokio = { version = "1.55.0", features = ["rt", "time"] }
+tracing = "0.1.45"
+uuid = { version = "1.30.0", features = ["v4"] }
+vanish-contracts = { path = "../vanish-contracts" }
+vanish-http = { path = "../vanish-http" }
+vanish-workspace = { path = "../vanish-workspace" }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread"] }

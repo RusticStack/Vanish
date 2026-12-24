@@ -1,6 +1,8 @@
 //! Queued runs (`QueuedRunOrder.ts`), and the helpers other planners use on them. Package C.
 
 mod commands;
+
+pub(crate) use commands::disabled_for_project;
 pub(crate) mod start;
 
 use std::collections::HashMap;
@@ -8,14 +10,14 @@ use std::collections::HashMap;
 use vanish_contracts::{
     MessageId, OrchestrationV2AppThread, OrchestrationV2ConversationMessage,
     OrchestrationV2ExecutionNode, OrchestrationV2ExecutionNodeStatus, OrchestrationV2Run,
-    OrchestrationV2RunAttempt, OrchestrationV2RunAttemptStatus,
-    OrchestrationV2RunStatus, RunId, ThreadId,
+    OrchestrationV2RunAttempt, OrchestrationV2RunAttemptStatus, OrchestrationV2RunStatus, RunId,
+    ThreadId,
 };
 
 use super::{PlanBuilder, pull_requests};
 use crate::model::{Error, EventBody};
 
-pub(super) use commands::{cancel, decide};
+pub(super) use commands::decide;
 
 /// The ordinal of the thread's next run.
 #[must_use]
@@ -35,8 +37,16 @@ pub fn cancelled_before_start(run: &OrchestrationV2Run) -> bool {
 #[must_use]
 pub fn latest_started_run(runs: &[OrchestrationV2Run]) -> Option<&OrchestrationV2Run> {
     runs.iter()
-        .filter(|run| run.status != OrchestrationV2RunStatus::Queued && !cancelled_before_start(run))
-        .reduce(|latest, run| if run.ordinal > latest.ordinal { run } else { latest })
+        .filter(|run| {
+            run.status != OrchestrationV2RunStatus::Queued && !cancelled_before_start(run)
+        })
+        .reduce(|latest, run| {
+            if run.ordinal > latest.ordinal {
+                run
+            } else {
+                latest
+            }
+        })
 }
 
 /// Which messages a queued run can carry, in the order their lanes take turns at a tie.
@@ -104,7 +114,13 @@ pub fn queued_runs_in_delivery_order<'a>(
     let mut waiting: Vec<std::collections::VecDeque<&OrchestrationV2Run>> =
         [Lane::Completion, Lane::Notification, Lane::Message]
             .iter()
-            .map(|lane| queued.iter().copied().filter(|run| lane_of(run) == *lane).collect())
+            .map(|lane| {
+                queued
+                    .iter()
+                    .copied()
+                    .filter(|run| lane_of(run) == *lane)
+                    .collect()
+            })
             .collect();
     let mut ordered = Vec::with_capacity(queued.len());
     while let Some(lane) = (0..waiting.len())
@@ -131,7 +147,9 @@ pub fn next_queued_run<'a>(
                 && !pull_requests::wake_awaits_read(
                     thread,
                     messages,
-                    messages.iter().find(|message| message.id == run.user_message_id),
+                    messages
+                        .iter()
+                        .find(|message| message.id == run.user_message_id),
                 )
         })
 }
@@ -144,7 +162,11 @@ pub fn cancel_queued_run(
 ) -> Result<(), Error> {
     let view = plan.decision().view;
     let now = plan.decision().now;
-    let Some(mut run) = plan.live_runs(thread_id)?.into_iter().find(|run| run.id == *run_id) else {
+    let Some(mut run) = plan
+        .live_runs(thread_id)?
+        .into_iter()
+        .find(|run| run.id == *run_id)
+    else {
         return Ok(());
     };
     let root: Option<OrchestrationV2ExecutionNode> = match &run.root_node_id {
@@ -168,12 +190,20 @@ pub fn cancel_queued_run(
     if let Some(mut attempt) = attempt {
         attempt.status = OrchestrationV2RunAttemptStatus::Cancelled;
         attempt.completed_at = Some(now);
-        let meta = plan.meta(thread_id)?.run(&id).node(&root.id).instance(&instance);
+        let meta = plan
+            .meta(thread_id)?
+            .run(&id)
+            .node(&root.id)
+            .instance(&instance);
         plan.push(meta, EventBody::RunAttemptUpdated(Box::new(attempt)));
     }
     root.status = OrchestrationV2ExecutionNodeStatus::Cancelled;
     root.completed_at = Some(now);
-    let meta = plan.meta(thread_id)?.run(&id).node(&root.id).instance(&instance);
+    let meta = plan
+        .meta(thread_id)?
+        .run(&id)
+        .node(&root.id)
+        .instance(&instance);
     plan.push(meta, EventBody::NodeUpdated(Box::new(root)));
     Ok(())
 }

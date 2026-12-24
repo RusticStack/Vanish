@@ -1,9 +1,9 @@
 // Where the pages get what is no setting: from Rust, or invented for tests and pictures.
-import { Keybindings, Cleanup, Database, Fonts, GitHub, Live, ModelChoices, ServerSettings } from "vanish-native";
+import { Licenses, Archive, ProjectActions, ProjectDetails, ServerDiagnostics, ServerInfo, SecretStores, Tasks, Mcp, Keybindings, Cleanup, Database, Fonts, GitHub, Live, ModelChoices, ServerSettings } from "vanish-native";
 import { client } from "../../shell/api";
 import { fixtureSettings } from "./fixture";
 
-const live = { Keybindings, Cleanup, Database, Fonts, GitHub, ModelChoices };
+const live = { Licenses, Archive, ProjectActions, ProjectDetails, ServerDiagnostics, ServerInfo, SecretStores, Tasks, Mcp, Keybindings, Cleanup, Database, Fonts, GitHub, ModelChoices };
 
 export type SettingsData = typeof live;
 

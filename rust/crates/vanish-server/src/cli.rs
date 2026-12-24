@@ -28,6 +28,9 @@ Options of serve:
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
     Serve { options: Options, with_parent: bool },
+    /// Connects one agent to a server behind a socket file.
+    #[cfg(unix)]
+    McpBridge,
     Version,
     Help,
 }
@@ -40,6 +43,8 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
     match command.to_str() {
         Some("--version" | "-V" | "version") => return Ok(Command::Version),
         Some("--help" | "-h" | "help") => return Ok(Command::Help),
+        #[cfg(unix)]
+        Some("mcp-bridge") => return Ok(Command::McpBridge),
         Some("serve") => {}
         _ => return Err(format!("Unknown command: {}", command.to_string_lossy())),
     }
@@ -93,13 +98,31 @@ pub fn main() -> ExitCode {
             print!("{HELP}");
             ExitCode::SUCCESS
         }
+        #[cfg(unix)]
+        Ok(Command::McpBridge) => mcp_bridge(),
         Ok(Command::Serve {
             options,
             with_parent,
-        }) => serve(options, with_parent),
+        }) => {
+            #[cfg(unix)]
+            crate::login::take_environment();
+            serve(options, with_parent)
+        }
         Err(message) => {
             eprintln!("{message}\n\n{HELP}");
             ExitCode::from(2)
+        }
+    }
+}
+
+#[cfg(unix)]
+fn mcp_bridge() -> ExitCode {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+    match runtime.and_then(|runtime| runtime.block_on(vanish_mcp::bridge::run())) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
         }
     }
 }
@@ -128,7 +151,10 @@ fn serve(options: Options, with_parent: bool) -> ExitCode {
             "Vanish {VERSION} is ready on {}",
             running.address()
         );
-        let why = stop.requested().await;
+        let why = tokio::select! {
+            why = stop.requested() => why,
+            () = running.asked_to_end() => "the app asked for it",
+        };
         tracing::info!(why, "stopping");
         running.shutdown().await;
         stop.finished();

@@ -13,6 +13,17 @@ use vanish_contracts::{ClientServerSettingsPatch, ServerSettings};
 
 use crate::{CommandError, ServerKey};
 
+pub mod archive;
+pub mod diagnostics;
+pub mod keys;
+pub mod mcp;
+pub mod project_file;
+pub mod projects;
+pub mod scripts;
+pub mod secrets;
+pub mod storage;
+pub mod tasks;
+
 #[cfg(test)]
 mod tests;
 
@@ -160,12 +171,13 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Takes what a server says now. `settings` is `None` while they are not known.
+    /// Takes what a server says now: its `ServerSettings`, as whichever struct carried them.
+    /// `settings` is `None` while they are not known.
     pub fn set_server(
         &mut self,
         key: ServerKey,
         connected: bool,
-        settings: Option<&ServerSettings>,
+        settings: Option<&impl serde::Serialize>,
     ) {
         let Some(settings) = settings.and_then(|settings| serde_json::to_value(settings).ok())
         else {
@@ -253,7 +265,7 @@ impl Settings {
         let on_server = read(&server.shown, path);
         let mut layers = vec![(Source::BuiltIn, built_in.clone())];
         if let Some(project) = scope.project() {
-            if let Some(value) = server.from_project_file(project, path) {
+            if let Some(value) = server.project_file_value(project, path) {
                 layers.push((Source::ProjectFile, value));
             }
             if on_server != built_in {
@@ -458,7 +470,7 @@ impl Server {
         }
     }
 
-    fn from_project_file(&self, project: &str, path: &str) -> Option<Value> {
+    fn project_file_value(&self, project: &str, path: &str) -> Option<Value> {
         PROJECT_FILE_KEYS.iter().find(|(key, _)| *key == path)?;
         self.project_files.get(project)?.get(path).cloned()
     }
@@ -474,7 +486,7 @@ impl Server {
             if on_server.is_null()
                 && let Some((_, otherwise)) = PROJECT_FILE_KEYS.iter().find(|(key, _)| *key == path)
             {
-                return match self.from_project_file(project, path) {
+                return match self.project_file_value(project, path) {
                     Some(value) => (value, Source::ProjectFile),
                     None => ((*otherwise).into(), Source::BuiltIn),
                 };

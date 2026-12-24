@@ -2,8 +2,9 @@
 // made, so a key costs the same in a short text and in one of 100,000 characters.
 import { cleanup, computed, effect, keymap, signal, untracked, View, type PasteEvent } from "nsh";
 import { Editor, type EditorDecoration, type EditorPosition, type EditorRef } from "nsh/base";
-import { trackEditable } from "../../ui";
+import { editableFocus, trackEditable } from "../../ui";
 import { draft, setDraft } from "../../shell/api";
+import type { ChatScroll } from "../../shell/chat-scroll";
 import type { Suggestion } from "./data";
 import { CHIP_BEFORE, chipsOf, continueList, isListItem, lineOf, triggerAt, type Trigger } from "./logic";
 
@@ -15,6 +16,10 @@ const CHIPS_AFTER = 300;
 export interface FieldHandle {
   focus(): void;
   insert(text: string): void;
+  /** Takes what is in the clipboard, as its key does. */
+  paste(): void;
+  /** The same, with a space on each side. */
+  insertWord(text: string): void;
   /** Puts a suggestion in the place of the word that asked for it. */
   accept(suggestion: Suggestion, trigger: OpenTrigger): void;
   /** Puts the caret behind the text. */
@@ -46,6 +51,8 @@ export interface FieldProps {
   onPaste: (paste: PasteEvent, plain: boolean) => boolean;
   /** The message the user sent `steps` ago. */
   recall: (steps: number) => Promise<string | null>;
+  /** False when there is no chat to scroll. */
+  onScrollChat: (to: ChatScroll) => boolean;
   onFocus: () => void;
   onBlur: () => void;
   ref: (field: FieldHandle | null) => void;
@@ -103,6 +110,8 @@ export function Field(props: FieldProps) {
     edited = false;
     editor?.setValue(value);
     editor?.run("moveDocumentEnd");
+    // A quote of an answer, a message taken back: it is there to be gone on with.
+    if (value && !untracked(editableFocus)) editor?.focus();
     readChips();
   });
 
@@ -165,6 +174,13 @@ export function Field(props: FieldProps) {
   };
   const recalling = computed(() => empty() || recalled()?.text === draft(key));
 
+  /** The page keys move the text while it goes on in that direction, and then the chat. */
+  const page = async (step: -1 | 1) => {
+    const { start, end } = await editor!.visibleRange();
+    const all = step < 0 ? start.line === 0 && start.column === 0 : (await editor!.positionToOffset(end)) >= text.length;
+    if (!all || !props.onScrollChat(step < 0 ? "pageUp" : "pageDown")) editor!.run(step < 0 ? "movePageUp" : "movePageDown");
+  };
+
   effect(() => {
     if (!focused()) return;
     const bind = (keys: Record<string, () => void>, repeat = false) => cleanup(keymap.bind(keys, { when: "always", overFocused: true, repeat }));
@@ -186,6 +202,8 @@ export function Field(props: FieldProps) {
       tab: () => (isListItem(lineOf(text, caret.line)) ? editor!.run("indent") : props.onLeave(1)),
       "shift+tab": () => (isListItem(lineOf(text, caret.line)) ? editor!.run("outdent") : props.onLeave(-1)),
     });
+    bind({ pageup: () => void page(-1), pagedown: () => void page(1) }, true);
+    if (empty()) bind({ home: () => void props.onScrollChat("start"), end: () => void props.onScrollChat("end") });
     if (chipBefore() > 0) {
       const length = chipBefore();
       bind({ backspace: () => editor!.edit([{ range: { start: { line: caret.line, column: caret.column - length }, end: caret }, text: "" }]) });
@@ -208,6 +226,12 @@ export function Field(props: FieldProps) {
   props.ref({
     focus: () => editor?.focus(),
     insert: (value) => editor?.insert(value),
+    paste: () => editor?.run("paste"),
+    insertWord: (value) => {
+      const apart = /\S$/.test(lineOf(text, caret.line).slice(0, caret.column)) ? " " : "";
+      editor?.insert(`${apart}${value} `);
+      queueMicrotask(readChips);
+    },
     toEnd: () => editor?.run("moveDocumentEnd"),
     accept: (suggestion, trigger) => {
       const end = { line: trigger.line, column: trigger.start + 1 + trigger.query.length };

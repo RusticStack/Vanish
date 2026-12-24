@@ -1,9 +1,10 @@
 // Search over titles and messages. Rust ranks and cuts the excerpts; this shows them.
-import { List, signal, Storage, Text, untracked, View } from "nsh";
-import { Button, cx, focusRing, Icon, ProjectIcon, Spinner } from "../../ui";
-import { openThread } from "./actions";
+import { computed, effect, linkedSignal, List, signal, Storage, Text, untracked, View, type ListRef } from "nsh";
+import { Button, cx, focusRing, Icon, Spinner } from "../../ui";
+import { openHit as open } from "./actions";
 import { ago } from "./clock";
 import { sidebarData, type SearchHit } from "./data";
+import { ProjectBadge } from "./project-badge";
 
 const text = signal("");
 export const query = () => text();
@@ -24,6 +25,44 @@ function keep(list: readonly string[]) {
   void Storage.setItem(KEY, JSON.stringify(list)).catch((error) => console.warn("recent searches could not be saved", error));
 }
 
+// The hit Enter opens; other words start at the first again.
+const picked = linkedSignal(() => (text(), 0));
+let hits: readonly SearchHit[] = [];
+let results: ListRef | null = null;
+
+const openHit = (hit: SearchHit) => {
+  recentSearches.add(untracked(text));
+  open(hit);
+};
+
+export function pickBy(by: 1 | -1) {
+  if (hits.length === 0) return;
+  const index = (untracked(picked) + by + hits.length) % hits.length;
+  picked.set(index);
+  results?.scrollToIndex({ index, animated: false });
+}
+
+export function openPicked() {
+  const hit = hits[untracked(picked)];
+  if (hit) openHit(hit);
+  else recentSearches.add(untracked(text));
+}
+
+const focused = signal(false);
+let leaving: number | null = null;
+/** For the views around the field and around the recent searches: going from one to the other
+ *  keeps them open. */
+export const searchFocus = {
+  onFocusIn: () => {
+    if (leaving !== null) clearTimeout(leaving);
+    leaving = null;
+    focused.set(true);
+  },
+  onFocusOut: () => {
+    leaving = setTimeout(() => focused.set(false), 100);
+  },
+};
+
 export const recentSearches = {
   list: () => recent(),
   add: (words: string) => {
@@ -33,45 +72,49 @@ export const recentSearches = {
   clear: () => keep([]),
 };
 
-function Hit(props: { hit: SearchHit }) {
+function Hit(props: { hit: SearchHit; picked: boolean }) {
   return (
     <View
-      class={cx("my-0.5 min-h-9 justify-center gap-0.5 rounded-md px-2.5 py-1.5 hover:bg-sidebar-hover", focusRing)}
+      class={cx("my-0.5 min-h-9 justify-center gap-0.5 rounded-md px-2.5 py-1.5 hover:bg-sidebar-hover", props.picked && "bg-sidebar-hover", focusRing)}
       role="button"
       focusable
       accessible
       accessibilityLabel={props.hit.title}
       accessibilityValue={{ text: props.hit.projectTitle ?? "No project" }}
-      onPress={() => {
-        recentSearches.add(untracked(text));
-        openThread({ server: props.hit.server, thread: props.hit.thread });
-      }}
+      accessibilityState={{ selected: props.picked }}
+      onPress={() => openHit(props.hit)}
     >
       <View class="min-h-5 flex-row items-center gap-1.5">
-        {props.hit.projectTitle ? <ProjectIcon name={props.hit.projectTitle} size="xs" /> : <Icon name="message-square" size="sm" tone="sidebar-muted" />}
+        <If when={props.hit.projectTitle} else={<Icon name="message-square" size="sm" tone="sidebar-muted" />}>
+          {(title) => <ProjectBadge project={props.hit.project} title={title()} />}
+        </If>
         <Text class={cx("min-w-0 flex-1 truncate text-sm", props.hit.settled ? "text-sidebar-muted-foreground" : "text-sidebar-foreground")}>{props.hit.title}</Text>
-        {props.hit.pullRequest !== null ? <Text class="text-xs text-sidebar-muted-foreground">{`#${props.hit.pullRequest}`}</Text> : null}
-        <Text class="text-xs tabular-nums text-sidebar-muted-foreground">{props.hit.time === null ? "" : ago(props.hit.time, Date.now())}</Text>
+        <If when={props.hit.pullRequest != null}><Text class="text-xs text-sidebar-muted-foreground">{`#${props.hit.pullRequest}`}</Text></If>
+        <Text class="text-xs tabular-nums text-sidebar-muted-foreground">{props.hit.time == null ? "" : ago(props.hit.time, Date.now())}</Text>
       </View>
-      <If when={props.hit.excerpt}>
-        {(excerpt) => (
-          <Text class="truncate text-xs text-sidebar-muted-foreground">
-            {excerpt().before}
-            <Text class="font-semibold text-sidebar-foreground">{excerpt().match}</Text>
-            {excerpt().after}
-          </Text>
-        )}
+      <If when={props.hit.excerpt.length > 0}>
+        <Text class="truncate text-xs text-sidebar-muted-foreground">
+          <Each of={props.hit.excerpt} key={(_, index) => index}>
+            {(part) => <Text class={part().hit ? "font-semibold text-sidebar-foreground" : ""}>{part().text}</Text>}
+          </Each>
+        </Text>
       </If>
     </View>
   );
 }
 
 export function SearchResults() {
-  const result = () => sidebarData().search(text());
+  const found = computed(() => (hits = sidebarData().search(text())));
+  const messages = () => sidebarData().messages();
+  effect(() => {
+    const words = text();
+    untracked(() => sidebarData().lookUp(words));
+  });
   return (
     <View class="min-h-0 flex-1">
       <List
-        each={result().hits}
+        ref={(list) => (results = list)}
+        each={found()}
         keyExtractor={(hit) => `${hit.server}/${hit.thread}`}
         estimatedItemSize={52}
         class="min-h-0 flex-1"
@@ -79,27 +122,27 @@ export function SearchResults() {
         accessibilityLabel="Search results"
         empty={() => (
           <View class="px-4 py-3">
-            {result().searching ? null : <Text class="text-xs text-sidebar-muted-foreground">No threads found</Text>}
+            {messages() === "searching" ? null : <Text class="text-xs text-sidebar-muted-foreground">No threads found</Text>}
           </View>
         )}
       >
-        {(hit) => <Hit hit={hit()} />}
+        {(hit, index) => <Hit hit={hit()} picked={index() === picked()} />}
       </List>
-      {result().searching ? (
+      <If when={messages() === "searching"}>
         <View class="flex-row items-center gap-2 px-4 py-2">
           <Spinner size="xs" tone="sidebar-muted" label="Searching" />
           <Text class="text-xs text-sidebar-muted-foreground">Searching thread messages…</Text>
         </View>
-      ) : null}
-      {result().failed ? <Text class="px-4 py-2 text-xs text-destructive-foreground">Couldn't search thread messages</Text> : null}
+      </If>
+      <If when={messages() === "failed"}><Text class="px-4 py-2 text-xs text-destructive-foreground">Couldn't search thread messages</Text></If>
     </View>
   );
 }
 
 export function RecentSearches() {
   return (
-    <If when={recent().length > 0}>
-      <View class="px-2 pb-2">
+    <If when={focused() && text() === "" && recent().length > 0}>
+      <View class="px-2 pb-2" role="group" accessibilityLabel="Recent searches" {...searchFocus}>
         <Each of={recent()} key={(words) => words}>
           {(words) => <Button variant="ghost-muted" size="compact" class="justify-start" icon="clock" label={words()} onPress={() => text.set(words())} />}
         </Each>

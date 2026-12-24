@@ -273,7 +273,7 @@ impl Reactors {
             "threadId": parent_id,
             "messageId": message_id(parent_id, &request.id),
             "text": format!(
-                "{situation} Read it with t3_pending_request action read, threadId {}, and requestId {}. Answer it with action respond when the answer follows from the task or the user's instructions; otherwise ask the user, then answer it. If it is no longer pending, it was answered or dismissed.",
+                "{situation} Read it with vanish_pending_request action read, threadId {}, and requestId {}. Answer it with action respond when the answer follows from the task or the user's instructions; otherwise ask the user, then answer it. If it is no longer pending, it was answered or dismissed.",
                 child_id.as_str(),
                 request.id.as_str()
             ),
@@ -300,9 +300,7 @@ impl Reactors {
             return Ok(());
         }
         let parent = parent_id.clone();
-        let queued = self
-            .view(move |view| Ok(view.run_window(&parent, &[])?))
-            .await?;
+        let queued = self.view(move |view| view.run_window(&parent, &[])).await?;
         for request_id in requests {
             let wake = message_id(parent_id, &request_id);
             let Some(run) = queued.iter().find(|run| {

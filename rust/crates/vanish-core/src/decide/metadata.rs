@@ -96,18 +96,14 @@ fn decide_client(
         Client::ThreadToolOverridesSet(command) => {
             set_tool_overrides(plan, change, &command.tool_overrides)
         }
-        Client::ThreadTitleRegenerationComplete(command) => {
-            complete_title(plan, change, command)
-        }
+        Client::ThreadTitleRegenerationComplete(command) => complete_title(plan, change, command),
         Client::ThreadPullRequestLink(command) => pull_requests::link(plan, change, command),
         Client::ThreadPullRequestUnlink(command) => pull_requests::unlink(plan, change, command),
         Client::ThreadPullRequestLinkSync(command) => {
             pull_requests::sync_link(plan, change, command)
         }
         Client::ThreadPullRequestWatch(command) => pull_requests::watch(plan, change, command),
-        Client::ThreadPullRequestSync(command) => {
-            pull_requests::sync_thread(plan, change, command)
-        }
+        Client::ThreadPullRequestSync(command) => pull_requests::sync_thread(plan, change, command),
         // Issues are not part of this server. Old clients can still ask.
         command => {
             let now = plan.decision().now;
@@ -194,7 +190,7 @@ fn place(
             ThreadEvent::ThreadTagsUpdated
         }
         Client::ThreadInteractionModeSet(command) => {
-            thread.interaction_mode = command.interaction_mode.clone();
+            thread.interaction_mode = command.interaction_mode;
             thread.updated_at = now;
             ThreadEvent::ThreadInteractionModeUpdated
         }
@@ -298,7 +294,7 @@ fn set_runtime_mode(
         change.ensure_no_background_work(plan, &replaced)?;
     }
     let mut thread = (*change.thread).clone();
-    thread.runtime_mode = mode.clone();
+    thread.runtime_mode = *mode;
     thread.updated_at = plan.decision().now;
     change.commit(plan, ThreadEvent::ThreadRuntimeModeUpdated, thread)?;
     change.detach(plan, &replaced, "Runtime mode changed.", false)
@@ -330,9 +326,7 @@ fn set_tool_overrides(
         replaced = change.live_sessions(plan)?;
         change.ensure_no_background_work(plan, &replaced)?;
         if change.has_unfinished_work(plan)? {
-            return Err(
-                change.refuse("Tools can change once the thread's current work finishes.")
-            );
+            return Err(change.refuse("Tools can change once the thread's current work finishes."));
         }
     }
     let mut thread = (*change.thread).clone();
@@ -364,7 +358,7 @@ fn complete_title(
         if let Some(outcome) = &command.outcome {
             thread.last_title_regeneration =
                 Some(Some(OrchestrationV2AppThreadLastTitleRegeneration {
-                    status: outcome.status.clone(),
+                    status: outcome.status,
                     message: outcome.message.clone(),
                     request_id: command.request_id.clone(),
                     completed_at: now,

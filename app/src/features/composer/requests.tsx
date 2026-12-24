@@ -10,7 +10,7 @@ import { PlanCard } from "./plan";
 import { QuestionCard } from "./question";
 import type { RequestCardProps } from "./request-frame";
 import { SecretCard } from "./secret";
-import { frontRequest, type ComposerState } from "./state";
+import { frontRequest, hasKeys, type ComposerState } from "./state";
 
 function RequestBody(props: RequestCardProps): JSX.Element {
   if (props.request.approval) return <ApprovalCard {...props} />;
@@ -40,8 +40,10 @@ export function Requests(props: {
     const count = props.requests.length;
     props.state.front.set(props.requests[(untracked(at) + by + count) % count]!.id);
   };
+  const several = computed(() => props.requests.length > 1);
   const folded = () => props.state.folded() !== null && props.state.folded() === front()?.id;
-  const keyFor = (index: number) => (props.fieldFocused ? `alt+${index + 1}` : String(index + 1));
+  const mine = hasKeys(props.data);
+  const keyFor = (index: number) => (!mine() ? undefined : props.fieldFocused ? `alt+${index + 1}` : String(index + 1));
   return (
     <Each of={front() ? [front()!] : []} key={(request) => request.id}>
       {(request) => (
@@ -59,9 +61,9 @@ export function Requests(props: {
           accessibilityLiveRegion="polite"
           testID="request"
         >
-          {request().from || props.requests.length > 1 ? (
+          <If when={!!request().from || several()}>
             <View class="min-h-7 flex-row items-center gap-1 border-b border-border px-3">
-              {request().from ? (
+              <If when={request().from}>
                 <Button
                   variant="ghost-muted"
                   size="xs"
@@ -70,18 +72,16 @@ export function Requests(props: {
                   hint="Open that chat"
                   onPress={() => (props.openChat ?? ((chat) => navigate({ name: "chat", chat })))(request().chat)}
                 />
-              ) : null}
+              </If>
               <View class="flex-1" />
-              {props.requests.length > 1 ? (
-                <>
+              <If when={several()}>
                   <Button variant="ghost-muted" size="icon-xs" icon="chevron-left" accessibilityLabel="Previous request" hint="Previous request" onPress={() => step(-1)} />
                   <Text class="text-xs text-muted-foreground">{`${at() + 1} of ${props.requests.length} waiting`}</Text>
                   <Button variant="ghost-muted" size="icon-xs" icon="chevron-right" accessibilityLabel="Next request" hint="Next request" onPress={() => step(1)} />
-                </>
-              ) : null}
+              </If>
             </View>
-          ) : null}
-          {folded() ? (
+          </If>
+          <If when={folded()}>
             <Press
               class={cx("min-h-9 flex-row items-center gap-2 px-3 hover:bg-accent", focusRing)}
               expanded={false}
@@ -92,7 +92,7 @@ export function Requests(props: {
               <Text class="text-xs text-muted-foreground">Waiting for you</Text>
               <Icon name="chevron-up" size="sm" />
             </Press>
-          ) : null}
+          </If>
           {/* Kept while folded: a secret half typed is nowhere else. */}
           <View class={folded() ? "hidden" : ""}>
             <RequestBody

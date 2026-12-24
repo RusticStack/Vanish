@@ -1,0 +1,121 @@
+// The terminals each chat has open, in the drawer and in the right panel. Kept while the app
+// runs; the drawers also in the app's storage, so that tabs and splits are there again.
+import { signal, Storage, untracked } from "nsh";
+import { chatKey, client, findThread, navigate, route, setTerminalOpen, type ChatRef } from "../../shell/api";
+import { add, EMPTY, terminalsOf, type Layout } from "./layout";
+
+/** Whose terminals: a chat's, or those of the new chat of a project. */
+export interface Home {
+  chat: ChatRef | null;
+  server: string;
+  thread: string;
+  project: string | null;
+}
+
+export function homeOf(chat: ChatRef | null): Home {
+  if (chat) return { chat, server: chat.server, thread: chat.thread, project: findThread(chat)?.projectId ?? null };
+  const at = route();
+  const first = client().projects()[0];
+  const server = at.name === "draft" ? at.server : (first?.server ?? client().connections()[0]?.server ?? "local");
+  const project = at.name === "draft" ? at.projectId : (first?.id ?? null);
+  return { chat: null, server, thread: `new-${project ?? "chat"}`, project };
+}
+
+export const homeKey = (home: Home) => chatKey(home);
+export const panelKeyOf = (home: Home, surface: string) => `${homeKey(home)}#${surface}`;
+
+const STORED = "vanish.terminals";
+const LIMIT = 100;
+
+const layouts = signal<ReadonlyMap<string, Layout>>(new Map());
+/** Terminals on their way out: their number is not given again before the server let go. */
+const closing = signal<ReadonlySet<string>>(new Set());
+const loaded = signal(false);
+let reading: Promise<void> | null = null;
+
+const drawers = () => [...untracked(layouts)].filter(([key]) => !key.includes("#"));
+
+/** Reads the stored drawers once. Reactive: false until then. */
+export function layoutsReady(): boolean {
+  reading ??= Storage.getItem(STORED)
+    .then((stored) => {
+      if (!stored) return;
+      const kept: unknown = JSON.parse(stored);
+      if (Array.isArray(kept)) layouts.set(new Map([...(kept as [string, Layout][]), ...untracked(layouts)]));
+    })
+    .catch((error) => console.warn("the open terminals could not be read", error))
+    .finally(() => loaded.set(true));
+  return loaded();
+}
+
+export const layoutOf = (key: string) => layouts().get(key) ?? EMPTY;
+
+export function change(key: string, next: (layout: Layout) => Layout) {
+  const all = untracked(layouts);
+  const before = all.get(key) ?? EMPTY;
+  const after = next(before);
+  if (after === before) return;
+  const map = new Map(all);
+  map.delete(key);
+  if (after.groups.length > 0) map.set(key, after);
+  if (map.size > LIMIT) map.delete(map.keys().next().value!);
+  layouts.set(map);
+  if (!key.includes("#")) Storage.setItem(STORED, JSON.stringify(drawers())).catch((error) => console.warn("the open terminals could not be saved", error));
+}
+
+/** The terminals of a chat that the right panel shows. */
+export const inPanel = (home: Home): ReadonlySet<string> =>
+  new Set([...layouts()].filter(([key]) => key.startsWith(`${homeKey(home)}#`)).flatMap(([, layout]) => terminalsOf(layout)));
+
+const closingKey = (home: Home, terminal: string) => `${homeKey(home)}/${terminal}`;
+
+export const closingOf = (home: Home): ReadonlySet<string> => {
+  const prefix = `${homeKey(home)}/`;
+  return new Set([...closing()].filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length)));
+};
+
+export function setClosing(home: Home, terminal: string, on: boolean) {
+  const next = new Set(untracked(closing));
+  if (on) next.add(closingKey(home, terminal));
+  else next.delete(closingKey(home, terminal));
+  closing.set(next);
+}
+
+/** Goes to a chat and shows one of its terminals in the drawer. */
+export function showTerminal(chat: ChatRef, terminal: string) {
+  navigate({ name: "chat", chat });
+  change(chatKey(chat), (layout) => add(layout, terminal));
+  setTerminalOpen(true);
+}
+
+/** Something to type into a terminal of a chat's drawer. */
+export interface Script {
+  command: string;
+  done: () => void;
+  failed: (error: unknown) => void;
+}
+
+const waiting = signal<ReadonlyMap<string, readonly Script[]>>(new Map());
+
+/** Takes the scripts that wait for this chat's drawer. Reactive. */
+export function takeScripts(home: Home): readonly Script[] {
+  const mine = waiting().get(homeKey(home)) ?? [];
+  if (mine.length > 0) {
+    const rest = new Map(untracked(waiting));
+    rest.delete(homeKey(home));
+    waiting.set(rest);
+  }
+  return mine;
+}
+
+/**
+ * Opens the drawer of the chat on screen and runs a command there, in a shell that is idle or a
+ * new one. Rejects with what the server said.
+ */
+export function runInTerminal(chat: ChatRef | null, command: string): Promise<void> {
+  return new Promise((done, failed) => {
+    const key = homeKey(untracked(() => homeOf(chat)));
+    waiting.set(new Map(untracked(waiting)).set(key, [...(untracked(waiting).get(key) ?? []), { command, done, failed }]));
+    setTerminalOpen(true);
+  });
+}
