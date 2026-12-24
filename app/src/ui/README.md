@@ -97,7 +97,7 @@ Import from `../../ui`. Screens use these and add no styled controls of their ow
 | `Progress` | 0 to 100, or unknown | `<Progress accessibilityLabel="Download" value={p()} />` |
 | `Split`, `SplitPanel` | Resizable panes | `<Split><SplitPanel size={240} minSize={180}>…</SplitPanel><SplitPanel>…</SplitPanel></Split>` |
 | `ScrollArea` | Content taller than its box | `<ScrollArea contentClass="p-4">…</ScrollArea>` |
-| `Table` | Virtualized rows with columns | `<Table accessibilityLabel="Branches" columns={cols} rows={rows()} rowKey={(r) => r.name} />` |
+| `Table` | Virtualized rows with columns; `compact` for a panel | `<Table accessibilityLabel="Branches" columns={cols} rows={rows()} rowKey={(r) => r.name} />` |
 | `Calendar` | A day or a range | `<Calendar value={day()} onChange={day.set} />` |
 | `Avatar` | A person or account | `<Avatar name="Ada Lovelace" size="lg" />` |
 | `ProviderIcon` | A provider's own mark (`providerLabels` has the names) | `<ProviderIcon provider="claude" size="sm" />` |
