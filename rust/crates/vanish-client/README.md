@@ -13,6 +13,9 @@ Vanish servers and every piece of their state, kept once. Plain Rust, no UI. API
   (new chat, attachments, delivery modes), any request (`call`) and subscription (`watch`).
 - The sidebar's logic (`src/sidebar`): rows, sections, order, groups, project folders, menus,
   drags, snooze times, hover cards and search, as pure functions over the snapshots.
+- What the file and diff panels show (`src/files`): the tree, text not yet saved and its conflicts,
+  patches with their folds and gaps, comments that follow their lines, tables, archives, SQLite,
+  notebooks and Mermaid diagrams, as pure functions over what the server or a file gave.
 - A disk cache of list, config, opened chats and the notification position, so they show before
   the connection is up.
 - Modes: `Foreground`, `Minimized` (lists and notifications only) and `Background` (one quiet

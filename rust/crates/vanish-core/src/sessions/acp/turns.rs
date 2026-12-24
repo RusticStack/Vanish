@@ -296,7 +296,7 @@ impl Turn {
         self.last_word = Instant::now();
         let reason = response["stopReason"].as_str().unwrap_or_default();
         // A cancelled prompt may not have landed, and a refused one is dropped from the history.
-        let delivered = (!matches!(reason, "cancelled" | "refusal")).then(|| Delivered {
+        let delivered = (!matches!(reason, "cancelled" | "refusal")).then_some(Delivered {
             delivery: sent.delivery,
             with_notes: !self.interrupted,
         });
@@ -755,10 +755,10 @@ impl Turn {
             return;
         };
         let native_id = format!("{}:notice:{}", self.native_id, self.positions.len());
-        let level = match update["severity"].as_str() {
-            Some(level @ ("warning" | "error")) => level,
-            _ => "info",
-        };
+        let level = update["severity"]
+            .as_str()
+            .filter(|level| matches!(*level, "warning" | "error"))
+            .unwrap_or("info");
         let Some(level) = read(json!(level)) else {
             return;
         };

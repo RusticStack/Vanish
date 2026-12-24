@@ -33,10 +33,11 @@ many, ask `pull_requests` and call `detail` only for those whose `fingerprint.st
 | `pull`, `checks` | the state of pull requests in one batch, checks, new remarks, naming one for a tool call |
 | `watch` | what a sweep reads (`plan_read`), what it tells the agent (`evaluate`), the message |
 | `source` | a checkout's repository and a branch's pull request, for `StatusHost` |
+| `branches` | the pull requests of several branches in one request |
 | `checkout` | a chat from a pull request: in place or in a worktree |
 | `clone` | looking up and cloning a repository, with progress, cancel and retry |
 
-The reactors that tie this to chats belong to the core. It calls `pull_requests` once per sweep
+The reactors that tie this to chats are `vanish_core::pulls`. It calls `pull_requests` once per sweep
 for every watched and linked pull request, `watch::plan_read`, then `detail`, `remarks` and
 `watch::evaluate`; it keeps `WatchState` across restarts and `Seen` in memory.
 `Error::ends_watch` says which failures count towards giving a watch up.

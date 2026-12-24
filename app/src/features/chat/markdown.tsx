@@ -1,17 +1,18 @@
 // The text of messages, plans and thoughts.
-import { Clipboard, computed, effect, View, type ClipboardWrite, type JSX } from "nsh";
+import { cleanup, Clipboard, computed, effect, signal, View, type ClipboardWrite, type JSX } from "nsh";
 import { TextView, type TextViewClasses, type TextViewInline, type TextViewRange, type TextViewRef, type TextViewTable } from "nsh/base";
 import { ChatLinks, type ChatPromptContext, type ChatSize } from "vanish-native";
 import { setting } from "../../shell/api";
-import { fullPath, openFavorite, openFile, relativePath, saveCopyOf } from "../../shell/files";
+import { fullPath, openFavorite, openFile, relativePath, revealIn, revealLabelOf, saveCopyOf } from "../../shell/files";
 import { Button, cx, Menu, toast } from "../../ui";
 import { assetAt, type Asset } from "./assets";
 import { extensions } from "./chip-text";
 import { Chip } from "./chips";
 import { Code } from "./code";
+import { matches } from "./found";
 import { Media } from "./images";
 import { openLink, placeOf } from "./links";
-import { asCsv, asHtml, asMarkdown, asText } from "./table";
+import { asCsv, asHtml, asMarkdown, asPre, asText } from "./table";
 import { once, type ChatView } from "./view";
 
 /** Who wrote it: people's text is shown closer to how it was typed. */
@@ -47,31 +48,48 @@ const parts: TextViewClasses = {
 };
 
 function TableActions(props: { table: TextViewTable }) {
+  const copied = signal(false);
+  let timer: number | null = null;
+  const stop = () => {
+    if (timer !== null) clearTimeout(timer);
+  };
+  cleanup(stop);
   const copy = async (written: Promise<ClipboardWrite>) => {
-    if ((await written) === "failed") toast({ type: "error", title: "Failed to copy" });
+    if ((await written) === "failed") {
+      toast({ type: "error", title: "Failed to copy" });
+      return;
+    }
+    copied.set(true);
+    stop();
+    timer = setTimeout(() => copied.set(false), 1000);
   };
   const text = (as: (table: TextViewTable) => string) => () => void copy(Clipboard.writeText(as(props.table)));
   return (
     <View class="absolute right-0 top-0 z-10 select-none rounded-md bg-background opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
       <Menu
         align="end"
-        trigger={<Button variant="ghost-muted" size="icon-xs" icon="copy" accessibilityLabel="Copy table" hint="Copy table" />}
+        trigger={<Button variant="ghost-muted" size="icon-xs" icon={copied() ? "check" : "copy"} accessibilityLabel={copied() ? "Copied" : "Copy table"} hint={copied() ? "Copied" : "Copy table"} />}
         items={[
           { label: "Copy as Markdown", onSelect: text(asMarkdown) },
           { label: "Copy as CSV", onSelect: text(asCsv) },
           { label: "Copy as HTML", onSelect: () => void copy(Clipboard.write({ text: asText(props.table), html: asHtml(props.table) })) },
-          { label: "Copy for chat apps", onSelect: text(asText) },
+          { label: "Copy for chat apps", onSelect: () => void copy(Clipboard.write({ text: asText(props.table), html: asPre(props.table) })) },
         ]}
       />
     </View>
   );
 }
 
-/** Where a text has what find looks for, in its plain text. Any space is like any other. */
-function matches(markdown: string, query: string, options: Parameters<typeof TextView.parse>[1]): TextViewRange[] {
-  const words = query.trim().split(/\s+/).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll("'", "['‘’]").replaceAll('"', '["“”]'));
-  const found = TextView.plainText(TextView.parse(markdown, options, extensions)).matchAll(new RegExp(words.join("\\s+"), "giu"));
-  return Array.from(found, (match) => ({ start: match.index, end: match.index + match[0].length }));
+/** The code blocks of a text and where each begins in its plain text. */
+function codesOf(markdown: string, options: Parameters<typeof TextView.parse>[1]): { code: string; start: number }[] {
+  const document = TextView.parse(markdown, options, extensions);
+  const plain = TextView.plainText(document);
+  let from = 0;
+  return nodesOf(document.blocks, (node) => (node.type === "codeBlock" ? (node as { code?: string }).code : undefined)).map((code) => {
+    const start = Math.max(from, plain.indexOf(code, from));
+    from = start + code.length;
+    return { code, start };
+  });
 }
 
 /** GitHub's name of a heading. */
@@ -90,22 +108,30 @@ function placeOfAnchor(markdown: string, anchor: string, options: Parameters<typ
   return at < 0 ? null : { start: at, end: at + words.length };
 }
 
-/** Every picture of a text, in order. */
-function picturesOf(markdown: string, options: Parameters<typeof TextView.parse>[1]): Asset[] {
-  const found: Asset[] = [];
+/** What `take` finds in a document, in order. Nothing is looked for inside of it. */
+function nodesOf<T>(blocks: unknown, take: (node: { type?: string }) => T | undefined): T[] {
+  const found: T[] = [];
   const look = (node: unknown) => {
-    if (Array.isArray(node)) node.forEach(look);
-    else if (typeof node === "object" && node !== null) {
-      const image = node as { type?: string; src?: string; alt?: string };
-      if (image.type === "image" && image.src) found.push(assetAt(image.src, image.alt ?? ""));
-      else Object.values(node).forEach(look);
-    }
+    if (Array.isArray(node)) return node.forEach(look);
+    if (typeof node !== "object" || node === null) return;
+    const taken = take(node);
+    if (taken === undefined) Object.values(node).forEach(look);
+    else found.push(taken);
   };
-  look(TextView.parse(markdown, options, extensions).blocks);
-  return found.filter((asset) => !asset.media);
+  look(blocks);
+  return found;
 }
 
-const menu = [
+/** Every picture of a text, in order. */
+const picturesOf = (markdown: string, options: Parameters<typeof TextView.parse>[1]): Asset[] =>
+  nodesOf(TextView.parse(markdown, options, extensions).blocks, (node) => {
+    const image = node as { type?: string; src?: string; alt?: string };
+    return image.type === "image" && image.src ? assetAt(image.src, image.alt ?? "") : undefined;
+  }).filter((asset) => !asset.media);
+
+const menu = (view: ChatView) => {
+  const reveal = revealLabelOf(view.chat);
+  return [
   { id: "openLink", label: "Open link" },
   { id: "panel", label: "Open in side panel", linkSchemes: ["path", "file"] },
   { id: "editor", label: "Open in editor", linkSchemes: ["path", "file"] },
@@ -113,7 +139,9 @@ const menu = [
   { id: "copyLink", label: "Copy link" },
   { id: "copyRelative", label: "Copy relative path", linkSchemes: ["path", "file"] },
   { id: "copyPath", label: "Copy full path", linkSchemes: ["path", "file"] },
-];
+  ...(reveal ? [{ id: "reveal", label: reveal, linkSchemes: ["path", "file"] }] : []),
+  ];
+};
 
 export function Markdown(props: {
   view: ChatView;
@@ -137,12 +165,19 @@ export function Markdown(props: {
       : { math: setting("mathRenderingEnabled"), streaming: props.streaming ?? false, preserveLineBreaks: props.text.includes("★ Insight") },
   );
   const text = computed(() => (props.view.state().names, props.view.feed.marked(props.text) ?? props.text));
-  const hits = computed(() => (props.item && props.view.found() ? matches(text(), props.view.found()!.query, options()) : []));
+  const hits = computed(() => (props.item && props.view.found() ? matches(TextView.plainText(TextView.parse(text(), options(), extensions)), props.view.found()!.query) : []));
   const current = computed(() => (props.view.found()?.item === props.item && hits().length > 0 ? Math.min(props.view.found()!.occurrence, hits().length - 1) : null));
   effect(() => {
     const at = current();
     if (at !== null) shown?.revealRange(hits()[at]!);
   });
+  /** Where in a code block the match is that find is on. */
+  const placeIn = (code: string): number | null => {
+    const at = current();
+    const hit = at === null ? null : hits()[at]!.start;
+    const block = hit === null ? undefined : codesOf(text(), options()).find((block) => block.code === code && hit >= block.start && hit < block.start + code.length);
+    return block ? hit! - block.start : null;
+  };
   const pressed = (url: string, other: boolean) => {
     const anchor = url.startsWith("#") ? once(() => placeOfAnchor(text(), decodeURIComponent(url.slice(1)), options())) : null;
     if (!anchor) return openLink(props.view, url, other);
@@ -156,6 +191,7 @@ export function Markdown(props: {
     if (id === "editor") void openFavorite(props.view.chat, file.path, placeOf(file));
     if (id === "save") void saveCopyOf(props.view.chat, file.path);
     if (id === "copyRelative") await Clipboard.writeText(relativePath(props.view.chat, file.path) ?? (await fullPath(props.view.chat, file.path)));
+    if (id === "reveal") revealIn(props.view.chat, file.path);
     if (id === "copyPath") await Clipboard.writeText(await fullPath(props.view.chat, file.path));
   };
   return (
@@ -178,6 +214,8 @@ export function Markdown(props: {
           item={props.item}
           answer={props.voice === "agent" && props.runs !== false}
           streaming={props.streaming ?? false}
+          found={props.item && hits().length > 0 ? props.view.found()!.query : null}
+          at={placeIn(block.code)}
           rendered={(markdown) => <Markdown view={props.view} text={markdown} voice="agent" runs={false} />}
         />
       )}
@@ -191,7 +229,7 @@ export function Markdown(props: {
           link={context.link?.url}
         />
       )}
-      contextMenu={menu}
+      contextMenu={menu(props.view)}
       onLinkPress={(event) => pressed(event.url, event.modifiers.control)}
       onContextMenuSelect={(event) => void chosen(event.id, event.url)}
     />
