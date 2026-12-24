@@ -21,12 +21,12 @@ use vanish_core::dispatch::CommandSink;
 use vanish_core::effects::launches::{AccountFacts, Accounts};
 use vanish_core::effects::worker::{Execute, Worker, default_limits};
 use vanish_core::effects::{
-    Effects, Failure, Hold, Host, LaunchSlot, Launches, PromptCommandResult, RepositoryFolder, TitleRequest,
+    Effects, Failure, Hold, Host, LaneLimits, LaunchSlot, Launches, PromptCommandResult, RepositoryFolder, TitleRequest,
     WorkspaceFailure,
 };
 use vanish_core::model::{
     AppContextNote, BoxFuture, ClaimOptions, Clock, Command, Commit, DispatchResult, DomainEvent,
-    Effect, EffectRequest, Error, ForkInput, OpenSession, Opened, PendingEffect, Plan, ProjectRecord,
+    Effect, EffectLane, EffectRequest, Error, ForkInput, OpenSession, Opened, PendingEffect, Plan, ProjectRecord,
     ProviderAdapter, ProviderError, ProviderErrorKind, ProviderResult, ProviderSession, Records,
     RequestAnswer, RollbackTarget, SteerInput, TerminalStatus, ThreadDisposition, TitleKind,
     TurnInput, TurnTerminal, Update,
@@ -896,7 +896,12 @@ async fn a_lane_that_panics_goes_on_with_what_it_ran_and_what_waits() -> Outcome
         execute: Arc::clone(&slow) as _,
         passes: Arc::default(),
     };
-    let running = tokio::spawn(async move { worker.run(default_limits).await });
+    // On a busy computer another lane could still be starting, and meet the broken clock instead.
+    let limits = |lane| LaneLimits {
+        running: usize::from(lane == EffectLane::Housekeeping) * 4,
+        ..default_limits(lane)
+    };
+    let running = tokio::spawn(async move { worker.run(limits).await });
     server.enqueue("one", EffectRequest::TerminalCleanup {}).await?;
     slow.first.notified().await;
     panics.store(1, Ordering::SeqCst);
