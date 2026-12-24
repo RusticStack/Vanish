@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 const [runtime = "node", entry] = process.argv.slice(2);
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const temp = mkdtempSync(join(tmpdir(), "vanish-claude-memory-"));
-const fixture = here("../../../../../apps/server/testkit/fixtures/claude_background_subagent_lifecycle/claude_transcript.ndjson");
+const fixture = here("../fixtures/transcripts/claude_background_subagent_lifecycle/claude_transcript.ndjson");
 
 function memory(pid) {
   if (process.platform === "win32") {

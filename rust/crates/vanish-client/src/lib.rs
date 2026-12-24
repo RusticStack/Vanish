@@ -4,6 +4,7 @@
 //! says something changed. See API.md.
 
 pub mod accounts;
+pub mod adding;
 mod attention;
 mod backoff;
 mod cache;
@@ -19,19 +20,24 @@ mod core;
 mod errors;
 mod feed;
 pub mod files;
+pub mod git;
 mod http;
 mod mode;
 mod model;
 mod optimistic;
+pub mod panel;
 pub mod settings;
 mod shell;
 mod shell_sync;
+pub mod sidebar;
 mod snapshot;
 pub mod terminal;
 #[cfg(test)]
 mod tests;
 mod time;
 mod transfers;
+pub mod usage;
+pub mod workflows;
 
 pub use attention::{Attention, Notification};
 pub use changes::{Appended, Changes, ChatChanges, ServerChanges, TextTarget};

@@ -83,13 +83,15 @@ export function FilePicker(props: { open: boolean; onClose: () => void }) {
         </If>
       }
       renderItem={(path) => {
-        const entry = untracked(byPath).get(path);
+        // A row stays while the text it answers grows.
+        const entry = computed(() => byPath().get(path));
+        const hits = () => entry()?.hits ?? [];
         const name = path.lastIndexOf("/") + 1;
         return (
           <View class="min-w-0 flex-1 flex-row items-center gap-2">
             <Icon name={fileIcon(path)} size="sm" />
-            <Marked class={cx("shrink-0 text-sm", entry?.ignored ? "text-muted-foreground" : "text-popover-foreground")} text={fileName(path)} hits={(entry?.hits ?? []).filter((hit) => hit >= name).map((hit) => hit - name)} />
-            <Marked class="min-w-0 flex-1 truncate text-xs text-muted-foreground" text={parentOf(path)} hits={(entry?.hits ?? []).filter((hit) => hit < name - 1)} />
+            <Marked class={cx("shrink-0 text-sm", entry()?.ignored ? "text-muted-foreground" : "text-popover-foreground")} text={fileName(path)} hits={hits().filter((hit) => hit >= name).map((hit) => hit - name)} />
+            <Marked class="min-w-0 flex-1 truncate text-xs text-muted-foreground" text={parentOf(path)} hits={hits().filter((hit) => hit < name - 1)} />
           </View>
         );
       }}

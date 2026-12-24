@@ -88,14 +88,14 @@ test("an action is deleted after a question", async () => {
 test("folders are found by typing, added and taken out", async () => {
   const app = await project();
   await app.press("role:button[Take harbor-docs out of the project]");
-  await app.waitUntil(() => !app.shows("role:group[../harbor-docs]"));
+  await app.waitUntil(() => !app.shows("role:group[/harbor-docs$/]"));
   await app.press("role:button[Add a folder]");
   await app.waitFor("role:button[paper-lantern]");
   await app.type("label:Folder", "pap");
   await app.waitUntil(() => !app.shows("role:button[harbor-web]"));
   await app.press("role:button[paper-lantern]");
   await app.press("role:button[Add folder]");
-  await app.waitFor("role:group[../paper-lantern]");
+  await app.waitFor("role:group[/paper-lantern$/]");
 });
 
 test("commands of the project's file run only after approval", async () => {

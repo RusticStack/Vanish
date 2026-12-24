@@ -2,7 +2,6 @@ import { expect, open, test, type OpenOptions } from "nsh/test";
 
 const settled = { "vanish.settings": JSON.stringify({ introSeen: true }) };
 const start = (options: OpenOptions = {}) => open("../../../App.tsx", { platform: "windows", width: 1100, height: 780, storage: settled, ...options });
-const SHOTS = "C:/Projects/Vanish-port-audit/shots/sidebar";
 
 test("the list shows pinned, active and settled threads with what they wait for", async () => {
   const app = await start();
@@ -11,7 +10,6 @@ test("the list shows pinned, active and settled threads with what they wait for"
   await app.waitFor("Input");
   await app.waitFor("Failed");
   await app.waitFor("role:button[Settled]");
-  await app.screenshot(`${SHOTS}/list.png`);
 });
 
 test("settling the open thread moves on to the next one, and undo brings it back", async () => {
@@ -30,5 +28,77 @@ test("search narrows the list to the threads whose title matches", async () => {
   await app.type("label:Search threads", "setup");
   await app.waitFor("role:button[Write the setup guide]");
   expect(app.shows("role:button[Refactor the event queue]")).toBe(false);
-  await app.screenshot(`${SHOTS}/search.png`);
+  await app.clear("label:Search threads");
+  await app.type("label:Search threads", "the");
+  await app.keyboard.press("down");
+  await app.keyboard.press("enter");
+  await app.waitFor("role:header[Fix the flaky upload test]");
+});
+
+test("the settle button drawn over other rows settles them all", async () => {
+  const app = await start();
+  await app.hover("role:button[Add rate limits to the public routes]");
+  await app.drag("role:button[Settle]", { x: 0, y: 160 });
+  await app.waitFor("Settled 3,");
+  await app.waitUntil(() => !app.shows("Input"));
+  expect(app.shows("Failed")).toBe(true);
+  await app.press("undo");
+  await app.waitFor("Input");
+});
+
+test("a thread's details go when it is opened, and come back with the pointer", async () => {
+  const app = await start();
+  const row = "role:button[Seed the database with sample orchards]";
+  await app.hover(row);
+  await app.waitFor("Error occurred");
+  await app.press(row);
+  await app.waitUntil(() => !app.shows("Error occurred"));
+  // Longer than a resting pointer takes to open them.
+  await app.wait(1000);
+  expect(app.shows("Error occurred")).toBe(false);
+  await app.hover("role:button[Write the setup guide]");
+  await app.hover(row);
+  await app.waitFor("Error occurred");
+});
+
+test("a title being typed stays while its thread goes on changing", async () => {
+  const app = await open("./sample-app.tsx", { platform: "windows", width: 1100, height: 780, storage: settled });
+  await app.rightClick("role:button[Fix the flaky upload test]");
+  await app.press("role:menuitem[Rename…]");
+  await app.clear("label:Thread title");
+  await app.type("label:Thread title", "Upload test");
+  await app.wait(1000);
+  expect(app.value("label:Thread title")).toBe("Upload test");
+});
+
+test("a folder found by going through the folders becomes the project of a new thread", async () => {
+  const app = await start();
+  await app.waitFor("role:button[Refactor the event queue]");
+  await app.keyboard.press("mod+k");
+  await app.type("label:Commands", "add project");
+  await app.keyboard.press("enter");
+  await app.press("role:button[lighthouse]");
+  await app.waitFor("role:button[docs]");
+  await app.press("role:button[Up one folder]");
+  await app.press("role:button[orchard]");
+  await app.waitFor("No folders in here.");
+  expect(app.value("label:Folder")).toBe("C:/work/orchard/");
+  await app.press("role:button[Add]");
+  await app.waitFor("role:header[What should we build in orchard?]");
+});
+
+test("a thread starts on the branch of a pull request, in a worktree of its own", async () => {
+  const app = await start();
+  await app.waitFor("role:button[Refactor the event queue]");
+  await app.keyboard.press("mod+k");
+  await app.type("label:Commands", "from pull request");
+  await app.keyboard.press("enter");
+  await app.type("label:Pull request", "#404");
+  await app.waitFor("There is no pull request #404 in acme/harbor.");
+  await app.clear("label:Pull request");
+  await app.type("label:Pull request", "#42");
+  await app.waitFor("Show the tide tables offline");
+  await app.press("role:button[In a new worktree]");
+  await app.waitUntil(() => !app.shows("label:Pull request"));
+  expect(app.shows("role:group[Where the chat starts]")).toBe(true);
 });

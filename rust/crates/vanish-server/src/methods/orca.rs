@@ -12,6 +12,7 @@ use vanish_contracts::{
 use vanish_orca::{Error, Scan, ScanOptions};
 
 use crate::host::orca::OrcaHost;
+use crate::replay::Accounts;
 use crate::rpc::{End, Out};
 use crate::server::Server;
 
@@ -26,9 +27,14 @@ fn failed(error: impl std::fmt::Display) -> OrcaError {
 }
 
 /// `None` without Orca on this computer.
-async fn look() -> Result<Option<Scan>, OrcaError> {
-    let options =
-        ScanOptions::for_this_user().ok_or_else(|| failed("This account has no home folder."))?;
+async fn look(server: &Server) -> Result<Option<Scan>, OrcaError> {
+    // Away from real accounts, the Orca of whoever runs this server is not read either.
+    let options = match &server.whose {
+        Accounts::Real => ScanOptions::for_this_user()
+            .ok_or_else(|| failed("This account has no home folder."))?,
+        Accounts::Fakes(_) => ScanOptions::below(server.environment.home.clone()),
+        Accounts::Replay => ScanOptions::below(server.paths.base_dir.clone()),
+    };
     match vanish_orca::scan(options).await {
         Ok(found) => Ok(Some(found)),
         Err(Error::NoOrca(_)) => Ok(None),
@@ -37,7 +43,7 @@ async fn look() -> Result<Option<Scan>, OrcaError> {
 }
 
 pub(super) async fn scan(server: Arc<Server>, _: Empty) -> Result<OrcaScanResult, OrcaError> {
-    let Some(found) = look().await? else {
+    let Some(found) = look(&server).await? else {
         return Ok(OrcaScanResult { scan: None });
     };
     let host = OrcaHost::open(server).await;
@@ -55,7 +61,7 @@ pub(super) async fn import(
 ) -> Result<(), End<OrcaError>> {
     let busy = || End::Failed(failed("An import is already running."));
     let _alone = server.orca.try_lock().map_err(|_| busy())?;
-    let found = look().await.map_err(End::Failed)?;
+    let found = look(&server).await.map_err(End::Failed)?;
     let found = found
         .ok_or_else(|| End::Failed(failed("Orca was not found on this computer.")))?;
     let host = OrcaHost::open(Arc::clone(&server)).await;

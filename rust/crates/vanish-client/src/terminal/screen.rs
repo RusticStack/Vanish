@@ -630,6 +630,20 @@ impl Screen {
         (from < to).then_some((from as u16, to as u16))
     }
 
+    /// The first and the last row with something selected, from 1 for the oldest row.
+    #[must_use]
+    pub fn selected_rows(&self) -> Option<(usize, usize)> {
+        let selection = self
+            .selection
+            .as_ref()
+            .filter(|selection| selection.start < selection.end)?;
+        let last = selection.end.row - u64::from(selection.end.column == 0);
+        Some((
+            self.index(selection.start.row) + 1,
+            self.index(last.max(selection.start.row)) + 1,
+        ))
+    }
+
     /// The selected text. Rows that only wrapped are one line, and blanks at a line's end are
     /// left out.
     #[must_use]

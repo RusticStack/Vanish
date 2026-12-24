@@ -56,6 +56,7 @@ pub struct CoreStreams {
     live: Arc<Live>,
     identities: Arc<Identities>,
     named: watch::Sender<()>,
+    opened: Box<dyn Fn(&ThreadId) + Send + Sync>,
 }
 
 /// What a request cannot be answered with.
@@ -99,6 +100,7 @@ impl CoreStreams {
             live,
             identities: Arc::new(|_: &str| None),
             named: watch::Sender::new(()),
+            opened: Box::new(|_: &ThreadId| ()),
         }
     }
 
@@ -113,6 +115,13 @@ impl CoreStreams {
         + 'static,
     ) -> Self {
         self.identities = Arc::new(identities);
+        self
+    }
+
+    /// Told whenever a client opens a thread.
+    #[must_use]
+    pub fn with_opened(mut self, opened: impl Fn(&ThreadId) + Send + Sync + 'static) -> Self {
+        self.opened = Box::new(opened);
         self
     }
 
@@ -134,6 +143,7 @@ impl CoreStreams {
         let input: vanish_contracts::OrchestrationV2SubscribeThreadInput = decoded(payload)?;
         let thread_id = input.thread_id.clone();
         let _viewing = self.live.view(&thread_id);
+        (self.opened)(&thread_id);
         match thread::subscribe(&self.env.store, input, out).await {
             Ok(()) | Err(Stop::Gone) => Ok(Exit::void()),
             Err(stop) => {

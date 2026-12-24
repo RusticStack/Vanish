@@ -2363,6 +2363,8 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
+ "unicode-normalization",
+ "unicode-segmentation",
  "unicode-width",
  "vanish-contracts",
  "vanish-http",
@@ -2827,6 +2829,7 @@ dependencies = [
  "vanish-contracts",
  "vanish-git",
  "vanish-github",
+ "vanish-http",
  "vanish-providers",
  "vanish-settings",
 ]

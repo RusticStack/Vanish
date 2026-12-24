@@ -142,6 +142,7 @@ impl Effects {
             expected_status: record(Value::from(status))?,
             unless_interrupt_requested: None,
         };
+        self.inner.sessions.barrier(thread_id).await;
         let write = Write {
             events,
             guards: vec![guard],
@@ -158,6 +159,9 @@ impl Effects {
     }
 
     pub(super) async fn write_events(&self, events: Vec<DomainEvent>) -> Result<(), Error> {
+        if let Some(event) = events.first() {
+            self.inner.sessions.barrier(event.event_thread_id()).await;
+        }
         let write = Write {
             events,
             ..Write::default()

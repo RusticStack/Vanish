@@ -53,6 +53,10 @@ impl Core {
         let live = Arc::new(Live::default());
         let sessions = Sessions::new(env.clone(), Arc::clone(&live), Vec::new());
         sessions.use_git(disk.driver.clone());
+        sessions.use_viewers({
+            let live = Arc::clone(&live);
+            Arc::new(move |thread_id| live.viewers(thread_id) > 0)
+        });
         let dispatcher = Arc::new(Dispatcher::new(env.clone(), Arc::clone(&sessions)));
         let reactors = Arc::new(Reactors::new(
             env.clone(),
@@ -62,12 +66,16 @@ impl Core {
         let offers = Arc::new(Offers(Arc::clone(&reactors)));
         let borrowed: Weak<dyn Completions> = Arc::downgrade(&(Arc::clone(&offers) as _));
         dispatcher.use_completions(borrowed);
+        let opened = {
+            let sessions = Arc::clone(&sessions);
+            move |thread_id: &ThreadId| sessions.viewed(thread_id)
+        };
         Self {
             dispatcher,
             reactors,
             _offers: offers,
             streams: Arc::new(
-                CoreStreams::new(env.clone(), live).with_repository_identities(move |folder| {
+                CoreStreams::new(env.clone(), live).with_opened(opened).with_repository_identities(move |folder| {
                     repositories.known(folder)
                 }),
             ),
