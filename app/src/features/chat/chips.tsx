@@ -236,14 +236,14 @@ function Excerpt(props: { view: ChatView; context: ChatPromptContext }) {
 }
 
 /** A pull request as it was when it was attached. */
-function PullChip(props: { context: ChatPromptContext; pull: ChatPull }) {
+function PullChip(props: { view: ChatView; context: ChatPromptContext; pull: ChatPull }) {
   const { context, pull } = props;
   const look = pulls[pull.state];
   return (
     <HoverCard
       placement="top"
       trigger={
-        <View role="link" accessibilityLabel={`${look.says} ${context.label}: ${context.title}`} class={cx(line, press)} onPress={() => void openWeb(pull.url)}>
+        <View role="link" accessibilityLabel={`${look.says} ${context.label}: ${context.title}`} class={cx(line, press)} onPress={() => void openWeb(props.view, pull.url)}>
           <Label {...look} label={context.label} pressed />
         </View>
       }
@@ -335,7 +335,7 @@ export function ContextChip(props: { view: ChatView; context: ChatPromptContext;
   if (context.kind === "thread" && target) return <ThreadChip view={view} server={context.server} thread={target} title={context.title} />;
   if (context.kind === "skill") return <NamedChip view={view} kind="skill" label={context.label} named={() => view.feed.skill(context.title)} />;
   if (context.quote) return <Quote view={view} quote={context.quote} reply title={context.note ?? undefined} />;
-  if (context.pull) return <PullChip context={context} pull={context.pull} />;
+  if (context.pull) return <PullChip view={view} context={context} pull={context.pull} />;
   if (context.kind === "excerpt") return <Excerpt view={view} context={context} />;
   if (!context.text && !context.code && !context.page) {
     return (

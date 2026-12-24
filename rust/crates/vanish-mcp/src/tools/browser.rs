@@ -5,7 +5,7 @@ use vanish_contracts::{PreviewAutomationUnavailableError, ProjectId, ServerSetti
 
 use crate::caller::Call;
 use crate::error::ToolError;
-use crate::host::{Browser, BrowserAnswer, Host};
+use crate::host::{Browser, Host, HostAnswer};
 
 /// The browser, for the agents of `project` while the user lets them.
 pub(crate) fn browser_for<'a>(
@@ -22,10 +22,7 @@ pub(crate) fn browser_for<'a>(
 
 impl Call<'_> {
     /// Asks the setting with every call, so that switching it off counts at once.
-    pub(crate) async fn browse(
-        &self,
-        input: Map<String, Value>,
-    ) -> Result<BrowserAnswer, ToolError> {
+    pub(crate) async fn browse(&self, input: Map<String, Value>) -> Result<HostAnswer, ToolError> {
         let shell = self.chat().await?;
         let settings = self.env().settings.settings();
         let browser = browser_for(&*self.mcp.host, &settings, &shell.project_id);

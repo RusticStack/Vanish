@@ -1,10 +1,10 @@
 // The row under the text: what goes with the message and the button that sends it.
-import { effect, Picker, signal, Text, View, type ViewRef } from "nsh";
+import { effect, Picker, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Button as Press } from "nsh/base";
 import { FileDialog } from "nsh/desktop";
 import { Haptics } from "nsh/mobile";
 import { OtherApps } from "vanish-native";
-import { Button, cx, focusRing, Icon, Menu, onPhone, phone, Popover, press, Progress, Spinner, toast, tooltip, type IconName, type IconTone } from "../../ui";
+import { Button, cx, focusRing, Icon, Menu, onPhone, phone, Popover, press, Progress, Spinner, Switch, toast, tooltip, type IconName, type IconTone } from "../../ui";
 import { attempt, registerCommands, shortcutFor } from "../../shell/api";
 import type { Composing, NewFile, RuntimeMode, UsageWindow } from "./data";
 import { tokenText, untilText } from "./logic";
@@ -80,19 +80,22 @@ export function AttachButton(props: { data: Composing; disabled: boolean; ref: (
   );
 }
 
+const offersPlan = (data: Composing) => instanceOf(data.providers(), data.selection())?.supportsPlan ?? false;
+const switchPlan = (data: Composing) => void attempt("Could not change the mode", data.setInteractionMode(untracked(data.interactionMode) === "plan" ? "default" : "plan"));
+
 /** Whether the agent works or only plans. */
-export function PlanSwitch(props: { data: Composing; disabled: boolean }) {
+export function PlanSwitch(props: { data: Composing; words: boolean; disabled: boolean }) {
   const planning = () => props.data.interactionMode() === "plan";
-  const offered = () => instanceOf(props.data.providers(), props.data.selection())?.supportsPlan ?? false;
-  const change = () => void attempt("Could not change the mode", props.data.setInteractionMode(planning() ? "default" : "plan"));
+  const offered = () => offersPlan(props.data);
+  const change = () => switchPlan(props.data);
   registerCommands([{ id: "composer.plan", title: "Switch between build and plan", icon: "list-todo", enabled: () => offered() && !props.disabled, run: change }], hasKeys(props.data));
   return (
     <If when={offered()}>
       <Button
         variant="ghost-muted"
-        size={onPhone() && !planning() ? "icon-sm" : "sm"}
+        size={props.words ? "sm" : "icon-sm"}
         icon={planning() ? "list-todo" : "hammer"}
-        label={planning() ? "Plan" : onPhone() ? undefined : "Build"}
+        label={props.words ? (planning() ? "Plan" : "Build") : undefined}
         selected={planning()}
         disabled={props.disabled}
         accessibilityLabel={planning() ? "Mode: plan" : "Mode: build"}
@@ -103,41 +106,72 @@ export function PlanSwitch(props: { data: Composing; disabled: boolean }) {
   );
 }
 
-/** What the agent may do without asking. */
-export function PermissionMenu(props: { data: Composing; size: "sm" | "xs"; disabled: boolean; onClosed: () => void }) {
-  const open = signal(false);
-  const mode = () => runtimeModes[props.data.runtimeMode()];
+/** What the agent may do without asking, to choose from. `open`: it is on screen. */
+function Permissions(props: { data: Composing; open: boolean; focused: boolean; onDone: () => void }) {
   const offered = (): readonly RuntimeMode[] => instanceOf(props.data.providers(), props.data.selection())?.runtimeModes ?? [];
-  const usual = () => props.data.runtimeMode() === "full-access";
   /** What the user's own settings of the agent turn off, asked again each time the list opens. */
   const off = signal<ReadonlyMap<RuntimeMode, string>>(new Map());
   effect(() => {
-    if (!open()) return;
+    if (!props.open) return;
     // The server refuses such a mode too: without an answer it is only not said beforehand.
     void props.data.modeLimits().then((limits) => off.set(new Map(limits.map(({ mode, why }) => [mode, why]))), () => off.set(new Map()));
   });
+  return (
+    <View role="radiogroup" accessibilityLabel="Permissions">
+      <Text class="px-2 py-1.5 text-xs font-medium text-muted-foreground">Permissions</Text>
+      <Each of={offered()} key={(value) => value}>
+        {(value) => (
+          <Press
+            class={cx("flex-row items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-accent disabled:opacity-64", phone("min-h-14 gap-4 px-3 active:bg-accent"), focusRing)}
+            role="radio"
+            disabled={off().has(value()) && value() !== props.data.runtimeMode()}
+            ref={(view: ViewRef) => {
+              if (props.focused && value() === props.data.runtimeMode()) queueMicrotask(() => view.focus());
+            }}
+            accessibilityLabel={runtimeModes[value()].label}
+            accessibilityState={{ checked: value() === props.data.runtimeMode() }}
+            onPress={() => {
+              void attempt("Could not change the permissions", props.data.setRuntimeMode(value()));
+              props.onDone();
+            }}
+          >
+            <Icon name={runtimeModes[value()].icon} />
+            <View class="min-w-0 flex-1">
+              <Text class="text-sm text-popover-foreground">{runtimeModes[value()].label}</Text>
+              <Text class="text-xs text-muted-foreground">{off().get(value()) ?? runtimeModes[value()].description}</Text>
+            </View>
+            <If when={value() === props.data.runtimeMode()}><Icon name="check" size="sm" tone="foreground" /></If>
+          </Press>
+        )}
+      </Each>
+    </View>
+  );
+}
+
+const ROOMY = "p-2";
+
+export function PermissionMenu(props: { data: Composing; size: "sm" | "xs"; words: boolean; disabled: boolean; onClosed: () => void }) {
+  const open = signal(false);
+  const mode = () => runtimeModes[props.data.runtimeMode()];
   registerCommands([{ id: "composer.mode", title: "Choose permissions", icon: "shield", enabled: () => !props.disabled, run: () => open.update((on) => !on) }], hasKeys(props.data));
-  const change = (value: RuntimeMode) => {
-    open.set(false);
-    void attempt("Could not change the permissions", props.data.setRuntimeMode(value)).then(props.onClosed);
+  const change = (on: boolean) => {
+    open.set(on);
+    if (!on) props.onClosed();
   };
   return (
     <Popover
       open={open()}
-      onOpenChange={(on) => {
-        open.set(on);
-        if (!on) props.onClosed();
-      }}
+      onOpenChange={change}
       placement="top"
       align="end"
       padding="none"
-      class={onPhone() ? "p-2" : "w-80 p-1"}
+      class={onPhone() ? ROOMY : "w-80 p-1"}
       trigger={
         <Button
           variant="ghost-muted"
-          size={onPhone() && props.size === "sm" ? "icon-sm" : props.size}
+          size={props.words ? props.size : "icon-sm"}
           icon={mode().icon}
-          label={props.size === "sm" && (usual() || onPhone()) ? undefined : mode().label}
+          label={props.words ? mode().label : undefined}
           accessibilityLabel={`Permissions: ${mode().label}`}
           hint={`Permissions: ${mode().label}`}
           keys={shortcutFor("composer.mode")}
@@ -147,31 +181,64 @@ export function PermissionMenu(props: { data: Composing; size: "sm" | "xs"; disa
         />
       }
     >
-      <View role="radiogroup" accessibilityLabel="Permissions">
-        <Text class="px-2 py-1.5 text-xs font-medium text-muted-foreground">Permissions</Text>
-        <Each of={offered()} key={(value) => value}>
-          {(value) => (
-            <Press
-              class={cx("flex-row items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-accent disabled:opacity-64", phone("min-h-14 gap-4 px-3 active:bg-accent"), focusRing)}
-              role="radio"
-              disabled={off().has(value()) && value() !== props.data.runtimeMode()}
-              ref={(view: ViewRef) => {
-                if (value() === props.data.runtimeMode()) queueMicrotask(() => view.focus());
-              }}
-              accessibilityLabel={runtimeModes[value()].label}
-              accessibilityState={{ checked: value() === props.data.runtimeMode() }}
-              onPress={() => change(value())}
-            >
-              <Icon name={runtimeModes[value()].icon} />
-              <View class="min-w-0 flex-1">
-                <Text class="text-sm text-popover-foreground">{runtimeModes[value()].label}</Text>
-                <Text class="text-xs text-muted-foreground">{off().get(value()) ?? runtimeModes[value()].description}</Text>
-              </View>
-              <If when={value() === props.data.runtimeMode()}><Icon name="check" size="sm" tone="foreground" /></If>
-            </Press>
-          )}
-        </Each>
-      </View>
+      <Permissions data={props.data} open={open()} focused onDone={() => change(false)} />
+    </Popover>
+  );
+}
+
+/** Where the footer has no room for them: the mode, the permissions and, in `usage`, the meter in one menu. */
+export function MoreMenu(props: { data: Composing; plan: boolean; permissions: boolean; usage: boolean; onClosed: () => void }) {
+  const open = signal(false);
+  const planning = () => props.data.interactionMode() === "plan";
+  const plan = () => props.plan && offersPlan(props.data);
+  const change = (on: boolean) => {
+    open.set(on);
+    if (!on) props.onClosed();
+  };
+  const toggle = () => change(!untracked(open));
+  registerCommands([
+    { id: "composer.plan", title: "Switch between build and plan", icon: "list-todo", enabled: plan, run: () => switchPlan(props.data) },
+    { id: "composer.mode", title: "Choose permissions", icon: "shield", enabled: () => props.permissions, run: toggle },
+    { id: "composer.usage", title: "Show usage limits", icon: "gauge", enabled: () => props.usage && meterOf(props.data).shown(), run: toggle },
+  ], hasKeys(props.data));
+  return (
+    <Popover
+      open={open()}
+      onOpenChange={change}
+      placement="top"
+      align="start"
+      padding="none"
+      class={onPhone() ? ROOMY : "w-80 p-1"}
+      title="More"
+      trigger={
+        <Button
+          variant="ghost-muted"
+          size="icon-sm"
+          icon={plan() && planning() ? "list-todo" : "ellipsis"}
+          accessibilityLabel="More controls"
+          hint={[plan() && (planning() ? "Plan" : "Build"), props.permissions && runtimeModes[props.data.runtimeMode()].label, props.usage && meterOf(props.data).summary()].filter(Boolean).join(", ")}
+          expanded={open()}
+          testID="more"
+        />
+      }
+    >
+      <If when={plan()}>
+        <View class={cx("min-h-9 flex-row items-center gap-2.5 px-2", phone("min-h-14 gap-4 px-3"))}>
+          <Icon name="list-todo" />
+          <View class="min-w-0 flex-1">
+            <Text class="text-sm text-popover-foreground">Plan first</Text>
+            <Text class="text-xs text-muted-foreground">The agent plans and changes nothing</Text>
+          </View>
+          <Switch accessibilityLabel="Plan first" checked={planning()} onChange={() => switchPlan(props.data)} />
+        </View>
+      </If>
+      <If when={props.permissions}>
+        <Permissions data={props.data} open={open()} focused={false} onDone={() => change(false)} />
+      </If>
+      <If when={props.usage && meterOf(props.data).shown()}>
+        <View class="mx-2 my-1 h-px bg-border" />
+        <View class="p-2"><Usage data={props.data} /></View>
+      </If>
     </Popover>
   );
 }
@@ -195,20 +262,53 @@ function LimitLine(props: { limit: UsageWindow }) {
 }
 
 /** How full the conversation is, and the limits of the account it runs on. */
-export function UsageMeter(props: { data: Composing }) {
-  const context = () => props.data.context();
+function meterOf(data: Composing) {
+  const context = () => data.context();
   const percent = () => {
     const used = context();
     return used?.maxTokens ? Math.min(100, Math.round((used.usedTokens / used.maxTokens) * 100)) : null;
   };
-  const limits = () => instanceOf(props.data.providers(), props.data.selection())?.limits ?? [];
-  const nearest = () => limits().reduce((most, limit) => Math.max(most, limit.usedPercent), 0);
-  const worst = () => Math.max(percent() ?? 0, nearest());
+  const limits = () => instanceOf(data.providers(), data.selection())?.limits ?? [];
+  return {
+    context,
+    percent,
+    limits,
+    shown: () => context() !== null || limits().length > 0,
+    worst: () => limits().reduce((most, limit) => Math.max(most, limit.usedPercent), percent() ?? 0),
+    summary: () => (percent() !== null ? `Context ${percent()}% full` : context() ? `Context: ${tokenText(context()!.usedTokens)} tokens` : "Usage limits"),
+  };
+}
+
+function Usage(props: { data: Composing }) {
+  const { context, percent, limits } = meterOf(props.data);
+  return (
+    <View class="gap-3">
+      <If when={context()}>
+        {(used) => (
+          <View class="gap-1">
+            <View class="flex-row items-center justify-between gap-3">
+              <Text class="text-xs text-popover-foreground">Context</Text>
+              <Text class="text-xs text-muted-foreground">
+                {used().maxTokens ? `${tokenText(used().usedTokens)} of ${tokenText(used().maxTokens!)} tokens` : `${tokenText(used().usedTokens)} tokens`}
+              </Text>
+            </View>
+            <If when={percent() !== null}><Progress accessibilityLabel="Context" value={percent() ?? 0} tone={tone(percent() ?? 0)} /></If>
+          </View>
+        )}
+      </If>
+      <Each of={limits()} key={(limit) => limit.id}>
+        {(limit) => <LimitLine limit={limit()} />}
+      </Each>
+    </View>
+  );
+}
+
+export function UsageMeter(props: { data: Composing; words: boolean }) {
+  const { percent, limits, shown, worst, summary } = meterOf(props.data);
   const open = signal(false);
   registerCommands([{ id: "composer.usage", title: "Show usage limits", icon: "gauge", enabled: () => limits().length > 0, run: () => open.set(true) }], hasKeys(props.data));
-  const summary = () => (percent() !== null ? `Context ${percent()}% full` : context() ? `Context: ${tokenText(context()!.usedTokens)} tokens` : "Usage limits");
   return (
-    <If when={context() !== null || limits().length > 0}>
+    <If when={shown()}>
       <Popover
         open={open()}
         onOpenChange={open.set}
@@ -216,30 +316,13 @@ export function UsageMeter(props: { data: Composing }) {
         align="end"
         width="md"
         trigger={
-          <Button variant="ghost-muted" size={onPhone() ? "icon-sm" : "sm"} accessibilityLabel={summary()} hint={summary()} testID="usage">
+          <Button variant="ghost-muted" size={props.words ? "sm" : "icon-sm"} accessibilityLabel={summary()} hint={summary()} testID="usage">
             <Icon name="gauge" tone={iconTone(worst())} />
-            <If when={!onPhone() && percent() !== null}><Text class="text-xs text-muted-foreground">{`${percent()}%`}</Text></If>
+            <If when={props.words && percent() !== null}><Text class="text-xs text-muted-foreground">{`${percent()}%`}</Text></If>
           </Button>
         }
       >
-        <View class="gap-3">
-          <If when={context()}>
-            {(used) => (
-              <View class="gap-1">
-                <View class="flex-row items-center justify-between gap-3">
-                  <Text class="text-xs text-popover-foreground">Context</Text>
-                  <Text class="text-xs text-muted-foreground">
-                    {used().maxTokens ? `${tokenText(used().usedTokens)} of ${tokenText(used().maxTokens!)} tokens` : `${tokenText(used().usedTokens)} tokens`}
-                  </Text>
-                </View>
-                <If when={percent() !== null}><Progress accessibilityLabel="Context" value={percent() ?? 0} tone={tone(percent() ?? 0)} /></If>
-              </View>
-            )}
-          </If>
-          <Each of={limits()} key={(limit) => limit.id}>
-            {(limit) => <LimitLine limit={limit()} />}
-          </Each>
-        </View>
+        <Usage data={props.data} />
       </Popover>
     </If>
   );

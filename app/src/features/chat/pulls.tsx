@@ -78,7 +78,7 @@ function Fetched(props: { view: ChatView; address: string }) {
 export function pullMenu(view: ChatView, address: string): MenuEntry[] {
   const chat = view.chat;
   const name = ChatPulls.name(address);
-  const items: MenuEntry[] = [...webMenu(address), { label: "Copy link", icon: "copy", onSelect: () => void copyReference(address, "Link") }];
+  const items: MenuEntry[] = [...webMenu(view, address), { label: "Copy link", icon: "copy", onSelect: () => void copyReference(address, "Link") }];
   if (!chat || !name) return items;
   const linked = linkedPullRequest(chat, address);
   if (!linked) return [...items, "separator", { label: "Link to this thread", icon: "link", onSelect: () => void linkPullRequest(chat, address) }];
@@ -108,7 +108,7 @@ export function PullLink(props: { view: ChatView; label: string; address: string
               role="link"
               accessibilityLabel={`${look()?.says ?? "Pull request"}, ${props.label}`}
               class="group max-w-full flex-row items-center gap-1 rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
-              onPress={() => void openWeb(props.address)}
+              onPress={() => void openWeb(props.view, props.address)}
             >
               <Icon name={look()?.icon ?? "git-pull-request"} size="sm" class={look()?.tint ?? "tint-info-foreground"} />
               <Text class="min-w-0 shrink truncate text-sm leading-[17px] text-info-foreground group-hover:underline">{props.label}</Text>

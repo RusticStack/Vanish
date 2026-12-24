@@ -348,7 +348,7 @@ function Search(props: { view: ChatView; search: ChatSearch }) {
   );
 }
 
-function Web(props: { web: ChatWeb }) {
+function Web(props: { view: ChatView; web: ChatWeb }) {
   return (
     <View class="mt-1 gap-1.5">
       <Each of={props.web.queries} key={(query) => query}>
@@ -359,7 +359,7 @@ function Web(props: { web: ChatWeb }) {
           <View class="gap-0.5">
             <If when={result().url} else={<Text class="text-xs font-medium text-foreground">{result().title}</Text>}>
               {(url) => (
-                <View class="group flex-row items-center gap-1 self-start rounded-sm focus-visible:ring-2 focus-visible:ring-ring" role="link" accessibilityLabel={result().title} onPress={() => void openWeb(url())}>
+                <View class="group flex-row items-center gap-1 self-start rounded-sm focus-visible:ring-2 focus-visible:ring-ring" role="link" accessibilityLabel={result().title} onPress={() => void openWeb(props.view, url())}>
                   <Text class="min-w-0 shrink truncate text-xs font-medium text-foreground group-hover:underline">{result().title}</Text>
                   <Icon name="external-link" size="xs" />
                 </View>
@@ -494,7 +494,7 @@ export function Detail(props: { view: ChatView; line: string; detail: ChatDetail
       }
       case "web": {
         const web = data(now);
-        return <Web web={web()} />;
+        return <Web view={props.view} web={web()} />;
       }
       case "todo": {
         const todo = data(now);

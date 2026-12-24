@@ -34,12 +34,13 @@ const LONG: &str = "<!doctype html><title>Up</title><style>body{margin:0;font:16
 const MENUS: &str = "<title>Menus</title><style>body{margin:0}body>*{position:absolute;left:0;width:200px;height:40px;margin:0;padding:0;border:0}</style>
 <a href='/next'><b>Next</b></a><input style='top:40px' value=grain onfocus='this.select()'>
 <div style='top:80px' oncontextmenu='event.preventDefault()'>Its own</div>
-<iframe style='top:120px' srcdoc='<style>body{margin:0}</style><a href=\"/next\">Inner</a>'></iframe><a style='top:160px' href='javascript:alert(1)'>Script</a>";
+<iframe style='top:120px' srcdoc='<style>body{margin:0}</style><a href=\"/next\">Inner</a>'></iframe><a style='top:160px' href='javascript:alert(1)'>Script</a>
+<a href='/next'><form style='position:absolute;top:200px;width:200px;height:40px'><input name=parentNode style='display:none'>Form</form></a>";
 
 async fn yard() -> Site {
     Site::pages(&[
         ("/", PAGE),
-        ("/next", "<title>Next</title><p>Next page</p>"),
+        ("/next", "<title>Next</title><p>Next page</p><p>ΟΔΟΣ</p>"),
         (
             "/lively",
             "<title>Lively</title><canvas id=c width=1280 height=800></canvas><script>const c = document.querySelector('#c').getContext('2d'); let n = 0; (function draw() { c.fillStyle = `hsl(${n++ % 360} 80% 50%)`; c.fillRect(0, 0, 1280, 800); requestAnimationFrame(draw); })();</script>",
@@ -581,6 +582,8 @@ async fn a_text_is_found_wherever_the_page_shows_it() {
 
     // Nothing of ours stays in the page.
     assert_eq!(places(&finds(&mut viewer, "page", 0).await), (1, 1, false));
+    // The last letter is another one at the end of a word.
+    assert_eq!(places(&finds(&mut viewer, "ΟΔΟΣ", 0).await), (1, 1, false));
     released(&mut viewer).await;
     let read = "[CSS.highlights.size, document.adoptedStyleSheets.length, typeof vanishFind]";
     let input = json!({ "tabId": tab, "expression": read });
@@ -631,11 +634,18 @@ async fn a_right_click_tells_what_is_there_unless_the_page_keeps_it() {
         (
             130.0,
             Place {
-                link: next,
+                link: next.clone(),
                 ..empty.clone()
             },
         ),
         (170.0, empty.clone()),
+        (
+            220.0,
+            Place {
+                link: next,
+                ..empty.clone()
+            },
+        ),
         (400.0, empty),
     ];
     for (y, wanted) in places {
