@@ -30,7 +30,8 @@ use std::sync::Arc;
 use serde_json::{Map, Value};
 use vanish_assets::Assets;
 use vanish_contracts::{
-    OrchestrationV2AppThreadLineageRelationshipToParent as Relationship, ProjectId, ThreadId,
+    OrchestrationV2AppThreadLineageRelationshipToParent as Relationship,
+    OrchestratorMcpFailureCode as Code, ProjectId, ThreadId,
 };
 use vanish_core::dispatch::launch::Launches;
 use vanish_core::model::ProjectRecord;
@@ -49,12 +50,12 @@ use error::{Failure, ToolError};
 use exposure::{TOOL_CALL, TOOL_SEARCH};
 use host::Host;
 use protocol::{Active, Cancel};
-use token::{Origin, Tokens};
+use token::{Asker, Tokens};
 
 /// Who a call comes from, and whether they still wait for the answer.
 #[derive(Clone)]
 pub struct Caller {
-    pub origin: Origin,
+    pub asker: Asker,
     pub cancel: Cancel,
 }
 
@@ -144,8 +145,16 @@ impl Mcp {
         &self.tokens
     }
 
-    async fn audience(&self, origin: &Origin) -> Audience {
+    async fn audience(&self, asker: &Asker) -> Audience {
         let settings = self.threads.env().settings.settings();
+        let everyone = Audience {
+            thread_groups: settings.thread_groups_enabled,
+            workflows: settings.workflows_enabled,
+            ..Audience::default()
+        };
+        let Some(origin) = asker.chat() else {
+            return everyone;
+        };
         let driver = self.host.driver(&origin.instance_id);
         let id: ThreadId = origin.thread_id.clone();
         let shell = self
@@ -157,11 +166,11 @@ impl Mcp {
             shell.lineage.relationship_to_parent == Some(Relationship::Subagent)
         });
         Audience {
+            chat: true,
             background_wait: driver
                 .is_some_and(|driver| matches!(driver.as_str(), "claudeAgent" | "antigravity")),
             subagent,
-            thread_groups: settings.thread_groups_enabled,
-            workflows: settings.workflows_enabled,
+            ..everyone
         }
     }
 
@@ -201,13 +210,23 @@ impl Mcp {
         tool: &catalog::Tool,
         arguments: Map<String, Value>,
     ) -> Result<Value, ToolError> {
+        if tool.needs_chat() && caller.asker.chat().is_none() {
+            return Err(Failure::new(
+                Code::ThreadCredentialRequired,
+                format!(
+                    "`{}` acts as the calling thread, so it needs an agent running inside Vanish. This MCP client is not running inside a Vanish thread.",
+                    tool.name
+                ),
+            )
+            .into());
+        }
         let arguments = arguments::check(tool, arguments)?;
         if tool.name == TOOL_SEARCH {
             let query = arguments
                 .get("query")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
-            let audience = self.audience(&caller.origin).await;
+            let audience = self.audience(&caller.asker).await;
             return Ok(exposure::search(&self.catalog, audience, query));
         }
         let call = Call {

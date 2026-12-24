@@ -22,13 +22,15 @@ use vanish_http::{Body, empty, full, json_response, read_body};
 
 use crate::error::ToolError;
 use crate::exposure::{self, Exposure};
-use crate::token::Origin;
+use crate::token::Asker;
 use crate::{Caller, Mcp};
 
 pub const EXPOSURE_HEADER: &str = "x-vanish-tool-exposure";
 pub const DIRECT_HEADER: &str = "x-vanish-direct-tools";
 pub const PROXY_EXPOSURE: &str = "deferred-proxy";
 
+/// What a web page cannot send. The door wants it from everybody.
+const APP_HEADER: &str = "x-vanish-app";
 pub const SESSION_HEADER: &str = "mcp-session-id";
 const VERSION_HEADER: &str = "mcp-protocol-version";
 /// The version with sessions, which every client falls back to.
@@ -305,9 +307,10 @@ impl Message {
             .then_some("Mcp-Name header does not match request parameters")
     }
 
-    fn key(&self, origin: &Origin, id: &Value) -> CallKey {
+    fn key(&self, asker: &Asker, id: &Value) -> CallKey {
+        let chat = asker.chat().map(|origin| origin.thread_id.to_string());
         (
-            origin.thread_id.to_string(),
+            chat.unwrap_or_default(),
             self.session.clone(),
             id.to_string(),
         )
@@ -332,12 +335,29 @@ fn server_info() -> Value {
 }
 
 impl Mcp {
+    /// Whose request it is. A wrong token is refused, one of an ended run too. Without any, it is
+    /// a program the user connected themselves: the user's own programs may do what the user may.
+    /// A web page in the user's browser is no such program.
+    fn asker(&self, headers: &HeaderMap) -> Option<Asker> {
+        if headers.contains_key(header::AUTHORIZATION) {
+            return self.tokens.read(bearer(headers)?).map(Asker::Chat);
+        }
+        if !headers.contains_key(APP_HEADER) || headers.contains_key(header::ORIGIN) {
+            return None;
+        }
+        // It becomes part of stored ids, so only one of the server's own form.
+        let session = text_of(headers, SESSION_HEADER)
+            .filter(|id| id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        Some(Asker::Outside {
+            session: session.unwrap_or_default().to_owned(),
+        })
+    }
+
     /// Answers a request to `/mcp`. The door has checked where it comes from.
     pub async fn handle(self: Arc<Self>, request: Request<Incoming>) -> Response<Body> {
         let (head, body) = request.into_parts();
-        let token = bearer(&head.headers);
-        let Some(origin) = token.and_then(|token| self.tokens.read(token)) else {
-            return refuse(token.is_some());
+        let Some(asker) = self.asker(&head.headers) else {
+            return refuse(bearer(&head.headers).is_some());
         };
         match head.method {
             Method::POST => {}
@@ -366,22 +386,17 @@ impl Mcp {
             if message.method == "notifications/cancelled"
                 && let Some(id) = message.params.get("requestId")
             {
-                self.active.cancel(&message.key(&origin, id));
+                self.active.cancel(&message.key(&asker, id));
             }
             return empty(StatusCode::ACCEPTED);
         };
         if let Some(why) = message.mismatch(&head.headers) {
             return json_response(StatusCode::BAD_REQUEST, &failure(&id, HEADER_MISMATCH, why));
         }
-        self.answer(origin, message, &id).await
+        self.answer(asker, message, &id).await
     }
 
-    async fn answer(
-        self: Arc<Self>,
-        origin: Origin,
-        message: Message,
-        id: &Value,
-    ) -> Response<Body> {
+    async fn answer(self: Arc<Self>, asker: Asker, message: Message, id: &Value) -> Response<Body> {
         match (message.method.as_str(), message.stateless) {
             ("initialize", false) => {
                 let mut response = success(
@@ -416,11 +431,11 @@ impl Mcp {
                     more.insert("ttlMs".to_owned(), 0.into());
                     more.insert("cacheScope".to_owned(), "private".into());
                 }
-                let audience = self.audience(&origin).await;
+                let audience = self.audience(&asker).await;
                 let tools = exposure::list(&self.catalog, message.exposure, audience);
                 success(id, Tools { tools, more })
             }
-            ("tools/call", _) => self.start_call(origin, message, id).await,
+            ("tools/call", _) => self.start_call(asker, message, id).await,
             (method, stateless) => json_response(
                 if stateless {
                     StatusCode::NOT_FOUND
@@ -436,11 +451,11 @@ impl Mcp {
     /// between two steps that belong together.
     async fn start_call(
         self: Arc<Self>,
-        origin: Origin,
+        asker: Asker,
         mut message: Message,
         id: &Value,
     ) -> Response<Body> {
-        let (running, cancel) = self.active.start(message.key(&origin, id));
+        let (running, cancel) = self.active.start(message.key(&asker, id));
         let extras = message.extras();
         let name = match message.params.shift_remove("name") {
             Some(Value::String(name)) => name,
@@ -458,7 +473,7 @@ impl Mcp {
             }
         };
         let (sender, mut answer) = oneshot::channel();
-        let caller = Caller { origin, cancel };
+        let caller = Caller { asker, cancel };
         let call_id = id.clone();
         tokio::spawn(async move {
             let outcome = self.call(&caller, &name, arguments).await;
