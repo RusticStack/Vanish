@@ -89,13 +89,13 @@ function RepositoryRow(props: { chat: ChatRef; repository: ChatRepository; open:
   return (
     <View>
       <Press
-        class={cx("min-h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)}
+        class={cx("min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)}
         expanded={props.open}
         accessibilityLabel={`${props.repository.name}, ${props.repository.detail}`}
         onPress={() => props.onToggle()}
       >
         <Icon name={props.open ? "chevron-down" : "chevron-right"} size="xs" />
-        <Text class="max-w-[66%] shrink-0 truncate text-sm text-foreground">{props.repository.name}</Text>
+        <Text class="max-w-[66%] shrink-0 truncate text-sm font-medium text-foreground">{props.repository.name}</Text>
         <Text class={cx("min-w-0 flex-1 truncate text-xs", props.repository.failed ? "text-destructive-foreground" : "text-muted-foreground")}>{props.repository.detail}</Text>
         <If when={props.repository.insertions + props.repository.deletions > 0}>
           <DiffStat size="xs" added={props.repository.insertions} deleted={props.repository.deletions} />
@@ -148,7 +148,7 @@ export function Repositories(props: { chat: ChatRef }) {
   return (
     <If when={state().offered}>
       <View class="gap-0.5" role="group" accessible={false} accessibilityLabel="Repositories" testID="chat-repositories">
-        <View class="mx-2 my-1 h-px bg-border" />
+        <View class="-mx-2 my-1 h-px bg-border" />
         <If when={state().shown.length === 0}>
           <Text class="px-2 py-1.5 text-xs text-muted-foreground">
             {state().ownFolder ? "This thread has no repository worktrees yet." : "Repositories appear here once this thread changes them."}
@@ -169,7 +169,7 @@ export function Repositories(props: { chat: ChatRef }) {
           <PanelRow muted label={every() ? "Show fewer" : `Show ${state().shown.length - FIRST} more`} onPress={() => every.update((on) => !on)} />
         </If>
         <If when={state().adding} else={<Menu align="start" class="w-66" items={others()} trigger={<PanelRow muted icon="plus" label="Other repositories..." />} />}>
-          <View class="min-h-7 flex-row items-center gap-2 px-2" role="status" accessible accessibilityLabel={`Adding a worktree of ${state().adding}`}>
+          <View class="min-h-8 flex-row items-center gap-2 px-2" role="status" accessible accessibilityLabel={`Adding a worktree of ${state().adding}`}>
             <Spinner size="sm" />
             <Text class="min-w-0 flex-1 truncate text-sm text-muted-foreground">{`Adding a worktree of ${state().adding}...`}</Text>
           </View>

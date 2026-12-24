@@ -1,6 +1,6 @@
 // The Git part of the card over a chat: its branch, what can be done, its changes, and the
 // project's other repositories.
-import { cleanup, effect, signal, Text, View } from "nsh";
+import { cleanup, computed, effect, signal, Text, untracked, View } from "nsh";
 import { Checkout, Git, type CheckoutState, type GitActionKind, type GitChanges, type GitLines, type GitPlace } from "vanish-native";
 import { DiffStat, findThread, type ChatRef } from "../../shell/api";
 import { openDiff } from "../../shell/files";
@@ -30,12 +30,12 @@ function Elapsed(props: { since: number }) {
 /** Two lines in the place of the button: what runs, or what was done. */
 function Report(props: { leading: "running" | "done"; title: string; below?: string | null; since?: number | null; onCancel?: () => void }) {
   return (
-    <View class={cx("min-h-7 flex-row items-center gap-2 rounded-md px-2", props.leading === "running" && "bg-muted")} accessible role="status" accessibilityLabel={[props.title, props.below].filter(Boolean).join(". ")}>
+    <View class={cx("min-h-8 flex-row items-center gap-2 rounded-md px-2", props.leading === "running" && "bg-muted")} accessible role="status" accessibilityLabel={[props.title, props.below].filter(Boolean).join(". ")}>
       <If when={props.leading === "running"} else={<Icon name="check" size="sm" tone="success" />}>
         <Spinner size="sm" />
       </If>
       <View class="min-w-0 flex-1 py-1">
-        <Text class="truncate text-sm text-foreground">{props.title}</Text>
+        <Text class="truncate text-sm font-medium text-foreground">{props.title}</Text>
         <If when={props.below}>
           {(below) => (
             <View tooltip={tooltip(below())}>
@@ -60,7 +60,13 @@ function Report(props: { leading: "running" | "done"; title: string; below?: str
 export function GitActions(props: { place: GitPlace; state: CheckoutState }) {
   const state = () => props.state;
   const empty = () => state().menu.every((line) => line.reason) && state().notices.length === 0;
-  const items = (): MenuEntry[] => [
+  // An open menu is built anew only when its own lines change.
+  const lines = computed(() => JSON.stringify([state().menu, state().notices]));
+  const items = (): MenuEntry[] => {
+    lines();
+    return untracked(entries);
+  };
+  const entries = (): MenuEntry[] => [
     ...state().menu.map((line) => ({
       label: line.label,
       icon: icons[line.kind],
@@ -179,7 +185,6 @@ export function GitSection(props: { chat: ChatRef }) {
   return (
     <If when={state().folder}>
       <View class="gap-0.5" role="group" accessible={false} accessibilityLabel="Version Control" testID="git">
-        <View class="mx-2 my-1 h-px bg-border" />
         <If when={state().repository}>
           <BranchPicker chat={props.chat} server={props.chat.server} projectId={findThread(props.chat)?.projectId ?? null} layout="panel" />
         </If>

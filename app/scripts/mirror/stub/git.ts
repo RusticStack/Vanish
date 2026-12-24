@@ -172,6 +172,8 @@ function stateOf(place: GitPlace): CheckoutState {
   };
   return { ...state, quiet: quiet(chat?.ran ?? false, state) };
 }
+/** What was done stays in the place of the button for ten seconds. */
+const finished = (key: string, title: string, description: string | null) => { const at = Date.now(); done.set(key, { title, description, at }); setTimeout(() => { if (done.get(key)?.at === at && done.delete(key)) post(); }, 10_000); post(); };
 const taken = () => { const text = fail; fail = null; return text; };
 const change = (key: string, patch: Partial<SampleRepository>) => { repositories.set(key, { ...repositories.get(key)!, ...patch }); post(); };
 
@@ -311,16 +313,15 @@ export const Git = {
     if (commits) { change(key, { files: at().files.filter((file) => !files.includes(file)), ahead: at().ahead + 1 }); excluded.delete(key); }
     if (pushes) change(key, { ahead: 0, upstream: true });
     const subject = run.message?.split("\n")[0] ?? "Limit how often one key may call the public routes";
-    done.set(key, { title: pushes ? `Pushed ${commits ? "3f9c2ab " : ""}to origin/${at().branch}` : "Committed 3f9c2ab", description: commits ? subject : null, at: Date.now() }); post();
+    finished(key, pushes ? `Pushed ${commits ? "3f9c2ab " : ""}to origin/${at().branch}` : "Committed 3f9c2ab", commits ? subject : null);
     return true;
   },
   async pull(place: GitPlace): Promise<void> {
     sent.push({ command: "pull", value: folderOf(place) });
     const key = keyOf(place); done.delete(key); await step(key, "Pulling latest changes...", false); running.delete(key); const why = taken(); post(); if (why) throw why;
-    const branch = repositories.get(key)!.branch; done.set(key, { title: "Pulled", description: `Updated ${branch} from origin/${branch}`, at: Date.now() }); change(key, { behind: 0 });
+    const branch = repositories.get(key)!.branch; finished(key, "Pulled", `Updated ${branch} from origin/${branch}`); change(key, { behind: 0 });
   },
   cancel(place: GitPlace): void { canceled.add(keyOf(place)); },
-  dismiss(place: GitPlace): void { if (done.delete(keyOf(place))) post(); },
   refresh(place: GitPlace): void { sent.push({ command: "refresh", value: folderOf(place) }); },
   question(place: GitPlace, action: GitActionKind): GitQuestion | null { return question(statusOf(place), action); },
   async pickBranch(place: GitPlace, name: string): Promise<PickedBranch> {
