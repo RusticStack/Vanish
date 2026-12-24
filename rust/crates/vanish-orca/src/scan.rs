@@ -33,6 +33,22 @@ impl ScanOptions {
             home,
         })
     }
+
+    /// The usual places below another home folder, without Orca's program. For tests.
+    #[must_use]
+    pub fn below(home: PathBuf) -> Self {
+        let data = if cfg!(windows) {
+            "AppData/Roaming/orca"
+        } else {
+            ".config/orca"
+        };
+        Self {
+            orca_data: home.join(data),
+            orca_program: None,
+            scratch: Vec::new(),
+            home,
+        }
+    }
 }
 
 /// Reads Orca and the vendors' folders. Changes nothing.

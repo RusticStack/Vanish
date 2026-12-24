@@ -361,7 +361,10 @@ pub(crate) fn limited_threads(conn: &Connection) -> Result<Vec<ThreadId>, Error>
     let ids = statement
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(ids.into_iter().filter_map(|id| ThreadId::new(id).ok()).collect())
+    Ok(ids
+        .into_iter()
+        .filter_map(|id| ThreadId::new(id).ok())
+        .collect())
 }
 
 /// The command a candidate calls for now (`limitRecoveryCommand`).

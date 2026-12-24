@@ -9,6 +9,7 @@ use std::time::Duration;
 use indexmap::IndexMap;
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
+use tokio::sync::watch;
 use tokio::time::Instant;
 use vanish_contracts::{
     OrchestrationV2DomainEvent as DomainEvent, OrchestrationV2SubscribeShellInput as Input,
@@ -514,6 +515,7 @@ fn open(
 pub(super) async fn subscribe<O: Outlet>(
     store: &Store,
     identities: Arc<Identities>,
+    mut named: watch::Receiver<()>,
     input: Input,
     out: &mut O,
 ) -> Result<(), Stop> {
@@ -579,6 +581,19 @@ pub(super) async fn subscribe<O: Outlet>(
             }
             () = tokio::time::sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => {
                 flush = true;
+            }
+            Ok(()) = named.changed() => {
+                let found = Arc::clone(&identities);
+                let projects = store
+                    .read(move |conn| {
+                        let head = reads::latest_sequence(conn, None)?;
+                        crate::read::resolved_projects(conn, head, &*found)
+                    })
+                    .await?;
+                if let Some(projects) = projects {
+                    feed.send(out, &[raw(projects.to_string())?]).await?;
+                }
+                continue;
             }
         }
         if flush {

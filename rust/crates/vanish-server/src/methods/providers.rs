@@ -23,11 +23,12 @@ use vanish_core::model::{BoxFuture, ProviderAdapter};
 use vanish_core::sessions::Sessions;
 use vanish_core::sessions::mcp::{McpSession, McpSessions, McpStartupFailure};
 use vanish_providers::adapters::ChatHost;
+use vanish_providers::env::Env;
 use vanish_providers::registry::{Options, Providers};
-use vanish_providers::replay::Scene;
 use vanish_settings::paths::{self, DataPaths};
 use vanish_settings::settings::Settings;
 
+use crate::replay::{self, Accounts};
 use crate::rpc::{End, Out, blocking};
 use crate::server::Server;
 
@@ -37,32 +38,78 @@ const USER: &str = "user";
 /// How long Claude's worker stays after its last session.
 const WORKER_IDLE: Duration = Duration::from_secs(60);
 
-/// The accounts of the settings, shown with what their last check said. `replay` offers the replay
-/// agent with these scenes instead. Reads files, so call it off the async threads.
+/// What a system needs to start any program at all.
+const SYSTEM: [&str; 11] = [
+    "SystemRoot",
+    "SystemDrive",
+    "windir",
+    "ComSpec",
+    "PATHEXT",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "LANG",
+    "LC_ALL",
+    "TZ",
+];
+
+/// What the accounts' programs are started with, from what this process was started with.
+pub(crate) fn environment(accounts: &Accounts, inherited: Env) -> Env {
+    let Some(folder) = accounts.fakes() else {
+        let mut env = inherited;
+        // Started from a terminal of Orca, this server must not hand its accounts on.
+        if let Some(options) = vanish_orca::ScanOptions::for_this_user() {
+            env = vanish_orca::clean_environment(env, &options.orca_data);
+        }
+        vanish_providers::env::add_vendor_folders(&mut env);
+        return env;
+    };
+    let mut env = inherited;
+    env.retain(|name, _| SYSTEM.iter().any(|known| known.eq_ignore_ascii_case(name)));
+    let home = folder.join("home");
+    for (name, path) in [
+        ("PATH", folder),
+        ("HOME", &home),
+        ("USERPROFILE", &home),
+        ("APPDATA", &home.join("AppData/Roaming")),
+        ("LOCALAPPDATA", &home.join("AppData/Local")),
+        ("XDG_CONFIG_HOME", &home.join(".config")),
+    ] {
+        env.insert(name.to_owned(), path.to_string_lossy().into_owned());
+    }
+    env
+}
+
+/// The accounts of the settings, shown with what their last check said. Reads files, so call it off
+/// the async threads.
 ///
 /// # Errors
 ///
 /// When the system does not say where this program and the worker beside it are.
-pub(crate) fn open(paths: &DataPaths, home: &Path, settings: &Settings, replay: Option<Vec<Scene>>) -> io::Result<Providers> {
+pub(crate) fn open(
+    paths: &DataPaths,
+    home: &Path,
+    settings: &Settings,
+    accounts: &Accounts,
+) -> io::Result<Providers> {
     let settings = settings.get().unwrap_or_else(|error| {
         tracing::warn!(%error, "the accounts start with the default settings");
         Arc::default()
     });
-    let mut env = vanish_providers::env::inherited();
-    if let Some(options) = vanish_orca::ScanOptions::for_this_user() {
-        env = vanish_orca::clean_environment(env, &options.orca_data);
+    let mut worker = WorkerConfig::installed(WORKER_IDLE)?;
+    if let Some(folder) = accounts.fakes() {
+        worker.script = folder.join("claude-worker/worker.mjs");
     }
-    vanish_providers::env::add_vendor_folders(&mut env);
     let folder = paths.state_dir.join("providers");
     let options = Options {
-        claude: Claude::new(WorkerConfig::installed(WORKER_IDLE)?),
-        env,
+        claude: Claude::new(worker),
+        env: environment(accounts, vanish_providers::env::inherited()),
         folder: home.to_owned(),
         cache: paths.provider_status_cache_dir.clone(),
         profiles: folder.join("antigravity"),
         plans: folder.join("chatgpt"),
-        replay,
-        only_in: None,
+        replay: (*accounts == Accounts::Replay).then(replay::scenes),
+        only_in: accounts.fakes().map(Path::to_owned),
     };
     Ok(Providers::new(options, &settings))
 }
@@ -286,5 +333,58 @@ pub(super) async fn install_states(
         if states.changed().await.is_err() {
             return Ok(());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(path: &Path) -> String {
+        path.to_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn nothing_of_orca_reaches_an_account() {
+        let options = vanish_orca::ScanOptions::for_this_user().unwrap();
+        let folder = |name: &str| text(&options.orca_data.join(name));
+        let own = text(&options.home.join("work").join("codex"));
+        let bin = text(&options.home.join("bin"));
+        let path = std::env::join_paths([folder("shims"), bin.clone()]).unwrap();
+        let inherited = [
+            ("ORCA_PANE_KEY", "pane".to_owned()),
+            ("CLAUDE_CONFIG_DIR", folder("claude-profiles/a1/home")),
+            ("CODEX_HOME", own.clone()),
+            ("PATH", path.into_string().unwrap()),
+        ];
+        let inherited: Env = inherited.map(|(name, value)| (name.to_owned(), value)).into();
+        for accounts in [Accounts::Real, Accounts::Replay] {
+            let env = environment(&accounts, inherited.clone());
+            assert_eq!(env.keys().collect::<Vec<_>>(), ["CODEX_HOME", "PATH"]);
+            assert_eq!(env["CODEX_HOME"], own);
+            let first = std::env::split_paths(&env["PATH"]).next().unwrap();
+            assert_eq!(text(&first), bin);
+        }
+    }
+
+    #[test]
+    fn fake_programs_get_nothing_of_whoever_runs_them() {
+        let owner = std::env::temp_dir().join("owner");
+        let mut inherited: Env = [
+            "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "CODEX_HOME",
+            "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "PATH", "Path",
+            "HOMEPATH", "NODE_OPTIONS",
+        ]
+        .map(|name| (name.to_owned(), text(&owner)))
+        .into();
+        inherited.insert("SystemRoot".to_owned(), "system".to_owned());
+        let folder = std::env::temp_dir().join("fakes");
+        let env = environment(&Accounts::Fakes(folder.clone()), inherited);
+        for (name, value) in &env {
+            let is_there = Path::new(value).starts_with(&folder);
+            assert!(is_there || name == "SystemRoot", "{name}={value}");
+        }
+        assert_eq!(vanish_providers::env::home(&env), folder.join("home"));
+        assert_eq!(env["PATH"], text(&folder));
     }
 }
