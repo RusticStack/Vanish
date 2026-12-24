@@ -173,7 +173,9 @@ fn cancel_link_card(
     meta.node_id.clone_from(&card.node_id);
     plan.push(
         meta,
-        EventBody::TurnItemUpdated(Box::new(OrchestrationV2TurnItem::LinkRequest(Box::new(card)))),
+        EventBody::TurnItemUpdated(Box::new(OrchestrationV2TurnItem::LinkRequest(Box::new(
+            card,
+        )))),
     );
     Ok(())
 }
@@ -267,9 +269,14 @@ impl Asked {
 /// gets the answer by an effect, or, when nothing waits for it, as a message.
 pub(super) fn respond(plan: &mut PlanBuilder<'_>, command: &Respond) -> Result<(), Error> {
     let thread_id = &command.thread_id;
-    let refuse = |cause: String| policy::refused(&command.command_id, "runtime-request.respond", cause);
-    let request = stored_request(plan, thread_id, &command.request_id)?
-        .ok_or_else(|| refuse(format!("Runtime request {} was not found.", command.request_id)))?;
+    let refuse =
+        |cause: String| policy::refused(&command.command_id, "runtime-request.respond", cause);
+    let request = stored_request(plan, thread_id, &command.request_id)?.ok_or_else(|| {
+        refuse(format!(
+            "Runtime request {} was not found.",
+            command.request_id
+        ))
+    })?;
     if request.status != RequestStatus::Pending {
         return Err(refuse(format!(
             "Runtime request {} is {}.",
@@ -346,7 +353,8 @@ pub(super) fn respond(plan: &mut PlanBuilder<'_>, command: &Respond) -> Result<(
             let card = card
                 .ok_or_else(|| refuse("The question for this request was not found.".to_owned()))?;
             answer_model = message_answer_model(plan, command)?;
-            message_replies(command, card, answers.as_ref()).map_err(|cause| refuse(cause.to_owned()))?
+            message_replies(command, card, answers.as_ref())
+                .map_err(|cause| refuse(cause.to_owned()))?
         }
     };
     record_reply(plan, command, &asked, live.is_some(), &replies)?;
@@ -368,7 +376,7 @@ pub(super) fn respond(plan: &mut PlanBuilder<'_>, command: &Respond) -> Result<(
                 request: EffectRequest::RuntimeRequestRespond {
                     provider_session_id: live.provider_session_id,
                     request_id: command.request_id.clone(),
-                    decision: command.decision.clone(),
+                    decision: command.decision,
                     feedback: command.feedback.clone(),
                     answers,
                 },
@@ -420,20 +428,21 @@ fn message_answer_model(
         &command.thread_id,
     )?;
     change.ensure_not_moved()?;
-    let idle = decision
-        .view
-        .live_runs(&command.thread_id)?
-        .is_empty();
+    let idle = decision.view.live_runs(&command.thread_id)?.is_empty();
     let model = command.model_selection.clone().filter(|_| idle);
     let instance = model
         .as_ref()
-        .map_or(&change.thread.provider_instance_id, |model| &model.instance_id);
+        .map_or(&change.thread.provider_instance_id, |model| {
+            &model.instance_id
+        });
     let facts = decision.facts;
     // Without settings of its own an instance is on or off as its driver is by default.
     let off_by_default = !facts.settings.provider_instances.contains_key(instance)
-        && facts.providers.get(instance).is_some_and(|provider| !provider.enabled);
-    if off_by_default
-        || disabled_for_project(&facts.settings, &change.thread.project_id, instance)
+        && facts
+            .providers
+            .get(instance)
+            .is_some_and(|provider| !provider.enabled);
+    if off_by_default || disabled_for_project(&facts.settings, &change.thread.project_id, instance)
     {
         return Err(change.refuse("The provider for this project is disabled."));
     }
@@ -550,7 +559,11 @@ fn plain_answers(answers: &ProviderUserInputAnswers) -> Result<ProviderUserInput
     Ok(plain)
 }
 
-fn message_id(thread_id: &ThreadId, prefix: &str, request_id: &RuntimeRequestId) -> Result<MessageId, Error> {
+fn message_id(
+    thread_id: &ThreadId,
+    prefix: &str,
+    request_id: &RuntimeRequestId,
+) -> Result<MessageId, Error> {
     let id = format!("{prefix}:{request_id}");
     MessageId::new(id.as_str()).map_err(|_| invalid_id(thread_id, "message", &id))
 }
@@ -579,10 +592,9 @@ fn record_reply(
         (
             message_id(thread_id, "async-answer", &command.request_id)?,
             replies.join("\n\n"),
-            created_by.clone(),
+            *created_by,
             command
                 .creation_source
-                .clone()
                 .unwrap_or(OrchestrationV2CreationSource::Server),
         )
     } else {
@@ -597,8 +609,8 @@ fn record_reply(
         meta,
         EventBody::MessageUpdated(Box::new(OrchestrationV2ConversationMessage {
             notification: None,
-            created_by: created_by.clone(),
-            creation_source: creation_source.clone(),
+            created_by: created_by,
+            creation_source: creation_source,
             scheduled_task_id: None,
             follows_thread_selection: None,
             sender_thread_id: None,
@@ -631,8 +643,8 @@ fn record_reply(
     meta.run_id.clone_from(&run_id);
     plan.push(
         meta,
-        EventBody::TurnItemUpdated(Box::new(OrchestrationV2TurnItem::UserMessage(
-            Box::new(OrchestrationV2TurnItemUserMessage {
+        EventBody::TurnItemUpdated(Box::new(OrchestrationV2TurnItem::UserMessage(Box::new(
+            OrchestrationV2TurnItemUserMessage {
                 deferred_work: None,
                 tool_non_execution_kind: None,
                 tool_surface: None,
@@ -668,8 +680,8 @@ fn record_reply(
                 context: None,
                 attachments: Vec::new(),
                 model_switch: None,
-            }),
-        ))),
+            },
+        )))),
     );
     Ok(())
 }
@@ -687,10 +699,12 @@ fn close(
     let mut request = asked.request.clone();
     request.status = RequestStatus::Resolved;
     request.resolved_at = Some(now);
-    request.decision = command.decision.clone().or(request.decision);
+    request.decision = command.decision.or(request.decision);
     request.feedback = command.feedback.clone().or(request.feedback);
     request.answers = answers.cloned().or(request.answers);
-    let mut meta = asked.of_session(plan.meta(thread_id)?).node(&request.node_id);
+    let mut meta = asked
+        .of_session(plan.meta(thread_id)?)
+        .node(&request.node_id);
     meta.run_id = asked.run_id().cloned();
     plan.push(meta, EventBody::RuntimeRequestUpdated(Box::new(request)));
     if let Some(node) = &asked.node {
@@ -759,7 +773,7 @@ fn send_answer(
     if command.created_by == Some(OrchestrationV2Actor::User)
         && let Some(source) = &command.creation_source
     {
-        message.creation_source = source.clone();
+        message.creation_source = *source;
     }
     message.attachments = command
         .attachments_by_question_id
@@ -1073,7 +1087,7 @@ fn record_secret(
         placeholder: placeholder.clone(),
         delivery: *delivery,
         fields: fields.clone(),
-        secret_status: secret_status.clone(),
+        secret_status: *secret_status,
     };
     if *secret_status == SecretStatus::Saved {
         unsnooze(plan, thread_id)?;
@@ -1184,7 +1198,7 @@ fn record_handoff(
         label: label.clone(),
         project_id: project_id.clone(),
         continuation_prompt: continuation_prompt.clone(),
-        handoff_status: handoff_status.clone(),
+        handoff_status: *handoff_status,
         accepted_environment_id: accepted_environment_id.clone(),
         accepted_label: accepted_label.clone(),
         accepted_handoff_id: None,
@@ -1288,11 +1302,11 @@ fn record_link(
         environment_id: environment_id.clone(),
         label: label.clone(),
         hint: hint.clone(),
-        requested_access: requested_access.clone(),
-        link_status: link_status.clone(),
+        requested_access: *requested_access,
+        link_status: *link_status,
         linked_environment_id: linked_environment_id.clone(),
         linked_label: linked_label.clone(),
-        linked_access: linked_access.clone(),
+        linked_access: *linked_access,
         failure: failure.clone(),
     };
     let linked = *link_status == LinkStatus::Linked;
