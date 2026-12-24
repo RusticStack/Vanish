@@ -200,7 +200,10 @@ elif external; then
 fi
 "#;
 
-/// Arguments: version, sha, launcher, pid to replace, start ticks.
+/// Arguments: version, sha, launcher, pid to replace, start ticks. A server that is to be replaced
+/// ends when none of its agents works, at once in the usual case. Until then it is used as it is,
+/// and the connection after its end starts the new one. One that does not know the request is
+/// stopped.
 const START: &str = r#"mkdir -p "$st"
 chmod 700 "$st"
 lock
@@ -208,6 +211,11 @@ bin="$root/server/versions/$1/vanish-server"
 report() { say kind "$1"; say version "$2"; }
 if managed; then
   if [ "$mpid" = "$4" ]; then
+    if [ -x "$bin" ] && "$bin" end-when-idle "$sock" 9>&- </dev/null >/dev/null 2>&1; then
+      i=0
+      while ours "$mpid" "$(rd bin)" && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+      if ours "$mpid" "$(rd bin)"; then report managed "$(rd version)"; exit 0; fi
+    fi
     stop_server "$mpid" "$(rd bin)" || fail "The previous Vanish server (PID $mpid) did not stop. Retry once it has exited."
     forget
   else

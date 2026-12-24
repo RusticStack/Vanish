@@ -1,8 +1,10 @@
-//! Node.js and the worker as one file, for computers that get them over SSH.
-//! `worker/ship.mjs` makes it: a `tar` packed with Zstandard.
+//! Node.js and the worker as one file, for computers that get them over SSH and for packages that
+//! are smaller with it. `worker/ship.mjs` makes it: a `tar` packed with Zstandard.
 
 use std::io::{self, BufReader, Read};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use std::time::UNIX_EPOCH;
 
 use ruzstd::decoding::StreamingDecoder;
 use sha2::{Digest, Sha256};
@@ -32,6 +34,52 @@ impl Drop for Unfinished {
     }
 }
 
+/// The archive beside `program` for this system, and a name that changes with it. Reading the
+/// whole file for one would take a noticeable part of the server's start.
+fn packed_beside(program: &Path) -> Option<(PathBuf, String)> {
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        other => other,
+    };
+    let system = format!("{}-{arch}", std::env::consts::OS);
+    let folder = program.parent()?;
+    [folder.to_owned(), folder.join(system)]
+        .into_iter()
+        .find_map(|folder| {
+            let archive = folder.join("claude.tar.zst");
+            let file = std::fs::metadata(&archive)
+                .ok()
+                .filter(std::fs::Metadata::is_file)?;
+            let made = file.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+            Some((archive, format!("{:x}-{:x}", file.len(), made.as_secs())))
+        })
+}
+
+/// Where the archive beside `program` is unpacked, below the server's data. None without one.
+pub(crate) fn unpacked(program: &Path, data: &Path) -> Option<PathBuf> {
+    let (_, name) = packed_beside(program)?;
+    Some(data.join("claude").join(name))
+}
+
+/// Fills a folder that [`unpacked`] named, unless it is there, and removes those of older
+/// versions. Blocking.
+pub(crate) fn unpack_once(program: &Path, folder: &Path) -> io::Result<()> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    let (Some((archive, name)), Some(all)) = (packed_beside(program), folder.parent()) else {
+        return Ok(());
+    };
+    if folder.is_dir() || folder.file_name() != Some(name.as_ref()) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(all)?;
+    for old in std::fs::read_dir(all)?.flatten() {
+        let _ = std::fs::remove_dir_all(old.path());
+    }
+    place(std::fs::File::open(archive)?, None, folder)
+}
+
 /// Makes `folder` from the archive, in place of what is there. A worker that runs from the old
 /// folder goes on.
 ///
@@ -40,6 +88,10 @@ impl Drop for Unfinished {
 /// When the archive is not the one `sha256` names, or the folder cannot be written. What was
 /// there stays then.
 pub fn install(archive: impl Read, sha256: &str, folder: &Path) -> io::Result<()> {
+    place(archive, Some(sha256), folder)
+}
+
+fn place(archive: impl Read, sha256: Option<&str>, folder: &Path) -> io::Result<()> {
     let beside = |what: &str| {
         let name = format!(".claude-{what}-{}", std::process::id());
         let path = folder.with_file_name(name);
@@ -58,7 +110,7 @@ pub fn install(archive: impl Read, sha256: &str, folder: &Path) -> io::Result<()
     io::copy(&mut source, &mut io::sink())?;
     let digest = source.into_inner().digest.finalize();
     let actual: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-    if actual != sha256 {
+    if sha256.is_some_and(|sha256| sha256 != actual) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "The files for Claude do not match their checksum. Try again.",
@@ -103,6 +155,31 @@ mod tests {
             .map(|byte| format!("{byte:02x}"))
             .collect();
         (packed, sha256)
+    }
+
+    #[test]
+    fn a_packed_worker_is_unpacked_once_for_each_version() {
+        let home = tempfile::tempdir().unwrap();
+        let (program, data) = (home.path().join("app/vanish"), home.path().join("data"));
+        assert_eq!(unpacked(&program, &data), None);
+        std::fs::create_dir(home.path().join("app")).unwrap();
+        let put = |content| {
+            std::fs::write(program.with_file_name("claude.tar.zst"), packed(content).0).unwrap();
+            let folder = unpacked(&program, &data).unwrap();
+            unpack_once(&program, &folder).unwrap();
+            folder
+        };
+        let first = put("first");
+        assert_eq!(std::fs::read(first.join("node")).unwrap(), b"first");
+        std::fs::write(first.join("node"), "used").unwrap();
+        unpack_once(&program, &first).unwrap();
+        assert_eq!(std::fs::read(first.join("node")).unwrap(), b"used");
+        let second = put("a longer second");
+        assert_eq!(
+            std::fs::read(second.join("node")).unwrap(),
+            b"a longer second"
+        );
+        assert!(!first.exists());
     }
 
     #[test]

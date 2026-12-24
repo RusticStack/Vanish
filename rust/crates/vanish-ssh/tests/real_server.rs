@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use vanish_ssh::{
     ClaudeFiles, Connection, ServerBinaries, ServerInstall, SshOptions, SshServers, SshTarget,
-    Stopped,
+    Stopped, TunnelState,
 };
 
 struct Sshd(Child);
@@ -114,7 +114,7 @@ async fn the_real_server_is_installed_used_and_stopped_over_ssh() {
     std::fs::write(home.join(".bash_profile"), ". ~/.bashrc\n").unwrap();
     let (_sshd, _port) = start_sshd(folder.path(), &home);
 
-    let app = |version: &str| {
+    let app = |version: &str, program: &Path| {
         let options = SshOptions {
             config_file: Some(folder.path().join("config")),
             ..SshOptions::default()
@@ -122,15 +122,15 @@ async fn the_real_server_is_installed_used_and_stopped_over_ssh() {
         let install = ServerInstall {
             binaries: ServerBinaries {
                 version: version.to_owned(),
-                linux_x64: Some(program.clone()),
-                linux_arm64: Some(program.clone()),
+                linux_x64: Some(program.to_owned()),
+                linux_arm64: Some(program.to_owned()),
             },
             launcher_id: Some("00112233445566778899aabbccddeeff".to_owned()),
         };
         SshServers::new(options, install).unwrap()
     };
     let version = "0.1.0";
-    let servers = app(version);
+    let servers = app(version, &program);
     let far = SshTarget::parse("far", "", "").unwrap();
     let log = || std::fs::read_to_string(folder.path().join("sshd.log")).unwrap();
     let started = Instant::now();
@@ -188,11 +188,51 @@ async fn the_real_server_is_installed_used_and_stopped_over_ssh() {
     );
     assert_eq!(std::fs::read_to_string(state.join("pid")).unwrap(), pid);
 
-    // The next version of the app puts its server there and leaves nothing of the old one.
+    // The next version of the app puts its server there. While an agent works the old one stays.
     servers.disconnect(&far).await;
-    let servers = app("0.2.0");
+    let busy = folder.path().join("busy");
+    let script = format!(
+        "#!/bin/bash\n[ \"$1\" = end-when-idle ] && exit 0\nexec -a \"$0\" '{}' \"$@\"\n",
+        program.display()
+    );
+    std::fs::write(&busy, script).unwrap();
+    let servers = app("0.1.1", &busy);
+    let connection = servers.connect(&far).await.unwrap();
+    let used = connection.state().borrow().clone();
+    assert!(
+        matches!(&used, TunnelState::Connected(server) if server.version.as_deref() == Some(version)),
+        "{used:?}"
+    );
+    assert_eq!(std::fs::read_to_string(state.join("pid")).unwrap(), pid);
+    let ended = Command::new("kill").arg(pid.trim()).status();
+    assert!(ended.unwrap().success());
+    let mut states = connection.state();
+    let renewed = states.wait_for(|state| {
+        matches!(state, TunnelState::Connected(server) if server.version.as_deref() == Some("0.1.1"))
+    });
+    let asks = async {
+        loop {
+            // As the app does when its connection breaks.
+            connection.check();
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    };
+    tokio::select! {
+        renewed = tokio::time::timeout(Duration::from_secs(60), renewed) => drop(renewed.unwrap()),
+        () = asks => {}
+    }
+    let busy_pid = std::fs::read_to_string(state.join("pid")).unwrap();
+    servers.disconnect(&far).await;
+
+    // Where no agent works the next one takes over at once and leaves nothing of the old one.
+    let servers = app("0.2.0", &program);
+    let started = Instant::now();
     servers.connect(&far).await.unwrap();
-    assert_ne!(std::fs::read_to_string(state.join("pid")).unwrap(), pid);
+    println!("replaced after {:?}", started.elapsed());
+    assert_ne!(
+        std::fs::read_to_string(state.join("pid")).unwrap(),
+        busy_pid
+    );
     let versions = std::fs::read_dir(home.join(".vanish/server/versions")).unwrap();
     let versions: Vec<_> = versions.map(|entry| entry.unwrap().file_name()).collect();
     assert_eq!(versions, ["0.2.0"]);

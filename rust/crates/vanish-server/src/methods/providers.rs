@@ -96,7 +96,7 @@ pub(crate) fn open(
         tracing::warn!(%error, "the accounts start with the default settings");
         Arc::default()
     });
-    let mut worker = WorkerConfig::installed(WORKER_IDLE)?;
+    let mut worker = WorkerConfig::installed(WORKER_IDLE, &paths.base_dir)?;
     if let Some(folder) = accounts.fakes() {
         worker.script = folder.join("claude-worker/worker.mjs");
     }

@@ -59,6 +59,10 @@ enum Command {
     /// Part of reading the login shell's environment, see `login`.
     #[cfg(unix)]
     InSession(Vec<OsString>),
+    /// Asks the server behind a socket file to end once no agent works. `vanish-ssh` runs it
+    /// before it starts a newer one.
+    #[cfg(unix)]
+    EndWhenIdle(PathBuf),
     /// Leads to a server here through standard input and output. The app on Windows runs it in a
     /// WSL distribution.
     #[cfg(unix)]
@@ -88,6 +92,13 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
         }
         #[cfg(unix)]
         Some(crate::login::COMMAND) => return Ok(Command::InSession(args.collect())),
+        #[cfg(unix)]
+        Some("end-when-idle") => {
+            return args
+                .next()
+                .map(|socket| Command::EndWhenIdle(socket.into()))
+                .ok_or("end-when-idle needs the path of a socket.".to_owned());
+        }
         #[cfg(unix)]
         Some("relay") => {
             let server = args.next().and_then(|server| server.into_string().ok());
@@ -203,6 +214,14 @@ pub fn main() -> ExitCode {
             ExitCode::FAILURE
         }
         #[cfg(unix)]
+        Ok(Command::EndWhenIdle(socket)) => match end_when_idle(&socket) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("{error}");
+                ExitCode::FAILURE
+            }
+        },
+        #[cfg(unix)]
         Ok(Command::Relay(server)) => relay(server),
         Ok(Command::InstallClaude(sha256)) => install_claude(&sha256),
         Ok(Command::Serve {
@@ -285,6 +304,25 @@ fn set_browser_up(base_dir: Option<PathBuf>) -> ExitCode {
             eprintln!("{error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(unix)]
+fn end_when_idle(socket: &Path) -> std::io::Result<()> {
+    use std::io::Read as _;
+
+    let mut server = std::os::unix::net::UnixStream::connect(socket)?;
+    server.set_read_timeout(Some(std::time::Duration::from_secs(5)))?;
+    server.write_all(
+        b"POST /api/shutdown?when=idle HTTP/1.1\r\nhost: 127.0.0.1\r\nx-vanish-app: desktop\r\n\
+          content-length: 0\r\nconnection: close\r\n\r\n",
+    )?;
+    let mut answer = [0; 12];
+    server.read_exact(&mut answer)?;
+    if answer == *b"HTTP/1.1 202" {
+        Ok(())
+    } else {
+        Err(std::io::Error::other("the server does not end on request"))
     }
 }
 

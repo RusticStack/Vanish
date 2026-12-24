@@ -16,6 +16,8 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufRead
 use tokio::process::{Child, ChildStdout, Command};
 use tokio::sync::{mpsc, oneshot};
 
+use crate::runtime;
+
 /// Bytes of one session's messages and stderr that may be on their way or waiting here unread,
 /// plus one line. The session hands this credit back as it takes them.
 pub(crate) const CREDIT: usize = 1024 * 1024;
@@ -42,20 +44,28 @@ pub struct WorkerConfig {
 
 impl WorkerConfig {
     /// The worker and its Node.js in the folder `claude` beside this program, as
-    /// `worker/ship.mjs` makes it. A development build without that folder runs the worker of the
-    /// source tree with the `node` on `PATH`.
+    /// `worker/ship.mjs` makes it. A package can have them as `claude.tar.zst` instead, which is
+    /// unpacked below `data` when they are needed. A development build without both runs the
+    /// worker of the source tree with the `node` on `PATH`.
     ///
     /// # Errors
     ///
     /// When the system does not say where this program is.
-    pub fn installed(idle_timeout: Duration) -> io::Result<Self> {
-        let mut folder = std::env::current_exe()?.with_file_name("claude");
-        let mut runtime = folder.join(format!("node{}", std::env::consts::EXE_SUFFIX));
-        if cfg!(debug_assertions) && !runtime.is_file() {
+    pub fn installed(idle_timeout: Duration, data: &Path) -> io::Result<Self> {
+        let program = std::env::current_exe()?;
+        let name = format!("node{}", std::env::consts::EXE_SUFFIX);
+        let mut folder = program.with_file_name("claude");
+        let mut packed = None;
+        if !folder.join(&name).is_file() {
+            packed = runtime::unpacked(&program, data);
+        }
+        let is_packed = packed.is_some();
+        folder = packed.unwrap_or(folder);
+        let mut runtime = folder.join(&name);
+        if cfg!(debug_assertions) && !is_packed && !runtime.is_file() {
             folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("worker");
             // This program's `PATH`: that of an account need not have it.
             let path = std::env::var_os("PATH").unwrap_or_default();
-            let name = format!("node{}", std::env::consts::EXE_SUFFIX);
             runtime = std::env::split_paths(&path)
                 .map(|folder| folder.join(&name))
                 .find(|node| node.is_file())
@@ -251,7 +261,7 @@ impl Claude {
         let (events, rx) = mpsc::unbounded_channel();
         let tx = {
             let mut worker = self.inner.worker.lock().await;
-            let running = self.running(&mut worker)?;
+            let running = self.running(&mut worker).await?;
             let mut routes = lock(&self.inner.routes);
             routes.activity += 1;
             routes.sessions.insert(id, (running.generation, events));
@@ -281,7 +291,7 @@ impl Claude {
         let (reply, result) = oneshot::channel();
         let tx = {
             let mut worker = self.inner.worker.lock().await;
-            let running = self.running(&mut worker)?;
+            let running = self.running(&mut worker).await?;
             let mut routes = lock(&self.inner.routes);
             routes.activity += 1;
             routes.calls.insert(id, (running.generation, reply));
@@ -310,14 +320,32 @@ impl Claude {
         CALL_TIMEOUT
     }
 
-    fn running<'a>(&self, slot: &'a mut Option<Worker>) -> Result<&'a Worker, HostError> {
+    async fn running<'a>(&self, slot: &'a mut Option<Worker>) -> Result<&'a Worker, HostError> {
         if slot.as_ref().is_some_and(|w| w.tx.is_closed()) {
             *slot = None;
         }
         match slot {
             Some(worker) => Ok(worker),
-            None => Ok(slot.insert(self.spawn()?)),
+            None => {
+                self.unpack().await?;
+                Ok(slot.insert(self.spawn()?))
+            }
         }
+    }
+
+    async fn unpack(&self) -> Result<(), HostError> {
+        let runtime = self.inner.config.runtime.clone();
+        if !runtime.is_absolute() || runtime.exists() || !has_glibc() {
+            return Ok(());
+        }
+        let node = runtime.clone();
+        let unpacking = tokio::task::spawn_blocking(move || match node.parent() {
+            Some(folder) => runtime::unpack_once(&std::env::current_exe()?, folder),
+            None => Ok(()),
+        });
+        let done = unpacking.await.map_err(io::Error::other);
+        done.flatten()
+            .map_err(|source| HostError::Spawn { runtime, source })
     }
 
     fn spawn(&self) -> Result<Worker, HostError> {
