@@ -6,6 +6,9 @@ import { serverName } from "./scope";
 import { serverValue } from "./servers";
 import { settingsData } from "./source";
 
+/** What was said about each server's settings file, so that a new connection does not say it again. */
+const told = new Map<string, string>();
+
 function Watch(props: { server: string }) {
   const { server } = props;
   const { Keybindings, SettingsFile } = settingsData();
@@ -15,7 +18,12 @@ function Watch(props: { server: string }) {
   effect(() => {
     const held = fault();
     const id = `settings-file/${server}`;
-    if (!held) return dismissToast(id);
+    if (!held) {
+      told.delete(server);
+      return dismissToast(id);
+    }
+    if (told.get(server) === held.message) return;
+    told.set(server, held.message);
     untracked(() =>
       toast({
         id,
