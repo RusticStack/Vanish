@@ -5,7 +5,8 @@ export interface Status {
   repository: boolean; branch: string | null; isDefault: boolean; origin: boolean; upstream: boolean; ahead: number; behind: number;
   files: { path: string; insertions: number; deletions: number }[]; branchChanges: { base: string; insertions: number; deletions: number } | null;
 }
-const BUSY = "Git action in progress.", AWAY = "Not connected.", UNKNOWN = "Git status is unavailable.", ORIGIN = 'Add an "origin" remote before pushing.', DONE = "Branch is up to date. No action needed.";
+export const NO_ORIGIN = 'Add an "origin" remote before pushing.';
+const BUSY = "Git action in progress.", AWAY = "Not connected.", UNKNOWN = "Git status is unavailable.", DONE = "Branch is up to date. No action needed.";
 const say = (kind: GitActionKind, label: string, reason: string | null = null): GitAction => ({ kind, label, reason });
 
 export function quickAction(s: Status | null, busy: boolean, connected: boolean): GitAction {
@@ -14,16 +15,16 @@ export function quickAction(s: Status | null, busy: boolean, connected: boolean)
   if (!s) return say("commit", "Commit", UNKNOWN);
   if (s.branch === null) return say("commit", "Commit", "Create and checkout a ref before pushing.");
   if (s.files.length > 0) return s.behind > 0 || !s.origin ? say("commit", "Commit") : say("commitPush", "Commit & push");
-  if (!s.upstream) return !s.origin ? say("push", "Push", ORIGIN) : s.ahead === 0 ? say("push", "Push", "No local commits to push.") : say("push", "Push");
+  if (!s.upstream) return !s.origin ? say("push", "Push", NO_ORIGIN) : s.ahead === 0 ? say("push", "Push", "No local commits to push.") : say("push", "Push");
   if (s.ahead > 0 && s.behind > 0) return say("sync", "Sync ref", "Branch has diverged from upstream. Rebase/merge first.");
   if (s.behind > 0) return say("pull", "Pull");
-  if (s.ahead > 0) return say("push", "Push", s.origin ? null : ORIGIN);
+  if (s.ahead > 0) return say("push", "Push", s.origin ? null : NO_ORIGIN);
   return say("commit", "Commit", DONE);
 }
 export function menu(s: Status | null, busy: boolean, connected: boolean): GitMenuLine[] {
   const every = busy ? BUSY : !connected ? AWAY : !s ? UNKNOWN : null;
   const commit = every ?? (s!.files.length > 0 ? null : "Worktree is clean. Make changes before committing.");
-  const push = every ?? (s!.branch === null ? "Detached HEAD: check out a branch before pushing." : s!.behind > 0 ? "Branch is behind upstream. Pull/rebase before pushing." : !s!.origin ? ORIGIN : s!.ahead === 0 ? "No local commits to push." : null);
+  const push = every ?? (s!.branch === null ? "Detached HEAD: check out a branch before pushing." : s!.behind > 0 ? "Branch is behind upstream. Pull/rebase before pushing." : !s!.origin ? NO_ORIGIN : s!.ahead === 0 ? "No local commits to push." : null);
   return [{ kind: "commit", label: "Commit", reason: commit }, { kind: "push", label: "Push", reason: push }];
 }
 export function notices(s: Status | null, error: string | null): GitNotice[] {

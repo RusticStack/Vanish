@@ -234,7 +234,7 @@ impl Dispatcher {
                         // A deleted source keeps its files only for its live forks.
                         locked.deletion = Some(self.state.deletion.clone().lock_owned().await);
                     }
-                    let source = self.state.threads.lock(fork.source_thread_id.as_str()).await;
+                    let source = self.lock_thread(&fork.source_thread_id).await;
                     locked.keys.push(source);
                 }
             }
@@ -253,9 +253,9 @@ impl Dispatcher {
         if (message || matches!(client(command), Some(Client::RuntimeRequestRespond(_))))
             && let Some(parent) = self.subagent_parent(&thread_id).await?
         {
-            locked.keys.push(self.state.threads.lock(parent.as_str()).await);
+            locked.keys.push(self.lock_thread(&parent).await);
         }
-        locked.keys.push(self.state.threads.lock(thread_id.as_str()).await);
+        locked.keys.push(self.lock_thread(&thread_id).await);
         let cascades = matches!(
             client(command),
             Some(
@@ -270,7 +270,7 @@ impl Dispatcher {
                 .read(move |conn| metadata::cascade(&View::new(conn), &command))
                 .await?;
             for id in ids {
-                locked.keys.push(self.state.threads.lock(id.as_str()).await);
+                locked.keys.push(self.lock_thread(&id).await);
             }
         }
         Ok(locked)

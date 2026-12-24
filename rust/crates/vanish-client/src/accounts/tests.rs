@@ -27,13 +27,19 @@ impl Server {
             program("codex", "codex", &[]),
             program("antigravity", "antigravity", &[]),
         ];
-        let mut server = Self { settings, config, _folder: folder };
+        let mut server = Self {
+            settings,
+            config,
+            _folder: folder,
+        };
         server.patch(patch);
         server
     }
 
     fn patch(&mut self, patch: Value) {
-        self.settings.update(&serde_json::from_value(patch).unwrap()).unwrap();
+        self.settings
+            .update(&serde_json::from_value(patch).unwrap())
+            .unwrap();
         self.show();
     }
 
@@ -76,7 +82,10 @@ impl Server {
     }
 
     fn slugs(&self, id: &str) -> Vec<String> {
-        self.models(id).into_iter().map(|model| model.slug).collect()
+        self.models(id)
+            .into_iter()
+            .map(|model| model.slug)
+            .collect()
     }
 
     fn models(&self, id: &str) -> Vec<Model> {
@@ -101,7 +110,11 @@ fn read(value: Value) -> ServerProvider {
 }
 
 fn variable(name: &str, value: &str, sensitive: bool) -> Variable {
-    Variable { name: name.into(), value: value.into(), sensitive }
+    Variable {
+        name: name.into(),
+        value: value.into(),
+        sensitive,
+    }
 }
 
 #[test]
@@ -113,16 +126,28 @@ fn an_added_account_never_shares_an_id_or_a_sign_in_folder() {
 
     let work = server.add(Agent::Claude, "  Work & Home ");
     assert_eq!(work, "claudeAgent_work_home");
-    assert_eq!(folder(&server, &work, "homePath"), "~/.claude-accounts/work_home");
+    assert_eq!(
+        folder(&server, &work, "homePath"),
+        "~/.claude-accounts/work_home"
+    );
     assert_eq!(server.started(&work)["displayName"], "Work & Home");
     let again = server.add(Agent::Claude, "work home");
-    assert_eq!(folder(&server, &again, "homePath"), "~/.claude-accounts/work_home_2");
+    assert_eq!(
+        folder(&server, &again, "homePath"),
+        "~/.claude-accounts/work_home_2"
+    );
     // Another account uses this folder under a name of its own.
     let team = server.add(Agent::Claude, "Team");
-    assert_eq!(folder(&server, &team, "homePath"), "~/.claude-accounts/team_2");
+    assert_eq!(
+        folder(&server, &team, "homePath"),
+        "~/.claude-accounts/team_2"
+    );
 
     let codex = server.add(Agent::Codex, "Work");
-    assert_eq!(folder(&server, &codex, "shadowHomePath"), "~/.codex-accounts/work");
+    assert_eq!(
+        folder(&server, &codex, "shadowHomePath"),
+        "~/.codex-accounts/work"
+    );
     assert_eq!(folder(&server, &codex, "homePath"), json!(null));
     let antigravity = server.add(Agent::Antigravity, "Work");
     assert_eq!(server.started(&antigravity)["config"], json!(null));
@@ -137,14 +162,32 @@ fn an_added_account_never_shares_an_id_or_a_sign_in_folder() {
 fn a_saved_secret_is_never_shown_and_stays_until_it_is_replaced() {
     let mut server = Server::new(json!({}));
     let id = "antigravity";
-    server.change(id, Change {
-        environment: Some(vec![variable("TOKEN", "hidden-1", true), variable("LEVEL", "debug", false)]),
-        settings: Some([("apiKey".into(), "hidden-2".into()), ("binaryPath".into(), "agy".into())].into()),
-        ..Change::default()
-    });
+    server.change(
+        id,
+        Change {
+            environment: Some(vec![
+                variable("TOKEN", "hidden-1", true),
+                variable("LEVEL", "debug", false),
+            ]),
+            settings: Some(
+                [
+                    ("apiKey".into(), "hidden-2".into()),
+                    ("binaryPath".into(), "agy".into()),
+                ]
+                .into(),
+            ),
+            ..Change::default()
+        },
+    );
     let shown = serde_json::to_string(&server.config.settings).unwrap();
     assert!(!shown.contains("hidden-"), "the client was sent a secret");
-    assert_eq!(environment(&server.config, id), [variable("TOKEN", "", true), variable("LEVEL", "debug", false)]);
+    assert_eq!(
+        environment(&server.config, id),
+        [
+            variable("TOKEN", "", true),
+            variable("LEVEL", "debug", false)
+        ]
+    );
     assert_eq!(settings(&server.config, id)["apiKey"], SAVED);
 
     // Saving something else sends back what the page shows.
@@ -152,23 +195,35 @@ fn a_saved_secret_is_never_shown_and_stays_until_it_is_replaced() {
     variables[1].value = "info".into();
     let mut fields = settings(&server.config, id);
     fields.insert("binaryPath".into(), "agy2".into());
-    server.change(id, Change {
-        environment: Some(variables),
-        settings: Some(fields),
-        ..Change::default()
-    });
-    server.change(id, Change { name: Some("Mine".into()), ..Change::default() });
+    server.change(
+        id,
+        Change {
+            environment: Some(variables),
+            settings: Some(fields),
+            ..Change::default()
+        },
+    );
+    server.change(
+        id,
+        Change {
+            name: Some("Mine".into()),
+            ..Change::default()
+        },
+    );
     let started = server.started(id);
     assert_eq!(started["environment"][0]["value"], "hidden-1");
     assert_eq!(started["environment"][1]["value"], "info");
     assert_eq!(started["config"]["apiKey"], "hidden-2");
     assert_eq!(started["config"]["binaryPath"], "agy2");
 
-    server.change(id, Change {
-        environment: Some(vec![variable("TOKEN", "hidden-3", true)]),
-        settings: Some(BTreeMap::new()),
-        ..Change::default()
-    });
+    server.change(
+        id,
+        Change {
+            environment: Some(vec![variable("TOKEN", "hidden-3", true)]),
+            settings: Some(BTreeMap::new()),
+            ..Change::default()
+        },
+    );
     let started = server.started(id);
     assert_eq!(started["environment"].as_array().unwrap().len(), 1);
     assert_eq!(started["environment"][0]["value"], "hidden-3");
@@ -181,24 +236,36 @@ fn a_change_keeps_what_the_page_does_not_show() {
     let mut server = Server::new(json!({"providerInstances": {
         "codex_a": {"driver": "codex", "accentColor": "#ff0000", "usageAccess": "denied", "config": config},
     }}));
-    assert_eq!(settings(&server.config, "codex_a"), [("homePath".into(), "~/.codex".into())].into());
+    assert_eq!(
+        settings(&server.config, "codex_a"),
+        [("homePath".into(), "~/.codex".into())].into()
+    );
     assert!(!may_read_usage(&server.config, "codex_a"));
 
-    server.change("codex_a", Change {
-        enabled: Some(true),
-        settings: Some([("binaryPath".into(), "codex2".into())].into()),
-        ..Change::default()
-    });
+    server.change(
+        "codex_a",
+        Change {
+            enabled: Some(true),
+            settings: Some([("binaryPath".into(), "codex2".into())].into()),
+            ..Change::default()
+        },
+    );
     let started = server.started("codex_a");
     assert_eq!(started["accentColor"], "#ff0000");
     assert_eq!(started["enabled"], true);
-    assert_eq!(started["config"], json!({"setupMode": "existing", "customModels": ["own"], "binaryPath": "codex2"}));
+    assert_eq!(
+        started["config"],
+        json!({"setupMode": "existing", "customModels": ["own"], "binaryPath": "codex2"})
+    );
 
-    server.change("codex_a", Change {
-        color: Some(None),
-        usage_access: Some(true),
-        ..Change::default()
-    });
+    server.change(
+        "codex_a",
+        Change {
+            color: Some(None),
+            usage_access: Some(true),
+            ..Change::default()
+        },
+    );
     assert_eq!(server.started("codex_a").get("accentColor"), None);
     assert!(may_read_usage(&server.config, "codex_a"));
 }
@@ -207,7 +274,13 @@ fn a_change_keeps_what_the_page_does_not_show() {
 fn a_first_account_is_reset_and_an_added_one_is_gone() {
     let mut server = Server::new(json!({}));
     assert!(!is_changed(&server.config, "codex"));
-    server.change("codex", Change { name: Some("Mine".into()), ..Change::default() });
+    server.change(
+        "codex",
+        Change {
+            name: Some("Mine".into()),
+            ..Change::default()
+        },
+    );
     assert!(is_changed(&server.config, "codex"));
     server.take(remove(&server.config, "codex").unwrap());
     assert!(!is_changed(&server.config, "codex"));
@@ -216,7 +289,10 @@ fn a_first_account_is_reset_and_an_added_one_is_gone() {
     server.take(remove(&server.config, &added).unwrap());
     assert!(!is_changed(&server.config, &added));
     assert_eq!(remove(&server.config, &added), Err(AccountError::Gone));
-    assert_eq!(change(&server.config, &added, Change::default()), Err(AccountError::Gone));
+    assert_eq!(
+        change(&server.config, &added, Change::default()),
+        Err(AccountError::Gone)
+    );
 }
 
 #[test]
@@ -224,23 +300,71 @@ fn models_are_ordered_hidden_and_starred_within_their_group() {
     let mut server = Server::new(json!({}));
     let id = "claudeAgent";
     server.config.providers[0] = program(id, id, &["a", "b", "c", "d"]);
-    server.change_models(id, ModelChange::Favorite { slug: "c".into(), favorite: true });
-    server.change_models(id, ModelChange::Hide { slugs: vec!["a".into()], hidden: true });
+    server.change_models(
+        id,
+        ModelChange::Favorite {
+            slug: "c".into(),
+            favorite: true,
+        },
+    );
+    server.change_models(
+        id,
+        ModelChange::Hide {
+            slugs: vec!["a".into()],
+            hidden: true,
+        },
+    );
     assert_eq!(server.slugs(id), ["c", "b", "d", "a"]);
 
-    server.change_models(id, ModelChange::Move { slug: "b".into(), down: true });
+    server.change_models(
+        id,
+        ModelChange::Move {
+            slug: "b".into(),
+            down: true,
+        },
+    );
     assert_eq!(server.slugs(id), ["c", "d", "b", "a"]);
     // Neither past the favorites nor among the hidden ones.
-    server.change_models(id, ModelChange::Move { slug: "d".into(), down: false });
-    server.change_models(id, ModelChange::Move { slug: "b".into(), down: true });
-    server.change_models(id, ModelChange::Move { slug: "c".into(), down: false });
+    server.change_models(
+        id,
+        ModelChange::Move {
+            slug: "d".into(),
+            down: false,
+        },
+    );
+    server.change_models(
+        id,
+        ModelChange::Move {
+            slug: "b".into(),
+            down: true,
+        },
+    );
+    server.change_models(
+        id,
+        ModelChange::Move {
+            slug: "c".into(),
+            down: false,
+        },
+    );
     assert_eq!(server.slugs(id), ["c", "d", "b", "a"]);
 
     // A new version of the program does not list the favorite any more.
     server.config.providers[0] = program(id, id, &["a", "b", "d"]);
     assert_eq!(server.slugs(id), ["c", "d", "b", "a"]);
-    server.change_models(id, ModelChange::Favorite { slug: "c".into(), favorite: false });
-    server.change_models(id, ModelChange::Hide { slugs: vec!["a".into(), "b".into()], hidden: false });
+    server.change_models(
+        id,
+        ModelChange::Favorite {
+            slug: "c".into(),
+            favorite: false,
+        },
+    );
+    server.change_models(
+        id,
+        ModelChange::Hide {
+            slugs: vec!["a".into(), "b".into()],
+            hidden: false,
+        },
+    );
     assert_eq!(server.slugs(id), ["d", "b", "a"]);
 }
 
@@ -256,7 +380,13 @@ fn an_own_model_is_added_named_and_removed() {
     value["models"][0]["capabilities"] = effort;
     value["models"][1]["capabilities"] = json!({"optionDescriptors": []});
     server.config.providers[1] = read(value);
-    let notes = |server: &Server| -> Vec<_> { server.models(id).into_iter().map(|model| model.notes).collect() };
+    let notes = |server: &Server| -> Vec<_> {
+        server
+            .models(id)
+            .into_iter()
+            .map(|model| model.notes)
+            .collect()
+    };
     assert_eq!(notes(&server), [vec!["Fast mode"], vec!["No reasoning"]]);
 
     server.change_models(id, ModelChange::Add { slug: "own".into() });
@@ -270,9 +400,18 @@ fn an_own_model_is_added_named_and_removed() {
         options_from: from.map(str::to_owned),
     };
     server.change_models(id, edit("My model", Some("gpt")));
-    server.change_models(id, ModelChange::Favorite { slug: "own".into(), favorite: true });
+    server.change_models(
+        id,
+        ModelChange::Favorite {
+            slug: "own".into(),
+            favorite: true,
+        },
+    );
     let own = server.models(id).remove(0);
-    assert_eq!((own.name.as_str(), own.is_custom, own.favorite), ("My model", true, true));
+    assert_eq!(
+        (own.name.as_str(), own.is_custom, own.favorite),
+        ("My model", true, true)
+    );
     assert_eq!(own.options_from.as_deref(), Some("gpt"));
     server.change_models(id, edit("", None));
     assert_eq!(server.started(id)["config"]["customModels"], json!(["own"]));
@@ -286,17 +425,32 @@ fn new_chats_start_with_the_chosen_account() {
     let mut server = Server::new(json!({}));
     let second = server.add(Agent::Claude, "Second");
     server.config.providers[0] = program("claudeAgent", "claudeAgent", &["a", "b"]);
-    server.config.providers.push(program(&second, "claudeAgent", &["a", "b"]));
-    server.change_models("claudeAgent", ModelChange::Hide { slugs: vec!["a".into()], hidden: true });
+    server
+        .config
+        .providers
+        .push(program(&second, "claudeAgent", &["a", "b"]));
+    server.change_models(
+        "claudeAgent",
+        ModelChange::Hide {
+            slugs: vec!["a".into()],
+            hidden: true,
+        },
+    );
 
     server.take(set_default(&server.config, Some("claudeAgent")).unwrap());
-    assert_eq!(default_model(&server.config, "claudeAgent").as_deref(), Some("B"));
+    assert_eq!(
+        default_model(&server.config, "claudeAgent").as_deref(),
+        Some("B")
+    );
     // The same model on another account of the vendor's.
     server.take(set_default(&server.config, Some(&second)).unwrap());
     assert_eq!(default_model(&server.config, &second).as_deref(), Some("B"));
     assert_eq!(default_model(&server.config, "claudeAgent"), None);
 
-    assert_eq!(set_default(&server.config, Some("codex")), Err(AccountError::NoModel));
+    assert_eq!(
+        set_default(&server.config, Some("codex")),
+        Err(AccountError::NoModel)
+    );
     server.take(set_default(&server.config, None).unwrap());
     assert_eq!(default_model(&server.config, &second), None);
 }
@@ -305,8 +459,19 @@ fn new_chats_start_with_the_chosen_account() {
 fn an_update_is_offered_only_to_a_version_that_works() {
     let shown = |fields: Value| {
         let mut value = serde_json::to_value(program("codex", "codex", &[])).unwrap();
-        value.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
-        update(&read(value)).map(|update| (update.version, update.can_update, update.required, update.command, update.target))
+        value
+            .as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        update(&read(value)).map(|update| {
+            (
+                update.version,
+                update.can_update,
+                update.required,
+                update.command,
+                update.target,
+            )
+        })
     };
     let advisory = |status: &str| {
         json!({"status": status, "currentVersion": "1.0.0", "latestVersion": "2.0.0", "updateCommand": "codex update",
@@ -324,8 +489,13 @@ fn an_update_is_offered_only_to_a_version_that_works() {
         shown(json!({"versionAdvisory": advisory("behind_latest")})),
         Some((newest.clone(), true, false, command.clone(), None))
     );
-    let behind = |known: Value| shown(json!({"versionAdvisory": advisory("behind_latest"), "compatibilityAdvisory": known}));
-    assert_eq!(behind(compatibility("supported", "broken", json!(null))), None);
+    let behind = |known: Value| {
+        shown(json!({"versionAdvisory": advisory("behind_latest"), "compatibilityAdvisory": known}))
+    };
+    assert_eq!(
+        behind(compatibility("supported", "broken", json!(null))),
+        None
+    );
     assert_eq!(
         behind(compatibility("unsupported", "supported", json!(null))),
         Some((newest, true, true, command, None))

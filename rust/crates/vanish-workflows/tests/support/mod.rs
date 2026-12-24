@@ -50,6 +50,8 @@ pub struct Seen {
     pub ends: VecDeque<AgentEnd>,
     /// Launches that never return, as when the server stops in the middle of one.
     pub hang: Option<Hang>,
+    /// The setting that switches workflows off.
+    pub off: bool,
     threads: HashMap<String, ThreadId>,
 }
 
@@ -89,7 +91,7 @@ fn ready<'a, T: Send + 'a>(value: T) -> HostFuture<'a, T> {
 impl Host for StandIn {
     fn settings(&self) -> Settings {
         Settings {
-            workflows_enabled: true,
+            workflows_enabled: !self.seen.lock().unwrap().off,
             skipped_runs_kept: 2,
         }
     }

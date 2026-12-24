@@ -19,6 +19,7 @@ import {
   shortcutFor,
   type ChatProps,
 } from "../../shell/api";
+import { BranchNotice } from "../../shell/git";
 import { AddSecretDialog } from "./add-secret";
 import { AttachmentStrip } from "./attachments";
 import { composing, provideComposing, type NewFile, type Notice, type QueuedMessage, type Stashed, type Suggestion, type Target } from "./data";
@@ -336,6 +337,7 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
           <Queue data={data} editing={state.editing()} onEdit={edit} />
         </If>
         <Requests data={data} state={state} requests={waiting()} fieldFocused={fieldFocused()} onCard={(made) => (card = made)} />
+        <If when={target.chat}>{(chat) => <BranchNotice chat={chat()} typed={hasContent()} />}</If>
         <View
           ref={(made: ViewRef) => box.set(made)}
           onLayout={(event) => width.set(event.bounds.size.width)}
