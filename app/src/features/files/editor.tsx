@@ -47,14 +47,17 @@ export function TextEditor(props: {
   });
 
   // A place that a link asked for, marked until another one is.
-  const marked = signal<Lines | null>(null);
-  effect(() => {
+  let asked: Lines | null = null;
+  const marked = computed(() => {
     const place = props.place;
-    if (!place?.line) return;
+    if (!place?.line) return asked;
     const last = Math.max(1, untracked(state).lines) - 1;
     const first = Math.min(last, place.line - 1);
-    marked.set({ first, last: Math.min(last, Math.max(first, (place.endLine ?? place.line) - 1)) });
-    const caret = { line: first, column: Math.max(0, (place.column ?? 1) - 1) };
+    return (asked = { first, last: Math.min(last, Math.max(first, (place.endLine ?? place.line) - 1)) });
+  });
+  effect(() => {
+    if (!props.place?.line) return;
+    const caret = { line: marked()!.first, column: Math.max(0, (props.place.column ?? 1) - 1) };
     queueMicrotask(() => {
       editor?.setSelections([{ anchor: caret, head: caret }]);
       editor?.revealPosition(caret, true);

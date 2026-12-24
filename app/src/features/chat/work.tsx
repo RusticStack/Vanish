@@ -1,12 +1,16 @@
 // What the agent did: one line for each step, groups of steps, and the line of what runs now.
-import { List, signal, Text, View, windowSize, type PressEvent } from "nsh";
-import type { ChatAgent, ChatAgents, ChatFailure, ChatFold, ChatGroup, ChatLine, ChatLive, ChatMarker, ChatSetup, ChatThinking, ChatWork, ChatWorking } from "vanish-native";
-import { Button, cx, focusRing, Icon, Popover, ProviderIcon, Spinner } from "../../ui";
+import { computed, List, signal, Text, View, windowSize, type PressEvent } from "nsh";
+import type { ChatAgent, ChatAgents, ChatFailure, ChatFold, ChatGroup, ChatHandoff, ChatLine, ChatLive, ChatMarker, ChatModel, ChatSetup, ChatThinking, ChatWork, ChatWorking } from "vanish-native";
+import { attempt } from "../../shell/api";
+import { Button, ContextMenu, cx, focusRing, HoverCard, Icon, Popover, ProviderIcon, Spinner, tooltip } from "../../ui";
+import { openAgents } from "../subagents/data";
+import { AgentCard } from "../subagents/parts";
 import { Detail } from "./details";
-import { openChat, openWeb } from "./links";
+import { openChat, opens, openWeb, places, serverLabel } from "./links";
 import { Counting, Follow, LineIcon, looks, prose, TextButton, Time, took, ToolIcon } from "./parts";
 import { Setup } from "./setup";
-import { act, once, type ChatView } from "./view";
+import { SignInActions, SignInCard } from "./sign-in";
+import { once, type ChatView } from "./view";
 
 const row = "min-h-6 w-full flex-row items-start gap-1.5 rounded-md px-0.5 py-0.5";
 const focus = "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70";
@@ -53,6 +57,7 @@ function Step(props: { view: ChatView; line: ChatLine; inset?: boolean; onDetail
             />
           )}
         </Each>
+        <If when={props.line.signIn}>{(signIn) => <SignInActions view={props.view} line={props.line.id} signIn={signIn()} />}</If>
         <If when={props.line.link}>{(link) => <Button variant="ghost-muted" size="icon-xs" icon="external-link" accessibilityLabel="Open in browser" hint={link()} onPress={() => void openWeb(link())} />}</If>
         <View class="flex-1" />
         <HoverTime line={props.line} />
@@ -71,7 +76,14 @@ function Step(props: { view: ChatView; line: ChatLine; inset?: boolean; onDetail
 
 function Line(props: { view: ChatView; line: ChatLine; inset?: boolean; onDetail?: (height: number) => void }) {
   return (
-    <If when={props.line.agent} else={<Step view={props.view} line={props.line} inset={props.inset} onDetail={props.onDetail} />}>
+    <If
+      when={props.line.agent}
+      else={
+        <If when={props.line.signIn?.requested ? props.line.signIn : null} else={<Step view={props.view} line={props.line} inset={props.inset} onDetail={props.onDetail} />}>
+          {(signIn) => <SignInCard view={props.view} line={props.line.id} signIn={signIn()} />}
+        </If>
+      }
+    >
       {(agent) => <AgentLine view={props.view} agent={agent()} />}
     </If>
   );
@@ -175,6 +187,7 @@ export function Live(props: { view: ChatView; live: ChatLive }) {
 }
 
 export function Thinking(props: { view: ChatView; thinking: ChatThinking }) {
+  const starting = () => props.view.state().starting;
   return (
     <View
       class={cx("select-none", row, props.thinking.group && focus)}
@@ -182,8 +195,14 @@ export function Thinking(props: { view: ChatView; thinking: ChatThinking }) {
       accessibilityState={props.thinking.group ? { expanded: props.thinking.open } : undefined}
       onPress={props.thinking.group ? () => props.view.toggle("group", props.thinking.group!) : undefined}
     >
-      <If when={props.thinking.label !== ""}><LineIcon name={props.thinking.label ? "bot" : "brain"} tint="tint-foreground" /></If>
-      <Text class={cx("min-w-0 flex-1 truncate text-foreground", prose)}>{props.thinking.label ?? "Thinking"}</Text>
+      <If when={starting()?.provider} else={<LineIcon name={props.thinking.label ? "bot" : "brain"} tint="tint-foreground" />}>
+        {(provider) => (
+          <LineIcon name="bot">
+            <ProviderIcon provider={provider()} size="sm" />
+          </LineIcon>
+        )}
+      </If>
+      <Text class={cx("min-w-0 flex-1 truncate text-foreground", prose)}>{starting()?.label ?? props.thinking.label ?? "Thinking"}</Text>
     </View>
   );
 }
@@ -276,7 +295,7 @@ export function TurnFold(props: { view: ChatView; fold: ChatFold; attempt?: bool
 }
 
 const RetryButton = (props: { view: ChatView; run: string }) => (
-  <Button variant="outline" size="xs" icon="rotate-ccw" label="Retry" onPress={() => void act(props.view, "Could not retry.", props.view.feed.retry(props.run))} />
+  <Button variant="outline" size="xs" icon="rotate-ccw" label="Retry" onPress={() => void attempt("Could not retry", props.view.feed.retry(props.run))} />
 );
 
 /** An error or a limit that ended the turn. */
@@ -299,6 +318,27 @@ export function Failure(props: { view: ChatView; failure: ChatFailure }) {
   );
 }
 
+/** The colors of the vendors' own marks. */
+const providerInk = { claude: "text-[#d97757]", codex: "text-foreground", antigravity: "text-[#5b87bf]" } as const;
+
+/** A model with the picture of its provider. */
+const ModelName = (props: { model: ChatModel; more?: boolean }) => (
+  <View class="shrink-0 flex-row items-center gap-1" tooltip={tooltip(props.model.hint)}>
+    <If when={props.model.provider}>{(provider) => <ProviderIcon provider={provider()} size="sm" />}</If>
+    <Text class={cx("font-medium", prose, props.model.provider ? providerInk[props.model.provider] : "text-foreground")}>{props.model.name}</Text>
+    <If when={props.more}><Text class={cx("text-muted-foreground", prose)}>,</Text></If>
+  </View>
+);
+
+/** Which models handed the chat over, to which. */
+export const Handoff = (props: { handoff: ChatHandoff }) => (
+  <View class="min-w-0 shrink flex-row flex-wrap items-center gap-x-1.5">
+    <Each of={props.handoff.from} key={(model) => model.hint}>{(model, at) => <ModelName model={model()} more={at() < props.handoff.from.length - 1} />}</Each>
+    <If when={props.handoff.from.length > 0}><Icon name="arrow-right" size="xs" /></If>
+    <ModelName model={props.handoff.to} />
+  </View>
+);
+
 /** Forks, handoffs, compaction, created chats, stopped turns: one line without a detail to open. */
 export function Marker(props: { view: ChatView; marker: ChatMarker }) {
   const open = (event?: PressEvent) => {
@@ -312,6 +352,7 @@ export function Marker(props: { view: ChatView; marker: ChatMarker }) {
         <View class={cx("select-none", row, "py-1")}>
           <LineIcon name={props.marker.icon} tint={props.marker.failed ? "tint-destructive" : undefined} />
           <Text class={cx("shrink-0", prose, words())}>{props.marker.label}</Text>
+          <If when={props.marker.handoff}>{(handoff) => <Handoff handoff={handoff()} />}</If>
           <If when={props.marker.detail}>{(detail) => <Text class={cx("min-w-0 shrink opacity-70", prose, words())}>{detail()}</Text>}</If>
           <If when={props.marker.chat}>
             {(chat) => (
@@ -364,21 +405,38 @@ export function AgentTime(props: { agent: ChatAgent }) {
   );
 }
 
-const providers = ["claude", "codex", "antigravity"] as const;
-export const providerOf = (name: string) => providers.find((provider) => provider === name) ?? null;
+/** What an agent runs with and how it is doing. Read when the card opens. */
+function AboutAgent(props: { view: ChatView; agent: ChatAgent }) {
+  const agents = props.view.chat && openAgents(props.view.chat);
+  const known = computed(() => agents?.rows.keys().map((key) => agents.rows.row(key)).find((row) => row.thread != null && row.thread === props.agent.thread));
+  return (
+    <If
+      when={known()}
+      else={
+        <View class="w-72 gap-2">
+          <Text class="text-sm font-medium text-foreground">{props.agent.title}</Text>
+          <Text class="text-xs text-muted-foreground">{props.agent.needs ?? states[props.agent.state]}</Text>
+          <If when={props.agent.detail}>{(detail) => <Text class="line-clamp-4 text-xs text-muted-foreground">{detail()}</Text>}</If>
+        </View>
+      }
+    >
+      {(row) => <AgentCard row={row()} />}
+    </If>
+  );
+}
 
 function AgentLine(props: { view: ChatView; agent: ChatAgent }) {
-  const provider = () => providerOf(props.agent.provider);
-  return (
+  const link = () => (props.agent.thread ? { thread: props.agent.thread, server: props.agent.server, title: props.agent.title } : null);
+  const line = (
     <View
       class={cx("select-none", row, props.agent.thread && focus)}
       role={props.agent.thread ? "button" : undefined}
-      accessibilityLabel={`Open ${props.agent.title}`}
+      accessibilityLabel={props.agent.thread ? `Open ${props.agent.title}` : props.agent.title}
       accessibilityHint={props.agent.needs ?? states[props.agent.state]}
-      onPress={props.agent.thread ? (event) => openChat(props.view, { thread: props.agent.thread!, title: props.agent.title }, true, event.modifiers.control) : undefined}
+      {...opens(props.view, link)}
     >
       <LineIcon name="bot">
-        <If when={provider()} else={<Icon name="bot" />}>
+        <If when={props.agent.provider} else={<Icon name="bot" />}>
           {(known) => <ProviderIcon provider={known()} size="sm" />}
         </If>
       </LineIcon>
@@ -387,6 +445,7 @@ function AgentLine(props: { view: ChatView; agent: ChatAgent }) {
         {(needs) => <Text class="min-w-0 flex-1 truncate pt-1 text-xs text-warning-foreground">{needs()}</Text>}
       </If>
       <View class="h-6 shrink-0 flex-row items-center gap-2 pr-1">
+        <If when={props.agent.server}>{(server) => <Text class="max-w-40 truncate text-xs text-muted-foreground">{`on ${serverLabel(server())}`}</Text>}</If>
         <If when={props.agent.event} else={<AgentTime agent={props.agent} />}>
           {(event) => <Text class="text-xs text-muted-foreground tabular-nums">{event()}</Text>}
         </If>
@@ -405,6 +464,8 @@ function AgentLine(props: { view: ChatView; agent: ChatAgent }) {
       </View>
     </View>
   );
+  const hovered = <HoverCard placement="top" trigger={line}><AboutAgent view={props.view} agent={props.agent} /></HoverCard>;
+  return <ContextMenu class="w-full" items={places(props.view, link())} trigger={hovered} />;
 }
 
 export function Agents(props: { view: ChatView; agents: ChatAgents }) {

@@ -7,7 +7,7 @@ use vanish_contracts::{
 };
 
 use super::models::{Selection, provider, provider_label, provider_problem};
-use super::turn::{active_run, root_failure, stop_request};
+use super::turn::{active_run, root_failure};
 use super::words::server_words;
 use crate::chat::ChatData;
 use crate::{Id, ServerConfig, SyncStatus};
@@ -44,10 +44,6 @@ pub struct Notice {
 /// What a notice offers to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
-    /// Ends the processes of an agent that does not react to a stop.
-    ForceStop {
-        run: Id,
-    },
     Resume,
     /// Lets the server go on by itself when the limit resets.
     AutoResume {
@@ -71,7 +67,6 @@ impl Action {
     #[must_use]
     pub fn name(&self) -> &'static str {
         match self {
-            Self::ForceStop { .. } => "force-stop",
             Self::Resume => "resume",
             Self::AutoResume { .. } => "auto-resume",
             Self::Snooze { .. } => "snooze",
@@ -82,24 +77,6 @@ impl Action {
 
 fn millis(at: &str) -> Option<i64> {
     DateTimeUtc::parse(at).map(|at| at.epoch_millis())
-}
-
-/// The agent does not react to a stop.
-fn unresponsive(data: &ChatData) -> Option<Notice> {
-    let run = active_run(data)?;
-    let request = stop_request(data, run.id.as_str())?;
-    request.unresponsive_at.as_ref()?;
-    let run: Id = run.id.as_str().into();
-    Some(Notice {
-        id: format!("stop/{run}"),
-        tone: Tone::Warning,
-        title: "Agent not responding to Stop".to_owned(),
-        detail: Detail::Text(
-            "It may be short on memory. Force stop kills its processes.".to_owned(),
-        ),
-        actions: vec![(Action::ForceStop { run }, "Force stop")],
-        dismissible: false,
-    })
 }
 
 /// The last turn ended at a limit of the account.
@@ -292,7 +269,6 @@ pub fn notices(
     let mut found = Vec::new();
     let mut next = None;
     if let Some(data) = data {
-        found.extend(unresponsive(data));
         if let Some((notice, at)) = usage_limit(data, now) {
             found.push(notice);
             next = at;

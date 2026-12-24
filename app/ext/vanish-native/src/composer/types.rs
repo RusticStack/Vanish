@@ -941,6 +941,9 @@ pub struct ComposerWorkspace {
     pub start_from_origin: bool,
     /// Of a project with several: the folders that get a worktree. Null: the server decides.
     pub repositories: Option<Vec<String>>,
+    /// Of a project that is no repository but holds some: the branch each starts from, where it
+    /// has it.
+    pub repositories_branch: Option<String>,
 }
 
 /// The thread group that a new chat starts in.

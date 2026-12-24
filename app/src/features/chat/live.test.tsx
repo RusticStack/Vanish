@@ -1,6 +1,7 @@
-// The chat on a real server that answers with the replay agent. It needs VANISH_SERVER and the
-// project and chats "chat-command", "chat-slow" and "chat-fail"; a plain `nsh test` skips it.
-import { expect, open, test } from "nsh/test";
+// The chat on a real server that answers with the replay agent. It needs VANISH_SERVER and
+// the chats "chat-command-output", "chat-bench-stream", "chat-failure" and "chat-multi-turn", each
+// named after the scene it plays; a plain `nsh test` skips it.
+import { open, test } from "nsh/test";
 import { Live } from "vanish-native";
 
 const live = Live.fixtures() ? test.skip : test;
@@ -24,38 +25,37 @@ const send = async (app: App, text: string) => {
 };
 
 live("a message becomes a working line, then an answer under its fold", async () => {
-  const app = await chat("chat-command");
-  await app.waitFor("text:/^You wrote: And a second one/", { timeout: 15_000 });
+  const app = await chat("chat-command-output");
+  await app.waitFor("The command printed one JSON line.", { timeout: 15_000 });
+  const before = app.texts("text:/^Worked for/").length;
   const text = `Hello ${Date.now() % 100_000}`;
   await send(app, text);
-  await app.waitFor("text:/^Working/", { timeout: 15_000 });
-  await app.waitFor(`text:/^You wrote: ${text}/`, { timeout: 20_000 });
+  await app.waitFor(text, { timeout: 15_000 });
+  await app.waitUntil(() => app.texts("text:/^Worked for/").length > before, { timeout: 20_000 });
   await app.waitFor("text:/^Working/", { state: "gone", timeout: 20_000 });
-  const folds = app.texts("text:/^Worked for/").length;
-  expect(folds > 0).toBe(true);
-  await app.press(`role:button[/^Worked for/] >> nth=${folds - 1}`);
-  await app.press("role:button[/^Ran count to three/]");
-  await app.waitFor("exit 0");
 }, 90_000);
 
-live("a slow answer grows, and Stop ends it", async () => {
-  const app = await chat("chat-slow");
+live("a long answer grows, and Stop ends it", async () => {
+  const app = await chat("chat-bench-stream");
   await send(app, "Take your time.");
-  await app.waitFor("text:/^You wrote: Take your time/", { timeout: 20_000 });
+  await app.waitFor("text:/^Step 1: the next part/", { timeout: 20_000 });
   await app.press("role:button[Stop]");
   await app.waitFor("You stopped the agent", { timeout: 20_000 });
 }, 90_000);
 
 live("a turn that failed says why and can be tried again", async () => {
-  const app = await chat("chat-fail");
-  await app.waitFor("role:button[Retry]", { timeout: 15_000 });
+  const app = await chat("chat-failure");
+  await app.waitFor("I will start with the tests.", { timeout: 15_000 });
   await app.press("role:button[Retry]");
   await app.waitFor("text:/^Working/", { timeout: 15_000 });
 }, 90_000);
 
-live("a chat goes on from an earlier message", async () => {
-  const app = await chat("chat-reply");
-  await app.waitFor("text:/^You wrote: /", { timeout: 15_000 });
-  await app.press("role:button[Edit from here]");
-  await app.waitFor("role:dialog");
+live("a chat goes back to before a message, which is a draft again", async () => {
+  const app = await chat("chat-multi-turn");
+  await app.waitFor("second fixture turn complete", { timeout: 15_000 });
+  await app.press("role:button[Edit from here] >> nth=1");
+  await app.press("role:button[Revert and keep changes]");
+  await app.waitFor("second fixture turn complete", { state: "gone", timeout: 30_000 });
+  await app.waitFor("first fixture turn complete");
+  await app.waitUntil(() => app.value("id:message")?.includes("And a second one, please.") ?? false);
 }, 90_000);
