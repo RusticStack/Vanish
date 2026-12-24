@@ -52,7 +52,6 @@ struct Fake {
     /// Socket reads that carried data, which is what a phone's radio would have sent.
     received: AtomicUsize,
     sent: AtomicUsize,
-    files: transfers::Files,
 }
 
 impl Fake {
@@ -79,7 +78,6 @@ impl Fake {
             push: broadcast::Sender::new(1024),
             received: AtomicUsize::new(0),
             sent: AtomicUsize::new(0),
-            files: transfers::Files::default(),
         }
     }
 
@@ -137,7 +135,7 @@ impl Service for Fake {
         if request.tag == "server.probe" {
             return Exit::success(&json!({}));
         }
-        if let Some(exit) = transfers::answer(&request.tag, &payload) {
+        if let Some(exit) = transfers::answer(&request.tag) {
             return exit;
         }
         let mut pushes = self.push.subscribe();
@@ -250,7 +248,7 @@ fn host(fake: &Arc<Fake>) -> Host {
             let fake = fake.clone();
             tokio::spawn(async move {
                 if transfers::is_plain(&stream).await {
-                    return transfers::serve(stream, &fake.files).await;
+                    return transfers::serve(stream).await;
                 }
                 let stream = Counted {
                     stream,
@@ -420,7 +418,9 @@ fn alerts_can_come_while_the_app_is_in_front() {
     client.add_server(target(host.address));
     until("the list", || fake.active() == [SHELL, CONFIG]);
     client.set_alerts(true);
-    until("the alerts", || fake.active().contains(&ATTENTION));
+    until("the alerts", || {
+        fake.active().iter().any(|open| open == ATTENTION)
+    });
     fake.push.send(attention(101)).unwrap();
     let mut notices = Vec::new();
     until("the alert", || {

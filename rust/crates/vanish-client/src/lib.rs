@@ -45,7 +45,7 @@ pub use model::{
 };
 pub use shell::{ChatList, ProjectShell, Projects, ThreadShell, Threads};
 pub use snapshot::{ChatSnapshot, PendingMessage, ServerSnapshot};
-pub use transfers::{AssetAddress, SaveStep, Source, Upload, UploadStep};
+pub use transfers::{AssetAddress, SaveStep};
 /// The protocol's types, as this crate's snapshots use them.
 pub use vanish_contracts as contracts;
 pub use vanish_contracts::ServerConfig;

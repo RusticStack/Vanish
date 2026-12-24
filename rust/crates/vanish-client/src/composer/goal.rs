@@ -70,7 +70,10 @@ pub fn goal(data: &ChatData) -> Option<Goal> {
         progress.push(duration_text(seconds));
     }
     if let Some(checks) = goal.checks.filter(|checks| *checks > 0) {
-        progress.push(format!("{checks} check{}", if checks == 1 { "" } else { "s" }));
+        progress.push(format!(
+            "{checks} check{}",
+            if checks == 1 { "" } else { "s" }
+        ));
     }
     let driver = thread.driver.as_str();
     let can_clear = driver != "antigravity";

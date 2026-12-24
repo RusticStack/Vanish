@@ -33,7 +33,7 @@ const CLOSING: Duration = Duration::from_secs(1);
 /// The way to one SSH server.
 struct Link {
     task: AbortHandle,
-    retry: Rc<Notify>,
+    retry: Arc<Notify>,
     way: Way,
     connection: Option<Connection>,
     managed: bool,
@@ -483,7 +483,7 @@ fn is_secret(question: &str) -> bool {
 
 /// Starts holding the way to a server open.
 fn open(hub: &Rc<Hub>, id: String, target: SshTarget, port: Option<u16>) {
-    let retry = Rc::new(Notify::new());
+    let retry = Arc::new(Notify::new());
     let task = spawn_local(follow(hub.clone(), id.clone(), target, port, retry.clone()));
     hub.with(|state| {
         state.links.insert(
@@ -500,7 +500,7 @@ fn open(hub: &Rc<Hub>, id: String, target: SshTarget, port: Option<u16>) {
     });
 }
 
-async fn follow(hub: Rc<Hub>, id: String, target: SshTarget, port: Option<u16>, retry: Rc<Notify>) {
+async fn follow(hub: Rc<Hub>, id: String, target: SshTarget, port: Option<u16>, retry: Arc<Notify>) {
     let explain = |error: &SshError| {
         let label = hub.find(&id).map_or_else(
             |_| target.alias.clone(),

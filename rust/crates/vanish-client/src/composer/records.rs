@@ -4,7 +4,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::links;
-use crate::{Id, Threads};
+use crate::{Id};
 
 /// UTF-16 units of the title a new chat starts with.
 const TITLE_LENGTH: usize = 50;
@@ -149,20 +149,6 @@ pub fn linked_threads(text: &str) -> Vec<Id> {
     ids
 }
 
-/// The linked chat among the threads of one machine.
-pub(crate) fn find_thread(
-    environment: &str,
-    threads: &Threads,
-    thread: &str,
-) -> Option<LinkedThread> {
-    let shell = threads.get(thread)?;
-    Some(LinkedThread {
-        environment: environment.to_owned(),
-        thread: thread.into(),
-        title: shell.title.clone(),
-    })
-}
-
 /// The text and the records of a message as they are sent.
 #[must_use]
 pub fn message_text(
@@ -262,7 +248,8 @@ mod tests {
         };
         let (sent, context) = message_text(&text, &[excerpt()], &[linked], false);
         assert!(sent.ends_with("\n\n[Build lines 3 to 4](t3-context://v1/terminal/c1)"));
-        let context: OrchestrationMessageContext = serde_json::from_value(context.unwrap()).unwrap();
+        let context: OrchestrationMessageContext =
+            serde_json::from_value(context.unwrap()).unwrap();
         assert_eq!(context.records.len(), 2);
     }
 

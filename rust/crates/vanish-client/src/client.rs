@@ -26,7 +26,7 @@ use crate::mode::Mode;
 use crate::shell::ShellStore;
 use crate::snapshot::{ChatSnapshot, ServerSnapshot};
 use crate::terminal::{self, Printer};
-use crate::transfers::{self, AssetAddress, SaveStep, Upload, UploadStep};
+use crate::transfers::{self, AssetAddress, SaveStep};
 use crate::{
     Changes, ChatKey, ConnectionStatus, Id, ServerKey, ServerTarget, Wake, attention, connection,
     shell_sync,
@@ -413,20 +413,6 @@ impl Client {
             vanish_contracts::json::from_str(answer.get())
                 .map_err(|error| CommandError::Unreadable(error.to_string()))
         })
-    }
-
-    /// Sends a file to the server ahead of the message that carries it. Dropping the feed
-    /// before its last step gives the file up.
-    pub fn upload(&self, server: ServerKey, upload: Upload) -> Feed<UploadStep> {
-        self.transfer(move |core, id, out| transfers::upload(core, server, id, upload, out))
-    }
-
-    /// Lets the server forget an upload that no message will carry.
-    pub fn discard_attachment(&self, server: ServerKey, id: String) {
-        self.run(move |core| {
-            let core = core.clone();
-            tokio::task::spawn_local(async move { transfers::discard(&core, &server, id).await });
-        });
     }
 
     /// Where a view can read a picture or file of the server.

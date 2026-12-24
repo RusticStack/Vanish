@@ -58,7 +58,12 @@ fn queued(data: &ChatData) -> Vec<&Run> {
             })
         })
         .collect();
-    runs.sort_by_key(|run| (run.queue_position.flatten().unwrap_or(run.ordinal), run.ordinal));
+    runs.sort_by_key(|run| {
+        (
+            run.queue_position.flatten().unwrap_or(run.ordinal),
+            run.ordinal,
+        )
+    });
     runs
 }
 
