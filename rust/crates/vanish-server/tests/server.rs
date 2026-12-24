@@ -9,7 +9,10 @@ use std::time::{Duration, Instant};
 use common::{Folders, Program};
 use serde_json::{Value, json};
 use vanish_client::contracts::{Rpc, methods as m};
-use vanish_client::{Client, CommandError, Options, Phase, ServerKey, ServerTarget};
+use vanish_client::chat::TurnItem;
+use vanish_client::{
+    ChatKey, ChatSnapshot, Client, CommandError, Options, Phase, ServerKey, ServerTarget,
+};
 
 struct Peer {
     client: Client,
@@ -90,6 +93,76 @@ fn a_client_works_with_files_settings_and_stays_out_of_what_is_missing() {
     let config = peer.call::<m::ServerGetConfig>(json!({})).unwrap();
     assert_eq!(config["environment"]["environmentId"], id);
     assert_eq!(config["environment"]["label"], "Desk");
+    program.end();
+}
+
+#[test]
+fn a_message_becomes_a_turn_with_an_answer() {
+    let folders = Folders::new();
+    let project = folders.path("project");
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    let config = peer.call::<m::ServerGetConfig>(json!({})).unwrap();
+    assert_eq!(config["providers"][0]["displayName"], "Replay (dev)");
+
+    let created = peer
+        .call::<m::ProjectsMutate>(json!({
+            "type": "project.create",
+            "commandId": "command:project",
+            "projectId": "project-one",
+            "title": "One",
+            "workspaceRoot": project.to_str().unwrap(),
+        }))
+        .unwrap();
+    assert_eq!(created["title"], "One");
+    let selection = json!({ "instanceId": "devReplay", "model": "command" });
+    peer.call::<m::DispatchCommand>(json!({
+        "type": "thread.create",
+        "commandId": "command:thread",
+        "createdBy": "user",
+        "creationSource": "web",
+        "threadId": "thread-one",
+        "projectId": "project-one",
+        "title": "A chat",
+        "modelSelection": selection,
+        "runtimeMode": "full-access",
+        "interactionMode": "default",
+        "branch": null,
+        "worktreePath": null,
+    }))
+    .unwrap();
+    let key = ChatKey::new(peer.key.clone(), "thread-one");
+    peer.client.open_chat(key.clone());
+    peer.call::<m::DispatchCommand>(json!({
+        "type": "message.dispatch",
+        "commandId": "command:message",
+        "createdBy": "user",
+        "creationSource": "web",
+        "threadId": "thread-one",
+        "messageId": "message-one",
+        "text": "Good morning",
+        "attachments": [],
+        "dispatchMode": { "type": "start_immediately" },
+    }))
+    .unwrap();
+    let answered = |chat: &ChatSnapshot| {
+        chat.data.iter().flat_map(|data| data.turn_items.values()).any(|item| {
+            matches!(&**item, TurnItem::AssistantMessage(answer)
+                if !answer.streaming && answer.text.contains("Good morning"))
+        })
+    };
+    let began = Instant::now();
+    while !peer.client.chat(&key).is_some_and(|chat| answered(&chat)) {
+        assert!(
+            began.elapsed() < Duration::from_secs(20),
+            "no answer: {:?}",
+            peer.client.chat(&key)
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    println!("answered after {:?}", began.elapsed());
+    let threads = peer.client.server(&peer.key).unwrap();
+    println!("{:?}", threads.chats);
     program.end();
 }
 
