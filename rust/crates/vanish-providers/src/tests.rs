@@ -77,7 +77,6 @@ impl Setup {
             folder: home,
             cache: path("cache"),
             profiles: path("profiles"),
-            plans: path("plans"),
             replay: None,
             read_again: None,
             only_in: None,
@@ -880,59 +879,6 @@ async fn a_client_is_told_what_changed() {
         }
     });
     assert!(quiet.await.is_err());
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_chatgpt_connection_waits_for_its_own_sign_in() {
-    let setup = Setup::new();
-    let mut account = codex();
-    account["config"]["setupMode"] = json!("managed");
-    let providers = setup.start(&json!({ "codex_plan": account }));
-    providers.check_new();
-    let signed_out = until(&providers, "codex_plan", |provider| {
-        provider.auth.status == Auth::Unauthenticated
-    })
-    .await;
-    assert_eq!(
-        signed_out.message.as_deref(),
-        Some("Sign in with ChatGPT to use Codex.")
-    );
-    assert_eq!(
-        (signed_out.status, signed_out.version.as_deref()),
-        (State::Warning, Some("0.179.0"))
-    );
-    assert_eq!(
-        setup.log(),
-        "start --version\n",
-        "without a sign-in nothing is asked of Codex"
-    );
-    let first = state(&providers, "codex_plan", "me", |_| true).await;
-    assert_eq!(first.methods.unwrap()[1].id, "chatgpt-change-account");
-    // OpenAI's page answers to this computer only.
-    providers
-        .start_sign_in(&start("codex_plan", "chatgpt"), "me")
-        .unwrap();
-    let failed = state(&providers, "codex_plan", "me", |state| {
-        state.phase == Phase::Failed
-    })
-    .await;
-    assert!(
-        failed
-            .message
-            .unwrap()
-            .contains("on the computer that runs the server")
-    );
-    let account = providers.account(&id("codex_plan")).unwrap();
-    let error = account
-        .codex()
-        .unwrap()
-        .ready(&setup.path("home"))
-        .await
-        .unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "Sign in with ChatGPT to use managed Codex."
-    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

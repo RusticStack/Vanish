@@ -93,7 +93,7 @@ pub enum Acks {
     /// Once per `ack_window` chunks.
     #[default]
     Batched,
-    /// Every chunk, which byte-windowed streams (`terminal.attach`, `terminal.observe`) need.
+    /// Every chunk, which byte-windowed streams (`terminal.attach`) need.
     Each,
 }
 

@@ -16,10 +16,6 @@ pub(crate) fn mcp_server_name(name: &str) -> Checked {
     )
 }
 
-pub(crate) fn not_local_host(id: &str) -> Checked {
-    require(id != "local", "The local host id is reserved.")
-}
-
 pub(crate) fn single_line(value: &str) -> Checked {
     require(
         !value.chars().any(char::is_control),
@@ -277,13 +273,6 @@ pub(crate) fn index_range(start: u64, end: u64) -> Checked {
     )
 }
 
-pub(crate) fn idle_below_session(idle: u64, session: u64) -> Checked {
-    require(
-        idle < session,
-        "Idle minutes must be smaller than session minutes.",
-    )
-}
-
 pub(crate) fn remote_or_local_policy(remote: bool, local: bool) -> Checked {
     require(
         !(remote && local),
@@ -295,15 +284,6 @@ pub(crate) fn recovery_update(has_change: bool) -> Checked {
     require(
         has_change,
         "A recovery update must include autoResume or snooze.",
-    )
-}
-
-pub(crate) fn unique_ids<'a>(ids: impl Iterator<Item = &'a str>) -> Checked {
-    let mut seen = HashSet::new();
-    let mut ids = ids;
-    require(
-        ids.all(|id| seen.insert(id)),
-        "Device host ids must be unique.",
     )
 }
 

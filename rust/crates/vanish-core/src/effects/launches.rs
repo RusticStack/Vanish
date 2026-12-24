@@ -422,7 +422,6 @@ fn login_changed(previous: &ServerProviderAuth, auth: &ServerProviderAuth) -> bo
         && (differ(&auth.r#type, &previous.r#type)
             || auth.endpoint != previous.endpoint
             || differ(&auth.email, &previous.email)
-            || differ(&auth.profile_id, &previous.profile_id)
             || differ(&auth.workspace_id, &previous.workspace_id))
 }
 
@@ -432,7 +431,6 @@ fn merged_login(previous: &ServerProviderAuth, auth: &ServerProviderAuth) -> Ser
     ServerProviderAuth {
         r#type: either(&auth.r#type, &previous.r#type),
         email: either(&auth.email, &previous.email),
-        profile_id: either(&auth.profile_id, &previous.profile_id),
         workspace_id: either(&auth.workspace_id, &previous.workspace_id),
         endpoint: either(&auth.endpoint, &previous.endpoint),
         ..auth.clone()
@@ -728,8 +726,7 @@ impl State {
             auth.r#type.as_deref(),
             Some("apiKey" | "customEndpoint" | "bedrock" | "vertex")
         );
-        let named =
-            auth.email.is_some() || auth.workspace_id.is_some() || auth.profile_id.is_some();
+        let named = auth.email.is_some() || auth.workspace_id.is_some();
         let key = if auth.endpoint.is_none() && !own_key && (unknown || named) {
             format!("sign-in:{}\0{sign_in}", facts.provider.driver)
         } else {

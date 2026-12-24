@@ -210,8 +210,6 @@ fn the_methods_of_accounts_answer() {
                 .unwrap_err(),
             peer.call::<m::ProviderInstallStart>(account.clone())
                 .unwrap_err(),
-            peer.call::<m::ProviderInstallRemove>(account.clone())
-                .unwrap_err(),
             peer.call::<m::ProviderConsumeResetCredit>(account)
                 .unwrap_err(),
         ];

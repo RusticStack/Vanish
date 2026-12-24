@@ -417,15 +417,6 @@ pub struct UsageLimitWindow {
     pub minutes: Option<f64>,
 }
 
-/// A page of the vendor.
-#[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct UsagePage {
-    /// Its name.
-    pub label: String,
-    /// Its address.
-    pub url: String,
-}
-
 /// An account and its limits. One that is signed in on several servers is there once.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct UsageLimitAccount {
@@ -457,8 +448,6 @@ pub struct UsageLimitAccount {
     pub resets: f64,
     /// When the next of them ends.
     pub resets_expire_at: Option<f64>,
-    /// The vendor's own page with its usage.
-    pub page: Option<UsagePage>,
 }
 
 impl From<told::LimitAccount> for UsageLimitAccount {
@@ -487,7 +476,6 @@ impl From<told::LimitAccount> for UsageLimitAccount {
             needs_access: account.needs_access,
             resets: account.resets as f64,
             resets_expire_at: account.resets_expire_at.map(|at| at as f64),
-            page: account.page.map(|(label, url)| UsagePage { label, url }),
         }
     }
 }

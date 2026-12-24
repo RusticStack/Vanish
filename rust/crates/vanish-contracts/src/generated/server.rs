@@ -379,12 +379,6 @@ pub struct ServerProvider {
     pub investigates_checkout: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup: Option<ServerProviderSetup>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub runtime_paths: Option<ServerProviderRuntimePaths>,
     pub enabled: bool,
     pub installed: bool,
     #[serde(deserialize_with = "de_option_string_3")]
@@ -540,15 +534,6 @@ pub struct ServerProviderSetup {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct ServerProviderRuntimePaths {
-    #[serde(deserialize_with = "de_string")]
-    pub home_path: String,
-    #[serde(deserialize_with = "de_option_string_3")]
-    pub shadow_home_path: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct ServerProviderAuth {
     pub status: ServerProviderAuthStatus,
     #[serde(
@@ -569,14 +554,6 @@ pub struct ServerProviderAuth {
         deserialize_with = "de_option_string_2"
     )]
     pub email: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub subscription_sharing: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2"
-    )]
-    pub profile_id: Option<String>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -1364,12 +1341,6 @@ pub struct ServerProviderDelta {
     pub investigates_checkout: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup: Option<ServerProviderSetup>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub runtime_paths: Option<ServerProviderRuntimePaths>,
     pub enabled: bool,
     pub installed: bool,
     #[serde(deserialize_with = "de_option_string_3")]
@@ -1647,125 +1618,6 @@ pub struct ServerConfigUpdatedPayload {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct ServerLifecycleLegacyThreadMigrationPayload {
-    pub status: ServerLifecycleLegacyThreadMigrationPayloadStatus,
-    #[serde(deserialize_with = "de_u64")]
-    pub total_thread_count: u64,
-}
-
-string_enum! {
-pub enum ServerLifecycleLegacyThreadMigrationPayloadStatus {
-Running = "running",
-Complete = "complete",
-}
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerLifecycleReadyPayload {
-    pub at: String,
-    pub environment: ExecutionEnvironmentDescriptor,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub update_outcome: Option<ServerSelfUpdateOutcome>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerSelfUpdateOutcome {
-    #[serde(deserialize_with = "de_string")]
-    pub id: String,
-    #[serde(deserialize_with = "de_string")]
-    pub from_version: String,
-    #[serde(deserialize_with = "de_string")]
-    pub target_version: String,
-    pub status: ServerSelfUpdateOutcomeStatus,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub reason: Option<String>,
-}
-
-string_enum! {
-pub enum ServerSelfUpdateOutcomeStatus {
-Committed = "committed",
-RolledBack = "rolled-back",
-Failed = "failed",
-}
-}
-
-tagged_union! {
-pub enum ServerLifecycleStreamEvent: "type" {
-Welcome(Box<ServerLifecycleStreamWelcomeEvent>) = Some("welcome"),
-Ready(Box<ServerLifecycleStreamReadyEvent>) = Some("ready"),
-LegacyThreadMigration(ServerLifecycleStreamLegacyThreadMigrationEvent) = Some("legacyThreadMigration"),
-}
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerLifecycleStreamWelcomeEvent {
-    pub version: lit::N1,
-    #[serde(deserialize_with = "de_u64")]
-    pub sequence: u64,
-    pub r#type: lit::Welcome,
-    pub payload: ServerLifecycleWelcomePayload,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerLifecycleWelcomePayload {
-    pub environment: ExecutionEnvironmentDescriptor,
-    #[serde(deserialize_with = "de_string")]
-    pub cwd: String,
-    #[serde(deserialize_with = "de_string")]
-    pub project_name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bootstrap_status: Option<ServerLifecycleWelcomePayloadBootstrapStatus>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bootstrap_project_id: Option<ProjectId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bootstrap_thread_id: Option<ThreadId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bootstrap_project_created: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bootstrap_thread_created: Option<bool>,
-}
-
-string_enum! {
-pub enum ServerLifecycleWelcomePayloadBootstrapStatus {
-Pending = "pending",
-Complete = "complete",
-}
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerLifecycleStreamReadyEvent {
-    pub version: lit::N1,
-    #[serde(deserialize_with = "de_u64")]
-    pub sequence: u64,
-    pub r#type: lit::Ready,
-    pub payload: ServerLifecycleReadyPayload,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerLifecycleStreamLegacyThreadMigrationEvent {
-    pub version: lit::N1,
-    #[serde(deserialize_with = "de_u64")]
-    pub sequence: u64,
-    pub r#type: lit::LegacyThreadMigration,
-    pub payload: ServerLifecycleLegacyThreadMigrationPayload,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct ServerNpmRelease {
     pub version: String,
     #[serde(
@@ -1814,62 +1666,6 @@ pub struct ServerPrepareTriageInput {
 #[serde(rename_all = "camelCase")]
 pub struct ServerPrepareTriageResult {
     pub prompt: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerProcessDiagnosticsEntry {
-    #[serde(deserialize_with = "de_u64_2")]
-    pub pid: u64,
-    #[serde(deserialize_with = "de_u64")]
-    pub start_time_ms: u64,
-    #[serde(deserialize_with = "de_u64")]
-    pub ppid: u64,
-    #[serde(deserialize_with = "de_effect_option_i64")]
-    pub pgid: EffectOption<i64>,
-    #[serde(deserialize_with = "de_string")]
-    pub status: String,
-    #[serde(serialize_with = "json::numbers")]
-    pub cpu_percent: f64,
-    #[serde(deserialize_with = "de_u64")]
-    pub rss_bytes: u64,
-    #[serde(deserialize_with = "de_string")]
-    pub elapsed: String,
-    #[serde(deserialize_with = "de_string")]
-    pub command: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub name: Option<String>,
-    #[serde(deserialize_with = "de_u64")]
-    pub depth: u64,
-    #[serde(deserialize_with = "de_vec_u64")]
-    pub child_pids: Vec<u64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerProcessDiagnosticsResult {
-    #[serde(deserialize_with = "de_u64_2")]
-    pub server_pid: u64,
-    pub read_at: DateTimeUtc,
-    #[serde(deserialize_with = "de_u64")]
-    pub process_count: u64,
-    #[serde(deserialize_with = "de_u64")]
-    pub total_rss_bytes: u64,
-    #[serde(serialize_with = "json::numbers")]
-    pub total_cpu_percent: f64,
-    pub processes: Vec<ServerProcessDiagnosticsEntry>,
-    pub error: EffectOption<ServerProcessDiagnosticsResultError>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerProcessDiagnosticsResultError {
-    #[serde(deserialize_with = "de_string")]
-    pub message: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -2669,32 +2465,6 @@ fn check_string_5(v: &mut String) -> check::Checked {
 fn de_string_5<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let mut value = <String>::deserialize(d)?;
     check_string_5(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_effect_option_i64(v: &mut EffectOption<i64>) -> check::Checked {
-    if let Some(x0) = v.0.as_mut() {
-        check::int(*x0, &[Rule::SafeInt])?;
-    }
-    Ok(())
-}
-
-fn de_effect_option_i64<'de, D: Deserializer<'de>>(d: D) -> Result<EffectOption<i64>, D::Error> {
-    let mut value = <EffectOption<i64>>::deserialize(d)?;
-    check_effect_option_i64(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_vec_u64(v: &mut [u64]) -> check::Checked {
-    for x0 in v.iter_mut() {
-        check::int(*x0, &[Rule::SafeInt, Rule::Ge(1.0)])?;
-    }
-    Ok(())
-}
-
-fn de_vec_u64<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u64>, D::Error> {
-    let mut value = <Vec<u64>>::deserialize(d)?;
-    check_vec_u64(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }
 

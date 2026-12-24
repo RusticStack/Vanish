@@ -8,10 +8,9 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use serde_json::Value;
-use tokio::task::{AbortHandle, JoinHandle};
+use tokio::task::JoinHandle;
 use vanish_acp::{Agent, SessionInfo, SessionOptions};
 use vanish_claude::event::RateLimit;
 use vanish_codex::{Codex, Events, Launch, UsageWindow};
@@ -33,8 +32,6 @@ use vanish_core::sessions::mcp::{McpSession, McpSessions, McpStartupFailure};
 use crate::claude::launch::Chat;
 use crate::registry::{Account, OpenSessions, Providers, lock};
 use crate::usage::{self, Login};
-
-const WORK_CHECK: Duration = Duration::from_secs(30);
 
 /// A program that runs chats, before it starts.
 #[derive(Debug, Clone)]
@@ -87,8 +84,6 @@ struct Link {
     host: Arc<dyn ChatHost>,
     /// The chat it was made for. Codex runs all chats of an account in one process.
     thread_id: Option<ThreadId>,
-    /// Ends the process before its token does.
-    renewal: Arc<Mutex<Option<AbortHandle>>>,
     /// Set for Codex, whose process outlives a new sign-in of its account.
     login: Started,
 }
@@ -105,7 +100,6 @@ impl Link {
             account: account.clone(),
             host: host.clone(),
             thread_id: thread_id.cloned(),
-            renewal: Arc::default(),
             login: Arc::default(),
         }
     }
@@ -145,23 +139,6 @@ impl Link {
             providers: self.providers.clone(),
             id: self.account.id().clone(),
         })
-    }
-
-    /// Closes the account's chats when their token is about to expire: the next message opens them
-    /// with a new one.
-    fn renew_after(&self, lasts: Duration) {
-        let (providers, id) = (self.providers.clone(), self.account.id().clone());
-        let task = tokio::spawn(async move {
-            tokio::time::sleep(lasts).await;
-            let ids = [id];
-            while providers.has_working_sessions(&ids, WORK_CHECK).await {}
-            providers
-                .close_sessions(&ids, "The ChatGPT connection is renewed.")
-                .await;
-        });
-        if let Some(before) = lock(&self.renewal).replace(task.abort_handle()) {
-            before.abort();
-        }
     }
 }
 
@@ -279,13 +256,7 @@ impl CodexHost for Link {
                 .login
                 .clone();
             *lock(&self.login) = Some(login);
-            let Some(plan) = self.account.codex().and_then(|codex| codex.plan()) else {
-                return self.start_codex(launch.clone()).await;
-            };
-            let ready = plan.ready(launch.clone()).await?;
-            let started = self.start_codex(ready.launch).await?;
-            self.renew_after(ready.lasts);
-            Ok(started)
+            self.start_codex(launch.clone()).await
         })
     }
 
@@ -511,7 +482,6 @@ fn bridge(
         let config = CodexConfig {
             instance_id: id,
             launch: codex.launch(&link.providers.0.options.folder),
-            subscription_sharing: codex.plan().is_some(),
             continuation_key: codex.continuation_key(),
             enabled: account.enabled(),
         };

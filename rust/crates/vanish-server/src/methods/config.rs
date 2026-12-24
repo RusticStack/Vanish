@@ -17,7 +17,6 @@ use vanish_providers::view::ConfigView;
 use vanish_settings::keybindings::{ConfigState, rules};
 use vanish_settings::ownership::iso_now;
 
-use crate::lifecycle;
 use crate::rpc::{End, Out, blocking};
 use crate::server::Server;
 
@@ -264,25 +263,6 @@ pub(super) async fn subscribe(
             else => return Ok(()),
         };
         out.send(&event).await?;
-    }
-}
-
-pub(super) async fn lifecycle(
-    server: Arc<Server>,
-    _: Empty,
-    mut out: Out<m::SubscribeServerLifecycle>,
-) -> Result<(), End<Never>> {
-    let mut events = server.lifecycle.subscribe();
-    let mut sent = 0;
-    loop {
-        let new = lifecycle::after(&events.borrow_and_update(), sent);
-        for event in &new {
-            sent = event["sequence"].as_u64().unwrap_or(sent);
-            out.send(event).await?;
-        }
-        if events.changed().await.is_err() {
-            return Ok(());
-        }
     }
 }
 

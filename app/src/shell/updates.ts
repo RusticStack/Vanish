@@ -169,7 +169,7 @@ async function comeBack(popOut: (chat: ChatRef) => void) {
   await kept.ready;
   const { leaving } = untracked(kept.now);
   if (!leaving) return;
-  await kept.change({ leaving: null });
+  await kept.change({ leaving: null, trouble: null });
   navigate(leaving.route);
   leaving.windows.forEach(popOut);
   if (source.installed() === leaving.version) {

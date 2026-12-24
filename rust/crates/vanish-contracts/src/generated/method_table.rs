@@ -22,18 +22,10 @@ ProviderConsumeResetCredit = "provider.consumeResetCredit", Unary, ProviderConsu
 ProviderAuthStart = "provider.auth.start", Unary, ProviderAuthStartInput => ProviderAuthState, ProviderSetupError;
 /// `provider.auth.complete`
 ProviderAuthComplete = "provider.auth.complete", Unary, ProviderAuthCompleteInput => ProviderAuthState, ProviderSetupError;
-/// `provider.chatgpt.reconnect-profile`
-ChatGptReconnectProfile = "provider.chatgpt.reconnect-profile", Unary, ChatGptReconnectProfileInput => Option<ChatGptReconnectProfile>, ProviderSetupError;
-/// `provider.chatgpt.import-profile`
-ChatGptImportProfile = "provider.chatgpt.import-profile", Unary, ChatGptImportProfileInput => ProviderAuthState, ProviderSetupError;
-/// `provider.chatgpt.handoff.subscribe`
-ChatGptHandoffSubscribe = "provider.chatgpt.handoff.subscribe", Stream, ChatGptHandoffInput => ChatGptHandoffState, ProviderSetupError;
 /// `provider.auth.respond`
 ProviderAuthRespond = "provider.auth.respond", Unary, ProviderAuthRespondInput => ProviderAuthState, ProviderSetupError;
 /// `provider.auth.cancel`
 ProviderAuthCancel = "provider.auth.cancel", Unary, ProviderAuthCancelInput => ProviderAuthState, ProviderSetupError;
-/// `provider.auth.removeMethod`
-ProviderAuthRemoveMethod = "provider.auth.removeMethod", Unary, ProviderAuthRemoveMethodInput => ProviderAuthState, ProviderSetupError;
 /// `provider.auth.logout`
 ProviderAuthLogout = "provider.auth.logout", Unary, ProviderSetupInput => ProviderAuthState, ProviderSetupError;
 /// `provider.auth.subscribe`
@@ -44,8 +36,6 @@ ProviderInstallStart = "provider.install.start", Unary, ProviderSetupInput => Pr
 ProviderInstallCancel = "provider.install.cancel", Unary, ProviderInstallCancelInput => ProviderInstallState, ProviderSetupError;
 /// `provider.install.subscribe`
 ProviderInstallSubscribe = "provider.install.subscribe", Stream, ProviderSetupInput => ProviderInstallState, ProviderSetupError;
-/// `provider.install.remove`
-ProviderInstallRemove = "provider.install.remove", Unary, ProviderSetupInput => ProviderInstallState, ProviderSetupError;
 /// `server.updateServer`
 ServerUpdateServer = "server.updateServer", Unary, ServerSelfUpdateInput => ServerSelfUpdateResult, ServerSelfUpdateError;
 /// `server.getNpmRelease`
@@ -94,8 +84,6 @@ ServerDiscoverSourceControl = "server.discoverSourceControl", Unary, Empty => So
 ServerGetProviderRuntimeModeLimits = "server.getProviderRuntimeModeLimits", Unary, ProviderRuntimeModeLimitsInput => ProviderRuntimeModeLimitsResult, Never;
 /// `server.getTraceDiagnostics`
 ServerGetTraceDiagnostics = "server.getTraceDiagnostics", Unary, Empty => ServerTraceDiagnosticsResult, Never;
-/// `server.getProcessDiagnostics`
-ServerGetProcessDiagnostics = "server.getProcessDiagnostics", Unary, Empty => ServerProcessDiagnosticsResult, Never;
 /// `server.getHostResources`
 ServerGetHostResources = "server.getHostResources", Unary, Empty => HostResourcesSnapshot, Never;
 /// `server.getProcessResourceHistory`
@@ -118,8 +106,6 @@ ServerRefreshUsageRates = "server.refreshUsageRates", Unary, Empty => UsagePrici
 ServerSignalProcess = "server.signalProcess", Unary, ServerSignalProcessInput => ServerSignalProcessResult, Never;
 /// `workflows.subscribe`
 WorkflowsSubscribe = "workflows.subscribe", Stream, WorkflowRunsSubscribeInput => WorkflowRunsUpdate, Never;
-/// `workflows.counts`
-WorkflowsCounts = "workflows.counts", Stream, WorkflowRunsSubscribeInput => WorkflowCounts, Never;
 /// `workflows.get`
 WorkflowsGet = "workflows.get", Unary, WorkflowRunGetInput => WorkflowRunDetail, WorkflowRequestError;
 /// `workflows.about`
@@ -158,10 +144,6 @@ ScheduledTasksListWebhookDeliveries = "scheduledTasks.listWebhookDeliveries", Un
 ScheduledTasksGetWebhookDelivery = "scheduledTasks.getWebhookDelivery", Unary, ScheduledTaskGetWebhookDeliveryInput => ScheduledTaskGetWebhookDeliveryResult, ScheduledTaskError;
 /// `server.reportClientActivity`
 ServerReportClientActivity = "server.reportClientActivity", Unary, ClientActivityReportInput => (), Never;
-/// `sourceControl.lookupRepository`
-SourceControlLookupRepository = "sourceControl.lookupRepository", Unary, SourceControlRepositoryLookupInput => SourceControlRepositoryInfo, SourceControlRepositoryError;
-/// `sourceControl.cloneRepository`
-SourceControlCloneRepository = "sourceControl.cloneRepository", Unary, SourceControlCloneRepositoryInput => SourceControlCloneRepositoryResult, SourceControlRepositoryError;
 /// `sourceControl.starred`
 SourceControlStarred = "sourceControl.starred", Unary, SourceControlStarredInput => bool, Never;
 /// `sourceControl.star`
@@ -252,10 +234,6 @@ McpGatewaySignInComplete = "mcpGateway.signIn.complete", Unary, McpGatewaySignIn
 McpGatewaySignOut = "mcpGateway.signOut", Unary, McpGatewaySignOutInput => (), ProviderMcpSignInError;
 /// `subscribeVcsStatus`
 SubscribeVcsStatus = "subscribeVcsStatus", Stream, VcsStatusSubscriptionInput => VcsStatusStreamEvent, SubscribeVcsStatusError;
-/// `subscribeVcsBranch`
-SubscribeVcsBranch = "subscribeVcsBranch", Stream, VcsStatusInput => VcsBranchStatus, SubscribeVcsStatusError;
-/// `vcs.refreshBranch`
-VcsRefreshBranch = "vcs.refreshBranch", Unary, VcsStatusInput => (), SubscribeVcsStatusError;
 /// `subscribeWorktreeSetup`
 SubscribeWorktreeSetup = "subscribeWorktreeSetup", Stream, WorktreeSetupSubscribeInput => Option<WorktreeSetupSnapshot>, Never;
 /// `worktreeSetup.cancel`
@@ -292,8 +270,6 @@ ReviewGetDiffFileContents = "review.getDiffFileContents", Unary, ReviewDiffFileC
 TerminalOpen = "terminal.open", Unary, TerminalOpenInput => TerminalSessionSnapshot, TerminalOpenError;
 /// `terminal.attach`
 TerminalAttach = "terminal.attach", Stream, TerminalAttachInput => TerminalAttachStreamEvent, TerminalOpenError;
-/// `terminal.observe`
-TerminalObserve = "terminal.observe", Stream, TerminalObserveInput => TerminalAttachStreamEvent, TerminalOpenError;
 /// `terminal.write`
 TerminalWrite = "terminal.write", Unary, TerminalWriteInput => (), TerminalOpenError;
 /// `terminal.resize`
@@ -346,14 +322,10 @@ DeviceAction = "device.action", Unary, DeviceActionInput => DeviceDetail, Device
 SubscribeDeviceState = "subscribeDeviceState", Stream, Empty => DeviceServiceState, Never;
 /// `subscribeServerConfig`
 SubscribeServerConfig = "subscribeServerConfig", Stream, SubscribeServerConfigInput => ServerConfigStreamEvent, ServerGetConfigError;
-/// `subscribeServerLifecycle`
-SubscribeServerLifecycle = "subscribeServerLifecycle", Stream, Empty => ServerLifecycleStreamEvent, Never;
 /// `subscribeResourceTelemetry`
 SubscribeResourceTelemetry = "subscribeResourceTelemetry", Stream, Empty => ResourceTelemetrySnapshot, Never;
 /// `orchestration.dispatchCommand`
 DispatchCommand = "orchestration.dispatchCommand", Unary, OrchestrationV2Command => OrchestrationV2DispatchCommandResult, OrchestrationV2DispatchCommandError;
-/// `orchestration.getWorkflowScript`
-GetWorkflowScript = "orchestration.getWorkflowScript", Unary, OrchestrationV2GetWorkflowScriptInput => OrchestrationV2GetWorkflowScriptResult, OrchestrationGetWorkflowScriptError;
 /// `orchestration.getNativeChildWork`
 GetNativeChildWork = "orchestration.getNativeChildWork", Unary, OrchestrationV2GetNativeChildWorkInput => OrchestrationV2GetNativeChildWorkResult, OrchestrationV2GetNativeChildWorkError;
 /// `orchestration.stopWorkflow`
@@ -380,8 +352,6 @@ GetThreadFamily = "orchestration.getThreadFamily", Unary, OrchestrationV2GetThre
 GetThreadTitles = "orchestration.getThreadTitles", Unary, OrchestrationV2GetThreadTitlesInput => IndexMap<ThreadId, String>, OrchestrationV2GetShellSnapshotError;
 /// `orchestration.getThreadLinkMetadata`
 GetThreadLinkMetadata = "orchestration.getThreadLinkMetadata", Unary, OrchestrationV2GetThreadTitlesInput => IndexMap<ThreadId, OrchestrationV2ThreadLinkMetadata>, OrchestrationV2GetShellSnapshotError;
-/// `orchestration.getWorktreeThreadIds`
-GetWorktreeThreadIds = "orchestration.getWorktreeThreadIds", Unary, OrchestrationV2GetWorktreeThreadIdsInput => OrchestrationV2WorktreeThreadIds, OrchestrationV2GetShellSnapshotError;
 /// `orchestration.getOlderSettledThreads`
 GetOlderSettledThreads = "orchestration.getOlderSettledThreads", Unary, OrchestrationV2GetOlderSettledThreadsInput => OrchestrationV2OlderSettledThreadsPage, OrchestrationV2GetShellSnapshotError;
 /// `orchestration.getThreadProjection`

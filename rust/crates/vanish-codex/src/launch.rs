@@ -32,8 +32,6 @@ pub struct Launch {
     pub clear_env: bool,
     /// The installed CLI version, needed only with `--strict-config`.
     pub version: Option<String>,
-    /// Config settings (`key=value`) this app requires. They follow the user's arguments.
-    pub overrides: Vec<String>,
     /// Starts the app-server in place of the program itself: a command that ends with the program,
     /// such as one that puts it in a control group.
     pub launcher: Vec<String>,
@@ -51,7 +49,6 @@ impl fmt::Debug for Launch {
             .field("env", &names)
             .field("clear_env", &self.clear_env)
             .field("version", &self.version)
-            .field("overrides", &self.overrides)
             .field("launcher", &self.launcher)
             .finish()
     }
@@ -67,7 +64,6 @@ impl Launch {
             env: Vec::new(),
             clear_env: false,
             version: None,
-            overrides: Vec::new(),
             launcher: Vec::new(),
         }
     }
@@ -125,9 +121,6 @@ impl Launch {
             args.extend(["-c".to_owned(), "thread_unload_delay_secs=0".to_owned()]);
         }
         args.extend(tokens);
-        for setting in &self.overrides {
-            args.extend(["-c".to_owned(), setting.clone()]);
-        }
         args
     }
 

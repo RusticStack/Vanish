@@ -96,40 +96,6 @@ pub struct SourceControlProviderInfo {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct SourceControlCloneRepositoryInput {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider: Option<SourceControlProviderKind>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub repository: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub remote_url: Option<String>,
-    #[serde(deserialize_with = "de_string")]
-    pub destination_path: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub protocol: Option<SourceControlCloneProtocol>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct SourceControlCloneRepositoryResult {
-    #[serde(deserialize_with = "de_string")]
-    pub cwd: String,
-    #[serde(deserialize_with = "de_string")]
-    pub remote_url: String,
-    #[serde(deserialize_with = "de::required")]
-    pub repository: Option<SourceControlRepositoryInfo>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct SourceControlRepositoryInfo {
     pub provider: SourceControlProviderKind,
     #[serde(deserialize_with = "de_string")]
@@ -267,20 +233,6 @@ pub struct SourceControlRepositoryError {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct SourceControlRepositoryLookupInput {
-    pub provider: SourceControlProviderKind,
-    #[serde(deserialize_with = "de_string")]
-    pub repository: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2_2"
-    )]
-    pub cwd: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct SourceControlStarredInput {
     pub provider: SourceControlProviderKind,
     #[serde(deserialize_with = "de_string")]
@@ -331,18 +283,5 @@ fn de_effect_option_string<'de, D: Deserializer<'de>>(
 fn de_option_string_2<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     let mut value = de::some(d)?;
     check_option_string(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_string_2(v: &mut Option<String>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::text(x0, &[Rule::NonBlank])?;
-    }
-    Ok(())
-}
-
-fn de_option_string_2_2<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = <Option<String>>::deserialize(d)?;
-    check_option_string_2(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }

@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use vanish_contracts::{
     self as wire, Empty, Never, ProviderInstanceId, TerminalAttachInput, TerminalClearInput,
-    TerminalCloseInput, TerminalObserveInput, TerminalOpenError, TerminalOpenInput,
-    TerminalResizeInput, TerminalWriteInput, ThreadId, methods as m,
+    TerminalCloseInput, TerminalOpenError, TerminalOpenInput, TerminalResizeInput,
+    TerminalWriteInput, ThreadId, methods as m,
 };
 use vanish_terminal::types::{self, Snapshot};
 use vanish_terminal::{OutputStream, TerminalError};
@@ -193,20 +193,6 @@ pub(super) async fn attach(
     let stream = server
         .terminals
         .attach(input, &connection.id)
-        .await
-        .map_err(|error| End::Failed(failure(error)))?;
-    forward(stream, &mut out).await
-}
-
-pub(super) async fn observe(
-    server: Arc<Server>,
-    input: TerminalObserveInput,
-    mut out: Out<m::TerminalObserve>,
-) -> Result<(), End<TerminalOpenError>> {
-    let input = converted!(input).map_err(End::Failed)?;
-    let stream = server
-        .terminals
-        .observe(input)
         .await
         .map_err(|error| End::Failed(failure(error)))?;
     forward(stream, &mut out).await

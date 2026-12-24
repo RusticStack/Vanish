@@ -80,7 +80,6 @@ literal!(
     AttachmentUploadSigningKeyError,
     "AttachmentUploadSigningKeyError"
 );
-literal!(Auth, "auth");
 literal!(AuthInvalid, "auth_invalid");
 literal!(BackgroundTask, "background_task");
 literal!(Boolean, "boolean");
@@ -148,7 +147,6 @@ literal!(DiscoveryUpdated, "discoveryUpdated");
 literal!(DisplayName, "display-name");
 literal!(DraftWorkspaceFile, "draft-workspace-file");
 literal!(DynamicTool, "dynamic_tool");
-literal!(Eas, "eas");
 literal!(Element, "element");
 literal!(ElementTree, "element-tree");
 literal!(EmitInbound, "emit_inbound");
@@ -231,7 +229,6 @@ literal!(FileChange, "file_change");
 literal!(FileSearch, "file_search");
 literal!(FilesystemBrowseError, "FilesystemBrowseError");
 literal!(Fill, "fill");
-literal!(Finished, "finished");
 literal!(FixedTime, "fixed_time");
 literal!(FlatText, "flat-text");
 literal!(Fork, "fork");
@@ -268,7 +265,6 @@ literal!(KeybindingsInvalidEntry, "keybindings.invalid-entry");
 literal!(KeybindingsMalformedConfig, "keybindings.malformed-config");
 literal!(KeybindingsUpdated, "keybindingsUpdated");
 literal!(LatestStable, "latest_stable");
-literal!(LegacyThreadMigration, "legacyThreadMigration");
 literal!(LinkRequest, "link_request");
 literal!(Live, "live");
 literal!(LoadFailed, "loadFailed");
@@ -332,10 +328,6 @@ literal!(
 literal!(
     OrchestrationGetTurnDiffError,
     "OrchestrationGetTurnDiffError"
-);
-literal!(
-    OrchestrationGetWorkflowScriptError,
-    "OrchestrationGetWorkflowScriptError"
 );
 literal!(
     OrchestrationSearchThreadsError,
@@ -531,7 +523,6 @@ literal!(QueuedRunEdit, "queued-run.edit");
 literal!(QueuedRunReorder, "queued-run.reorder");
 literal!(QueuedRunStart, "queued-run.start");
 literal!(ReadHistory, "readHistory");
-literal!(Ready, "ready");
 literal!(Reasoning, "reasoning");
 literal!(Recording, "recording");
 literal!(Rejected, "Rejected");
@@ -587,7 +578,6 @@ literal!(SettingsUpdated, "settingsUpdated");
 literal!(ShellEnvironment, "shellEnvironment");
 literal!(Shown, "shown");
 literal!(Shutdown, "shutdown");
-literal!(Simlock, "simlock");
 literal!(Skill, "skill");
 literal!(Skipped, "skipped");
 literal!(SnapShot, "snap-shot");
@@ -730,7 +720,6 @@ literal!(ViewerSize, "viewerSize");
 literal!(WebSearch, "web_search");
 literal!(Webhook, "webhook");
 literal!(Website, "website");
-literal!(Welcome, "welcome");
 literal!(WorkflowInputResolved, "workflow.input_resolved");
 literal!(WorkflowNeedsInput, "workflow.needs_input");
 literal!(WorkflowRequestError, "WorkflowRequestError");

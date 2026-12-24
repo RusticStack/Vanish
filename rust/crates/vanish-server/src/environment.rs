@@ -22,7 +22,6 @@ const CAPABILITIES: &[&str] = &[
     "attachmentUploads",
     "questionAttachments",
     "sideChats",
-    "vcsBranchStatus",
     "inlineMessageContext",
     "requiredWorktreeBootstrap",
     "worktreeLaunchWithoutBaseRef",
