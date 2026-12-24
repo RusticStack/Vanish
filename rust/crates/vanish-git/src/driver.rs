@@ -525,10 +525,6 @@ impl GitDriver {
         }
     }
 
-    pub(crate) fn git(&self) -> &Git {
-        &self.git
-    }
-
     pub(crate) fn environment(&self, name: &str) -> Option<OsString> {
         self.git.environment(&[], name)
     }

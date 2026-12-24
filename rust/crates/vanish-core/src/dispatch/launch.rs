@@ -99,6 +99,10 @@ pub struct LaunchError {
     pub operation: &'static str,
     pub detail: String,
     pub thread_id: Option<ThreadId>,
+    /// The new thread's id exists already, so the client picks another.
+    pub thread_id_taken: bool,
+    /// Nothing of the first message was stored, so the uploads claimed for it have no owner.
+    pub not_accepted: bool,
 }
 
 impl LaunchError {
@@ -107,7 +111,42 @@ impl LaunchError {
             operation,
             detail: detail.to_string(),
             thread_id: thread_id.cloned(),
+            thread_id_taken: false,
+            not_accepted: false,
         }
+    }
+
+    /// Refused before anything was dispatched.
+    fn early(operation: &'static str, detail: impl ToString) -> Self {
+        Self {
+            not_accepted: true,
+            ..Self::new(operation, detail, None)
+        }
+    }
+
+    /// What a refused command says about the first message.
+    fn refused_with(mut self, error: &Error) -> Self {
+        let creating = self.operation == "create-thread";
+        self.thread_id_taken = creating && matches!(error, Error::ThreadAlreadyExists { .. });
+        // Under create-thread a projection can fail after the message is committed.
+        self.not_accepted = (creating || self.operation == "dispatch-message")
+            && !(creating && matches!(error, Error::Projection { .. }))
+            && matches!(
+                error,
+                Error::CommandRejected { .. }
+                    | Error::ThreadAlreadyExists { .. }
+                    | Error::Projection { .. }
+                    | Error::ProviderAdapter { .. }
+                    | Error::CommandPreviouslyRejected { .. }
+                    | Error::CommandIdConflict { .. }
+                    | Error::CommandTypeConflict { .. }
+                    | Error::SubagentThreadReadOnly { .. }
+                    | Error::ThreadMoved { .. }
+                    | Error::ThreadAboveModeLimit { .. }
+                    | Error::ProviderSelectionBusy { .. }
+                    | Error::SteerBlockedByQuestion { .. }
+            );
+        self
     }
 }
 
@@ -209,8 +248,7 @@ impl Launches {
             .store
             .read(move |conn| {
                 Ok(View::new(conn)
-                    .run(&thread_id, &run_id)?
-                    .map(|run| (*run).clone()))
+                    .run(&thread_id, &run_id)?)
             })
             .await
     }
@@ -257,9 +295,9 @@ impl Launches {
         {
             input.workspace_strategy =
                 WorkspaceStrategy::Root(serde_json::from_value(json!({ "type": "root" }))
-                    .map_err(|error| LaunchError::new("resolve-project", error, None))?);
+                    .map_err(|error| LaunchError::early("resolve-project", error))?);
         }
-        let unresolved = |detail: &str| LaunchError::new("resolve-project", detail, None);
+        let unresolved = |detail: &str| LaunchError::early("resolve-project", detail);
         if let Some(why) = self.host.project_blocked(&input.project_id) {
             return Err(unresolved(&why));
         }
@@ -279,7 +317,7 @@ impl Launches {
             .dispatcher
             .receipt(&input.command_id)
             .await
-            .map_err(|error| LaunchError::new("read-receipt", told(&error), None))?;
+            .map_err(|error| LaunchError::early("read-receipt", told(&error)))?;
         let instance = &input.model_selection.instance_id;
         if receipt.is_none()
             && disabled_for_project(
@@ -288,13 +326,12 @@ impl Launches {
                 instance,
             )
         {
-            return Err(LaunchError::new(
+            return Err(LaunchError::early(
                 "ThreadManagementProviderInstanceDisabledError",
                 format!(
                     "Provider instance \"{instance}\" is disabled for project {}.",
                     input.project_id
                 ),
-                None,
             ));
         }
         // An accepted launch kept the thread id a retry without one needs.
@@ -325,7 +362,10 @@ impl Launches {
                 .map_err(|error| failed("create-thread", told(&error)))?
                 .ok_or_else(|| failed("create-thread", "Thread not found.".to_owned()))?;
             if thread.project_id != input.project_id {
-                return Err(failed("resolve-project", "Project identity changed.".to_owned()));
+                return Err(LaunchError {
+                    not_accepted: true,
+                    ..failed("resolve-project", "Project identity changed.".to_owned())
+                });
             }
         }
         if input.reuse_existing_thread && receipt.is_none() {
@@ -410,7 +450,7 @@ impl Launches {
         let claimed = self
             .dispatch(claim)
             .await
-            .map_err(|error| failed(claim_operation, told(&error)))?;
+            .map_err(|error| failed(claim_operation, told(&error)).refused_with(&error))?;
         let thread_id = claimed
             .stored_events
             .iter()
@@ -426,7 +466,10 @@ impl Launches {
         } else {
             "resolve-project"
         };
-        let unverified = |detail: String| LaunchError::new(verify, detail, Some(&thread_id));
+        let unverified = |detail: String| LaunchError {
+            not_accepted: verify == "resolve-project",
+            ..LaunchError::new(verify, detail, Some(&thread_id))
+        };
         let committed = self
             .thread(&thread_id)
             .await
@@ -450,7 +493,7 @@ impl Launches {
                     .dispatcher
                     .receipt(&command_id)
                     .await
-                    .map_err(|error| LaunchError::new("read-receipt", told(&error), None))?
+                    .map_err(|error| LaunchError::early("read-receipt", told(&error)))?
                     .is_some();
                 let mut send = message;
                 send.insert("type".to_owned(), json!("message.dispatch"));
@@ -475,7 +518,7 @@ impl Launches {
                 self.dispatcher
                     .dispatch_with(send, options)
                     .await
-                    .map_err(|error| dispatched(told(&error)))?
+                    .map_err(|error| dispatched(told(&error)).refused_with(&error))?
             };
             already_accepted |= accepted.replayed;
             sequence = Some(accepted.sequence);
@@ -839,8 +882,7 @@ impl Launches {
             .read(move |conn| {
                 Ok(View::new(conn)
                     .message(&message_id)?
-                    .filter(|message| message.thread_id == thread_id)
-                    .map(|message| (*message).clone()))
+                    .filter(|message| message.thread_id == thread_id))
             })
             .await
     }

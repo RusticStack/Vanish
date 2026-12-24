@@ -2,7 +2,7 @@
 //! Cancelled cooperatively: between steps and in whatever takes long, never in the middle of a
 //! command.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -18,7 +18,7 @@ use vanish_contracts::{
     OrchestrationV2ThreadLaunchWorkspaceStrategyWorktree as Worktree,
     OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus as ItemStatus,
     OrchestrationV2TurnItemSystemNotice, ProjectId, ProviderInteractionMode, RunId, RuntimeMode,
-    ThreadId, WorktreeSetupSetupScript, WorktreeSetupStageId as Stage,
+    ThreadId, WorktreeSetupSnapshotSetupScript, WorktreeSetupStageId as Stage,
     WorktreeSetupStageStatus as Status, WorktreeSubmodules, lit,
 };
 use vanish_git::GitFailureReason;
@@ -42,7 +42,7 @@ use super::{
 };
 use crate::ids;
 use crate::model::{
-    DomainEvent, Error, EventBody, EventExt, EventMeta, IdRequest, ProjectRecord, Write,
+    DomainEvent, Error, EventBody, EventMeta, IdRequest, ProjectRecord, Write,
 };
 use crate::sessions::bridge::{Failure, provider_failure};
 
@@ -542,7 +542,7 @@ impl Launches {
             }) => {
                 attempt.terminal_id = Some(terminal_id.clone());
                 self.setups.update(thread_id, |snapshot| {
-                    snapshot.setup_script = Some(WorktreeSetupSetupScript {
+                    snapshot.setup_script = Some(WorktreeSetupSnapshotSetupScript {
                         name,
                         command,
                         terminal_id,

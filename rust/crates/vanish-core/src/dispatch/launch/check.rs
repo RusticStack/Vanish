@@ -13,7 +13,7 @@ use vanish_git::repo::detect_repository;
 use vanish_git::sync::WorktreeBaseRemote;
 use vanish_workspace::taskfolders::{Plan, TaskError, require_some_repository};
 
-use super::{LaunchError, Launches, WorkspaceStrategy, branch, told};
+use super::{LaunchError, Launches, WorkspaceStrategy, branch};
 use crate::model::{ProjectRecord, ReceiptStatus};
 
 /// What `delegate_task` cannot choose past: more tracked repositories than a worktree gets by
@@ -98,12 +98,12 @@ impl Launches {
         let plan = self
             .plan(project_id, repositories, false, false)
             .await
-            .map_err(|error| LaunchError::new("provision-worktree", error.detail, None))?;
+            .map_err(|error| LaunchError::early("provision-worktree", error.detail))?;
         // Each repository of a plain project folder starts from its own default branch.
         if plan.as_ref().is_some_and(|plan| !plan.project_is_repository) {
             return Ok(());
         }
-        let refused = |operation, detail| Err(LaunchError::new(operation, detail, None));
+        let refused = |operation, detail| Err(LaunchError::early(operation, detail));
         let place = format!("\"{}\" ({})", project.title, project.workspace_root);
         let git = self.host.git();
         let never = CancellationToken::new();
@@ -307,15 +307,14 @@ impl Launches {
         input: &ClientInput,
     ) -> Result<WorkspaceStrategy, LaunchError> {
         let required = || {
-            LaunchError::new(
+            LaunchError::early(
                 "ThreadLaunchBaseRefRequiredError",
                 "Select a base branch before sending in New worktree mode.",
-                None,
             )
         };
         let stored = |value: serde_json::Value| {
             serde_json::from_value::<WorkspaceStrategy>(value)
-                .map_err(|error| LaunchError::new("resolve-project", error, None))
+                .map_err(|error| LaunchError::early("resolve-project", error))
         };
         let strategy = match &input.workspace_strategy {
             ClientStrategy::Root(root) => return Ok(WorkspaceStrategy::Root(root.clone())),
@@ -392,8 +391,7 @@ impl Launches {
         project_id: &ProjectId,
         parent_worktree_path: Option<&str>,
     ) -> Result<Option<Vec<String>>, LaunchError> {
-        let failed =
-            |error: TaskError| LaunchError::new("provision-worktree", error.detail, None);
+        let failed = |error: TaskError| LaunchError::early("provision-worktree", error.detail);
         let parent = match parent_worktree_path {
             Some(path) => {
                 let folders = self.host.task_folders();
