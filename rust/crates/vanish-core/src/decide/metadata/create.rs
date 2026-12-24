@@ -7,8 +7,8 @@ use vanish_contracts::{
     OrchestrationV2CommandMessageDispatchDispatchModeDeferStart as DeferStart,
     OrchestrationV2CommandMessageDispatchDispatchModeStartImmediately as StartImmediately,
     OrchestrationV2CommandThreadCreate, OrchestrationV2CommandThreadCreateImportedNativeThread,
-    OrchestrationV2ProviderRef, OrchestrationV2ProviderThread, OrchestrationV2ProviderThreadStatus,
-    OrchestrationV2NativeRefStrength, ThreadPullRequestLink, ThreadPullRequestLinkSource, lit,
+    OrchestrationV2NativeRefStrength, OrchestrationV2ProviderRef, OrchestrationV2ProviderThread,
+    OrchestrationV2ProviderThreadStatus, ThreadPullRequestLink, ThreadPullRequestLinkSource, lit,
 };
 
 use crate::decide::thread_change::queued_message;
@@ -50,20 +50,23 @@ fn new_thread(
     command: &OrchestrationV2CommandThreadCreate,
 ) -> OrchestrationV2AppThread {
     let now = plan.decision().now;
-    let review = command.review_pull_request.as_ref().map(|review| ThreadPullRequestLink {
-        host: review.host.clone(),
-        repository: review.repository.clone(),
-        number: review.number,
-        url: review.url.clone(),
-        repository_web_url: None,
-        source: ThreadPullRequestLinkSource::Agent,
-        review_target: Some(true),
-        linked_at: now.to_string(),
-        snapshot: None,
-        stack: None,
-        watch: None,
-        ended_watch: None,
-    });
+    let review = command
+        .review_pull_request
+        .as_ref()
+        .map(|review| ThreadPullRequestLink {
+            host: review.host.clone(),
+            repository: review.repository.clone(),
+            number: review.number,
+            url: review.url.clone(),
+            repository_web_url: None,
+            source: ThreadPullRequestLinkSource::Agent,
+            review_target: Some(true),
+            linked_at: now.to_string(),
+            snapshot: None,
+            stack: None,
+            watch: None,
+            ended_watch: None,
+        });
     // Only work that came over a link names a parent on another machine: a client cannot claim
     // one.
     let delegated_from = command
@@ -207,7 +210,9 @@ fn first_message(command: &OrchestrationV2CommandThreadCreate) -> Option<Message
     message.attachments.clone_from(&first.attachments);
     message.context.clone_from(&first.context);
     message.title_seed.clone_from(&first.title_seed);
-    message.scheduled_task_id.clone_from(&first.scheduled_task_id);
+    message
+        .scheduled_task_id
+        .clone_from(&first.scheduled_task_id);
     message.sender_thread_id.clone_from(&first.sender_thread_id);
     message.linked_sender.clone_from(&first.linked_sender);
     message.output_schema.clone_from(&first.output_schema);

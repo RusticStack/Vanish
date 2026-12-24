@@ -6,7 +6,8 @@ use vanish_contracts::ThreadId;
 use vanish_core::Env;
 use vanish_core::decide::policy::{LiveRuntimePolicy, PolicyHost};
 use vanish_core::dispatch::{Completions, Dispatcher};
-use vanish_core::effects::{Effects, Host};
+use vanish_core::effects::launches::Accounts;
+use vanish_core::effects::{Effects, Host, Launches};
 use vanish_core::ids::RandomIds;
 use vanish_core::model::{BoxFuture, Error};
 use vanish_core::react::Reactors;
@@ -84,7 +85,15 @@ impl Core {
         }
     }
 
-    pub(crate) fn effects(&self, disk: &Disk, host: Arc<dyn Host>, policy: Arc<dyn PolicyHost>) -> Effects {
+    pub(crate) fn effects(
+        &self,
+        disk: &Disk,
+        host: Arc<dyn Host>,
+        policy: Arc<dyn PolicyHost>,
+        accounts: Arc<dyn Accounts>,
+    ) -> Effects {
+        let launches = Launches::new(accounts, Arc::clone(&self.env.clock));
+        self.sessions.use_launches(Arc::clone(&launches));
         self.dispatcher.use_policy_host(Arc::clone(&policy));
         let settings = Arc::clone(&self.env.settings);
         Effects::new(
@@ -95,6 +104,7 @@ impl Core {
             Arc::new(LiveRuntimePolicy::new(settings).with_host(policy)),
             Checkpoints::new(disk.git.clone()),
             disk.git.clone(),
+            launches,
         )
     }
 }

@@ -127,9 +127,7 @@ async fn history(store: &Store) -> (usize, usize) {
 /// Rows of the message search index.
 async fn indexed(store: &Store) -> i64 {
     store
-        .read(|conn| {
-            Ok(conn.query_row("SELECT COUNT(*) FROM search", [], |row| row.get(0))?)
-        })
+        .read(|conn| Ok(conn.query_row("SELECT COUNT(*) FROM search", [], |row| row.get(0))?))
         .await
         .unwrap()
 }

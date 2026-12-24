@@ -179,7 +179,9 @@ pub(super) fn request(
         )));
     };
     let intermediate = is_intermediate_checkpoint_baseline(&target);
-    let ordinal = target.app_run_ordinal.unwrap_or(target.ordinal_within_scope);
+    let ordinal = target
+        .app_run_ordinal
+        .unwrap_or(target.ordinal_within_scope);
     let restores_files = command.restore_files != Some(false);
     let scope: Option<OrchestrationV2CheckpointScope> =
         view.record("scope", target.scope_id.as_str())?;
@@ -281,9 +283,7 @@ pub(super) fn request(
             }
             None => None,
         };
-        let turn = turn.filter(|_| {
-            run.is_some_and(|run| run.status != RunStatus::RolledBack)
-        });
+        let turn = turn.filter(|_| run.is_some_and(|run| run.status != RunStatus::RolledBack));
         let Some(turn) = turn else {
             return Err(refused(format!(
                 "Cannot roll back to checkpoint {}: its provider turn is unavailable.",
@@ -303,7 +303,12 @@ pub(super) fn request(
     updated.rollback_unrestored = Some(None);
     updated.updated_at = now;
     let instance = thread.provider_instance_id.clone();
-    update_thread(plan, ThreadEvent::ThreadMetadataUpdated, &updated, Some(&instance))?;
+    update_thread(
+        plan,
+        ThreadEvent::ThreadMetadataUpdated,
+        &updated,
+        Some(&instance),
+    )?;
     let meta = plan.meta(thread_id)?.instance(&selection.instance_id);
     plan.push(
         meta,
@@ -361,5 +366,10 @@ pub(super) fn fail(
     ));
     updated.updated_at = now;
     let instance = thread.provider_instance_id.clone();
-    update_thread(plan, ThreadEvent::ThreadMetadataUpdated, &updated, Some(&instance))
+    update_thread(
+        plan,
+        ThreadEvent::ThreadMetadataUpdated,
+        &updated,
+        Some(&instance),
+    )
 }

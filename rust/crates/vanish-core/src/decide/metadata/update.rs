@@ -70,7 +70,12 @@ fn continuation(
     command: &Update,
 ) -> Result<Option<MessageDispatch>, Error> {
     let message = |id: &vanish_contracts::MessageId, text: &str| {
-        queued_message(&change.command_id, &change.thread_id, id.clone(), text.to_owned())
+        queued_message(
+            &change.command_id,
+            &change.thread_id,
+            id.clone(),
+            text.to_owned(),
+        )
     };
     let resume = match &command.continuation {
         None => return Ok(None),
@@ -91,9 +96,7 @@ fn continuation(
     };
     // A late workspace change would end the session of the run that came after.
     if run.id != resume.resume_run_id {
-        return Err(
-            change.refuse("Another run took over the thread during the worktree handoff.")
-        );
+        return Err(change.refuse("Another run took over the thread during the worktree handoff."));
     }
     if run.status != RunStatus::Running
         || run.provider_thread_id.is_none()
@@ -123,17 +126,17 @@ fn continuation(
 }
 
 /// The thread must still be as the caller saw it.
-fn ensure_expected(
-    plan: &PlanBuilder<'_>,
-    change: &Change,
-    command: &Update,
-) -> Result<(), Error> {
+fn ensure_expected(plan: &PlanBuilder<'_>, change: &Change, command: &Update) -> Result<(), Error> {
     let changed = |expected: &Option<Option<String>>, stored: &Option<String>| {
         expected.as_ref().is_some_and(|expected| expected != stored)
     };
-    if changed(&command.expected_worktree_path, &change.thread.worktree_path) {
-        return Err(change
-            .refuse_thread("worktree changed before the metadata update could be applied."));
+    if changed(
+        &command.expected_worktree_path,
+        &change.thread.worktree_path,
+    ) {
+        return Err(
+            change.refuse_thread("worktree changed before the metadata update could be applied.")
+        );
     }
     if changed(&command.expected_branch, &change.thread.branch) {
         return Err(
@@ -142,8 +145,7 @@ fn ensure_expected(
     }
     let view = plan.decision().view;
     if command.expected_empty == Some(true)
-        && (view.has_message(&change.thread_id)?
-            || view.newest_run(&change.thread_id)?.is_some())
+        && (view.has_message(&change.thread_id)? || view.newest_run(&change.thread_id)?.is_some())
     {
         return Err(change.refuse_thread("is no longer empty."));
     }
@@ -177,8 +179,9 @@ fn replaced_sessions(
             .iter()
             .any(|run| matches!(run.status, RunStatus::Starting | RunStatus::Running))
     {
-        return Err(change
-            .refuse_thread("has an active turn. Stop the current turn to switch worktrees."));
+        return Err(
+            change.refuse_thread("has an active turn. Stop the current turn to switch worktrees.")
+        );
     }
     change.ensure_no_background_work(plan, &sessions)?;
     Ok(sessions)

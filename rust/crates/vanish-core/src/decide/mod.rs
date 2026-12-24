@@ -9,12 +9,14 @@
 //! Package D plans with C's [`PlanBuilder`], and reuses C's commands by calling the module's
 //! `decide` with a command it builds, or the helpers in [`queue`].
 
+pub mod background;
 pub mod citations;
 pub mod delegation;
 pub mod fork;
 pub mod handoff;
 pub mod idle_compaction;
 pub mod items;
+pub(crate) mod limit_recovery;
 pub mod messages;
 pub mod metadata;
 pub mod notification;
@@ -22,9 +24,9 @@ pub mod plan;
 pub mod policy;
 pub mod project;
 pub mod provider_switch;
-pub(crate) mod reactions;
 pub mod pull_requests;
 pub mod queue;
+pub(crate) mod reactions;
 pub mod requests;
 pub mod restart_note;
 pub mod runs;
@@ -32,8 +34,6 @@ pub mod settlement;
 pub mod stop;
 pub(crate) mod task_result;
 pub(crate) mod text;
-pub mod background;
-pub(crate) mod limit_recovery;
 mod thread_change;
 pub mod thread_state;
 pub mod view;

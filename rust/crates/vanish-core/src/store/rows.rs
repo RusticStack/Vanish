@@ -285,7 +285,7 @@ fn is_inline_output(body: &str) -> bool {
         return false;
     };
     // The names count with any one character between their words.
-    let rest = body[start + "\"toolname\":\"".len()..].as_bytes();
+    let rest = &body.as_bytes()[start + "\"toolname\":\"".len()..];
     [
         ["delegate", "task\""].as_slice(),
         &["send", "to", "user\""],
