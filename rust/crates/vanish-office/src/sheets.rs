@@ -4,12 +4,16 @@ use std::collections::HashMap;
 use std::io::{Read, Seek};
 use std::ops::ControlFlow;
 
-use crate::package::{Package, Token, attribute, of_kind};
+use quick_xml::events::BytesStart;
+
+use crate::package::{Package, Token, attribute, of_kind, reference};
 use crate::table::Table;
 use crate::{Error, MAX_COLUMNS, MAX_TEXT, Text};
 
 const MAX_ROWS: usize = 10_000;
 const MAX_CELLS: usize = 200_000;
+/// More do not fit into the text, even when they are empty.
+const MAX_SHEETS: usize = 60_000;
 
 /// `BC12` is column 54 (from 0).
 fn column_of(cell: &str) -> Option<usize> {
@@ -34,8 +38,18 @@ fn column_name(mut column: usize) -> String {
     name.iter().rev().copied().map(char::from).collect()
 }
 
-/// Whether a number format shows a date or a time.
-fn is_date_format(code: &str) -> bool {
+/// What the number in a cell means, where the number alone would mislead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Meaning {
+    Number,
+    Percent,
+    /// Days since 1900: a date, a time, or both.
+    Date,
+    /// Days that are shown as hours, like the sum of a time sheet.
+    Duration,
+}
+
+fn meaning(code: &str) -> Meaning {
     let mut chars = code.chars();
     while let Some(char) = chars.next() {
         match char {
@@ -48,14 +62,25 @@ fn is_date_format(code: &str) -> bool {
                 if matches!(first, Some('h' | 'm' | 's'))
                     && inside.chars().all(|char| inside.starts_with(char))
                 {
-                    return true;
+                    return Meaning::Duration;
                 }
             }
-            char if "ymdhs".contains(char.to_ascii_lowercase()) => return true,
+            '%' => return Meaning::Percent,
+            char if "ymdhs".contains(char.to_ascii_lowercase()) => return Meaning::Date,
             _ => {}
         }
     }
-    false
+    Meaning::Number
+}
+
+/// Of the formats that every program knows by a number.
+fn known_meaning(format: u32) -> Meaning {
+    match format {
+        9 | 10 => Meaning::Percent,
+        46 => Meaning::Duration,
+        14..=22 | 27..=36 | 45 | 47 | 50..=58 => Meaning::Date,
+        _ => Meaning::Number,
+    }
 }
 
 /// Days since 1970 to year, month, day (Howard Hinnant's `civil_from_days`).
@@ -115,6 +140,26 @@ fn date(serial: f64, is_1904: bool) -> Option<String> {
     })
 }
 
+/// `36:00`, or with seconds where there are some.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "checked against Excel's last day"
+)]
+fn duration(days: f64) -> Option<String> {
+    if days.abs() >= 2_958_466.0 || days.is_nan() {
+        return None;
+    }
+    let seconds = (days.abs() * 86_400.0).round() as u64;
+    let sign = if days < 0.0 && seconds > 0 { "-" } else { "" };
+    let (hour, minute, second) = (seconds / 3_600, seconds / 60 % 60, seconds % 60);
+    Some(if second == 0 {
+        format!("{sign}{hour}:{minute:02}")
+    } else {
+        format!("{sign}{hour}:{minute:02}:{second:02}")
+    })
+}
+
 /// As Excel shows it: with 15 digits.
 fn number(raw: &str) -> String {
     if raw.len() <= 16 || !raw.contains('.') {
@@ -126,10 +171,25 @@ fn number(raw: &str) -> String {
         .map_or_else(|| raw.to_owned(), |value| value.to_string())
 }
 
+/// The texts that cells share, in one piece: there can be millions.
+#[derive(Default)]
+struct Strings {
+    all: String,
+    ends: Vec<usize>,
+}
+
+impl Strings {
+    fn get(&self, index: usize) -> Option<&str> {
+        let end = *self.ends.get(index)?;
+        let start = index.checked_sub(1).map_or(0, |before| self.ends[before]);
+        self.all.get(start..end)
+    }
+}
+
 struct Book {
-    strings: Vec<String>,
-    /// By style: whether it shows dates.
-    dates: Vec<bool>,
+    strings: Strings,
+    /// By style.
+    meanings: Vec<Meaning>,
     is_1904: bool,
 }
 
@@ -139,40 +199,38 @@ impl Book {
             Some("s") => {
                 let index = raw.trim().parse::<usize>().ok();
                 let text = index.and_then(|index| self.strings.get(index));
-                text.cloned().unwrap_or_default()
+                text.unwrap_or_default().to_owned()
             }
             Some("b") => if raw.trim() == "1" { "TRUE" } else { "FALSE" }.to_owned(),
             Some("str" | "inlineStr" | "e" | "d") => raw,
             _ => {
                 let raw = raw.trim();
-                let is_date = style.is_some_and(|style| self.dates.get(style) == Some(&true));
-                let serial = raw.parse::<f64>().ok().filter(|_| is_date);
-                serial
-                    .and_then(|serial| date(serial, self.is_1904))
-                    .unwrap_or_else(|| number(raw))
+                let meaning = style.and_then(|style| self.meanings.get(style));
+                let shown = raw.parse::<f64>().ok().and_then(|value| match meaning {
+                    Some(Meaning::Date) => date(value, self.is_1904),
+                    Some(Meaning::Duration) => duration(value),
+                    Some(Meaning::Percent) => {
+                        Some(format!("{}%", number(&(value * 100.0).to_string())))
+                    }
+                    Some(Meaning::Number) | None => None,
+                });
+                shown.unwrap_or_else(|| number(raw))
             }
         }
     }
 }
 
-fn strings(
-    package: &mut Package<impl Read + Seek>,
-    part: Option<&str>,
-) -> Result<Vec<String>, Error> {
-    let mut strings: Vec<String> = Vec::new();
+fn strings(package: &mut Package<impl Read + Seek>, part: Option<&str>) -> Result<Strings, Error> {
+    let mut strings = Strings::default();
     let mut in_text = false;
     if let Some(part) = part {
         // How a Japanese word is spoken is no part of it.
         package.walk(part, &["rPh"], |token| {
             match token {
-                Token::Open("si", _) => strings.push(String::new()),
+                Token::Close("si") => strings.ends.push(strings.all.len()),
                 Token::Open("t", _) => in_text = true,
                 Token::Close("t") => in_text = false,
-                Token::Text(text) if in_text => {
-                    if let Some(last) = strings.last_mut() {
-                        last.push_str(text);
-                    }
-                }
+                Token::Text(text) if in_text => strings.all.push_str(text),
                 _ => {}
             }
             ControlFlow::Continue(())
@@ -181,12 +239,12 @@ fn strings(
     Ok(strings)
 }
 
-fn date_styles(
+fn meanings(
     package: &mut Package<impl Read + Seek>,
     part: Option<&str>,
-) -> Result<Vec<bool>, Error> {
-    let mut own: HashMap<u32, bool> = HashMap::new();
-    let mut dates = Vec::new();
+) -> Result<Vec<Meaning>, Error> {
+    let mut own: HashMap<u32, Meaning> = HashMap::new();
+    let mut meanings = Vec::new();
     let mut in_cells = false;
     if let Some(part) = part {
         package.walk(part, &[], |token| {
@@ -194,7 +252,7 @@ fn date_styles(
                 Token::Open("numFmt", element) => {
                     let id = attribute(element, "numFmtId").and_then(|id| id.parse().ok());
                     if let (Some(id), Some(code)) = (id, attribute(element, "formatCode")) {
-                        own.insert(id, is_date_format(&code));
+                        own.insert(id, meaning(&code));
                     }
                 }
                 Token::Open("cellXfs", _) => in_cells = true,
@@ -202,17 +260,14 @@ fn date_styles(
                 Token::Open("xf", element) if in_cells => {
                     let id = attribute(element, "numFmtId").and_then(|id| id.parse().ok());
                     let id: u32 = id.unwrap_or(0);
-                    dates.push(own.get(&id).copied().unwrap_or(matches!(
-                        id,
-                        14..=22 | 27..=36 | 45..=47 | 50..=58
-                    )));
+                    meanings.push(own.get(&id).copied().unwrap_or(known_meaning(id)));
                 }
                 _ => {}
             }
             ControlFlow::Continue(())
         })?;
     }
-    Ok(dates)
+    Ok(meanings)
 }
 
 #[derive(Default)]
@@ -225,9 +280,16 @@ struct Cell {
     has_formula: bool,
 }
 
+struct Row {
+    number: usize,
+    is_hidden: bool,
+    cells: Vec<(usize, String)>,
+}
+
 #[derive(Default)]
 struct Sheet {
-    rows: Vec<(usize, Vec<(usize, String)>)>,
+    rows: Vec<Row>,
+    hidden_columns: Vec<usize>,
     cells: usize,
     /// Of the texts of all cells: one shared text can be in each of them.
     length: usize,
@@ -235,25 +297,33 @@ struct Sheet {
     has_empty_formulas: bool,
 }
 
+fn is_yes(element: &BytesStart<'_>, name: &str) -> bool {
+    matches!(attribute(element, name).as_deref(), Some("1" | "true"))
+}
+
+fn name(name: &str, is_hidden: bool) -> String {
+    let hidden = if is_hidden { " (hidden)" } else { "" };
+    format!("{name}{hidden}")
+}
+
 impl Sheet {
-    fn markdown(&self) -> String {
-        let columns = self.rows.iter().flat_map(|(_, cells)| cells);
-        let Some(last) = columns.map(|(column, _)| *column).max() else {
-            return "(empty)".to_owned();
-        };
+    fn table(&self) -> Table {
         let mut table = Table::default();
+        let columns = self.rows.iter().flat_map(|row| &row.cells);
+        let Some(last) = columns.map(|(column, _)| *column).max() else {
+            return table;
+        };
         table.row();
         table.cell("");
         for column in 0..=last {
-            table.cell(&column_name(column));
+            let is_hidden = self.hidden_columns.contains(&column);
+            table.cell(&name(&column_name(column), is_hidden));
         }
-        // More would be cut anyway.
-        let rows = MAX_TEXT / (last + 2) + 1;
-        for (row, cells) in self.rows.iter().take(rows) {
+        for row in &self.rows {
             table.row();
-            table.cell(&row.to_string());
+            table.cell(&name(&row.number.to_string(), row.is_hidden));
             let mut next = 0;
-            for (column, text) in cells {
+            for (column, text) in &row.cells {
                 for _ in next..*column {
                     table.cell("");
                 }
@@ -261,22 +331,34 @@ impl Sheet {
                 next = column + 1;
             }
         }
-        table.markdown()
+        table
     }
 }
 
 fn sheet(package: &mut Package<impl Read + Seek>, part: &str, book: &Book) -> Result<Sheet, Error> {
     let mut sheet = Sheet::default();
-    let mut row = 0;
+    let mut row = Row {
+        number: 0,
+        is_hidden: false,
+        cells: Vec::new(),
+    };
     let mut next_column = 0;
-    let mut cells = Vec::new();
     let mut cell = Cell::default();
     let mut in_value = false;
     package.walk(part, &["rPh"], |token| {
         match token {
+            Token::Open("col", element) if is_yes(element, "hidden") => {
+                let number = |name| attribute(element, name).and_then(|n| n.parse::<usize>().ok());
+                let first = number("min").unwrap_or(1).max(1);
+                let last = number("max").unwrap_or(first).min(MAX_COLUMNS);
+                if sheet.hidden_columns.len() < MAX_COLUMNS {
+                    sheet.hidden_columns.extend(first - 1..last);
+                }
+            }
             Token::Open("row", element) => {
                 let named = attribute(element, "r").and_then(|row| row.parse().ok());
-                row = named.unwrap_or(row + 1);
+                row.number = named.unwrap_or(row.number.saturating_add(1));
+                row.is_hidden = is_yes(element, "hidden");
                 next_column = 0;
             }
             Token::Open("c", element) => {
@@ -289,7 +371,7 @@ fn sheet(package: &mut Package<impl Read + Seek>, part: &str, book: &Book) -> Re
                     style: attribute(element, "s").and_then(|style| style.parse().ok()),
                     ..Cell::default()
                 };
-                next_column = cell.column + 1;
+                next_column = cell.column.saturating_add(1);
             }
             Token::Open("f", _) => cell.has_formula = true,
             Token::Open("v" | "t", _) => {
@@ -302,52 +384,59 @@ fn sheet(package: &mut Package<impl Read + Seek>, part: &str, book: &Book) -> Re
                 let cell = std::mem::take(&mut cell);
                 sheet.has_empty_formulas |= cell.has_formula && !cell.has_value;
                 let text = book.value(cell.kind.as_deref(), cell.style, cell.raw);
+                if !cell.has_value || text.is_empty() {
+                    return ControlFlow::Continue(());
+                }
                 if cell.column >= MAX_COLUMNS {
                     sheet.is_cut = true;
-                } else if cell.has_value && !text.is_empty() {
-                    sheet.cells += 1;
-                    sheet.length += text.len();
-                    cells.push((cell.column, text));
+                    return ControlFlow::Continue(());
                 }
-                if sheet.length > MAX_TEXT || sheet.cells >= MAX_CELLS {
+                if sheet.rows.len() >= MAX_ROWS
+                    || sheet.cells >= MAX_CELLS
+                    || sheet.length > MAX_TEXT
+                {
                     sheet.is_cut = true;
-                    sheet.rows.push((row, std::mem::take(&mut cells)));
                     return ControlFlow::Break(());
                 }
+                sheet.cells += 1;
+                sheet.length += text.len();
+                row.cells.push((cell.column, text));
             }
-            Token::Close("row") if !cells.is_empty() => {
-                sheet.rows.push((row, std::mem::take(&mut cells)));
-                if sheet.rows.len() >= MAX_ROWS {
-                    sheet.is_cut = true;
-                    return ControlFlow::Break(());
-                }
+            Token::Close("row") if !row.cells.is_empty() => {
+                row.cells.sort_by_key(|(column, _)| *column);
+                sheet.rows.push(Row {
+                    cells: std::mem::take(&mut row.cells),
+                    ..row
+                });
             }
             _ => {}
         }
         ControlFlow::Continue(())
     })?;
+    if !row.cells.is_empty() {
+        sheet.rows.push(row);
+    }
     Ok(sheet)
 }
 
 pub(crate) fn read(package: &mut Package<impl Read + Seek>, out: &mut Text) -> Result<(), Error> {
     let workbook = package.main()?;
     let links = package.links(&workbook)?;
-    let mut sheets = Vec::new();
+    let mut sheets: Vec<(String, &str)> = Vec::new();
     let mut is_1904 = false;
     package.walk(&workbook, &[], |token| {
         match token {
-            Token::Open("workbookPr", element) => {
-                let value = attribute(element, "date1904");
-                is_1904 = matches!(value.as_deref(), Some("1" | "true"));
-            }
+            Token::Open("workbookPr", element) => is_1904 = is_yes(element, "date1904"),
             Token::Open("sheet", element) => {
-                let part = attribute(element, "r:id").and_then(|id| links.get(&id));
-                if let Some(part) = part.filter(|link| link.kind == "worksheet") {
-                    let name = attribute(element, "name").unwrap_or_default();
+                let part = reference(element).and_then(|id| links.get(&id));
+                if let Some(part) = part.filter(|link| link.kind == "worksheet")
+                    && sheets.len() < MAX_SHEETS
+                {
                     let is_hidden =
                         attribute(element, "state").is_some_and(|state| state != "visible");
-                    let hidden = if is_hidden { " (hidden)" } else { "" };
-                    sheets.push((format!("## Sheet: {name}{hidden}"), part.target.clone()));
+                    let title = attribute(element, "name").unwrap_or_default();
+                    let title = format!("## Sheet: {}", name(&title, is_hidden));
+                    sheets.push((title, &part.target));
                 }
             }
             _ => {}
@@ -356,19 +445,24 @@ pub(crate) fn read(package: &mut Package<impl Read + Seek>, out: &mut Text) -> R
     })?;
     let book = Book {
         strings: strings(package, of_kind(&links, "sharedStrings"))?,
-        dates: date_styles(package, of_kind(&links, "styles"))?,
+        meanings: meanings(package, of_kind(&links, "styles"))?,
         is_1904,
     };
     for (title, part) in sheets {
-        let sheet = sheet(package, &part, &book)?;
+        if out.is_full() {
+            out.is_cut = true;
+            break;
+        }
+        let sheet = sheet(package, part, &book)?;
+        let table = sheet.table();
+        out.block(&title);
+        if sheet.rows.is_empty() {
+            out.block("(empty)");
+        } else {
+            out.block(&table.markdown());
+        }
         out.has_empty_formulas |= sheet.has_empty_formulas;
-        if !(out.block(&title) && out.block(&sheet.markdown())) {
-            break;
-        }
-        out.is_cut |= sheet.is_cut;
-        if out.is_cut {
-            break;
-        }
+        out.is_cut |= sheet.is_cut || table.is_cut;
     }
     Ok(())
 }
@@ -393,15 +487,18 @@ mod tests {
         assert_eq!(on(45_352.5), "2024-03-01 12:00");
         assert_eq!(on(0.75), "18:00");
         assert_eq!(date(0.0, true).as_deref(), Some("1904-01-01"));
-        for (code, is_date) in [
-            ("dd.mm.yyyy", true),
-            ("[h]:mm", true),
-            ("[Red]#,##0.00", false),
-            ("0.0 \"days\"", false),
-            ("General", false),
+        for (code, expected) in [
+            ("dd.mm.yyyy", Meaning::Date),
+            ("[h]:mm", Meaning::Duration),
+            ("0.0%", Meaning::Percent),
+            ("[Red]#,##0.00", Meaning::Number),
+            ("0.0 \"days\"", Meaning::Number),
+            ("General", Meaning::Number),
         ] {
-            assert_eq!(is_date_format(code), is_date, "{code}");
+            assert_eq!(meaning(code), expected, "{code}");
         }
+        assert_eq!(duration(1.5).as_deref(), Some("36:00"));
+        assert_eq!(duration(-0.0625).as_deref(), Some("-1:30"));
     }
 
     #[test]
