@@ -1,9 +1,9 @@
 // The Git of a chat's folder, kept in Rust: see ext/vanish-native/src/git.rs.
-import { cleanup, effect, signal, untracked, type Accessor } from "nsh";
+import { cleanup, computed, effect, linkedSignal, untracked, type Accessor } from "nsh";
 import { ChatRepositories, Live, type ChatRepository, type GitPlace } from "vanish-native";
 import type { ChatRef } from "../../shell/api";
 import { startGitFixture } from "./fixture";
-import { workspaceChoice } from "./workspace";
+import { chosenWorktree } from "./workspace";
 
 let begun = false;
 
@@ -19,7 +19,7 @@ export const placeOf = (chat: ChatRef, folder: string | null = null): GitPlace =
 /** Where a chat works, or where a new chat of the project would. Reactive. */
 export function placeFor(props: { chat: ChatRef | null; server: string; projectId: string | null }): GitPlace {
   if (props.chat) return placeOf(props.chat);
-  return { server: props.server, project: props.projectId, worktree: workspaceChoice(props.server, props.projectId).worktreePath };
+  return { server: props.server, project: props.projectId, worktree: chosenWorktree(props.server, props.projectId) };
 }
 
 interface Source<T> {
@@ -31,21 +31,20 @@ interface Source<T> {
 /** A state kept in Rust for the place shown now; another place starts another source. */
 export function follow<K, T>(place: () => K, make: (place: K) => Source<T>): Accessor<T> {
   begin();
-  const key = (at: K) => JSON.stringify(at);
-  let held = untracked(place);
-  let source = make(held);
-  const value = signal(source.now());
-  effect(() => {
-    const next = place();
-    if (key(next) !== key(held)) {
-      held = next;
-      source.dispose();
-      source = make(next);
-      value.set(source.now());
-    }
-    cleanup(source.onChange(value.set));
+  const key = computed(() => JSON.stringify(place()));
+  const source = computed(() => {
+    key();
+    return make(untracked(place));
   });
-  cleanup(() => source.dispose());
+  const value = linkedSignal(() => source().now());
+  effect(() => {
+    const at = source();
+    const stop = at.onChange(value.set);
+    cleanup(() => {
+      stop();
+      at.dispose();
+    });
+  });
   return value;
 }
 
