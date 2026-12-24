@@ -93,6 +93,12 @@ CREATE INDEX threads_origin ON threads (origin) WHERE origin IS NOT NULL;
 -- Usage-limit recovery looks for the threads with one armed.
 CREATE INDEX threads_limit_recovery ON threads (id)
   WHERE json_extract(body, '$.limitRecovery') IS NOT NULL;
+-- The threads with a pull request, those still read (not settled) first.
+CREATE INDEX threads_pull_requests ON threads (settled_at)
+  WHERE deleted_at IS NULL AND archived_at IS NULL
+    AND (json_extract(body, '$.pullRequests[0]') IS NOT NULL
+      OR json_extract(body, '$.linkedPullRequest') IS NOT NULL
+      OR json_extract(body, '$.branchPullRequest') IS NOT NULL);
 
 -- The thread's shell row, derived after every write that can change it.
 CREATE TABLE shell (

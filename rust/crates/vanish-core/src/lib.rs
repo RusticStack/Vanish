@@ -12,12 +12,14 @@
 //! | E effects | [`effects`] |
 //! | F providers | [`sessions`] |
 //! | M chats for agents, workflows and the server | [`threads`] |
+//! | R pull requests of chats, settling | [`pulls`] |
 
 pub mod decide;
 pub mod dispatch;
 pub mod effects;
 pub mod ids;
 pub mod model;
+pub mod pulls;
 pub mod react;
 pub mod read;
 pub mod recovery;
