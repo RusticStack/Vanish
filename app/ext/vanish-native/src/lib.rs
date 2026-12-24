@@ -5,6 +5,7 @@
 //! Live data goes through `live`; README.md shows how an area adds its own module.
 
 mod chat;
+mod composer;
 mod connections;
 pub mod live;
 mod log;
@@ -31,6 +32,7 @@ fn native(registry: &mut Registry) {
         .module::<projects::Projects>()
         .module::<threads::Threads>();
     chat::register(registry);
+    composer::register(registry);
 }
 
 /// The client behind the app: starting it, running it, ending it.
