@@ -13,11 +13,11 @@ use vanish_ssh::{
     Askpass, Connection, DiscoveredHost, HostSource, PasswordPrompt, Platform, ServerInstall,
     SshError, SshServers, SshTarget, TunnelState,
 };
+use vanish_tailnet::computers::{self as tailnet, Peer, Tailnet};
 
 use crate::diagnosis::diagnose;
 use crate::environment::{self, Environment, PORT};
 use crate::saved::{self, Kind, LOCAL, Saved, SavedMachine};
-use crate::tailnet::{self, Peer, Tailnet};
 use crate::{
     Found, Machine, MachineError, MachineKind, Options, Prompt, Shared, Snapshot, TailscalePhase,
     Way,

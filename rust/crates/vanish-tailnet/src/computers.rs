@@ -13,15 +13,19 @@ use serde::Deserialize;
 const TIMEOUT: Duration = Duration::from_secs(8);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Tailnet {
+pub enum Tailnet {
+    /// There is no Tailscale program.
     Missing,
     Off,
-    On { name: String, peers: Vec<Peer> },
+    On {
+        name: String,
+        peers: Vec<Peer>,
+    },
 }
 
 /// A computer of the same user that can run Vanish.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Peer {
+pub struct Peer {
     /// Its full name in the tailnet, which stays when the address changes.
     pub name: String,
     pub label: String,
@@ -85,7 +89,9 @@ impl Node {
     }
 }
 
-pub(crate) fn parse(json: &str) -> Result<Tailnet, serde_json::Error> {
+/// # Errors
+/// When this is not the JSON of `tailscale status`.
+pub fn parse(json: &str) -> Result<Tailnet, serde_json::Error> {
     let status: Status = serde_json::from_str(json)?;
     let Some(this) = status.this.filter(|_| status.backend_state == "Running") else {
         return Ok(Tailnet::Off);
@@ -118,7 +124,11 @@ pub(crate) fn parse(json: &str) -> Result<Tailnet, serde_json::Error> {
     })
 }
 
-pub(crate) async fn look(program: Option<&Path>) -> io::Result<Tailnet> {
+/// Asks the `tailscale` program.
+///
+/// # Errors
+/// When it does not answer in time or answers something else.
+pub async fn look(program: Option<&Path>) -> io::Result<Tailnet> {
     let Some(program) = program else {
         return Ok(Tailnet::Missing);
     };
