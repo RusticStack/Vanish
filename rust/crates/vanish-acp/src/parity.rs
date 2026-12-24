@@ -21,7 +21,7 @@ struct Fixtures {
 }
 
 fn fixtures() -> Fixtures {
-    let read = |text: &str| serde_json::from_str(text).unwrap();
+    let read = |text: &str| serde_json::from_str(&vanish_recordings::renamed(text)).unwrap();
     Fixtures {
         cases: read(include_str!("../tests/fixtures/cases.json")),
         expected: read(include_str!("../tests/fixtures/expected.json")),
@@ -97,7 +97,7 @@ fn permission_dispositions() {
     let root = dunce::canonicalize(folder.path()).unwrap();
     let tool = fixtures.expected["tool"].as_str().unwrap();
     let own = OwnMcpTools {
-        server: "t3-code".into(),
+        server: "vanish".into(),
         tools: [tool.to_owned()].into(),
     };
     let calls = fixtures.cases["toolCalls"]

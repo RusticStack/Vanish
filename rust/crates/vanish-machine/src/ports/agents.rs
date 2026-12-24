@@ -5,9 +5,9 @@ use std::collections::HashMap;
 use std::fs::{read, read_to_string};
 
 /// Set by the crates that start agents and terminals.
-const THREAD_ENV: &str = "T3CODE_THREAD_ID";
+const THREAD_ENV: &str = "VANISH_THREAD_ID";
 /// Set next to it on a tool server that an agent starts outside its own process group.
-const MCP_SERVER_ENV: &str = "T3CODE_MCP_SERVER";
+const MCP_SERVER_ENV: &str = "VANISH_MCP_SERVER";
 /// A browser that an agent drives listens for its tools only.
 const DEVTOOLS_ARGUMENT: &str = "--remote-debugging-port=";
 

@@ -9,7 +9,7 @@ Projects on disk for the Vanish server. Calls block; run them off the async runt
 | `paths`, `root`, `known` | `workspace/WorkspacePaths.ts`, `KnownWorkspaces.ts`, `hostDrivePath.ts` |
 | `files`, `media` | `workspace/WorkspaceFileSystem.ts`, `fileHeaderMimeType.ts` |
 | `entries`, `index`, `rank`, `content`, `gitfacts`, `grams` | `workspace/WorkspaceEntries.ts`, `WorkspaceSearchIndex.ts`, `IgnorePatterns.ts` |
-| `folders`, `project`, `favicon` | `WorkspaceFolders.ts`, `T3ProjectFileLoader.ts`, `ProjectFaviconResolver.ts` |
+| `folders`, `project`, `favicon` | `WorkspaceFolders.ts`, the loader of the project file, `ProjectFaviconResolver.ts` |
 | `attachments`, `assets`, `serve`, `signer`, `dimensions` | `attachmentStore.ts`, `assets/`, `MediaFile.ts`, `PayloadSigner.ts` |
 | `identity` | `project/RepositoryIdentityResolver.ts` |
 | `lease` | `workspaceLease.ts` |

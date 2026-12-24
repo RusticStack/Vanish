@@ -12,7 +12,8 @@ use vanish_workflows::time;
 
 fn fixture(name: &str) -> Value {
     let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
-    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    let recorded = std::fs::read_to_string(path).unwrap();
+    serde_json::from_str(&vanish_recordings::renamed(&recorded)).unwrap()
 }
 
 fn when(schedule: &Value) -> When {

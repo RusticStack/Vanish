@@ -33,7 +33,7 @@ const SAVE_EVERY: Duration = Duration::from_secs(2 * 60);
 const MAX_HELD: usize = 4096;
 /// Text deltas are given up after this many mismatches.
 const MAX_DELTA_RESYNCS: u32 = 2;
-const THREAD_PROTOCOL: (&str, &str) = ("x-t3-orchestration-protocol", "2");
+const THREAD_PROTOCOL: (&str, &str) = ("x-vanish-orchestration-protocol", "2");
 
 #[derive(Default)]
 pub(crate) struct ChatEntry {

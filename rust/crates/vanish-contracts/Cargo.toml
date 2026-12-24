@@ -17,3 +17,4 @@ vanish-contracts-derive = { path = "../vanish-contracts-derive" }
 
 [dev-dependencies]
 flate2 = "1"
+vanish-recordings = { path = "../vanish-recordings" }

@@ -245,7 +245,8 @@ impl Fake {
         std::fs::write(workspace.with_file_name("secret.txt"), "secret").unwrap();
         let copy = folder.path().join(script);
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-        std::fs::copy(fixtures.join(script), &copy).unwrap();
+        let recorded = std::fs::read_to_string(fixtures.join(script)).unwrap();
+        std::fs::write(&copy, vanish_recordings::renamed(&recorded)).unwrap();
         Self {
             folder,
             script: copy,
@@ -440,10 +441,10 @@ async fn a_resumed_session_keeps_its_settings() {
     let mut options = fake.options();
     options.resume = Some(SESSION.into());
     options.mcp_servers = vec![
-        json!({"type": "http", "name": "t3-code", "url": "http://127.0.0.1:1/mcp", "headers": []}),
+        json!({"type": "http", "name": "vanish", "url": "http://127.0.0.1:1/mcp", "headers": []}),
     ];
     options.own_mcp_tools = Some(vanish_acp::OwnMcpTools {
-        server: "t3-code".into(),
+        server: "vanish".into(),
         tools: ["link_pull_request".to_owned()].into(),
     });
     let (mut agent, info) = Agent::start(&options).await.unwrap();

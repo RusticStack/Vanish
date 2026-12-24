@@ -11,7 +11,7 @@ use std::path::Path;
 #[derive(Debug, thiserror::Error)]
 pub enum LockError {
     #[error(
-        "A T3 Code server already owns {dir}. Stop that server, or use a separate T3 home and pair \
+        "A Vanish server already owns {dir}. Stop that server, or use a separate Vanish home and pair \
          with it, then retry. No server was stopped."
     )]
     Owned { dir: String },
