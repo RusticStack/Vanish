@@ -76,6 +76,15 @@ function Rail(props: { children: JSX.Element }) {
   );
 }
 
+/** What the model can be told: beside the models, on a phone under them. */
+function Options(props: { children: JSX.Element }) {
+  return (
+    <If when={onPhone()} else={<View class="w-56 border-l border-border bg-muted"><ScrollArea contentClass="p-1">{props.children}</ScrollArea></View>}>
+      <View class="shrink-0 border-t border-border py-1">{props.children}</View>
+    </If>
+  );
+}
+
 export function ModelPicker(props: { data: Composing; disabled: boolean; onClosed: () => void }) {
   const open = signal(false);
   const tab = signal(FAVORITES);
@@ -312,8 +321,7 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
             </View>
           </If>
         </View>
-        <View class={onPhone() ? "max-h-60 border-t border-border" : "w-56 border-l border-border bg-muted"}>
-          <ScrollArea contentClass={onPhone() ? "py-1" : "p-1"}>
+        <Options>
             <If when={onPhone() ? reasoning() : undefined}>
               {(levels) => <OptionRow option={levels()} value={selection() ? optionValue(levels(), selection()!) : null} onChange={(value) => setOption(levels(), value)} />}
             </If>
@@ -352,8 +360,7 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
             <Each of={others()} key={(option) => option.id}>
               {(option) => <OptionRow option={option()} value={selection() ? optionValue(option(), selection()!) : null} onChange={(value) => setOption(option(), value)} />}
             </Each>
-          </ScrollArea>
-        </View>
+        </Options>
       </View>
     </Popover>
   );

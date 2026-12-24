@@ -102,3 +102,17 @@ test("a new chat", async () => {
   await app.waitFor("What should we build in");
   await shot(app, "new-chat");
 }, SLOW);
+
+test("every settings page", async () => {
+  const app = await start("./chat-app.tsx");
+  await app.press("role:tab[Settings]");
+  for (const page of ["General", "Appearance", "Notifications", "Chat", "Diffs", "Providers", "Tools", "Threads", "Scheduled tasks", "Projects", "Source control", "Worktrees", "Environments", "Maintenance", "Diagnostics", "Archive", "About"]) {
+    if (!app.shows(page)) continue;
+    await app.press(page);
+    await app.waitFor(`role:header[${page}]`);
+    await app.wait(150);
+    await shot(app, `settings-${page.toLowerCase().replaceAll(" ", "-")}`);
+    await app.press("label:Go back");
+    await app.waitFor("role:tab[Settings]");
+  }
+}, SLOW);
