@@ -1,6 +1,5 @@
-//! Which bytes of terminal output are kept as history, and where the parser of a replaying
-//! terminal stands. Mirrors the sanitizer of `terminal/Manager.ts` and the helpers of
-//! `contracts/src/terminal.ts` byte for byte.
+//! Which bytes of terminal output are kept as history, and where the parser of a replaying terminal
+//! stands.
 
 use std::borrow::Cow;
 

@@ -90,14 +90,33 @@ fn is_untouched(root: &Path) -> std::io::Result<bool> {
     Ok(true)
 }
 
+/// When the file was made, which the standard library cannot tell with musl.
+#[cfg(target_os = "linux")]
+fn created(file: &Path) -> std::io::Result<SystemTime> {
+    use rustix::fs::{AtFlags, CWD, StatxFlags, statx};
+    let info = statx(CWD, file, AtFlags::empty(), StatxFlags::BTIME)?;
+    let seconds = u64::try_from(info.stx_btime.tv_sec).ok();
+    match seconds.filter(|_| info.stx_mask & StatxFlags::BTIME.bits() != 0) {
+        Some(seconds) => {
+            Ok(SystemTime::UNIX_EPOCH + Duration::new(seconds, info.stx_btime.tv_nsec))
+        }
+        None => Err(std::io::ErrorKind::Unsupported.into()),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn created(file: &Path) -> std::io::Result<SystemTime> {
+    std::fs::metadata(file)?.created()
+}
+
 /// Removes the saved session of a finished request, so that it is no chat of the user's. Only
 /// files that appeared `since` the request began are ours.
 async fn forget(data: &Path, session: &str, since: SystemTime) -> std::io::Result<()> {
     let mut ours = Vec::new();
     for kind in ["db", "db-wal", "db-shm", "db-journal", "meta"] {
         let path = data.join("conversations").join(format!("{session}.{kind}"));
-        if let Ok(info) = tokio::fs::metadata(&path).await {
-            if info.created()? < since {
+        if path.is_file() {
+            if created(&path)? < since {
                 return Ok(());
             }
             ours.push(path);

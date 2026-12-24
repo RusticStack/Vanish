@@ -100,6 +100,21 @@ test("a link opens what it names and nothing else", async () => {
   await app.waitFor("role:header[About]");
 });
 
+test("a link can carry a text, which waits in the message and takes nobody's words", async () => {
+  const app = await start();
+  await app.waitFor("Refactor the event queue");
+  await app.openWithUrl("vanish://new?prompt=Write%20the%20notes");
+  await app.waitUntil(() => app.value("label:Message") === "Write the notes");
+  await app.openWithUrl("vanish://thread/local/docs?prompt=Check%20the%20links");
+  await app.waitFor("role:header[Write the setup guide]");
+  await app.waitUntil(() => app.value("label:Message") === "Check the links");
+  await app.openWithUrl("vanish://thread/local/docs?prompt=Something%20else");
+  await app.waitFor("Linked prompt ready");
+  expect(app.value("label:Message")).toBe("Check the links");
+  await app.press("role:button[Replace draft]");
+  await app.waitUntil(() => app.value("label:Message") === "Something else");
+});
+
 test("what is typed is saved as it is typed", async () => {
   const app = await start();
   await app.waitFor("Refactor the event queue");

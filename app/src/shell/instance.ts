@@ -1,5 +1,5 @@
 // The state of an instance that lives in Rust.
-import { signal, type Accessor } from "nsh";
+import { cleanup, signal, type Accessor } from "nsh";
 
 export interface InstanceState<T> {
   state: Accessor<T>;
@@ -24,4 +24,11 @@ export function instanceState<T>(rust: { onChange(hear: () => void): unknown; di
       rust.dispose();
     },
   };
+}
+
+/** What an instance says now, while the caller lives. */
+export function followInstance<T>(rust: { now(): T; onChange(hear: () => void): unknown; dispose(): void }): Accessor<T> {
+  const { state, end } = instanceState(rust, () => rust.now());
+  cleanup(end);
+  return state;
 }

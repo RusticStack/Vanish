@@ -9,18 +9,21 @@ use vanish_contracts::{
 };
 
 use super::links::file_link;
-use super::models::{Selection, provider, workspace};
+use super::models::{Selection, provider, providers, workspace};
 use super::records::thread_link;
 use crate::chat::ChatData;
+use crate::sidebar::is_scratch;
 use crate::{Id, ServerConfig, ServerSnapshot, ThreadShell};
 
 /// Files and folders asked for at once.
 pub const MAX_FILES: u64 = 80;
 const MAX_THREADS: usize = 5;
+const MAX_MODELS: usize = 5;
+const MAX_PROJECTS: usize = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Marker {
-    /// `@`: files, folders and chats.
+    /// `@`: files, folders, chats, projects and models.
     Mention,
     /// `$`: skills.
     Skill,
@@ -33,6 +36,7 @@ pub enum SuggestionKind {
     File,
     Folder,
     Thread,
+    Model,
     Skill,
     /// A command of the provider.
     Command,
@@ -48,6 +52,8 @@ pub enum AppAction {
     Fork,
     Clear,
     Secret,
+    /// Shows how much is left of the account.
+    Limits,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,6 +79,8 @@ pub struct Place<'a> {
     pub selection: Option<&'a Selection>,
     /// The folder the agent works in.
     pub folder: Option<&'a str>,
+    /// Skills are listed after `/` too.
+    pub skills_are_commands: bool,
 }
 
 /// The scores of a match: smaller is better.
@@ -277,6 +285,18 @@ fn app_commands(place: Place<'_>) -> Vec<Suggestion> {
         }
         found.extend([side, fork, clear]);
     }
+    let provider = place
+        .config
+        .zip(place.selection)
+        .and_then(|(config, selection)| provider(config, &selection.instance));
+    let limits = provider.and_then(|provider| provider.usage_limits.as_ref());
+    if limits.is_some_and(|limits| !limits.windows.is_empty()) {
+        found.push(app_command(
+            "usage-limits",
+            "Show how much is left of this account",
+            AppAction::Limits,
+        ));
+    }
     found.push(app_command(
         "secret",
         "Add a key or password, kept out of the chat",
@@ -347,6 +367,7 @@ pub fn suggest(place: Place<'_>, marker: Marker, query: &str, at_start: bool) ->
     if at_start {
         let names: HashSet<String> = skills
             .iter()
+            .filter(|_| place.skills_are_commands)
             .map(|skill| lower(Some(&skill.name)))
             .collect();
         let started = place.chat.is_some_and(|chat| !chat.runs.is_empty());
@@ -354,16 +375,27 @@ pub fn suggest(place: Place<'_>, marker: Marker, query: &str, at_start: bool) ->
         found.extend(
             own.iter()
                 // The app has its own of these; a skill is listed as a skill.
-                .filter(|command| !matches!(command.name.as_str(), "fork" | "clear" | "model"))
+                .filter(|command| {
+                    !matches!(
+                        command.name.as_str(),
+                        "fork" | "clear" | "model" | "usage-limits"
+                    )
+                })
                 .filter(|command| command.name != "compact" || started)
                 .filter(|command| !names.contains(&lower(Some(&command.name))))
                 .map(provider_command),
         );
     } else {
-        found
-            .retain(|command| matches!(command.action, Some(AppAction::Model | AppAction::Secret)));
+        found.retain(|command| {
+            !matches!(
+                command.action,
+                Some(AppAction::Side | AppAction::Fork | AppAction::Clear)
+            )
+        });
     }
-    found.extend(skills.iter().map(|skill| skill_suggestion(skill)));
+    if place.skills_are_commands {
+        found.extend(skills.iter().map(|skill| skill_suggestion(skill)));
+    }
     if query.is_empty() {
         return found;
     }
@@ -389,11 +421,11 @@ fn is_listed(thread: &ThreadShell) -> bool {
         && !matches!(thread.handoff, Some(Handoff::Departed(_)))
 }
 
-/// The chats whose title has every word of the query, on all machines. The newest come first.
+/// The chats whose title has every word of the query, the newest first. An agent reads only those
+/// of its own server.
 #[must_use]
 pub fn suggest_threads(
-    servers: &[std::sync::Arc<ServerSnapshot>],
-    here: &crate::ServerKey,
+    server: &ServerSnapshot,
     current: Option<&Id>,
     query: &str,
 ) -> Vec<Suggestion> {
@@ -403,38 +435,31 @@ pub fn suggest_threads(
         return Vec::new();
     }
     let mut found = Vec::new();
-    for server in servers {
-        let local = server.key == *here;
-        for (id, thread) in server.chats.threads.iter() {
-            if (local && Some(id) == current) || !is_listed(thread) {
-                continue;
-            }
-            let title = thread.title.to_lowercase();
-            if !words.iter().all(|word| title.contains(word)) {
-                continue;
-            }
-            let kind = if thread.lineage.side_chat == Some(true) {
-                "Side chat"
-            } else {
-                "Chat"
-            };
-            let suggestion = Suggestion {
-                id: format!("thread/{}/{id}", server.key),
-                kind: SuggestionKind::Thread,
-                label: thread.title.clone(),
-                detail: Some(if local {
-                    kind.to_owned()
-                } else {
-                    format!("{kind} on {}", server.label)
-                }),
-                badge: None,
-                insert: thread_link(id, &thread.title),
-                action: None,
-                disabled: None,
-            };
-            let starts = title.starts_with(words[0]);
-            found.push(((!starts, -thread.updated_at.epoch_millis()), suggestion));
+    for (id, thread) in server.chats.threads.iter() {
+        if Some(id) == current || !is_listed(thread) {
+            continue;
         }
+        let title = thread.title.to_lowercase();
+        if !words.iter().all(|word| title.contains(word)) {
+            continue;
+        }
+        let kind = if thread.lineage.side_chat == Some(true) {
+            "Side chat"
+        } else {
+            "Chat"
+        };
+        let suggestion = Suggestion {
+            id: format!("thread/{id}"),
+            kind: SuggestionKind::Thread,
+            label: thread.title.clone(),
+            detail: Some(kind.to_owned()),
+            badge: None,
+            insert: thread_link(id, &thread.title),
+            action: None,
+            disabled: None,
+        };
+        let starts = title.starts_with(words[0]);
+        found.push(((!starts, -thread.updated_at.epoch_millis()), suggestion));
     }
     found.sort_by_key(|(order, _)| *order);
     found.truncate(MAX_THREADS);
@@ -442,6 +467,97 @@ pub fn suggest_threads(
         .into_iter()
         .map(|(_, suggestion)| suggestion)
         .collect()
+}
+
+fn best(mut found: Vec<(usize, Suggestion)>, most: usize) -> Vec<Suggestion> {
+    found.sort_by_key(|(score, _)| *score);
+    found.truncate(most);
+    found
+        .into_iter()
+        .map(|(_, suggestion)| suggestion)
+        .collect()
+}
+
+/// The file of a skill of the chosen account.
+#[must_use]
+pub fn skill_file(config: &ServerConfig, selection: &Selection, name: &str) -> Option<String> {
+    let skills = &provider(config, &selection.instance)?.skills;
+    let skill = skills.iter().find(|skill| skill.name == name)?;
+    // One that the agent keeps in memory has an address in place of a file.
+    (!skill.path.contains("://")).then(|| skill.path.clone())
+}
+
+/// Other projects of the server, by their folders.
+#[must_use]
+pub fn suggest_projects(
+    server: &ServerSnapshot,
+    current: Option<&Id>,
+    query: &str,
+) -> Vec<Suggestion> {
+    let query = query.trim().to_lowercase();
+    let projects = server.chats.projects.iter().filter(|(id, project)| {
+        Some(*id) != current && !is_scratch(server, &project.workspace_root)
+    });
+    let found = projects.filter_map(|(id, project)| {
+        let root = &project.workspace_root;
+        let suggestion = Suggestion {
+            id: format!("project/{id}"),
+            kind: SuggestionKind::Folder,
+            label: project.title.clone(),
+            detail: Some(root.clone()),
+            badge: Some("Project".to_owned()),
+            insert: file_link(root),
+            action: None,
+            disabled: None,
+        };
+        Some((
+            score(&project.title.to_lowercase(), &query, &NAME)?,
+            suggestion,
+        ))
+    });
+    best(found.collect(), MAX_PROJECTS)
+}
+
+/// Models that work now, as an agent names them to hand work over.
+#[must_use]
+pub fn suggest_models(
+    config: &ServerConfig,
+    project: Option<&str>,
+    query: &str,
+) -> Vec<Suggestion> {
+    let query = query.trim().to_lowercase();
+    let mut found = Vec::new();
+    for account in providers(config, project, None) {
+        if account.problem.is_some() {
+            continue;
+        }
+        for model in account.models.iter().filter(|model| !model.is_legacy) {
+            let scores = [
+                score(&model.name.to_lowercase(), &query, &NAME),
+                score(&model.slug.to_lowercase(), &query, &LABEL),
+            ];
+            let Some(score) = scores
+                .into_iter()
+                .flatten()
+                .min()
+                .filter(|score| *score < 100)
+            else {
+                continue;
+            };
+            let suggestion = Suggestion {
+                id: format!("model/{}/{}", account.instance, model.slug),
+                kind: SuggestionKind::Model,
+                label: model.name.clone(),
+                detail: Some(account.label.clone()),
+                badge: None,
+                insert: format!("model:{}/{}", account.instance, model.slug),
+                action: None,
+                disabled: None,
+            };
+            found.push((score, suggestion));
+        }
+    }
+    best(found, MAX_MODELS)
 }
 
 /// The files and folders that the server found, as it ranked them.

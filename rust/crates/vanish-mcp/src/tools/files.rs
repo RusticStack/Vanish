@@ -1,4 +1,4 @@
-//! Attachments: uploads of this chat, and a message that carries some (`toolkits/attachment`).
+//! Attachments: uploads of this chat, and a message that carries some.
 
 use serde::Deserialize;
 use serde_json::{Map, Value, json};

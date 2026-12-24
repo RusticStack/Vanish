@@ -85,14 +85,11 @@ fn named(text: &str) -> Vec<Range<usize>> {
     while let Some(rest) = text.get(from..) {
         let quote = rest.find(['"', '\'', '`']);
         let unquoted = rest.get(..quote.unwrap_or(rest.len())).unwrap_or_default();
-        let address = unquoted
-            .match_indices('(')
-            .map(|(at, _)| at)
-            .find(|at| {
-                at.checked_sub(3)
-                    .and_then(|start| rest.get(start..*at))
-                    .is_some_and(|name| name.eq_ignore_ascii_case("url"))
-            });
+        let address = unquoted.match_indices('(').map(|(at, _)| at).find(|at| {
+            at.checked_sub(3)
+                .and_then(|start| rest.get(start..*at))
+                .is_some_and(|name| name.eq_ignore_ascii_case("url"))
+        });
         let (start, ends): (usize, &[char]) = if let Some(at) = address {
             let after = rest.get(at + 1..).unwrap_or_default();
             let space = after.len() - after.trim_start().len();
@@ -226,9 +223,7 @@ fn is_image(bytes: &[u8]) -> bool {
         || (bytes.starts_with(b"BM") && at(6..10) == [0; 4])
         || (bytes.starts_with(b"RIFF") && at(8..12) == b"WEBP")
         || (at(4..8) == b"ftyp" && [&b"avif"[..], b"avis", b"mif1"].contains(&at(8..12)))
-        || is_svg(&String::from_utf8_lossy(
-            bytes.get(..4096).unwrap_or(bytes),
-        ))
+        || is_svg(&String::from_utf8_lossy(bytes.get(..4096).unwrap_or(bytes)))
 }
 
 /// What follows a doctype: its declarations, in brackets, have quotes and ends of their own.
@@ -262,9 +257,9 @@ fn is_svg(text: &str) -> bool {
         } else if let Some(inside) = without(rest, "<!doctype") {
             after_doctype(inside)
         } else {
-            return rest.strip_prefix("<svg").is_some_and(|after| {
-                after.starts_with([' ', '\t', '\r', '\n', '/', '>'])
-            });
+            return rest
+                .strip_prefix("<svg")
+                .is_some_and(|after| after.starts_with([' ', '\t', '\r', '\n', '/', '>']));
         };
         match after {
             Some(after) => rest = after,
@@ -336,7 +331,7 @@ pub(super) fn inline(
         match bytes_of(file, MAX_IMAGE_BYTES) {
             Ok(Some(bytes)) if is_image(&bytes) => {
                 let image = format!("{}{}", prefix(path), STANDARD.encode(&bytes));
-                images.insert(path, Some(image));
+                images.insert(*path, Some(image));
             }
             Ok(None) => return Err(too_large(path, MAX_IMAGE_BYTES + 1)),
             _ => {}

@@ -8,6 +8,7 @@ use vanish_contracts::DateTimeUtc;
 
 use super::*;
 use crate::chat::ChatData;
+use crate::shell::Threads;
 use crate::{ChatKey, ChatSnapshot, ServerConfig, ServerKey, SyncStatus};
 
 const FIRST: usize = 0;
@@ -416,6 +417,69 @@ fn a_usage_limit_offers_to_wait_and_reads_differently_after_the_reset() {
 }
 
 #[test]
+fn a_reached_limit_never_moves_a_new_chat_to_another_account() {
+    let now = at("2026-12-24T00:00:00.000Z");
+    let reset = "2026-12-24T03:00:00.000Z";
+    let mut settings = config();
+    let limited = claude(&mut settings);
+    limited["usageLimits"] = json!({
+        "checkedAt": "2026-12-23T23:00:00.000Z",
+        "windows": [{
+            "id": "five_hour",
+            "kind": "session",
+            "label": "5 hours",
+            "usedPercent": 100,
+            "resetsAt": reset,
+        }],
+    });
+    let mut other = settings["providers"][1].clone();
+    other["instanceId"] = "claude-second".into();
+    other.as_object_mut().unwrap().remove("usageLimits");
+    settings["providers"] = json!([settings["providers"][1], other]);
+    settings["settings"]["fallbackModelSelection"] =
+        json!({ "instanceId": "claude-second", "model": "claude-opus-5-6" });
+
+    // Nothing was chosen, then the limited account is the default.
+    for default in [
+        Value::Null,
+        json!({ "instanceId": "claudeAgent", "model": "claude-opus-5-6" }),
+    ] {
+        settings["settings"]["defaultModelSelection"] = default;
+        let config = server(settings.clone());
+        let taken = default_selection(&config, None, &Threads::default(), None).unwrap();
+        assert_eq!(taken.instance, "claudeAgent");
+
+        let (found, next) = notices(None, Some(&config), Some(&taken), "test-pc", now);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].title, "Claude has reached its usage limit");
+        assert_eq!(
+            found[0].detail,
+            Detail::Time {
+                before: "Resets",
+                at: at(reset)
+            }
+        );
+        assert_eq!(next, Some(at(reset)));
+        let after = notices(None, Some(&config), Some(&taken), "test-pc", at(reset));
+        assert_eq!(after, (Vec::new(), None));
+    }
+}
+
+#[test]
+fn a_new_chat_goes_on_with_the_model_of_the_open_one_unless_a_default_is_set() {
+    let mut settings = config();
+    let open = chosen("claudeAgent", "claude-opus-5-6");
+    let taken = |settings: &Value| {
+        let config = server(settings.clone());
+        default_selection(&config, None, &Threads::default(), Some(&open)).unwrap()
+    };
+    assert_eq!(taken(&settings), open);
+    settings["settings"]["defaultModelSelection"] =
+        json!({ "instanceId": "codex", "model": "gpt-5.6-sol" });
+    assert_eq!(taken(&settings).instance, "codex");
+}
+
+#[test]
 fn an_account_says_in_the_words_of_this_app_why_it_cannot_work() {
     let mut settings = config();
     claude(&mut settings);
@@ -443,7 +507,17 @@ fn an_account_says_in_the_words_of_this_app_why_it_cannot_work() {
     let problem = listed.iter().find_map(|account| account.problem.clone());
     assert_eq!(problem.as_deref(), Some("Vanish could not start Claude."));
 
+    let offers = |settings: &Value| {
+        let choice = chosen("claudeAgent", "claude-opus-5-6");
+        let config = server(settings.clone());
+        let (found, _) = notices(None, Some(&config), Some(&choice), "test-pc", 0);
+        let actions = found[0].actions.iter().map(|(action, _)| action.name());
+        actions.collect::<Vec<_>>()
+    };
+    assert_eq!(offers(&settings), ["set-up", "check-again"]);
+
     settings["providers"][1]["enabled"] = false.into();
+    assert_eq!(offers(&settings), ["set-up"]);
     assert_eq!(
         title(&settings).as_deref(),
         Some("Claude is turned off on test-pc")
@@ -504,6 +578,7 @@ fn commands_match_by_name_first_and_name_why_they_cannot_run() {
         config: Some(&settings),
         selection: Some(&choice),
         folder: None,
+        skills_are_commands: true,
     };
     let ids = |found: Vec<Suggestion>| -> Vec<String> { found.into_iter().map(|s| s.id).collect() };
 
@@ -515,6 +590,11 @@ fn commands_match_by_name_first_and_name_why_they_cannot_run() {
     // In the middle of a text only what does not need the whole message.
     let inside = ids(suggest(place(&started), Marker::Command, "", false));
     assert_eq!(inside, ["app/model", "app/secret", "skill/code-review"]);
+
+    let mut alone = place(&started);
+    alone.skills_are_commands = false;
+    let found = ids(suggest(alone, Marker::Command, "review", true));
+    assert_eq!(found, ["command/review"]);
 
     let found = suggest(place(&empty), Marker::Command, "side", true);
     assert_eq!(found[0].insert, "/side");

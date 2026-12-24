@@ -104,7 +104,7 @@ mod tests {
         for name in ["codex", "claude", "agy"] {
             for place in [&folder, &owner] {
                 fs::create_dir_all(place.join("home")).unwrap();
-                fs::write(place.join(format!("{name}{suffix}")), "").unwrap();
+                process::write_empty_program(&place.join(format!("{name}{suffix}")));
             }
         }
         let text = |path: &Path| path.to_str().unwrap().to_owned();

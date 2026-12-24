@@ -9,14 +9,23 @@ mod word;
 use std::fs::{self, File};
 use std::io::{BufReader, Read, Seek};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 use package::Package;
 
 /// A larger file is not read.
 const MAX_FILE: u64 = 16 * 1024 * 1024;
-/// A small archive must not expand without bound.
-const MAX_EXPANDED: u64 = 64 * 1024 * 1024;
+/// What may come out of the archive, of all parts together: a small file can expand without bound,
+/// and one part can be named many times.
+const MAX_READ: u64 = 64 * 1024 * 1024;
+const MAX_TIME: Duration = Duration::from_secs(15);
 const MAX_TEXT: usize = 1024 * 1024;
+/// Of a table.
+const MAX_COLUMNS: usize = 512;
+
+/// One document can take a few hundred megabytes for a moment.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -30,6 +39,10 @@ pub enum Error {
     Missing(&'static str),
     #[error("the document is too large")]
     TooLarge,
+    #[error("the document nests too deep")]
+    TooDeep,
+    #[error("the document takes too long to read")]
+    TooSlow,
     #[error("the document has no text")]
     Empty,
 }
@@ -61,25 +74,29 @@ impl Format {
 #[derive(Default)]
 struct Text {
     text: String,
+    /// Something was left out for its size.
     is_cut: bool,
     has_empty_formulas: bool,
 }
 
 impl Text {
-    /// Adds a block after an empty line. False when there is no more room.
-    fn block(&mut self, block: &str) -> bool {
+    fn is_full(&self) -> bool {
+        self.text.len() >= MAX_TEXT
+    }
+
+    /// Adds a block after an empty line.
+    fn block(&mut self, block: &str) {
         let block = block.trim_end();
-        if block.is_empty() || self.is_cut {
-            return !self.is_cut;
+        if block.is_empty() {
+            return;
         }
         if !self.text.is_empty() {
             self.text.push_str("\n\n");
         }
         let room = MAX_TEXT.saturating_sub(self.text.len());
-        self.is_cut = block.len() > room;
+        self.is_cut |= block.len() > room;
         self.text
             .push_str(&block[..block.floor_char_boundary(room)]);
-        !self.is_cut
     }
 }
 
@@ -119,7 +136,10 @@ pub fn write_text(document: &Path, format: Format, target: &Path) -> Result<(), 
     if file.metadata()?.len() > MAX_FILE {
         return Err(Error::TooLarge);
     }
-    let text = text(BufReader::new(file), format)?;
+    let text = {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+        text(BufReader::new(file), format)?
+    };
     let mut unfinished = target.as_os_str().to_owned();
     unfinished.push(".part");
     let unfinished = PathBuf::from(unfinished);

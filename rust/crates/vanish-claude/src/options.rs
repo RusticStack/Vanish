@@ -57,12 +57,16 @@ pub struct SessionOptions {
     pub account: Account,
     /// The user's installed `claude`; see [`crate::executable::resolve`].
     pub executable: PathBuf,
+    /// Come before all others, for an `executable` that starts the program of its last argument.
+    pub executable_args: Vec<String>,
     pub cwd: Option<PathBuf>,
     pub model: String,
     pub start: SessionStart,
     pub effort: Option<String>,
     pub permission_mode: PermissionMode,
     pub title: Option<String>,
+    /// Predict the user's next message after each turn.
+    pub prompt_suggestions: bool,
     /// Appended to Claude Code's own system prompt.
     pub append_system_prompt: Option<String>,
     pub additional_directories: Vec<PathBuf>,
@@ -105,12 +109,14 @@ impl SessionOptions {
         Self {
             account,
             executable,
+            executable_args: Vec::new(),
             model: model.into(),
             start,
             cwd: None,
             effort: None,
             permission_mode: PermissionMode::Default,
             title: None,
+            prompt_suggestions: false,
             append_system_prompt: None,
             additional_directories: Vec::new(),
             tools: None,
@@ -138,6 +144,9 @@ impl SessionOptions {
             options.insert(key.to_owned(), value);
         };
         set("pathToClaudeCodeExecutable", json!(self.executable));
+        if !self.executable_args.is_empty() {
+            set("executableArgs", json!(self.executable_args));
+        }
         let mut env = self.account.environment();
         env.extend(self.env.iter().cloned());
         set("env", json!(env));
@@ -154,7 +163,7 @@ impl SessionOptions {
             ),
         );
         set("includePartialMessages", json!(true));
-        set("promptSuggestions", json!(false));
+        set("promptSuggestions", json!(self.prompt_suggestions));
         // Keeps server headers and plugin paths off the command line.
         set("mcpServersDelivery", json!("initialize"));
         set("pluginDelivery", json!("initialize"));

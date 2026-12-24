@@ -231,6 +231,7 @@ fn row(timeline: &Timeline, r: &Row) -> Value {
             json!({"render": {
                 "attachmentId": &*h.attachment_id, "title": &*h.title, "height": h.height,
                 "heights": (!h.heights.is_empty()).then_some(&h.heights),
+                "pictures": (!h.pictures.is_empty()).then(|| h.pictures.len()),
             }}),
         ),
         RowKind::SentMessage(text) => ("sent-message", json!({"text": &**text})),

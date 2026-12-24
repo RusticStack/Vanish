@@ -709,6 +709,39 @@ pub enum SidebarGrouping {
     Separate,
 }
 
+impl From<SidebarGrouping> for side::GroupingMode {
+    fn from(grouping: SidebarGrouping) -> Self {
+        match grouping {
+            SidebarGrouping::Repository => Self::Repository,
+            SidebarGrouping::RepositoryPath => Self::RepositoryPath,
+            SidebarGrouping::Separate => Self::Separate,
+        }
+    }
+}
+
+/// What holds for one checkout in place of the choice for all.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarGroupingRule {
+    /// The checkout, as `ProjectDetails.group` names it.
+    pub checkout: String,
+    /// Which others it is one project with.
+    pub grouping: SidebarGrouping,
+}
+
+/// Which checkouts are one project, by the choice for all and the rules for single ones.
+pub fn project_grouping(
+    all: SidebarGrouping,
+    rules: &[SidebarGroupingRule],
+) -> side::ProjectGrouping {
+    side::ProjectGrouping {
+        mode: all.into(),
+        overrides: rules
+            .iter()
+            .map(|rule| (rule.checkout.as_str().into(), rule.grouping.into()))
+            .collect(),
+    }
+}
+
 /// An unsent new chat as the app keeps it.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SidebarUnsent {
@@ -761,6 +794,8 @@ pub struct SidebarOptions {
     pub working_shelf: bool,
     /// Which checkouts are one project.
     pub grouping: SidebarGrouping,
+    /// The checkouts it does not hold for.
+    pub grouping_rules: Vec<SidebarGroupingRule>,
     /// Unsent new chats.
     pub drafts: Vec<SidebarUnsent>,
 }
@@ -791,14 +826,7 @@ impl SidebarOptions {
                 two_lines: self.two_lines,
             }),
             working_shelf: self.working_shelf,
-            grouping: side::ProjectGrouping {
-                mode: match self.grouping {
-                    SidebarGrouping::Repository => side::GroupingMode::Repository,
-                    SidebarGrouping::RepositoryPath => side::GroupingMode::RepositoryPath,
-                    SidebarGrouping::Separate => side::GroupingMode::Separate,
-                },
-                ..side::ProjectGrouping::default()
-            },
+            grouping: project_grouping(self.grouping, &self.grouping_rules),
             drafts: self
                 .drafts
                 .iter()
@@ -850,6 +878,7 @@ impl Default for SidebarOptions {
             expanded_projects: Vec::new(),
             working_shelf: false,
             grouping: SidebarGrouping::Repository,
+            grouping_rules: Vec::new(),
             drafts: Vec::new(),
         }
     }
@@ -918,6 +947,10 @@ pub struct SidebarMenu {
     pub branch: Option<String>,
     /// The folder a single thread works in.
     pub path: Option<String>,
+    /// The worktree of a single thread; null for one in the project's own folder.
+    pub worktree: Option<String>,
+    /// The server settles a single thread by itself after a while.
+    pub auto_settles: bool,
     /// A single thread can move to another project.
     pub can_move: bool,
     /// The folder of a single chat without a project can become one.
@@ -952,6 +985,8 @@ impl From<side::Menu> for SidebarMenu {
                 .is_some_and(|single| single.can_become_project),
             branch: single.as_ref().and_then(|single| single.branch.clone()),
             path: single.as_ref().and_then(|single| single.path.clone()),
+            worktree: single.as_ref().and_then(|single| single.worktree.clone()),
+            auto_settles: single.as_ref().is_some_and(|single| single.auto_settles),
             title: single.map(|single| single.title).unwrap_or_default(),
         }
     }
@@ -1046,6 +1081,8 @@ pub enum SidebarVerb {
     Delete,
     Group,
     Ungroup,
+    AutoSettle,
+    NeverSettle,
 }
 
 /// What to do with threads, and what that needs.

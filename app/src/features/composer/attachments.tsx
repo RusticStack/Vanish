@@ -6,7 +6,7 @@ import type { DraftContext } from "../../shell/api";
 import type { Attachment } from "./data";
 import { sizeText } from "./logic";
 
-function Tile(props: { attachment: Attachment; onRemove: () => void; onRetry: () => void }) {
+function Tile(props: { attachment: Attachment; onOpen: () => void; onRemove: () => void; onRetry: () => void }) {
   const file = () => props.attachment;
   const failed = () => file().state === "failed";
   const note = () =>
@@ -33,18 +33,11 @@ function Tile(props: { attachment: Attachment; onRemove: () => void; onRetry: ()
         }
       >
         {(preview) => (
-          <Popover
-            placement="top"
-            align="start"
-            padding="none"
-            trigger={
-              <Press class={cx("size-11.5 overflow-hidden rounded-l-lg", focusRing)} accessibilityLabel={`Preview ${file().name}`}>
-                <Image src={preview()} class="size-11.5" />
-              </Press>
-            }
-          >
-            <Image src={preview()} class="h-96 w-128 rounded-lg object-contain" />
-          </Popover>
+          <Press class={cx("size-11.5 items-center justify-center overflow-hidden rounded-l-lg", focusRing)} accessibilityLabel={`${file().kind === "image" ? "Preview" : "Play"} ${file().name}`} onPress={props.onOpen}>
+            <If when={file().kind === "image"} else={<Icon name="play" />}>
+              <Image src={preview()} class="size-11.5" />
+            </If>
+          </Press>
         )}
       </If>
       <View class="min-w-0 shrink">
@@ -58,11 +51,12 @@ function Tile(props: { attachment: Attachment; onRemove: () => void; onRetry: ()
   );
 }
 
-const contextIcons: Record<DraftContext["kind"], IconName> = { "review-comment": "message-square-text", terminal: "square-terminal", mention: "file", "preview-annotation": "globe" };
+const contextIcons: Record<DraftContext["kind"], IconName> = { "review-comment": "message-square-text", terminal: "square-terminal", mention: "file", "preview-annotation": "globe", response: "reply" };
 
 function ContextDetails(props: { context: DraftContext }) {
   const context = props.context;
   if (context.kind === "mention") return <Text class="text-xs text-popover-foreground">{context.path}</Text>;
+  if (context.kind === "response") return <Text class="line-clamp-6 text-sm text-popover-foreground">{context.citation.text}</Text>;
   if (context.kind === "preview-annotation")
     return (
       <View class="gap-2">
@@ -113,6 +107,7 @@ function ContextChip(props: { context: DraftContext; onRemove: () => void }) {
 export function AttachmentStrip(props: {
   attachments: readonly Attachment[];
   contexts: readonly DraftContext[];
+  onOpen: (id: string) => void;
   onRemove: (id: string) => void;
   onRetry: (id: string) => void;
   onRemoveContext: (id: string) => void;
@@ -122,7 +117,7 @@ export function AttachmentStrip(props: {
       <View style={{ maxHeight: 128 }}>
         <ScrollArea class="shrink" contentClass="flex-row flex-wrap items-center gap-2 px-3 pt-3">
           <Each of={props.attachments} key={(attachment) => attachment.id}>
-            {(attachment) => <Tile attachment={attachment()} onRemove={() => props.onRemove(attachment().id)} onRetry={() => props.onRetry(attachment().id)} />}
+            {(attachment) => <Tile attachment={attachment()} onOpen={() => props.onOpen(attachment().id)} onRemove={() => props.onRemove(attachment().id)} onRetry={() => props.onRetry(attachment().id)} />}
           </Each>
           <Each of={props.contexts} key={(context) => context.id}>
             {(context) => <ContextChip context={context()} onRemove={() => props.onRemoveContext(context().id)} />}

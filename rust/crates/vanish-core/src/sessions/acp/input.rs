@@ -25,7 +25,7 @@ const PLAN_MODE: &str = "## Vanish interaction mode: Plan
 
 Investigate with read-only actions and do not edit files or otherwise execute the implementation. Resolve discoverable facts before asking questions. When the requirements are decision complete, return a concrete implementation plan and do not start implementing it. Treat this mode as active until Vanish supplies a different interaction-mode instruction.";
 /// agy names every declared tool in each request, so most tools are only found by a search.
-const DEFERRED_TOOLS: &str = "Deferred Vanish tools: only core orchestration tools, `tool_search`, and `tool_call` are declared directly. For any Vanish tool not declared directly (including `delegate_task` if omitted, or optional tools like `vanish_thread_*`, `vanish_project_*`, `vanish_worktree_*`, pull requests, `schedule_task`, `request_secret`, etc.), call `tool_search` to get its schema and `tool_call({ name, arguments })` to run it.";
+const DEFERRED_TOOLS: &str = "Deferred Vanish tools: only core orchestration tools, `tool_search`, and `tool_call` are declared directly. For any Vanish tool not declared directly (including `delegate_task` if omitted, or optional tools like `preview_*`, `html_preview`, `html_render`, `vanish_thread_*`, `vanish_project_*`, `vanish_worktree_*`, pull requests, `schedule_task`, `request_secret`, etc.), call `tool_search` to get its schema and `tool_call({ name, arguments })` to run it.";
 
 static SLASH_COMMAND: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"^/[^\s/]+(?:\s|$)").ok());

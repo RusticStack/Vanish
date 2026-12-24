@@ -1,5 +1,4 @@
-//! Delegated tasks, chats started in a batch, and what a turn does with its own work
-//! (`OrchestratorMcpService.ts`).
+//! Delegated tasks, chats started in a batch, and what a turn does with its own work.
 
 use std::time::Duration;
 

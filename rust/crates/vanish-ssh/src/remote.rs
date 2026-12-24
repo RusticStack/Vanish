@@ -5,6 +5,9 @@
 //! running server's socket, pid, log and lock). One data folder takes one server, so there is one
 //! per account on a host.
 //!
+//! What Claude needs is much bigger than the server. It is sent only when the caller asks for it,
+//! to `claude/` beside the program.
+//!
 //! A server started here listens on `ssh/server.sock` only. A TCP port on 127.0.0.1 would let
 //! every account and service of a shared host control it, since there is no sign-in.
 
@@ -31,7 +34,8 @@ pub enum Platform {
     LinuxArm64,
 }
 
-/// The server builds that can be installed, all of one version.
+/// The server builds that can be installed, all of one version. `claude.tar.zst` beside one of them
+/// is what Claude needs on that platform.
 #[derive(Debug, Clone)]
 pub struct ServerBinaries {
     /// An exact version such as `1.2.3`; it names a folder on the host.
@@ -47,6 +51,26 @@ impl ServerBinaries {
             Platform::LinuxArm64 => self.linux_arm64.as_deref(),
         }
     }
+
+    fn claude_for(&self, platform: Platform) -> Option<PathBuf> {
+        let archive = self
+            .for_platform(platform)?
+            .with_file_name("claude.tar.zst");
+        archive.is_file().then_some(archive)
+    }
+}
+
+/// How what Claude needs stands on a host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClaudeFiles {
+    /// There already.
+    Present,
+    /// Sent now. The server found none when it started.
+    Sent,
+    /// This Linux cannot run them; its server says why.
+    Unsupported,
+    /// This app has none, or the server there is not one of its own of this version.
+    NotOurs,
 }
 
 #[derive(Debug, Clone)]
@@ -163,6 +187,8 @@ say missing "$missing"
 [ -z "$missing" ] || exit 0
 file="$root/server/versions/$1/vanish-server"
 if [ -x "$file" ] && sum=$(sha256sum < "$file" 2>/dev/null); then say installed "${sum%% *}"; fi
+say claude "$(cat "${file%/*}/claude/.archive-sha256" 2>/dev/null || true)"
+if [ -e /lib64/ld-linux-x86-64.so.2 ] || [ -e /lib/ld-linux-aarch64.so.1 ]; then say glibc yes; fi
 if managed; then
   say running "$mpid"
   say version "$(rd version)"
@@ -174,7 +200,10 @@ elif external; then
 fi
 "#;
 
-/// Arguments: version, sha, launcher, pid to replace, start ticks.
+/// Arguments: version, sha, launcher, pid to replace, start ticks. A server that is to be replaced
+/// ends when none of its agents works, at once in the usual case. Until then it is used as it is,
+/// and the connection after its end starts the new one. One that does not know the request is
+/// stopped.
 const START: &str = r#"mkdir -p "$st"
 chmod 700 "$st"
 lock
@@ -182,6 +211,11 @@ bin="$root/server/versions/$1/vanish-server"
 report() { say kind "$1"; say version "$2"; }
 if managed; then
   if [ "$mpid" = "$4" ]; then
+    if [ -x "$bin" ] && "$bin" end-when-idle "$sock" 9>&- </dev/null >/dev/null 2>&1; then
+      i=0
+      while ours "$mpid" "$(rd bin)" && [ "$i" -lt 20 ]; do sleep 0.1; i=$((i + 1)); done
+      if ours "$mpid" "$(rd bin)"; then report managed "$(rd version)"; exit 0; fi
+    fi
     stop_server "$mpid" "$(rd bin)" || fail "The previous Vanish server (PID $mpid) did not stop. Retry once it has exited."
     forget
   else
@@ -223,6 +257,12 @@ while ! bound; do
   fi
   sleep 0.1; i=$((i + 1))
 done
+new="${bin%/*}"
+for old in "$root/server/versions"/*; do
+  [ "$old" != "$new" ] || continue
+  if [ -d "$old/claude" ] && [ ! -d "$new/claude" ]; then mv "$old/claude" "$new/claude" || true; fi
+  rm -rf "$old" || true
+done
 report managed "$1"
 "#;
 
@@ -242,6 +282,16 @@ forget
 if [ "$2" = remove ]; then rm -rf "$root/server" "$st"; fi
 say stopped "$outcome"
 "#;
+
+/// Carries connections to the server that runs there, whichever version it is.
+const RELAY: &str = r#"if managed; then exec "$(rd bin)" relay "$sock"; fi
+if external; then exec "/proc/$ep/exe" relay "$eport"; fi
+fail "The Vanish server has ended."
+"#;
+
+pub(crate) fn relay() -> String {
+    format!("{COMMON}{RELAY}")
+}
 
 const LOG_TAIL: &str = r#"tail -n 80 "$st/server.log" 2>/dev/null || true
 "#;
@@ -266,6 +316,10 @@ fn login_shell(args: &[&str]) -> Vec<String> {
 /// One line with no single quote or backslash, so any login shell passes it through. Arguments:
 /// version, sha. Standard input: the program.
 const UPLOAD: &str = r#"set -e; umask 077; d="${HOME:?}/.vanish/server/versions/$1"; mkdir -p "$d"; t="$d/.upload.$$"; c() { rm -f "$t"; }; trap c EXIT; trap "exit 1" HUP INT PIPE TERM; cat > "$t"; h=$(sha256sum < "$t"); [ "${h%% *}" = "$2" ] || { echo "The uploaded server does not match its checksum. Try again." >&2; exit 1; }; chmod 700 "$t"; out=$("$t" --version </dev/null 2>&1) || { echo "The server program does not run on this host. $out" >&2; exit 1; }; mv -f "$t" "$d/vanish-server""#;
+
+/// As `UPLOAD`. Arguments: version, sha. Standard input: the archive.
+const SEND_CLAUDE: &str =
+    r#"exec "${HOME:?}/.vanish/server/versions/$1/vanish-server" install-claude "$2""#;
 
 /// The lines a script reports, apart from whatever login profiles print.
 struct Report(HashMap<String, String>);
@@ -479,6 +533,50 @@ impl Host<'_> {
             }
         };
         Ok(started.server(endpoint))
+    }
+
+    /// Sends what Claude needs unless it is there. `sending` is called before it takes long.
+    pub(crate) async fn ensure_claude(
+        &self,
+        install: &ServerInstall,
+        sending: impl FnOnce(),
+    ) -> Result<ClaudeFiles, SshError> {
+        let version = install.binaries.version.as_str();
+        let (platform, report) = self.look(version).await?;
+        let Some(archive) = install.binaries.claude_for(platform) else {
+            return Ok(ClaudeFiles::NotOurs);
+        };
+        if report.get("running").is_none() || report.get("version") != Some(version) {
+            return Ok(ClaudeFiles::NotOurs);
+        }
+        if report.get("glibc").is_none() {
+            return Ok(ClaudeFiles::Unsupported);
+        }
+        let sha = hash(&archive).await?;
+        if report.get("claude") == Some(sha.as_str()) {
+            return Ok(ClaudeFiles::Present);
+        }
+        sending();
+        let command = [
+            "sh".to_owned(),
+            "-c".to_owned(),
+            format!("'{SEND_CLAUDE}'"),
+            "sh".to_owned(),
+            version.to_owned(),
+            sha,
+        ];
+        tracing::info!(host = %self.target.destination(), "sending what Claude needs over SSH");
+        self.ssh
+            .run(
+                self.target,
+                self.secrets,
+                &[],
+                &command,
+                Some(Input::File(archive)),
+                self.ssh.options.timeouts.upload,
+            )
+            .await?;
+        Ok(ClaudeFiles::Sent)
     }
 
     async fn upload(

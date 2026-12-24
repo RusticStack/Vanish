@@ -470,10 +470,9 @@ fn model(
         wire_selection(known.config, selection).map_err(|text| Problem::new(Field::Model, text))
     };
     let Some(chosen) = &draft.model else {
-        let now = crate::time::now().epoch_millis();
         let default = known
             .config
-            .and_then(|config| default_selection(config, Some(project), known.threads, now));
+            .and_then(|config| default_selection(config, Some(project), known.threads, None));
         return match default {
             Some(default) => wire(&default),
             None => Err(Problem::new(Field::Model, "Choose a model.")),
@@ -643,8 +642,8 @@ fn run_at(draft: &Draft, saved: Saved<'_>, clock: &dyn Clock) -> Result<String, 
 /// so while the task is still the webhook that the form opened with; otherwise all is sent, what
 /// is empty included.
 fn new_webhook(draft: &Draft, saved: Saved<'_>) -> Result<Webhook, Problem> {
-    let whole = saved.live.is_some()
-        && (webhook(saved.opened).is_none() || webhook(saved.live).is_none());
+    let whole =
+        saved.live.is_some() && (webhook(saved.opened).is_none() || webhook(saved.live).is_none());
     let filters = new_filters(&draft.filters)?;
     let dedupe = Dedupe {
         replay_key: key(&draft.repeat_key, Field::RepeatKey)?,
@@ -763,7 +762,9 @@ mod tests {
     use vanish_contracts::ScheduledTask;
 
     use super::super::testing::{Berlin, World, task};
-    use super::{Draft, Field, Filter, Kind, Place, Rule, Saved, blank_draft, draft, input, problem};
+    use super::{
+        Draft, Field, Filter, Kind, Place, Rule, Saved, blank_draft, draft, input, problem,
+    };
 
     /// What saving sends for a task that nobody else changed meanwhile.
     fn sent(draft: &Draft, task: Option<&ScheduledTask>) -> Value {

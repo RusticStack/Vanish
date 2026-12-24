@@ -19,13 +19,13 @@ export const instanceOf = (providers: readonly ProviderInstance[], selection: Mo
 export const modelOf = (providers: readonly ProviderInstance[], selection: ModelSelection | null) =>
   instanceOf(providers, selection)?.models.find((model) => model.slug === selection?.model);
 
-/** What the button says behind the model's name: "High · 1M". */
-export function optionsText(providers: readonly ProviderInstance[], selection: ModelSelection | null): string {
+/** What the button says behind the model's name: "High · 1M". `effort` is false where bars show it. */
+export function optionsText(providers: readonly ProviderInstance[], selection: ModelSelection | null, effort = true): string {
   const model = modelOf(providers, selection);
   if (!model || !selection) return "";
   const parts: string[] = [];
   const reasoning = reasoningOption(model);
-  for (const option of [reasoning, ...model.options.filter((other) => other !== reasoning)]) {
+  for (const option of [effort ? reasoning : undefined, ...model.options.filter((other) => other !== reasoning)]) {
     if (!option) continue;
     const value = optionValue(option, selection);
     if (option.type === "boolean") {
@@ -36,4 +36,22 @@ export function optionsText(providers: readonly ProviderInstance[], selection: M
     }
   }
   return parts.join(" · ");
+}
+
+/** Levels that are no step of the scale, or lie above it: they keep their name. */
+const NAMED = new Set(["ultracode", "max", "default", "auto", "ultra", "persistent"]);
+const OFF = new Set(["off", "none"]);
+const MAX_BARS = 7;
+
+/** The effort as bars, one for each ordinary level and filled up to the chosen one. Null where only its name says it. */
+export function effortBars(providers: readonly ProviderInstance[], selection: ModelSelection | null): { count: number; filled: number } | null {
+  const option = selection && reasoningOption(modelOf(providers, selection));
+  if (!option || option.type === "boolean") return null;
+  const value = optionValue(option, selection);
+  const levels = option.choices.map((choice) => choice.id).filter((id) => !NAMED.has(id));
+  if (OFF.has(levels.at(-1) ?? "")) levels.reverse();
+  const steps = levels.filter((id) => !OFF.has(id));
+  const at = levels.indexOf(value ?? "");
+  if (at < 0 || levels.length < 2 || levels.length > MAX_BARS) return null;
+  return { count: steps.length, filled: at + 1 - (levels.length - steps.length) };
 }

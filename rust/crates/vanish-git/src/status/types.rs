@@ -1,4 +1,4 @@
-//! What the status code answers, spelled on the wire as the TypeScript contracts spell it.
+//! What the status code answers, spelled as on the wire.
 
 use std::sync::Arc;
 
@@ -42,7 +42,7 @@ pub struct BranchChanges {
     pub deletions: u64,
 }
 
-/// The local status of a directory (`GitStatusDetails`).
+/// The local status of a directory.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalDetails {
@@ -63,7 +63,7 @@ pub struct LocalDetails {
     pub ahead_of_default_count: u64,
 }
 
-/// How a branch stands against its upstream and the default branch (`GitRemoteStatusDetails`).
+/// How a branch stands against its upstream and the default branch.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteDetails {

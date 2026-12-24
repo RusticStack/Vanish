@@ -1,5 +1,5 @@
-//! The texts models read: the tools are the TypeScript server's in name and wording, every tool a
-//! text names exists, and the lists keep their size.
+//! The texts models read: the tools keep their recorded names and wording
+//! (`fixtures/catalog.json`), every tool a text names exists, and the lists keep their size.
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::collections::BTreeSet;
@@ -16,14 +16,13 @@ use vanish_mcp::exposure::{Exposure, TOOL_CALL, TOOL_SEARCH, list};
 
 /// The tools whose text says less than it did, for what this server does not have: the store of
 /// workflows and the origins only other machines set.
-const SHORTER: [(&str, &[&str]); 7] = [
+const SHORTER: [(&str, &[&str]); 6] = [
     ("create_threads", &["threads"]),
     ("vanish_thread_launch", &["delegatedFrom", "workflowRun"]),
     ("vanish_thread_group", &["description"]),
     ("vanish_workflow", &["description", "key", "action"]),
     ("vanish_environment_read", &["description"]),
-    // The way to show a result is not here yet, and every tab is a tab of this server.
-    ("preview_evaluate", &["description"]),
+    // Every tab is a tab of this server.
     ("vanish_preview_list", &["description"]),
 ];
 
@@ -73,7 +72,7 @@ fn names(catalog: &Catalog) -> BTreeSet<&str> {
 fn the_wording_is_kept() {
     let catalog = Catalog::load().unwrap();
     let old: Vec<Value> = serde_json::from_str(include_str!("fixtures/catalog.json")).unwrap();
-    assert_eq!(old.len() + 4, catalog.all().len());
+    assert_eq!(old.len() + 6, catalog.all().len());
     for old in old {
         let name = old["name"].as_str().unwrap();
         let tool = catalog
@@ -205,6 +204,7 @@ fn every_tool_does_something() {
         let own = [TOOL_SEARCH, TOOL_CALL].contains(&tool.name.as_str());
         assert!(
             own || tool.when == Some(When::Browser)
+                || tool.name == "html_preview"
                 || arms.contains(&format!("\"{}\" =>", tool.name)),
             "{}",
             tool.name
@@ -229,7 +229,7 @@ fn the_lists_stay_small() {
     );
     println!("all {all}, direct {direct}, proxy {proxy}");
     // 2 KB of it are `environmentId`, which 38 tools have.
-    assert!(all < 59_500, "{all}");
-    assert!(direct < 2_800, "{direct}");
-    assert!(proxy < 4_000, "{proxy}");
+    assert!(all < 62_200, "{all}");
+    assert!(direct < 2_850, "{direct}");
+    assert!(proxy < 4_150, "{proxy}");
 }

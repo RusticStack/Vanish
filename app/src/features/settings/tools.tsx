@@ -4,6 +4,7 @@ import { computed, effect, signal, Text, untracked, View } from "nsh";
 import type { FoundServer, McpDraft, McpFailure, McpServerRow, McpState } from "vanish-native";
 import { attempt, client, confirm, navigate } from "../../shell/api";
 import { Button, SettingsGroup, SettingsRow, Select } from "../../ui";
+import { DamagedFiles } from "./damaged-file";
 import { PageColumn } from "./page";
 import { ScopeBar } from "./ScopeBar";
 import { scope } from "./scope";
@@ -59,7 +60,6 @@ function ServerTools(props: { server: string; label: string }) {
     act(`Could not remove ${name}`, mcp.remove(props.server, at, name, origin));
   };
   const open = (origin: "saved" | "agent", source: string) => form.set(mcp.draft(props.server, origin, source));
-  const setEager = (name: string, eager: boolean) => act(`Could not change ${name}`, mcp.setEager(props.server, name, eager));
 
   const Actions = (row: { server: McpServerRow; own: boolean }) => {
     const leaving = signal(false);
@@ -115,7 +115,7 @@ function ServerTools(props: { server: string; label: string }) {
               <If when={titled()}><GroupLine title={entry().title} /></If>
               <Each of={entry().rows} key={(row) => row.name}>
                 {(row) => (
-                  <ServerLine row={row()} locked={!table.own && locked()} onEager={(eager) => setEager(row().name, eager)}>
+                  <ServerLine row={row()}>
                     <Actions server={row()} own={table.own} />
                   </ServerLine>
                 )}
@@ -189,7 +189,7 @@ function ServerTools(props: { server: string; label: string }) {
       <Target id="agent-mcp-servers">
         <SettingsGroup
           title={title("Found in your agents")}
-          description="Servers from the configuration of your agents. Adding one copies it to Vanish and leaves their files as they are."
+          description="Servers from the configuration of Codex and Antigravity. Adding one copies it to Vanish and leaves their files as they are. Claude Code's own servers are not listed, its chats use them anyway."
           actions={
             <If when={agents().length > 1}>
               <Select size="compact" accessibilityLabel="Agent" value={shownAgent()} options={[{ value: "all", label: "All agents" }, ...agents()]} onChange={agent.set} />
@@ -210,7 +210,6 @@ function ServerTools(props: { server: string; label: string }) {
                       <FoundLine
                         row={row()}
                         locked={locked()}
-                        onEager={(eager) => setEager(row().name, eager)}
                         onAdd={() => open("agent", row().name)}
                         onTurnOn={() => act(`Could not turn on ${row().name}`, mcp.turnOn(props.server, row().name, true))}
                       />
@@ -219,7 +218,7 @@ function ServerTools(props: { server: string; label: string }) {
                 </View>
               }
             >
-              <SettingsRow title="No MCP servers found" description="None of Claude, Codex and Antigravity names one in its configuration." />
+              <SettingsRow title="No MCP servers found" description="Neither Codex nor Antigravity names one in its configuration." />
             </If>
           </If>
         </SettingsGroup>
@@ -249,6 +248,7 @@ export function ToolsPage() {
   return (
     <PageColumn>
       <ScopeBar />
+      <DamagedFiles />
       <Each of={serversInView()} key={(server) => server.server}>
         {(server) => (
           <If

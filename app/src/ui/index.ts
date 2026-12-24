@@ -17,6 +17,7 @@ export * from "./file-icon";
 export * from "./find-bar";
 export * from "./focus";
 export * from "./form";
+export * from "./own-window";
 export * from "./focus-keys";
 export * from "./hover-card";
 export * from "./icon";

@@ -1,5 +1,5 @@
 //! Puts a chat an agent started in the thread group of the chat that started it, while thread
-//! groups are on (`spawnGroup.ts`).
+//! groups are on.
 
 use serde_json::json;
 use vanish_contracts::{OrchestrationV2ThreadShell as Shell, ThreadGroup, ThreadId};

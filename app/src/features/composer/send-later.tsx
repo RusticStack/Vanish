@@ -9,7 +9,7 @@ function Message(props: { item: Later }) {
   const { key, target } = untracked(() => props.item);
   const data = composing(target);
   const state = composerState(key);
-  const out = outbox({ target, data, state, question: () => null, approvals: () => [] });
+  const out = outbox({ target, data, state, question: () => null, approvals: () => [], textKey: () => key, files: data.attachments });
   const uploading = () => data.attachments().some((file) => file.state === "preparing" || file.state === "uploading");
   const ready = computed(() => data.connected() && data.blocked() === null && !uploading());
   const sent = signal(false);

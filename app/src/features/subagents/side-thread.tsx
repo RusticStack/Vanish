@@ -1,8 +1,9 @@
 // The line above the messages of a side chat or of an agent's chat, with its state and actions.
-import { cleanup, computed, effect, linkedSignal, signal, Text, untracked, View, type Accessor } from "nsh";
+import { cleanup, computed, effect, signal, Text, untracked, View, type Accessor } from "nsh";
 import { Live, SideThreadFeed, type SideThread } from "vanish-native";
 import { attempt, client, confirm, navigate, setting, type ChatRef } from "../../shell/api";
 import { addChatToMessage } from "../../shell/composer";
+import { instanceState } from "../../shell/instance";
 import { closeSurfaces, openSurface, panel } from "../../shell/panels";
 import { Button, cx } from "../../ui";
 import { fixtureSideThread } from "./fixture";
@@ -20,22 +21,19 @@ export interface Side {
 export function followSide(chat: Accessor<ChatRef | null>): Side {
   const feed = computed(() => {
     const shown = chat();
-    return shown && !Live.fixtures() ? new SideThreadFeed(shown.server, shown.thread) : null;
-  });
-  const state = linkedSignal<SideThread | null>(() => {
-    const shown = chat();
-    return shown && Live.fixtures() ? fixtureSideThread(shown) : (feed()?.now() ?? null);
+    if (!shown || Live.fixtures()) return null;
+    const rust = new SideThreadFeed(shown.server, shown.thread);
+    return { rust, ...untracked(() => instanceState(rust, () => rust.now())) };
   });
   effect(() => {
     const followed = feed();
-    if (!followed) return;
-    const stop = followed.onChange(() => state.set(followed.now()));
-    cleanup(() => {
-      stop();
-      followed.dispose();
-    });
+    if (followed) cleanup(followed.end);
   });
-  return { state, stop: async () => untracked(feed)?.stop() };
+  const state = computed(() => {
+    const shown = chat();
+    return shown && Live.fixtures() ? fixtureSideThread(shown) : (feed()?.state() ?? null);
+  });
+  return { state, stop: async () => untracked(feed)?.rust.stop() };
 }
 
 function AgentState(props: { side: SideThread }) {

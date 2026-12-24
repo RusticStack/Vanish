@@ -34,7 +34,8 @@ mod words;
 mod tests;
 
 pub use actions::{
-    GoalStep, act, answer_handoff, change_goal, find_files, handoff_options, set_favorite,
+    GoalStep, act, answer_handoff, change_goal, find_files, handoff_options, mode_limits,
+    set_favorite, skill_text,
 };
 pub use answers::AnswerBook;
 pub use context::{CompactionOffer, ContextUse, compaction_offer, context_use};
@@ -47,7 +48,7 @@ pub use history::written_before;
 pub use kept::{Kept, Unsent, read_kept, write_kept};
 pub use links::file_link;
 pub(crate) use links::without_context_links;
-pub use machines::{Machine, machines};
+pub use machines::{Machine, least_busy, machines};
 pub use models::{
     Driver, Model, ModelOption, OptionChoice, OptionKind, OptionRole, OptionValue,
     ProviderInstance, Selection, UsageWindow, allowed_interaction_mode, allowed_runtime_mode,
@@ -59,7 +60,7 @@ pub(crate) use models::{
 };
 pub use next::NextChats;
 pub use notices::{Action, Detail, Notice, Tone, blocked, notices};
-pub use queue::{QueuedMessage, SendNow, queue, send_now};
+pub use queue::{QueuedMessage, SendNow, Written, queue, send_now, waiting};
 pub use records::{
     DraftContext, LinkedThread, draft_of, linked_threads, message_text, thread_link, title_seed,
 };
@@ -70,16 +71,16 @@ pub use requests::{
 };
 pub use secrets::{MAX_SECRET, PastedKey, check_secret, pasted_keys};
 pub use send::{
-    Outgoing, OutgoingTarget, RequestAnswer, Sending, answer_request, answer_secret, edit_queued,
-    fork, implement_plan, implement_plan_in_new_chat, keep_secret, resume, secure_text, send,
-    send_queued, set_selection, start_side_chat, waits_for,
+    Outgoing, OutgoingTarget, QueuedEdit, RequestAnswer, Sending, answer_request, answer_secret,
+    edit_queued, fork, implement_plan, implement_plan_in_new_chat, keep_secret, resume,
+    secure_text, send, send_queued, set_selection, start_side_chat, waits_for,
 };
 pub use stash::{MAX_STASHED, Stashed, put_aside, read_stash, take_back};
 pub use suggest::{
-    AppAction, MAX_FILES, Marker, Place, Suggestion, SuggestionKind, suggest, suggest_files,
-    suggest_threads,
+    AppAction, MAX_FILES, Marker, Place, Suggestion, SuggestionKind, skill_file, suggest,
+    suggest_files, suggest_models, suggest_projects, suggest_threads,
 };
-pub use turn::{StopPress, Turn, TurnPhase, turn};
+pub use turn::{StopPress, Turn, TurnPhase, is_last_answer, turn};
 pub(crate) use turn::{active_run, session};
 pub use upload::{Upload, remove_upload, upload};
 pub use visible_text::{TextMark, VisibleText, visible_text};

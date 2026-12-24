@@ -103,6 +103,8 @@ export interface QueuedMessage {
   attachments: readonly Attachment[];
   /** Who wrote it, when not the user: an automation or another agent. */
   from: string | null;
+  /** The automation that wrote it. */
+  automation: string | null;
   /** Null when it can be sent now, else why not. */
   held: string | null;
   /** Still on its way to the server. */
@@ -262,7 +264,7 @@ export interface Attachment {
   problem: string | null;
 }
 
-export type SuggestionKind = "file" | "folder" | "thread" | "skill" | "command" | "app";
+export type SuggestionKind = "file" | "folder" | "thread" | "model" | "skill" | "command" | "app";
 
 export interface Suggestion {
   id: string;
@@ -273,9 +275,34 @@ export interface Suggestion {
   /** What takes the place of the typed word. */
   insert: string;
   /** What the app does instead of inserting. */
-  action: "model" | "side" | "fork" | "clear" | "secret" | null;
+  action: "model" | "side" | "fork" | "clear" | "secret" | "limits" | null;
   /** Why it cannot be chosen now. */
   disabled: string | null;
+}
+
+/** The files of one text. */
+export interface Files {
+  attachments(): readonly Attachment[];
+  /** Resolves to text for the message: links to folders, and to files too large to send, on a
+   *  machine that has them. Empty when everything was attached. */
+  attach(files: readonly NewFile[]): Promise<string>;
+  detach(id: string): void;
+  retryAttachment(id: string): void;
+}
+
+/** The files of an answer, or of a waiting message that is edited. */
+export interface SlotFiles extends Files {
+  clear(): void;
+  /** The text went into the chat's next message: its files do too. */
+  moveToMessage(): void;
+}
+
+/** A waiting message as the user edits it. */
+export interface QueuedEdit {
+  text: string;
+  contexts: readonly DraftContext[];
+  /** The model it waits with; for saving, null keeps it. */
+  selection: ModelSelection | null;
 }
 
 export type Delivery = "auto" | "queue" | "steer";
@@ -318,11 +345,28 @@ export interface Machine {
   projectId: string | null;
 }
 
+/** How the server of a target can be reached. */
+export interface Reach {
+  label: string;
+  /** Not connected, and it stays so until the user tries again. */
+  givenUp: boolean;
+  /** Why it cannot be reached. */
+  reason: string | null;
+  /** It is another computer, which the user can switch off here. */
+  remote: boolean;
+}
+
 /** Everything the composer needs of one target. Reads are signals; a command rejects with the
  *  text to show. */
-export interface Composing {
+/** The composer of one chat, or of a new one, with the files of its next message. */
+export interface Composing extends Files {
   /** False while the server cannot be reached. */
   connected(): boolean;
+  server(): Reach;
+  /** Tries again at once. */
+  reconnect(): void;
+  /** Stops using the server: its projects and chats go out of sight. */
+  disconnect(): Promise<void>;
   /** Why nothing can be sent now: "Messages loading". */
   blocked(): string | null;
   turn(): Turn;
@@ -331,6 +375,9 @@ export interface Composing {
   requests(): readonly AgentRequest[];
   queue(): readonly QueuedMessage[];
   goal(): Goal | null;
+  /** What the user may want to write next, as the provider expects it. */
+  nextPrompt(): string | null;
+  dismissNextPrompt(): void;
   notices(): readonly Notice[];
   context(): ContextUse | null;
   /** How many tokens the next message would send again although the provider forgot them: worth
@@ -345,24 +392,30 @@ export interface Composing {
   interactionMode(): InteractionMode;
   /** Every machine, for a new chat. */
   machines(): readonly Machine[];
-  /** Before a new chat goes to another machine: its attachments go along. */
-  moveTo(target: Target): Promise<void>;
+  /** The machine of its project with the most room, when the user lets Vanish choose it. */
+  leastBusy(): Promise<string | null>;
   /** The chat has begun: its provider stays, unless the session can be handed over. */
   started(): boolean;
+  /** A new chat starts with the model and mode of this chat, unless its project has its own or
+   *  the user chooses others. */
+  startLike(chat: ChatRef): void;
   /** Whether this chat can go on with another account or provider. */
   canSwitchTo(instanceId: string): boolean;
-  /** What the user wrote in this chat, newest first. */
+  /** The permission modes that the user's own settings of the agent turn off here, and why. */
+  modeLimits(): Promise<readonly { mode: RuntimeMode; why: string }[]>;
+
+  /** What the user wrote in this chat, newest first. Older messages are loaded for it. */
   history(before: number): Promise<string | null>;
 
-  attachments(): readonly Attachment[];
-  /** Resolves to text for the message: links to folders, and to files too large to send, on a
-   *  machine that has them. Empty when everything was attached. */
-  attach(files: readonly NewFile[]): Promise<string>;
-  detach(id: string): void;
-  retryAttachment(id: string): void;
+  /** The files of another text of this chat, by the key of its draft. */
+  filesOf(slot: string): SlotFiles;
 
   /** Whether a pasted text has a key or password of a known form in it. */
   hasKey(text: string): boolean;
+  /** A pasted text that is one key and nothing else, with the usual name of its kind. */
+  onlyKey(text: string): { name: string; value: string } | null;
+  /** A pasted address of a chat as the message names the chat. */
+  pastedChat(text: string): string | null;
   /** Keeps the keys of a text in private files that the agent's commands can read for 24 hours.
    *  Resolves to the text with the files' names in their place. */
   secure(text: string): Promise<string>;
@@ -371,6 +424,8 @@ export interface Composing {
 
   /** `marker` is the character that opened the list, `query` what follows it. */
   suggest(marker: Marker, query: string, atStart: boolean): Promise<readonly Suggestion[]>;
+  /** What the file of a skill tells the agent. */
+  skillText(name: string): Promise<string>;
 
   setSelection(selection: ModelSelection): Promise<void>;
   setRuntimeMode(mode: RuntimeMode): Promise<void>;
@@ -378,17 +433,23 @@ export interface Composing {
 
   /** Resolves to the chat: a new one when the target was a new chat. */
   send(message: Outgoing): Promise<ChatRef>;
+  /** The first message to several models at once, each in a chat of its own. Resolves to why it
+   *  did not arrive, for each of them; null where it did. */
+  sendToModels(message: Outgoing, models: readonly ModelSelection[]): Promise<readonly (string | null)[]>;
   stop(): Promise<void>;
   resume(): Promise<void>;
 
   sendQueued(runId: string): Promise<void>;
-  editQueued(runId: string, text: string): Promise<void>;
+  /** Its files are in `slot` from then on. Null when it no longer waits. */
+  openQueued(runId: string, slot: string): QueuedEdit | null;
+  editQueued(runId: string, slot: string, edit: QueuedEdit): Promise<void>;
   /** In front of another one, or null for the end. */
   moveQueued(runId: string, before: string | null): Promise<void>;
   removeQueued(runId: string): Promise<void>;
 
   decide(request: AgentRequest, decision: ApprovalDecision, feedback: string | null): Promise<void>;
-  answer(request: AgentRequest, answers: Answers): Promise<void>;
+  /** `files` says in which slot the files of a question are. */
+  answer(request: AgentRequest, answers: Answers, files: readonly { question: string; slot: string }[]): Promise<void>;
   dismissQuestion(request: AgentRequest): Promise<void>;
   /** Starts the work a plan describes, here or in a new chat. */
   implement(request: AgentRequest, newChat: boolean): Promise<ChatRef | null>;
@@ -404,8 +465,8 @@ export interface Composing {
 
   /** Newest first, the same for all chats. */
   stashed(): readonly Stashed[];
-  /** Puts the text and the attachments aside. */
-  stash(text: string): Promise<void>;
+  /** Puts the text and the attachments aside. Resolves to the id they have there. */
+  stash(text: string, slot: string | null): Promise<string | null>;
   /** Takes one back: its attachments are here again, its text is the answer. */
   unstash(id: string): Promise<string>;
   dropStashed(id: string): Promise<void>;
@@ -415,7 +476,8 @@ export interface Composing {
   fork(): Promise<ChatRef>;
 }
 
-export type Marker = "@" | "$" | "/";
+/** `:` lists the skills as `$` does, and puts what the chosen one says into the message. */
+export type Marker = "@" | "$" | "/" | ":";
 
 /** A file of this computer, picked or pasted bytes, a text too long for the message, or a file made
  *  in the app. */
