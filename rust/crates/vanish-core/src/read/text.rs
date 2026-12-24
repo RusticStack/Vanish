@@ -8,7 +8,7 @@ use unicode_normalization::UnicodeNormalization as _;
 
 /// What a message with only attachments is sent with.
 const PLACEHOLDER: &str = "[User attached one or more files without additional text. Respond using the conversation context and the attached files.]";
-const CITATION_LINK: &str = "[Assistant quote](t3-citation://v1/";
+const CITATION_LINK: &str = "[Assistant quote](vanish-citation://v1/";
 
 /// Whether `text` is only the sentence sent with attachments, which nobody wrote.
 pub(crate) fn is_placeholder(text: &str) -> bool {

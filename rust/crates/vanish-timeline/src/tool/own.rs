@@ -89,16 +89,8 @@ pub(crate) fn tool_id(name: &str) -> Option<&'static str> {
             return is_alias(server).then(|| known(tool)).flatten().map(|k| k.0);
         }
     }
-    // `t3-code.tool`, `t3code · tool`
-    for server in [
-        "t3-code-direct",
-        "t3_code_direct",
-        "t3-code_direct",
-        "t3_code-direct",
-        "t3-code",
-        "t3_code",
-        "t3code",
-    ] {
+    // `vanish.tool`, `vanish · tool`
+    for server in ["vanish-direct", "vanish_direct", "vanish"] {
         let Some(rest) = strip_prefix_ci(label, server) else {
             continue;
         };
@@ -112,7 +104,7 @@ pub(crate) fn tool_id(name: &str) -> Option<&'static str> {
     known(prefixed_tool(label).unwrap_or(label)).map(|k| k.0)
 }
 
-/// `[mcp__]t3-code__tool` and its spellings.
+/// `[mcp__]vanish__tool` and its spellings.
 fn prefixed_tool(label: &str) -> Option<&str> {
     let rest = strip_prefix_ci(label, "mcp")
         .and_then(|rest| {
@@ -120,9 +112,7 @@ fn prefixed_tool(label: &str) -> Option<&str> {
             Some(after.strip_prefix(['-', '_']).unwrap_or(after))
         })
         .unwrap_or(label);
-    let rest = strip_prefix_ci(rest, "t3")?;
-    let rest = rest.strip_prefix(['-', '_', ' ']).unwrap_or(rest);
-    let rest = strip_prefix_ci(rest, "code")?;
+    let rest = strip_prefix_ci(rest, "vanish")?;
     let tool = rest
         .strip_prefix("__")
         .or_else(|| rest.strip_prefix(['-', '_', '.', ':', '/', ' ']))?;
@@ -144,21 +134,23 @@ pub(crate) fn definition(name: &str, input: &Value) -> Option<&'static Definitio
                 .or_else(|| object_of(f.get("args")).and_then(|a| a.get(key)))
         })
     };
-    if id == "t3_mcp_server_update" && fields.and_then(|f| f.get("server")) == Some(&Value::Null) {
+    if id == "vanish_mcp_server_update"
+        && fields.and_then(|f| f.get("server")) == Some(&Value::Null)
+    {
         return Some(&MCP_SERVER_REMOVE);
     }
-    if id == "t3_thread_configure" && fields.is_some() && nested("modelSelection").is_none() {
-        return known("t3_thread_configuration").map(|k| k.1);
+    if id == "vanish_thread_configure" && fields.is_some() && nested("modelSelection").is_none() {
+        return known("vanish_thread_configuration").map(|k| k.1);
     }
     let action = fields.and_then(|f| f.get("action")).and_then(Value::as_str);
     let action_tool = action.and_then(|action| match id {
         "preview_act" => Some(format!("preview_{action}")),
-        "t3_queue" => Some(format!("t3_queue_{action}")),
-        "t3_pending_request" => Some(format!("t3_pending_request_{action}")),
-        "t3_thread_transfer" => match action {
-            "fork" => Some("t3_thread_fork".to_owned()),
-            "merge_back" => Some("t3_thread_merge_back".to_owned()),
-            "status" => Some("t3_thread_transfers".to_owned()),
+        "vanish_queue" => Some(format!("vanish_queue_{action}")),
+        "vanish_pending_request" => Some(format!("vanish_pending_request_{action}")),
+        "vanish_thread_transfer" => match action {
+            "fork" => Some("vanish_thread_fork".to_owned()),
+            "merge_back" => Some("vanish_thread_merge_back".to_owned()),
+            "status" => Some("vanish_thread_transfers".to_owned()),
             _ => None,
         },
         _ => None,
@@ -328,14 +320,14 @@ pub(crate) fn chat_of(
     output: &Value,
 ) -> Option<(String, Option<String>)> {
     let id = tool_id(name)?;
-    let reads = id == "t3_thread_read";
+    let reads = id == "vanish_thread_read";
     let acts = matches!(
         id,
-        "t3_thread_send"
-            | "t3_thread_send_attachments"
-            | "t3_thread_start"
-            | "t3_thread_launch"
-            | "t3_thread_interrupt"
+        "vanish_thread_send"
+            | "vanish_thread_send_attachments"
+            | "vanish_thread_start"
+            | "vanish_thread_launch"
+            | "vanish_thread_interrupt"
     );
     if !reads && !acts {
         return None;
@@ -684,11 +676,16 @@ pub(crate) fn summarize(action: &str, calls: &[Call<'_>]) -> (String, usize) {
             "pull requests",
             n,
         ),
-        "list-thread-issues" if n == 1 => pick(
-            "Checked linked issues",
+        "list-prs" if n == 1 => pick(
+            "Checked linked pull requests",
             "",
-            "Tried to check linked issues",
+            "Tried to check linked pull requests",
             "",
+            n,
+        ),
+        "list-prs" => times(
+            "Checked linked pull requests",
+            "check linked pull requests",
             n,
         ),
         "html-preview" => things("Previewed", "preview", "HTML page", "HTML pages", n),

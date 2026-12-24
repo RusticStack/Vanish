@@ -648,7 +648,7 @@ async fn threads_that_share_a_worktree_get_its_new_name_and_keep_it() -> Outcome
     let world = world(false).await?;
     let path = world.folder.path().join("shared");
     let shared = path.to_string_lossy().into_owned();
-    let temporary = "t3/0a1b2c3d";
+    let temporary = "vanish/0a1b2c3d";
     git(
         &world.repository(),
         &["worktree", "add", "-q", "-b", temporary, &shared, "main"],
@@ -816,7 +816,7 @@ async fn a_worktree_that_cannot_be_made_is_refused_before_the_launch() -> Outcom
         ("project-1", "main", Some("new")),
         ("project-1", "main", Some("features/new")),
         // What stands under a temporary name is made way for.
-        ("project-1", "main", Some("t3/0a1b2c3d")),
+        ("project-1", "main", Some("vanish/0a1b2c3d")),
         ("project-1", ":/first", None),
         ("unknown", "main", None),
     ] {

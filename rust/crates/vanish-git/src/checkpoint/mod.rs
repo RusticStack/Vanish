@@ -32,21 +32,21 @@ pub use restore::RestoreInput;
 use index_cache::IndexCache;
 
 /// Where the server keeps its checkpoint refs.
-pub const CHECKPOINT_REFS_PREFIX: &str = "refs/t3/orchestration-v2/checkpoints";
+pub const CHECKPOINT_REFS_PREFIX: &str = "refs/vanish/orchestration-v2/checkpoints";
 
 /// The most a checkpoint diff returns.
 pub const DIFF_MAX_OUTPUT_BYTES: usize = 10_000_000;
 
 const WORKSPACE_FILES_MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 const HEAD_MOVES_SCAN_LIMIT: usize = 512;
-const HEAD_MARK_TRAILER: &str = "T3-Head-Moved-At";
+const HEAD_MARK_TRAILER: &str = "Vanish-Head-Moved-At";
 const DELETE_BATCH: usize = 4096;
 
 const IDENTITY: [(&str, &str); 4] = [
-    ("GIT_AUTHOR_NAME", "T3 Code"),
-    ("GIT_AUTHOR_EMAIL", "t3code@users.noreply.github.com"),
-    ("GIT_COMMITTER_NAME", "T3 Code"),
-    ("GIT_COMMITTER_EMAIL", "t3code@users.noreply.github.com"),
+    ("GIT_AUTHOR_NAME", "Vanish"),
+    ("GIT_AUTHOR_EMAIL", "vanish@localhost"),
+    ("GIT_COMMITTER_NAME", "Vanish"),
+    ("GIT_COMMITTER_EMAIL", "vanish@localhost"),
 ];
 
 /// Flush refs and objects before publication, so a crash cannot leave an empty ref. Git 2.36
@@ -249,9 +249,9 @@ fn head_mark(moves: &[HeadMove], head: Option<&str>) -> Option<String> {
 fn checkpoint_message(checkpoint_ref: &str, head_mark: Option<&str>) -> String {
     match head_mark {
         Some(mark) => {
-            format!("t3 checkpoint ref={checkpoint_ref}\n\n{HEAD_MARK_TRAILER}: {mark}")
+            format!("vanish checkpoint ref={checkpoint_ref}\n\n{HEAD_MARK_TRAILER}: {mark}")
         }
-        None => format!("t3 checkpoint ref={checkpoint_ref}"),
+        None => format!("vanish checkpoint ref={checkpoint_ref}"),
     }
 }
 

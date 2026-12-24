@@ -606,7 +606,7 @@ impl GitDriver {
         branch: &str,
         cancel: &CancellationToken,
     ) -> Result<Option<String>> {
-        let key = format!("branch.{branch}.t3-merge-base");
+        let key = format!("branch.{branch}.vanish-merge-base");
         if let Some(base) = self.read_config_value(cwd, &key, cancel).await? {
             return Ok(Some(base));
         }
