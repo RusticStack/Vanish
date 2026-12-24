@@ -42,7 +42,7 @@ export function ServerNotice() {
             title={one().server === LOCAL ? "Vanish was updated" : `${one().label} runs another version of Vanish`}
             text={
               one().server === LOCAL
-                ? `The server on this computer still runs version ${one().otherVersion}. Quit Vanish and choose "Stop and quit" to renew it.`
+                ? `The server on this computer still runs version ${one().otherVersion}. The new one takes over as soon as no agent works.`
                 : `Version ${one().otherVersion} is there. Something may not work until both have the same version.`
             }
           >

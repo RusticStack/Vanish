@@ -25,6 +25,7 @@ import { ThreadsHost } from "../projects";
 import { useSession } from "../session";
 import { loadSettings, settingsLoaded } from "../settings";
 import { useShellCommands } from "../shell-commands";
+import { useUpdates } from "../updates";
 import { useZoom } from "../zoom";
 import { ChatPage, DraftPage } from "./Chat";
 import { Home, homeTab } from "./Home";
@@ -137,6 +138,8 @@ export function Phone() {
   useLongAway();
   useNotices();
   useLauncher();
+  // A phone has no windows of single chats.
+  useUpdates(() => {});
   useShared(() => pages().at(-1)!, () => {
     homeTab.set("chats");
     openFresh({ name: "home" });

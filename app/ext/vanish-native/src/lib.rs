@@ -48,6 +48,7 @@ mod terminal;
 mod thread_origin;
 mod thread_panel;
 mod threads;
+mod updates;
 mod usage;
 mod work;
 mod workflows;
@@ -97,6 +98,7 @@ fn native(registry: &mut Registry) {
         .class::<family::AgentsFeed>()
         .class::<family::SideThreadFeed>()
         .module::<server::LocalServer>()
+        .module::<updates::Updates>()
         .module::<threads::Threads>();
     accounts::register(registry);
     orca::register(registry);

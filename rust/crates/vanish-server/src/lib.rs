@@ -37,6 +37,7 @@ mod server;
 mod session_end;
 mod signals;
 mod stopping;
+mod updates;
 mod wrong_tokens;
 
 pub use server::{Options, Running, StartError, start};

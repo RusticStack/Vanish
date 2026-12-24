@@ -1,0 +1,198 @@
+// Makes a release of Vanish, for whoever publishes it:
+//   node app/scripts/release.mjs [--out <folder>] [--linux <folder>] [--previous <folder>]
+// It checks the tree, makes the packages of all systems, writes what is new and every checksum,
+// and shows the result. Nothing leaves this computer.
+//   node app/scripts/release.mjs --publish [--out <folder>]
+// puts exactly that on GitHub with gh, first as a draft, and shows it once GitHub has every file as
+// it is here.
+//
+// A package that is there already and was made from this commit is taken as it is. What is new
+// stands in CHANGES.md in the folder and may be edited before publishing: run the script again.
+// The variables are those of package.mjs; ANDROID_KEYSTORE names the release key. The Linux
+// package and the servers for Linux computers are made in the distribution of WSL that VANISH_WSL
+// names, on its own disk. Or put the package into the folder yourself and name the folder of
+// rust/scripts/build-linux.sh with --linux.
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { version as readVersion } from "./version.mjs";
+
+const REPOSITORY = "RusticStack/Vanish";
+const app = join(dirname(fileURLToPath(import.meta.url)), "..");
+const root = join(app, "..");
+const { values } = parseArgs({
+  options: {
+    out: { type: "string" },
+    linux: { type: "string" },
+    previous: { type: "string" },
+    publish: { type: "boolean", default: false },
+  },
+});
+
+const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 }).trim();
+const run = (program, args, cwd = app) => execFileSync(program, args, { cwd, stdio: "inherit" });
+function stop(message) {
+  console.error(message);
+  process.exit(1);
+}
+
+const { version } = readVersion();
+// The tags v… are T3 Code's.
+const tag = `vanish-${version}`;
+const commit = git("rev-parse", "HEAD");
+const out = resolve(values.out ?? join(app, ".nsh/release"), version);
+const names = {
+  setup: `Vanish-${version}-setup.exe`,
+  windows: `Vanish-${version}-windows-x86_64.zip`,
+  linux: `Vanish-${version}-linux-x86_64.tar.gz`,
+  android: `Vanish-${version}-android-aarch64.apk`,
+};
+const at = (name) => join(out, name);
+const changes = at("CHANGES.md");
+const madeFrom = at("commit.txt");
+
+/** What is wrong with the tree, all of it at once. */
+function problems() {
+  const found = [];
+  const changed = git("status", "--porcelain");
+  if (changed) found.push(`The tree has changes that are in no commit:\n${changed.split("\n").slice(0, 10).join("\n")}`);
+  const tags = git("tag", "--list", "vanish-*", "--sort=-v:refname").split("\n").filter(Boolean);
+  if (tags.includes(tag) && git("rev-parse", `${tag}^{commit}`) !== commit) found.push(`${tag} is there already, for another commit. A new version: node app/scripts/version.mjs <version>`);
+  const newest = tags.find((name) => name !== tag)?.slice("vanish-".length);
+  if (newest && newest.localeCompare(version, "en", { numeric: true }) > 0) found.push(`${version} is older than ${newest}, which is out already, so nobody would get it.`);
+  if (/^wip/i.test(git("log", "-1", "--format=%s"))) found.push("The last commit is unfinished work (wip).");
+  if (!process.env.ANDROID_KEYSTORE && !existsSync(at(names.android))) found.push("ANDROID_KEYSTORE does not name the release key.");
+  if (process.platform !== "win32") found.push("The release is made on Windows.");
+  return found;
+}
+
+function checksum(file) {
+  return new Promise((done, fail) => {
+    const hash = createHash("sha256");
+    createReadStream(file).on("data", (piece) => hash.update(piece)).on("error", fail).on("end", () => done(hash.digest("hex")));
+  });
+}
+
+/** Android takes an update only with the key of the app it replaces. This is that key's certificate. */
+const CERTIFICATE = "6fbc6d584c546c4b51a6a5e8d85cfa075631cfbad44b3400179eee2c4bf945ce";
+function checkKey(apk) {
+  const tools = join(process.env.ANDROID_HOME ?? "", "build-tools");
+  const newest = existsSync(tools) && readdirSync(tools).sort((a, b) => a.localeCompare(b, "en", { numeric: true })).at(-1);
+  if (!newest) stop("ANDROID_HOME names no Android SDK with build-tools, so the key of the APK cannot be checked.");
+  const java = join(process.env.JAVA_HOME ?? "", "bin/java");
+  const said = spawnSync(java, ["-jar", join(tools, newest, "lib/apksigner.jar"), "verify", "--print-certs", apk], { encoding: "utf8" });
+  if (said.status !== 0) stop(`The APK is not signed right:\n${said.stderr}${said.error ?? ""}`);
+  const keys = [...said.stdout.matchAll(/certificate SHA-256 digest: ([0-9a-f]{64})/g)].map((match) => match[1]);
+  if (keys.length === 0 || keys.some((key) => key !== CERTIFICATE)) stop(`The APK has another key than the release key, so no phone would take it as an update. ANDROID_KEYSTORE must name the release key.\n${said.stdout}`);
+}
+
+/** Runs a line of bash in WSL, with files of this computer as what it reads and writes. */
+function onLinux(line, { from, to } = {}) {
+  const distribution = process.env.VANISH_WSL;
+  if (!distribution) stop(`VANISH_WSL names no distribution of WSL. Without one, make ${names.linux} on Linux with package.mjs, put it into ${out}, and name the finished servers with --linux.`);
+  const files = [from && openSync(from, "r"), to && openSync(to, "w")];
+  try {
+    const { status, error } = spawnSync("wsl.exe", ["-d", distribution, "--exec", "bash", "-lc", line], { stdio: [files[0] ?? "ignore", files[1] ?? "inherit", "inherit"] });
+    if (status !== 0) {
+      if (to) rmSync(to, { force: true });
+      stop(`In ${distribution} this failed${error ? ` (${error.message})` : ""}:\n${line}`);
+    }
+  } finally {
+    for (const file of files) if (file) closeSync(file);
+  }
+}
+
+/** The package for Linux; gives the folder with the servers that the Windows package carries too. */
+function linuxPackage() {
+  const given = values.linux && resolve(values.linux);
+  const servers = given ?? at("linux");
+  if (existsSync(at(names.linux)) && existsSync(servers)) return servers;
+  const source = at("source.tar");
+  git("archive", "--format=tar", `--output=${source}`, "HEAD", "app", "rust", "skills");
+  onLinux("rm -rf ~/vanish-release/src ~/vanish-release/out && mkdir -p ~/vanish-release/src && tar -x -C ~/vanish-release/src", { from: source });
+  rmSync(source);
+  onLinux("cd ~/vanish-release && CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-3} CARGO_TARGET_DIR=$HOME/vanish-release/target nice node src/app/scripts/package.mjs linux --out $HOME/vanish-release/out");
+  onLinux(`cat ~/vanish-release/out/${names.linux}`, { to: at(names.linux) });
+  if (!given) {
+    const packed = at("linux.tar");
+    onLinux("tar -c -C ~/vanish-release/target/parts/linux --exclude=claude .", { to: packed });
+    mkdirSync(servers, { recursive: true });
+    run(join(process.env.SystemRoot, "System32/tar.exe"), ["-x", "-f", packed, "-C", servers]);
+    rmSync(packed);
+  }
+  return servers;
+}
+
+function packages() {
+  const script = join(app, "scripts/package.mjs");
+  const servers = linuxPackage();
+  if (!existsSync(at(names.setup)) || !existsSync(at(names.windows))) run(process.execPath, [script, "windows", "--out", out, "--linux", servers]);
+  if (!existsSync(at(names.android))) run(process.execPath, [script, "android", "--out", out]);
+  for (const name of Object.values(names)) if (!existsSync(at(name))) stop(`${at(name)} was not made.`);
+}
+
+/** From the subjects of the commits since the last release. Whoever publishes edits it. */
+function whatIsNew() {
+  if (existsSync(changes)) return;
+  const last = git("tag", "--list", "vanish-*", "--sort=-v:refname").split("\n").find((name) => name && name !== tag);
+  const headings = { feat: "New", fix: "Fixed", perf: "Faster" };
+  const found = { New: [], Fixed: [], Faster: [] };
+  for (const subject of last ? git("log", "--no-merges", "--format=%s", `${last}..HEAD`).split("\n") : []) {
+    const [, kind, text] = /^(feat|fix|perf)(?:\([^)]*\))?!?: (.+)$/.exec(subject) ?? [];
+    if (kind) found[headings[kind]].push(`- ${text[0].toUpperCase()}${text.slice(1)}`);
+  }
+  const parts = Object.entries(found).filter(([, lines]) => lines.length > 0).map(([heading, lines]) => `## ${heading}\n${lines.join("\n")}`);
+  writeFileSync(changes, `${parts.join("\n\n") || (last ? "- Small improvements" : "- The first version")}\n`);
+}
+
+function manifest() {
+  for (const file of readdirSync(out)) if (file === "latest.json" || file.endsWith(".patch")) rmSync(at(file));
+  const before = values.previous ? readdirSync(values.previous).filter((file) => /-(windows|linux)-x86_64\.(zip|tar\.gz)$/.test(file)).flatMap((file) => ["--previous", join(resolve(values.previous), file)]) : [];
+  run(process.env.NSH ?? "nsh", [
+    "update-manifest", at(names.windows), at(names.linux), at(names.android),
+    "--notes", changes, "--base-url", `https://github.com/${REPOSITORY}/releases/download/${tag}`, "--out", out, ...before,
+  ]);
+}
+
+const wrong = problems();
+if (wrong.length > 0) stop(wrong.join("\n\n"));
+mkdirSync(out, { recursive: true });
+if (existsSync(madeFrom) && readFileSync(madeFrom, "utf8").trim() !== commit) stop(`${out} was made from another commit. Delete it, or name another folder with --out.`);
+writeFileSync(madeFrom, `${commit}\n`);
+
+if (!values.publish) {
+  packages();
+  checkKey(at(names.android));
+  whatIsNew();
+  manifest();
+}
+const files = [...Object.values(names), "latest.json", ...readdirSync(out).filter((file) => file.endsWith(".patch"))];
+for (const file of files) if (!existsSync(at(file))) stop(`${at(file)} is missing. Run this without --publish first.`);
+const sums = new Map();
+for (const file of files) sums.set(file, await checksum(at(file)));
+if (values.publish) {
+  // latest.json is what the apps believe, so it must be about these very files.
+  const told = JSON.stringify(JSON.parse(readFileSync(at("latest.json"), "utf8")));
+  for (const file of files) if (file !== "latest.json" && file !== names.setup && !told.includes(sums.get(file))) stop(`${file} changed after latest.json was written. Run this without --publish again.`);
+}
+writeFileSync(at("SHA256SUMS"), files.map((file) => `${sums.get(file)}  ${file}\n`).join(""));
+
+console.log(`\nVanish ${version}, commit ${commit.slice(0, 10)}, in ${out}:`);
+for (const file of files) console.log(`${(statSync(at(file)).size / 1e6).toFixed(1).padStart(7)} MB  ${sums.get(file).slice(0, 12)}…  ${file}`);
+console.log(`\n${readFileSync(changes, "utf8")}`);
+if (!values.publish) {
+  console.log(`Nothing was published. Read CHANGES.md, try the packages, and then:\n  node app/scripts/release.mjs --publish${values.out ? ` --out ${values.out}` : ""}`);
+  process.exit(0);
+}
+
+const gh = (...args) => execFileSync("gh", args, { encoding: "utf8" });
+gh("api", `repos/${REPOSITORY}/commits/${commit}`, "--silent");
+run("gh", ["release", "create", tag, "--repo", REPOSITORY, "--target", commit, "--title", `Vanish ${version}`, "--notes-file", changes, "--draft", ...[...files, "SHA256SUMS"].map(at)]);
+const { assets } = JSON.parse(gh("release", "view", tag, "--repo", REPOSITORY, "--json", "assets"));
+const bad = files.filter((file) => assets.find((asset) => asset.name === basename(file))?.digest !== `sha256:${sums.get(file)}`);
+if (bad.length > 0) stop(`GitHub has these files not as they are here: ${bad.join(", ")}. The draft ${tag} stays hidden; delete it and start again.`);
+run("gh", ["release", "edit", tag, "--repo", REPOSITORY, "--draft=false", "--latest"]);
+console.log(`Published: https://github.com/${REPOSITORY}/releases/tag/${tag}`);

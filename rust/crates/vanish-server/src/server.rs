@@ -169,6 +169,7 @@ pub(crate) struct Server {
     pub(crate) disk: Disk,
     pub(crate) background: Arc<Background>,
     pub(crate) source: Arc<Source>,
+    pub(crate) github: GitHub,
     pub(crate) texts: Arc<Texts>,
     pub(crate) terminals: TerminalManager,
     #[cfg(target_os = "linux")]
@@ -522,7 +523,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         &records,
         &disk,
         Arc::clone(&repositories),
-        github,
+        github.clone(),
         source.control.clone(),
         Arc::new(providers.clone()),
     );
@@ -779,6 +780,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         neighbours: neighbours(&whose),
     });
     let server = Arc::new(Server {
+        github,
         cleanup,
         settling,
         database: DatabaseCare::new(records.clone()),
