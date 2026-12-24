@@ -28,6 +28,7 @@ mod optimistic;
 pub mod panel;
 mod reach;
 pub mod preview;
+pub mod pull_requests;
 mod rewind;
 pub mod settings;
 mod shell;

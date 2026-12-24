@@ -40,12 +40,12 @@ const pick = async (app: App, ...path: string[]) => {
   }
 };
 
-/** The panel hears its shortcuts once the press into it has given it the keyboard. */
 const find = async (app: App) => {
-  while (!app.shows("label:Find")) {
-    await app.keyboard.press("ctrl+f");
-    await app.wait(20);
-  }
+  await app.press("label:Copy file path >> nth=0");
+  // The press gives the panel the keyboard one frame later.
+  await app.wait(50);
+  await app.keyboard.press("ctrl+f");
+  await app.waitFor("label:Find");
 };
 
 test("files start folded, unfold one by one and all at once", async () => {
@@ -137,7 +137,6 @@ test("hidden tests leave the totals and the tree", async () => {
 test("text is found in folded files too", async () => {
   const app = await start();
   await app.waitFor(`label:Expand ${WORKER}`);
-  await app.press("label:Copy file path >> nth=0");
   await find(app);
   await app.type("label:Find", "MAX_ATTEMPTS");
   await app.waitFor("3 results");
@@ -166,7 +165,6 @@ test("the lines between the changes open, and the whole file", async () => {
 test("the diff stays as it is while the tree comes and goes", async () => {
   const app = await start();
   await app.waitFor(`label:Expand ${WORKER}`);
-  await app.press("label:Copy file path >> nth=0");
   await find(app);
   await app.type("label:Find", "MAX_ATTEMPTS");
   await app.waitFor("3 results");

@@ -56,7 +56,7 @@ function Step(props: { view: ChatView; line: ChatLine; inset?: boolean; onDetail
         <Each of={props.line.chats} key={(chat) => chat.thread}>
           {(chat) => (
             <TextButton
-              class="text-sm"
+              class={cx(prose, "py-px")}
               tone="foreground"
               label={chat().title ?? "Open thread"}
               hint={chat().title ? `Open thread ${chat().title}` : "Open thread"}
@@ -366,7 +366,7 @@ export function Marker(props: { view: ChatView; marker: ChatMarker }) {
           <If when={props.marker.chat}>
             {(chat) => (
               <TextButton
-                class="text-sm"
+                class={prose}
                 tone="foreground"
                 label={(props.marker.named ? chat().title : null) ?? props.marker.action ?? "Open thread"}
                 hint={props.marker.named ? (props.marker.action ?? undefined) : (chat().title ?? undefined)}
@@ -382,7 +382,7 @@ export function Marker(props: { view: ChatView; marker: ChatMarker }) {
         <View class="size-9 items-center justify-center rounded-lg bg-muted">
           <Icon name="message-square" />
         </View>
-        <Text class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{props.marker.chat?.title ?? "Created thread"}</Text>
+        <Text class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{props.marker.chat?.title ?? props.marker.label}</Text>
         <Button variant="outline" size="xs" label="Open chat" onPress={open} />
       </View>
     </If>

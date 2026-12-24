@@ -234,7 +234,7 @@ test("the title of a chat opens its menu, and a double click renames it", async 
 });
 
 test("a fork leads back to the chat it came from", async () => {
-  const app = await start();
+  const app = await start({ width: 1280 });
   await app.press("role:button[Refactor the event queue]");
   await app.press("role:button[Deploy script for the staging server]");
   await app.press("role:link[Forked from Refactor the event queue]");

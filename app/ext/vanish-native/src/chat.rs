@@ -14,6 +14,7 @@ mod named;
 mod notes;
 mod output;
 mod overview;
+mod pulls;
 mod quotes;
 mod restart;
 mod rewind;
@@ -30,6 +31,7 @@ pub use detail::change_patch;
 pub fn register(registry: &mut Registry) {
     registry
         .module::<links::ChatLinks>()
+        .module::<pulls::ChatPulls>()
         .class::<feed::ChatFeed>()
         .class::<output::ChatOutput>()
         .class::<alone::ChatAlone>();
