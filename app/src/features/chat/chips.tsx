@@ -2,11 +2,11 @@
 import { Scroll, signal, Text, View, type JSX } from "nsh";
 import { TextView, type TextViewCustomNode } from "nsh/base";
 import { ChatLinks, type ChatNamed, type ChatPointed, type ChatPointedPart, type ChatPromptContext, type ChatPull } from "vanish-native";
-import { attempt, client, findThread } from "../../shell/api";
-import { fileMenu, openDiff, openFile } from "../../shell/files";
+import { client, findThread } from "../../shell/api";
+import { fileMenu, openAttachment, openDiff, openFile } from "../../shell/files";
 import { Button, ContextMenu, cx, fileIcon, HoverCard, Icon, Popover, ProviderIcon, tooltip, type IconName } from "../../ui";
 import { ThreadDetails } from "../sidebar/details";
-import { assetAt, isPicture, mediaMenu, openOutside, type Asset } from "./assets";
+import { assetAt, isPicture, mediaMenu, type Asset } from "./assets";
 import { partsOf } from "./chip-text";
 import { Picture, show } from "./images";
 import { Quote } from "./quote";
@@ -100,7 +100,7 @@ function AttachmentChip(props: { view: ChatView; context: ChatPromptContext; id:
   const open = () => {
     if (context.kind === "picture") show(view, asset, pictures());
     else if (asset.media) show(view, asset);
-    else void attempt(`Could not open ${context.title}`, openOutside(view, asset));
+    else openAttachment(props.id, context.title);
   };
   return (
     <ContextMenu
