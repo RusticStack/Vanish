@@ -4470,10 +4470,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vanish-recordings"
-version = "0.1.0"
-
-[[package]]
 name = "vanish-rpc"
 version = "0.1.0"
 dependencies = [
