@@ -3,7 +3,7 @@
 # VANISH_SERVER_BIN names the server program, NSH the nsh program; CARGO_TARGET_DIR is used by
 # all builds; VANISH_APP_DIR is the app to test when it is not this one. The server gets a home
 # folder of its own and finds no vendor's program. SCENE is what the replay agent plays in the
-# first chat; the test itself expects the default. The project is a Git repository with a commit.
+# first chat; the test itself expects the default. TEST is another test file of the app. The project is a Git repository with a commit.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 target=${CARGO_TARGET_DIR:?set CARGO_TARGET_DIR}
@@ -45,4 +45,4 @@ first_chat="$target/debug/examples/first_chat"
 trap '"$first_chat" stop "$data"; rm -rf "$folder"' EXIT
 "$first_chat" "$data" "$(windows "$folder/project")" "${SCENE:-reply}"
 cd "${VANISH_APP_DIR:-.}"
-VANISH_HOME=$data VANISH_FIXTURES=0 "${NSH:-nsh}" test Server.test.tsx "$@"
+VANISH_HOME=$data VANISH_FIXTURES=0 "${NSH:-nsh}" test "${TEST:-Server.test.tsx}" "$@"
