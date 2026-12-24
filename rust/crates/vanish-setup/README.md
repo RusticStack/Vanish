@@ -29,7 +29,13 @@ script is parsed at run time, so a syntax error or an `exit` cannot skip that li
 
 - `vanish-terminal` must read the variable `VANISH_TERMINAL_SHELL`. Empty, it gives scripts the
   default shell in place of the one the user prefers for terminals.
+- PowerShell without PSReadLine (a screen reader is on, or the module is missing) waits for an empty
+  line after a command of several lines. On Windows the wrapped script therefore travels in
+  variables (`VANISH_SETUP_SCRIPT_0`, …) that it removes first, and one short line is typed.
 - A `LineSink` runs under the terminal manager's lock: it must not block or call the manager.
+- Git Bash on Windows needs up to 0.2 s for each typed character while builds use every core: about
+  ten minutes for a script of 1,500 characters. The server never picks it for these scripts on
+  Windows; only the tests run it.
 - fish and Nushell are not installed on the PC this was written on; their wrappers never ran.
 
 ## Replaces

@@ -17,7 +17,7 @@ use vanish_terminal::{HostFuture, Subscription, TerminalError, TerminalManager};
 use crate::output::{Finished, LineSink, Readiness, Watch};
 use crate::project::{is_fenced, runtime_env, settle_script, setup_script, terminal_input};
 use crate::random_hex;
-use crate::shell::{CompletionShell, sentinel, wrap};
+use crate::shell::{CompletionShell, script_env, sentinel, wrap};
 
 /// A shell with an empty prompt never prints one.
 const PROMPT_WAIT: Duration = Duration::from_secs(1);
@@ -331,6 +331,10 @@ impl SetupScripts {
             worktree: run.worktree.to_owned(),
             source,
         };
+        let mut env = environment(run.project_root, run.worktree);
+        if let Some(sentinel) = &sentinel {
+            env.extend(script_env(&script.command, sentinel));
+        }
         let opened = self
             .terminals
             .open_closing_on_cancel(OpenInput {
@@ -338,7 +342,7 @@ impl SetupScripts {
                 terminal_id: terminal_id.clone(),
                 cwd: run.worktree.to_owned(),
                 worktree_path: Some(Some(run.worktree.to_owned())),
-                env: Some(environment(run.project_root, run.worktree)),
+                env: Some(env),
                 stop_on_settle: Some(script.stop_on_settle.unwrap_or(false)),
                 ..OpenInput::default()
             })

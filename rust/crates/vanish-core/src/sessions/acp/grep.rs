@@ -219,7 +219,9 @@ pub(super) fn parse(output: &str, root: &str, one_file: bool) -> Option<Vec<Matc
 mod tests {
     use super::*;
 
-    fn rows(output: &str, one_file: bool) -> Option<Vec<(String, Option<u64>, Option<String>)>> {
+    type Row = (String, Option<u64>, Option<String>);
+
+    fn rows(output: &str, one_file: bool) -> Option<Vec<Row>> {
         Some(
             parse(output, "src/a.rs", one_file)?
                 .into_iter()
@@ -228,7 +230,7 @@ mod tests {
         )
     }
 
-    fn row(name: &str, line: u64, text: &str) -> (String, Option<u64>, Option<String>) {
+    fn row(name: &str, line: u64, text: &str) -> Row {
         (name.to_owned(), Some(line), Some(text.to_owned()))
     }
 

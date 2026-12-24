@@ -52,6 +52,7 @@ pub(super) fn home(threads: &[(&str, Value)]) -> ServerSnapshot {
             threads: Arc::new(threads.collect()),
             ..ChatList::default()
         },
+        clock_ahead: 0,
         notifications_error: None,
     }
 }

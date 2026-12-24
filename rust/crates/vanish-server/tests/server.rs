@@ -103,11 +103,11 @@ fn assert_only_replay(config: &Value) {
 /// Programs with the vendors' names are found here, and write down that they were started.
 #[cfg(debug_assertions)]
 #[test]
-fn a_development_build_starts_no_vendor_program_without_being_told() {
+fn a_development_build_starts_no_vendor_program_and_no_tailscale_without_being_told() {
     let folders = Folders::new();
     let (programs, started) = (folders.path("programs"), folders.path("started"));
     std::fs::create_dir(&programs).unwrap();
-    for name in ["claude", "codex", "agy"] {
+    for name in ["claude", "codex", "agy", "tailscale"] {
         let (file, text) = if cfg!(windows) {
             let text = format!("@echo {name}>>\"{}\"\r\n", started.display());
             (format!("{name}.cmd"), text)

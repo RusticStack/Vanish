@@ -364,6 +364,7 @@ fn server(name: &str, config: Arc<ServerConfig>) -> Arc<ServerSnapshot> {
         },
         config: Some(config),
         chats: ChatList::default(),
+        clock_ahead: 0,
         notifications_error: None,
     })
 }

@@ -53,7 +53,7 @@ impl Folders {
         for name in ["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"] {
             command.env(name, self.path("home"));
         }
-        for name in ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "VANISH_HOME", "ORCA_HOME", "VANISH_REAL_ACCOUNTS"] {
+        for name in ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "VANISH_HOME", "ORCA_HOME", "VANISH_REAL_ACCOUNTS", "VANISH_TAILNET"] {
             command.env_remove(name);
         }
         command
