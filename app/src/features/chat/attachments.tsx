@@ -1,10 +1,11 @@
 // The pictures and files of a message.
 import { Image, signal, Text, View } from "nsh";
 import type { ChatFile, ChatPrompt } from "vanish-native";
+import { attempt } from "../../shell/api";
 import { Button, cx, fileIcon, Icon, tooltip } from "../../ui";
 import { loading, openOutside, save, type Asset } from "./assets";
 import { Playable, show } from "./images";
-import { act, once, type ChatView } from "./view";
+import { once, type ChatView } from "./view";
 
 const assetOf = (file: ChatFile): Asset => ({ kind: "attachment", at: file.id, name: file.name, media: file.kind === "video" || file.kind === "audio" ? file.kind : undefined });
 
@@ -77,12 +78,12 @@ function Card(props: { view: ChatView; file: ChatFile }) {
   const download = async () => {
     if (once(busy)) return;
     busy.set(true);
-    await act(props.view, `Could not download ${props.file.name}`, save(props.view, assetOf(props.file)));
+    await attempt(`Could not download ${props.file.name}`, save(props.view, assetOf(props.file)));
     busy.set(false);
   };
   const open = () => {
     if (props.file.kind === "audio") show(props.view, assetOf(props.file));
-    else void act(props.view, `Could not open ${props.file.name}`, openOutside(props.view, assetOf(props.file)));
+    else void attempt(`Could not open ${props.file.name}`, openOutside(props.view, assetOf(props.file)));
   };
   return (
     <View class="w-64 flex-row items-center gap-3 rounded-2xl bg-message-surface py-2 pl-2 pr-1" tooltip={tooltip(props.file.name)}>

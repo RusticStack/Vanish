@@ -1,6 +1,8 @@
 //! The conversation: what `vanish-timeline` makes of an open chat, as rows for TSX.
 
+mod about;
 mod alone;
+mod begin;
 mod chips;
 mod contexts;
 mod detail;
@@ -10,6 +12,7 @@ mod notes;
 mod output;
 mod overview;
 mod restart;
+mod rewind;
 mod rows;
 mod source;
 mod standing;

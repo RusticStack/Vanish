@@ -6,7 +6,7 @@ export interface ChatRow {
   gap: number;
   body: ChatRowBody;
 }
-export type ChatRowBody = { kind: "user"; data: ChatPrompt } | { kind: "answer"; data: ChatAnswer } | { kind: "answerMeta"; data: ChatAnswerMeta } | { kind: "sent"; data: ChatSent } | { kind: "work"; data: ChatWork } | { kind: "live"; data: ChatLive } | { kind: "group"; data: ChatGroup } | { kind: "failure"; data: ChatFailure } | { kind: "thinking"; data: ChatThinking } | { kind: "working"; data: ChatWorking } | { kind: "images"; data: ChatImages } | { kind: "turnFold"; data: ChatFold } | { kind: "attemptFold"; data: ChatFold } | { kind: "marker"; data: ChatMarker } | { kind: "agents"; data: ChatAgents } | { kind: "plan"; data: ChatPlan } | { kind: "page"; data: ChatPage } | { kind: "app"; data: ChatApp } | { kind: "setup"; data: ChatSetup };
+export type ChatRowBody = { kind: "user"; data: ChatPrompt } | { kind: "answer"; data: ChatAnswer } | { kind: "answerMeta"; data: ChatAnswerMeta } | { kind: "sent"; data: ChatSent } | { kind: "script"; data: ChatScript } | { kind: "work"; data: ChatWork } | { kind: "live"; data: ChatLive } | { kind: "group"; data: ChatGroup } | { kind: "failure"; data: ChatFailure } | { kind: "thinking"; data: ChatThinking } | { kind: "working"; data: ChatWorking } | { kind: "images"; data: ChatImages } | { kind: "turnFold"; data: ChatFold } | { kind: "attemptFold"; data: ChatFold } | { kind: "marker"; data: ChatMarker } | { kind: "agents"; data: ChatAgents } | { kind: "plan"; data: ChatPlan } | { kind: "page"; data: ChatPage } | { kind: "app"; data: ChatApp } | { kind: "setup"; data: ChatSetup };
 export type ChatIcon = "app-window" | "arrow-right-left" | "bot" | "brain" | "check" | "circle-alert" | "circle-stop" | "code-2" | "eraser" | "eye" | "git-fork" | "git-pull-request" | "globe" | "hammer" | "key-round" | "list-todo" | "message-circle" | "message-square" | "minimize-2" | "monitor-up" | "search" | "smartphone" | "square-pen" | "terminal" | "wrench" | "x" | "zap";
 export interface ChatTime {
   short: string;
@@ -106,9 +106,15 @@ export interface ChatFailure {
   verifyUrl?: string | null;
   retryRun?: string | null;
 }
+/** The script of an agent's workflow. */
+export interface ChatScript { id: string; text: string }
+
+export interface ChatTakenBack { text: string; parts: string[] }
+
 export interface ChatLive {
   group: string;
   label: string;
+  spoken: string;
   icon: ChatIcon;
   logo?: ChatLogo | null;
   failed: boolean;
@@ -154,10 +160,17 @@ export interface ChatFold {
   open: boolean;
   agents: number;
 }
+/** A provider that has not answered yet. */
+export interface ChatStarting { label: string; provider?: Provider | null }
+/** An account and its model, as one side of a handoff. */
+export interface ChatModel { provider?: Provider | null; name: string; hint: string }
+export interface ChatHandoff { from: ChatModel[]; to: ChatModel }
+
 export interface ChatMarker {
   icon: ChatIcon;
   label: string;
   detail?: string | null;
+  handoff?: ChatHandoff | null;
   failed: boolean;
   chat?: ChatLink | null;
   action?: string | null;
@@ -175,7 +188,7 @@ export type ChatAgentState = "queued" | "running" | "waiting" | "idle" | "comple
 export interface ChatAgent {
   id: string;
   title: string;
-  provider: string;
+  provider?: Provider | null;
   state: ChatAgentState;
   needs?: string | null;
   detail?: string | null;
@@ -183,6 +196,7 @@ export interface ChatAgent {
   startedAt?: number | null;
   endedAt?: number | null;
   thread?: string | null;
+  server?: string | null;
 }
 export interface ChatPlan {
   id: string;
@@ -340,6 +354,13 @@ export interface ChatQuestions {
 export type ChatClock = "system" | "12-hour" | "24-hour";
 export type ChatToolCalls = "showAll" | "hideSuccessful" | "hideAll" | "zen";
 export type ChatFoldKind = "turn" | "attempt" | "group" | "line";
+export type ChatOriginKind = "subagent" | "side" | "workflow";
+export interface ChatOrigin {
+  kind: ChatOriginKind;
+  id: string;
+  server?: string | null;
+  title?: string | null;
+}
 export interface ChatState {
   loaded: boolean;
   live: boolean;
@@ -350,11 +371,14 @@ export interface ChatState {
   earlierError?: string | null;
   working: boolean;
   runningRun?: string | null;
+  starting?: ChatStarting | null;
   turn?: ChatTurn | null;
-  sessionError?: string | null;
-  parent?: string | null;
+  turnOf?: string | null;
+  problem?: string | null;
+  origin?: ChatOrigin | null;
   lastPrompt?: string | null;
-  lastAnswer?: string | null;
+  lastSaid?: string | null;
+  queued: number;
   needs?: ChatNeeds | null;
   stop?: ChatStop | null;
   waiting?: ChatWaiting | null;
@@ -422,6 +446,7 @@ export interface ChatOther {
 }
 export interface ChatNeeds {
   title: string;
+  agents: boolean;
   chats: ChatOther[];
 }
 export interface ChatStop {
@@ -520,7 +545,7 @@ export class ChatFeed {
   private changes = new Set<Listen<ListChange>>();
   private states = new Set<Listen<ChatState>>();
   private setupRow: ChatSetup | null = null;
-  private now: ChatState = { loaded: true, live: true, deleted: false, error: null, hasEarlier: false, loadingEarlier: false, earlierError: null, working: false, runningRun: null, turn: null, sessionError: null, parent: null, lastPrompt: null, lastAnswer: null, waiting: null };
+  private now: ChatState = { loaded: true, live: true, deleted: false, error: null, hasEarlier: false, loadingEarlier: false, earlierError: null, working: false, runningRun: null, turn: null, problem: null, origin: null, lastPrompt: null, lastSaid: null, queued: 0, waiting: null };
 
   constructor(_server: string, _thread: string) {}
   static sample(json: string): ChatFeed {
@@ -593,7 +618,7 @@ export class ChatFeed {
     const splices = same ? [] : [{ at: head, removed: old.length - head - tail, keys: keys.slice(head, keys.length - tail) }];
     if (splices.length > 0 || changed.length > 0) for (const listener of this.changes) listener({ splices, changed });
     const run = this.runs.at(-1);
-    const next: ChatState = { ...this.now, working: run?.status === "running", runningRun: run?.status === "running" ? run.id : null, lastPrompt: this.items.filter((item) => item.type === "user_message").at(-1)?.id ?? null, lastAnswer: this.items.filter((item) => item.type === "assistant_message" && !item.streaming).at(-1)?.id ?? null };
+    const next: ChatState = { ...this.now, working: run?.status === "running", runningRun: run?.status === "running" ? run.id : null, lastPrompt: this.items.filter((item) => item.type === "user_message").at(-1)?.id ?? null };
     this.say(next);
   }
   private say(next: ChatState) {
@@ -627,6 +652,10 @@ export class ChatFeed {
       this.build();
     }, 50);
   }
+  loadBackTo(_item: string | null) {
+    this.from = Math.min(this.from, 200);
+    this.loadEarlier();
+  }
   reload() {}
   async asset(_kind: ChatAssetKind, at: string, _index: number | null): Promise<ChatAddress> {
     if (at.includes("missing")) throw new Error("The file does not exist.");
@@ -658,11 +687,16 @@ export class ChatFeed {
   }
   async workLocally(): Promise<string | null> { return "queue"; }
   async retry(_run: string) { throw new Error("The server is not connected."); }
-  async rewind(turn: number, _files: boolean) {
+  async saveText(_item: string, to: string, _inFolder: boolean): Promise<string> { return to; }
+  rewindsFiles(_turn: number) { return true; }
+  handoffTo(_instance: string, _model: string): ChatHandoff | null { return null; }
+  async rewind(message: string, turn: number, _files: boolean): Promise<ChatTakenBack> {
+    const text = this.text(message) ?? "";
     const gone = new Set(this.runs.filter((run) => run.ordinal > turn).map((run) => run.id));
     this.runs = this.runs.filter((run) => !gone.has(run.id));
     this.items = this.items.filter((item) => !gone.has(item.runId));
     this.build();
+    return { text, parts: [] };
   }
   async fork(_run: string | null, _aside: boolean) { return "queue"; }
   append(item: string, text: string) {
@@ -747,7 +781,7 @@ function events(): ChatRow[] {
     prompt("p-steer", "Stop at the first failure.", { delivery: { steer: true, note: "waiting to be read", failed: false, hint: "The agent reads it at its next step." } }),
     prompt("p-failed", "And now the other one.", { delivery: { steer: false, note: "Not sent", failed: true, hint: "The server did not answer." } }),
     prompt("p-agent", "The migration is ready.\n\nI changed **three** files and ran the tests.", { author: "agent", sender: { thread: "flaky", title: "Migrate the store" }, summary: "The migration is ready." }),
-    { kind: "live", data: { group: "g1", label: "Running bun test", icon: "terminal", failed: false, active: true, open: false, thought: "The test waits for a port that the last run still holds." } },
+    { kind: "live", data: { group: "g1", label: "Running bun test", spoken: "Running bun test", icon: "terminal", failed: false, active: true, open: false, thought: "The test waits for a port that the last run still holds." } },
     { kind: "thinking", data: { label: null, group: null, open: false } },
     { kind: "work", data: { grouped: false, thoughts: false, lines: [
       { ...base({ id: "w1", startedAt: "2026-12-23T09:41:00Z" }, "Asked: Which database?", "message-circle", { kind: "question", data: { questions: [{ question: "Which database should the tests use?", options: ["SQLite", "Postgres"], answer: "SQLite" }] } }), answer: "SQLite" },

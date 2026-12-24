@@ -26,7 +26,7 @@ function Actions(props: { view: ChatView; prompt: ChatPrompt }) {
               accessibilityLabel="Edit from here"
               hint="Edit from here"
               disabled={props.view.state().working}
-              onPress={() => props.view.rewinding.set({ turn: props.prompt.rewindTo!, text: props.prompt.text })}
+              onPress={() => props.view.rewinding.set({ message: props.prompt.id, turn: props.prompt.rewindTo! })}
             />
           </If>
           <If when={props.prompt.text}>{(text) => <CopyButton text={() => text()} label="Copy message" />}</If>

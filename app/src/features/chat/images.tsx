@@ -1,10 +1,11 @@
 // Pictures in messages, and the large view of them.
 import { Image, keymap, signal, Text, Video, View } from "nsh";
 import { Dialog as Base } from "nsh/base";
+import { attempt } from "../../shell/api";
 import { Button, cx, Icon, tooltip } from "../../ui";
 import { loading, save, type Asset } from "./assets";
 import { openLink } from "./links";
-import { act, type ChatView } from "./view";
+import type { ChatView } from "./view";
 
 /** Opens a picture large, with those beside it. */
 export function show(view: ChatView, asset: Asset, beside: readonly Asset[] = [asset]) {
@@ -136,7 +137,7 @@ export function GalleryDialog(props: { view: ChatView }) {
           </View>
         </If>
         <If when={shown() && shown()!.kind !== "web"}>
-          <Button variant="ghost" size="icon" icon="download" accessibilityLabel="Save a copy" hint="Save a copy" onPress={() => void act(props.view, "Could not save the file", save(props.view, shown()!))} />
+          <Button variant="ghost" size="icon" icon="download" accessibilityLabel="Save a copy" hint="Save a copy" onPress={() => void attempt("Could not save the file", save(props.view, shown()!))} />
         </If>
         <Button variant="ghost" size="icon" icon="x" accessibilityLabel="Close image preview" onPress={close} />
       </View>

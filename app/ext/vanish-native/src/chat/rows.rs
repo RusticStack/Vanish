@@ -5,12 +5,15 @@ use std::collections::HashSet;
 use nsh_core::prelude::*;
 use serde::Serialize;
 use serde_json::Value;
-use vanish_client::chat::{ChatData, handoff_label, switch_label};
+use vanish_client::chat::{ChatData, handoff_sides, switch_label};
 use vanish_client::contracts::{self, OrchestrationV2TurnItem as Item};
 use vanish_timeline::{self as timeline, RowKind as Kind, SubagentRequest, Timeline};
 
+use super::begin::ChatHandoff;
 use super::contexts::{ChatPromptContext, contexts};
 use super::detail::ChatDetail;
+use crate::sidebar::driver;
+use crate::threads::Provider;
 
 /// One row of a chat.
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -32,6 +35,8 @@ pub enum ChatRowBody {
     AnswerMeta(ChatAnswerMeta),
     /// Text the agent sent with its own tool.
     Sent(ChatSent),
+    /// What the agents of a workflow do, in place of a first message.
+    Script(ChatScript),
     Work(ChatWork),
     Live(ChatLive),
     Group(ChatGroup),
@@ -238,6 +243,13 @@ pub struct ChatSent {
     pub text: SharedString,
 }
 
+/// The script of an agent's workflow.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatScript {
+    pub id: SharedString,
+    pub text: SharedString,
+}
+
 /// Lines of work: tool calls, thoughts and notices.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ChatWork {
@@ -314,6 +326,8 @@ pub struct ChatFailure {
 pub struct ChatLive {
     pub group: SharedString,
     pub label: SharedString,
+    /// The label in words, where on screen a sign stands for the verb.
+    pub spoken: SharedString,
     pub icon: ChatIcon,
     pub logo: Option<ChatLogo>,
     pub failed: bool,
@@ -393,6 +407,8 @@ pub struct ChatMarker {
     pub label: SharedString,
     /// Quieter words after the label.
     pub detail: Option<SharedString>,
+    /// The models that handed the chat over.
+    pub handoff: Option<ChatHandoff>,
     pub failed: bool,
     /// The chat a press opens.
     pub chat: Option<ChatLink>,
@@ -433,7 +449,7 @@ pub enum ChatAgentState {
 pub struct ChatAgent {
     pub id: SharedString,
     pub title: SharedString,
-    pub provider: SharedString,
+    pub provider: Option<Provider>,
     pub state: ChatAgentState,
     /// `Needs approval` or `Needs input`.
     pub needs: Option<SharedString>,
@@ -444,6 +460,8 @@ pub struct ChatAgent {
     pub started_at: Option<f64>,
     pub ended_at: Option<f64>,
     pub thread: Option<SharedString>,
+    /// The server that has its chat, when it is another one.
+    pub server: Option<SharedString>,
 }
 
 /// A plan the agent proposes.
@@ -540,32 +558,33 @@ pub enum ChatTurn {
     Stopped,
 }
 
-/// How the newest turn stands, from its run's id and status.
-pub fn turn(data: &ChatData, latest: Option<&(String, String)>) -> Option<ChatTurn> {
+/// How the newest turn stands, from its run's id and status, and the request or run that says so.
+pub fn turn(data: &ChatData, latest: Option<&(String, String)>) -> Option<(ChatTurn, String)> {
     let pending = data
         .runtime_requests
         .values()
         .filter(|request| wire(&request.status) == "pending");
-    let kinds: Vec<String> = pending.map(|request| wire(&request.kind)).collect();
-    if kinds
-        .iter()
-        .any(|kind| kind == "user_input" || kind == "mcp_elicitation")
-    {
-        return Some(ChatTurn::NeedsInput);
+    let mut approval = None;
+    for request in pending {
+        let id = || request.id.as_str().to_owned();
+        match wire(&request.kind).as_str() {
+            "user_input" | "mcp_elicitation" => return Some((ChatTurn::NeedsInput, id())),
+            "auth_refresh" | "dynamic_tool_call" => {}
+            _ => approval = approval.or_else(|| Some(id())),
+        }
     }
-    if kinds
-        .iter()
-        .any(|kind| !matches!(kind.as_str(), "auth_refresh" | "dynamic_tool_call"))
-    {
-        return Some(ChatTurn::NeedsApproval);
+    if let Some(request) = approval {
+        return Some((ChatTurn::NeedsApproval, request));
     }
-    Some(match latest?.1.as_str() {
+    let (run, status) = latest?;
+    let turn = match status.as_str() {
         "completed" => ChatTurn::Done,
         "failed" => ChatTurn::Failed,
         "interrupted" | "cancelled" => ChatTurn::Stopped,
         "rolled_back" => return None,
         _ => ChatTurn::Working,
-    })
+    };
+    Some((turn, run.clone()))
 }
 
 /// What the server's find and the rows call an item: a message by its own id.
@@ -664,7 +683,15 @@ impl Context<'_> {
     fn body(&self, kind: &Kind) -> ChatRowBody {
         match kind {
             Kind::Message(message) if message.role == timeline::Role::User => {
-                ChatRowBody::User(self.prompt(message))
+                match &message.source.item {
+                    Item::UserMessage(item) if item.workflow_script == Some(true) => {
+                        ChatRowBody::Script(ChatScript {
+                            id: shared(item.message_id.as_str()),
+                            text: shared(item.text.trim_end()),
+                        })
+                    }
+                    _ => ChatRowBody::User(self.prompt(message)),
+                }
             }
             Kind::Message(message) => ChatRowBody::Answer(self.answer(message)),
             Kind::AssistantMeta(meta) => ChatRowBody::AnswerMeta(self.meta(
@@ -696,6 +723,7 @@ impl Context<'_> {
             },
             Kind::WorkLive(live) => ChatRowBody::Live(ChatLive {
                 group: shared(&live.group_id),
+                spoken: spoken(&live.entry.source.item, &live.label),
                 // The thought stands above the line, which says that it goes on.
                 label: match (&live.thought, &live.entry.source.item) {
                     (Some(_), Item::Reasoning(_)) if !live.expanded => {
@@ -1044,6 +1072,7 @@ impl Context<'_> {
             icon: ChatIcon::MessageSquare,
             label: shared(&event.label),
             detail: None,
+            handoff: None,
             failed: false,
             chat: None,
             action: None,
@@ -1081,7 +1110,7 @@ impl Context<'_> {
                 marker.icon = ChatIcon::ArrowRightLeft;
                 marker.label = "Context handoff".into();
                 let runs = &self.timeline.context().runs;
-                marker.detail = Some(shared(handoff_label(self.providers, handoff, runs)));
+                marker.handoff = Some(handoff_sides(self.providers, handoff, runs).into());
             }
             Item::RunInterruptResult(result) => {
                 marker.icon = ChatIcon::CircleStop;
@@ -1214,16 +1243,41 @@ impl Context<'_> {
         Some(ChatAgent {
             id: shared(agent.id.as_str()),
             title: shared(&title),
-            provider: shared(agent.driver.as_str()),
+            provider: driver(agent.driver.as_str()),
             state,
             needs: needs.map(Into::into),
             detail: detail.map(shared),
             event: None,
             started_at: agent.started_at.map(|at| number(at.epoch_millis())),
             ended_at: agent.completed_at.map(|at| number(at.epoch_millis())),
-            thread: child.map(shared),
+            thread: child
+                .or(agent
+                    .remote_child
+                    .as_ref()
+                    .map(|chat| chat.thread_id.as_str()))
+                .map(shared),
+            server: agent
+                .remote_child
+                .as_ref()
+                .filter(|_| child.is_none())
+                .and_then(|chat| (self.server_of)(chat.environment_id.as_str())),
         })
     }
+}
+
+/// A step as a screen reader says it.
+fn spoken(item: &Item, label: &str) -> SharedString {
+    let said = |words: &[&str]| words.iter().any(|word| label.starts_with(word));
+    let verb = match item {
+        Item::Reasoning(_) => return "Thinking".into(),
+        Item::FileChange(_) if !said(&["Created ", "Deleted ", "Edited ", "File change"]) => {
+            "Editing"
+        }
+        Item::FileSearch(_) if !said(&["Search"]) => "Searching for",
+        Item::WebSearch(_) if !said(&["Search"]) => "Searching the web for",
+        _ => return shared(label),
+    };
+    shared(format!("{verb} {label}"))
 }
 
 /// The first 300 characters in one line.
@@ -1283,6 +1337,7 @@ fn compaction_marker(row: &timeline::CompactionRow) -> ChatMarker {
         },
         label: shared(label),
         detail: detail.map(shared),
+        handoff: None,
         failed: row.failed,
         chat: None,
         action: None,
