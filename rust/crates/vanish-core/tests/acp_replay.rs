@@ -1,4 +1,4 @@
-//! Replays what the ACP adapter did as Antigravity in its own tests (`acp_record/`) against the
+//! Replays what the ACP adapter did as Antigravity in its own tests against the
 //! Rust bridge: the same calls, the same messages of an agent in this process, and every prompt,
 //! answer and update compared in the order they happened. Time is virtual on both sides.
 //!
@@ -39,19 +39,6 @@ use vanish_db::Database;
 const STEP: Duration = Duration::from_secs(3_600);
 
 // Recording
-
-/// The recording with the names of our MCP server and its tools as they are now.
-fn renamed(line: &str) -> String {
-    // The agent of this test is no process with an exit code.
-    vanish_core::testing::renamed(line)
-        .replace("process exited with code 3.", "process exited.")
-        // The scenarios ran without the adapter's reader of outcomes (`AntigravityTurnOutcome.ts`),
-        // which knows this stop reason as a used-up quota.
-        .replace(
-            r#""class":"provider_error","message":"The agent refused this request. The agent's next turn won't include this message or its reply.","code":"refusal","retryable":null"#,
-            r#""class":"usage_limit","message":"You have reached your Antigravity quota for this period.","code":"QUOTA_EXHAUSTED","retryable":true"#,
-        )
-}
 
 /// Puts the folders of a test that reads files into `dir`, with the files it read.
 fn with_files(rows: Vec<Value>, dir: &Path) -> Vec<Value> {
@@ -105,8 +92,7 @@ fn recording() -> Vec<(String, Vec<Value>)> {
     let mut tests: Vec<(String, Vec<Value>)> = Vec::new();
     let mut index = HashMap::new();
     for line in BufReader::new(GzDecoder::new(file)).lines() {
-        let line = renamed(&line.expect("a line"));
-        let row: Value = serde_json::from_str(&line).expect("a JSON line");
+        let row: Value = serde_json::from_str(&line.expect("a line")).expect("a JSON line");
         let name = row["t"].as_str().unwrap_or_default().to_owned();
         let at = *index.entry(name.clone()).or_insert_with(|| {
             tests.push((name, Vec::new()));
