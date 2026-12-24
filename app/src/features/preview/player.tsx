@@ -52,7 +52,9 @@ export function Player(props: { session: Session; float: Float; tab: BrowserTab;
           <Icon name="globe" size="xs" />
           <Text class="min-w-0 flex-1 truncate text-xs font-medium text-foreground">{titleOf(props.tab)}</Text>
         </View>
-        <Button variant="ghost" size="icon-xs" icon="panel-right" accessibilityLabel="Open in right panel" hint="Open in right panel" onPress={inPanel} />
+        <If when={!session.beside}>
+          <Button variant="ghost" size="icon-xs" icon="panel-right" accessibilityLabel="Open in right panel" hint="Open in right panel" onPress={inPanel} />
+        </If>
         <Button variant="ghost" size="icon-xs" icon="x" accessibilityLabel="Close floating preview" hint="Close" onPress={() => endFloat(home)} />
       </View>
       <View class="overflow-hidden" style={{ height: frame().height - BARS }}>

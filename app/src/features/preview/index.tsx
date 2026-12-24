@@ -33,6 +33,16 @@ function toggle() {
   setPanelOpen(true);
 }
 
+/** The browser of a side chat: what its agent opens floats over the chat it is beside. */
+function Beside(props: { of: string; chat: ChatRef; project: string | null }) {
+  const session = untracked(() => startSession({ key: props.of, chat: props.chat, server: props.chat.server, thread: props.chat.thread, project: props.project }, true));
+  return (
+    <If when={floating(session.home)}>
+      <Players session={session} float={floating(session.home)} />
+    </If>
+  );
+}
+
 function Host(props: { home: Omit<Home, "chat">; chat: ChatRef | null }) {
   const session = startSession({
     ...untracked(() => props.home),
@@ -43,10 +53,18 @@ function Host(props: { home: Omit<Home, "chat">; chat: ChatRef | null }) {
   });
   provideKeyContext("previewOpen", () => panel().open && panel().surfaces.some((surface) => surface.id === panel().active && surface.kind === "preview"));
   registerCommands([{ id: "preview.toggle", title: "Toggle browser", icon: "globe", run: toggle }]);
+  const beside = () => panel().surfaces.flatMap((surface) => (surface.kind === "thread" && surface.chat ? [surface.chat] : []));
   return (
     // A phone has no room for a second page beside the chat.
-    <If when={!onPhone() && floating(session.home)}>
-      <Players session={session} float={floating(session.home)} />
+    <If when={!onPhone()}>
+      <>
+        <If when={floating(session.home)}>
+          <Players session={session} float={floating(session.home)} />
+        </If>
+        <Each of={beside()} key={(chat) => `${chat.server}/${chat.thread}`}>
+          {(chat) => <Beside of={session.home.key} chat={chat()} project={session.home.project} />}
+        </Each>
+      </>
     </If>
   );
 }
