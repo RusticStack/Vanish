@@ -5,7 +5,7 @@
 
 /// What takes the place of a name that starts with `t3`, whatever stands before it. The first
 /// that fits counts.
-const NAMES: [(&str, &str); 14] = [
+const NAMES: [(&str, &str); 15] = [
     ("t3code@users.noreply.github.com", "vanish@localhost"),
     ("T3 Code", "Vanish"),
     ("T3CODE", "VANISH"),
@@ -17,6 +17,7 @@ const NAMES: [(&str, &str); 14] = [
     ("t3Home", "vanishHome"),
     ("t3McpApp", "vanishMcpApp"),
     ("t3mcpapp", "vanishmcpapp"),
+    ("T3-code", "Vanish"),
     ("t3-code", "vanish"),
     ("t3_code", "vanish"),
     ("t3code", "vanish"),
@@ -114,6 +115,7 @@ mod tests {
                 "t3_code_orchestration t3-code-direct",
                 "vanish_orchestration vanish-direct",
             ),
+            ("T3-code.t3_thread_read", "Vanish.vanish_thread_read"),
             (r"done.\nT3 server", r"done.\nVanish server"),
             (
                 "_t3/empty not_a_t3_environment",
