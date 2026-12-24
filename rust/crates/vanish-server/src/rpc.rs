@@ -42,6 +42,27 @@ impl Service for Connection {
         }
     }
 
+    /// Where the last one has to be the one that stays. Not here: commands of a chat, which the
+    /// client sends one after another, and a device's touches and keys, which have their own socket.
+    fn keeps_order(&self, tag: &str) -> bool {
+        matches!(
+            Method::from_name(tag),
+            Some(
+                Method::TerminalWrite
+                    | Method::TerminalResize
+                    | Method::TerminalClear
+                    | Method::PreviewResize
+                    | Method::PreviewAdjust
+                    | Method::PreviewClose
+                    | Method::DeviceClose
+                    | Method::ServerReportClientActivity
+                    | Method::ServerUpdateSettings
+                    | Method::ServerUpsertKeybinding
+                    | Method::ServerRemoveKeybinding
+            )
+        )
+    }
+
     async fn call(self: Arc<Self>, request: Request, sink: Sink) -> Exit {
         if CoreStreams::METHODS.iter().any(|tag| *tag == request.tag) {
             let streams = Arc::clone(&self.server.core.streams);

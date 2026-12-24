@@ -30,6 +30,9 @@ const THUMB_LEAST: f32 = 24.0;
 pub struct Metrics {
     /// CSS fonts: plain, bold, italic, bold italic.
     fonts: [String; 4],
+    /// The same for the canvas, whose units are this many points for text if not one.
+    drawn: [String; 4],
+    unit: Option<f32>,
     /// Whether that font draws every letter as wide as a cell.
     even: [bool; 4],
     pub cell: f32,
@@ -75,16 +78,18 @@ impl Metrics {
             .filter(|family| !family.is_empty())
             .collect::<Vec<_>>()
             .join(", ");
-        // Android draws every letter a whole number of pixels wide and measures it as if it did not
-        // (NSH-ISSUES.md): the size is taken at which both are the same.
-        let size = if os() == Os::Android {
-            let cell = advance(&format!("{size}px {families}"), "0", 1000) / pixel;
-            size * cell.round().max(1.0) / cell.max(0.1)
+        // Android rounds the width of a letter: to pixels where it is measured, and to the units of
+        // the canvas where it is drawn (NSH-ISSUES.md). Both are the same for a canvas in pixels
+        // and a size of whole ones.
+        let (size, unit) = if os() == Os::Android {
+            ((size / pixel).round().max(1.0) * pixel, Some(pixel))
         } else {
-            size
+            (size, None)
         };
-        let fonts = ["", "bold ", "italic ", "italic bold "]
-            .map(|style| format!("{style}{size}px {families}"));
+        let styles = ["", "bold ", "italic ", "italic bold "];
+        let fonts = styles.map(|style| format!("{style}{size}px {families}"));
+        let drawn =
+            styles.map(|style| format!("{style}{}px {families}", size / unit.unwrap_or(1.0)));
         let cell = advance(&fonts[0], "0", 1000);
         let even = std::array::from_fn(|index| {
             let drawn = advance(&fonts[index], "0iW@l.M_", 32) / 8.0;
@@ -96,6 +101,8 @@ impl Metrics {
         let baseline = ((line - height) / 2.0 + text.ascent.0) / pixel;
         Self {
             fonts,
+            drawn,
+            unit,
             even,
             cell,
             line,
@@ -454,19 +461,24 @@ impl Pen {
         self.color(color);
         if self.font != Some(piece.font) {
             self.font = Some(piece.font);
-            self.with(|painter| painter.font(&metrics.fonts[piece.font]));
+            self.with(|painter| painter.font(&metrics.drawn[piece.font]));
         }
         let (x, y) = (
             metrics.left(piece.column),
             metrics.top(row) + metrics.baseline,
         );
         let room = f32::from(piece.cells) * metrics.cell;
-        self.with(|painter| match piece.width {
+        let at = |points: f32| Points(points / metrics.unit.unwrap_or(1.0));
+        let write = |painter: Painter| match piece.width {
             Some(width) if width > room => {
-                painter.fill_text_max_width(text, Points(x), Points(y), Points(room))
+                painter.fill_text_max_width(text, at(x), at(y), at(room))
             }
-            Some(width) => painter.fill_text(text, Points(x + (room - width) / 2.0), Points(y)),
-            None => painter.fill_text(text, Points(x), Points(y)),
+            Some(width) => painter.fill_text(text, at(x + (room - width) / 2.0), at(y)),
+            None => painter.fill_text(text, at(x), at(y)),
+        };
+        self.with(|painter| match metrics.unit {
+            Some(unit) => write(painter.save().scale(unit, unit)).restore(),
+            None => write(painter),
         });
     }
 
@@ -712,6 +724,8 @@ mod tests {
     fn metrics() -> Metrics {
         Metrics {
             fonts: std::array::from_fn(|_| "12px x".to_owned()),
+            drawn: std::array::from_fn(|_| "12px x".to_owned()),
+            unit: None,
             even: [true; 4],
             cell: 7.0,
             line: 14.0,

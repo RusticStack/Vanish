@@ -270,3 +270,25 @@ async fn closes_on_frames_that_break_the_protocol() {
         ));
     }
 }
+
+/// Every letter typed into a terminal is a request of its own.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn requests_that_keep_their_order_get_their_turn_in_it() {
+    let mut served = serve("").await;
+    for n in 0..2000 {
+        served.raw.send(&request(n, "note", json!(n))).await;
+    }
+    for _ in 0..2000 {
+        served.raw.text().await;
+    }
+    assert!(
+        served
+            .service
+            .noted
+            .lock()
+            .await
+            .iter()
+            .copied()
+            .eq(0..2000)
+    );
+}

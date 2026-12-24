@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use tokio::sync::broadcast;
+use tokio::sync::{Mutex, broadcast};
 use vanish_contracts::{
     Empty, KeybindingsConfigError, Never, ServerGetConfigError, ServerProvider,
     ServerRemoveKeybindingInput, ServerRemoveKeybindingResult, ServerSettings, ServerSettingsError,
@@ -24,6 +24,8 @@ const ASK_AGAIN: Duration = Duration::from_secs(10);
 const SSH_PORT: u16 = 22;
 /// The server asks itself, so silence means that nobody listens.
 const SSH_ANSWERS_WITHIN: Duration = Duration::from_millis(300);
+/// Changes of settings and shortcuts are written in the order they came: threads keep none.
+static CHANGES: Mutex<()> = Mutex::const_new(());
 
 pub(super) async fn probe(_: Arc<Server>, _: Empty) -> Result<Value, Never> {
     Ok(json!({ "serverTime": iso_now() }))
@@ -280,6 +282,7 @@ pub(super) async fn update_settings(
     server: Arc<Server>,
     input: ServerUpdateSettingsInput,
 ) -> Result<ServerSettings, ServerSettingsError> {
+    let _turn = CHANGES.lock().await;
     blocking(move || {
         // The client's patch is the server's with less in it.
         let patch = serde_json::to_value(input.patch)
@@ -329,6 +332,7 @@ pub(super) async fn upsert_keybinding(
     server: Arc<Server>,
     input: ServerUpsertKeybindingInput,
 ) -> Result<ServerRemoveKeybindingResult, KeybindingsConfigError> {
+    let _turn = CHANGES.lock().await;
     blocking(move || {
         let state = server.keybindings.upsert(&input).map_err(|error| *error)?;
         let digest = input.keybindings_defaults_digest.as_deref();
@@ -341,6 +345,7 @@ pub(super) async fn remove_keybinding(
     server: Arc<Server>,
     input: ServerRemoveKeybindingInput,
 ) -> Result<ServerRemoveKeybindingResult, KeybindingsConfigError> {
+    let _turn = CHANGES.lock().await;
     blocking(move || {
         let state = server.keybindings.remove(&input).map_err(|error| *error)?;
         let digest = input.keybindings_defaults_digest.as_deref();

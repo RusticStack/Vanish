@@ -6,7 +6,7 @@ import { findProject, findThread } from "../client";
 import { currentChat } from "../navigation";
 import { pageActionsOf, pageBackOf, surfaceKinds, type Surface } from "../panels";
 import { SurfaceBody } from "../RightPanel";
-import { Page } from "./page";
+import { AboveKeyboard, Page } from "./page";
 import { leaveSurface, surfaceOf, surfacePages, type SurfacePage } from "./surfaces";
 
 export function SurfaceView(props: { page: SurfacePage }) {
@@ -32,7 +32,9 @@ export function SurfaceView(props: { page: SurfacePage }) {
           {(actions) => <>{actions()()}</>}
         </If>
       }>
-      <If when={surface()}>{(shown) => <SurfaceBody surface={shown()} />}</If>
+      <AboveKeyboard>
+        <If when={surface()}>{(shown) => <SurfaceBody surface={shown()} />}</If>
+      </AboveKeyboard>
     </Page>
   );
 }
