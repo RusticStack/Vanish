@@ -2,9 +2,10 @@
 // and its way back after.
 import { signal, untracked } from "nsh";
 import { chatKey, client, confirm, currentChat, findThread, navigate, setting, type ChatRef } from "../../shell/api";
+import { askedToFind } from "../../shell/find";
 import { openPalette } from "../../shell/Palette";
 import { toast } from "../../ui";
-import { sidebarData, type Action, type Verb } from "./data";
+import { sidebarData, type Action, type SearchHit, type Verb } from "./data";
 import { rowsWillMove } from "./motion";
 import { clearSelection, scoped } from "./state";
 
@@ -100,6 +101,13 @@ export function openThread(chat: ChatRef) {
   clearSelection();
   navigate({ name: "chat", chat });
   client().markRead(chat);
+}
+
+/** A thread the search found: by one of its messages it opens at that message, with find on the same words. */
+export function openHit(hit: SearchHit) {
+  const chat = { server: hit.server, thread: hit.thread };
+  openThread(chat);
+  if (hit.find) askedToFind.set({ chat, query: hit.find, message: hit.message });
 }
 
 /** A new chat in the one project there is or that is shown; with several the palette asks. */
