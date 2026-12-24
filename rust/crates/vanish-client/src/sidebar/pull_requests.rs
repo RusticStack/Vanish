@@ -1,0 +1,349 @@
+//! Which pull request a row names, and how a thread's pull requests stack up
+//! (`threadPullRequests.ts`). GitHub only: host, repository and number name one.
+
+use std::cmp::Reverse;
+use std::collections::{HashMap, HashSet};
+
+use crate::ThreadShell;
+use crate::contracts::{
+    DateTimeUtc, PullRequestState as Remote, ThreadLinkedPullRequest as Reference,
+    ThreadPullRequestLink as Link, ThreadPullRequestLinkSource as Source,
+};
+
+use super::model::{Millis, PullRequest, PullRequestState, PullRequests};
+
+/// Names one pull request, whatever the casing of its link.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct Key {
+    /// `host/owner/name`.
+    repository: String,
+    number: u64,
+}
+
+impl Key {
+    fn new(host: &str, repository: &str, number: u64) -> Self {
+        let mut key = String::with_capacity(host.len() + repository.len() + 1);
+        for part in [host.trim(), "/", repository.trim()] {
+            key.extend(part.chars().flat_map(char::to_lowercase));
+        }
+        Self {
+            repository: key,
+            number,
+        }
+    }
+
+    fn of(link: &Link) -> Self {
+        Self::new(&link.host, &link.repository, link.number)
+    }
+
+    /// From a reference that names no host of its own.
+    fn of_reference(reference: &Reference) -> Self {
+        match parse_url(&reference.url) {
+            Some((host, Some((repository, number)))) if number == reference.number => {
+                Self::new(host, repository, number)
+            }
+            Some((host, _)) => Self::new(host, &reference.repository, reference.number),
+            None => Self::new("unknown", &reference.repository, reference.number),
+        }
+    }
+}
+
+/// The host of an address and, for a pull request's page, its repository and number.
+fn parse_url(url: &str) -> Option<(&str, Option<(&str, u64)>)> {
+    let rest = url.split_once("://")?.1;
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, path) = rest.split_at(authority_end);
+    let host = authority.rsplit('@').next()?.split(':').next()?;
+    if host.is_empty() {
+        return None;
+    }
+    let path = path.split(['?', '#']).next().unwrap_or("");
+    let page = path.strip_prefix('/').and_then(|path| {
+        let (repository, rest) = path.split_once("/pull/")?;
+        let number = rest.split('/').next()?.parse().ok()?;
+        (repository.split('/').count() == 2).then_some((repository, number))
+    });
+    Some((host, page))
+}
+
+/// The host of a pull request's address.
+pub(crate) fn host(url: &str) -> Option<&str> {
+    Some(parse_url(url)?.0)
+}
+
+fn is_visible(link: &Link) -> bool {
+    link.source != Source::StackDismissed
+}
+
+fn is_open(link: &Link) -> bool {
+    link.snapshot
+        .as_ref()
+        .is_none_or(|snapshot| snapshot.state == Remote::Open)
+}
+
+/// The thread's links, without those taken off its stack.
+pub(crate) fn visible(shell: &ThreadShell) -> impl Iterator<Item = &Link> {
+    shell
+        .pull_requests
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .filter(|link| is_visible(link))
+}
+
+/// The pull request found for the thread's branch, unless someone took it off the thread.
+pub(crate) fn of_branch(shell: &ThreadShell) -> Option<&Reference> {
+    let branch = shell.branch_pull_request.as_ref()?.as_ref()?;
+    let links = shell.pull_requests.as_deref().unwrap_or_default();
+    let dismissed = links.iter().filter(|link| !is_visible(link)).any(|link| {
+        link.url.eq_ignore_ascii_case(&branch.url)
+            || (matches!(parse_url(&branch.url), Some((_, Some(_))))
+                && Key::of(link) == Key::of_reference(branch))
+    });
+    (!dismissed).then_some(branch)
+}
+
+/// Adds every pull request of a thread to a count.
+pub(crate) fn collect(shell: &ThreadShell, keys: &mut HashSet<Key>) {
+    let mut any = false;
+    for link in visible(shell) {
+        any = true;
+        keys.insert(Key::of(link));
+    }
+    if !any {
+        let linked = shell.linked_pull_request.as_ref().and_then(Option::as_ref);
+        if let Some(reference) = linked.or_else(|| of_branch(shell)) {
+            keys.insert(Key::of_reference(reference));
+        }
+    }
+}
+
+/// What a row shows of its thread's pull requests.
+pub(crate) fn of_thread(shell: &ThreadShell) -> PullRequests {
+    let links: Vec<&Link> = visible(shell).collect();
+    let Some(current) = current(&links) else {
+        return of_branch(shell).map_or_else(PullRequests::default, |branch| PullRequests {
+            shown: Some(PullRequest {
+                number: branch.number,
+                url: branch.url.clone(),
+            }),
+            count: 1,
+            state: PullRequestState::Open,
+            stacked: false,
+        });
+    };
+    PullRequests {
+        shown: Some(PullRequest {
+            number: current.number,
+            url: current.url.clone(),
+        }),
+        count: u32::try_from(links.len()).unwrap_or(u32::MAX),
+        state: overall_state(&links),
+        stacked: links.len() > 1 && chains(&links).len() == 1,
+    }
+}
+
+/// The state of one link; what is not known yet counts as open.
+pub(crate) fn state_of(link: &Link) -> PullRequestState {
+    match &link.snapshot {
+        Some(snapshot) => match snapshot.state {
+            Remote::Merged => PullRequestState::Merged,
+            Remote::Closed => PullRequestState::Closed,
+            Remote::Open if snapshot.is_draft => PullRequestState::Draft,
+            Remote::Open => PullRequestState::Open,
+        },
+        None => PullRequestState::Open,
+    }
+}
+
+fn overall_state(links: &[&Link]) -> PullRequestState {
+    let all = |state| links.iter().all(|link| state_of(link) == state);
+    if all(PullRequestState::Draft) {
+        PullRequestState::Draft
+    } else if links.iter().any(|link| is_open(link)) {
+        PullRequestState::Open
+    } else if all(PullRequestState::Merged) {
+        PullRequestState::Merged
+    } else {
+        PullRequestState::Closed
+    }
+}
+
+fn parse(at: &str) -> Option<Millis> {
+    DateTimeUtc::parse(at).map(DateTimeUtc::epoch_millis)
+}
+
+/// The one a thread is about: its open one, the top of its open stack, or else the last changed.
+pub(crate) fn current<'a>(links: &[&'a Link]) -> Option<&'a Link> {
+    let mut open = links.iter().copied().filter(|link| is_open(link));
+    let first_open = open.next();
+    if first_open.is_some() && open.next().is_none() {
+        return first_open;
+    }
+    if links.len() < 2 {
+        return links.first().copied();
+    }
+    let chains = chains(links);
+    if first_open.is_some() {
+        // The chain linked last leads; the first of equals.
+        return chains
+            .iter()
+            .filter_map(|chain| {
+                let open: Vec<&Link> = from_top(chain).filter(|link| is_open(link)).collect();
+                let linked = open
+                    .iter()
+                    .map(|link| parse(&link.linked_at).unwrap_or(0))
+                    .max()?;
+                Some((linked, open[0]))
+            })
+            .rev()
+            .max_by_key(|(linked, _)| *linked)
+            .map(|(_, link)| link);
+    }
+    if let [chain] = chains.as_slice() {
+        return from_top(chain).next();
+    }
+    links
+        .iter()
+        .copied()
+        .rev()
+        .max_by_key(|link| updated_at(link))
+}
+
+pub(crate) fn updated_at(link: &Link) -> Millis {
+    let updated = link
+        .snapshot
+        .as_ref()
+        .and_then(|snapshot| snapshot.updated_at.as_deref());
+    parse(updated.unwrap_or(&link.linked_at)).unwrap_or(0)
+}
+
+/// A link and how far above the base of its chain it lies.
+type Layer<'a> = (&'a Link, usize);
+
+fn from_top<'a>(chain: &[Layer<'a>]) -> impl Iterator<Item = &'a Link> {
+    let mut layers: Vec<(usize, Layer)> = chain.iter().copied().enumerate().collect();
+    layers.sort_by_key(|(at, (_, depth))| Reverse((*depth, *at)));
+    layers.into_iter().map(|(_, (link, _))| link)
+}
+
+/// The stacks among visible links: GitHub's own, and those their branches show.
+fn chains<'a>(links: &[&'a Link]) -> Vec<Vec<Layer<'a>>> {
+    let mut chains: Vec<Vec<Layer>> = Vec::new();
+    let mut placed: HashSet<Key> = HashSet::new();
+    let mut stacks: Vec<((String, &str), Vec<&Link>)> = Vec::new();
+    for link in links {
+        let Some(stack) = &link.stack else { continue };
+        let key = (Key::of(link).repository, stack.id.as_str());
+        match stacks.iter_mut().find(|(other, _)| *other == key) {
+            Some((_, members)) => members.push(link),
+            None => stacks.push((key, vec![link])),
+        }
+    }
+    for (_, mut members) in stacks {
+        // A saved snapshot can lag behind newer members of its stack: the fullest one counts.
+        let numbers: HashSet<u64> = members.iter().map(|member| member.number).collect();
+        let layers = members
+            .iter()
+            .filter_map(|member| member.stack.as_ref())
+            .map(|stack| &stack.layers)
+            .rev()
+            .max_by_key(|layers| {
+                let known = layers
+                    .iter()
+                    .filter(|layer| numbers.contains(&layer.number))
+                    .count();
+                (known, layers.len())
+            });
+        members.sort_by_key(|member| {
+            layers
+                .and_then(|layers| {
+                    layers
+                        .iter()
+                        .rposition(|layer| layer.number == member.number)
+                })
+                .unwrap_or(usize::MAX)
+        });
+        placed.extend(members.iter().map(|member| Key::of(member)));
+        chains.push(
+            members
+                .into_iter()
+                .enumerate()
+                .map(|(depth, link)| (link, depth))
+                .collect(),
+        );
+    }
+    let remaining: Vec<(&Link, Key)> = links
+        .iter()
+        .map(|link| (*link, Key::of(link)))
+        .filter(|(_, key)| !placed.contains(key))
+        .collect();
+    let mut heads: HashMap<(&str, &str), Vec<usize>> = HashMap::new();
+    for (at, (link, key)) in remaining.iter().enumerate() {
+        if let Some(snapshot) = &link.snapshot {
+            heads
+                .entry((&key.repository, &snapshot.head_branch))
+                .or_default()
+                .push(at);
+        }
+    }
+    let parent_of = |at: usize| {
+        let (link, key) = &remaining[at];
+        let snapshot = link.snapshot.as_ref()?;
+        let candidates = heads.get(&(key.repository.as_str(), snapshot.base_branch.as_str()))?;
+        // A reopened branch keeps its closed and merged ones; its single open one is the parent.
+        let mut open = candidates.iter().filter(|at| is_open(remaining[**at].0));
+        let parent = match candidates.as_slice() {
+            [only] => *only,
+            _ => *open.next().filter(|_| open.next().is_none())?,
+        };
+        (parent != at && !landed_before_linked(link, remaining[parent].0)).then_some(parent)
+    };
+    let parents: Vec<Option<usize>> = (0..remaining.len()).map(parent_of).collect();
+    let mut children: HashMap<&Key, Vec<usize>> = HashMap::new();
+    for (at, parent) in parents.iter().enumerate() {
+        if let Some(parent) = parent {
+            children.entry(&remaining[*parent].1).or_default().push(at);
+        }
+    }
+    for base in (0..remaining.len()).filter(|at| parents[*at].is_none()) {
+        let mut chain = Vec::new();
+        let mut pending = vec![(base, 0)];
+        while let Some((at, depth)) = pending.pop() {
+            let (link, key) = &remaining[at];
+            // Two links can name the same pull request; its children count once.
+            if !placed.insert(key.clone()) {
+                continue;
+            }
+            chain.push((*link, depth));
+            let above = children.get(key).map_or(&[][..], Vec::as_slice);
+            pending.extend(above.iter().rev().map(|child| (*child, depth + 1)));
+        }
+        if !chain.is_empty() {
+            chains.push(chain);
+        }
+    }
+    // Links in a circle have no base; each stands alone.
+    for (link, key) in &remaining {
+        if !placed.contains(key) {
+            chains.push(vec![(*link, 0)]);
+        }
+    }
+    chains
+}
+
+/// One that landed on a branch before the pull request from that branch was linked does not lie
+/// on top of it.
+fn landed_before_linked(link: &Link, parent: &Link) -> bool {
+    let Some(snapshot) = &link.snapshot else {
+        return false;
+    };
+    if snapshot.state == Remote::Open {
+        return false;
+    }
+    let at = |at: &Option<Option<String>>| at.clone().flatten();
+    let landed = at(&snapshot.merged_at)
+        .or_else(|| at(&snapshot.closed_at))
+        .and_then(|at| parse(&at));
+    matches!((landed, parse(&parent.linked_at)), (Some(landed), Some(linked)) if landed < linked)
+}

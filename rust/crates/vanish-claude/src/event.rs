@@ -50,6 +50,9 @@ pub enum Event {
     Usage { usage: Value, start: bool },
     /// What became of a prompt or steer sent with a `uuid`: the program started on it, or
     /// dropped it unread. `before_result` when it said so before the turn's result.
+    /// The result that follows ends a turn something else began; a sent prompt is still to be
+    /// answered.
+    OtherTurn,
     PromptState {
         uuid: String,
         read: bool,

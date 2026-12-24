@@ -97,25 +97,34 @@ impl Visibility {
     }
 
     pub(crate) fn shows(&self, item: &TurnItem) -> bool {
+        let intent = match item {
+            TurnItem::UserMessage(message) => Some(message.input_intent.as_str()),
+            _ => None,
+        };
         let run = any_item!(item, i => i.run_id.as_ref().map(|id| id.as_str()));
+        let node = any_item!(item, i => i.node_id.as_ref().map(|id| id.as_str()));
+        let interrupt = matches!(item, TurnItem::RunInterruptResult(_));
+        self.shows_item(run, node, intent, interrupt)
+    }
+
+    /// The same from an item's columns: its run and node, the intent of a user message, and whether
+    /// it is the result of a stop.
+    pub(crate) fn shows_item(
+        &self,
+        run: Option<&str>,
+        node: Option<&str>,
+        intent: Option<&str>,
+        interrupt_result: bool,
+    ) -> bool {
         match run.and_then(|run| self.hidden.get(run)) {
             Some(true) => return false,
-            Some(false)
-                if matches!(item, TurnItem::UserMessage(message)
-                    if message.input_intent.as_str() == "queued_turn") =>
-            {
-                return false;
-            }
+            Some(false) if intent == Some("queued_turn") => return false,
             _ => {}
         }
         // A stop that a steer replaced is only worth showing next to the stop someone asked for.
-        if let TurnItem::RunInterruptResult(result) = item
-            && let (Some(run), Some(node)) = (&result.run_id, &result.node_id)
-        {
-            let superseded = self
-                .superseded
-                .contains(&(run.as_str().to_owned(), node.as_str().to_owned()));
-            return !superseded || self.stopped.contains(run.as_str());
+        if interrupt_result && let (Some(run), Some(node)) = (run, node) {
+            let superseded = self.superseded.contains(&(run.to_owned(), node.to_owned()));
+            return !superseded || self.stopped.contains(run);
         }
         true
     }

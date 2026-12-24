@@ -1,7 +1,7 @@
 //! What effects need from the parts of the server outside this crate. The server implements
 //! it; tests use a double.
 
-use vanish_contracts::{OrchestrationV2AppThread, ProviderInstanceId, ThreadId};
+use vanish_contracts::{OrchestrationV2AppThread, ProviderInstanceId, ThreadId, ModelSelection};
 
 use crate::model::{AppContextNote, BoxFuture, Error, ProjectRecord};
 use vanish_contracts::{ChatAttachment, ProjectId};
@@ -41,6 +41,9 @@ pub struct TitleRequest {
     pub cwd: String,
     pub message: String,
     pub attachments: Vec<ChatAttachment>,
+    /// The thread's own model: its account may stand in when the one chosen for titles cannot
+    /// run, and no other may.
+    pub model_selection: ModelSelection,
     pub previous_title: Option<String>,
     /// The title and history a fork came from.
     pub fork_source: Option<TitleForkSource>,

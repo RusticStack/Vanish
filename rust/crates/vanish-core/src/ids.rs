@@ -173,7 +173,12 @@ impl IdSource for RandomIds {
             }
             IdRequest::Message { thread_id, ordinal } => random(
                 "message",
-                &["thread", thread_id.as_str(), "ordinal", &ordinal.to_string()],
+                &[
+                    "thread",
+                    thread_id.as_str(),
+                    "ordinal",
+                    &ordinal.to_string(),
+                ],
             ),
             IdRequest::ProviderSession {
                 provider_instance_id,
@@ -306,18 +311,17 @@ pub fn shared_provider_session(provider_instance_id: &ProviderInstanceId) -> Pro
         ProviderSessionId,
         join(
             "provider-session",
-            &[
-                "provider-instance",
-                provider_instance_id.as_str(),
-                "shared"
-            ]
+            &["provider-instance", provider_instance_id.as_str(), "shared"]
         )
     )
 }
 
 #[must_use]
 pub fn delegated_task_node(command_id: &CommandId) -> NodeId {
-    id!(NodeId, join("node", &["delegated-task", command_id.as_str()]))
+    id!(
+        NodeId,
+        join("node", &["delegated-task", command_id.as_str()])
+    )
 }
 
 #[must_use]
@@ -358,7 +362,12 @@ pub fn run(thread_id: &ThreadId, ordinal: u64) -> RunId {
         RunId,
         join(
             "run",
-            &["thread", thread_id.as_str(), "ordinal", &ordinal.to_string()]
+            &[
+                "thread",
+                thread_id.as_str(),
+                "ordinal",
+                &ordinal.to_string()
+            ]
         )
     )
 }
@@ -522,7 +531,10 @@ mod tests {
         let instance = ProviderInstanceId::new("codex").unwrap();
         let thread = ThreadId::new("thread:a b/ç").unwrap();
         let run_id = run(&thread, 2);
-        assert_eq!(run_id.as_str(), "run:thread:thread%3Aa%20b%2F%C3%A7:ordinal:2");
+        assert_eq!(
+            run_id.as_str(),
+            "run:thread:thread%3Aa%20b%2F%C3%A7:ordinal:2"
+        );
         assert_eq!(
             thread_from_provider_thread(&driver, Some(&instance), "n'1").as_str(),
             "thread:provider:codex:provider-instance:codex:native-thread:n'1"

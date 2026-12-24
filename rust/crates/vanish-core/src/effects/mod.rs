@@ -8,7 +8,10 @@ mod control;
 mod delivery;
 mod host;
 pub(crate) mod isolation;
+pub mod launches;
+mod pending;
 mod prompt;
+pub(crate) use prompt::delegated_completion_text;
 mod start_context;
 mod turn_start;
 mod rollback;
@@ -21,10 +24,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use vanish_git::Git;
 use vanish_git::checkpoint::Checkpoints;
 
+pub use checkpoint::nested_paths as nested_checkpoint_paths;
 pub use host::{
     Hold, Host, PromptCommandResult, RepositoryFolder, TitleForkSource, TitleRequest,
     WorkspaceFailure,
 };
+pub use launches::Launches;
 pub use worker::{Failure, LaunchSlot};
 
 use crate::Env;
@@ -33,6 +38,12 @@ use crate::model::{
     BoxFuture, Command, Effect, EffectLane, EffectRequest, Error, ResolveRuntimePolicy,
 };
 use crate::sessions::Sessions;
+
+/// The folder of the refs a checkpoint scope's turns are kept under, ending in `/`.
+#[must_use]
+pub fn checkpoint_refs_of(scope_id: &vanish_contracts::CheckpointScopeId) -> String {
+    checkpoint::scope_ref(scope_id, "ordinal/")
+}
 
 /// The lane's limits: at most `running` effects at once, `hard_cap` including those that
 /// wait for a slot, which give up their place after `slot_wait` (DESIGN.md section 3).

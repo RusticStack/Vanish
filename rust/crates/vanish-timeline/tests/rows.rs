@@ -1,6 +1,8 @@
 //! Rows, row by row, against what the web app derives from the same recorded
 //! chats (see `tests/fixtures/record`).
 
+#![allow(clippy::unwrap_used, clippy::panic)]
+
 mod common;
 
 use std::collections::BTreeMap;
@@ -98,7 +100,7 @@ fn row(timeline: &Timeline, r: &Row) -> Value {
                 "gNext": m.grouped_with_next,
                 "gPrev": m.grouped_with_previous,
                 "contSteer": m.continues_steer,
-                "author": (m.role == Role::User).then(|| match m.author {
+                "author": (m.role == Role::User).then_some(match m.author {
                     Author::You => "you",
                     Author::Agent => "agent",
                     Author::T3Code => "t3code",

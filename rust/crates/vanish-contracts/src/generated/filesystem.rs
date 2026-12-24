@@ -17,7 +17,7 @@ ReadDirectoryFailed = "read_directory_failed",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct FilesystemBrowseEntry {
     #[serde(deserialize_with = "de_string")]
@@ -26,7 +26,7 @@ pub struct FilesystemBrowseEntry {
     pub full_path: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct FilesystemBrowseError {
     #[serde(rename = "_tag")]
@@ -69,7 +69,7 @@ pub struct FilesystemBrowseError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct FilesystemBrowseInput {
     #[serde(deserialize_with = "de_string_3")]
@@ -82,7 +82,7 @@ pub struct FilesystemBrowseInput {
     pub cwd: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct FilesystemBrowseResult {
     #[serde(deserialize_with = "de_string_4")]
@@ -90,7 +90,7 @@ pub struct FilesystemBrowseResult {
     pub entries: Vec<FilesystemBrowseEntry>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct FilesystemEntryMetadata {
     pub kind: FilesystemEntryMetadataKind,
@@ -116,14 +116,14 @@ Other = "other",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct FilesystemGetMetadataInput {
     #[serde(deserialize_with = "de_vec_string")]
     pub paths: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct FilesystemGetMetadataResult {
     pub entries: Vec<Option<FilesystemEntryMetadata>>,

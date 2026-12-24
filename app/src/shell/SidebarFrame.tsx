@@ -1,14 +1,14 @@
 // The sidebar's frame: brand and navigation on top, the feature's list or the settings
 // pages between, the utility pages at the bottom.
-import { Scroll, Text, View } from "nsh";
+import { View } from "nsh";
 import { titleBar } from "nsh/desktop";
+import { SettingsNav } from "../features/settings/Nav";
 import { Sidebar } from "../features/sidebar";
-import { Button, ListRow, SectionHeader } from "../ui";
+import { Button } from "../ui";
 import { Brand } from "./brand/Brand";
 import { runCommand } from "./commands";
 import { shortcutFor } from "./keys/engine";
 import { canGoBack, canGoForward, goBack, goForward, leaveUtility, navigate, route } from "./navigation";
-import { settingsNav } from "./settings-nav";
 import { Slot } from "./Slot";
 
 /** Toggle and brand: at the sidebar's top, or in the main bar while it is closed. */
@@ -26,36 +26,6 @@ export function BrandCorner() {
       />
       <Brand word height={16} />
     </View>
-  );
-}
-
-function SettingsNav() {
-  const current = () => {
-    const at = route();
-    return at.name === "settings" ? at.page : null;
-  };
-  return (
-    <Scroll class="min-h-0 flex-1" contentClass="gap-0.5 px-2 pb-3">
-      <Each of={settingsNav} key={(group) => group.heading}>
-        {(group) => (
-          <View class="gap-0.5">
-            <SectionHeader label={group().heading} />
-            <Each of={group().items} key={(item) => item.page}>
-              {(item) => (
-                <ListRow
-                  surface="sidebar"
-                  size="compact"
-                  icon={item().icon}
-                  title={item().label}
-                  selected={current() === item().page}
-                  onPress={() => navigate({ name: "settings", page: item().page })}
-                />
-              )}
-            </Each>
-          </View>
-        )}
-      </Each>
-    </Scroll>
   );
 }
 

@@ -1,6 +1,10 @@
 //! The server program: puts the other crates together into one running server.
 
 pub mod cli;
+mod background;
+mod core;
+mod database;
+mod diffs;
 mod disk;
 mod environment;
 mod host;
@@ -10,6 +14,7 @@ mod logs;
 mod methods;
 mod routes;
 mod rpc;
+mod stopping;
 mod server;
 #[cfg(windows)]
 mod session_end;
