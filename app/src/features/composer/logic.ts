@@ -203,15 +203,19 @@ export function tooLong(length: number): string | null {
 export interface AnswerDraft {
   selected: readonly string[];
   text: string;
+  /** Files are attached to it. */
+  files: boolean;
 }
 
-export const EMPTY_ANSWER: AnswerDraft = { selected: [], text: "" };
+export const EMPTY_ANSWER: AnswerDraft = { selected: [], text: "", files: false };
 
 /** The answer of a question; undefined leaves it out, null means it is not complete. */
 export function resolveAnswer(question: Question, draft: AnswerDraft): string | readonly string[] | null | undefined {
   const mustSelect = question.multiSelect && question.required === true && question.minSelections !== null;
   const typed = question.initialAnswer === null ? draft.text.trim() : draft.text;
   if (typed && !mustSelect) return typed;
+  // The server says in its place where the files are.
+  if (draft.files && !mustSelect && draft.selected.length === 0) return undefined;
   if (question.multiSelect) {
     if (draft.selected.length === 0) return question.required === false ? undefined : null;
     return draft.selected.length >= (question.minSelections ?? 1) ? draft.selected : null;

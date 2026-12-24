@@ -44,6 +44,8 @@ pub struct Item {
     pub stage: Stage,
     /// Dropping it ends the upload.
     work: Option<Kept<()>>,
+    /// It belongs to a message that the server has: there it stays.
+    held: bool,
 }
 
 impl Item {
@@ -54,6 +56,22 @@ impl Item {
             prepared: Some(prepared),
             stage: Stage::Uploading(0),
             work: None,
+            held: false,
+        }
+    }
+
+    /// A file of a message that waits.
+    fn of_message(attachment: ChatAttachment) -> Self {
+        Self {
+            id: vanish_client::new_id(),
+            name: String::new(),
+            prepared: None,
+            stage: Stage::Ready {
+                stored: Arc::new(attachment),
+                at: i64::MAX,
+            },
+            work: None,
+            held: true,
         }
     }
 
@@ -64,6 +82,14 @@ impl Item {
     }
 
     fn view(&self) -> ComposerAttachment {
+        if let (true, Stage::Ready { stored, .. }) = (self.held, &self.stage)
+            && let Some(view) = super::types::stored((**stored).clone())
+        {
+            return ComposerAttachment {
+                id: self.id.to_string(),
+                ..view
+            };
+        }
         let prepared = self.prepared.as_ref();
         let image = prepared.is_some_and(|file| file.kind == FileKind::Image);
         let (state, progress, problem) = match &self.stage {
@@ -87,7 +113,12 @@ impl Item {
                 ComposerAttachmentKind::File
             },
             size_bytes,
-            preview: prepared.filter(|_| image).map(|file| address(&file.path)),
+            // What the app itself can show.
+            preview: prepared
+                .filter(|file| {
+                    image || file.mime.starts_with("video/") || file.mime.starts_with("audio/")
+                })
+                .map(|file| address(&file.path)),
             state,
             progress,
             problem,
@@ -132,13 +163,15 @@ pub fn restore(kept: logic::Kept) {
         shared.take_kept();
         // What was attached or chosen before that was read.
         shared.keep();
-        shared.reread(Stale::ALL);
+        if shared.slot.is_none() {
+            shared.reread(Stale::ALL);
+        }
     }
 }
 
 fn of_chat(chat: &ChatKey) -> Option<Rc<Shared>> {
     let mut all = Shared::all().into_iter();
-    all.find(|shared| shared.chat().as_ref() == Some(chat))
+    all.find(|shared| shared.slot.is_none() && shared.chat().as_ref() == Some(chat))
 }
 
 /// Whether a chat's composer can take more files.
@@ -164,10 +197,14 @@ impl Shared {
     /// Its name on disk.
     fn name(&self) -> String {
         let target = &self.target;
-        match (&target.thread, &target.project) {
+        let place = match (&target.thread, &target.project) {
             (Some(thread), _) => format!("{}/{thread}", target.server),
             (None, Some(project)) => format!("{}/new/{project}", target.server),
             (None, None) => format!("{}/new", target.server),
+        };
+        match &self.slot {
+            Some(slot) => format!("{place}#{slot}"),
+            None => place,
         }
     }
 
@@ -271,6 +308,7 @@ impl Shared {
                 prepared: None,
                 stage: Stage::Preparing,
                 work: None,
+                held: false,
             });
             waiting.push((
                 id,
@@ -482,7 +520,9 @@ impl Shared {
     fn let_go(&self, mut item: Item, keep: Keep) {
         item.stop();
         let Some(client) = live::client() else { return };
-        if let Stage::Ready { stored, .. } = &item.stage {
+        if let Stage::Ready { stored, .. } = &item.stage
+            && !item.held
+        {
             logic::remove_upload(&client, self.target.server.clone(), stored);
         }
         if keep == Keep::Nothing
@@ -490,6 +530,26 @@ impl Shared {
         {
             logic::discard(&client, prepared);
         }
+    }
+
+    /// Starts with the files of a message that waits, in place of what is there.
+    pub fn start_with(&self, files: Vec<ChatAttachment>) {
+        let old = std::mem::take(&mut self.local.borrow_mut().items);
+        for item in old {
+            self.let_go(item, Keep::Nothing);
+        }
+        self.local.borrow_mut().items = files.into_iter().map(Item::of_message).collect();
+        self.show_attachments();
+    }
+
+    /// Takes all files out to send them.
+    pub fn take_all(self: &Rc<Self>) -> Result<Taken, String> {
+        let ids: Vec<String> = {
+            let local = self.local.borrow();
+            let items = local.items.iter();
+            items.map(|item| item.id.to_string()).collect()
+        };
+        self.take_for_sending(&ids)
     }
 
     /// Takes the files of a message out of the composer.
@@ -553,6 +613,9 @@ impl Shared {
     /// Takes every file out to put it aside.
     pub fn take_for_stash(&self) -> Result<Taken, String> {
         let mut local = self.local.borrow_mut();
+        if local.items.iter().any(|item| item.held) {
+            return Err("The files of a waiting message stay with it.".to_owned());
+        }
         if local.items.iter().any(|item| item.prepared.is_none()) {
             return Err("Wait until the files are read.".to_owned());
         }

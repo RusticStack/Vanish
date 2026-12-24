@@ -189,7 +189,7 @@ function ServerTools(props: { server: string; label: string }) {
       <Target id="agent-mcp-servers">
         <SettingsGroup
           title={title("Found in your agents")}
-          description="Servers from the configuration of your agents. Adding one copies it to Vanish and leaves their files as they are."
+          description="Servers from the configuration of Codex and Antigravity. Adding one copies it to Vanish and leaves their files as they are. Claude Code's own servers are not listed, its chats use them anyway."
           actions={
             <If when={agents().length > 1}>
               <Select size="compact" accessibilityLabel="Agent" value={shownAgent()} options={[{ value: "all", label: "All agents" }, ...agents()]} onChange={agent.set} />
@@ -218,7 +218,7 @@ function ServerTools(props: { server: string; label: string }) {
                 </View>
               }
             >
-              <SettingsRow title="No MCP servers found" description="None of Claude, Codex and Antigravity names one in its configuration." />
+              <SettingsRow title="No MCP servers found" description="Neither Codex nor Antigravity names one in its configuration." />
             </If>
           </If>
         </SettingsGroup>

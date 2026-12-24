@@ -120,16 +120,21 @@ live("a password manager is added and removed", async () => {
   await app.waitFor("No password manager", LONG);
 });
 
-live("an agent's MCP server is taken over, turned off and removed", async () => {
+// A replay server has no account of Codex or Antigravity, so nothing is found in an agent here.
+live("an MCP server is added, changed and removed", async () => {
   const app = await page("tools");
-  await app.waitFor("role:button[Add notes to Vanish]", LONG);
-  await app.press("role:button[Add notes to Vanish]");
-  await app.press("role:dialog[Add notes to Vanish] >> role:button[Add server]");
-  await app.waitFor("role:button[Edit notes]", LONG);
-  await app.waitUntil(() => !app.shows("role:button[Add notes to Vanish]"), LONG);
+  await app.waitFor("No MCP servers found", LONG);
+  await app.press("role:button[Add server]");
+  await app.type("label:Name", "notes");
+  await app.type("label:Command", "notes-mcp");
+  await app.press("role:dialog[Add an MCP server] >> role:button[Add server]");
+  await app.press("role:button[Edit notes]");
+  await app.type("label:Arguments, one per line", "--all");
+  await app.press("role:button[Save]");
+  await app.waitFor("notes-mcp --all", LONG);
   await app.press("role:button[Remove notes from Vanish]");
   await app.press("role:alertdialog >> role:button[Remove]");
-  await app.waitFor("role:button[Add notes to Vanish]", LONG);
+  await app.waitUntil(() => !app.shows("role:button[Edit notes]"), LONG);
 });
 
 live("diagnostics measure the server and know its version and its log", async () => {
