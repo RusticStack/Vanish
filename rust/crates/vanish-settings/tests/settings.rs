@@ -23,7 +23,8 @@ fn typed(value: &Value) -> Value {
 
 #[test]
 fn patches_change_settings_as_the_typescript_does() {
-    let fixture: Value = serde_json::from_str(include_str!("fixtures/settings-patches.json")).unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/settings-patches.json")).unwrap();
     let mut expected = fixture["start"].clone();
     for (step, case) in fixture["steps"].as_array().unwrap().iter().enumerate() {
         let current = typed(&expected);

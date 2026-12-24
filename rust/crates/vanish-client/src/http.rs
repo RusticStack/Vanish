@@ -89,9 +89,7 @@ where
     let (mut sender, connection) =
         hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
     let driver = Driver(tokio::task::spawn_local(connection));
-    let response = sender
-        .send_request(request.body(body)?)
-        .await?;
+    let response = sender.send_request(request.body(body)?).await?;
     Ok(Answer {
         response,
         _driver: driver,

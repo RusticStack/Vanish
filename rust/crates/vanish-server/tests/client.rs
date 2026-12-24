@@ -37,7 +37,10 @@ fn until<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
         if let Some(value) = check() {
             return value;
         }
-        assert!(started.elapsed() < Duration::from_secs(90), "timed out waiting for {what}");
+        assert!(
+            started.elapsed() < Duration::from_secs(90),
+            "timed out waiting for {what}"
+        );
         std::thread::sleep(Duration::from_millis(5));
     }
 }
@@ -138,30 +141,43 @@ fn start_chat(client: &Client, project: &str) -> ChatKey {
     let thread = new_id().to_string();
     let chat = ChatKey::new(server_key(), &thread);
     let _ = client.take_changes();
-    let (message, sent) =
-        client.send_message(server_key(), new_chat(project, &thread, "showcase"));
+    let (message, sent) = client.send_message(server_key(), new_chat(project, &thread, "showcase"));
     client.open_chat(chat.clone());
     until("the message to show at once", || {
         let chat = client.chat(&chat)?;
-        let is_pending = chat.pending.iter().any(|pending| pending.message_id == message);
-        let is_stored =
-            chat.data.as_ref().is_some_and(|data| data.messages.contains_key(&*message));
+        let is_pending = chat
+            .pending
+            .iter()
+            .any(|pending| pending.message_id == message);
+        let is_stored = chat
+            .data
+            .as_ref()
+            .is_some_and(|data| data.messages.contains_key(&*message));
         (is_pending || is_stored).then_some(())
     });
     sent.wait().expect("launch");
     let appended = std::cell::Cell::new(0);
     let done = chat_where(client, &chat, "the turn to finish", |snapshot| {
         let changes = client.take_changes();
-        let pieces = changes.chats.get(&chat).map_or(0, |changes| changes.appended.len());
+        let pieces = changes
+            .chats
+            .get(&chat)
+            .map_or(0, |changes| changes.appended.len());
         appended.set(appended.get() + pieces);
         snapshot.status == SyncStatus::Live && has_finished(snapshot, 1)
     });
     assert!(appended.get() > 0, "the answer did not stream");
-    assert!(done.pending.is_empty(), "the server's message replaces the pending one");
+    assert!(
+        done.pending.is_empty(),
+        "the server's message replaces the pending one"
+    );
     let data = done.data.as_ref().unwrap();
     assert!(data.messages.contains_key(&*message));
     assert!(data.timeline().count() > 3, "rows: {}", data.rows.len());
-    assert!(data.timeline().any(|(_, item)| matches!(item, TurnItem::AssistantMessage(_))));
+    assert!(
+        data.timeline()
+            .any(|(_, item)| matches!(item, TurnItem::AssistantMessage(_)))
+    );
     chat
 }
 
@@ -169,9 +185,15 @@ fn start_chat(client: &Client, project: &str) -> ChatKey {
 fn command_the_list(client: &Client, chat: &ChatKey) {
     let title = || {
         let server = client.server(&server_key())?;
-        server.chats.threads.get(&*chat.thread).map(|thread| thread.title.clone())
+        server
+            .chats
+            .threads
+            .get(&*chat.thread)
+            .map(|thread| thread.title.clone())
     };
-    let new_title = ThreadCommand::Rename { title: "Renamed".to_owned() };
+    let new_title = ThreadCommand::Rename {
+        title: "Renamed".to_owned(),
+    };
     let renamed = client.thread_command(chat.clone(), new_title);
     until("the new title", || (title()? == "Renamed").then_some(()));
     renamed.wait().expect("rename");
@@ -180,14 +202,22 @@ fn command_the_list(client: &Client, chat: &ChatKey) {
         ThreadCommand::Pin { order_key: None },
         ThreadCommand::Unpin,
         ThreadCommand::Settle,
-        ThreadCommand::Unsettle { restore_unsettled_at: None },
+        ThreadCommand::Unsettle {
+            restore_unsettled_at: None,
+        },
         ThreadCommand::MarkUnread,
     ] {
         let name = format!("{command:?}");
-        client.thread_command(chat.clone(), command).wait().expect(&name);
+        client
+            .thread_command(chat.clone(), command)
+            .wait()
+            .expect(&name);
     }
     client
-        .thread_command(ChatKey::new(server_key(), "no-such-thread"), ThreadCommand::Archive)
+        .thread_command(
+            ChatKey::new(server_key(), "no-such-thread"),
+            ThreadCommand::Archive,
+        )
         .wait()
         .expect_err("a chat that does not exist");
 }
@@ -213,8 +243,13 @@ fn approve(client: &Client, project: &str) {
         decision: contracts::ProviderApprovalDecision::Accept,
         feedback: None,
     };
-    client.thread_command(chat.clone(), accept).wait().expect("approve");
-    chat_where(client, &chat, "the approved turn", |snapshot| has_finished(snapshot, 1));
+    client
+        .thread_command(chat.clone(), accept)
+        .wait()
+        .expect("approve");
+    chat_where(client, &chat, "the approved turn", |snapshot| {
+        has_finished(snapshot, 1)
+    });
 }
 
 /// In the background only the quiet connection stays; coming back shows what another client did.
@@ -234,7 +269,10 @@ fn go_away_and_come_back(client: &Client, program: &Program, chat: &ChatKey) {
         .wait()
         .expect("a message from the other client");
     std::thread::sleep(Duration::from_millis(500));
-    assert!(has_finished(&client.chat(chat).unwrap(), 2), "a chat arrived in the background");
+    assert!(
+        has_finished(&client.chat(chat).unwrap(), 2),
+        "a chat arrived in the background"
+    );
     let server = client.server(&server_key()).unwrap();
     assert_eq!(server.notifications_error, None);
     client.set_mode(Mode::Foreground);
@@ -262,7 +300,11 @@ fn a_chat_survives_whatever_happens_to_the_server_and_the_app() {
     let project = create_project(&client, &folders.path("project"));
     until("the project", || {
         let server = client.server(&server_key())?;
-        server.chats.projects.contains_key(project.as_str()).then_some(())
+        server
+            .chats
+            .projects
+            .contains_key(project.as_str())
+            .then_some(())
     });
 
     let chat = start_chat(&client, &project);
@@ -271,7 +313,9 @@ fn a_chat_survives_whatever_happens_to_the_server_and_the_app() {
         .1
         .wait()
         .expect("a second message");
-    chat_where(&client, &chat, "the second turn", |snapshot| has_finished(snapshot, 2));
+    chat_where(&client, &chat, "the second turn", |snapshot| {
+        has_finished(snapshot, 2)
+    });
     assert_same_as_server(&client, &chat);
     command_the_list(&client, &chat);
     approve(&client, &project);
@@ -300,9 +344,12 @@ fn a_chat_survives_whatever_happens_to_the_server_and_the_app() {
         let status = client.connection(&server_key())?;
         (status.generation > generation && is_list_live(&client)).then_some(())
     });
-    let again = chat_where(&client, &chat, "the chat on the new connection", |snapshot| {
-        snapshot.status == SyncStatus::Live
-    });
+    let again = chat_where(
+        &client,
+        &chat,
+        "the chat on the new connection",
+        |snapshot| snapshot.status == SyncStatus::Live,
+    );
     assert_same_as_server(&client, &chat);
 
     // An app that starts again shows the list and the chat before the server answers.

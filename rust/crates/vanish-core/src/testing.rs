@@ -76,8 +76,7 @@ impl Fixture {
         };
         for line in BufReader::new(GzDecoder::new(file)).lines() {
             let line = line.map_err(|error| fail(&error))?;
-            let mut value: Value =
-                serde_json::from_str(&line).map_err(|error| fail(&error))?;
+            let mut value: Value = serde_json::from_str(&line).map_err(|error| fail(&error))?;
             match value["k"].as_str() {
                 Some("row") => {
                     drop_issue_links(&mut value);

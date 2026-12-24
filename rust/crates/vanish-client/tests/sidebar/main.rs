@@ -94,7 +94,10 @@ fn the_sidebar_agrees_with_the_recorded_cases() {
             .chunks(lines.len().div_ceil(4))
             .map(|part| scope.spawn(|| compare(part)))
             .collect();
-        workers.into_iter().map(|worker| worker.join().unwrap()).collect()
+        workers
+            .into_iter()
+            .map(|worker| worker.join().unwrap())
+            .collect()
     });
     let mut different = Differences::new();
     for (kind, (count, example)) in parts.into_iter().flatten() {

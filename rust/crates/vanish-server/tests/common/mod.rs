@@ -33,11 +33,13 @@ impl Folders {
     pub fn search_path() -> std::ffi::OsString {
         let path = std::env::var_os("PATH").unwrap_or_default();
         let kept = std::env::split_paths(&path).filter(|folder| {
-            !["claude", "codex", "agy", "gh", "orca", "orca-ide"].iter().any(|name| {
-                [".exe", ".cmd", ""]
-                    .iter()
-                    .any(|end| folder.join(format!("{name}{end}")).exists())
-            })
+            !["claude", "codex", "agy", "gh", "orca", "orca-ide"]
+                .iter()
+                .any(|name| {
+                    [".exe", ".cmd", ""]
+                        .iter()
+                        .any(|end| folder.join(format!("{name}{end}")).exists())
+                })
         });
         std::env::join_paths(kept).unwrap()
     }
@@ -50,10 +52,23 @@ impl Folders {
             .env("PATH", Self::search_path())
             .env("VANISH_REPLAY", "1")
             .stdin(Stdio::null());
-        for name in ["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"] {
+        for name in [
+            "HOME",
+            "USERPROFILE",
+            "APPDATA",
+            "LOCALAPPDATA",
+            "XDG_CONFIG_HOME",
+        ] {
             command.env(name, self.path("home"));
         }
-        for name in ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "VANISH_HOME", "ORCA_HOME", "VANISH_REAL_ACCOUNTS", "VANISH_TAILNET"] {
+        for name in [
+            "CLAUDE_CONFIG_DIR",
+            "CODEX_HOME",
+            "VANISH_HOME",
+            "ORCA_HOME",
+            "VANISH_REAL_ACCOUNTS",
+            "VANISH_TAILNET",
+        ] {
             command.env_remove(name);
         }
         command
@@ -114,7 +129,10 @@ impl Program {
     /// Asks the server to end as the app does, and waits for it.
     pub fn end(mut self) -> Duration {
         let began = Instant::now();
-        assert_eq!(self.http("POST", "/api/shutdown", "x-vanish-app: 1\r\n").0, 202);
+        assert_eq!(
+            self.http("POST", "/api/shutdown", "x-vanish-app: 1\r\n").0,
+            202
+        );
         while self.child.try_wait().unwrap().is_none() {
             assert!(began.elapsed() < Duration::from_secs(20), "still running");
             std::thread::sleep(Duration::from_millis(5));
