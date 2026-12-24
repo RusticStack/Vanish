@@ -1,6 +1,6 @@
 // Invented data behind the composer's interface, for tests and pictures.
-import { signal, untracked, type Signal } from "nsh";
-import { chatKey, client, type ChatRef } from "../../shell/api";
+import { host, signal, Storage, untracked, type Signal } from "nsh";
+import { chatKey, client, findThread, type ChatRef } from "../../shell/api";
 import type {
   AgentRequest,
   Answers,
@@ -138,10 +138,10 @@ const skills = [
 
 const commands = [
   ["/model", "Switch the model of this chat", "model"],
-  ["/secret", "Add a key or password, kept out of the chat", "secret"],
   ["/side", "Ask something in a side chat", "side"],
   ["/fork", "Continue in a new chat from the last answer", "fork"],
   ["/clear", "Start fresh; earlier messages stay visible", "clear"],
+  ["/secret", "Add a key or password, kept out of the chat", "secret"],
   ["/compact", "Summarize the conversation so far", null],
   ["/goal", "Work until a goal is reached", null],
 ] as const;
@@ -156,7 +156,7 @@ const LONG_COMMAND = Array.from(
 const PATCH = `diff --git a/src/limits.ts b/src/limits.ts
 --- a/src/limits.ts
 +++ b/src/limits.ts
-@@ -1,9 +1,14 @@
+@@ -1,10 +1,13 @@
  import { store } from "./store";
  
 -const LIMIT = 100;
@@ -332,6 +332,7 @@ const running: Turn = { phase: "running", runId: "run-1", canSteer: true, stopTi
 
 /** One target's data as signals a test can set. */
 export interface FixtureComposing extends Composing {
+  target: Target;
   set: {
     connected: Signal<boolean>;
     blocked: Signal<string | null>;
@@ -341,6 +342,7 @@ export interface FixtureComposing extends Composing {
     goal: Signal<Goal | null>;
     notices: Signal<readonly Notice[]>;
     context: Signal<ContextUse | null>;
+    compaction: Signal<number | null>;
     attachments: Signal<readonly Attachment[]>;
   };
   /** Every command that went out, in order. */
@@ -349,7 +351,37 @@ export interface FixtureComposing extends Composing {
   failNext(text: string): void;
 }
 
+/** What a test can do to a chat while the app runs: `app.host.send("composer", change)`. */
+export interface FixtureChange {
+  /** The thread's id; left out, the new chat. */
+  thread?: string;
+  /** One more request of this kind. */
+  ask?: keyof typeof asks;
+  /** The next command fails with this text. */
+  fail?: string;
+  set?: { [K in keyof FixtureComposing["set"]]?: ReturnType<FixtureComposing["set"][K]> };
+}
+
+/** The storage entry with every command that went out, for tests. */
+export const SENT = "fixture.composer.sent";
+const record: { command: string; value: unknown }[] = [];
+
+host.on("composer", (data) => {
+  const change = data as FixtureChange;
+  const chat = change.thread ? { server: "local", thread: change.thread } : null;
+  const target = [...open.values()].find((item) => item.target.chat?.thread === change.thread);
+  if (!target) return;
+  if (change.fail) target.failNext(change.fail);
+  if (change.ask && chat) {
+    const request = asks[change.ask](chat);
+    target.set.requests.update((list) => [...list, { ...request, id: `${request.id}-${list.length + 1}` }]);
+  }
+  for (const [key, value] of Object.entries(change.set ?? {})) (target.set[key as keyof FixtureComposing["set"]] as Signal<unknown>).set(value);
+});
+
 const open = new Map<string, FixtureComposing>();
+/** Projects of one repository on other machines: `server/project here` to the project there. */
+export const elsewhere = new Map<string, string>();
 const keyOf = (target: Target) => (target.chat ? chatKey(target.chat) : `new/${target.server}/${target.projectId ?? ""}`);
 
 function start(target: Target): Partial<Record<"turn" | "requests" | "queue" | "goal" | "context" | "notices", unknown>> {
@@ -384,9 +416,10 @@ function create(target: Target): FixtureComposing {
     goal: signal((from.goal as Goal | undefined) ?? null),
     notices: signal((from.notices as Notice[] | undefined) ?? []),
     context: signal((from.context as ContextUse | undefined) ?? null),
+    compaction: signal<number | null>(null),
     attachments: signal<readonly Attachment[]>([]),
   };
-  const thread = target.chat ? client().threads().find((item) => item.id === target.chat!.thread) : undefined;
+  const thread = target.chat ? findThread(target.chat) : undefined;
   const driver = thread?.provider ?? "claude";
   const instance = providers.find((item) => item.driver === driver)!;
   const selection = signal<ModelSelection | null>({ instanceId: instance.instanceId, model: instance.models[0]!.slug, options: [] });
@@ -401,6 +434,8 @@ function create(target: Target): FixtureComposing {
 
   const command = async (name: string, value: unknown) => {
     sent.push({ command: name, value });
+    record.push({ command: name, value });
+    void Storage.setItem(SENT, JSON.stringify(record));
     await Promise.resolve();
     if (failure !== null) {
       const text = failure;
@@ -415,6 +450,7 @@ function create(target: Target): FixtureComposing {
   };
 
   return {
+    target,
     set,
     sent,
     failNext: (text) => {
@@ -429,6 +465,7 @@ function create(target: Target): FixtureComposing {
     goal: set.goal,
     notices: set.notices,
     context: set.context,
+    compaction: set.compaction,
     attachments: set.attachments,
     providers: () => providers,
     favorites,
@@ -439,10 +476,26 @@ function create(target: Target): FixtureComposing {
     selection,
     runtimeMode,
     interactionMode,
+    machines: () =>
+      client()
+        .connections()
+        .map((connection) => ({
+          server: connection.server,
+          label: connection.label,
+          connected: connection.connected,
+          projectId: connection.server === target.server ? target.projectId : (elsewhere.get(`${connection.server}/${target.projectId}`) ?? null),
+        })),
+    moveTo: async (to) => {
+      const files = untracked(set.attachments);
+      fixtureComposing(to).set.attachments.update((list) => [...list, ...files]);
+      set.attachments.set([]);
+    },
     started: () => target.chat !== null,
     canSwitchTo: (instanceId) => target.chat === null || providers.find((item) => item.instanceId === instanceId)?.driver === driver,
     history: async (before) => ["Add `clamp` next to `sum` and run the tests.", "What does the queue do on shutdown?"][before] ?? null,
     attach: async (added: readonly NewFile[]) => {
+      const folders = added.flatMap((file) => ("path" in file && !/\.[^\\/]+$/.test(file.path) ? [file.path] : []));
+      added = added.filter((file) => !("path" in file && folders.includes(file.path)));
       for (const file of added) {
         made += 1;
         const name = "path" in file ? file.path.split(/[\\/]/).pop()! : "file" in file ? file.file.name : file.name;
@@ -453,9 +506,19 @@ function create(target: Target): FixtureComposing {
           { id: `file-${made}`, name, kind: image ? "image" : "file", sizeBytes: size, preview: null, state: "ready", progress: null, problem: null },
         ]);
       }
+      return folders.map((path) => `[${path.split(/[\\/]/).pop()}](${path})`).join(" ");
+    },
+    storeSecret: async (name) => {
+      await command("storeSecret", name);
+      return `${name} (saved in \`key-2\`; read it inside commands and never print it)`;
     },
     detach: (id) => set.attachments.update((list) => list.filter((item) => item.id !== id)),
     retryAttachment: (id) => set.attachments.update((list) => list.map((item) => (item.id === id ? { ...item, state: "ready", problem: null } : item))),
+    hasKey: (text) => /\bsk-[A-Za-z0-9-]{16,}/.test(text),
+    secure: async (text) => {
+      await command("secure", null);
+      return text.replace(/\bsk-[A-Za-z0-9-]{16,}/g, "OPENAI_API_KEY (saved in `key-1`; read it inside commands and never print it)");
+    },
     suggest: async (marker, query, atStart) => {
       const wanted = query.toLowerCase();
       const has = (text: string) => text.toLowerCase().includes(wanted);
@@ -468,8 +531,8 @@ function create(target: Target): FixtureComposing {
       } else if (marker === "$") {
         for (const [name, detail, scope] of skills.filter(([name]) => has(name)))
           found.push({ id: name, kind: "skill", label: name, detail, badge: scope, insert: `$${name}`, action: null, disabled: null });
-      } else if (atStart) {
-        for (const [name, detail, action] of commands.filter(([name]) => has(name)))
+      } else {
+        for (const [name, detail, action] of commands.filter(([name, , action]) => has(name) && (atStart || action === "model" || action === "secret")))
           found.push({ id: name, kind: action ? "app" : "command", label: name, detail, badge: null, insert: name, action, disabled: null });
       }
       return found;

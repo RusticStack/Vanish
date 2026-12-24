@@ -1,6 +1,16 @@
-// The "labs" settings page. A placeholder: whoever builds the page owns this file.
-import { Placeholder } from "../../shell/api";
+// What is still being tried out, each behind its own switch.
+import { setting } from "../../shell/api";
+import { serverBound } from "./bound";
+import { CataloguePage } from "./page";
 
 export function LabsPage() {
-  return <Placeholder name="Settings: labs" icon="settings" />;
+  const groups = serverBound("threadGroupsEnabled");
+  const workflows = serverBound("workflowsEnabled");
+  // A row that only refines another one shows with it.
+  const needs: Record<string, () => boolean> = {
+    "boring-sidebar-multiline": () => setting("boringSidebarEnabled"),
+    "thread-group-tint": () => groups.value() === true,
+    "workflow-skipped-runs": () => workflows.value() === true,
+  };
+  return <CataloguePage page="labs" scoped="servers" hidden={(entry) => needs[entry.id]?.() === false} />;
 }

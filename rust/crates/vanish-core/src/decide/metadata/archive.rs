@@ -150,19 +150,19 @@ pub(super) fn cancel_attempts_and_nodes(
             plan.push(meta, EventBody::RunAttemptUpdated(Box::new(attempt)));
         }
     }
+    let mut open = Vec::new();
     for run in runs {
-        for node in
-            view.run_records::<OrchestrationV2ExecutionNode>(thread_id, "node", &run.id)?
-        {
-            if is_open_node(&node) {
-                let meta = plan
-                    .meta(thread_id)?
-                    .run(&run.id)
-                    .node(&node.id)
-                    .instance(&run.provider_instance_id);
-                plan.push(meta, EventBody::NodeUpdated(Box::new(cancelled(node, now))));
-            }
-        }
+        let nodes = view.run_records::<OrchestrationV2ExecutionNode>(thread_id, "node", &run.id)?;
+        open.extend(nodes.into_iter().filter(is_open_node).map(|node| (run, node)));
+    }
+    open.sort_by(|(_, a), (_, b)| (a.started_at, &a.id).cmp(&(b.started_at, &b.id)));
+    for (run, node) in open {
+        let meta = plan
+            .meta(thread_id)?
+            .run(&run.id)
+            .node(&node.id)
+            .instance(&run.provider_instance_id);
+        plan.push(meta, EventBody::NodeUpdated(Box::new(cancelled(node, now))));
     }
     Ok(())
 }

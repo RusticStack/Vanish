@@ -22,14 +22,14 @@ Failed(SecretSourceCheckResultFailed) = Some("Failed"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SecretSourceCheckResultResolved {
     #[serde(rename = "_tag")]
     pub tag: lit::Resolved,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SecretSourceCheckResultFailed {
     #[serde(rename = "_tag")]
@@ -37,7 +37,7 @@ pub struct SecretSourceCheckResultFailed {
     pub detail: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsSecretUnresolvedError {
     #[serde(rename = "_tag")]

@@ -1,15 +1,13 @@
 // The list of projects and threads.
-import { List, Text, View, type ListRef } from "nsh";
+import { List, Text, untracked, View, type Bounds, type ListRef } from "nsh";
 import { registerRegion } from "../../shell/api";
 import { Button, Skeleton } from "../../ui";
 import { lastUndo, undo } from "./actions";
+import { addProject } from "./add-project";
 import { sidebarData } from "./data";
 import { focusSearch, Header } from "./header";
-import { useSidebarCommands } from "./keys";
-import { addProject } from "./menus";
-import { RowView } from "./rows";
+import { RowView, shelfPush } from "./rows";
 import { query, SearchResults } from "./search";
-import { SnoozeDialog } from "./snooze-dialog";
 import { scoped, scopeTo, setView, useOptions } from "./state";
 
 /** Why the list is empty, and the way out. */
@@ -37,7 +35,7 @@ function Nothing() {
                   : "No threads yet"}
         </Text>
       )}
-      {empty() === "noProjects" ? <Button variant="outline" size="sm" class="self-start" icon="plus" label="Add project" onPress={addProject} /> : null}
+      {empty() === "noProjects" ? <Button variant="outline" size="sm" class="self-start" icon="plus" label="Add project" onPress={() => addProject()} /> : null}
       {empty() === "noneActiveInScope" || empty() === "noneInScope" ? (
         <Button variant="outline" size="sm" class="self-start" label="Show all projects" onPress={() => scopeTo(null)} />
       ) : null}
@@ -75,10 +73,30 @@ function UndoNotice() {
   );
 }
 
+/** Keeps the free height of a short list above its first shelf. */
+function useShelfPush() {
+  let viewport = 0;
+  let content = 0;
+  const measure = () => {
+    const pushed = untracked(shelfPush);
+    shelfPush.set(content === 0 ? 0 : Math.max(0, Math.floor(viewport - (content - pushed))));
+  };
+  return {
+    onLayout: ({ bounds }: { bounds: Bounds }) => {
+      viewport = bounds.size.height;
+      measure();
+    },
+    onContentSizeChange: ({ size }: { size: { height: number } }) => {
+      content = size.height;
+      measure();
+    },
+  };
+}
+
 export function Sidebar() {
   let list: ListRef | null = null;
+  const push = useShelfPush();
   useOptions();
-  useSidebarCommands();
   registerRegion("sidebar", () => (list ? list.focus() : focusSearch()));
   return (
     <View class="min-h-0 flex-1">
@@ -91,6 +109,8 @@ export function Sidebar() {
           estimatedItemSize={78}
           class="min-h-0 flex-1"
           contentClass="px-2 pb-2"
+          onLayout={push.onLayout}
+          onContentSizeChange={push.onContentSizeChange}
           accessibilityLabel="Threads"
           empty={() => <Nothing />}
           footer={() => <Older />}
@@ -100,7 +120,6 @@ export function Sidebar() {
         </List>
       </If>
       <UndoNotice />
-      <SnoozeDialog />
     </View>
   );
 }

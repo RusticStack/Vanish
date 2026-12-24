@@ -38,19 +38,15 @@ Failed = "failed",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorktreeSetupCancelInput {
-    pub thread_id: ThreadId,
-}
+pub type WorktreeSetupCancelInput = OrchestrationV2GetNativeChildWorkInput;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeSetupCancelResult {
     pub cancelled: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeSetupSnapshot {
     pub thread_id: ThreadId,
@@ -79,7 +75,7 @@ pub struct WorktreeSetupSnapshot {
     pub attempt_id: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeSetupSnapshotSetupScript {
     #[serde(deserialize_with = "de_string")]
@@ -90,7 +86,7 @@ pub struct WorktreeSetupSnapshotSetupScript {
     pub terminal_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeSetupStage {
     pub id: WorktreeSetupStageId,
@@ -107,7 +103,7 @@ pub struct WorktreeSetupStage {
     pub tail: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeSetupSubscribeInput {
     pub thread_id: ThreadId,

@@ -21,8 +21,12 @@ export interface ComposerState {
   expanded: Signal<boolean>;
   /** The queued message whose text is in the field. */
   editing: Signal<string | null>;
+  /** The request folded away. */
+  folded: Signal<string | null>;
   /** The next message starts the agent without the earlier ones. */
   fresh: Signal<boolean>;
+  /** A long conversation goes out whole although summarizing it first is offered. */
+  keepHistory: Signal<boolean>;
   sending: Signal<boolean>;
 }
 
@@ -40,7 +44,9 @@ export function composerState(key: string): ComposerState {
       selected: signal<ReadonlyMap<string, readonly string[]>>(new Map()),
       expanded: signal(false),
       editing: signal<string | null>(null),
+      folded: signal<string | null>(null),
       fresh: signal(false),
+      keepHistory: signal(false),
       sending: signal(false),
     };
     states.set(key, state);

@@ -36,7 +36,7 @@ CommandFailed = "command-failed",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsCheckpointStorageError {
     #[serde(rename = "_tag")]
@@ -54,7 +54,7 @@ Publish = "publish",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsDriverCapabilities {
     pub kind: VcsDriverKind,
@@ -87,7 +87,7 @@ VcsUnsupportedOperationError(VcsUnsupportedOperationError) = Some("VcsUnsupporte
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsProcessSpawnError {
     #[serde(rename = "_tag")]
@@ -104,7 +104,7 @@ pub struct VcsProcessSpawnError {
     pub cause: Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsProcessExitError {
     #[serde(rename = "_tag")]
@@ -135,7 +135,7 @@ pub struct VcsProcessExitError {
     pub stderr_truncated: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsProcessTimeoutError {
     #[serde(rename = "_tag")]
@@ -153,7 +153,7 @@ pub struct VcsProcessTimeoutError {
     pub timeout_ms: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsProcessStdinWriteError {
     #[serde(rename = "_tag")]
@@ -172,7 +172,7 @@ pub struct VcsProcessStdinWriteError {
     pub cause: Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsProcessOutputReadError {
     #[serde(rename = "_tag")]
@@ -198,7 +198,7 @@ ExitCode = "exitCode",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsProcessOutputLimitError {
     #[serde(rename = "_tag")]
@@ -219,7 +219,7 @@ pub struct VcsProcessOutputLimitError {
     pub observed_bytes: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsProcessMissingExitCodeError {
     #[serde(rename = "_tag")]
@@ -235,7 +235,7 @@ pub struct VcsProcessMissingExitCodeError {
     pub argument_count: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsRepositoryDetectionError {
     #[serde(rename = "_tag")]
@@ -251,7 +251,7 @@ pub struct VcsRepositoryDetectionError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsUnsupportedOperationError {
     #[serde(rename = "_tag")]
@@ -261,7 +261,7 @@ pub struct VcsUnsupportedOperationError {
     pub detail: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsFreshness {
     pub source: VcsFreshnessSource,
@@ -269,14 +269,14 @@ pub struct VcsFreshness {
     pub expires_at: EffectOption<DateTimeUtc>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsListRemotesResult {
     pub remotes: Vec<VcsRemote>,
     pub freshness: VcsFreshness,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsRemote {
     #[serde(deserialize_with = "de_string")]
@@ -288,7 +288,7 @@ pub struct VcsRemote {
     pub is_primary: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsListWorkspaceFilesResult {
     #[serde(deserialize_with = "de_vec_string")]
@@ -297,7 +297,7 @@ pub struct VcsListWorkspaceFilesResult {
     pub freshness: VcsFreshness,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsRepositoryIdentity {
     pub kind: VcsDriverKind,

@@ -26,6 +26,7 @@ export function ApprovalCard(props: RequestCardProps) {
     <RequestFrame
       icon="shield"
       title={approval().title}
+      onFold={props.onFold}
       note={approval().appName}
       problem={props.request.problem ?? props.state.failures().get(props.request.id)}
       actions={
@@ -91,6 +92,7 @@ export function ApprovalCard(props: RequestCardProps) {
         />
       ) : null}
       {approval().patch ? <RequestPatch patch={approval().patch!} expanded={props.state.expanded()} /> : null}
+      {long() ? <Text class="text-xs text-muted-foreground">There is more than fits here. Scroll to read all of it.</Text> : null}
       {approval().reason ? <Text class="text-xs text-muted-foreground">{approval().reason}</Text> : null}
     </RequestFrame>
   );

@@ -1,7 +1,8 @@
 // Adding a project: a folder of a server, a clone of a repository, or a new folder.
-// A stub: the props are final, choosing comes next.
-import { Text } from "nsh";
-import { Button, Dialog } from "../../ui";
+import { List, signal, Text, untracked, View } from "nsh";
+import { client, navigate, registerCommands } from "../../shell/api";
+import { Button, cx, Dialog, Field, focusRing, Icon, Input, Select, Spinner, Tabs } from "../../ui";
+import { adding, type Listing } from "./add-data";
 
 export interface AddedProject {
   server: string;
@@ -20,15 +21,185 @@ export interface AddProjectProps {
   onClose: () => void;
 }
 
-export function AddProjectDialog(props: AddProjectProps) {
+type Way = "folder" | "clone" | "new";
+const ways = [
+  { value: "folder", label: "Local folder" },
+  { value: "clone", label: "Clone" },
+  { value: "new", label: "New project" },
+];
+const isWay = (value: string): value is Way => ways.some((way) => way.value === value);
+const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
+// Typing asks the server once it rests, so that a long path is not twenty questions.
+const REST = 120;
+
+function FolderLine(props: { name: string; up?: boolean; onPress: () => void }) {
+  return (
+    <View
+      class={cx("min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)}
+      role="button"
+      focusable
+      accessible
+      accessibilityLabel={props.up ? "Up one folder" : props.name}
+      onPress={() => props.onPress()}
+    >
+      <Icon name={props.up ? "corner-left-up" : "folder"} size="sm" />
+      <Text class="min-w-0 flex-1 truncate text-sm text-foreground">{props.up ? ".." : props.name}</Text>
+    </View>
+  );
+}
+
+function Form(props: AddProjectProps) {
+  const servers = () => client().connections();
+  const server = signal(untracked(() => props.server ?? servers()[0]?.server ?? ""));
+  const way = signal<Way>(untracked(() => props.start ?? "folder"));
+  const path = signal(untracked(() => adding().home(server())));
+  const name = signal("");
+  const repository = signal("");
+  const listing = signal<Listing | null>(null);
+  const busy = signal(false);
+  const problem = signal<string | null>(null);
+  let asked = 0;
+  let timer: number | null = null;
+
+  const look = async () => {
+    const turn = ++asked;
+    try {
+      const found = await adding().browse(untracked(server), untracked(path));
+      if (turn !== asked) return;
+      listing.set(found);
+      problem.set(null);
+    } catch (error) {
+      if (turn !== asked) return;
+      listing.set(null);
+      problem.set(reason(error));
+    }
+  };
+  const go = (to: string, now = true) => {
+    path.set(to);
+    if (timer !== null) clearTimeout(timer);
+    timer = setTimeout(() => void look(), now ? 0 : REST);
+  };
+  void look();
+
+  const ready = () => {
+    if (!server() || path().trim() === "") return false;
+    return way() === "folder" ? true : way() === "clone" ? repository().trim() !== "" : name().trim() !== "";
+  };
+  const verb = () => (way() === "clone" ? "Clone" : way() === "new" ? "Create" : listing()?.missing ? "Create & Add" : "Add");
+  const submit = async () => {
+    if (!untracked(ready) || untracked(busy)) return;
+    busy.set(true);
+    problem.set(null);
+    try {
+      const at = untracked(server);
+      const into = untracked(path).trim();
+      const kind = untracked(way);
+      const added =
+        kind === "folder" ? await adding().addFolder(at, into)
+        : kind === "clone" ? await adding().clone(at, untracked(repository).trim(), into)
+        : await adding().create(at, untracked(name).trim(), into);
+      props.onAdded(added);
+      props.onClose();
+    } catch (error) {
+      // What was typed stays, so it can be tried again.
+      problem.set(reason(error));
+      busy.set(false);
+    }
+  };
+
   return (
     <Dialog
-      open={props.open}
+      open
+      size="lg"
       title="Add project"
+      description="Open a folder or clone a repository."
+      // A clone goes on by itself: leaving would only hide how it ends.
+      dismissible={!busy()}
       onOpenChange={(open) => !open && props.onClose()}
-      footer={<Button variant="outline" label="Cancel" onPress={() => props.onClose()} />}
+      footer={
+        <>
+          <Button variant="outline" label="Cancel" disabled={busy()} onPress={() => props.onClose()} />
+          <Button label={verb()} loading={busy()} disabled={!ready()} onPress={() => void submit()} />
+        </>
+      }
     >
-      <Text class="text-sm text-muted-foreground">Choosing a folder is not built yet.</Text>
+      <View class="flex-row items-center justify-between gap-2">
+        <Tabs variant="segmented" accessibilityLabel="How to add it" value={way()} tabs={ways} onChange={(value) => { if (isWay(value)) way.set(value); problem.set(null); }} />
+        {servers().length > 1 ? (
+          <Select
+            size="compact"
+            accessibilityLabel="Server"
+            value={server()}
+            options={servers().map((item) => ({ value: item.server, label: item.label, icon: "server" as const, disabled: !item.connected }))}
+            onChange={(value) => { server.set(value); go(adding().home(value)); }}
+          />
+        ) : null}
+      </View>
+      {way() === "clone" ? (
+        <Field label="Repository" help="A Git address, or owner/name on GitHub.">
+          <Input accessibilityLabel="Repository" autoFocus placeholder="https://github.com/owner/name" value={repository()} onChange={repository.set} onSubmit={() => void submit()} />
+        </Field>
+      ) : null}
+      {way() === "new" ? (
+        <Field label="Project name" help="Starts a new Git repository.">
+          <Input accessibilityLabel="Project name" autoFocus value={name()} onChange={name.set} onSubmit={() => void submit()} />
+        </Field>
+      ) : null}
+      <Field label={way() === "folder" ? "Folder" : "Goes in"} error={problem() ?? undefined}>
+        <Input accessibilityLabel={way() === "folder" ? "Folder" : "Goes in"} autoFocus={way() === "folder"} value={path()} onChange={(value) => go(value, false)} onSubmit={() => void submit()} />
+      </Field>
+      <View class="h-56 rounded-lg border border-border p-1">
+        <If
+          when={listing()}
+          else={<View class="flex-1 items-center justify-center">{problem() ? <Button variant="outline" size="sm" label="Try again" onPress={() => void look()} /> : <Spinner size="sm" tone="muted" label="Reading folders" />}</View>}
+        >
+          {(shown) => (
+            <>
+              {shown().up !== null ? <FolderLine name=".." up onPress={() => go(shown().up!)} /> : null}
+              <List
+                each={shown().folders}
+                keyExtractor={(folder) => folder.path}
+                estimatedItemSize={32}
+                class="min-h-0 flex-1"
+                accessibilityLabel="Folders"
+                empty={() => <Text class="px-2 py-2 text-xs text-muted-foreground">{shown().missing ? "This folder is not there yet. Adding it makes it." : "No folders in here."}</Text>}
+              >
+                {(folder) => <FolderLine name={folder().name} onPress={() => go(folder().path)} />}
+              </List>
+            </>
+          )}
+        </If>
+      </View>
     </Dialog>
+  );
+}
+
+export function AddProjectDialog(props: AddProjectProps) {
+  // Made anew at each opening, so it never begins with what was typed before.
+  return (
+    <If when={props.open}>
+      <Form open server={props.server} start={props.start} onAdded={props.onAdded} onClose={props.onClose} />
+    </If>
+  );
+}
+
+const asked = signal<AddProjectProps["start"] | null>(null);
+
+/** Opens the dialog of the window and begins a chat in what was added. */
+export const addProject = (start: NonNullable<AddProjectProps["start"]> = "folder") => asked.set(start);
+
+/** Answers "Add project" wherever it is asked: the sidebar, the palette, the first screen. */
+export function AddProjectHost() {
+  registerCommands([
+    { id: "project.add", title: "Add project…", icon: "folder-plus", keywords: ["open folder", "new project", "browse"], run: () => addProject() },
+    { id: "project.clone", title: "Clone repository…", icon: "git-branch", keywords: ["add project"], run: () => addProject("clone") },
+  ]);
+  return (
+    <AddProjectDialog
+      open={asked() !== null}
+      start={asked() ?? "folder"}
+      onAdded={(project) => navigate({ name: "draft", ...project })}
+      onClose={() => asked.set(null)}
+    />
   );
 }

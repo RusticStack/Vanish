@@ -1,6 +1,4 @@
-// The "diffs" settings page. A placeholder: whoever builds the page owns this file.
-import { Placeholder } from "../../shell/api";
+// How changes are shown.
+import { CataloguePage } from "./page";
 
-export function DiffsPage() {
-  return <Placeholder name="Settings: diffs" icon="settings" />;
-}
+export const DiffsPage = () => <CataloguePage page="diffs" />;

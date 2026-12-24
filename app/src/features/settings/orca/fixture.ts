@@ -94,14 +94,26 @@ export function fixtureOrca(scenario: OrcaScenario = "content"): OrcaData {
   let failing = scenario === "failed";
   let stopped = false;
 
-  const outcomeOf = (kind: string, key: string, choices: OrcaChoices, found: OrcaScan): OrcaOutcome => {
+  /** Projects a taken chat needs: they are taken even when Orca hides them. */
+  const neededBy = (found: OrcaScan, choices: OrcaChoices) =>
+    new Set(
+      found.chats
+        .filter((chat) => {
+          const choice = choices.items[chat.key];
+          if (choice === "skip" || (chat.historyOnly !== undefined && !choice)) return false;
+          return !chat.open || (choice === "copy" && chat.provider !== "antigravity");
+        })
+        .map((chat) => chat.project),
+    );
+
+  const outcomeOf = (kind: string, key: string, choices: OrcaChoices, found: OrcaScan, needed: ReadonlySet<string | undefined>): OrcaOutcome => {
     if (present.has(key)) return { type: "alreadyThere" };
     const choice = choices.items[key];
     if (choice === "skip") return { type: "skipped", detail: "Not chosen." };
     if (kind === "project") {
       const item = found.projects.find((candidate) => candidate.key === key)!;
       if (item.missing) return { type: "skipped", detail: "Its folder no longer exists." };
-      if (item.hidden && !choice) return { type: "skipped", detail: "Hidden in Orca." };
+      if (!choice && !needed.has(key) && (item.hidden || item.fromChats)) return { type: "skipped", detail: item.hidden ? "Hidden in Orca." : "None of its chats is taken." };
     }
     if (kind === "chat") {
       const item = found.chats.find((candidate) => candidate.key === key)!;
@@ -137,6 +149,7 @@ export function fixtureOrca(scenario: OrcaScenario = "content"): OrcaData {
       const found = untracked(scan);
       if (!found) return;
       stopped = false;
+      const needed = neededBy(found, choices);
       const all = [
         ...found.accounts.map((item) => ({ kind: "account" as const, key: item.key })),
         ...found.servers.map((item) => ({ kind: "server" as const, key: item.key })),
@@ -149,7 +162,7 @@ export function fixtureOrca(scenario: OrcaScenario = "content"): OrcaData {
         progress.set({ done: at, total: all.length });
         await wait(STEP);
         if (stopped) break;
-        for (const item of all.slice(at, at + batch)) items.push({ ...item, outcome: outcomeOf(item.kind, item.key, choices, found) });
+        for (const item of all.slice(at, at + batch)) items.push({ ...item, outcome: outcomeOf(item.kind, item.key, choices, found, needed) });
       }
       report.set({ items });
       progress.set(null);
