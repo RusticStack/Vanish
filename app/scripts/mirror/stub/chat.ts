@@ -662,6 +662,8 @@ export class ChatFeed {
     return { url: `data:image/png;base64,${PICTURE}`, expiresAt: Date.now() + 3_600_000 };
   }
   async saveAsset(_kind: ChatAssetKind, _at: string, _index: number | null, _to: string) {}
+  async picture(_kind: ChatAssetKind, _at: string, _index: number | null): Promise<string> { return "data:image/png;base64,"; }
+  async attach(_kind: ChatAssetKind, _at: string, _index: number | null, _name: string) {}
   async forceStop(_run: string): Promise<string | null> { this.say({ ...this.now, stop: null }); return "The agent is still shutting down."; }
   async resume() { this.say({ ...this.now, rest: null }); }
   async stop() { this.say({ ...this.now, waiting: null }); }

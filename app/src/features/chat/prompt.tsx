@@ -12,9 +12,9 @@ import type { ChatView } from "./view";
 /** Longer messages are cut to half of this until they are unfolded. */
 const LONG = 352;
 
-function Actions(props: { view: ChatView; prompt: ChatPrompt }) {
+function Actions(props: { view: ChatView; prompt: ChatPrompt; beside: boolean }) {
   return (
-    <View class="min-h-6 flex-row items-center justify-end gap-2 pr-1">
+    <View class={cx("min-h-6 flex-row items-center justify-end gap-2", props.beside ? "min-w-0 flex-1 flex-wrap" : "pr-1")}>
       <View class={cx("select-none flex-row items-center gap-2", onHover)}>
         <Time time={props.prompt.time} />
         <View class="flex-row gap-0.5">
@@ -124,6 +124,8 @@ const names: Record<ChatPrompt["author"], string> = { you: "You", agent: "Agent"
 
 export function Prompt(props: { view: ChatView; prompt: ChatPrompt }) {
   const relayed = () => props.prompt.author === "agent" || props.prompt.author === "automation";
+  // Between two messages of the user, the line would push them apart.
+  const beside = () => props.prompt.groupedWithNext && props.view.wide();
   const loose = computed(() => props.prompt.contexts.filter((context) => context.loose));
   return (
     <View class="group w-full items-end gap-1" role="group" accessibilityLabel={names[props.prompt.author]}>
@@ -137,17 +139,19 @@ export function Prompt(props: { view: ChatView; prompt: ChatPrompt }) {
       <Delivery prompt={props.prompt} />
       <If when={props.prompt.files.length > 0}><Files view={props.view} prompt={props.prompt} /></If>
       <If when={loose().length > 0}><Contexts view={props.view} contexts={loose()} /></If>
-      <If
-        when={relayed()}
-        else={
-          <If when={props.prompt.text}>
-            <Bubble view={props.view} prompt={props.prompt} />
-          </If>
-        }
-      >
-        <Relayed view={props.view} prompt={props.prompt} />
-      </If>
-      <Actions view={props.view} prompt={props.prompt} />
+      <View class={cx("w-full", beside() ? "flex-row-reverse items-center gap-2" : "items-end gap-1")}>
+        <If
+          when={relayed()}
+          else={
+            <If when={props.prompt.text}>
+              <Bubble view={props.view} prompt={props.prompt} />
+            </If>
+          }
+        >
+          <Relayed view={props.view} prompt={props.prompt} />
+        </If>
+        <Actions view={props.view} prompt={props.prompt} beside={beside()} />
+      </View>
     </View>
   );
 }

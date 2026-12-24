@@ -2,8 +2,8 @@
 import { Image, signal, Text, View } from "nsh";
 import type { ChatFile, ChatPrompt } from "vanish-native";
 import { attempt } from "../../shell/api";
-import { Button, cx, fileIcon, Icon, tooltip } from "../../ui";
-import { loading, openOutside, save, type Asset } from "./assets";
+import { Button, ContextMenu, cx, fileIcon, Icon, tooltip } from "../../ui";
+import { loading, mediaMenu, openOutside, save, type Asset } from "./assets";
 import { Playable, show } from "./images";
 import { once, type ChatView } from "./view";
 
@@ -12,16 +12,22 @@ const assetOf = (file: ChatFile): Asset => ({ kind: "attachment", at: file.id, n
 function Tile(props: { view: ChatView; file: ChatFile; files: readonly ChatFile[]; class: string; alone?: boolean }) {
   const picture = loading(props.view, () => assetOf(props.file));
   return (
-    <View
-      role="button"
-      accessibilityLabel={`Preview ${props.file.name}`}
-      class={cx("items-center justify-center overflow-hidden focus-visible:ring-2 focus-visible:ring-ring", props.class)}
-      onPress={() => show(props.view, assetOf(props.file), props.files.map(assetOf))}
-    >
-      <If when={picture.failed() ? null : picture.src()} else={<Text class="px-2 text-center text-2xs text-muted-foreground/70">{props.file.name}</Text>}>
-        {(src) => <Image src={src()} class={props.alone ? "max-h-48 min-h-6 min-w-6 max-w-80 object-contain" : "h-full w-full object-cover"} onError={picture.onError} />}
-      </If>
-    </View>
+    <ContextMenu
+      class={cx("overflow-hidden", props.class)}
+      items={mediaMenu(props.view, assetOf(props.file))}
+      trigger={
+        <View
+          role="button"
+          accessibilityLabel={`Preview ${props.file.name}`}
+          class={cx("items-center justify-center focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", !props.alone && "h-full w-full")}
+          onPress={() => show(props.view, assetOf(props.file), props.files.map(assetOf))}
+        >
+          <If when={picture.failed() ? null : picture.src()} else={<Text class="px-2 text-center text-2xs text-muted-foreground/70">{props.file.name}</Text>}>
+            {(src) => <Image src={src()} class={props.alone ? "max-h-48 min-h-6 min-w-6 max-w-80 object-contain" : "h-full w-full object-cover"} onError={picture.onError} />}
+          </If>
+        </View>
+      }
+    />
   );
 }
 

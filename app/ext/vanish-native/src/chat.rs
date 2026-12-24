@@ -8,6 +8,7 @@ mod contexts;
 mod detail;
 mod feed;
 mod links;
+mod media;
 mod notes;
 mod output;
 mod overview;

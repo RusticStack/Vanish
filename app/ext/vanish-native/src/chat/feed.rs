@@ -27,6 +27,7 @@ use vanish_timeline::{
 use super::about::{self, ChatOrigin};
 use super::begin::{self, ChatHandoff, ChatStarting};
 use super::detail::{self, ChatMissing};
+use super::media;
 use super::overview::{self, ChatHit, ChatMark};
 use super::restart;
 use super::rewind::{self, ChatTakenBack, Rewind};
@@ -942,7 +943,30 @@ impl ChatFeed {
         to: String,
     ) -> Result<(), String> {
         let (chat, resource) = this.with(|feed| feed.resource(kind, at, index))?;
-        rewind::save(&chat, resource, to.into()).await
+        media::save(&chat, resource, to.into()).await
+    }
+
+    /// A picture as a `data:` address, to copy it.
+    pub async fn picture(
+        this: Instance<Self>,
+        kind: ChatAssetKind,
+        at: String,
+        index: Option<f64>,
+    ) -> Result<String, String> {
+        let (chat, resource) = this.with(|feed| feed.resource(kind, at, index))?;
+        media::data_url(&chat, resource).await
+    }
+
+    /// Attaches a picture or file to the message that is written in this chat.
+    pub async fn attach(
+        this: Instance<Self>,
+        kind: ChatAssetKind,
+        at: String,
+        index: Option<f64>,
+        name: String,
+    ) -> Result<(), String> {
+        let (chat, resource) = this.with(|feed| feed.resource(kind, at, index))?;
+        media::attach(&chat, resource, &name).await
     }
 
     /// Writes a plan to a file: one of this computer, or one of the chat's folder, by its path in

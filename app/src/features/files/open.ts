@@ -86,6 +86,13 @@ export async function openFile(chat: ChatRef | null, path: string, options: Open
   openSurface("file", { resource: target, title: fileName(target), preview: options.preview, place, replaces: "files" });
 }
 
+/** The path of a file in the chat's folder; null for one that lies elsewhere. */
+export function relativePath(chat: ChatRef | null, path: string) {
+  const { path: folder } = folderNow(workspaceOf(chat));
+  const inside = folder ? insideOf(folder, path) : path;
+  return isAbsolute(inside) ? null : inside;
+}
+
 /** The whole path of a file of the chat, as its machine writes it. */
 export async function fullPath(chat: ChatRef | null, path: string) {
   return wholePath(folderNow(workspaceOf(chat)).path ?? "", path);

@@ -6,7 +6,7 @@ import { askedToFind } from "../../shell/find";
 import { Button, cx, EmptyState, Icon } from "../../ui";
 import { announceTo } from "./announcer";
 import { Find } from "./find";
-import { GalleryDialog } from "./images";
+import { GalleryDialog } from "./gallery";
 import { ErrorBanner, Minimap, ToEnd } from "./overlays";
 import { RewindDialog } from "./rewind";
 import { selection, SelectionBar } from "./select";
@@ -17,6 +17,9 @@ import { once, openView, type ChatView } from "./view";
 import { widths } from "./widths";
 
 const clocks: Record<string, ChatClock> = { locale: "system", "12-hour": "12-hour", "24-hour": "24-hour" };
+
+/** What the column keeps free on each side. */
+const EDGE = 16;
 
 // A chat that is here sooner shows no word about loading.
 const PATIENCE = 400;
@@ -113,6 +116,7 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
       class="min-h-0 flex-1"
       onLayout={(event) => {
         width.set(event.bounds.size.width);
+        view.wide.set(Math.min(event.bounds.size.width - 2 * EDGE, column()) >= 592);
         height.set(event.bounds.size.height);
       }}
     >

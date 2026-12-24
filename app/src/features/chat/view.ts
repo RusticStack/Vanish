@@ -31,6 +31,8 @@ export interface ChatView {
   kept<T>(name: string, first: T): Signal<T>;
   /** The user's messages, for the strip at the edge and the step from turn to turn. */
   marks: Accessor<readonly ChatMark[]>;
+  /** The column has room for the actions of a message beside it. */
+  wide: Signal<boolean>;
   /** Find is open: the list neither follows its end nor loads more by itself. */
   finding: Signal<boolean>;
   /** What find looks for, and the match it is on. */
@@ -70,6 +72,7 @@ export function openView(chat: ChatRef | null, feed: ChatFeed, embedded: boolean
     },
     // Which messages there are only changes with the rows.
     marks: computed(() => (rows.keys(), feed.marks())),
+    wide: signal(true),
     finding: signal(false),
     found: signal<{ query: string; item: string; occurrence: number } | null>(null),
     refind: signal(0),

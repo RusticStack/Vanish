@@ -1,8 +1,12 @@
 // Where the pictures and files of a chat are loaded from.
-import { computed, effect, openUrl, signal } from "nsh";
+import { Clipboard, computed, effect, openUrl, signal } from "nsh";
 import { FileDialog } from "nsh/desktop";
 import type { ChatAddress, ChatAssetKind } from "vanish-native";
-import { chatKey } from "../../shell/api";
+import { attempt, chatKey } from "../../shell/api";
+import { copyReference } from "../../shell/copy";
+import { fullPath, openFile, relativePath } from "../../shell/files";
+import { toast, type MenuEntry } from "../../ui";
+import { openWeb } from "./links";
 import { once, type ChatView } from "./view";
 
 /** A picture or file: one with an address of its own, or one its server keeps. */
@@ -111,4 +115,33 @@ export async function save(view: ChatView, asset: Asset) {
   if (asset.kind === "web") return;
   const path = await FileDialog.saveFile({ fileName: asset.name || "image.png" });
   if (path) await view.feed.saveAsset(asset.kind, asset.at, asset.index ?? null, path);
+}
+
+/** Attaches it to the message that is written in the chat. */
+export async function addToChat(view: ChatView, asset: Asset) {
+  if (asset.kind !== "web") await view.feed.attach(asset.kind, asset.at, asset.index ?? null, asset.name || (asset.media ? "Media" : "image.png"));
+}
+
+/** Puts the picture itself on the clipboard. */
+async function copyPicture(view: ChatView, asset: Asset) {
+  const src = asset.kind === "web" ? asset.at : await view.feed.picture(asset.kind, asset.at, asset.index ?? null);
+  await Clipboard.writeImage(src);
+  toast({ type: "success", title: "Image copied" });
+}
+
+const isWebPage = /^https?:/i;
+
+/** What a right click on a picture or video offers. */
+export function mediaMenu(view: ChatView, asset: Asset): MenuEntry[] {
+  const what = asset.media ?? "image";
+  const inside = asset.kind === "file" ? relativePath(view.chat, asset.at) : null;
+  return [
+    asset.kind === "file" && { label: "Copy full path", icon: "copy", onSelect: () => void fullPath(view.chat, asset.at).then((path) => copyReference(path, "Full path")) },
+    asset.kind === "web" && isWebPage.test(asset.at) && { label: "Copy URL", icon: "copy", onSelect: () => void copyReference(asset.at, "URL") },
+    inside !== null && { label: "Copy relative path", icon: "copy", onSelect: () => void copyReference(inside, "Relative path") },
+    asset.kind === "file" && { label: "Open in file viewer", icon: "panel-right-open", onSelect: () => void openFile(view.chat, asset.at, { in: "panel" }) },
+    asset.kind === "web" && isWebPage.test(asset.at) && { label: "Open in browser", icon: "external-link", onSelect: () => void openWeb(asset.at) },
+    asset.kind !== "web" && { label: `Save ${what}`, icon: "download", onSelect: () => void attempt(`Could not save ${what}`, save(view, asset)) },
+    !asset.media && !(asset.kind === "web" && isWebPage.test(asset.at)) && { label: "Copy image", icon: "image", onSelect: () => void attempt("Could not copy image", copyPicture(view, asset)) },
+  ];
 }
