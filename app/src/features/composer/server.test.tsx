@@ -10,13 +10,14 @@ const start = (options: OpenOptions = {}) =>
 type App = Awaited<ReturnType<typeof start>>;
 
 const message = "id:message";
+const REPLY = "Repeats the message";
 const stop = "role:button[Stop]";
 const allow = "role:button[Allow once]";
 const logFile = "label:pasted-text.txt, 82 KB";
 const queued = (text: string) => `role:group[${text}]`;
 const top = (app: App, selector: string) => app.layout(selector)!.y;
 
-/** A new chat with one of the replay agent's models, such as Reply, which repeats the message, or Long stream. */
+/** A new chat with one of the replay agent's models. */
 async function newChat(app: App, model: string) {
   await app.waitFor(message);
   await app.keyboard.press("mod+n");
@@ -38,7 +39,7 @@ async function send(app: App, text: string, key = "enter") {
 
 real("a first message makes the chat and is answered; the choices stay with the chat", async () => {
   const app = await start();
-  await newChat(app, "Reply");
+  await newChat(app, REPLY);
   await app.press("role:button[Permissions: Full access]");
   await app.press("role:radio[Supervised]");
   const hello = `Hello at ${Date.now()}`;
@@ -126,7 +127,7 @@ real("a question is answered and the agent goes on", async () => {
 
 real("files, threads and commands come from the server", async () => {
   const app = await start();
-  await newChat(app, "Reply");
+  await newChat(app, REPLY);
   await app.type(message, "@math");
   await app.waitFor("label:math.ts");
   await app.keyboard.press("tab");
@@ -138,7 +139,7 @@ real("files, threads and commands come from the server", async () => {
 
 real("a file goes up, is still there in another run and arrives with the message", async () => {
   const first = await start();
-  await newChat(first, "Reply");
+  await newChat(first, REPLY);
   await first.paste(message, { text: "a long line of a log\n".repeat(4_000) });
   await first.waitFor(logFile);
   await first.type(message, "Read this log");
@@ -154,7 +155,7 @@ real("a file goes up, is still there in another run and arrives with the message
 
 real("a prompt put aside comes back in another run", async () => {
   const app = await start();
-  await newChat(app, "Reply");
+  await newChat(app, REPLY);
   await app.type(message, "for later");
   await app.keyboard.press("mod+s");
   await app.waitUntil(() => app.value(message) === "");
@@ -168,7 +169,7 @@ real("a prompt put aside comes back in another run", async () => {
 
 real("a side chat answers beside its chat", async () => {
   const app = await start();
-  await newChat(app, "Reply");
+  await newChat(app, REPLY);
   await send(app, "The main thing");
   await app.waitFor("You wrote: The main thing");
   await app.waitUntil(() => !app.shows(stop));
