@@ -489,8 +489,11 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             move || background.somebody_looks(&settings.settings())
         }),
     };
-    core.sessions
-        .use_machine(Arc::new(Computer(machine.local_servers.clone())));
+    core.sessions.use_machine(Arc::new(Computer {
+        servers: machine.local_servers.clone(),
+        #[cfg(target_os = "linux")]
+        scopes: Arc::clone(&scopes),
+    }));
     let preparing = Preparing::default();
     let mut terminals = vanish_terminal::Options::new(&paths.terminal_logs_dir);
     terminals.version = VERSION.to_owned();

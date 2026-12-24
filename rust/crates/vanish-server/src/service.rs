@@ -30,7 +30,10 @@ exec systemctl --user set-property --runtime -- -.slice "$@"
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     /// With the options of `vanish serve`.
-    Install { base_dir: Option<PathBuf>, port: u16 },
+    Install {
+        base_dir: Option<PathBuf>,
+        port: u16,
+    },
     Status,
     Remove,
 }
@@ -62,7 +65,10 @@ fn unit_file() -> Result<PathBuf, String> {
 /// systemd is.
 fn asked(program: &str, arguments: &[&str]) -> Result<String, String> {
     let mut command = Command::new(program);
-    command.args(arguments).stdin(Stdio::null()).env("LC_ALL", "C");
+    command
+        .args(arguments)
+        .stdin(Stdio::null())
+        .env("LC_ALL", "C");
     if std::env::var_os("XDG_RUNTIME_DIR").is_none() {
         let folder = format!("/run/user/{}", rustix::process::getuid().as_raw());
         command.env("XDG_RUNTIME_DIR", folder);
@@ -83,8 +89,11 @@ fn systemctl(arguments: &[&str]) -> Result<String, String> {
 }
 
 fn stays_after_logout(uid: &str) -> bool {
-    asked("loginctl", &["show-user", uid, "--property=Linger", "--value"])
-        .is_ok_and(|answer| answer == "yes")
+    asked(
+        "loginctl",
+        &["show-user", uid, "--property=Linger", "--value"],
+    )
+    .is_ok_and(|answer| answer == "yes")
 }
 
 fn install(file: &Path, base_dir: Option<&Path>, port: u16) -> Result<String, String> {
@@ -178,7 +187,9 @@ fn quoted(text: &str) -> String {
 
 fn unit(program: &Path, base_dir: Option<&Path>, port: u16) -> Result<String, String> {
     let plain = |path: &Path| {
-        let text = path.to_str().filter(|text| !text.contains(char::is_control));
+        let text = path
+            .to_str()
+            .filter(|text| !text.contains(char::is_control));
         let text = text.map(str::to_owned);
         text.ok_or_else(|| format!("systemd cannot use the path {}.", path.display()))
     };

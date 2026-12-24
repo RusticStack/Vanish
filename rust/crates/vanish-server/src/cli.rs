@@ -72,7 +72,9 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
         Some("mcp-bridge") => return Ok(Command::McpBridge),
         Some("install-claude") => {
             let sha256 = args.next().and_then(|sha256| sha256.into_string().ok());
-            return sha256.map(Command::InstallClaude).ok_or("install-claude needs a SHA-256.".to_owned());
+            return sha256
+                .map(Command::InstallClaude)
+                .ok_or("install-claude needs a SHA-256.".to_owned());
         }
         #[cfg(unix)]
         Some(crate::login::COMMAND) => return Ok(Command::InSession(args.collect())),

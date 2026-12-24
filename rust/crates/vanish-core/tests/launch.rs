@@ -254,11 +254,16 @@ async fn world(endless_script: bool) -> Outcome<World> {
         ],
     )?;
     let clock = Arc::new(FixedClock("2026-12-24T10:00:00.000Z".parse()?));
+    let mut settings = ServerSettings::default();
+    settings.provider_instances.insert(
+        serde_json::from_value(json!("replay"))?,
+        serde_json::from_value(json!({ "driver": "replay" }))?,
+    );
     let env = Env {
         store: empty_store(folder.path(), "core").await?,
         ids: Arc::new(RandomIds::new(clock.clone())),
         clock,
-        settings: Arc::new(FixedSettings(Arc::new(ServerSettings::default()))),
+        settings: Arc::new(FixedSettings(Arc::new(settings))),
     };
     // Only asked whether the instance exists: no worker starts a turn here.
     let agent = replay::adapter(

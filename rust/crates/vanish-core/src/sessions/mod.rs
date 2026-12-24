@@ -393,6 +393,9 @@ impl Sessions {
         let forking = request.fork_native_session;
         let thread_id = request.thread_id.clone();
         let session_id = request.provider_session_id.clone();
+        if let Some(machine) = self.shared.machine.get() {
+            machine.forget_agent(&thread_id);
+        }
         let opened = adapter.open(request).await?;
         let Opened {
             session,
