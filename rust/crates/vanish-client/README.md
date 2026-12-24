@@ -16,6 +16,8 @@ Vanish servers and every piece of their state, kept once. Plain Rust, no UI. API
 - What the file and diff panels show (`src/files`): the tree, text not yet saved and its conflicts,
   patches with their folds and gaps, comments that follow their lines, tables, archives, SQLite,
   notebooks and Mermaid diagrams, as pure functions over what the server or a file gave.
+- Browser tabs and Android screens (`src/preview`, `src/device`): pictures over a connection of their
+  own while they are shown (`src/viewing.rs`), decoded, and the user's input on its way back.
 - A disk cache of list, config, opened chats and the notification position, so they show before
   the connection is up.
 - Modes: `Foreground`, `Minimized` (lists and notifications only) and `Background` (one quiet

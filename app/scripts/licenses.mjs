@@ -49,6 +49,8 @@ add("app", { name: "Inter", version: "", license: "OFL-1.1", url: "https://githu
 const embedded = (folder) => notice(join(app, "../rust/crates/vanish-preview/src", folder));
 add("server", { name: "Playwright", version: "1.64.1", license: "Apache-2.0", url: "https://github.com/microsoft/playwright", text: embedded("playwright") });
 add("server", { name: "react-grab", version: "0.1.44", license: "MIT", url: "https://github.com/aidenybai/react-grab", text: embedded("react-grab") });
+// What runs on a phone while its screen is shown.
+add("server", { name: "scrcpy", version: "5.2", license: "Apache-2.0", url: "https://github.com/Genymobile/scrcpy", text: notice(join(app, "../rust/crates/vanish-device/src/scrcpy")) });
 const nsh = process.argv[2];
 if (nsh && existsSync(nsh)) add("app", { name: "Native Shell", version: "", license: "See the notice", url: "", text: notice(nsh) });
 

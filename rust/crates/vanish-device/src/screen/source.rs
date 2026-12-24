@@ -303,7 +303,7 @@ mod tests {
 
     use super::*;
 
-    /// 20 pictures of a scrolled list as an Android device encodes them, each with its length
+    /// Six pictures of a scrolled list as an Android device encodes them, each with its length
     /// before it. ffmpeg decodes the last one to the bytes with this hash.
     #[test]
     fn video_is_decoded_to_the_bit() {

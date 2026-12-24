@@ -151,15 +151,24 @@ function AppInFront(props: { app: string | null; onChange: (change: DeviceChange
 }
 
 function Permissions(props: { app: string; onChange: (change: DeviceChange) => Promise<boolean> }) {
-  const grant = (right: DeviceRight, allow: boolean) => void props.onChange({ grant: { app: props.app, right, allow } });
+  // What was set here: a device is not asked what it allows already.
+  const set = signal<Readonly<Record<string, boolean>>>({});
+  const now = (right: DeviceRight) => set()[`${props.app} ${right}`];
+  const grant = async (right: DeviceRight, allow: boolean) => {
+    const app = props.app;
+    if (await props.onChange({ grant: { app, right, allow } })) set.set({ ...untracked(set), [`${app} ${right}`]: allow });
+  };
   return (
     <>
-      <Hint>{`For ${props.app}. A device does not tell what it allows already.`}</Hint>
+      <Hint>{`For ${props.app}`}</Hint>
       {rights.map(({ right, label }) => (
         <Line label={label}>
-          <View class="flex-row gap-1">
-            <Button variant="outline" size="xs" label="Allow" accessibilityLabel={`Allow ${label}`} onPress={() => grant(right, true)} />
-            <Button variant="ghost-muted" size="xs" label="Revoke" accessibilityLabel={`Revoke ${label}`} onPress={() => grant(right, false)} />
+          <View class="flex-row items-center gap-1">
+            <Text class="text-xs text-muted-foreground" accessibilityLiveRegion="polite">
+              {now(right) === undefined ? "" : now(right) ? "Allowed" : "Revoked"}
+            </Text>
+            <Button variant="outline" size="xs" label="Allow" accessibilityLabel={`Allow ${label}`} onPress={() => void grant(right, true)} />
+            <Button variant="ghost-muted" size="xs" label="Revoke" accessibilityLabel={`Revoke ${label}`} onPress={() => void grant(right, false)} />
           </View>
         </Line>
       ))}

@@ -83,6 +83,8 @@ test("the tools show and change how the device is", async () => {
   await app.type("label:Set the location", "91, 13");
   await app.keyboard.press("enter");
   await app.waitFor("Enter two numbers, such as 52.52, 13.405.");
+  await app.press("role:button[Revoke Camera]");
+  await app.waitFor("Revoked");
   await app.press("role:button[Close device tools]");
   await gone(app, "role:button[TextView: Berth 1]");
 });
