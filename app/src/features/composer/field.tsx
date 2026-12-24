@@ -16,6 +16,8 @@ const CHIPS_AFTER = 300;
 export interface FieldHandle {
   focus(): void;
   insert(text: string): void;
+  /** Takes what is in the clipboard, as its key does. */
+  paste(): void;
   /** The same, with a space on each side. */
   insertWord(text: string): void;
   /** Puts a suggestion in the place of the word that asked for it. */
@@ -224,6 +226,7 @@ export function Field(props: FieldProps) {
   props.ref({
     focus: () => editor?.focus(),
     insert: (value) => editor?.insert(value),
+    paste: () => editor?.run("paste"),
     insertWord: (value) => {
       const apart = /\S$/.test(lineOf(text, caret.line).slice(0, caret.column)) ? " " : "";
       editor?.insert(`${apart}${value} `);

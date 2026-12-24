@@ -1,27 +1,23 @@
 // Where a link in a message leads.
-import { openUrl, type AuxClickEvent, type PressEvent } from "nsh";
+import type { AuxClickEvent, PressEvent } from "nsh";
 import { ChatLinks, type ChatFileLink } from "vanish-native";
 import { openFavorite, openFile } from "../../shell/files";
 import { parseLink } from "../../shell/links";
 import { client, navigate, openSurface, setting, type ChatRef } from "../../shell/api";
 import { toast, type MenuEntry } from "../../ui";
+import { assetAt, isPicture, isWebPage } from "./assets";
 import type { ChatView } from "./view";
-
-const safe = /^(https?|mailto|irc|ircs|xmpp):/i;
-
-export async function openWeb(url: string) {
-  if (!safe.test(url)) return;
-  const opened = (await openUrl(url).catch(() => ({ opened: false }))).opened;
-  if (!opened) toast({ type: "error", title: "Unable to open link in browser", description: url });
-}
+import { openWeb, safe } from "./web";
 
 export const placeOf = (file: ChatFileLink | null) => ({ line: file?.line ?? undefined, endLine: file?.endLine ?? undefined, column: file?.column ?? undefined });
 
-/** `editor` opens a file in the preferred editor, as Ctrl does. */
+/** `editor` opens a file in the preferred editor, as Ctrl does, and a picture of the web in the browser. */
 export function openLink(view: ChatView, url: string, editor = false) {
   if (url.startsWith("#")) return;
   if (safe.test(url)) {
-    void openWeb(url);
+    const asset = assetAt(url, "");
+    if (!editor && isWebPage.test(url) && (isPicture.test(url) || asset.media === "video")) view.gallery.set({ images: [asset], at: 0 });
+    else void openWeb(url);
     return;
   }
   const route = parseLink(url);
