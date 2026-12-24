@@ -535,9 +535,13 @@ impl Host for OrcaHost {
     async fn find(&self, item: Lookup<'_>) -> Result<Option<Known>, HostError> {
         let account = match item {
             Lookup::Project(path) => {
-                let held = self.server.projects.held_at(&paths::text(path)).await;
                 // A folder that is gone is nobody's project.
-                let held = held.unwrap_or_default();
+                let folder = path.to_owned();
+                if !blocking(move || folder.is_dir()).await {
+                    return Ok(None);
+                }
+                let held = self.server.projects.held_at(&paths::text(path)).await;
+                let held = held.map_err(failed)?;
                 return Ok(held.map(|project| match project.deleted_at {
                     None => Known::Here(project.project_id.to_string()),
                     Some(_) => Known::Removed,

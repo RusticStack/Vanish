@@ -94,7 +94,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let models = Models::from_manifest(&std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../apps/server/src/provider/model-manifest.json"
+        "/../vanish-providers/model-manifest.json"
     ))?)?;
     for provider in [Provider::Antigravity, Provider::Codex, Provider::Claude] {
         let (mut named, mut leveled) = (0, 0);

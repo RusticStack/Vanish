@@ -1,13 +1,13 @@
 // The main area: its top bar, the page or chat, and the terminal drawer under it.
-import { computed, Text, View, windowSize, type JSX } from "nsh";
+import { computed, Text, untracked, View, windowSize, type JSX } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { Chat } from "../features/chat";
 import { Composer } from "../features/composer";
 import { SettingsActions, SettingsContent } from "../features/settings";
 import { TerminalDrawer } from "../features/terminal";
-import { ThreadPanel } from "../features/thread-panel";
-import { UsagePage } from "../features/usage";
-import { WorkflowsPage } from "../features/workflows";
+import { ScriptCommands, ThreadPanel } from "../features/thread-panel";
+import { UsageBar, UsagePage } from "../features/usage";
+import { WorkflowsBar, WorkflowsPage } from "../features/workflows";
 import { Button, ContextMenu, Split, SplitPanel } from "../ui";
 import { client, findProject, findThread, sameChat, type ChatRef } from "./client";
 import { runCommand } from "./commands";
@@ -37,6 +37,13 @@ const chatTarget = computed<{ chat: ChatRef | null; server: string; projectId: s
 }, { equals: (a, b) => a === b || (a !== null && b !== null && sameChat(a.chat, b.chat) && a.server === b.server && a.projectId === b.projectId) });
 
 const pageTitles = { workflows: "Workflows", usage: "Usage", gallery: "Control gallery" } as const;
+
+/** Pages whose bar has more than a title. */
+const ownBars = { workflows: WorkflowsBar, usage: UsageBar } as const;
+const ownBar = () => {
+  const { name } = route();
+  return name === "workflows" || name === "usage" ? name : null;
+};
 
 function Title() {
   const at = () => route();
@@ -101,7 +108,13 @@ function TopBar(props: { rightmost: boolean }) {
       <If when={!setting("sidebarOpen")}>
         <BrandCorner />
       </If>
-      <Title />
+      <Each of={[ownBar()]} key={(name) => name}>
+        {(name) => {
+          const own = untracked(name);
+          const Bar = own ? ownBars[own] : Title;
+          return <Bar />;
+        }}
+      </Each>
       <If when={openThread()?.pullRequest}>
         {(pullRequest) => (
           <View>
@@ -109,7 +122,9 @@ function TopBar(props: { rightmost: boolean }) {
           </View>
         )}
       </If>
-      <View class="flex-1" />
+      <If when={!ownBar()}>
+        <View class="flex-1" />
+      </If>
       <If when={settingsPage()}>{(page) => <SettingsActions page={page()} />}</If>
       <If when={currentChat() !== null && !panel().open}>
         <Button
@@ -161,7 +176,7 @@ function Page(): JSX.Element {
 const THREAD_PANEL = 280;
 
 function Body() {
-  const card = computed(() => chatTarget() !== null && setting("threadPanelOpen") && !panel().open && windowSize().width >= 1100);
+  const card = () => chatTarget() !== null && setting("threadPanelOpen") && !panel().open && windowSize().width >= 1100;
   // Nothing to write to yet; a chat without a project has a route of its own.
   const bare = computed(() => route().name === "home" && hasNoProjects());
   const side = followSide(() => chatTarget()?.chat ?? null);
@@ -193,6 +208,7 @@ function Body() {
           <If when={target().chat === null}>
             <View class="flex-1" />
           </If>
+          <ScriptCommands chat={target().chat} server={target().server} projectId={target().projectId} />
           <If when={card()}>
             <View class="absolute bottom-2 right-3 top-2">
               <Slot name="Thread panel">
@@ -207,8 +223,7 @@ function Body() {
 }
 
 export function MainColumn(props: { rightmost: boolean }) {
-  // Computed: other changes of the panels must not make the drawer anew.
-  const terminal = computed(() => panel().terminal && chatTarget() !== null);
+  const terminal = () => panel().terminal && chatTarget() !== null;
   return (
     <View class="h-full min-w-0 flex-1 bg-background">
       <TopBar rightmost={props.rightmost} />

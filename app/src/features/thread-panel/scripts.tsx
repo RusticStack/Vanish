@@ -1,22 +1,46 @@
 // The project's scripts: one to run at a press, the others and a new one behind the chevron.
-import { signal, Text, View } from "nsh";
+import { signal, Text, untracked, View } from "nsh";
 import { ActionDialog, actionIcons } from "../../shell/actions";
-import { attempt, type ChatRef } from "../../shell/api";
+import { attempt, registerCommands } from "../../shell/api";
 import { runInTerminal } from "../../shell/terminals";
 import { cx, focusRing, Icon } from "../../ui";
-import type { PanelScript, ThreadPanelState } from "./data";
+import { followPanel, type Beside, type PanelScript, type ThreadPanelState } from "./data";
 import { SplitRow } from "./split-row";
 import { lastRun, setLastRun } from "./state";
 
-export function Scripts(props: { chat: ChatRef | null; server: string; project: string | null; panel: ThreadPanelState }) {
+const run = (beside: Beside, script: PanelScript) => {
+  setLastRun(beside.server, beside.projectId, script.id);
+  void attempt(`Could not run ${script.name}`, runInTerminal(beside.chat, script.command));
+};
+
+/** The project's scripts as commands: in the palette, and for shortcuts to `script.<id>.run`. */
+export function ScriptCommands(props: Beside) {
+  const panel = followPanel(props);
+  return (
+    <Each of={panel()?.scripts ?? []} key={(script) => script.id}>
+      {(script) => {
+        registerCommands([
+          {
+            id: `script.${untracked(script).id}.run`,
+            get title() {
+              return `Run ${script().name}`;
+            },
+            icon: "play",
+            keywords: ["script", "terminal"],
+            run: () => run(props, untracked(script)),
+          },
+        ]);
+        return null;
+      }}
+    </Each>
+  );
+}
+
+export function Scripts(props: Beside & { panel: ThreadPanelState }) {
   // The script in the dialog, null for a new one.
   const editing = signal<{ id: string | null } | null>(null);
   const of = (id: string | null | undefined) => props.panel.scripts.find((script) => script.id === id);
-  const first = () => of(lastRun(props.server, props.project)) ?? of(props.panel.primary) ?? props.panel.scripts[0];
-  const run = (script: PanelScript) => {
-    setLastRun(props.server, props.project, script.id);
-    void attempt(`Could not run ${script.name}`, runInTerminal(props.chat, script.command));
-  };
+  const first = () => of(lastRun(props.server, props.projectId)) ?? of(props.panel.primary) ?? props.panel.scripts[0];
   return (
     <>
       <If
@@ -41,12 +65,12 @@ export function Scripts(props: { chat: ChatRef | null; server: string; project: 
             label={script().name}
             accessibilityLabel={`Run ${script().name}`}
             choose="Script actions"
-            onPress={() => run(script())}
+            onPress={() => run(props, script())}
             items={[
               ...props.panel.scripts.map((other) => ({
                 label: other.onWorktree ? `${other.name} (setup)` : other.name,
                 icon: actionIcons[other.icon].name,
-                onSelect: () => run(other),
+                onSelect: () => run(props, other),
               })),
               "separator",
               { label: "Edit", icon: "settings", items: props.panel.scripts.map((other) => ({ label: other.name, onSelect: () => editing.set({ id: other.id }) })) },
@@ -56,7 +80,7 @@ export function Scripts(props: { chat: ChatRef | null; server: string; project: 
         )}
       </If>
       <If when={editing()}>
-        {(open) => <ActionDialog server={props.server} project={props.project} id={open().id} onClose={() => editing.set(null)} />}
+        {(open) => <ActionDialog server={props.server} project={props.projectId} id={open().id} onClose={() => editing.set(null)} />}
       </If>
     </>
   );

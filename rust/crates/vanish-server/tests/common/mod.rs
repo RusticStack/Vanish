@@ -33,7 +33,7 @@ impl Folders {
     pub fn search_path() -> std::ffi::OsString {
         let path = std::env::var_os("PATH").unwrap_or_default();
         let kept = std::env::split_paths(&path).filter(|folder| {
-            !["claude", "codex", "agy", "gh"].iter().any(|name| {
+            !["claude", "codex", "agy", "gh", "orca", "orca-ide"].iter().any(|name| {
                 [".exe", ".cmd", ""]
                     .iter()
                     .any(|end| folder.join(format!("{name}{end}")).exists())

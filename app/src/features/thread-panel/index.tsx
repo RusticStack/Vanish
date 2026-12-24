@@ -53,6 +53,8 @@ function OpenIn(props: { server: string; folder: string; reachable: boolean }) {
   );
 }
 
+export { ScriptCommands } from "./scripts";
+
 const Rule = () => <View class="-mx-2 my-1 h-px bg-border" />;
 
 /** Beside a chat, or beside a new one of the project. */
@@ -76,7 +78,7 @@ export function ThreadPanel(props: Beside) {
                 <If when={shows("server")}><Server server={props.server} thisMachine={panel().thisMachine} /></If>
                 <If when={git()}>{(project) => <WorkspacePicker chat={props.chat} server={props.server} projectId={project()} layout="panel" />}</If>
                 <If when={shows("editor") ? folder(panel()) : null}>{(path) => <OpenIn server={props.server} folder={path()} reachable={panel().reachable} />}</If>
-                <If when={shows("scripts") && panel().folder}><Scripts chat={props.chat} server={props.server} project={props.projectId} panel={panel()} /></If>
+                <If when={shows("scripts") && panel().folder}><Scripts chat={props.chat} server={props.server} projectId={props.projectId} panel={panel()} /></If>
                 <If when={git()}><Rule /></If>
                 <If when={git()}>
                   {(project) => (

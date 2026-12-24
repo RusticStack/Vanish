@@ -725,7 +725,7 @@ impl Drop for Belonging {
 
 fn side_thread(client: &Client, chat: &ChatKey, held: &RefCell<Belonging>) -> Option<SideThread> {
     let server = client.server(&chat.server)?;
-    let data = |key: &ChatKey| client.chat(key).and_then(|chat| chat.data);
+    let data = |key: &ChatKey| client.chat(key).and_then(|chat| chat.data.clone());
     let mut held = held.borrow_mut();
     let parent = held.parent.as_ref().and_then(data);
     let subject = family::subject(
