@@ -1268,19 +1268,6 @@ impl Replay {
             "call" => self.call(row, rest).await,
             "ret" => self.returned(row).await,
             "req" => {
-                // The recording does not hold the calls that start an MCP sign-in.
-                if method == "mcpServerStatus/list"
-                    && self.test.contains("signs a Codex MCP server in")
-                {
-                    let recorded = self.recorded(s);
-                    let adapter = Arc::clone(&recorded.adapter);
-                    let thread = recorded.latest.clone().unwrap_or_default();
-                    let server = row["params"]["serverName"]
-                        .as_str()
-                        .unwrap_or_default()
-                        .to_owned();
-                    tokio::spawn(async move { adapter.mcp_sign_in(&thread, &server).await });
-                }
                 // A child's model is read at its spawn, which the recording need not hold.
                 let read = (method == "thread/read")
                     .then(|| self.matcher.translate(&row["params"]["threadId"]));
