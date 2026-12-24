@@ -26,7 +26,7 @@ export function Images(props: { view: ChatView; images: ChatImages }) {
       <Each of={props.images.images} key={(image) => image.path}>
         {(image, at) => (
           <If when={!image().pending} else={<View class="rounded-lg bg-muted/60" style={sizeOf(image()) ?? { width: 224, height: HIGHEST }} accessibilityLabel="Loading image" />}>
-            <Picture view={props.view} asset={all()[at()]!} beside={all()} class="max-h-40" size={sizeOf(image())} />
+            <Picture view={props.view} asset={all()[at()]!} beside={all()} most={{ height: HIGHEST }} size={sizeOf(image())} />
           </If>
         )}
       </Each>

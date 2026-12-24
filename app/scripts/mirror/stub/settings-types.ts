@@ -156,17 +156,6 @@ export interface TasksModule {
   delivery(server: string, id: string, delivery: string): Promise<DeliveryDetail>;
 }
 
-// Password managers that variables of accounts can be read from.
-export interface SecretStore { id: string; label: string; account?: string | null; supported: boolean; /** What reads from it: "Claude · API_KEY". */ uses: string[] }
-export interface SecretStoreProblem { name?: string | null; account?: string | null }
-export interface SecretStoresModule {
-  now(server: string): SecretStore[] | null;
-  onChange(server: string, listener: (stores: SecretStore[] | null) => void): () => void;
-  problem(server: string, id: string | null, name: string, account: string): SecretStoreProblem | null;
-  save(server: string, id: string | null, name: string, account: string): Promise<void>;
-  remove(server: string, id: string): Promise<void>;
-}
-
 // What a server's processes use, which version it is and where its log is.
 export interface ProcessRow { key: string; pid: number; depth: number; name: string; command: string; kind: string; cpu: number; memory: number; read: number; write: number; cpuSeconds: number; children: boolean; canStop: boolean }
 export interface ProcessView { cpu: number; memory: number; read: number; write: number; serverPid: number; at: number; error?: string | null; rows: ProcessRow[] }

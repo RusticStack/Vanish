@@ -20,7 +20,6 @@ pub mod mcp;
 pub mod project_file;
 pub mod projects;
 pub mod scripts;
-pub mod secrets;
 pub mod storage;
 pub mod tasks;
 
@@ -62,7 +61,7 @@ const PROJECT_FILE_KEYS: &[(&str, &str)] = &[
 ];
 
 /// Settings whose entries are added and removed by name instead of replaced as a whole.
-const BY_NAME: &[&str] = &["mcpServers", "disabledSkills", "secretProviders"];
+const BY_NAME: &[&str] = &["mcpServers", "disabledSkills"];
 
 /// Lists of names whose members are switched one by one, so that two windows do not undo each
 /// other: the list, the patch that switches one member, and its field for on and off.

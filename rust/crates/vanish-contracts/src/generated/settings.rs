@@ -172,7 +172,6 @@ ReadSecret = "read-secret",
 RemoveSecret = "remove-secret",
 RemoveStaleSecret = "remove-stale-secret",
 WriteSecret = "write-secret",
-WriteSecretProvider = "write-secret-provider",
 WriteFile = "write-file",
 PrepareDirectory = "prepare-directory",
 WriteManagedSetting = "write-managed-setting",
@@ -543,19 +542,9 @@ pub struct ServerSettingsFullWire {
     pub offered_source_control_providers: IndexMap<String, bool>,
     #[serde(
         default,
-        deserialize_with = "de_null_default_index_map_usage_limit_source_id_usage_li"
-    )]
-    pub usage_limit_sources: IndexMap<UsageLimitSourceId, UsageLimitSourceConfig>,
-    #[serde(
-        default,
         deserialize_with = "de_null_default_index_map_provider_instance_id_text_gene"
     )]
     pub text_generators: IndexMap<ProviderInstanceId, TextGeneratorConfig>,
-    #[serde(
-        default,
-        deserialize_with = "de_null_default_index_map_secret_provider_id_secret_prov"
-    )]
-    pub secret_providers: IndexMap<SecretProviderId, SecretProviderConfig>,
     #[serde(
         default = "default_server_settings_full_wire_usage_history_retention_days",
         deserialize_with = "de_null_default_server_settings_full_wire_usage_history_"
@@ -726,9 +715,7 @@ impl Default for ServerSettingsFullWire {
             },
             source_control_hosts: IndexMap::new(),
             offered_source_control_providers: IndexMap::new(),
-            usage_limit_sources: IndexMap::new(),
             text_generators: IndexMap::new(),
-            secret_providers: IndexMap::new(),
             usage_history_retention_days: ServerSettingsFullWireUsageHistoryRetentionDays::Number(
                 92,
             ),
@@ -1172,30 +1159,6 @@ pub struct ObservabilitySettings {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct UsageLimitSourceConfig {
-    pub kind: lit::Http,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2"
-    )]
-    pub label: Option<String>,
-    #[serde(deserialize_with = "de_string_4_2")]
-    pub url: String,
-    #[serde(
-        default = "default_usage_limit_source_config_management_key",
-        deserialize_with = "de_null_default_settings_secret_value"
-    )]
-    pub management_key: SettingsSecretValue,
-    #[serde(
-        default = "default_server_settings_full_wire_enable_provider_update_checks",
-        deserialize_with = "de_null_default_bool_2"
-    )]
-    pub enabled: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct TextGeneratorConfig {
     pub kind: TextGeneratorKind,
     #[serde(
@@ -1206,41 +1169,14 @@ pub struct TextGeneratorConfig {
     pub label: Option<String>,
     #[serde(deserialize_with = "de_string_6")]
     pub base_url: String,
-    #[serde(
-        default = "default_usage_limit_source_config_management_key",
-        deserialize_with = "de_null_default_settings_secret_value"
-    )]
-    pub api_key: SettingsSecretValue,
+    #[serde(default, deserialize_with = "de_null_default_secret")]
+    pub api_key: String,
     #[serde(
         default = "default_server_settings_full_wire_enable_provider_update_checks",
         deserialize_with = "de_null_default_bool_2"
     )]
     pub enabled: bool,
 }
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct SecretProviderConfig {
-    pub kind: SecretProviderKind,
-    #[serde(deserialize_with = "de_string_4_2")]
-    pub label: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub config: Option<Value>,
-}
-
-text_newtype!(
-    SecretProviderKind,
-    &[
-        Rule::Trim,
-        Rule::NonBlank,
-        Rule::Max(64),
-        Rule::Pattern("^[a-zA-Z0-9][a-zA-Z0-9_-]*$")
-    ]
-);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -1312,11 +1248,8 @@ pub struct AntigravitySettings {
         deserialize_with = "de_null_default_antigravity_auth_method"
     )]
     pub auth_method: AntigravityAuthMethod,
-    #[serde(
-        default = "default_usage_limit_source_config_management_key",
-        deserialize_with = "de_null_default_settings_secret_value"
-    )]
-    pub api_key: SettingsSecretValue,
+    #[serde(default, deserialize_with = "de_null_default_secret")]
+    pub api_key: String,
     #[serde(default, deserialize_with = "de_string")]
     pub gcp_project: String,
     #[serde(default, deserialize_with = "de_string")]
@@ -1331,7 +1264,7 @@ impl Default for AntigravitySettings {
         Self {
             enabled: false,
             auth_method: AntigravityAuthMethod::OauthPersonal,
-            api_key: SettingsSecretValue::Text(String::new()),
+            api_key: String::new(),
             gcp_project: String::new(),
             gcp_location: String::new(),
             binary_path: String::new(),
@@ -1852,21 +1785,8 @@ pub struct ClientServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub usage_limit_sources: Option<IndexMap<UsageLimitSourceId, Option<UsageLimitSourceConfig>>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub text_generators:
         Option<IndexMap<ProviderInstanceId, Option<ClientServerSettingsPatchTextGeneratorsValue>>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub secret_providers:
-        Option<IndexMap<SecretProviderId, Option<ClientServerSettingsPatchSecretProvidersValue>>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -2178,20 +2098,6 @@ pub enum ClientServerSettingsPatchTextGeneratorsValue {
 #[serde(rename_all = "camelCase")]
 pub struct TextGeneratorUpdate {
     pub update: TextGeneratorConfig,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ClientServerSettingsPatchSecretProvidersValue {
-    pub kind: SecretProviderKind,
-    #[serde(deserialize_with = "de_string_9")]
-    pub label: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub config: Option<Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -3228,19 +3134,9 @@ pub struct ServerSettings {
     pub offered_source_control_providers: IndexMap<String, bool>,
     #[serde(
         default,
-        deserialize_with = "de_null_default_index_map_usage_limit_source_id_usage_li"
-    )]
-    pub usage_limit_sources: IndexMap<UsageLimitSourceId, UsageLimitSourceConfig>,
-    #[serde(
-        default,
         deserialize_with = "de_null_default_index_map_provider_instance_id_text_gene"
     )]
     pub text_generators: IndexMap<ProviderInstanceId, TextGeneratorConfig>,
-    #[serde(
-        default,
-        deserialize_with = "de_null_default_index_map_secret_provider_id_secret_prov"
-    )]
-    pub secret_providers: IndexMap<SecretProviderId, SecretProviderConfig>,
     #[serde(
         default = "default_server_settings_full_wire_usage_history_retention_days",
         deserialize_with = "de_null_default_server_settings_full_wire_usage_history_"
@@ -3411,9 +3307,7 @@ impl Default for ServerSettings {
             },
             source_control_hosts: IndexMap::new(),
             offered_source_control_providers: IndexMap::new(),
-            usage_limit_sources: IndexMap::new(),
             text_generators: IndexMap::new(),
-            secret_providers: IndexMap::new(),
             usage_history_retention_days: ServerSettingsFullWireUsageHistoryRetentionDays::Number(
                 92,
             ),
@@ -3956,21 +3850,8 @@ pub struct ServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub usage_limit_sources: Option<IndexMap<UsageLimitSourceId, Option<UsageLimitSourceConfig>>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub text_generators:
         Option<IndexMap<ProviderInstanceId, Option<ClientServerSettingsPatchTextGeneratorsValue>>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub secret_providers:
-        Option<IndexMap<SecretProviderId, Option<ClientServerSettingsPatchSecretProvidersValue>>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -4273,19 +4154,9 @@ pub struct ServerSettingsUpdateResult {
     pub offered_source_control_providers: IndexMap<String, bool>,
     #[serde(
         default,
-        deserialize_with = "de_null_default_index_map_usage_limit_source_id_usage_li"
-    )]
-    pub usage_limit_sources: IndexMap<UsageLimitSourceId, UsageLimitSourceConfig>,
-    #[serde(
-        default,
         deserialize_with = "de_null_default_index_map_provider_instance_id_text_gene"
     )]
     pub text_generators: IndexMap<ProviderInstanceId, TextGeneratorConfig>,
-    #[serde(
-        default,
-        deserialize_with = "de_null_default_index_map_secret_provider_id_secret_prov"
-    )]
-    pub secret_providers: IndexMap<SecretProviderId, SecretProviderConfig>,
     #[serde(
         default = "default_server_settings_full_wire_usage_history_retention_days",
         deserialize_with = "de_null_default_server_settings_full_wire_usage_history_"
@@ -4466,9 +4337,7 @@ impl Default for ServerSettingsUpdateResult {
             },
             source_control_hosts: IndexMap::new(),
             offered_source_control_providers: IndexMap::new(),
-            usage_limit_sources: IndexMap::new(),
             text_generators: IndexMap::new(),
-            secret_providers: IndexMap::new(),
             usage_history_retention_days: ServerSettingsFullWireUsageHistoryRetentionDays::Number(
                 92,
             ),
@@ -4587,8 +4456,6 @@ pub type PromptFontSize = u64;
 
 pub type ProviderModelPreferences =
     IndexMap<ProviderInstanceId, ServerSettingsFullWireProviderModelPreferencesValue>;
-
-pub type SecretProviderLabel = String;
 
 pub type SidebarAutoSettleAfterDays = f64;
 
@@ -5032,21 +4899,9 @@ fn de_null_default_index_map_string_bool<'de, D: Deserializer<'de>>(
     Ok(Option::deserialize(d)?.unwrap_or_default())
 }
 
-fn de_null_default_index_map_usage_limit_source_id_usage_li<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<IndexMap<UsageLimitSourceId, UsageLimitSourceConfig>, D::Error> {
-    Ok(Option::deserialize(d)?.unwrap_or_default())
-}
-
 fn de_null_default_index_map_provider_instance_id_text_gene<'de, D: Deserializer<'de>>(
     d: D,
 ) -> Result<IndexMap<ProviderInstanceId, TextGeneratorConfig>, D::Error> {
-    Ok(Option::deserialize(d)?.unwrap_or_default())
-}
-
-fn de_null_default_index_map_secret_provider_id_secret_prov<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<IndexMap<SecretProviderId, SecretProviderConfig>, D::Error> {
     Ok(Option::deserialize(d)?.unwrap_or_default())
 }
 
@@ -5338,14 +5193,10 @@ fn de_option_string_2<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>,
     Ok(value)
 }
 
-fn default_usage_limit_source_config_management_key() -> SettingsSecretValue {
-    SettingsSecretValue::Text(String::new())
-}
-
-fn de_null_default_settings_secret_value<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<SettingsSecretValue, D::Error> {
-    Ok(Option::deserialize(d)?.unwrap_or_else(default_usage_limit_source_config_management_key))
+fn de_null_default_secret<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let mut value = Option::<String>::deserialize(d)?.unwrap_or_default();
+    check_string(&mut value).map_err(D::Error::custom)?;
+    Ok(value)
 }
 
 fn check_string_6(v: &mut String) -> check::Checked {
@@ -5674,17 +5525,6 @@ fn de_option_option_u64_2<'de, D: Deserializer<'de>>(
 fn de_option_string_2_2<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     let mut value = de::some(d)?;
     check_option_string_2(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_string_9(v: &mut String) -> check::Checked {
-    check::text(v, &[Rule::Trim, Rule::NonBlank, Rule::Max(64)])?;
-    Ok(())
-}
-
-fn de_string_9<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = <String>::deserialize(d)?;
-    check_string_9(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }
 

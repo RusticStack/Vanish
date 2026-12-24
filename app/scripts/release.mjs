@@ -40,7 +40,7 @@ function stop(message) {
 }
 
 const { version } = readVersion();
-// The tags v… are T3 Code's.
+// The tags v… are from before Vanish.
 const tag = `vanish-${version}`;
 const commit = git("rev-parse", "HEAD");
 const out = resolve(values.out ?? join(app, ".nsh/release"), version);

@@ -32,6 +32,7 @@ Comments and commas after the last item are allowed. If one part of the file is 
 | Field | Meaning |
 | --- | --- |
 | `iconPath` | The picture of the project, as a path inside it. |
+| `defaultThreadEnvMode` | With `worktree`, new chats start in a new worktree, with `local` in the project's folder. A choice in the settings wins. |
 | `worktreeSubmodules` | Which Git submodules a new worktree gets: `recursive` (all, also nested ones), `top-level` or `none`. If you set **Submodules** in **Settings → Worktrees**, that wins. |
 | `worktreeSparsePatternsPath` | The path of a file with Git sparse-checkout patterns. New worktrees then hold only the matching files. The file must exist on the branch that is checked out. |
 | `ignoreRepositories` | In a project with several repositories: the paths Vanish leaves out. |
@@ -50,7 +51,9 @@ Nothing in this list runs by itself just because it is there. Take the ones you 
 | `runOnWorktreeCreate` | Runs when a new worktree is made. |
 | `async` | With `runOnWorktreeCreate`: `false` makes the agent wait until it is done. |
 | `runOnSettle` | Runs in the chat's worktree when the chat settles. |
+| `stopOnSettle` | Stops the action when the chat settles. |
 | `previewUrl` | An address the browser offers in a new tab. |
+| `autoOpenPreview` | Opens that address when the action runs. |
 
 A command finds the project's folder in the variable `VANISH_PROJECT_ROOT` and the chat's worktree in `VANISH_WORKTREE_PATH`.
 

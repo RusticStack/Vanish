@@ -82,8 +82,6 @@ pub struct ServerRefreshProvidersInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits_only: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reload_secrets: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace_snapshots_on_demand: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage_limits_command: Option<bool>,
@@ -205,12 +203,6 @@ pub struct ThreadHandoffCancelInput {
 }
 
 pub type ThreadHandoffAdoptInput = OrchestrationV2GetNativeChildWorkInput;
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerCheckSecretSourceInput {
-    pub source: SecretReference,
-}
 
 tagged_union! {
 pub enum ProjectCloneStartError: "_tag" {
@@ -413,8 +405,6 @@ pub struct SubscribeServerConfigInput {
     pub settings_defaults_digest: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment_themes: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub usage_limit_sources: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_pressure: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -400,7 +400,7 @@ fn an_account_on_two_servers_is_one_row_with_the_newer_numbers() {
     let accounts: Vec<_> = all
         .accounts
         .iter()
-        .filter(|account| account.driver.as_deref() == Some("claudeAgent"))
+        .filter(|account| account.driver == "claudeAgent")
         .collect();
     assert_eq!(accounts.len(), 1);
     assert_eq!(
@@ -425,7 +425,7 @@ fn an_account_on_two_servers_is_one_row_with_the_newer_numbers() {
     let one = all
         .accounts
         .iter()
-        .find(|account| account.driver.as_deref() == Some("claudeAgent"))
+        .find(|account| account.driver == "claudeAgent")
         .unwrap();
     assert_eq!((one.problem.as_deref(), one.windows.len()), (None, 1));
     assert_eq!(

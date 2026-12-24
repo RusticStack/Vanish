@@ -125,18 +125,6 @@ live("an action of the project's file is taken over", async () => {
   await app.waitFor("role:button[Edit Lint]", LONG);
 });
 
-live("a password manager is added and removed", async () => {
-  const app = await page("secrets");
-  await app.press("role:button[Add provider]");
-  await app.type("label:Name", "Work");
-  await app.type("label:Account", "work.example.test");
-  await app.press("role:button[Add account]");
-  await app.waitFor("1Password · work.example.test", LONG);
-  await app.press("role:button[Remove Work]");
-  await app.press("role:alertdialog >> role:button[Remove]");
-  await app.waitFor("No password manager", LONG);
-});
-
 // A replay server has no account of Codex or Antigravity, so nothing is found in an agent here.
 live("an MCP server is added, changed and removed", async () => {
   const app = await page("tools");

@@ -21,7 +21,7 @@ pub(crate) fn is_folder(word: &str) -> bool {
     is_path || Path::new(word).is_dir()
 }
 
-/// The app that brought this program: it stands one folder above.
+/// The app that brought this program: it stands one folder above, on Linux two.
 fn app() -> Option<PathBuf> {
     let own = std::env::current_exe().ok()?.canonicalize().ok()?;
     let name = if cfg!(windows) {
@@ -29,8 +29,12 @@ fn app() -> Option<PathBuf> {
     } else {
         "Vanish"
     };
-    let app = own.parent()?.parent()?.join(name);
-    app.is_file().then(|| dunce::simplified(&app).to_owned())
+    own.ancestors()
+        .skip(2)
+        .take(2)
+        .map(|folder| folder.join(name))
+        .find(|app| app.is_file())
+        .map(|app| dunce::simplified(&app).to_owned())
 }
 
 async fn open(args: &Args) -> Outcome {

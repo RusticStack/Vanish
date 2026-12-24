@@ -23,7 +23,7 @@ An action can also run without you:
 - **Run by itself when a worktree is created** is for things like installing packages. With **Wait for it to finish before the agent starts**, the agent begins only after it.
 - **Run in the thread's worktree when the thread settles** is for cleaning up.
 
-Only one action of a project can do each of these.
+Only one action of a project can do each of these. For a dev server there are **Stop this action when the thread settles** and, with a preview address, **Open the preview when this action runs**.
 
 **Default actions** apply to every project that has no list of its own. A project can also bring actions in its [project file](project-file.md).
 

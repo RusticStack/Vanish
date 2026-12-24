@@ -5,10 +5,9 @@ use std::sync::Arc;
 
 use indexmap::IndexMap;
 use vanish_contracts::{
-    HttpQuotaAccountWindowsItemKind as Kind, ServerProvider, ServerProviderAuthStatus,
-    ServerProviderAvailability, ServerProviderUsageLimits,
-    ServerProviderUsageLimitsUnavailableReason as Reason, ServerProviderUsageWindow,
-    UsageLimitSourceSnapshot,
+    ServerProvider, ServerProviderAuthStatus, ServerProviderAvailability,
+    ServerProviderUsageLimits, ServerProviderUsageLimitsUnavailableReason as Reason,
+    ServerProviderUsageWindow, UsageLimitWindowKind as Kind,
 };
 
 use super::report::{ServerRow, ServerTone, Standing};
@@ -31,14 +30,14 @@ pub struct LimitWindow {
 #[derive(Debug, Clone, PartialEq)]
 pub struct LimitAccount {
     pub key: String,
-    /// The driver's name; none for a number read from an address of the owner.
-    pub driver: Option<String>,
+    /// The driver's name.
+    pub driver: String,
     pub name: String,
     pub plan: Option<String>,
     pub color: Option<String>,
     pub servers: Vec<String>,
     /// Where it is asked about: the server and the account's id there.
-    pub at: Option<(String, String)>,
+    pub at: (String, String),
     pub checked_at: i64,
     pub windows: Vec<LimitWindow>,
     /// Why there is nothing to show.
@@ -191,12 +190,12 @@ fn account(
     let resets = limits.reset_credits.as_ref();
     LimitAccount {
         key,
-        driver: Some(driver.to_owned()),
+        driver: driver.to_owned(),
         name: name.unwrap_or_else(|| driver_name(driver)).to_owned(),
         plan: provider.auth.label.clone(),
         color: provider.accent_color.clone(),
         servers: vec![server.label.clone()],
-        at: Some((server.key.to_string(), provider.instance_id.to_string())),
+        at: (server.key.to_string(), provider.instance_id.to_string()),
         checked_at: millis(&limits.checked_at).unwrap_or(0),
         windows: windows(driver, limits),
         problem: problem(limits),
@@ -221,17 +220,13 @@ fn merge(accounts: &mut IndexMap<String, LimitAccount>, next: LimitAccount) {
             .cloned(),
     );
     let worth = |account: &LimitAccount| (account.problem.is_none(), account.checked_at);
-    let default = |name: &str, driver: &Option<String>| {
-        driver
-            .as_deref()
-            .is_some_and(|driver| driver_name(driver) == name)
-    };
+    let default = |account: &LimitAccount| driver_name(&account.driver) == account.name;
     let (better, other) = if worth(&next) > worth(known) {
         (next, known.clone())
     } else {
         (known.clone(), next)
     };
-    let chosen = default(&better.name, &better.driver) && !default(&other.name, &other.driver);
+    let chosen = default(&better) && !default(&other);
     *known = LimitAccount {
         servers,
         name: if chosen {
@@ -243,61 +238,6 @@ fn merge(accounts: &mut IndexMap<String, LimitAccount>, next: LimitAccount) {
         color: better.color.clone().or(other.color),
         ..better
     };
-}
-
-fn quotas(
-    server: &ServerSnapshot,
-    several: bool,
-    source: &UsageLimitSourceSnapshot,
-    limits: &mut Limits,
-    seen: &mut HashSet<String>,
-) {
-    let label = if several {
-        format!("{} · {}", server.label, source.label)
-    } else {
-        source.label.clone()
-    };
-    if let Some(error) = &source.error {
-        limits.notes.push(format!("{label}: {error}"));
-        return;
-    }
-    let accounts = source.quota_accounts.as_deref().unwrap_or_default();
-    if accounts.is_empty() {
-        limits.notes.push(format!("{label}: No accounts reported."));
-    }
-    for account in accounts {
-        let key = format!("{}:{}:{}", server.key, source.id.as_str(), account.id);
-        if !seen.insert(key.clone()) {
-            continue;
-        }
-        let windows = account.windows.iter().map(|window| LimitWindow {
-            id: window.id.clone(),
-            kind: window.kind,
-            label: window.label.clone(),
-            used_percent: window.used_percent.clamp(0.0, 100.0),
-            resets_at: window.resets_at.as_deref().and_then(millis),
-            minutes: None,
-        });
-        limits.accounts.push(LimitAccount {
-            key,
-            driver: None,
-            name: account.label.clone(),
-            plan: Some(label.clone()),
-            color: None,
-            servers: vec![server.label.clone()],
-            at: None,
-            checked_at: millis(&source.checked_at).unwrap_or(0),
-            windows: windows.collect(),
-            problem: account
-                .windows
-                .is_empty()
-                .then(|| "No limits reported.".to_owned()),
-            needs_access: false,
-            resets: 0,
-            resets_expire_at: None,
-            page: None,
-        });
-    }
 }
 
 /// Asking the providers for their numbers, server by server.
@@ -325,13 +265,12 @@ fn row(server: &ServerSnapshot, asked: &Asked) -> ServerRow {
     }
 }
 
-/// In the order of the providers; numbers from an address of the owner come last.
+/// In the order of the providers.
 fn rank(account: &LimitAccount) -> u8 {
-    match account.driver.as_deref() {
-        Some("codex") => 0,
-        Some("claudeAgent") => 1,
-        Some(_) => 2,
-        None => 3,
+    match account.driver.as_str() {
+        "codex" => 0,
+        "claudeAgent" => 1,
+        _ => 2,
     }
 }
 
@@ -368,7 +307,6 @@ pub fn limits(
     };
     let several = shown.len() > 1;
     let mut accounts = IndexMap::new();
-    let mut seen = HashSet::new();
     for server in &shown {
         if let Some(error) = asked.errors.get(&server.key) {
             let name = several.then(|| format!("{}: ", server.label));
@@ -386,11 +324,8 @@ pub fn limits(
             let key = key.unwrap_or_else(|| format!("{}:{}", server.key, provider.instance_id));
             merge(&mut accounts, account(server, key, provider, reported));
         }
-        for source in config.usage_limit_sources.iter().flatten() {
-            quotas(server, several, source, &mut limits, &mut seen);
-        }
     }
-    limits.accounts.splice(0..0, accounts.into_values());
+    limits.accounts = accounts.into_values().collect();
     limits.accounts.sort_by_key(rank);
     let unknown = |server: &&Arc<ServerSnapshot>| server.config.is_none();
     limits.standing = if servers.is_empty() {

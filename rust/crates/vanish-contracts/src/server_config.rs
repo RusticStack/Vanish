@@ -8,11 +8,10 @@ use crate::{
 };
 
 /// Fields that differ on every connection or arrive on the stream.
-const TRANSIENT_FIELDS: [&str; 5] = [
+const TRANSIENT_FIELDS: [&str; 4] = [
     "serverTime",
     "lastEventLoopStall",
     "environmentThemes",
-    "usageLimitSources",
     "hostPressure",
 ];
 

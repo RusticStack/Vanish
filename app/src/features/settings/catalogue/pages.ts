@@ -32,7 +32,6 @@ export const places: readonly Place[] = [
   { page: "connections", title: "Name and icon of a computer", terms: "rename server environment symbol color" },
   { page: "connections", title: "Choose the computer automatically", terms: "new chats load balancing share" },
   { page: "orca", title: "Import", terms: "move over from orca claude code codex accounts projects chats threads worktrees" },
-  { page: "secrets", title: "Secrets", terms: "password manager 1password bitwarden keys tokens variables" },
   { page: "diagnostics", id: "processes", title: "Processes", terms: "cpu memory resources running kill stop monitor" },
   { page: "diagnostics", id: "versions", title: "Versions", terms: "build number server system report bug" },
   { page: "diagnostics", id: "logs", title: "Logs", terms: "failures errors faults crash folder file" },

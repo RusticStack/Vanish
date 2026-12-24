@@ -15,6 +15,7 @@ export * from "./dialog";
 export * from "./empty";
 export * from "./file-icon";
 export * from "./find-bar";
+export * from "./fitted-image";
 export * from "./focus";
 export * from "./form";
 export * from "./own-window";

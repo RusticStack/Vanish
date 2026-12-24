@@ -133,9 +133,11 @@ fn session_modes_and_meta() {
         RuntimeMode::AutoAcceptEdits,
         RuntimeMode::Auto,
         RuntimeMode::FullAccess,
-    ]
-    .map(antigravity::session_mode);
-    assert_eq!(json!(modes), fixtures.expected["modes"]);
+    ];
+    for (mode, old_name) in modes.into_iter().zip(list(&fixtures.expected["modes"])) {
+        let names = antigravity::session_modes(mode);
+        assert!(names.contains(&old_name.as_str().unwrap()), "{mode:?}");
+    }
     for (case, expected) in pairs(&fixtures, "sessionMeta") {
         let eager: Vec<String> = serde_json::from_value(case["eager"].clone()).unwrap();
         let meta = antigravity::session_meta(&case["initialize"], case["append"].as_str(), &eager);

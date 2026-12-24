@@ -122,8 +122,22 @@ try {
   await away.call("terminal.open", { threadId: "serves", terminalId: "default", cwd: there });
   await away.call("terminal.write", { threadId: "serves", terminalId: "default", data: "..\\..\\page\\serve.cmd\r" });
 
+  // The host of the tests has no network of its own, so this looks at the opened port for them.
+  const looked = new Set();
+  const look = setInterval(async () => {
+    const { messages } = await read(away, "serves");
+    for (const { text } of messages) {
+      const [, address] = /^Look (?:again )?at (http\S+)$/.exec(text) ?? [];
+      if (!address || looked.has(text)) continue;
+      looked.add(text);
+      const page = await fetch(address).then((answer) => answer.text(), () => "nothing");
+      await away.say("serves", `It says: ${page}`, { dispatchMode: { type: "queue_after_active" } });
+    }
+  }, 300);
+
   const env = { ...here.env, VANISH_REPLAY: "1" };
   code = await test("MachinesLive.test.tsx", { url: `${here.url},${away.url}`, env }, process.env.ONLY ? ["--filter", process.env.ONLY] : []);
+  clearInterval(look);
 
   if (code === 0 && !process.env.ONLY) {
     await looksRight(here, away, "moves", state(harbor));

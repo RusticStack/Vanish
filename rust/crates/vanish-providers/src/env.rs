@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use vanish_contracts::{EnvironmentValue, ProviderInstanceEnvironmentVariable};
+use vanish_contracts::ProviderInstanceEnvironmentVariable;
 
 pub type Env = BTreeMap<String, String>;
 
@@ -66,18 +66,13 @@ pub fn for_instance(base: &Env, variables: &[ProviderInstanceEnvironmentVariable
     let mut env = base.clone();
     let home = home(base);
     for variable in variables {
-        // Without its secret a variable is left out: an inherited value of the same name must
-        // not stand in for it.
-        let value = match &variable.value {
-            EnvironmentValue::Secret(_) => None,
-            EnvironmentValue::Text(value)
-                if matches!(variable.name.as_str(), "CODEX_HOME" | "CLAUDE_CONFIG_DIR") =>
-            {
-                Some(expand_home(value, &home).to_string_lossy().into_owned())
-            }
-            EnvironmentValue::Text(value) => Some(value.clone()),
+        let value = match variable.name.as_str() {
+            "CODEX_HOME" | "CLAUDE_CONFIG_DIR" => expand_home(&variable.value, &home)
+                .to_string_lossy()
+                .into_owned(),
+            _ => variable.value.clone(),
         };
-        set(&mut env, &variable.name, value);
+        set(&mut env, &variable.name, Some(value));
     }
     env
 }
@@ -161,7 +156,7 @@ mod tests {
     fn text(name: &str, value: &str) -> ProviderInstanceEnvironmentVariable {
         ProviderInstanceEnvironmentVariable {
             name: name.to_owned(),
-            value: EnvironmentValue::Text(value.to_owned()),
+            value: value.to_owned(),
             sensitive: false,
             value_redacted: None,
         }

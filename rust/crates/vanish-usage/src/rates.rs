@@ -131,7 +131,7 @@ impl Rates {
             return;
         }
         let fetched = self.urls.iter().find_map(|(url, accept)| {
-            let body = http::get(url, &[("accept", accept)], 5, DOCUMENT_LIMIT)
+            let body = http::get(url, accept, DOCUMENT_LIMIT)
                 .inspect_err(|error| tracing::debug!(%error, url, "no price table"))
                 .ok()?;
             let document: Value = serde_json::from_slice(&body).ok()?;

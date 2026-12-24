@@ -193,7 +193,8 @@ fn permissions(params: &Value) -> Permissions {
     if !default_approval {
         permissions.approval_policy = Some(approval.clone());
     }
-    if sandbox.as_object().is_none_or(|fields| fields.len() > 1) {
+    // Recordings of "ask first" still have the read-only sandbox it had then.
+    if sandbox.as_object().is_none_or(|fields| fields.len() > 1) || sandbox["type"] == "readOnly" {
         permissions.sandbox_policy = Some(sandbox.clone());
     }
     permissions
