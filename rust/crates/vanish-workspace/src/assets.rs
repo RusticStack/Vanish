@@ -231,6 +231,14 @@ fn dimensions_of(file: &mut File, path: &str) -> Option<ImageDimensions> {
     image_dimensions(&header).map(|(width, height)| ImageDimensions { width, height })
 }
 
+/// The pixel size of an image on this computer, from its first bytes. The caller refuses paths that
+/// lead to another one.
+#[must_use]
+pub fn image_size(path: &str) -> Option<ImageDimensions> {
+    let path = paths::real_path(&paths::to_host_path(path)).ok()?;
+    dimensions_of(&mut open_media(&path)?.file, &path)
+}
+
 struct Media {
     file: File,
     identity: String,

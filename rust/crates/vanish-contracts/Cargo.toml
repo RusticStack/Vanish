@@ -19,6 +19,7 @@ vanish-contracts-derive = { path = "../vanish-contracts-derive" }
 # The fixtures hold what the legacy client reads, so tests build with it.
 vanish-contracts = { path = ".", features = ["legacy-client"] }
 flate2 = "1"
+vanish-recordings = { path = "../vanish-recordings" }
 
 [features]
 # What today's TypeScript client needs to connect as a test client. Nothing signs anyone in.
