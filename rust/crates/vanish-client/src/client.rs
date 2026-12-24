@@ -18,7 +18,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use vanish_contracts::{AssetResource, Rpc};
 
 use crate::cache;
-use crate::chat_sync::{self, ChatEntry};
+use crate::chat_sync::{self, ChatEntry, History};
 use crate::commands::{self, Receipt, SendMessage, ThreadCommand};
 use crate::core::{Control, Core, Server, Settings, Shared, Task};
 use crate::errors::CommandError;
@@ -350,9 +350,9 @@ impl Client {
         self.run(move |core| close_chat(core, key));
     }
 
-    /// Loads the page of history before the oldest row held.
-    pub fn load_earlier(&self, key: ChatKey) {
-        self.run(move |core| chat_sync::load_earlier(core, &key));
+    /// Loads history before the oldest row held. Its rows appear together when all are here.
+    pub fn load_earlier(&self, key: ChatKey, until: History) {
+        self.run(move |core| chat_sync::load_earlier(core, &key, until));
     }
 
     /// Every server, in key order.

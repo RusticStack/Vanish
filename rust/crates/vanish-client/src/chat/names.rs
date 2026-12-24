@@ -1,12 +1,15 @@
 //! What a chat calls the models that work in it (`handoff.ts` of the web app).
 
 use vanish_contracts::{
-    ModelSelection, OrchestrationV2Run, OrchestrationV2TurnItemHandoff, ProviderOptionDescriptor,
-    ProviderOptionSelectionValue, SelectProviderOptionDescriptor,
-    SelectProviderOptionDescriptorRole as Role, ServerProvider,
+    ModelSelection, OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus,
+    OrchestrationV2TurnItemHandoff, ProviderOptionDescriptor, ProviderOptionSelectionValue,
+    SelectProviderOptionDescriptor, SelectProviderOptionDescriptorRole as Role, ServerProvider,
 };
 
-use crate::composer::{REASONING_IDS, provider_label};
+use super::data::ChatData;
+use super::items::TurnItem;
+use crate::ServerConfig;
+use crate::composer::{REASONING_IDS, continues, last_begun, provider_label};
 
 /// The protocol's word for the effort an account does not name.
 const UNNAMED_EFFORT: &str = "t3:default";
@@ -121,22 +124,84 @@ fn is_reasoning(select: &SelectProviderOptionDescriptor) -> bool {
     }
 }
 
-/// Who handed the chat over to whom: `GPT-5, Opus 5.6 → Gemini 3 Pro`.
+/// One side of a handoff.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HandoffSide {
+    /// The program behind the account; empty when the server does not list it.
+    pub driver: String,
+    /// The model, or the account when nobody knows the model.
+    pub name: String,
+    /// The account and the model.
+    pub hint: String,
+}
+
+fn side(providers: &[ServerProvider], instance: &str, model: Option<&str>) -> HandoffSide {
+    let provider = provider(providers, instance);
+    let account = provider.map_or_else(|| instance.to_owned(), provider_label);
+    let model = model.map(|model| model_name(providers, instance, model));
+    HandoffSide {
+        driver: provider.map_or_else(String::new, |provider| provider.driver.as_str().to_owned()),
+        hint: match &model {
+            Some(model) => format!("{account} · {model}"),
+            None => account.clone(),
+        },
+        name: model.unwrap_or(account),
+    }
+}
+
+/// Which models the next message takes the chat from and to, when the model it is sent with cannot
+/// go on with the conversation the provider has.
 #[must_use]
-pub fn handoff_label(
+pub fn pending_handoff(
+    data: &ChatData,
+    config: &ServerConfig,
+    instance: &str,
+    model: &str,
+) -> Option<(Vec<HandoffSide>, HandoffSide)> {
+    if data.rows.is_empty() || continues(data, config, instance) {
+        return None;
+    }
+    let mut runs = data.runs.values().rev();
+    let latest = runs.find(|run| run.status != RunStatus::RolledBack)?;
+    // A fresh session has nothing handed to it. One of an automation is a conversation of its own.
+    let waits = matches!(
+        latest.status,
+        RunStatus::Preparing | RunStatus::Queued | RunStatus::Starting
+    );
+    if latest.fresh_context == Some(true) && latest.started_at.is_none() && waits {
+        let automation = data.turn_items.values().any(|item| {
+            matches!(&**item, TurnItem::UserMessage(message)
+                if message.run_id.as_ref() == Some(&latest.id) && message.scheduled_task_id.is_some())
+        });
+        if !automation {
+            return None;
+        }
+    }
+    let from = &last_begun(data)?.model_selection;
+    let providers = &config.providers;
+    Some((
+        vec![side(
+            providers,
+            from.instance_id.as_str(),
+            Some(&from.model),
+        )],
+        side(providers, instance, Some(model)),
+    ))
+}
+
+/// Who handed the chat over to whom.
+#[must_use]
+pub fn handoff_sides(
     providers: &[ServerProvider],
     handoff: &OrchestrationV2TurnItemHandoff,
     runs: &[OrchestrationV2Run],
-) -> String {
-    let name = |instance: &str, model: Option<&str>| match model {
-        Some(model) => model_name(providers, instance, model),
-        None => provider(providers, instance).map_or_else(|| instance.to_owned(), provider_label),
-    };
+) -> (Vec<HandoffSide>, HandoffSide) {
+    let name = |instance: &str, model: Option<&str>| side(providers, instance, model);
     let run = handoff
         .run_id
         .as_ref()
         .and_then(|id| runs.iter().find(|run| run.id == *id));
-    let from: Vec<String> = match handoff.from_model_selections.as_deref() {
+    let from = match handoff.from_model_selections.as_deref() {
         Some(models) if !models.is_empty() => models
             .iter()
             .map(|model| name(model.instance_id.as_str(), Some(&model.model)))
@@ -160,7 +225,7 @@ pub fn handoff_label(
         run.filter(|run| run.provider_instance_id == *target)
             .map(|run| run.model_selection.model.as_str())
     });
-    format!("{} → {}", from.join(", "), name(target.as_str(), to))
+    (from, name(target.as_str(), to))
 }
 
 #[cfg(test)]
