@@ -37,6 +37,7 @@ use crate::decide::pull_requests::links_of;
 use crate::decide::task_result::is_terminal_run;
 use crate::dispatch::CommandSink;
 use crate::model::{Command, DomainEvent, Error, IdRequest, Publication, ServerCommand};
+use crate::nap;
 use crate::store::reads;
 
 use agent::{Agents, Did};
@@ -304,10 +305,6 @@ impl PullRequests {
                     self.quiet.states.send_replace((asked, wake));
                 }
             }
-            let sleep = wake.map(|at| {
-                let millis = at.saturating_sub(self.now()).max(0);
-                std::time::Duration::from_millis(millis.unsigned_abs())
-            });
             tokio::select! {
                 publication = published.recv() => match publication {
                     Ok(publication) => {
@@ -319,7 +316,7 @@ impl PullRequests {
                 Some(passed) = pass.join_next() => self.passed(passed, &mut tracker),
                 Ok(()) = looks.changed() => looks.mark_changed(),
                 () = self.wake.notified() => {}
-                () = sleep_for(sleep) => {}
+                () = nap::until(&*self.env.clock, wake) => {}
             }
         }
     }
@@ -823,11 +820,4 @@ fn is_unfinished(link: &ThreadPullRequestLink) -> bool {
             .snapshot
             .as_ref()
             .is_some_and(|snapshot| matches!(snapshot.state, Open | Closed))
-}
-
-async fn sleep_for(duration: Option<std::time::Duration>) {
-    match duration {
-        Some(duration) => tokio::time::sleep(duration).await,
-        None => std::future::pending().await,
-    }
 }

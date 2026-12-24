@@ -210,7 +210,7 @@ export function deliveryFor(turn: Turn, followUp: "steer" | "queue", alternate: 
 export type FooterStep = 0 | 1 | 2 | 3 | 4;
 const STEPS = [450, 350, 295, 245];
 // Its buttons are bigger and never have words.
-const PHONE_STEPS = [Number.POSITIVE_INFINITY, 380, 330, 275];
+const PHONE_STEPS = [Number.POSITIVE_INFINITY, 380, 355, 310];
 
 /** `width`: of the composer, without what stands there only for now. */
 export const footerStep = (width: number, onPhone: boolean) => (width === 0 ? 0 : (onPhone ? PHONE_STEPS : STEPS).filter((least) => width < least).length) as FooterStep;

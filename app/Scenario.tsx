@@ -6,6 +6,8 @@ import { ServerSettings } from "vanish-native";
 import { hasProjects, servers } from "./src/features/settings/testing/client";
 import { navigate } from "./src/shell/api";
 import { Shell } from "./src/shell/Shell";
+import { provideSnapShots } from "./src/shell/snapshots";
+import { invented } from "./src/shell/snapshots-fixture";
 import { fixtureAccounts } from "./src/features/settings/accounts/fixture";
 import { provideAccounts } from "./src/features/settings/accounts/source";
 import { fixtureConnections } from "./src/features/settings/connections/fixture";
@@ -25,6 +27,7 @@ function App() {
     provideConnections(fixtureConnections(scenario.connections));
     provideOrca(fixtureOrca(scenario.orca));
     provideSettings(fixtureSettings(scenario.settings));
+    provideSnapShots(invented(scenario.snapShots));
     const samples = scenario.settings?.servers ?? [{ server: "local", settings: {}, away: false }];
     servers.set(samples);
     ServerSettings.sample(samples);

@@ -13,7 +13,6 @@ export interface Place {
 
 export const places: readonly Place[] = [
   { page: "keybindings", title: "Keybindings", terms: "keyboard shortcuts hotkeys keys commands rebind" },
-  { page: "snapshots", title: "SnapShots", terms: "screenshot capture window screen shortcut" },
   { page: "providers", title: "Providers", terms: "accounts claude codex antigravity sign in login subscription models usage limits" },
   { page: "providers", title: "Update programs automatically", terms: "claude codex antigravity new version cli upgrade" },
   { page: "providers", title: "Compact idle threads", terms: "context tokens summary cache" },
@@ -37,7 +36,8 @@ export const places: readonly Place[] = [
   { page: "diagnostics", id: "processes", title: "Processes", terms: "cpu memory resources running kill stop monitor" },
   { page: "diagnostics", id: "versions", title: "Versions", terms: "build number server system report bug" },
   { page: "diagnostics", id: "logs", title: "Logs", terms: "failures errors faults crash folder file" },
-  { page: "about", title: "Version", terms: "about build number update" },
+  { page: "about", title: "Version", terms: "about build number" },
+  { page: "about", title: "Updates", terms: "new version download install what is new" },
   { page: "licenses", title: "Open source licenses", terms: "copyright notices third party" },
   { page: "archive", title: "Archived threads", terms: "restore unarchive old deleted hidden" },
 ];

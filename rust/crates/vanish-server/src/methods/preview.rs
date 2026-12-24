@@ -19,7 +19,11 @@ pub(super) async fn open(
 ) -> Result<PreviewSessionSnapshot, PreviewError> {
     // The app knows a file by its path here: how it reaches the server itself, through a tunnel
     // say, means nothing to a browser on this computer.
-    if let Some(asset) = input.url.as_deref().filter(|url| url.starts_with(vanish_http::ASSETS)) {
+    if let Some(asset) = input
+        .url
+        .as_deref()
+        .filter(|url| url.starts_with(vanish_http::ASSETS))
+    {
         match server.own_address(asset).await {
             Ok(address) => input.url = Some(address),
             Err(error) => tracing::warn!(%error, "no address for the browser's files"),

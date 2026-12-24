@@ -27,9 +27,11 @@ function Tile(props: { attachment: Attachment; onOpen: () => void; onRemove: () 
       <If
         when={file().preview}
         else={
-          <View class="pl-2.5">
-            <Icon name={file().kind === "image" ? "image" : "file-text"} />
-          </View>
+          <If when={file().text} else={<View class="pl-2.5"><Icon name={file().kind === "image" ? "image" : "file-text"} /></View>}>
+            <Press class={cx("size-11.5 items-center justify-center rounded-l-lg", focusRing)} accessibilityLabel={`Read ${file().name}`} tooltip={tooltip("Read the text")} onPress={props.onOpen}>
+              <Icon name="file-text" />
+            </Press>
+          </If>
         }
       >
         {(preview) => (
