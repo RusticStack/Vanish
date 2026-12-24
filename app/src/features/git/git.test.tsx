@@ -268,14 +268,19 @@ test("a project with several repositories chooses which get a worktree", async (
   const app = await start();
   await app.waitFor(`role:button[${queue}]`, SLOW);
   const repositories = ["api", "web", "docs"].map((name) => ({ name, path: `${HARBOR}/${name}` }));
+  repositories.push({ name: "ui", path: `${HARBOR}/libs/ui` });
   await sample(app, { projects: [{ server: "local", project: "harbor", folder: HARBOR, repositories, worktreeByDefault: true, fromOriginByDefault: true, commands: [] }] });
   await app.keyboard.press("mod+n");
   await app.waitFor("role:button[Repositories in the new worktree: All repositories]", SLOW);
   await app.press("role:button[Repositories in the new worktree: All repositories]");
+  // Only the one whose name does not say where it lies.
+  await app.waitFor("libs/ui");
+  expect(app.count("web")).toBe(1);
   await app.press("label:web");
-  await app.waitFor("role:button[Repositories in the new worktree: 2 repositories]");
+  await app.waitFor("role:button[Repositories in the new worktree: 3 repositories]");
   await app.press("role:button[Select none]");
   await app.waitFor("role:button[Repositories in the new worktree: No repositories]");
+  expect(app.enabled("role:button[Select none]")).toBe(false);
   // The project's folder has a branch of its own to start from.
   expect(app.count("label:Base branch")).toBe(0);
   await sample(app, lantern({ folder: HARBOR, repository: false, branch: null }));

@@ -26,7 +26,7 @@ export function RepositoryChoice(props: { server: string; projectId: string | nu
     if (some.length === 1) return "1 repository";
     return some.length === all().length ? "All repositories" : `${some.length} repositories`;
   };
-  const found = () => all().filter((item) => `${item.name} ${item.path}`.toLowerCase().includes(query().trim().toLowerCase()));
+  const found = () => all().filter((item) => `${item.name} ${item.place ?? ""}`.toLowerCase().includes(query().trim().toLowerCase()));
   const choose = (paths: readonly string[]) => chooseRepositories(props.server, props.projectId, paths);
   const toggle = (path: string, on: boolean) => {
     const now = untracked(chosen) ?? [];
@@ -68,7 +68,7 @@ export function RepositoryChoice(props: { server: string; projectId: string | nu
             {(item) => (
               <View class="min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent">
                 <Checkbox class="min-w-0 shrink-0" accessibilityLabel={item().name} label={item().name} checked={chosen()?.includes(item().path) ?? false} onChange={(on) => toggle(item().path, on)} />
-                <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{item().path}</Text>
+                <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{item().place ?? ""}</Text>
               </View>
             )}
           </Each>
@@ -89,8 +89,8 @@ export function RepositoryChoice(props: { server: string; projectId: string | nu
           </View>
         </If>
         <View class="flex-row gap-1 border-t border-border p-1.5">
-          <Button variant="ghost" size="xs" label="Select all" onPress={() => choose(untracked(all).map((item) => item.path))} />
-          <Button variant="ghost" size="xs" label="Select none" onPress={() => choose([])} />
+          <Button variant="ghost" size="xs" label="Select all" disabled={chosen()?.length === all().length} onPress={() => choose(untracked(all).map((item) => item.path))} />
+          <Button variant="ghost" size="xs" label="Select none" disabled={chosen()?.length === 0} onPress={() => choose([])} />
         </View>
       </View>
     </Popover>
