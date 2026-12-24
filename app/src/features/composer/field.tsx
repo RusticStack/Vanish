@@ -176,7 +176,6 @@ export function Field(props: FieldProps) {
         plainPaste = true;
         editor!.run("paste");
       },
-      "mod+b": () => mark("**"),
       "mod+i": () => mark("*"),
       "mod+e": () => mark("`"),
     });

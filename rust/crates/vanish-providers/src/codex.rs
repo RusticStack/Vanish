@@ -37,6 +37,7 @@ regex!(CLI_VERSION, r"^(?:codex-cli[ \t]+)?v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)
 #[derive(Debug)]
 pub struct CodexAccount {
     settings: CodexSettings,
+    env: Env,
     launch: Launch,
     layout: HomeLayout,
     setup: ServerProviderSetup,
@@ -316,7 +317,7 @@ impl CodexAccount {
         let mut launch = Launch {
             binary: env::expand_home(binary, &user).to_string_lossy().into_owned(),
             launch_args: settings.launch_args.clone(),
-            env: env.into_iter().collect(),
+            env: env.clone().into_iter().collect(),
             ..Launch::new(folder)
         };
         layout.apply(&mut launch);
@@ -328,6 +329,7 @@ impl CodexAccount {
                 documentation_url: None,
             },
             settings: settings.clone(),
+            env,
             launch,
             layout,
             process: Kept::default(),
@@ -338,6 +340,14 @@ impl CodexAccount {
     #[must_use]
     pub fn launch(&self, folder: &Path) -> Launch {
         Launch { cwd: folder.to_owned(), ..self.launch.clone() }
+    }
+
+    pub(crate) fn environment(&self) -> &Env {
+        &self.env
+    }
+
+    pub(crate) fn program_name(&self) -> &str {
+        if self.launch.binary.is_empty() { "codex" } else { &self.launch.binary }
     }
 
     fn probe_launch(&self) -> Launch {

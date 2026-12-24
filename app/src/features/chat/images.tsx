@@ -29,7 +29,7 @@ export function Picture(props: { view: ChatView; src: string; name: string; clas
           props.view.gallery.set({ images, at: Math.max(0, images.findIndex((image) => image.src === props.src)) });
         }}
       >
-        <Image src={props.src} resizeMode="contain" class={cx("max-h-120 max-w-120 rounded-lg border border-border", props.class)} onError={() => failed.set(true)} />
+        <Image src={props.src} class={cx("object-contain max-h-120 max-w-120 rounded-lg border border-border", props.class)} onError={() => failed.set(true)} />
       </View>
     </If>
   );
@@ -84,7 +84,7 @@ export function GalleryDialog(props: { view: ChatView }) {
       <View class="min-h-0 flex-1 items-center justify-center overflow-hidden" onPress={close} accessibilityElementsHidden>
         {shown() ? (
           <View class={cx("h-full w-full transition-transform duration-200 motion-reduce:transition-none", twice() && "scale-200")} onPress={() => twice.set(!twice())}>
-            <Image src={shown()!.src} resizeMode="contain" class="h-full w-full" />
+            <Image src={shown()!.src} class="h-full w-full object-contain" />
           </View>
         ) : null}
       </View>

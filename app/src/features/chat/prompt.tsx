@@ -95,10 +95,10 @@ function Bubble(props: { view: ChatView; prompt: ChatPrompt }) {
         )}
         style={{ maxHeight: cut() ? LONG / 2 : undefined }}
       >
-        <View class="shrink-0" onLayout={(event) => full.set(event.bounds.height)}>
-          <Markdown view={props.view} text={props.prompt.text} voice="user" />
+        <View class="shrink-0" onLayout={(event) => full.set(event.bounds.size.height)}>
+          <Markdown view={props.view} text={props.prompt.text} voice="user" item={props.prompt.id} />
         </View>
-        {cut() ? <View class="absolute inset-x-0 bottom-0 h-7 bg-gradient-to-t from-message-surface to-message-surface/0" pointerEvents="none" /> : null}
+        {cut() ? <View class="pointer-events-none absolute inset-x-0 bottom-0 h-7 bg-gradient-to-t from-message-surface to-message-surface/0" /> : null}
       </View>
       {long() ? (
         <Button
