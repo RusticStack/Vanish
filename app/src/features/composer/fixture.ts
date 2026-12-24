@@ -141,6 +141,7 @@ const commands = [
   ["/side", "Ask something in a side chat", "side"],
   ["/fork", "Continue in a new chat from the last answer", "fork"],
   ["/clear", "Start fresh; earlier messages stay visible", "clear"],
+  ["/secret", "Add a key or password, kept out of the chat", "secret"],
   ["/compact", "Summarize the conversation so far", null],
   ["/goal", "Work until a goal is reached", null],
 ] as const;
@@ -341,6 +342,7 @@ export interface FixtureComposing extends Composing {
     goal: Signal<Goal | null>;
     notices: Signal<readonly Notice[]>;
     context: Signal<ContextUse | null>;
+    compaction: Signal<number | null>;
     attachments: Signal<readonly Attachment[]>;
   };
   /** Every command that went out, in order. */
@@ -414,6 +416,7 @@ function create(target: Target): FixtureComposing {
     goal: signal((from.goal as Goal | undefined) ?? null),
     notices: signal((from.notices as Notice[] | undefined) ?? []),
     context: signal((from.context as ContextUse | undefined) ?? null),
+    compaction: signal<number | null>(null),
     attachments: signal<readonly Attachment[]>([]),
   };
   const thread = target.chat ? findThread(target.chat) : undefined;
@@ -462,6 +465,7 @@ function create(target: Target): FixtureComposing {
     goal: set.goal,
     notices: set.notices,
     context: set.context,
+    compaction: set.compaction,
     attachments: set.attachments,
     providers: () => providers,
     favorites,
@@ -490,6 +494,8 @@ function create(target: Target): FixtureComposing {
     canSwitchTo: (instanceId) => target.chat === null || providers.find((item) => item.instanceId === instanceId)?.driver === driver,
     history: async (before) => ["Add `clamp` next to `sum` and run the tests.", "What does the queue do on shutdown?"][before] ?? null,
     attach: async (added: readonly NewFile[]) => {
+      const folders = added.flatMap((file) => ("path" in file && !/\.[^\\/]+$/.test(file.path) ? [file.path] : []));
+      added = added.filter((file) => !("path" in file && folders.includes(file.path)));
       for (const file of added) {
         made += 1;
         const name = "path" in file ? file.path.split(/[\\/]/).pop()! : "file" in file ? file.file.name : file.name;
@@ -500,6 +506,11 @@ function create(target: Target): FixtureComposing {
           { id: `file-${made}`, name, kind: image ? "image" : "file", sizeBytes: size, preview: null, state: "ready", progress: null, problem: null },
         ]);
       }
+      return folders.map((path) => `[${path.split(/[\\/]/).pop()}](${path})`).join(" ");
+    },
+    storeSecret: async (name) => {
+      await command("storeSecret", name);
+      return `${name} (saved in \`key-2\`; read it inside commands and never print it)`;
     },
     detach: (id) => set.attachments.update((list) => list.filter((item) => item.id !== id)),
     retryAttachment: (id) => set.attachments.update((list) => list.map((item) => (item.id === id ? { ...item, state: "ready", problem: null } : item))),
@@ -520,8 +531,8 @@ function create(target: Target): FixtureComposing {
       } else if (marker === "$") {
         for (const [name, detail, scope] of skills.filter(([name]) => has(name)))
           found.push({ id: name, kind: "skill", label: name, detail, badge: scope, insert: `$${name}`, action: null, disabled: null });
-      } else if (atStart) {
-        for (const [name, detail, action] of commands.filter(([name]) => has(name)))
+      } else {
+        for (const [name, detail, action] of commands.filter(([name, , action]) => has(name) && (atStart || action === "model" || action === "secret")))
           found.push({ id: name, kind: action ? "app" : "command", label: name, detail, badge: null, insert: name, action, disabled: null });
       }
       return found;

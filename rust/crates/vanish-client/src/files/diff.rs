@@ -285,7 +285,7 @@ impl Diff {
                 Reading::Failed(why) => Some(why.clone()),
                 Reading::Idle | Reading::UnderWay => None,
             },
-            whole: file.diff.as_ref().is_some_and(|diff| diff.opened()),
+            whole: file.diff.as_ref().is_some_and(|diff| diff.is_whole()),
         })
     }
 

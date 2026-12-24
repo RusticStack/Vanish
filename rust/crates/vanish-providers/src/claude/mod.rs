@@ -12,9 +12,9 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value, json};
 use url::Url;
 use vanish_claude::status::{Probe, ProbeOptions};
-use vanish_claude::{Account, Claude, HostError, executable};
+use vanish_claude::{Account, Claude, HostError, SettingsSource, executable};
 use vanish_contracts::{
-    ClaudeSettings, ServerProvider, ServerProviderAuth, ServerProviderAuthStatus as Auth,
+    ClaudeSettings, ProviderRuntimeModeLimit, ProviderRuntimeModeLimitReason, RuntimeMode, ServerProvider, ServerProviderAuth, ServerProviderAuthStatus as Auth,
     ServerProviderSetup, ServerProviderSkill, ServerProviderSlashCommand,
     ServerProviderSlashCommandInput, ServerProviderState as State, ServerProviderUsageLimits,
 };
@@ -226,6 +226,28 @@ impl ClaudeAccount {
     #[must_use]
     pub fn executable(&self) -> PathBuf {
         executable::resolve(&self.binary, &self.env)
+    }
+
+    pub(crate) fn program_name(&self) -> &str {
+        &self.binary
+    }
+
+    /// The modes the user's Claude settings turn off in a folder. Settings that cannot be read
+    /// turn nothing off: a session says itself when Claude refuses a mode.
+    pub(crate) async fn mode_limits(&self, cwd: &Path) -> Vec<ProviderRuntimeModeLimit> {
+        let settings = self.launch_settings(Some(cwd)).unwrap_or_default();
+        let found = self.claude.mode_availability(&self.account, Some(cwd), &settings).await;
+        let source = found
+            .inspect_err(|error| tracing::debug!(%error, "could not read claude's settings"))
+            .ok()
+            .and_then(|found| found.auto_disabled_by);
+        let reason = source.map(|source| match source {
+            SettingsSource::Managed => ProviderRuntimeModeLimitReason::ManagedSettings,
+            SettingsSource::User => ProviderRuntimeModeLimitReason::UserSettings,
+            SettingsSource::Project => ProviderRuntimeModeLimitReason::ProjectSettings,
+            SettingsSource::Other => ProviderRuntimeModeLimitReason::Settings,
+        });
+        reason.into_iter().map(|reason| ProviderRuntimeModeLimit { mode: RuntimeMode::Auto, reason }).collect()
     }
 
     #[must_use]

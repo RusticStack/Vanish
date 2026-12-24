@@ -79,7 +79,7 @@ impl Child {
 }
 
 /// A steer, or a launch notice, still pending: its provider has not read it.
-fn is_unread_steer(item: &OrchestrationV2TurnItem) -> bool {
+pub(crate) fn is_unread_steer(item: &OrchestrationV2TurnItem) -> bool {
     if *item.item_status() != ItemStatus::Pending {
         return false;
     }

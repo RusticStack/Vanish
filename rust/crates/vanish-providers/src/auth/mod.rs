@@ -56,7 +56,7 @@ enum Operation {
     Stopping,
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 struct View {
     /// The client that sees links and codes; everyone when there is none.
     owner: Option<String>,
