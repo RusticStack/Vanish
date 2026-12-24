@@ -4,6 +4,7 @@
 
 pub(crate) mod bounded;
 mod cursor;
+mod find;
 mod items;
 pub(crate) mod projection;
 mod rows;
@@ -18,7 +19,8 @@ pub(crate) mod wire;
 
 use indexmap::IndexSet;
 use vanish_contracts::{
-    DateTimeUtc, OrchestrationV2ThreadHistoryPage, OrchestrationV2ThreadProjection,
+    DateTimeUtc, OrchestrationV2SearchThreadInput, OrchestrationV2SearchThreadResult,
+    OrchestrationV2ThreadHistoryPage, OrchestrationV2ThreadProjection,
     OrchestrationV2ThreadShell,
     OrchestrationV2ThreadShellSnapshot, OrchestrationV2ThreadStreamItemSnapshot, ProjectId,
     ThreadId, lit,
@@ -170,6 +172,18 @@ pub fn timeline_page(
     query: &TimelineQuery,
 ) -> Result<TimelinePage, Error> {
     timeline::timeline_page(conn, thread_id, query)
+}
+
+/// Find in one thread: `orchestration.searchThread`.
+///
+/// # Errors
+///
+/// A thread that is not there, or a stored record that cannot be read.
+pub fn search_thread(
+    conn: &Connection,
+    input: &OrchestrationV2SearchThreadInput,
+) -> Result<OrchestrationV2SearchThreadResult, Error> {
+    find::search_thread(conn, input)
 }
 
 /// The shell row of one thread.

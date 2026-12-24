@@ -321,20 +321,14 @@ pub(super) fn ensure_within_mode_limit(
     runtime_mode: &RuntimeMode,
     interaction_mode: &ProviderInteractionMode,
 ) -> Result<(), Error> {
-    let Some(limit) = &decision.context.mode_limit else {
-        return Ok(());
-    };
-    within_mode_limit(
-        limit,
-        command_id,
-        thread_id,
-        runtime_mode,
-        interaction_mode,
-    )
+    match &decision.context.mode_limit {
+        Some(limit) => refuse_above(limit, command_id, thread_id, runtime_mode, interaction_mode),
+        None => Ok(()),
+    }
 }
 
-/// The same for work that is no command.
-pub(crate) fn within_mode_limit(
+/// Refuses a caller whose turn is allowed less than the thread's modes.
+pub(crate) fn refuse_above(
     (max_runtime, max_interaction): &(RuntimeMode, ProviderInteractionMode),
     command_id: &CommandId,
     thread_id: &ThreadId,

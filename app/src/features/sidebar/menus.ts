@@ -1,6 +1,6 @@
 // The menus of a thread, a group and a project folder. They read their state when they open.
 import { Clipboard, untracked } from "nsh";
-import { chatKey, navigate, prompt, runCommand, setting, shortcutFor, type ChatRef } from "../../shell/api";
+import { chatKey, navigate, prompt, setting, shortcutFor, type ChatRef } from "../../shell/api";
 import { toast, type MenuEntry } from "../../ui";
 import { act } from "./actions";
 import { sidebarData, type FolderRow, type GroupRow, type ProjectEntry, type ThreadRow } from "./data";
@@ -119,5 +119,3 @@ export function folderEntries(row: FolderRow): MenuEntry[] {
     { label: "Project settings", icon: "settings", onSelect: () => navigate({ name: "settings", page: "projects" }) },
   ];
 }
-
-export const addProject = () => void runCommand("project.clone");

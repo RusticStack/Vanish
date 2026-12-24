@@ -130,7 +130,7 @@ impl Threads {
                     return Ok(Err(StopWorkflowProblem::Unavailable));
                 };
                 if let Some(limit) = &limit {
-                    policy::within_mode_limit(
+                    policy::refuse_above(
                         limit,
                         &command_id,
                         &id,

@@ -1,7 +1,13 @@
 // The sidebar over the invented threads, for tests and pictures. Real lists come from Rust.
-import { computed, signal } from "nsh";
+import { signal } from "nsh";
 import { chatKey, client, type ChatRef, type Thread } from "../../shell/api";
-import type { Options, Row, RowStatus, Section, SidebarData, ThreadRow } from "./data";
+import type { Options, PullRequestLink, Row, RowStatus, Section, SidebarData, ThreadRow } from "./data";
+
+/** Every invented thread. */
+function threads(): Thread[] {
+  const list = client().threads;
+  return list.keys().map(list.row);
+}
 
 const statusOf = (thread: Thread): RowStatus =>
   thread.attention === "approval" ? "approval"
@@ -10,16 +16,19 @@ const statusOf = (thread: Thread): RowStatus =>
   : thread.status === "failed" ? "failed"
   : thread.unread ? "done" : "none";
 
+const linkOf = ({ pullRequest }: Thread): PullRequestLink | null => (pullRequest ? { ...pullRequest, checks: pullRequest.checks ?? null } : null);
+
 export function fixtureSidebar(): SidebarData {
   const options = signal<Options | null>(null);
   const snoozed = signal<ReadonlyMap<string, number>>(new Map());
   const archived = signal<ReadonlySet<string>>(new Set());
+  const pinned = signal<ReadonlySet<string>>(new Set());
   const keyOf = (thread: Thread) => chatKey({ server: thread.server, thread: thread.id });
-  const projectKey = (thread: Thread) => (thread.projectId === null ? null : `${thread.server}/${thread.projectId}`);
+  const projectKey = (thread: Thread) => (thread.projectId == null ? null : `${thread.server}/${thread.projectId}`);
   const sectionOf = (thread: Thread): Section =>
     snoozed().has(keyOf(thread)) ? "snoozed" : thread.settled ? "settled" : thread.pinned ? "pinned" : "active";
   const title = (thread: Thread) => client().projects().find((item) => item.server === thread.server && item.id === thread.projectId)?.title ?? null;
-  const present = computed(() => client().threads().filter((thread) => !archived().has(keyOf(thread))));
+  const present = () => threads().filter((thread) => !archived().has(keyOf(thread)));
   const rowOf = (thread: Thread): ThreadRow => {
     const section = sectionOf(thread);
     const open = options()?.open ?? null;
@@ -34,9 +43,9 @@ export function fixtureSidebar(): SidebarData {
       projectTitle: title(thread),
       serverLabel: null,
       thisMachine: true,
-      branch: thread.branch,
-      inWorktree: thread.branch !== null && thread.branch !== "main",
-      providers: [thread.provider],
+      branch: thread.branch ?? null,
+      inWorktree: thread.branch != null && thread.branch !== "main",
+      providers: thread.provider ? [thread.provider] : [],
       status: section === "snoozed" || section === "settled" ? "none" : statusOf(thread),
       statusSince: thread.status === "running" ? thread.updatedAt : null,
       recedes: statusOf(thread) === "none" || statusOf(thread) === "working",
@@ -44,7 +53,7 @@ export function fixtureSidebar(): SidebarData {
       time: thread.updatedAt,
       wakesAt: snoozed().get(keyOf(thread)) ?? null,
       pinned: thread.pinned,
-      pullRequest: thread.pullRequest,
+      pullRequest: linkOf(thread),
       pullRequests: thread.pullRequest ? 1 : 0,
       subagents: 0,
       open: open !== null && chatKey(open) === keyOf(thread),
@@ -53,7 +62,7 @@ export function fixtureSidebar(): SidebarData {
       lastInGroup: false,
     };
   };
-  const rows = computed(() => {
+  const rows = () => {
     const now = options();
     const made = new Map<string, Row>();
     const shown = present()
@@ -72,10 +81,10 @@ export function fixtureSidebar(): SidebarData {
       if (open ?? true) threads.forEach(add);
     }
     return made;
-  });
-  const keys = computed(() => [...rows().keys()]);
-  const find = (chat: ChatRef) => client().threads().find((thread) => keyOf(thread) === chatKey(chat));
-  const each = (chats: readonly ChatRef[], change: (chat: ChatRef) => void) => chats.forEach(change);
+  };
+  const keys = () => [...rows().keys()];
+  const find = (chat: ChatRef) => threads().find((thread) => keyOf(thread) === chatKey(chat));
+  const each = async (chats: readonly ChatRef[], change: (chat: ChatRef) => Promise<void>) => void (await Promise.all(chats.map(change)));
   return {
     keys,
     row: (key) => rows().get(key) ?? { kind: "divider" },
@@ -83,16 +92,15 @@ export function fixtureSidebar(): SidebarData {
       empty: rows().size > 0 ? null : client().projects().length === 0 ? "noProjects" : (options()?.scope.length ?? 0) > 0 ? "noneInScope" : "noThreads",
       older: "none",
     }),
-    projects: computed(() =>
+    projects: () =>
       client().projects().map((project) => ({
         key: `${project.server}/${project.id}`,
         title: project.title,
         members: [{ server: project.server, id: project.id, path: project.path }],
-        pinned: project.pinned,
+        pinned: pinned().has(project.id),
         icon: null,
         picture: null,
       })),
-    ),
     setOptions: options.set,
     menu: (chats) => {
       const threads = chats.flatMap((chat) => find(chat) ?? []);
@@ -124,14 +132,14 @@ export function fixtureSidebar(): SidebarData {
             projectTitle: title(thread),
             server: "This computer",
             thisMachine: true,
-            branch: thread.branch,
+            branch: thread.branch ?? null,
             worktree: null,
-            provider: thread.provider,
+            provider: thread.provider ?? null,
             model: null,
             account: null,
             earlier: [],
             problem: thread.status === "failed" ? "error" : null,
-            pullRequests: thread.pullRequest ? [thread.pullRequest] : [],
+            pullRequests: linkOf(thread) ? [linkOf(thread)!] : [],
           }
         : null;
     },
@@ -141,10 +149,10 @@ export function fixtureSidebar(): SidebarData {
     ],
     run: async (chats, action) => {
       const wake = () => snoozed.update((map) => new Map([...map].filter(([key]) => !chats.some((chat) => chatKey(chat) === key))));
-      if (action.do === "pin" || action.do === "unpin") each(chats, (chat) => client().setThreadPinned(chat, action.do === "pin"));
-      else if (action.do === "settle" || action.do === "unsettle") each(chats, (chat) => client().setThreadSettled(chat, action.do === "settle"));
-      else if (action.do === "rename") each(chats, (chat) => client().renameThread(chat, action.title));
-      else if (action.do === "delete") each(chats, (chat) => client().deleteThread(chat));
+      if (action.do === "pin" || action.do === "unpin") await each(chats, (chat) => client().setThreadPinned(chat, action.do === "pin"));
+      else if (action.do === "settle" || action.do === "unsettle") await each(chats, (chat) => client().setThreadSettled(chat, action.do === "settle"));
+      else if (action.do === "rename") await each(chats, (chat) => client().renameThread(chat, action.title));
+      else if (action.do === "delete") await each(chats, (chat) => client().deleteThread(chat));
       else if (action.do === "snooze") snoozed.update((map) => new Map([...map, ...chats.map((chat) => [chatKey(chat), action.until] as const)]));
       else if (action.do === "wake") wake();
       else if (action.do === "archive") archived.update((set) => new Set([...set, ...chats.map(chatKey)]));
@@ -172,6 +180,9 @@ export function fixtureSidebar(): SidebarData {
           .map((thread) => ({ server: thread.server, thread: thread.id, title: thread.title, project: projectKey(thread), projectTitle: title(thread), settled: thread.settled, time: thread.updatedAt, pullRequest: null, excerpt: null })),
       };
     },
-    setProjectPinned: async () => {},
+    setProjectPinned: async (key, on) => {
+      const id = key.slice(key.indexOf("/") + 1);
+      pinned.update((set) => new Set(on ? [...set, id] : [...set].filter((other) => other !== id)));
+    },
   };
 }

@@ -24,6 +24,10 @@ import { MaintenancePage } from "./maintenance";
 import { LabsPage } from "./labs";
 import { AboutPage } from "./about";
 import { ArchivePage } from "./archive";
+import { DiagnosticsPage } from "./diagnostics";
+import { LicensesPage } from "./licenses";
+
+export { SettingsActions } from "./Actions";
 
 const pages: Record<SettingsPage, () => JSX.Element> = {
   general: GeneralPage,
@@ -48,6 +52,8 @@ const pages: Record<SettingsPage, () => JSX.Element> = {
   labs: LabsPage,
   about: AboutPage,
   archive: ArchivePage,
+  diagnostics: DiagnosticsPage,
+  licenses: LicensesPage,
 };
 
 export function SettingsContent(props: { page: SettingsPage }) {

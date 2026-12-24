@@ -3,13 +3,11 @@ import { List, Text, View, type ListRef } from "nsh";
 import { registerRegion } from "../../shell/api";
 import { Button, Skeleton } from "../../ui";
 import { lastUndo, undo } from "./actions";
+import { addProject } from "./add-project";
 import { sidebarData } from "./data";
 import { focusSearch, Header } from "./header";
-import { useSidebarCommands } from "./keys";
-import { addProject } from "./menus";
 import { RowView } from "./rows";
 import { query, SearchResults } from "./search";
-import { SnoozeDialog } from "./snooze-dialog";
 import { scoped, scopeTo, setView, useOptions } from "./state";
 
 /** Why the list is empty, and the way out. */
@@ -37,7 +35,7 @@ function Nothing() {
                   : "No threads yet"}
         </Text>
       )}
-      {empty() === "noProjects" ? <Button variant="outline" size="sm" class="self-start" icon="plus" label="Add project" onPress={addProject} /> : null}
+      {empty() === "noProjects" ? <Button variant="outline" size="sm" class="self-start" icon="plus" label="Add project" onPress={() => addProject()} /> : null}
       {empty() === "noneActiveInScope" || empty() === "noneInScope" ? (
         <Button variant="outline" size="sm" class="self-start" label="Show all projects" onPress={() => scopeTo(null)} />
       ) : null}
@@ -78,7 +76,6 @@ function UndoNotice() {
 export function Sidebar() {
   let list: ListRef | null = null;
   useOptions();
-  useSidebarCommands();
   registerRegion("sidebar", () => (list ? list.focus() : focusSearch()));
   return (
     <View class="min-h-0 flex-1">
@@ -100,7 +97,6 @@ export function Sidebar() {
         </List>
       </If>
       <UndoNotice />
-      <SnoozeDialog />
     </View>
   );
 }

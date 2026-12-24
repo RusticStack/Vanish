@@ -152,7 +152,7 @@ export function ContextRow(props: { context: ContextWindow }) {
       <Text class="text-xs text-muted-foreground">Context</Text>
       <View class={cx("h-0.75 min-w-12 flex-1 rounded-full bg-muted-foreground/24", props.context.percent === null && "opacity-0")}>
         <View class={cx("h-full rounded-full", tone() ? bars[tone()!] : "bg-muted-foreground")} style={{ width: `${props.context.percent ?? 0}%` }} />
-        {tick() === null ? null : <View class="absolute -top-0.75 h-2.25 w-px bg-foreground/75" style={{ left: `${tick()}%` }} />}
+        {tick() === null ? null : <View class="absolute -top-0.75 h-2.25 w-px bg-foreground/75" style={{ left: `${tick() ?? 0}%` }} />}
       </View>
       <Text class={cx("shrink-0 text-xs font-medium tabular-nums", ink(tone()))}>{value()}</Text>
     </View>

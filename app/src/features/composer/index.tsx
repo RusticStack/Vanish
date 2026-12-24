@@ -1,6 +1,6 @@
 // Where the user writes to the agents, and where the agents' requests are answered.
 import { computed, cleanup, effect, signal, Text, untracked, View, type PasteEvent, type ViewRef } from "nsh";
-import { Button, cx, Icon, toast } from "../../ui";
+import { Button, cx, editableFocus, Icon, toast } from "../../ui";
 import {
   attempt,
   draft,
@@ -17,8 +17,9 @@ import {
   type ChatProps,
 } from "../../shell/api";
 import { AttachmentStrip } from "./attachments";
-import { composing, type NewFile, type Notice, type QueuedMessage, type Stashed, type Suggestion, type Target } from "./data";
+import { composing, provideComposing, type NewFile, type Notice, type QueuedMessage, type Stashed, type Suggestion, type Target } from "./data";
 import { Field, type FieldHandle } from "./field";
+import { fixtureComposing } from "./fixture";
 import { AttachButton, PermissionMenu, PlanSwitch, RoundButton, StopButton, UsageMeter } from "./footer";
 import { deliveryFor, LARGE_PASTE, tooLong } from "./logic";
 import { ModelPicker } from "./model-picker";
@@ -30,6 +31,8 @@ import { StashButton } from "./stash";
 import { appendDraft, composerState, frontRequest, typingGate } from "./state";
 import { Strip } from "./strip";
 import { SuggestionList, suggestions } from "./suggestions";
+
+provideComposing(fixtureComposing);
 
 /** A lost connection is mentioned after this long: most come back sooner. */
 const OFFLINE_AFTER = 2_000;
@@ -106,12 +109,29 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
     out.send(intent);
   };
 
+  // An open chat is ready to be written to, or its request to be answered.
+  queueMicrotask(() => {
+    if (untracked(editableFocus)) return;
+    if (card && untracked(front)) card.focus();
+    else focusField();
+  });
+
   const attach = (files: readonly NewFile[]) => {
     if (question()) {
       toast({ type: "info", title: "This question takes text only" });
       return;
     }
     void attempt("Could not attach the file", data.attach(files));
+  };
+  /** A pasted key never stands in the text: a private file does. */
+  const secure = async (pasted: string) => {
+    const asText = { label: "Paste it as text", onPress: () => field?.insert(pasted) };
+    try {
+      field?.insert(await data.secure(pasted));
+      toast({ type: "info", title: "The key is kept out of the chat", description: "This chat's commands can read it from a private file for 24 hours." });
+    } catch (error) {
+      toast({ type: "error", title: "The key was not pasted", description: error instanceof Error ? error.message : String(error), actions: [asText] });
+    }
   };
   const onPaste = (paste: PasteEvent, plain: boolean) => {
     if (plain) return false;
@@ -120,6 +140,10 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
     // A program that copies a picture and its text means the text.
     if (files.length > 0 && !(paste.text && paste.uris.length === 0)) {
       attach(files);
+      return true;
+    }
+    if (!question() && data.hasKey(paste.text)) {
+      void secure(paste.text);
       return true;
     }
     if (paste.text.length < LARGE_PASTE || question()) return false;
@@ -162,13 +186,11 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
   const stash = async () => {
     const text = untracked(() => draft(key));
     setDraft(key, "");
-    const done = await attempt("Could not put the prompt aside", data.stash(text).then(() => true));
-    if (!done) appendDraft(key, text);
+    if (!(await attempt("Could not put the prompt aside", data.stash(text)))) appendDraft(key, text);
     focusField();
   };
   const unstash = async (entry: Stashed) => {
-    const text = await attempt("Could not take the prompt back", data.unstash(entry.id));
-    if (text) appendDraft(key, text);
+    await attempt("Could not take the prompt back", data.unstash(entry.id).then((text) => text && appendDraft(key, text)));
     queueMicrotask(() => {
       focusField();
       field?.toEnd();
@@ -209,6 +231,12 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
   const stopping = () => data.turn().phase === "stopping" && !data.turn().stopTimedOut;
   const hasContent = () => (literal() ? text().trim() !== "" : out.hasContent());
   const refuses = () => approvals().length > 0 && draft(key).trim() !== "";
+  const hint = () => {
+    const asked = front();
+    if (asked?.plan) return "Say what to change in the plan";
+    if (approvals().length === 0) return "Ask anything. @ files, $ skills, / commands";
+    return approvals()[0]!.approval!.supportsFeedback ? "Decline and say what to do instead" : "Decline and send a message instead";
+  };
   const button = computed((): { icon: Parameters<typeof RoundButton>[0]["icon"]; label: string; hint: string; disabled: boolean } | null => {
     const flow = question();
     if (flow) return { icon: flow.last() ? "check" : "arrow-right", label: flow.last() ? (flow.count() > 1 ? "Submit answers" : "Submit answer") : "Next question", hint: flow.last() ? "Send the answer" : "Next question", disabled: !flow.complete() || state.answered().has(front()!.id) || !data.connected() };
@@ -277,7 +305,7 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
         <Requests data={data} state={state} requests={waiting()} fieldFocused={fieldFocused()} onCard={(made) => (card = made)} />
         <View
           ref={(made: ViewRef) => box.set(made)}
-          onLayout={(event) => width.set(event.bounds.width)}
+          onLayout={(event) => width.set(event.bounds.size.width)}
           class={cx("rounded-2xl border bg-card", fieldFocused() ? "border-ring/50" : "border-border")}
         >
           <If when={!literal()}>
@@ -299,7 +327,7 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
                   field = made;
                   if (made && focused) queueMicrotask(made.focus);
                 }}
-                placeholder={question()?.placeholder() ?? "Ask anything. @ files, $ skills, / commands"}
+                placeholder={question()?.placeholder() ?? hint()}
                 accessibilityLabel={question() ? "Your answer" : "Message"}
                 readOnly={question() !== null && !question()!.question().allowCustomAnswer}
                 requiresModifier={setting("composerRequiresModifier")}
@@ -359,7 +387,19 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
               {target.chat ? <PermissionMenu data={data} size="sm" disabled={false} onClosed={focusField} /> : null}
             </If>
             {running() ? <StopButton stopping={stopping()} disabled={stopping() || !data.connected()} onPress={stop} /> : null}
-            {button() ? (
+            {button() && question() ? (
+              <Button
+                variant="default"
+                size="sm"
+                label={state.answered().has(front()!.id) ? "Submitting…" : button()!.label}
+                hint={button()!.disabled ? undefined : button()!.hint}
+                disabled={button()!.disabled}
+                onPress={() => {
+                  send("send");
+                  focusField();
+                }}
+              />
+            ) : button() ? (
               <RoundButton
                 icon={button()!.icon}
                 label={button()!.label}

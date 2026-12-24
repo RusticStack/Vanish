@@ -288,6 +288,7 @@ export interface SidebarData {
   setProjectPinned(project: string, pinned: boolean): Promise<void>;
 }
 
-// Made here and not at the first read: it would end with the component that read first.
-const data: SidebarData = fixtureSidebar();
-export const sidebarData = () => data;
+let data: SidebarData | null = null;
+
+/** Made at the first use: while modules load there is no client yet. */
+export const sidebarData = () => (data ??= fixtureSidebar());

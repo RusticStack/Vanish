@@ -1,6 +1,7 @@
 // What the agent asks, above the text field: one request in front, the others a step away.
-import { cleanup, computed, Text, untracked, View, type JSX, type ViewRef } from "nsh";
-import { Button } from "../../ui";
+import { cleanup, computed, createMotion, Text, untracked, View, type JSX, type ViewRef } from "nsh";
+import { Button as Press } from "nsh/base";
+import { Button, cx, focusRing, Icon } from "../../ui";
 import { navigate, type ChatRef } from "../../shell/api";
 import { ApprovalCard } from "./approval";
 import type { AgentRequest, Composing } from "./data";
@@ -39,6 +40,7 @@ export function Requests(props: {
     const count = props.requests.length;
     props.state.front.set(props.requests[(untracked(at) + by + count) % count]!.id);
   };
+  const folded = () => props.state.folded() !== null && props.state.folded() === front()?.id;
   const keyFor = (index: number) => (props.fieldFocused ? `alt+${index + 1}` : String(index + 1));
   return (
     <Each of={front() ? [front()!] : []} key={(request) => request.id}>
@@ -48,7 +50,8 @@ export function Requests(props: {
             props.onCard(card);
             cleanup(() => props.onCard(null));
           }}
-          class="mx-5.5 overflow-hidden rounded-t-2xl border border-b-0 border-border bg-card transition duration-150 starting:opacity-0 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+          style={createMotion({ enter: "fadeIn", duration: 150 }).style}
+          class="mx-5.5 overflow-hidden rounded-t-2xl border border-b-0 border-border bg-card focus-visible:ring-2 focus-visible:ring-ring"
           focusable
           accessible={false}
           role="group"
@@ -78,13 +81,29 @@ export function Requests(props: {
               ) : null}
             </View>
           ) : null}
-          <RequestBody
-            data={props.data}
-            state={props.state}
-            request={request()}
-            disabled={request().problem !== null || !props.data.connected() || props.state.answered().has(request().id)}
-            keyFor={keyFor}
-          />
+          {folded() ? (
+            <Press
+              class={cx("min-h-9 flex-row items-center gap-2 px-3 hover:bg-accent", focusRing)}
+              expanded={false}
+              accessibilityLabel={`${kindName(request())}, show`}
+              onPress={() => props.state.folded.set(null)}
+            >
+              <Text class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{kindName(request())}</Text>
+              <Text class="text-xs text-muted-foreground">Waiting for you</Text>
+              <Icon name="chevron-up" size="sm" />
+            </Press>
+          ) : null}
+          {/* Kept while folded: a secret half typed is nowhere else. */}
+          <View class={folded() ? "hidden" : ""}>
+            <RequestBody
+              data={props.data}
+              state={props.state}
+              request={request()}
+              disabled={folded() || request().problem !== null || !props.data.connected() || props.state.answered().has(request().id)}
+              keyFor={keyFor}
+              onFold={() => props.state.folded.set(request().id)}
+            />
+          </View>
         </View>
       )}
     </Each>

@@ -5,7 +5,7 @@ use crate::json;
 use crate::lit;
 #[allow(unused_imports)]
 use crate::*;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 string_enum! {
 pub enum DesktopUpdateChannelSchema {
@@ -14,7 +14,7 @@ Nightly = "nightly",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopUpdateStateSchema {
     pub enabled: bool,
@@ -82,7 +82,7 @@ Other = "other",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopUpdateReleaseNoteSchema {
     pub version: String,
@@ -123,7 +123,7 @@ Install = "install",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopUpdateStateSchemaTrackMismatch {
     pub build_channel: DesktopUpdateChannelSchema,

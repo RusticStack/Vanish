@@ -1,6 +1,8 @@
 // The window: sidebar, main area, right panel, and what floats over them.
 import { effect, reduceMotion, signal, untracked, View, windowSize, UrlScheme } from "nsh";
 import { Application, focusedWindow, titleBar } from "nsh/desktop";
+import { SshPrompts } from "../features/settings/connections/ssh-prompts";
+import { FirstRun } from "../features/settings/first-run/first-run";
 import { Sheet, Split, SplitPanel, Toaster } from "../ui";
 import { Intro, QuickIntro } from "./brand/Intro";
 import { client } from "./client";
@@ -13,12 +15,14 @@ import { currentChat, navigate } from "./navigation";
 import { focusMain, useNotifications } from "./notify";
 import { closePalette, Palette } from "./Palette";
 import { panel, setPanelOpen } from "./panels";
+import { ThreadsHost } from "./projects";
 import { RightPanel } from "./RightPanel";
 import { useSession } from "./session";
 import { loadSettings, setSetting, setting, settingsLoaded } from "./settings";
 import { useShellCommands } from "./shell-commands";
 import { SidebarFrame } from "./SidebarFrame";
 import { Slot } from "./Slot";
+import { useAppearance } from "./appearance";
 import { useZoom } from "./zoom";
 
 // Below this width the right panel lies over the app instead of beside it.
@@ -60,6 +64,7 @@ function StartAnimation() {
       if (!setting("introSeen")) {
         show.set(still ? "still" : "first");
         setSetting("introSeen", true);
+        setSetting("firstRunPending", true);
       } else if (!still) show.set("quick");
     });
   });
@@ -68,6 +73,9 @@ function StartAnimation() {
     <>
       {show() === "first" || show() === "still" ? <Intro still={show() === "still"} onDone={done} /> : null}
       {show() === "quick" ? <QuickIntro onDone={done} /> : null}
+      <If when={setting("firstRunPending") && show() !== "first" && show() !== "still"}>
+        <FirstRun />
+      </If>
     </>
   );
 }
@@ -78,6 +86,7 @@ export function Shell() {
   useShortcuts();
   useHeldKeys();
   useZoom();
+  useAppearance();
   useNotifications();
   useLinks();
   useReadMarks();
@@ -124,9 +133,11 @@ export function Shell() {
         </View>
       </Sheet>
       <Palette />
+      <ThreadsHost />
       <DialogHost />
       <Toaster />
       <StartAnimation />
+      <SshPrompts />
     </View>
   );
 }

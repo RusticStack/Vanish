@@ -1,6 +1,8 @@
 //! The accounts of the settings. Replaces `ProviderInstanceRegistryHydration.ts` and the decoding
 //! in `ProviderInstanceRegistry.ts`.
 
+use std::path::{Path, PathBuf};
+
 use indexmap::IndexMap;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -222,6 +224,19 @@ impl Instance {
             settings,
             enabled,
         })
+    }
+
+    /// The folder of the user's own `agy` and the name of its data folder, for an account that uses
+    /// it in place.
+    #[must_use]
+    pub fn shared_antigravity(&self, home: &Path) -> Option<(PathBuf, String)> {
+        let text = |name: &str| {
+            let text = self.config.config.as_ref()?.get(name)?.as_str()?.trim();
+            (!text.is_empty()).then(|| text.to_owned())
+        };
+        let folder = crate::env::expand_home(&text("geminiDir")?, home);
+        let data = text("appDataDir").unwrap_or_else(|| vanish_acp::Home::USER_DATA_DIR.to_owned());
+        Some((folder, data))
     }
 
     /// Whether the change from `self` to `next` leaves running sessions valid: only names,

@@ -29,7 +29,7 @@ NotAFileRequest = "not_a_file_request",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SecretRequestAnswerInput {
     pub thread_id: ThreadId,
@@ -46,7 +46,7 @@ Reference(SecretRequestAnswerInputAnswerReference) = Some("reference"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SecretRequestAnswerInputAnswerSave {
     pub r#type: lit::Save,
@@ -54,7 +54,7 @@ pub struct SecretRequestAnswerInputAnswerSave {
     pub secret: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SecretRequestAnswerInputAnswerSave2 {
     pub r#type: lit::Save,
@@ -62,20 +62,20 @@ pub struct SecretRequestAnswerInputAnswerSave2 {
     pub values: IndexMap<String, String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SecretRequestAnswerInputAnswerDecline {
     pub r#type: lit::Decline,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SecretRequestAnswerInputAnswerReference {
     pub r#type: lit::Reference,
     pub reference: SecretReference,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SecretRequestError {
     #[serde(rename = "_tag")]
@@ -102,7 +102,7 @@ pub enum SecretStorePastedInput {
     Reference(SecretStorePastedInputReference),
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SecretStorePastedInputValue {
     pub thread_id: ThreadId,
@@ -110,14 +110,14 @@ pub struct SecretStorePastedInputValue {
     pub value: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SecretStorePastedInputReference {
     pub thread_id: ThreadId,
     pub reference: SecretReference,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SecretStorePastedResult {
     pub file: String,
