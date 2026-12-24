@@ -27,6 +27,7 @@ Options of serve:
   --port PORT          The port on 127.0.0.1 and the Tailscale address (default: 8264, 0 for any)
   --socket PATH        Listen on this socket file only (Linux)
   --stop-with-parent   Also stop when standard input closes
+  --service            A service of this computer runs it: it goes on when the app quits
 
 Options of browser setup:
   --base-dir FOLDER    The data folder of the server that the browser is for
@@ -97,6 +98,7 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
             "--socket" if cfg!(unix) => options.socket = Some(PathBuf::from(value()?)),
             "--socket" => return Err("--socket works on Linux only.".to_owned()),
             "--stop-with-parent" => with_parent = true,
+            "--service" => options.is_service = true,
             "--help" | "-h" => return Ok(Command::Help),
             _ => return Err(format!("Unknown option: {name}")),
         }

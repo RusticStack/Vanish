@@ -184,6 +184,65 @@ fn a_webhook_starts_a_chat_for_a_caller_who_only_knows_its_address() {
 }
 
 #[test]
+fn the_app_learns_what_stops_when_it_quits() {
+    let folders = Folders::new();
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    let effects = |peer: &Peer| {
+        let began = Instant::now();
+        let effects = peer.call::<m::ServerGetQuitEffects>(json!({})).unwrap();
+        assert!(began.elapsed() < Duration::from_millis(200), "{:?}", began.elapsed());
+        effects
+    };
+    let nothing = json!({
+        "service": false, "agents": 0, "schedules": 0, "workflows": 0, "watches": 0, "devices": 0,
+    });
+    assert_eq!(effects(&peer), nothing);
+
+    peer.create_project(&folders.path("project"));
+    peer.create_chat("bench-stream");
+    peer.say("Take your time");
+    let pull = json!({ "host": "github.com", "repository": "acme/harbor", "number": 7 });
+    for (number, mut command) in [
+        json!({
+            "type": "thread.pull-request.link",
+            "url": "https://github.com/acme/harbor/pull/7",
+            "source": "manual",
+        }),
+        json!({ "type": "thread.pull-request.watch", "watching": true }),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        command["threadId"] = json!("thread-one");
+        command["commandId"] = json!(format!("command:pull-{number}"));
+        command.as_object_mut().unwrap().extend(pull.as_object().unwrap().clone());
+        peer.call::<m::DispatchCommand>(command).unwrap();
+    }
+    peer.call::<m::ScheduledTasksUpsert>(json!({
+        "title": "Nightly",
+        "prompt": "Look around.",
+        "enabled": true,
+        "schedule": { "type": "interval", "everyMs": 86_400_000 },
+        "projectId": "project-one",
+        "workspaceStrategy": { "type": "root" },
+        "modelSelection": model("reply"),
+        "runtimeMode": "full-access",
+        "interactionMode": "default",
+    }))
+    .unwrap();
+    let phone = Peer::connect(&program);
+    let mut expected = nothing;
+    for name in ["agents", "schedules", "watches", "devices"] {
+        expected[name] = json!(1);
+    }
+    assert_eq!(effects(&peer), expected);
+    phone.client.shutdown();
+    wait("the phone stays connected", || (effects(&peer)["devices"] == 0).then_some(()));
+    program.end();
+}
+
+#[test]
 fn a_server_that_ends_in_a_turn_leaves_no_turn_that_runs() {
     let folders = Folders::new();
     let program = folders.start();
