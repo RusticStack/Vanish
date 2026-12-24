@@ -76,7 +76,7 @@ test("a status that is not read yet, or cannot be read, does not hide the card's
   await sample(app, { unread: false, statusError: "fatal: bad object HEAD" });
   await app.waitFor("label:Loading totals", { state: "gone" });
   await app.press("role:button[Git action options]");
-  await app.waitFor("fatal: bad object HEAD");
+  await app.waitFor("text:fatal: bad object HEAD");
 });
 
 test("a repository without a remote commits and cannot push", async () => {
