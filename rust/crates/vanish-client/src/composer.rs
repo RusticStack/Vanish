@@ -54,7 +54,9 @@ pub use models::{
 };
 pub use notices::{Action, Detail, Notice, Tone, blocked, notices};
 pub use queue::{QueuedMessage, SendNow, queue, send_now};
-pub use records::{DraftContext, LinkedThread, linked_threads, message_text, title_seed};
+pub use records::{
+    DraftContext, LinkedThread, linked_threads, message_text, thread_link, title_seed,
+};
 pub use requests::{
     AgentRequest, Approval, ApprovalOption, Ask, HandoffPlace, HandoffProject, ProposedPlan,
     Question, QuestionChoice, QuestionSet, SecretAsk, SecretField, asking_children, child_requests,

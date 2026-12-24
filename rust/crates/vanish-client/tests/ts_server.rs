@@ -292,6 +292,7 @@ fn new_chat(project: &str, thread: &str, scenario: &str) -> SendMessage {
             runtime_mode,
             interaction_mode: contracts::ProviderInteractionMode::Default,
             workspace: Workspace::Root { branch: None },
+            group: None,
         }),
         ..say(thread, "Show me what you can do")
     }
