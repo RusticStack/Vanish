@@ -11,10 +11,10 @@ pub(crate) mod isolation;
 pub mod launches;
 mod prompt;
 pub(crate) use prompt::delegated_completion_text;
-mod start_context;
-mod turn_start;
 mod rollback;
+mod start_context;
 mod title;
+mod turn_start;
 pub mod worker;
 
 use std::sync::Arc;
