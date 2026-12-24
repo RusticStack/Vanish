@@ -2,6 +2,7 @@
 
 mod assets;
 mod automation;
+mod commands;
 mod config;
 mod discovery;
 mod files;
@@ -9,6 +10,7 @@ mod folders;
 mod git;
 pub(crate) mod machine;
 mod orchestration;
+mod projects;
 mod secrets;
 mod setup;
 mod source_control;
@@ -197,6 +199,15 @@ pub(crate) fn call(
             many!(SubscribeDiscoveredLocalServers, machine::local_servers)
         }
         Method::PreviewStopLocalServer => one!(PreviewStopLocalServer, machine::stop_local_server),
+        Method::ProjectsMutate => one!(ProjectsMutate, projects::mutate),
+        Method::ProjectsEnsureScratch => one!(ProjectsEnsureScratch, projects::ensure_scratch),
+        Method::ProjectsCreateNew => one!(ProjectsCreateNew, projects::create_new),
+        Method::ProjectsCreateFromThread => {
+            one!(ProjectsCreateFromThread, projects::from_thread)
+        }
+        Method::ProjectCloneStart => one!(ProjectCloneStart, projects::start_clone),
+        Method::ThreadsMoveWorkspace => one!(ThreadsMoveWorkspace, projects::move_workspace),
+        Method::DispatchCommand => one!(DispatchCommand, commands::dispatch),
         Method::ForceStopThread => one!(ForceStopThread, orchestration::force_stop),
         Method::StopWorkflow => one!(StopWorkflow, orchestration::stop_workflow),
         Method::GetNativeChildWork => one!(GetNativeChildWork, orchestration::native_child_work),

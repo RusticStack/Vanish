@@ -10,11 +10,14 @@ use http::{Request, Response};
 use hyper::body::Incoming;
 use serde_json::Value;
 use tokio::sync::Notify;
+use tokio::sync::broadcast::error::RecvError;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use vanish_assets::Assets;
+use vanish_core::dispatch::Dispatcher;
 use vanish_core::effects::Effects;
 use vanish_core::model::SettingsSource as _;
+use vanish_core::recovery;
 use vanish_core::store::Store;
 use vanish_db::{Database, LockError, OwnerLock};
 use vanish_git::checkpoint::Checkpoints;
@@ -23,6 +26,7 @@ use vanish_github::{GhProgram, GitHub};
 use vanish_http::secrets::{SecretError, SecretStore};
 use vanish_http::{Body, Limits, ListenError, ServerOptions};
 use vanish_machine::{Editors, HostResources, LocalServers, Processes};
+use vanish_projects::{Projects, Workspaces};
 use vanish_settings::cleanup::StorageCleanup;
 use vanish_settings::keybindings::Keybindings;
 use vanish_settings::ownership::{self, Published, RuntimeState};
@@ -34,6 +38,7 @@ use vanish_usage::Usage;
 use vanish_workflows::tasks::ScheduledTasks;
 use vanish_workflows::time::SystemClock;
 use vanish_workflows::workflow::{self, Workflows};
+use vanish_workspace::identity::RepositoryIdentities;
 
 use crate::background::Background;
 use crate::core::Core;
@@ -44,6 +49,7 @@ use crate::environment::Environment;
 use crate::host::assets::AssetHost;
 use crate::host::cleanup::CleanupHost;
 use crate::host::core::{CoreHost, Policy, Preparing};
+use crate::host::projects::{Overrides, ProjectsHost};
 use crate::host::records::{CurrentSettings, Records};
 use crate::host::secret_requests::SecretRequests;
 use crate::host::source::Source;
@@ -51,14 +57,18 @@ use crate::host::task_folders;
 use crate::host::terminals::TerminalHost;
 use crate::host::usage::UsageHost;
 use crate::host::workflows::WorkflowHost;
+use crate::intake::Intake;
 use crate::lifecycle::Lifecycle;
 use crate::methods::machine::Machine;
+use crate::replay::{self, Replay};
 use crate::rpc::{Connection, blocking};
 use crate::stopping::Stopping;
 use crate::{VERSION, logs};
 
 /// How long background work may take to end.
 const TASKS_END_WITHIN: Duration = Duration::from_secs(2);
+/// How long agents may take to end. Windows gives a program about five seconds in all.
+const SESSIONS_END_WITHIN: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
@@ -137,6 +147,12 @@ pub(crate) struct Server {
     pub(crate) database: DatabaseCare,
     pub(crate) diffs: Diffs,
     pub(crate) stopping: Stopping,
+    pub(crate) intake: Intake,
+    pub(crate) projects: Projects,
+    pub(crate) workspaces: Workspaces,
+    pub(crate) identities: Arc<RepositoryIdentities>,
+    /// The made-up agent for tests is offered.
+    pub(crate) replay: bool,
     pub(crate) secrets: Arc<SecretRequests>,
     pub(crate) asked_to_end: Notify,
     pub(crate) scheduled: ScheduledTasks,
@@ -310,6 +326,13 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         &paths.secrets_dir,
     );
     let core = Core::new(&records, &disk);
+    let replay = environment_variable(replay::ENV).is_some_and(|value| value == "1");
+    if replay {
+        match Replay::new(core.env.clone()) {
+            Ok(agent) => core.sessions.use_adapters(vec![Arc::new(agent)]),
+            Err(error) => tracing::error!(%error, "the replay agent is not offered"),
+        }
+    }
     let secrets = Arc::new(SecretRequests::new(
         stored.store,
         paths.secrets_dir.clone(),
@@ -407,12 +430,12 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         setup_scripts: SetupScripts::new(terminals.clone(), stop.clone()),
         stop: stop.clone(),
     };
-    let policy = Policy {
+    let policy = Arc::new(Policy {
         folders: host.folders(),
         runtime: tokio::runtime::Handle::current(),
         // Until the accounts say otherwise: empty means every mode.
         modes: Arc::new(|_| Vec::new()),
-    };
+    });
     let effects = core.effects(&disk, Arc::new(host), policy);
     let cleanup = StorageCleanup::new(
         Arc::new(CleanupHost {
@@ -429,6 +452,29 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         environment.home.clone(),
         ForeignFolders::detect(&environment.home, &environment_variable),
     );
+    let setups = WorktreeSetups::default();
+    let identities = Arc::new(RepositoryIdentities::new(Arc::clone(&disk.runner)));
+    let projects = Projects::new(vanish_projects::Deps {
+        store: records.store.clone(),
+        commands: Arc::clone(&core.dispatcher) as _,
+        settings: Arc::new(Overrides(Arc::clone(&settings))),
+        host: Arc::new(ProjectsHost {
+            identities: Arc::clone(&identities),
+            favicons: Arc::clone(assets.favicons()),
+            restorer: Arc::clone(&disk.restorer),
+            setups: setups.clone(),
+            scheduled: scheduled.clone(),
+            source: Arc::clone(&source.host),
+        }),
+        git: disk.git.clone(),
+        home: records.home_text(),
+    });
+    let workspaces = Workspaces::new(
+        projects.clone(),
+        Arc::clone(&disk.runner),
+        vanish_workspace::paths::text(&paths.base_dir),
+        tokio::runtime::Handle::current(),
+    );
     let server = Arc::new(Server {
         cleanup,
         database: DatabaseCare::new(records.clone()),
@@ -436,6 +482,15 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             env: core.env.clone(),
             sessions: Arc::clone(&core.sessions),
             commands: Arc::clone(&core.dispatcher) as _,
+        },
+        replay,
+        projects,
+        workspaces,
+        identities,
+        intake: Intake {
+            records: records.clone(),
+            dispatcher: Dispatcher::clone(&core.dispatcher),
+            assets: assets.clone(),
         },
         diffs: Diffs {
             store: records.store.clone(),
@@ -464,10 +519,16 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         tasks: TaskTracker::new(),
         stop,
         effects,
-        setups: WorktreeSetups::default(),
+        setups,
         connections: AtomicU64::new(1),
     });
     watch_files(&server);
+    // Before anybody can ask for a turn, or it would end what they just started.
+    let recovered = recovery::at_start(&server.core.env).await?;
+    if recovered.threads > 0 {
+        tracing::info!(?recovered, "took up what the last run left");
+    }
+    start_core(&server);
     server.spawn(vanish_workflows::run_timer(
         server.scheduled.clone(),
         server.workflows.clone(),
@@ -529,6 +590,29 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         published,
         owner,
     })
+}
+
+/// What follows from commands, once recovery has run.
+fn start_core(server: &Arc<Server>) {
+    let effects = server.effects.clone();
+    server.spawn(async move {
+        if let Err(error) = effects.run().await {
+            tracing::error!(%error, "work queued by commands does not run any more");
+        }
+    });
+    let reactors = Arc::clone(&server.core.reactors);
+    server.spawn(async move {
+        if let Err(error) = reactors.run().await {
+            tracing::error!(%error, "reactions to what agents do have stopped");
+        }
+    });
+    let reactors = Arc::clone(&server.core.reactors);
+    let mut changes = server.settings.subscribe();
+    server.spawn(async move {
+        while !matches!(changes.recv().await, Err(RecvError::Closed)) {
+            reactors.settings_changed();
+        }
+    });
 }
 
 /// Settings and shortcuts may be edited by hand while the server runs.
@@ -596,6 +680,20 @@ impl Running {
             .is_err()
         {
             tracing::warn!(left = server.tasks.len(), "background work did not end in time");
+        }
+        // No effect runs any more, and the sessions still live.
+        if let Err(error) = recovery::prepare_for_shutdown(&server.core.env).await {
+            tracing::error!(%error, "running turns will not go on after the restart");
+        }
+        let sessions = &server.core.sessions;
+        if tokio::time::timeout(SESSIONS_END_WITHIN, sessions.shutdown())
+            .await
+            .is_err()
+        {
+            tracing::warn!("some agents did not end in time");
+        }
+        if let Err(error) = recovery::after_shutdown(&server.core.env).await {
+            tracing::error!(%error, "could not record the end of running turns");
         }
         server.source.shutdown();
         server.terminals.shutdown().await;

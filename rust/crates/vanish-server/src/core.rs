@@ -1,25 +1,39 @@
 //! The core of the server: sessions, commands and effects over the one store.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
+use vanish_contracts::ThreadId;
 use vanish_core::Env;
-use vanish_core::decide::policy::LiveRuntimePolicy;
-use vanish_core::dispatch::Dispatcher;
+use vanish_core::decide::policy::{LiveRuntimePolicy, PolicyHost};
+use vanish_core::dispatch::{Completions, Dispatcher};
 use vanish_core::effects::{Effects, Host};
 use vanish_core::ids::RandomIds;
+use vanish_core::model::{BoxFuture, Error};
+use vanish_core::react::Reactors;
 use vanish_core::sessions::Sessions;
 use vanish_core::streams::{CoreStreams, Live};
 use vanish_git::checkpoint::Checkpoints;
 
 use crate::disk::Disk;
-use crate::host::core::Policy;
 use crate::host::records::{Clock, Records};
+
+/// Wakes a parent with its finished tasks.
+struct Offers(Arc<Reactors>);
+
+impl Completions for Offers {
+    fn offer<'a>(&'a self, parent_thread_id: &'a ThreadId) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(self.0.offer_delegated_completions(parent_thread_id))
+    }
+}
 
 pub(crate) struct Core {
     pub(crate) env: Env,
     pub(crate) sessions: Arc<Sessions>,
     pub(crate) dispatcher: Arc<Dispatcher>,
     pub(crate) streams: CoreStreams,
+    pub(crate) reactors: Arc<Reactors>,
+    /// The dispatcher only borrows it.
+    _offers: Arc<Offers>,
 }
 
 impl Core {
@@ -34,22 +48,34 @@ impl Core {
         let live = Arc::new(Live::default());
         let sessions = Sessions::new(env.clone(), Arc::clone(&live), Vec::new());
         sessions.use_git(disk.driver.clone());
+        let dispatcher = Arc::new(Dispatcher::new(env.clone(), Arc::clone(&sessions)));
+        let reactors = Arc::new(Reactors::new(
+            env.clone(),
+            Arc::clone(&sessions),
+            Arc::clone(&dispatcher),
+        ));
+        let offers = Arc::new(Offers(Arc::clone(&reactors)));
+        let borrowed: Weak<dyn Completions> = Arc::downgrade(&(Arc::clone(&offers) as _));
+        dispatcher.use_completions(borrowed);
         Self {
-            dispatcher: Arc::new(Dispatcher::new(env.clone(), Arc::clone(&sessions))),
+            dispatcher,
+            reactors,
+            _offers: offers,
             streams: CoreStreams::new(env.clone(), live),
             sessions,
             env,
         }
     }
 
-    pub(crate) fn effects(&self, disk: &Disk, host: Arc<dyn Host>, policy: Policy) -> Effects {
+    pub(crate) fn effects(&self, disk: &Disk, host: Arc<dyn Host>, policy: Arc<dyn PolicyHost>) -> Effects {
+        self.dispatcher.use_policy_host(Arc::clone(&policy));
         let settings = Arc::clone(&self.env.settings);
         Effects::new(
             self.env.clone(),
             Arc::clone(&self.sessions),
             Arc::clone(&self.dispatcher) as _,
             host,
-            Arc::new(LiveRuntimePolicy::new(settings).with_host(Arc::new(policy))),
+            Arc::new(LiveRuntimePolicy::new(settings).with_host(policy)),
             Checkpoints::new(disk.git.clone()),
             disk.git.clone(),
         )
