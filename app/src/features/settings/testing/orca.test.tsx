@@ -20,7 +20,7 @@ test("a chat that is open in Orca is only taken as a copy", async () => {
   await app.waitFor("1 chat is open in Orca");
   await app.press("role:button[Chats of lantern]");
   await app.waitFor("Open in Orca now. Vanish continues a copy: both go on, and neither sees what the other writes.");
-  await app.press("role:checkbox[Take copies]");
+  await app.press("role:checkbox[Take a copy]");
   await app.waitFor("6 projects, 11 chats, 5 accounts and 2 servers");
   await app.press("role:button[Move over]");
   await app.waitFor("Added as a copy. The chat in Orca stays as it is.");

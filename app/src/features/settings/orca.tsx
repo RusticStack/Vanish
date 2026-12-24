@@ -193,7 +193,7 @@ function Items(props: { scan: OrcaScan }) {
                 : "Two programs must not write one chat. Close them in Orca and look again, or go on with copies here. The copies and the chats in Orca then no longer follow each other."}
             </Text>
           </View>
-          <Checkbox label="Take copies" checked={copying() === openChats().length} indeterminate={copying() > 0 && copying() < openChats().length} onChange={turnOpen} />
+          <Checkbox label={openChats().length === 1 ? "Take a copy" : "Take copies"} checked={copying() === openChats().length} indeterminate={copying() > 0 && copying() < openChats().length} onChange={turnOpen} />
         </View>
       </If>
       <Each of={props.scan.warnings} key={(warning) => warning}>
@@ -380,9 +380,9 @@ export function OrcaPage() {
         {data.phase() === "found" ? (
           <If when={data.scan()}>{(scan) => <Items scan={scan()} />}</If>
         ) : data.phase() === "absent" ? (
-          <EmptyState class="min-h-80" icon="folder-input" title="Orca is not on this computer" description="When it is, its projects, chats and accounts show here." actions={<Button variant="outline" icon="refresh-cw" label="Look again" onPress={look} />} />
+          <View><EmptyState class="min-h-80" icon="folder-input" title="Orca is not on this computer" description="When it is, its projects, chats and accounts show here." actions={<Button variant="outline" icon="refresh-cw" label="Look again" onPress={look} />} /></View>
         ) : data.phase() === "failed" ? (
-          <EmptyState class="min-h-80" icon="circle-alert" title="Orca could not be read" description={data.message() ?? undefined} actions={<Button variant="outline" icon="refresh-cw" label="Try again" onPress={look} />} />
+          <View><EmptyState class="min-h-80" icon="circle-alert" title="Orca could not be read" description={data.message() ?? undefined} actions={<Button variant="outline" icon="refresh-cw" label="Try again" onPress={look} />} /></View>
         ) : (
           <Looking />
         )}
