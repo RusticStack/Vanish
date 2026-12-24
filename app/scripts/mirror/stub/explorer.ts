@@ -30,10 +30,10 @@ const harbor = (): Record<string, Content> => ({
   "assets/harbor.bin": { bytes: 48_213 },
   "assets/harbor.ttf": { bytes: 206_000 },
   "assets/horn.wav": { bytes: 88_244 },
-  "assets/private.zip": { bytes: 1_204 },
-  "assets/release.zip": { bytes: 18_432 },
+  "assets/private.zip": { bytes: 277 },
+  "assets/release.zip": { bytes: 4_961 },
   "assets/tour.mp4": { bytes: 2_400_000 },
-  "data/harbor.sqlite": { bytes: 24_576 },
+  "data/harbor.sqlite": { bytes: 12_288 },
   "data/events.log": { text: Array.from({ length: 30_000 }, (_, n) => "2026-12-24T10:" + String(n % 60).padStart(2, "0") + ":00Z info job " + n + " taken by worker " + (n % 4) + ", kind mail, attempt 1").join("\n") + "\n" },
   "data/tides.csv": { text: "day,low,high,station\n" + Array.from({ length: 5000 }, (_, n) => n + "," + (n % 12) + ":" + String((n * 7) % 60).padStart(2, "0") + "," + ((n + 6) % 12) + ":" + String((n * 11) % 60).padStart(2, "0") + ",station " + (n % 9)).join("\n") + "\n" },
   "docs/locked.md": { text: "# Locked\n\nThis file may only be read.\n" },
@@ -148,14 +148,14 @@ export type ArchivePhase = "ready" | "locked" | "failed";
 export interface ArchiveInfo { phase: ArchivePhase; message?: string | null; files: number; bytes: number }
 export interface ArchiveRow { name: string; path: string; folder: boolean; bytes: number; changed?: string | null }
 export interface ArchiveEntry { text?: string | null; image?: string | null; cut: boolean }
-const packed: Record<string, Content> = { "docs/setup.md": { text: "# Setup\n\nCopy the folder and run `harbor start`.\n" }, "docs/logo.png": invented.files["assets/logo.png"] ?? { bytes: 1 }, "harbor.exe": { bytes: 412_000 }, "notes.txt": { text: "Harbor 1.4\n\n- Tides are read every ten minutes.\n- Moorings show who is late.\n" } };
+const packed: Record<string, Content> = { "docs/setup.md": { text: "# Setup\n\nCopy the folder and run `harbor start`.\n" }, "docs/logo.png": invented.files["assets/logo.png"] ?? { bytes: 1 }, "harbor.exe": { bytes: 4_120 }, "notes.txt": { text: "Harbor 1.4\n\n- Tides are read every ten minutes.\n- Moorings show who is late.\n" } };
 /** An archive of a folder on a server. */
 export class ArchiveFile {
   constructor(readonly server: string, readonly folder: string, readonly path: string) {}
   /** Loads it and reads what is inside, with a password when it asked for one. */
-  async open(password: string | null): Promise<ArchiveInfo> { await wait(5); if (this.path.endsWith("private.zip") && password !== "harbor") return { phase: "locked", message: password === null ? "This file requires a password." : "Incorrect password. Try again.", files: 0, bytes: 1_204 }; if (!(this.path in disk(this.folder))) return { phase: "failed", message: "This is not a readable ZIP archive.", files: 0, bytes: 0 }; return { phase: "ready", files: Object.keys(packed).length, bytes: disk(this.folder)[this.path]!.bytes ?? 0 }; }
+  async open(password: string | null): Promise<ArchiveInfo> { await wait(5); if (this.path.endsWith("private.zip") && password !== "harbor") return { phase: "locked", message: password === null ? "This file requires a password." : "Incorrect password. Try again.", files: 0, bytes: 277 }; if (!(this.path in disk(this.folder))) return { phase: "failed", message: "This is not a readable ZIP archive.", files: 0, bytes: 0 }; return { phase: "ready", files: this.path.endsWith("private.zip") ? 1 : Object.keys(packed).length, bytes: disk(this.folder)[this.path]!.bytes ?? 0 }; }
   /** What is in a folder of it; the top is an empty path. */
-  list(folder: string): ArchiveRow[] { const { folders, leaves } = childrenOf(packed, folder ? folder + "/" : ""); const name = (path: string) => path.split("/").pop()!; return [...folders.map((path) => ({ name: name(path), path, folder: true, bytes: 0, changed: "2026-12-20" })), ...leaves.map((path) => ({ name: name(path), path, folder: false, bytes: packed[path]!.bytes ?? packed[path]!.text?.length ?? 1_300, changed: "2026-12-20" }))]; }
+  list(folder: string): ArchiveRow[] { const all = this.path.endsWith("private.zip") ? { "notes.txt": packed["notes.txt"]! } : packed, { folders, leaves } = childrenOf(all, folder ? folder + "/" : ""); const name = (path: string) => path.split("/").pop()!, size = (path: string) => packed[path]!.bytes ?? packed[path]!.text?.length ?? 320; return [...folders.map((path) => ({ name: name(path), path, folder: true, bytes: Object.keys(all).filter((file) => file.startsWith(path + "/")).reduce((sum, file) => sum + size(file), 0), changed: null })), ...leaves.map((path) => ({ name: name(path), path, folder: false, bytes: size(path), changed: "2026-12-20" }))]; }
   /** A text or a picture inside it. */
   async show(path: string): Promise<ArchiveEntry> { await wait(5); const { text, base64 } = packed[path] ?? {}; if (base64) return { image: "data:image/png;base64," + base64, cut: false }; if (text === undefined) throw new Error("Only UTF-8 text and images can be opened inside an archive."); return { text, cut: false }; }
   dispose() {}
@@ -168,8 +168,8 @@ export interface DatabasePage { columns: string[]; rows: DatabaseCell[][] }
 export class DatabaseFile {
   constructor(readonly server: string, readonly folder: string, readonly path: string) {}
   /** Loads it and says what it holds. */
-  async open(): Promise<DatabaseInfo> { await wait(5); return { tables: [{ name: "berths", rows: 120 }, { name: "visits", rows: 0 }], bytes: 24_576, page: 50 }; }
+  async open(): Promise<DatabaseInfo> { await wait(5); return { tables: [{ name: "berths", rows: 120 }, { name: "visits", rows: 0 }], bytes: 12_288, page: 50 }; }
   /** The rows of one page of a table, counted from 0. */
-  async page(table: string, page: number): Promise<DatabasePage> { await wait(5); const cell = (text: string, note = false) => ({ text, note }); if (table === "visits") return { columns: ["id", "ship"], rows: [] }; return { columns: ["id", "name", "ship", "plan"], rows: Array.from({ length: Math.min(50, 120 - page * 50) }, (_, n) => { const id = page * 50 + n + 1; return [cell(String(id)), cell("Berth " + id), id % 4 === 0 ? cell("NULL", true) : cell("ship " + (id * 7) % 30), cell("[blob: " + (400 + id) + " bytes]", true)]; }) }; }
+  async page(table: string, page: number): Promise<DatabasePage> { await wait(5); const cell = (text: string, note = false) => ({ text, note }); if (table === "visits") return { columns: ["id", "ship"], rows: [] }; return { columns: ["id", "name", "ship", "plan"], rows: Array.from({ length: Math.min(50, 120 - page * 50) }, (_, n) => { const id = page * 50 + n + 1; return [cell(String(id)), cell("Berth " + id), id % 4 === 0 ? cell("NULL", true) : cell("ship " + (id * 7) % 30), cell("[blob: " + (8 + (id % 5)) + " bytes]", true)]; }) }; }
   dispose() {}
 }

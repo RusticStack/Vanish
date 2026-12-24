@@ -149,13 +149,13 @@ test("an archive opens its folders and files, and asks for its password", async 
   const app = await start();
   await pick(app, "assets/release.zip");
   await app.waitFor("role:grid[Archive entries]");
-  expect(app.shows("4 entries · 18 KB")).toBe(true);
-  await app.press("label:docs, 0 bytes, 2026-12-20");
+  expect(app.shows("4 entries · 5.0 KB")).toBe(true);
+  await app.press("label:docs, 369 bytes, -");
   await app.waitFor("setup.md");
   // The keyboard is at the way back, not at a row that is gone.
   await app.keyboard.press("enter");
   await app.waitFor("harbor.exe");
-  await app.press("label:docs, 0 bytes, 2026-12-20");
+  await app.press("label:docs, 369 bytes, -");
   await app.waitFor("setup.md");
   await app.press("label:setup.md, 49 bytes, 2026-12-20");
   await app.waitFor("label:Contents of setup.md");
@@ -163,7 +163,7 @@ test("an archive opens its folders and files, and asks for its password", async 
   await app.press("role:button[Back to archive]");
   await app.waitFor("setup.md");
   await app.press("role:button[Parent folder]");
-  await app.press("label:harbor.exe, 412 KB, 2026-12-20");
+  await app.press("label:harbor.exe, 4.1 KB, 2026-12-20");
   await app.waitFor("Only UTF-8 text and images can be opened inside an archive.");
 
   await pick(app, "assets/private.zip");
@@ -181,7 +181,7 @@ test("a database shows its tables page by page", async () => {
   await pick(app, "data/harbor.sqlite");
   await app.waitFor("role:table[berths]");
   expect(app.shows("1–50 of 120")).toBe(true);
-  expect(app.shows("[blob: 401 bytes]")).toBe(true);
+  expect(app.shows("[blob: 9 bytes]")).toBe(true);
   await app.press("role:button[Next rows]");
   await app.waitFor("51–100 of 120");
   await app.press("role:button[Next rows]");

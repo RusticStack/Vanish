@@ -55,14 +55,22 @@ export function AudioView(props: { document: Document }) {
   return (
     <If when={!failed()} else={<Failed message="Unable to load audio." onRetry={again} />}>
       <If when={url()} else={<LoadingFile />}>
-        {(src) => <Player src={untracked(src)} name={fileName(props.document.path)} onError={() => failed.set(true)} />}
+        {(src) => {
+          // A source it refuses throws; one that does not load is told later.
+          try {
+            return <Player player={new AudioPlayer(untracked(src))} name={fileName(props.document.path)} onError={() => failed.set(true)} />;
+          } catch {
+            queueMicrotask(() => failed.set(true));
+            return <LoadingFile />;
+          }
+        }}
       </If>
     </If>
   );
 }
 
-function Player(props: { src: string; name: string; onError: () => void }) {
-  const player = new AudioPlayer(props.src);
+function Player(props: { player: AudioPlayer; name: string; onError: () => void }) {
+  const player = untracked(() => props.player);
   const length = signal(0);
   const at = signal(0);
   const playing = signal(false);
