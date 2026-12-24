@@ -11,7 +11,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetImageDimensions {
     #[serde(deserialize_with = "de_u64")]
@@ -27,7 +27,7 @@ File(AgentAttachmentCreateUploadUrlInputFile) = Some("file"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentAttachmentCreateUploadUrlInputImage {
     #[serde(
@@ -52,7 +52,7 @@ ImageWebp = "image/webp",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentAttachmentCreateUploadUrlInputFile {
     pub r#type: lit::File,
@@ -83,7 +83,7 @@ AssetSigningKeyLoadError(AssetSigningKeyLoadError) = Some("AssetSigningKeyLoadEr
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetWorkspaceContextNotFoundError {
     #[serde(rename = "_tag")]
@@ -105,7 +105,7 @@ GithubMedia(AssetResourceGithubMedia) = Some("github-media"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetResourceWorkspaceFile {
     #[serde(rename = "_tag")]
@@ -115,7 +115,7 @@ pub struct AssetResourceWorkspaceFile {
     pub path: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetResourceMediaFile {
     #[serde(rename = "_tag")]
@@ -137,7 +137,7 @@ pub struct AssetResourceMediaFile {
     pub host_only: Option<lit::True>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetResourceDraftWorkspaceFile {
     #[serde(rename = "_tag")]
@@ -154,7 +154,7 @@ pub struct AssetResourceDraftWorkspaceFile {
     pub disposition: Option<lit::Attachment>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetResourceAttachment {
     #[serde(rename = "_tag")]
@@ -200,7 +200,7 @@ Attachment = "attachment",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetResourceToolOutputImage {
     #[serde(rename = "_tag")]
@@ -211,7 +211,7 @@ pub struct AssetResourceToolOutputImage {
     pub index: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetResourceProjectFavicon {
     #[serde(rename = "_tag")]
@@ -226,7 +226,7 @@ pub struct AssetResourceProjectFavicon {
     pub path: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetResourceNativeAppIcon {
     #[serde(rename = "_tag")]
@@ -241,7 +241,7 @@ AppPath(NativeAppIconReferenceAppPath) = Some("app-path"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeAppIconReferenceAppPath {
     #[serde(rename = "_tag")]
@@ -250,7 +250,7 @@ pub struct NativeAppIconReferenceAppPath {
     pub path: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetResourceEnvironmentThemeBackground {
     #[serde(rename = "_tag")]
@@ -259,7 +259,7 @@ pub struct AssetResourceEnvironmentThemeBackground {
     pub theme_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetResourceGithubMedia {
     #[serde(rename = "_tag")]
@@ -276,7 +276,7 @@ pub struct AssetResourceGithubMedia {
     pub repository: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetWorkspaceContextResolutionError {
     #[serde(rename = "_tag")]
@@ -285,7 +285,7 @@ pub struct AssetWorkspaceContextResolutionError {
     pub cause: Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetWorkspaceRootNormalizationError {
     #[serde(rename = "_tag")]
@@ -294,7 +294,7 @@ pub struct AssetWorkspaceRootNormalizationError {
     pub cause: Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetWorkspacePathValidationError {
     #[serde(rename = "_tag")]
@@ -303,7 +303,7 @@ pub struct AssetWorkspacePathValidationError {
     pub cause: Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetPreviewTypeValidationError {
     #[serde(rename = "_tag")]
@@ -311,7 +311,7 @@ pub struct AssetPreviewTypeValidationError {
     pub resource: AssetResource,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetWorkspaceAssetInspectionError {
     #[serde(rename = "_tag")]
@@ -320,7 +320,7 @@ pub struct AssetWorkspaceAssetInspectionError {
     pub cause: Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetWorkspaceAssetNotFoundError {
     #[serde(rename = "_tag")]
@@ -334,7 +334,7 @@ pub struct AssetWorkspaceAssetNotFoundError {
     pub checked_path: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetWorkspaceResolutionError {
     #[serde(rename = "_tag")]
@@ -343,7 +343,7 @@ pub struct AssetWorkspaceResolutionError {
     pub cause: Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetAttachmentNotFoundError {
     #[serde(rename = "_tag")]
@@ -351,7 +351,7 @@ pub struct AssetAttachmentNotFoundError {
     pub resource: AssetResource,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetProjectFaviconResolutionError {
     #[serde(rename = "_tag")]
@@ -360,7 +360,7 @@ pub struct AssetProjectFaviconResolutionError {
     pub cause: Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetProjectFaviconInspectionError {
     #[serde(rename = "_tag")]
@@ -369,7 +369,7 @@ pub struct AssetProjectFaviconInspectionError {
     pub cause: Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetProjectFaviconNotFoundError {
     #[serde(rename = "_tag")]
@@ -377,14 +377,14 @@ pub struct AssetProjectFaviconNotFoundError {
     pub resource: AssetResource,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetSourceControlMediaUrlValidationError {
     #[serde(rename = "_tag")]
     pub tag: lit::AssetGitHubMediaUrlValidationError,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetSigningKeyLoadError {
     #[serde(rename = "_tag")]
@@ -393,13 +393,13 @@ pub struct AssetSigningKeyLoadError {
     pub cause: Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetCreateUrlInput {
     pub resource: AssetResource,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetCreateUrlResult {
     #[serde(deserialize_with = "de_string_7")]
@@ -435,7 +435,7 @@ File(AttachmentCreateUploadUrlInputFile) = Some("file"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AttachmentCreateUploadUrlInputFile {
     pub r#type: lit::File,
@@ -447,7 +447,7 @@ pub struct AttachmentCreateUploadUrlInputFile {
     pub size_bytes: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AttachmentCreateUploadUrlResult {
     #[serde(deserialize_with = "de_string_4")]
@@ -458,14 +458,14 @@ pub struct AttachmentCreateUploadUrlResult {
     pub expires_at: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AttachmentDeleteInput {
     #[serde(deserialize_with = "de_string_4")]
     pub attachment_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AttachmentUploadSigningKeyError {
     #[serde(rename = "_tag")]

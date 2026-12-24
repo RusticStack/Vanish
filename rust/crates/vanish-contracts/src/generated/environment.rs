@@ -68,7 +68,7 @@ None = "none",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ExecutionEnvironmentCapabilities {
     #[serde(default, deserialize_with = "de_null_default_bool")]
@@ -681,7 +681,7 @@ pub struct ExecutionEnvironmentCapabilities {
     pub ws_ack_window: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ExecutionEnvironmentCapabilitiesFileAttachments {
     #[serde(deserialize_with = "de_u64")]
@@ -702,7 +702,7 @@ T3Launcher(ServerInstallationT3Launcher) = Some("t3-launcher"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerInstallationNpx {
     pub kind: ServerInstallationNpxKind,
@@ -716,7 +716,7 @@ Bunx = "bunx",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerInstallationNpmGlobal {
     pub kind: lit::NpmGlobal,
@@ -724,7 +724,7 @@ pub struct ServerInstallationNpmGlobal {
     pub prefix: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerInstallationT3Launcher {
     pub kind: lit::T3Launcher,
@@ -734,7 +734,7 @@ pub struct ServerInstallationT3Launcher {
     pub base_dir: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ExecutionEnvironmentDescriptor {
     pub environment_id: EnvironmentId,
@@ -764,7 +764,7 @@ pub struct ExecutionEnvironmentDescriptor {
     pub capabilities: ExecutionEnvironmentCapabilities,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ExecutionEnvironmentPlatform {
     pub os: ExecutionEnvironmentPlatformOs,
@@ -777,7 +777,7 @@ pub struct ExecutionEnvironmentPlatform {
     pub machine: Option<EnvironmentMachineKind>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct RepositoryIdentity {
     #[serde(deserialize_with = "de_string")]
@@ -827,7 +827,7 @@ pub struct RepositoryIdentity {
     pub origin: Option<RepositoryOrigin>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct RepositoryIdentityLocator {
     pub source: lit::GitRemote,
@@ -837,7 +837,7 @@ pub struct RepositoryIdentityLocator {
     pub remote_url: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct RepositoryOrigin {
     #[serde(deserialize_with = "de_string")]
@@ -856,14 +856,14 @@ pub struct RepositoryOrigin {
     pub display_name: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScopedProjectRef {
     pub environment_id: EnvironmentId,
     pub project_id: ProjectId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScopedThreadRef {
     pub environment_id: EnvironmentId,

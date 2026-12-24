@@ -64,6 +64,8 @@ user-message item it will become).
   are no pull request or issue pages; nothing else opens one.
 - `fold_containing(item_id) -> Option<FoldRef>`: open it to reveal a search hit.
 - `entry_detail(&entry)`: the text of an opened work line.
+- `item_count()`, `item(item_id)`: what it holds. `rewind_target(revert_turn_count)`: the checkpoint scope and id a
+  rewind restores.
 - `format_time(ms)`, `format_day_aware_time(ms, now)`, `format_time_with_date(ms)`, `format_duration(ms)`.
 
 Every row's `history_end_ordinal` is the value history paging uses. Event rows carry their item in `source`; only

@@ -21,7 +21,7 @@ RequestFailed = "request-failed",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpAppCallToolInput {
     pub thread_id: ThreadId,
@@ -31,7 +31,7 @@ pub struct McpAppCallToolInput {
     pub arguments: IndexMap<String, Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpAppCallToolResult {
     pub content: Vec<Value>,
@@ -52,7 +52,7 @@ pub struct McpAppCallToolResult {
     pub meta: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpAppReadResourceInput {
     pub thread_id: ThreadId,
@@ -61,13 +61,13 @@ pub struct McpAppReadResourceInput {
     pub uri: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpAppReadResourceResult {
     pub contents: Vec<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpAppRequestError {
     #[serde(rename = "_tag")]
@@ -82,7 +82,7 @@ pub struct McpAppRequestError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpAppToolInfo {
     pub callable: bool,
@@ -97,7 +97,7 @@ pub struct McpAppToolInfo {
     pub tool: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpAppToolInfoInput {
     pub thread_id: ThreadId,
@@ -106,7 +106,7 @@ pub struct McpAppToolInfoInput {
     pub name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpAppUpdateModelContextInput {
     pub thread_id: ThreadId,

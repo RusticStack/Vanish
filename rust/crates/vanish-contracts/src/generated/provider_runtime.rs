@@ -27,7 +27,7 @@ ImageView = "image_view",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadTokenUsageSnapshot {
     #[serde(deserialize_with = "de_u64")]
@@ -122,7 +122,7 @@ pub struct ThreadTokenUsageSnapshot {
     pub cost: Option<ThreadTokenUsageSnapshotCost>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadTokenUsageSnapshotCost {
     #[serde(serialize_with = "json::numbers")]
@@ -139,7 +139,7 @@ ThemedLogo(ToolActivityIconThemedLogo) = Some("themed-logo"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolActivityIconWebsite {
     #[serde(rename = "_tag")]
@@ -160,7 +160,7 @@ pub struct ToolActivityIconWebsite {
     pub favicon_url_dark: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolActivityIconNativeApp {
     #[serde(rename = "_tag")]
@@ -175,7 +175,7 @@ DisplayName(ToolActivityNativeAppReferenceDisplayName) = Some("display-name"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolActivityNativeAppReferenceAppId {
     #[serde(rename = "_tag")]
@@ -184,7 +184,7 @@ pub struct ToolActivityNativeAppReferenceAppId {
     pub app_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolActivityNativeAppReferenceDisplayName {
     #[serde(rename = "_tag")]
@@ -193,7 +193,7 @@ pub struct ToolActivityNativeAppReferenceDisplayName {
     pub display_name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolActivityIconThemedLogo {
     #[serde(rename = "_tag")]
@@ -208,7 +208,7 @@ pub struct ToolActivityIconThemedLogo {
     pub logo_url_dark: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolActivitySource {
     #[serde(deserialize_with = "de_string_5")]
@@ -235,7 +235,7 @@ pub enum TurnTokenUsage {
     Member1(TurnTokenUsageMember1),
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TurnTokenUsageMember0 {
     pub usage_scope: lit::MainAgent,
@@ -275,7 +275,7 @@ pub struct TurnTokenUsageMember0 {
     pub output_tokens: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TurnTokenUsageMember0OtherUsage {
     #[serde(deserialize_with = "de_u64")]
@@ -284,7 +284,7 @@ pub struct TurnTokenUsageMember0OtherUsage {
     pub output_tokens: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TurnTokenUsageMember1 {
     pub usage_scope: lit::MainAgent,
@@ -339,7 +339,7 @@ Unavailable = "unavailable",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct UserInputQuestion {
     #[serde(deserialize_with = "de_string_6")]
@@ -357,7 +357,7 @@ pub struct UserInputQuestion {
     pub multi_select: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct UserInputQuestionOptionsItem {
     #[serde(deserialize_with = "de_string_6")]

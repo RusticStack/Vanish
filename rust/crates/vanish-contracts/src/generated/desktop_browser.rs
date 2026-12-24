@@ -19,7 +19,7 @@ Turn(DesktopBrowserCommandTurn) = Some("turn"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopBrowserCommandCdp {
     pub r#type: lit::Cdp,
@@ -30,7 +30,7 @@ pub struct DesktopBrowserCommandCdp {
     pub message: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopBrowserCommandRelease {
     pub r#type: lit::Release,
@@ -40,7 +40,7 @@ pub struct DesktopBrowserCommandRelease {
     pub tab_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopBrowserCommandPointer {
     pub r#type: lit::Pointer,
@@ -62,7 +62,7 @@ Click = "click",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopBrowserCommandViewerSize {
     pub r#type: lit::ViewerSize,
@@ -74,7 +74,7 @@ pub struct DesktopBrowserCommandViewerSize {
     pub size: Option<DesktopBrowserCommandViewerSizeSize>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopBrowserCommandViewerSizeSize {
     #[serde(deserialize_with = "de_i64")]
@@ -83,7 +83,7 @@ pub struct DesktopBrowserCommandViewerSizeSize {
     pub height: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopBrowserCommandTurn {
     pub r#type: lit::Turn,
@@ -103,7 +103,7 @@ Recording(DesktopBrowserEventRecording) = Some("recording"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopBrowserEventAttached {
     pub r#type: lit::Attached,
@@ -113,7 +113,7 @@ pub struct DesktopBrowserEventAttached {
     pub tab_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopBrowserEventDetached {
     pub r#type: lit::Detached,
@@ -123,18 +123,9 @@ pub struct DesktopBrowserEventDetached {
     pub tab_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DesktopBrowserEventCdp {
-    pub r#type: lit::Cdp,
-    #[serde(deserialize_with = "de_string")]
-    pub thread_id: String,
-    #[serde(deserialize_with = "de_string")]
-    pub tab_id: String,
-    pub message: String,
-}
+pub type DesktopBrowserEventCdp = DesktopBrowserCommandCdp;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopBrowserEventLoadFailed {
     pub r#type: lit::LoadFailed,
@@ -148,7 +139,7 @@ pub struct DesktopBrowserEventLoadFailed {
     pub description: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopBrowserEventShown {
     pub r#type: lit::Shown,
@@ -159,7 +150,7 @@ pub struct DesktopBrowserEventShown {
     pub shown: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopBrowserEventRecording {
     pub r#type: lit::Recording,

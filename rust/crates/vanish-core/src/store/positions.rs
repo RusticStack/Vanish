@@ -47,8 +47,8 @@ pub(super) fn place(conn: &Connection, place: &Place<'_>) -> Result<u64, Error> 
     let base = || base(conn, place);
     let base = match current {
         Some((ordinal, _)) => {
-            let may_leave_range = !place.keep_existing
-                && (place.run_id.is_some() || place.run_ordinal.is_some());
+            let may_leave_range =
+                !place.keep_existing && (place.run_id.is_some() || place.run_ordinal.is_some());
             if !place.move_to_end && !may_leave_range {
                 return Ok(ordinal);
             }

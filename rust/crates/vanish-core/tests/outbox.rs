@@ -437,7 +437,11 @@ async fn settled_rows_are_pruned() {
             for index in 0..1203 {
                 add.execute(vanish_db::rusqlite::params![
                     format!("old-{index}"),
-                    if index % 2 == 0 { "succeeded" } else { "cancelled" },
+                    if index % 2 == 0 {
+                        "succeeded"
+                    } else {
+                        "cancelled"
+                    },
                     0
                 ])?;
             }
