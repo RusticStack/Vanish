@@ -882,8 +882,6 @@ export interface AgentsSummary {
 export interface SideThread {
   /** As the chat it belongs to would list it. */
   row: FamilyRow;
-  /** The provider's agent works in it alone, so it takes no messages. */
-  readOnly: boolean;
   /** The chat it belongs to. */
   parent: string;
   parentTitle?: string | null;

@@ -103,7 +103,7 @@ fn row(timeline: &Timeline, r: &Row) -> Value {
                 "author": (m.role == Role::User).then_some(match m.author {
                     Author::You => "you",
                     Author::Agent => "agent",
-                    Author::T3Code => "t3code",
+                    Author::Vanish => "vanish",
                     Author::Automation => "automation",
                 }),
                 "delivery": m.delivery.map(camel),
@@ -350,6 +350,24 @@ impl Report {
     }
 }
 
+/// The recordings call the app and its own tools by the web app's name.
+fn renamed(value: &Value) -> Value {
+    match value {
+        Value::String(text) if text == "t3code" || text == "t3-code" => json!("vanish"),
+        Value::String(text) if text.contains("T3 t") => json!(
+            text.replace("a T3 thread", "a thread")
+                .replace("T3 thread", "thread")
+                .replace("T3 tools", "Vanish tools")
+        ),
+        Value::Array(items) => items.iter().map(renamed).collect(),
+        Value::Object(fields) => fields
+            .iter()
+            .map(|(key, value)| (key.clone(), renamed(value)))
+            .collect(),
+        other => other.clone(),
+    }
+}
+
 fn compare_rows(report: &mut Report, name: &str, expected: &[Value], found: &[Value]) {
     let kinds = |rows: &[Value]| {
         rows.iter()
@@ -428,9 +446,31 @@ fn rows_match_the_web_app() {
                 }
             );
             let found: Vec<Value> = timeline.rows().iter().map(|r| row(&timeline, r)).collect();
-            let want = expected["rows"].as_array().unwrap();
+            let want: Vec<Value> = expected["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(renamed)
+                .collect();
+            let want = &want;
             compared += want.len();
             compare_rows(&mut report, &name, want, &found);
+
+            // Every message that offers a way back has a checkpoint to go back to.
+            for row in timeline.rows() {
+                if let RowKind::Message(message) = &row.kind
+                    && let Some(turn) = message.revert_turn_count
+                    && timeline.rewind_target(u64::from(turn)).is_none()
+                {
+                    report.add("rewind target", || format!("{name}: {} to {turn}", row.key));
+                }
+            }
+            let items = &projection.visible_turn_items;
+            assert_eq!(timeline.item_count(), items.len(), "{name}");
+            for item in items {
+                let found = timeline.item(item.source_item_id.as_str());
+                assert!(found.is_some_and(|found| found.item == item.item), "{name}");
+            }
 
             let working = timeline.working();
             let got = clean(json!({

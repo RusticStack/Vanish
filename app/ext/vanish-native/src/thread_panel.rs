@@ -5,7 +5,8 @@ use std::rc::Rc;
 use nsh_core::prelude::*;
 use vanish_client::composer::context_use;
 use vanish_client::contracts::{ProjectScriptIcon as Icon, ServerProvider};
-use vanish_client::panel::{editors, limits, scripts};
+use vanish_client::panel::{editors, limits};
+use vanish_client::settings::scripts;
 use vanish_client::{Changes, ChatKey, Client, ServerKey};
 
 use crate::live::{self, Listening, LiveValue};

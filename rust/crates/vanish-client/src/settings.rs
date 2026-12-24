@@ -13,6 +13,17 @@ use vanish_contracts::{ClientServerSettingsPatch, ServerSettings};
 
 use crate::{CommandError, ServerKey};
 
+pub mod archive;
+pub mod diagnostics;
+pub mod keys;
+pub mod mcp;
+pub mod project_file;
+pub mod projects;
+pub mod scripts;
+pub mod secrets;
+pub mod storage;
+pub mod tasks;
+
 #[cfg(test)]
 mod tests;
 
@@ -160,12 +171,13 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Takes what a server says now. `settings` is `None` while they are not known.
+    /// Takes what a server says now: its `ServerSettings`, as whichever struct carried them.
+    /// `settings` is `None` while they are not known.
     pub fn set_server(
         &mut self,
         key: ServerKey,
         connected: bool,
-        settings: Option<&ServerSettings>,
+        settings: Option<&impl serde::Serialize>,
     ) {
         let Some(settings) = settings.and_then(|settings| serde_json::to_value(settings).ok())
         else {

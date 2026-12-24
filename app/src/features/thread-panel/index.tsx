@@ -6,6 +6,7 @@ import { FamilySections } from "../../shell/family";
 import { chooseEditor, editorsOf, openInEditor, preferredEditor } from "../../shell/files";
 import { BranchPicker, GitSection, workspaceChoice, WorkspacePicker } from "../../shell/git";
 import { ContextMenu, EditorIcon, Icon } from "../../ui";
+import { Automations } from "./automations";
 import { followPanel, type Beside, type ThreadPanelState } from "./data";
 import { Scripts } from "./scripts";
 import { Servers } from "./servers";
@@ -91,6 +92,7 @@ export function ThreadPanel(props: Beside) {
                   {(chat) => (
                     <>
                       <If when={shows("servers")}><Servers chat={chat()} outside={panel().thisMachine} /></If>
+                      <If when={shows("automations")}><Automations chat={chat()} /></If>
                       <FamilySections chat={chat()} lineage={shows("lineage")} sideChats={shows("sideChats")} />
                     </>
                   )}

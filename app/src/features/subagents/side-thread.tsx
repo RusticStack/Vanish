@@ -1,11 +1,10 @@
-// What stands around the messages of a side chat or of an agent's chat: the line above them with
-// its state and actions, and the bar in the composer's place when it takes no messages.
+// The line above the messages of a side chat or of an agent's chat, with its state and actions.
 import { cleanup, effect, signal, Text, untracked, View, type Accessor } from "nsh";
 import { Live, SideThreadFeed, type SideThread } from "vanish-native";
 import { attempt, client, confirm, navigate, setting, type ChatRef } from "../../shell/api";
 import { addChatToMessage } from "../../shell/composer";
 import { closeSurfaces, openSurface, panel } from "../../shell/panels";
-import { Button, cx, Icon, ProviderIcon } from "../../ui";
+import { Button, cx } from "../../ui";
 import { fixtureSideThread } from "./fixture";
 import { Elapsed, inks, Mark, stopLabel, stopRow, timed } from "./parts";
 
@@ -96,27 +95,5 @@ export function SideThreadHeader(props: { chat: ChatRef; surface: string; side: 
         </View>
       )}
     </If>
-  );
-}
-
-/** In the composer's place: this chat belongs to an agent and takes no messages. */
-export function AgentBar(props: { chat: ChatRef; side: SideThread }) {
-  const row = () => props.side.row;
-  const parent = (): ChatRef => ({ server: props.chat.server, thread: props.side.parent });
-  return (
-    <View class="items-center px-6 pb-4">
-      <View class="min-h-12 w-full max-w-184 flex-row items-center gap-3 rounded-2xl border border-border bg-card py-2 pl-5 pr-2" role="group" accessibilityLabel="Subagent">
-        <View class="min-w-0 flex-1 gap-0.5">
-          <View class="flex-row items-center gap-2">
-            <If when={row().provider} else={<Icon name="bot" />}>{(provider) => <ProviderIcon provider={provider()} />}</If>
-            <Text class="min-w-0 shrink truncate text-sm font-medium text-foreground">{row().model ?? "Subagent"}</Text>
-            <If when={row().effort}>{(effort) => <Text class="shrink-0 text-sm text-muted-foreground">{effort()}</Text>}</If>
-            <AgentState side={props.side} />
-          </View>
-          <Text class="truncate text-xs text-muted-foreground">Runs on its own and takes no messages</Text>
-        </View>
-        <Button size="sm" variant="ghost" icon="arrow-up-left" label="Open parent" hint={props.side.parentTitle ?? undefined} onPress={() => navigate({ name: "chat", chat: parent() })} />
-      </View>
-    </View>
   );
 }

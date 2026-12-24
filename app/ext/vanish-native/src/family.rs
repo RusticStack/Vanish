@@ -729,8 +729,6 @@ impl AgentsFeed {
 pub struct SideThread {
     /// As the chat it belongs to would list it.
     pub row: FamilyRow,
-    /// The provider's agent works in it alone, so it takes no messages.
-    pub read_only: bool,
     /// The chat it belongs to.
     pub parent: String,
     pub parent_title: Option<String>,
@@ -776,7 +774,6 @@ fn side_thread(client: &Client, chat: &ChatKey, held: &RefCell<Belonging>) -> Op
     held.stop = subject.row.stop.clone();
     Some(SideThread {
         row: FamilyRow::from(&subject.row),
-        read_only: subject.read_only,
         parent: subject.parent.to_string(),
         parent_title: subject.parent_title,
         used: subject.used,

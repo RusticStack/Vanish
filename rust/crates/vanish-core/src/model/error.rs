@@ -2,7 +2,8 @@
 //! error type only for errors nobody else handles.
 
 use vanish_contracts::{
-    CommandId, ProjectId, ProviderInstanceId, ProviderInteractionMode, RuntimeMode, RuntimeRequestId, ThreadId,
+    CommandId, ProjectId, ProviderInstanceId, ProviderInteractionMode, RuntimeMode,
+    RuntimeRequestId, ThreadId,
 };
 
 use super::ProviderError;

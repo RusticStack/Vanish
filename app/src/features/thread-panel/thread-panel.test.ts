@@ -50,7 +50,7 @@ test("the tab Subagents lists the agents of agents and folds workflows", async (
   await app.waitFor("role:button[Check the migration]");
   await app.waitFor("4 working · 3 done · 1 failed · 8 subagents");
   await app.press("role:button[Review the public API]");
-  await app.waitFor("Runs on its own and takes no messages");
+  await app.waitFor("role:button[Open parent]");
   await app.press("role:button[Back to subagents]");
   await app.press("role:button[Check]");
   await app.waitFor("role:button[Ring buffer]", { state: "gone" });
@@ -64,4 +64,14 @@ test("beside a new chat the panel offers its folder, scripts and branch", async 
   await app.waitFor("role:button[Script actions]");
   await app.press("role:button[Toggle thread panel]");
   await app.waitFor("role:button[Script actions]", { state: "gone" });
+});
+
+test("the automations of a chat show beside it, and one can be paused", async () => {
+  const app = await start();
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("role:header[Automations]");
+  await app.press("role:switch[Pause Triage new issues]");
+  await app.waitFor("role:switch[Resume Triage new issues]");
+  await app.press("role:button[Edit Triage new issues]");
+  await app.waitFor("Edit scheduled task");
 });

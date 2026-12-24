@@ -103,7 +103,7 @@ export function fixtureAgents(chat: ChatRef): Agents {
 /** The fixture has no chats for them, but their tabs open. */
 export function fixtureSideThread(chat: ChatRef): SideThread | null {
   const about = { parent: "queue", parentTitle: "Refactor the event queue", used: true };
-  if (chat.thread === whyRing.key) return { ...about, row: whyRing, readOnly: false };
+  if (chat.thread === whyRing.key) return { ...about, row: whyRing };
   const agent = [reader, tester, asks, review, broken].find((item) => item.key === chat.thread);
-  return agent ? { ...about, row: { ...agent, depth: 0 }, readOnly: true } : null;
+  return agent ? { ...about, row: { ...agent, depth: 0 } } : null;
 }

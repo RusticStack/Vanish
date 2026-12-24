@@ -134,8 +134,8 @@ impl Text {
     /// boundary, or at any Chinese or Japanese character.
     fn is_word_start(before: char, previous: char, c: char, next: char) -> bool {
         let after_apostrophe = matches!(previous, '\'' | '’') && is_alnum(before);
-        let continues = is_alnum(previous)
-            || (is_combining_mark(previous) && is_alnum(c) && !is_spaceless(c));
+        let continues =
+            is_alnum(previous) || (is_combining_mark(previous) && is_alnum(c) && !is_spaceless(c));
         (is_alnum(c) || is_symbol(c))
             && !after_apostrophe
             && (previous == '\0'
@@ -177,7 +177,8 @@ impl Text {
         let length = self.chars.len();
         if !self.accent(end) && (end == 0 || !self.accent(end - 1)) {
             return end >= length
-                || (!self.marks_continue(end) && (!is_alnum(self.at(end)) || self.starts_word(end)));
+                || (!self.marks_continue(end)
+                    && (!is_alnum(self.at(end)) || self.starts_word(end)));
         }
         let mut start = end;
         while start > 0 && self.accent(start - 1) {
@@ -215,7 +216,13 @@ impl Text {
 
     /// Where `token` ends when it starts at `start` of `searched`. With `accents`, marks on its
     /// letters are read over.
-    fn token_end(&self, searched: &[char], start: usize, token: &[char], accents: bool) -> Option<usize> {
+    fn token_end(
+        &self,
+        searched: &[char],
+        start: usize,
+        token: &[char],
+        accents: bool,
+    ) -> Option<usize> {
         let mut at = start;
         for (index, expected) in token.iter().enumerate() {
             if accents && index > 0 && is_alnum(self.at(at.saturating_sub(1))) {
@@ -230,7 +237,13 @@ impl Text {
     }
 
     /// The places `token` sits best: as a whole word, else a word start, else inside a word.
-    fn find(&self, searched: &[char], token: &[char], accents: bool, first: bool) -> Option<(f64, Vec<usize>)> {
+    fn find(
+        &self,
+        searched: &[char],
+        token: &[char],
+        accents: bool,
+        first: bool,
+    ) -> Option<(f64, Vec<usize>)> {
         let mut quality = 0.0;
         let mut at = Vec::new();
         let head = *token.first()?;
@@ -374,12 +387,13 @@ impl Query {
         if !whole(&self.words) {
             return None;
         }
-        text.phrase(&text.plain, &self.words, self.exact).or_else(|| {
-            let folds = !(self.ascii && text.ascii) && whole(&self.folded_words);
-            folds
-                .then(|| text.phrase(&text.folded, &self.folded_words, self.exact))
-                .flatten()
-        })
+        text.phrase(&text.plain, &self.words, self.exact)
+            .or_else(|| {
+                let folds = !(self.ascii && text.ascii) && whole(&self.folded_words);
+                folds
+                    .then(|| text.phrase(&text.folded, &self.folded_words, self.exact))
+                    .flatten()
+            })
     }
 
     /// The quality of a message and where its snippet should start, or `None` when a word is
@@ -394,7 +408,9 @@ impl Query {
                 && !token.folded.is_empty()
                 && !(token.ascii && text.ascii)
                 && let Some(folded) = text.find(&text.folded, &token.folded, true, single)
-                && found.as_ref().is_none_or(|(quality, _)| folded.0 >= *quality)
+                && found
+                    .as_ref()
+                    .is_none_or(|(quality, _)| folded.0 >= *quality)
             {
                 found = Some(folded);
             }
@@ -610,7 +626,11 @@ fn shown(
 }
 
 /// Grades the candidates the index finds, keeping the best message of each thread.
-fn hits(conn: &Connection, query: &Query, projects: Option<&[ProjectId]>) -> Result<Vec<Hit>, Error> {
+fn hits(
+    conn: &Connection,
+    query: &Query,
+    projects: Option<&[ProjectId]>,
+) -> Result<Vec<Hit>, Error> {
     let quoted = |words: &[String]| {
         words
             .iter()
@@ -640,7 +660,9 @@ fn hits(conn: &Connection, query: &Query, projects: Option<&[ProjectId]>) -> Res
             "SELECT rowid FROM search WHERE search MATCH ?1 ORDER BY rowid DESC LIMIT {CANDIDATE_LIMIT}"
         )
     } else if pairs.is_empty() {
-        format!("SELECT row AS rowid FROM messages WHERE ?1 = '' ORDER BY row DESC LIMIT {SCAN_LIMIT}")
+        format!(
+            "SELECT row AS rowid FROM messages WHERE ?1 = '' ORDER BY row DESC LIMIT {SCAN_LIMIT}"
+        )
     } else {
         "SELECT rowid FROM search_cjk WHERE search_cjk MATCH ?1 ORDER BY rowid DESC".to_owned()
     };
@@ -707,8 +729,8 @@ fn hits(conn: &Connection, query: &Query, projects: Option<&[ProjectId]>) -> Res
             continue;
         }
         graded += 1;
-        let project_id = ProjectId::new(row.get::<_, String>(2)?)
-            .map_err(|error| Error::StoredRecord {
+        let project_id =
+            ProjectId::new(row.get::<_, String>(2)?).map_err(|error| Error::StoredRecord {
                 table: "threads",
                 cause: error.to_string(),
             })?;
@@ -792,7 +814,9 @@ fn usage(
         .into_iter()
         .flat_map(|opens| &opens.picks)
         .filter(|pick| now - pick.at <= PICK_WINDOW)
-        .filter(|pick| pick.query == query || (query.chars().count() >= 3 && pick.query.starts_with(query)))
+        .filter(|pick| {
+            pick.query == query || (query.chars().count() >= 3 && pick.query.starts_with(query))
+        })
         .map(|pick| (pick.query == query, pick.at))
         // The latest exact pick, else the latest the query starts.
         .max_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))

@@ -2,7 +2,6 @@
 import { computed, Text, untracked, View, windowSize, type JSX } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { Chat } from "../features/chat";
-import { Composer } from "../features/composer";
 import { SettingsActions, SettingsContent } from "../features/settings";
 import { TerminalDrawer } from "../features/terminal";
 import { ScriptCommands, ThreadPanel } from "../features/thread-panel";
@@ -12,13 +11,13 @@ import { Button, ContextMenu, Split, SplitPanel } from "../ui";
 import { client, findProject, findThread, sameChat, type ChatRef } from "./client";
 import { runCommand } from "./commands";
 import { GalleryPage } from "./GalleryPage";
-import { AgentBar, followSide } from "./family";
 import { shortcutFor } from "./keys/engine";
 import { PullRequestBadge } from "./PullRequestBadge";
 import { commandEntry } from "./menu";
 import { currentChat, route } from "./navigation";
 import { panel } from "./panels";
 import { hasNoProjects, NewThreadHero, NoProjects, ProjectMark } from "./projects";
+import { Reply } from "./Reply";
 import { ServerNotice } from "./ServerNotice";
 import { setSetting, setting } from "./settings";
 import { settingsLabel } from "./settings-nav";
@@ -180,7 +179,6 @@ const THREAD_PANEL = 280;
 
 function Body() {
   const card = () => chatTarget() !== null && setting("threadPanelOpen") && !panel().open && windowSize().width >= 1100;
-  const side = followSide(() => chatTarget()?.chat ?? null);
   return (
     <If when={bare() ? null : chatTarget()} else={<If when={bare()} else={<Page />}><NoProjects /></If>}>
       {(target) => (
@@ -201,9 +199,7 @@ function Body() {
             </Slot>
           </If>
           <Slot name="Composer">
-            <If when={side.state()?.readOnly ? side.state() : null} else={<Composer chat={target().chat} server={target().server} projectId={target().projectId} />}>
-              {(agent) => <AgentBar chat={target().chat!} side={agent()} />}
-            </If>
+            <Reply chat={target().chat} server={target().server} projectId={target().projectId} />
           </Slot>
           {/* A new chat keeps its question and composer in the middle. */}
           <If when={target().chat === null}>

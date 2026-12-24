@@ -2,4 +2,4 @@
 // what stands around the messages of a side chat or of an agent's chat.
 export { useAgentCommands } from "../features/subagents/commands";
 export { FamilySections } from "../features/subagents/sections";
-export { AgentBar, followSide, SideThreadHeader } from "../features/subagents/side-thread";
+export { followSide, SideThreadHeader } from "../features/subagents/side-thread";

@@ -39,23 +39,23 @@ pub(super) fn move_to(
     if thread.archived_at.is_some()
         || thread.lineage.relationship_to_parent == Some(Relationship::Subagent)
     {
-        return Err(change
-            .refuse("Only active threads outside a subagent session can change workspace."));
-    }
-    if matches!(thread.handoff, Some(OrchestrationV2ThreadHandoff::Pending(_))) {
         return Err(
-            change.refuse("Cancel the current machine move before changing workspace.")
+            change.refuse("Only active threads outside a subagent session can change workspace.")
         );
+    }
+    if matches!(
+        thread.handoff,
+        Some(OrchestrationV2ThreadHandoff::Pending(_))
+    ) {
+        return Err(change.refuse("Cancel the current machine move before changing workspace."));
     }
     if decision.context.worktree_setup_held || change.has_unfinished_work(plan)? {
-        return Err(
-            change.refuse("Finish or stop the thread's current work before moving it.")
-        );
+        return Err(change.refuse("Finish or stop the thread's current work before moving it."));
     }
     if reads::has_unsettled_checkpoint_capture(decision.view.conn(), &change.thread_id)? {
-        return Err(change.refuse(
-            "This thread is still saving a checkpoint. Try again after it finishes.",
-        ));
+        return Err(
+            change.refuse("This thread is still saving a checkpoint. Try again after it finishes.")
+        );
     }
     let project = decision
         .view
@@ -108,9 +108,7 @@ pub(super) fn adopt_folder(
             .map(|project| project.workspace_root),
     };
     if cwd.as_ref() != Some(&target.workspace_root) {
-        return Err(
-            change.refuse_thread(&format!("does not work in {}.", target.workspace_root))
-        );
+        return Err(change.refuse_thread(&format!("does not work in {}.", target.workspace_root)));
     }
     let mut updated = (**thread).clone();
     updated.project_id = project_id.clone();
