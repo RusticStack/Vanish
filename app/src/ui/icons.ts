@@ -157,6 +157,7 @@ import icon_minus from "./icons/minus.svg";
 import icon_monitor from "./icons/monitor.svg";
 import icon_monitor_up from "./icons/monitor-up.svg";
 import icon_moon from "./icons/moon.svg";
+import icon_mouse_pointer_2 from "./icons/mouse-pointer-2.svg";
 import icon_music from "./icons/music.svg";
 import icon_notebook_pen from "./icons/notebook-pen.svg";
 import icon_package from "./icons/package.svg";
@@ -171,6 +172,7 @@ import icon_pause from "./icons/pause.svg";
 import icon_pen_line from "./icons/pen-line.svg";
 import icon_pen_tool from "./icons/pen-tool.svg";
 import icon_pencil from "./icons/pencil.svg";
+import icon_picture_in_picture_2 from "./icons/picture-in-picture-2.svg";
 import icon_pilcrow from "./icons/pilcrow.svg";
 import icon_pin from "./icons/pin.svg";
 import icon_pin_off from "./icons/pin-off.svg";
@@ -232,6 +234,7 @@ import icon_trophy from "./icons/trophy.svg";
 import icon_type from "./icons/type.svg";
 import icon_undo_2 from "./icons/undo-2.svg";
 import icon_ungroup from "./icons/ungroup.svg";
+import icon_unlink from "./icons/unlink.svg";
 import icon_unplug from "./icons/unplug.svg";
 import icon_user_alert_filled from "./icons/user-alert-filled.svg";
 import icon_user_round from "./icons/user-round.svg";
@@ -405,6 +408,7 @@ export const icons = {
   "monitor": icon_monitor,
   "monitor-up": icon_monitor_up,
   "moon": icon_moon,
+  "mouse-pointer-2": icon_mouse_pointer_2,
   "music": icon_music,
   "notebook-pen": icon_notebook_pen,
   "package": icon_package,
@@ -419,6 +423,7 @@ export const icons = {
   "pen-line": icon_pen_line,
   "pen-tool": icon_pen_tool,
   "pencil": icon_pencil,
+  "picture-in-picture-2": icon_picture_in_picture_2,
   "pilcrow": icon_pilcrow,
   "pin": icon_pin,
   "pin-off": icon_pin_off,
@@ -480,6 +485,7 @@ export const icons = {
   "type": icon_type,
   "undo-2": icon_undo_2,
   "ungroup": icon_ungroup,
+  "unlink": icon_unlink,
   "unplug": icon_unplug,
   "user-alert-filled": icon_user_alert_filled,
   "user-round": icon_user_round,

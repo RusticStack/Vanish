@@ -39,6 +39,7 @@ fn raw(value: &Value) -> Json {
 enum Push {
     Attention(Value),
     Thread(Value),
+    Viewer(preview::ToViewer),
 }
 
 struct Fake {
@@ -258,6 +259,9 @@ fn host(fake: &Arc<Fake>) -> Host {
                 else {
                     return;
                 };
+                if request.target.starts_with(preview::PATH) {
+                    return preview::serve(&request.target, socket, &fake).await;
+                }
                 assert!(
                     request.header("x-vanish-app").is_some(),
                     "every client names itself"
@@ -568,4 +572,5 @@ fn a_server_that_moves_keeps_its_list_and_connects_at_the_new_address() {
 }
 
 mod measure;
+mod preview;
 mod transfers;

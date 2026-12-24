@@ -2,7 +2,7 @@
 // a dev server.
 import { openUrl, signal, Text, untracked, View, type Accessor } from "nsh";
 import { attempt, chatKey, modHeld, type ChatRef } from "../../shell/api";
-import { openSurface } from "../../shell/panels";
+import { openInBrowser } from "../../shell/browser";
 import { Button, ContextMenu, cx, focusRing, Icon, toast, type MenuEntry } from "../../ui";
 import { followServers, stopServer, type DevServer } from "./data";
 
@@ -16,7 +16,9 @@ async function openOutside(server: DevServer) {
 
 function Line(props: { chat: ChatRef; server: DevServer; outside: boolean }) {
   const stopping = signal(false);
-  const inPanel = () => openSurface("preview", { resource: props.server.url, title: nameOf(props.server) });
+  const inPanel = () => {
+    if (!openInBrowser(props.server.url) && props.outside) void openOutside(props.server);
+  };
   const open = () => (props.outside && untracked(modHeld) ? void openOutside(props.server) : inPanel());
   const stop = async () => {
     stopping.set(true);

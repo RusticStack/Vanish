@@ -3,13 +3,14 @@
 use std::fmt::Display;
 use std::future::Future;
 use std::marker::PhantomData;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::task::JoinHandle;
 use vanish_contracts::{Method, Rpc, json};
 use vanish_core::streams::CoreStreams;
+use vanish_preview::ProfileReporter;
 use vanish_rpc::{Exit, Pacing, Request, SendError, Service, Sink};
 
 use crate::methods;
@@ -20,6 +21,8 @@ pub(crate) struct Connection {
     pub(crate) server: Arc<Server>,
     /// Tells the windows that look at one terminal apart.
     pub(crate) id: String,
+    /// Set once this window told which browser profiles it has.
+    pub(crate) profiles: OnceLock<ProfileReporter>,
 }
 
 impl Drop for Connection {

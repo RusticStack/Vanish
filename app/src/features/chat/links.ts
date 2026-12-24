@@ -4,7 +4,7 @@ import { ChatLinks, type ChatFileLink } from "vanish-native";
 import { openFavorite, openFile } from "../../shell/files";
 import { parseLink } from "../../shell/links";
 import { client, navigate, openSurface, setting, type ChatRef } from "../../shell/api";
-import { toast, type MenuEntry } from "../../ui";
+import type { MenuEntry } from "../../ui";
 import { assetAt, isPicture, isWebPage } from "./assets";
 import type { ChatView } from "./view";
 import { openWeb, safe } from "./web";
