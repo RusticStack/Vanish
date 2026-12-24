@@ -567,7 +567,7 @@ pub fn wire(value: &impl Serialize) -> String {
     }
 }
 
-fn millis(at: Option<&str>) -> Option<f64> {
+pub fn millis(at: Option<&str>) -> Option<f64> {
     let at: contracts::DateTimeUtc = serde_json::from_value(Value::from(at?)).ok()?;
     Some(number(at.epoch_millis()))
 }

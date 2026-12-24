@@ -1,5 +1,6 @@
 // Stand-in for the Rust module, only for quick looks at the screens: one file per area.
 export * from "./chat";
+export * from "./files";
 export * from "./native";
 export * from "./settings";
 export * from "./types";

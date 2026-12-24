@@ -5,7 +5,7 @@
 pub(crate) mod bounded;
 mod cursor;
 mod find;
-mod items;
+pub(crate) mod items;
 pub(crate) mod projection;
 mod rows;
 pub(crate) mod search;
@@ -19,7 +19,7 @@ pub(crate) mod wire;
 
 use indexmap::IndexSet;
 use vanish_contracts::{
-    DateTimeUtc, OrchestrationV2SearchThreadInput, OrchestrationV2SearchThreadResult,
+    ApplicationProjectEvent, DateTimeUtc, OrchestrationV2SearchThreadInput, OrchestrationV2SearchThreadResult,
     OrchestrationV2ThreadHistoryPage, OrchestrationV2ThreadProjection,
     OrchestrationV2ThreadShell,
     OrchestrationV2ThreadShellSnapshot, OrchestrationV2ThreadStreamItemSnapshot, ProjectId,
@@ -29,6 +29,7 @@ use vanish_db::rusqlite::Connection;
 
 use crate::model::{DomainEvent, Error, EventExt as _, StoredEvent};
 pub use snapshot::RepositoryIdentities;
+pub use text::without_webhook_token;
 pub use timeline::{TimelinePage, TimelineQuery};
 
 use crate::store::{one, reads};
@@ -184,6 +185,123 @@ pub fn search_thread(
     input: &OrchestrationV2SearchThreadInput,
 ) -> Result<OrchestrationV2SearchThreadResult, Error> {
     find::search_thread(conn, input)
+}
+
+/// [`RepositoryIdentities`] as a subscription holds it.
+pub(crate) type Identities =
+    dyn Fn(&str) -> Option<vanish_contracts::RepositoryIdentity> + Send + Sync;
+
+pub(crate) use snapshot::ShellText;
+
+pub(crate) fn parse_row(text: &str) -> Result<serde_json::Value, Error> {
+    snapshot::parse(text)
+}
+
+/// A project's shell row, or `None` once it is gone.
+pub(crate) fn project_row(
+    conn: &Connection,
+    project_id: &ProjectId,
+    identities: &Identities,
+) -> Result<Option<serde_json::Value>, Error> {
+    let Some(project) = reads::project(conn, project_id)? else {
+        return Ok(None);
+    };
+    if project.deleted_at.is_some() {
+        return Ok(None);
+    }
+    let row = snapshot::project_shell(&project, &|root| identities(root))?;
+    serde_json::to_value(row)
+        .map(Some)
+        .map_err(|error| Error::StoredRecord {
+            table: "projects",
+            cause: error.to_string(),
+        })
+}
+
+/// For a resume: the project rows again, as a snapshot item, when some have a repository to name.
+pub(crate) fn resolved_projects(
+    conn: &Connection,
+    sequence: u64,
+    identities: &Identities,
+) -> Result<Option<serde_json::Value>, Error> {
+    let mut rows = Vec::new();
+    let mut roots = Vec::new();
+    for project in reads::projects(conn)? {
+        if project.deleted_at.is_some() {
+            continue;
+        }
+        if identities(&project.workspace_root).is_some() {
+            roots.push(project.workspace_root.clone());
+        }
+        rows.extend(project_row(conn, &project.project_id, identities)?);
+    }
+    Ok((!roots.is_empty()).then(|| {
+        serde_json::json!({
+            "kind": "snapshot",
+            "snapshot": {
+                "schemaVersion": 2,
+                "snapshotSequence": sequence,
+                "projects": rows,
+                "threads": [],
+                "archivedThreads": [],
+            },
+            "resolvedRepositoryIdentityRoots": roots,
+        })
+    }))
+}
+
+pub(crate) fn project_event_sequence(event: &ApplicationProjectEvent) -> u64 {
+    use ApplicationProjectEvent as Event;
+    match event {
+        Event::ProjectCreated(event) => event.sequence,
+        Event::ProjectMetaUpdated(event) => event.sequence,
+        Event::ProjectDeleted(event) => event.sequence,
+    }
+}
+
+pub(crate) fn project_event_project(event: &ApplicationProjectEvent) -> ProjectId {
+    use ApplicationProjectEvent as Event;
+    match event {
+        Event::ProjectCreated(event) => event.aggregate_id.clone(),
+        Event::ProjectMetaUpdated(event) => event.aggregate_id.clone(),
+        Event::ProjectDeleted(event) => event.aggregate_id.clone(),
+    }
+}
+
+/// The full form of one item, as a row that was opened shows it.
+pub(crate) fn turn_item_detail(
+    item: vanish_contracts::OrchestrationV2TurnItem,
+) -> Option<vanish_contracts::OrchestrationV2TurnItem> {
+    wire::turn_item_detail(item)
+}
+
+/// The rows of the archived threads.
+pub(crate) fn archived_rows(conn: &Connection) -> Result<Vec<OrchestrationV2ThreadShell>, Error> {
+    snapshot::threads(conn, true)
+}
+
+/// A thread stream's snapshot item that holds the whole projection.
+pub(crate) fn whole_snapshot(
+    projection: OrchestrationV2ThreadProjection,
+    snapshot_sequence: u64,
+) -> OrchestrationV2ThreadStreamItemSnapshot {
+    OrchestrationV2ThreadStreamItemSnapshot {
+        kind: lit::Snapshot,
+        snapshot_sequence,
+        projection,
+        history_cursor: None,
+        has_more_history: None,
+        latest_local_turn_ordinal: None,
+        history_gap_cursor: None,
+        turn_items_omit_local_visible: None,
+        snapshot_hash: None,
+        id_table: None,
+    }
+}
+
+/// An event as it goes to subscribers: bulky tool output cut.
+pub(crate) fn wire_event(event: DomainEvent) -> DomainEvent {
+    wire::event(event)
 }
 
 /// The shell row of one thread.

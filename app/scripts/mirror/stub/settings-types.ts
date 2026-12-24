@@ -33,6 +33,16 @@ export type SignedIn = "yes" | "no" | "unknown";
 export interface GitHubState { installed: boolean; version?: string | null; signedIn: SignedIn; account?: string | null; host?: string | null; detail?: string | null; hint?: string | null }
 export interface GitHubModule { check(server: string): Promise<GitHubState> }
 
+export interface KeyRule { command: string; keys: string; when?: string | null }
+export interface KeybindingsState { rules: KeyRule[]; problems: string[] }
+export interface KeybindingsModule {
+  now(server: string): KeybindingsState | null;
+  onChange(server: string, listener: (state: KeybindingsState | null) => void): () => void;
+  save(server: string, rule: KeyRule, replaces: KeyRule | null): Promise<void>;
+  remove(server: string, rule: KeyRule): Promise<void>;
+  open(server: string): Promise<void>;
+}
+
 export type CleanupKind = "worktree" | "browserArtifacts" | "logs";
 export type CleanupOutcome = "removed" | "kept" | "failed";
 export interface CleanupEntry { key: string; kind: CleanupKind; outcome: CleanupOutcome; name: string; reason: string; path?: string | null; thread?: string | null; bytes?: number | null; files?: number | null }
