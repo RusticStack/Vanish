@@ -1,7 +1,7 @@
 // Above the list: search, which projects and servers it shows, and a new thread.
 import { computed, Scroll, signal, Text, untracked, View, type InputRef } from "nsh";
 import { client, shiftHeld, shortcutFor } from "../../shell/api";
-import { Button, cx, focusKeys, focusRing, Icon, Input, Popover, SearchInput } from "../../ui";
+import { Button, cx, focusKeys, focusRing, Icon, Input, onPhone, phone, Popover, SearchInput } from "../../ui";
 import { newThread, newThreadIn } from "./actions";
 import { Choice } from "./choice";
 import { sidebarData, type ProjectEntry } from "./data";
@@ -16,7 +16,7 @@ function ProjectLine(props: { project: ProjectEntry; close: () => void }) {
   const shown = () => viewed("scope").includes(props.project.key);
   return (
     <View
-      class={cx("group min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)}
+      class={cx("group min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", phone("min-h-12"), focusRing)}
       role="menuitem"
       focusable
       accessible
@@ -29,7 +29,7 @@ function ProjectLine(props: { project: ProjectEntry; close: () => void }) {
     >
       <ProjectBadge project={props.project.key} title={props.project.title} />
       <Text class="min-w-0 flex-1 truncate text-sm text-popover-foreground">{props.project.title}</Text>
-      <View class={props.project.pinned ? "flex" : "hidden group-hover:flex"}>
+      <View class={props.project.pinned || onPhone() ? "flex" : "hidden group-hover:flex"}>
         <Button
           size="icon-micro"
           variant="ghost-muted"
@@ -38,7 +38,7 @@ function ProjectLine(props: { project: ProjectEntry; close: () => void }) {
           onPress={() => void pinProject(props.project.key, !props.project.pinned)}
         />
       </View>
-      <View class="hidden group-hover:flex">
+      <View class={onPhone() ? "flex" : "hidden group-hover:flex"}>
         <Button size="icon-micro" variant="ghost-muted" icon="settings" hint="Project settings" onPress={() => { props.close(); projectSettings(props.project); }} />
       </View>
       <If when={shown()}><Icon name="check" size="sm" tone="foreground" /></If>
@@ -67,6 +67,7 @@ export function ScopeMenu() {
       padding="none"
       align="start"
       class="w-72 p-1"
+      title="Which chats to show"
       onClosed={adding.onClosed}
       trigger={
           <Button
@@ -82,7 +83,7 @@ export function ScopeMenu() {
           </Button>
       }
     >
-      <Input bare size="sm" icon="search" autoFocus placeholder="Search projects…" accessibilityLabel="Search projects" value={filter()} onChange={filter.set} />
+      <Input bare size="sm" icon="search" autoFocus={!onPhone()} placeholder="Search projects…" accessibilityLabel="Search projects" value={filter()} onChange={filter.set} />
       <View class="my-1 h-px bg-border" />
       <Choice icon="plus" label="Add project" onPress={() => { adding.ask(); close(); }} />
       <Choice icon="folder" label="All projects" chosen={scoped().length === 0} onPress={() => { close(); scopeTo(null); }} />

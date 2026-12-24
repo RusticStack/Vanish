@@ -1,7 +1,7 @@
 // The list of projects and threads.
 import { computed, List, Text, untracked, View, type Bounds, type ListRef } from "nsh";
 import { registerRegion } from "../../shell/api";
-import { Button, Skeleton } from "../../ui";
+import { Button, onPhone, Skeleton } from "../../ui";
 import { lastUndo, undo } from "./actions";
 import { addProject } from "./add-project";
 import { sidebarData } from "./data";
@@ -10,6 +10,7 @@ import { focusSearch, Header } from "./header";
 import { useRowMotion } from "./motion";
 import { RowView, shelfPush } from "./rows";
 import { query, RecentSearches, SearchResults } from "./search";
+import { SnoozeSheet } from "./swipe";
 import { scoped, scopeTo, setView, useOptions } from "./state";
 
 /** Why the list is empty, and the way out. */
@@ -104,7 +105,8 @@ export function ThreadList() {
           keyExtractor={(key) => key}
           estimatedItemSize={78}
           class="min-h-0 flex-1"
-          contentClass="px-2 pb-2"
+          // The last row can go above a phone's round button.
+          contentClass={onPhone() ? "px-1 pb-24 pt-2" : "px-2 pb-2"}
           onLayout={push.onLayout}
           onContentSizeChange={push.onContentSizeChange}
           accessibilityLabel="Threads"
@@ -116,6 +118,7 @@ export function ThreadList() {
         </View>
       </If>
       <UndoNotice />
+      {onPhone() ? <SnoozeSheet /> : null}
     </View>
   );
 }

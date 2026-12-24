@@ -3,7 +3,7 @@ import { signal, Text, untracked, View } from "nsh";
 import { Button as Press } from "nsh/base";
 import type { ProjectFolder } from "vanish-native";
 import { attempt } from "../../../shell/api";
-import { Badge, Button, cx, Dialog, focusRing, Icon, Input, ScrollArea, SettingsGroup, SettingsRow } from "../../../ui";
+import { Badge, Button, cx, Dialog, focusRing, Icon, Input, phone, ScrollArea, SettingsGroup, SettingsRow } from "../../../ui";
 import { ask, errorText } from "../asked";
 import { Unanswered } from "../servers";
 import { settingsData } from "../source";
@@ -58,7 +58,7 @@ function FolderDialog(props: { at: At; onAdded: (folders: ProjectFolder[]) => vo
               <View>
                 <If when={listing().up}>
                   {(up) => (
-                    <Press class={cx("min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)} accessibilityLabel="The folder above" onPress={() => typed.set(up())}>
+                    <Press class={cx("min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", phone("min-h-12"), focusRing)} accessibilityLabel="The folder above" onPress={() => typed.set(up())}>
                       <Icon name="corner-left-up" />
                       <Text class="text-sm text-muted-foreground">..</Text>
                     </Press>
@@ -66,7 +66,7 @@ function FolderDialog(props: { at: At; onAdded: (folders: ProjectFolder[]) => vo
                 </If>
                 <Each of={shown()} key={(folder) => folder.path}>
                   {(folder) => (
-                    <Press class={cx("min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)} accessibilityLabel={folder().name} onPress={() => typed.set(folder().path)}>
+                    <Press class={cx("min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", phone("min-h-12"), focusRing)} accessibilityLabel={folder().name} onPress={() => typed.set(folder().path)}>
                       <Icon name="folder" />
                       <Text class="min-w-0 flex-1 text-sm text-foreground truncate">{folder().name}</Text>
                     </Press>

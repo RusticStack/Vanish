@@ -19,6 +19,8 @@ export interface PopoverProps {
   onOpenChange?: (open: boolean) => void;
   /** It is gone and has given the focus back. */
   onClosed?: () => void;
+  /** On a phone the content reaches the sheet's edges. */
+  flush?: boolean;
   /** What a phone's sheet is called for screen readers. */
   title?: string;
 }
@@ -40,7 +42,7 @@ function PhonePopover(props: PopoverProps) {
       <Base trigger={props.trigger} open={false} onOpenChange={(event) => event.open && change(true)}>
         {null}
       </Base>
-      <BottomSheet open={props.open ?? own()} onOpenChange={change} onClosed={props.onClosed} title={props.title ?? "Options"} padding={props.padding === "none" ? undefined : "px-4"}>
+      <BottomSheet open={props.open ?? own()} onOpenChange={change} onClosed={props.onClosed} title={props.title ?? "Options"} padding={props.flush ? undefined : props.padding === "none" ? "px-2" : "px-4"}>
         {props.children}
       </BottomSheet>
     </>

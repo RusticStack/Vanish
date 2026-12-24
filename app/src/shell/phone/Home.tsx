@@ -5,7 +5,7 @@ import { NavPage } from "nsh/base";
 import { ThreadList } from "../../features/sidebar";
 import { newThread } from "../../features/sidebar/actions";
 import { ScopeMenu } from "../../features/sidebar/header";
-import { query, setQuery } from "../../features/sidebar/search";
+import { query, searchFocus, setQuery } from "../../features/sidebar/search";
 import { MetricTabs, UsageBar, UsagePage } from "../../features/usage";
 import { Button, FloatingButton, SearchInput, TabBar, type BarTab } from "../../ui";
 import { client } from "../client";
@@ -39,7 +39,9 @@ function Chats() {
       onBack={searching() ? leave : null}
       heading={
         searching() ? (
-          <SearchInput bare autoFocus class="min-w-0 flex-1" placeholder="Search chats" accessibilityLabel="Search chats" value={query()} onChange={setQuery} />
+          <View class="min-w-0 flex-1" {...searchFocus}>
+            <SearchInput bare autoFocus placeholder="Search chats" accessibilityLabel="Search chats" value={query()} onChange={setQuery} />
+          </View>
         ) : (
           <ConnectionLine />
         )

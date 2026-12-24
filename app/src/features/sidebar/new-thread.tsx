@@ -3,7 +3,7 @@
 import { computed, Scroll, signal, Text, untracked, View } from "nsh";
 import { draftKey, moveContexts, moveDraft, replace, runCommand } from "../../shell/api";
 import { draftGroup, setDraftGroup } from "../../shell/draft-group";
-import { Button, cx, EmptyState, focusRing, Icon, Input, Popover, ProjectIcon } from "../../ui";
+import { Button, cx, EmptyState, focusRing, Icon, Input, phone, Popover, ProjectIcon } from "../../ui";
 import { addProject, addProjectAfter } from "./add-project";
 import { Choice } from "./choice";
 import { sidebarData, type ProjectEntry } from "./data";
@@ -31,7 +31,7 @@ function moveTo(from: Target, to: Target) {
 function Line(props: { project: ProjectEntry; chosen: boolean; onPress: () => void }) {
   return (
     <View
-      class={cx("min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)}
+      class={cx("min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", phone("min-h-12"), focusRing)}
       role="menuitem"
       focusable
       accessible

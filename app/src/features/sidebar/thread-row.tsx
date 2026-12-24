@@ -2,7 +2,7 @@
 // other threads while scrolling, so nothing of a thread is remembered here: it is read from the row.
 import { signal, Text, untracked, View, type InputRef, type JSX } from "nsh";
 import { PullRequestBadge, setting, type ChatRef } from "../../shell/api";
-import { Button, ContextMenu, cx, focusRing, HoverCard, Icon, Input, Kbd, markBackground, Menu, ProviderIcon, Spinner } from "../../ui";
+import { Button, ContextMenu, cx, focusRing, HoverCard, Icon, Input, Kbd, markBackground, Menu, onPhone, phone, ProviderIcon, Spinner } from "../../ui";
 import { act, openThread } from "./actions";
 import { ago, MINUTE, until, useClock } from "./clock";
 import { sidebarData, type ThreadRow } from "./data";
@@ -13,6 +13,7 @@ import { snoozeEntries, threadEntries } from "./menus";
 import { ProjectBadge } from "./project-badge";
 import { clearSelection, isSelected, renaming, selectionSize, selectTo, toggleSelected } from "./state";
 import { StatusMark, statusWords } from "./status";
+import { Swipe } from "./swipe";
 
 const chatOf = (row: ThreadRow): ChatRef => ({ server: row.server, thread: row.thread });
 
@@ -36,7 +37,7 @@ function Title(props: { id: string; row: ThreadRow; class?: string }) {
     <If
       when={renaming() === props.id}
       else={
-        <Text class={cx("min-w-0 flex-1 truncate text-sm", props.row.recedes ? "text-sidebar-muted-foreground" : "font-medium text-sidebar-foreground", props.class)}>
+        <Text class={cx("min-w-0 flex-1 truncate", onPhone() ? "text-base" : "text-sm", props.row.recedes ? "text-sidebar-muted-foreground" : "font-medium text-sidebar-foreground", props.class)}>
           {props.row.title}
         </Text>
       }
@@ -231,7 +232,9 @@ function groupTint(row: ThreadRow) {
   return markBackground(sidebarData().row(`group:${row.section}:${row.group}`)?.group?.icon);
 }
 
-const insets = { card: "px-2.5 py-2", slim: "min-h-9 px-2.5 py-1", folder: "min-h-9 py-1 pl-9 pr-2.5", folderTwoLines: "py-1.5 pl-9 pr-2.5", member: "py-1.5 pl-6 pr-2.5" };
+const insets = onPhone()
+  ? { card: "px-4 py-2.5", slim: "min-h-12 px-4 py-1", folder: "min-h-12 py-1 pl-11 pr-4", folderTwoLines: "py-2 pl-11 pr-4", member: "py-2 pl-8 pr-4" }
+  : { card: "px-2.5 py-2", slim: "min-h-9 px-2.5 py-1", folder: "min-h-9 py-1 pl-9 pr-2.5", folderTwoLines: "py-1.5 pl-9 pr-2.5", member: "py-1.5 pl-6 pr-2.5" };
 
 export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | null }): JSX.Element {
   const chat = () => chatOf(props.row);
@@ -244,7 +247,7 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
     if (clicks === 2) return void renaming.set(props.id);
     openThread(chat());
   };
-  return (
+  const line = (
     <ContextMenu
       items={threadEntries(props.row)}
       trigger={
@@ -254,6 +257,7 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
             <View
               class={cx(
                 "group my-0.5 justify-center rounded-md data-dragging:opacity-50",
+                phone("active:bg-sidebar-active"),
                 insets[props.row.look],
                 props.row.open ? "bg-sidebar-active" : isSelected(props.id) || sweptBy(props.id) ? "bg-sidebar-selected" : cx(groupTint(props.row), "hover:bg-sidebar-hover"),
                 props.row.recedes && !props.row.open && props.row.status !== "none" && "opacity-70",
@@ -272,7 +276,7 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
                 if (event.key === "F2") renaming.set(props.id);
                 else if (event.key === "Escape") clearSelection();
               }}
-              {...rowDrag(() => props.id)}
+              {...(onPhone() ? {} : rowDrag(() => props.id))}
             >
               <If when={props.row.look === "member"}>
                 <View class={cx("absolute left-3 top-0 w-px bg-sidebar-border", props.row.lastInGroup ? "h-1/2" : "h-full")} />
@@ -290,5 +294,6 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
       }
     />
   );
+  return onPhone() ? <Swipe id={props.id} row={props.row}>{line}</Swipe> : line;
 }
 
