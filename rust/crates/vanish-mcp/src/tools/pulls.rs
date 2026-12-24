@@ -14,13 +14,13 @@ use vanish_contracts::{
     ThreadPullRequestLinkSource as Source,
 };
 use vanish_core::decide::pull_requests::legacy_link;
+use vanish_core::pulls::chains::{Chain, Key, chains, key, key_of};
 use vanish_core::threads::Threads;
 use vanish_github::model::{ChecksState, State};
 use vanish_github::pull::{PullRef, TargetInput, resolve_target};
 
 use super::Answer;
 use crate::caller::{Call, command};
-use crate::chains::{Chain, Key, chains, key, key_of};
 use crate::error::ToolError;
 use crate::ids::uuid;
 

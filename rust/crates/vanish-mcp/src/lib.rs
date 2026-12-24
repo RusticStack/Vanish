@@ -8,7 +8,6 @@ mod arguments;
 pub mod bridge;
 mod caller;
 pub mod catalog;
-mod chains;
 pub mod error;
 pub mod exposure;
 mod gateway;

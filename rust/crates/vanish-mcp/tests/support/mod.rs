@@ -155,7 +155,7 @@ impl World {
             program: root.join("no-gh"),
             env: Vec::new(),
         });
-        let source = SourceControl::new(github.clone(), runner.clone(), driver);
+        let source = SourceControl::new(github, runner.clone(), driver);
         let wake = Arc::new(Notify::new());
         let now = Arc::new(Now(clock.clone()));
         let tasks = ScheduledTasks::open(db.clone(), double.clone(), now.clone(), wake.clone());
@@ -166,7 +166,6 @@ impl World {
             wake,
             workflow::Config {
                 directory: state.join("workflows"),
-                github,
             },
         );
         let projects = Projects::new(vanish_projects::Deps {

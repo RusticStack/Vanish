@@ -27,6 +27,8 @@ use vanish_mcp::sessions::ChatSessions;
 
 const CALLER: &str = "thread:caller";
 
+type Headers<'a> = &'a [(&'a str, &'a str)];
+
 fn settings(url: &str) -> Value {
     let http = |url: &str| {
         json!({
@@ -95,7 +97,7 @@ struct Relayed {
 async fn send(
     world: &World,
     name: &str,
-    headers: &[(&str, &str)],
+    headers: Headers<'_>,
     body: &str,
 ) -> http::Response<hyper::body::Incoming> {
     let address = world.url.trim_start_matches("http://");
@@ -119,7 +121,7 @@ async fn send(
     answer.unwrap().unwrap()
 }
 
-async fn relayed(world: &World, name: &str, headers: &[(&str, &str)], body: &str) -> Relayed {
+async fn relayed(world: &World, name: &str, headers: Headers<'_>, body: &str) -> Relayed {
     let (head, body) = send(world, name, headers, body).await.into_parts();
     let body = body.collect().await.unwrap().to_bytes();
     Relayed {
@@ -310,7 +312,7 @@ async fn only_a_chats_own_servers_are_passed_on() {
     sign_in(&world, &upstream).await;
     let before = upstream.asked("/mcp").len();
     let page = world.url.trim_end_matches("/mcp");
-    let refused: [(&str, &[(&str, &str)], u16); 6] = [
+    let refused: [(&str, Headers<'_>, u16); 6] = [
         ("tickets", &[], 401),
         ("tickets", &[("authorization", "Bearer nonsense")], 401),
         ("tickets", &[auth[0], ("origin", page)], 403),
