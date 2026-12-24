@@ -1,8 +1,30 @@
 // What this is, the first steps again, and whose work is in it.
-import { appInfo, Text } from "nsh";
-import { navigate, setSetting } from "../../shell/api";
-import { Button, SettingsGroup, SettingsRow } from "../../ui";
+import { appInfo, Text, View } from "nsh";
+import { lookedForUpdate, lookForUpdate, navigate, newVersion, ReleaseNotes, setSetting, timeAgo, UpdateButton, UpdateProgress, updatesItself, updateStep, updateText } from "../../shell/api";
+import { Button, onPhone, SettingsGroup, SettingsRow } from "../../ui";
 import { PageColumn } from "./page";
+
+function UpdateRow() {
+  const said = () => {
+    if (!updatesItself()) return "Only an installed copy of Vanish updates itself.";
+    if (updateText()) return updateText()!;
+    if (lookedForUpdate() === 0) return "Vanish looks for a new version when you open it, at most once a day.";
+    return `This is the newest version. Vanish looked ${timeAgo(lookedForUpdate())}.`;
+  };
+  return (
+    <SettingsRow
+      title={newVersion() ? `Vanish ${newVersion()!.version} is available` : "Updates"}
+      description={newVersion() && !updateText() ? "Vanish downloads it, waits until no agent works, and starts again." : said()}
+      below={<If when={newVersion()}>{(found) => <View class="gap-3"><UpdateProgress /><ReleaseNotes notes={found().notes} /></View>}</If>}
+    >
+      <If when={updatesItself()}>
+        <If when={newVersion()} else={<Button variant="outline" size="sm" label="Look now" accessibilityLabel="Look for a new version now" loading={updateStep() === "looking"} disabled={updateStep() !== "idle"} onPress={() => void lookForUpdate()} />}>
+          <UpdateButton />
+        </If>
+      </If>
+    </SettingsRow>
+  );
+}
 
 export function AboutPage() {
   const { version, build } = appInfo();
@@ -11,9 +33,10 @@ export function AboutPage() {
       <SettingsGroup title="App">
         <SettingsRow
           title="Version"
-          description="The version of Vanish on this computer."
+          description={onPhone() ? "The version of Vanish on this phone." : "The version of Vanish on this computer."}
           mark={<Text class="font-mono text-xs text-muted-foreground select-text">{`${version ?? "unknown"}${build ? ` (${build})` : ""}`}</Text>}
         />
+        <UpdateRow />
         <SettingsRow title="First steps" description="See your agents, bring things over from Orca and add a project, as after the first start.">
           <Button variant="outline" size="sm" label="Open" accessibilityLabel="Open the first steps" onPress={() => setSetting("firstRunPending", true)} />
         </SettingsRow>

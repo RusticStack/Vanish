@@ -18,6 +18,7 @@ import { focusMain, useNotifications } from "./notify";
 import { closePalette, Palette } from "./Palette";
 import { panel, setPanelOpen } from "./panels";
 import { ThreadsHost } from "./projects";
+import { popOut } from "./popout";
 import { QuitDialog, useQuit } from "./quit";
 import { RightPanel } from "./RightPanel";
 import { useSession } from "./session";
@@ -26,6 +27,7 @@ import { useShellCommands } from "./shell-commands";
 import { SidebarFrame } from "./SidebarFrame";
 import { Slot } from "./Slot";
 import { useAppearance } from "./appearance";
+import { useUpdates } from "./updates";
 import { useZoom } from "./zoom";
 
 // Below this width the right panel lies over the app instead of beside it.
@@ -90,6 +92,7 @@ export function Shell() {
   useLinks();
   useSession();
   useQuit();
+  useUpdates(popOut);
 
   const narrow = () => windowSize().width < NARROW;
   const beside = () => panel().open && !narrow();

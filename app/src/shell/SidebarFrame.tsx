@@ -10,6 +10,7 @@ import { runCommand } from "./commands";
 import { shortcutFor } from "./keys/engine";
 import { canGoBack, canGoForward, goBack, goForward, leaveUtility, navigate, route } from "./navigation";
 import { Slot } from "./Slot";
+import { UpdateNotice } from "./UpdateNotice";
 
 /** Toggle and brand: at the sidebar's top, or in the main bar while it is closed. */
 export function BrandCorner() {
@@ -45,6 +46,7 @@ function Footer() {
         <Button variant="ghost" size="sm" icon="arrow-left" label="Back" onPress={leaveUtility} />
       </If>
       <View class="flex-1" />
+      <UpdateNotice />
       <MachineWarningButton />
     </View>
   );

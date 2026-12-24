@@ -7,6 +7,9 @@ import { currentChat } from "./navigation";
 
 const popouts = signal<ReadonlyMap<string, ChatRef>>(new Map());
 
+/** The chats that have a window of their own. */
+export const poppedOut = (): readonly ChatRef[] => [...popouts().values()];
+
 /** Says which chat a window shows, while the caller lives. */
 export function showsChat(window: string, chat: ChatRef) {
   const change = (to: (all: Map<string, ChatRef>) => void) =>

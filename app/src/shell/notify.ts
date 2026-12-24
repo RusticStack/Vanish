@@ -71,7 +71,7 @@ async function play(source: string) {
 }
 
 /** The app has the user's eyes. A phone has no windows. */
-const inFront = () => (onPhone() ? lifecycle() === "active" : focusedWindow() !== null);
+export const inFront = () => (onPhone() ? lifecycle() === "active" : focusedWindow() !== null);
 
 const isWatched = (chat: ChatRef) => {
   if (onPhone()) return inFront() && sameChat(currentChat(), chat);

@@ -11,7 +11,7 @@ use nsh_core::prelude::*;
 use tokio::sync::Notify;
 use tokio::task::spawn_blocking;
 use vanish_client::{Client, Phase, ServerKey, ServerTarget};
-use vanish_launch::{Launch, PORT};
+use vanish_launch::{Launch, PORT, VERSION};
 
 use crate::live::{self, LiveValue};
 
@@ -51,6 +51,10 @@ thread_local! {
     /// Whether the app starts and ends this server at all.
     static KEPT: Cell<bool> = const { Cell::new(false) };
     static STARTS_LEFT: Cell<u32> = const { Cell::new(STARTS) };
+    /// It is to end and stay away, until somebody asks for another try.
+    static ENDING: Cell<bool> = const { Cell::new(false) };
+    /// The connection was lost while it is to end, or it may go on.
+    static ENDS: Arc<Notify> = Arc::default();
 }
 
 fn say(state: LocalServerState, error: Option<String>) {
@@ -68,13 +72,40 @@ fn program() -> Option<PathBuf> {
         "vanish"
     };
     // In a folder of its own: beside the app its name would be the app's on Windows.
-    Some(
-        std::env::current_exe()
-            .ok()?
-            .parent()?
-            .join("server")
-            .join(name),
-    )
+    let folder = std::env::current_exe().ok()?.parent()?.join("server");
+    // The package for Linux has the servers for other computers, and this one's is among them.
+    let shared = match std::env::consts::ARCH {
+        "x86_64" => "linux-x64",
+        _ => "linux-arm64",
+    };
+    [folder.join(name), folder.join(shared).join(name)]
+        .into_iter()
+        .find(|program| program.is_file())
+        .or_else(|| Some(folder.join(name)))
+}
+
+/// Whether `version` is one from before `than`.
+fn is_older(version: &str, than: &str) -> bool {
+    let numbers = |version: &str| -> Vec<u64> {
+        let version = version.split(['-', '+']).next().unwrap_or_default();
+        version.split('.').map(|part| part.parse().unwrap_or(0)).collect()
+    };
+    numbers(version) < numbers(than)
+}
+
+/// Whether the programs beside the server can be replaced. Windows refuses that while one of them
+/// runs, and for a moment after it ended.
+#[cfg(windows)]
+fn is_replaceable(program: &std::path::Path) -> bool {
+    let folder = program.parent().unwrap_or(program);
+    let programs = |folder: PathBuf| {
+        let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+        entries
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|extension| extension == "exe"))
+    };
+    let mut all = programs(folder.to_owned()).chain(programs(folder.join("claude")));
+    all.all(|path| std::fs::OpenOptions::new().write(true).open(path).is_ok())
 }
 
 fn launch() -> Option<Launch> {
@@ -131,7 +162,7 @@ impl LocalServer {
             return;
         };
         let look = LOOK.with(Arc::clone);
-        let lost = look.clone();
+        let (lost, ends) = (look.clone(), ENDS.with(Arc::clone));
         let _listening = live::listen(move |client, changes| {
             let local = ServerKey::new(LOCAL);
             if changes
@@ -142,8 +173,11 @@ impl LocalServer {
                 return;
             }
             match client.connection(&local).map(|status| status.phase) {
-                Some(Phase::Connected) => STARTS_LEFT.set(STARTS),
-                Some(Phase::Reconnecting) => lost.notify_one(),
+                Some(Phase::Connected) if !ENDING.get() => STARTS_LEFT.set(STARTS),
+                Some(Phase::Reconnecting) => {
+                    lost.notify_one();
+                    ends.notify_one();
+                }
                 _ => {}
             }
         });
@@ -170,6 +204,12 @@ impl LocalServer {
             child = None;
             match ensured {
                 Ok(Ok((running, started))) => {
+                    let version = running.server_version.as_deref().unwrap_or("0");
+                    // It went on while the app was updated. The new one starts once it is gone.
+                    if started.is_none() && is_older(version, VERSION) {
+                        let here = launch.clone();
+                        drop(spawn_blocking(move || here.stop_when_idle()));
+                    }
                     child = started;
                     if let Some(client) = live::client() {
                         client.move_server(ServerKey::new(LOCAL), running.url());
@@ -185,8 +225,55 @@ impl LocalServer {
 
     /// Looks for it, and starts it, once more.
     pub fn retry() {
+        ENDING.set(false);
         STARTS_LEFT.set(STARTS);
         LOOK.with(|look| look.notify_one());
+        ENDS.with(|ends| ends.notify_one());
+    }
+
+    /// Ends the server as soon as no agent works, which may be hours later, and waits until an
+    /// update can replace it. False when `retry` was called meanwhile, or it does not end; then
+    /// `retry` brings it back.
+    pub async fn make_way() -> bool {
+        let (true, Some(launch)) = (KEPT.get(), launch()) else {
+            return true;
+        };
+        ENDING.set(true);
+        STARTS_LEFT.set(0);
+        let here = launch.clone();
+        let asked = spawn_blocking(move || !here.answers() || here.stop_when_idle());
+        if !asked.await.unwrap_or(false) {
+            return false;
+        }
+        let ends = ENDS.with(Arc::clone);
+        loop {
+            if !ENDING.get() {
+                return false;
+            }
+            let here = launch.clone();
+            if !spawn_blocking(move || here.answers()).await.unwrap_or(false) {
+                break;
+            }
+            ends.notified().await;
+        }
+        if !Self::stop().await {
+            return false;
+        }
+        #[cfg(windows)]
+        return spawn_blocking(move || {
+            let given_up = Instant::now() + Duration::from_secs(20);
+            while !is_replaceable(&launch.program) {
+                if Instant::now() > given_up {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            true
+        })
+        .await
+        .unwrap_or(false);
+        #[cfg(not(windows))]
+        true
     }
 
     /// Ends the server and whatever its agents are doing. False when it does not end.
@@ -195,6 +282,7 @@ impl LocalServer {
             return true;
         };
         // Its connection is about to be lost, which is no reason to start it again.
+        ENDING.set(true);
         STARTS_LEFT.set(0);
         spawn_blocking(move || {
             let given_up = Instant::now() + Duration::from_secs(10);
@@ -207,5 +295,18 @@ impl LocalServer {
         })
         .await
         .unwrap_or(false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions_are_compared_by_their_numbers() {
+        assert!(is_older("1.9.0", "1.10.0"));
+        assert!(is_older("0", VERSION));
+        assert!(!is_older("1.10.0", "1.10.0"));
+        assert!(!is_older("2.0.0", "1.10.0"));
     }
 }

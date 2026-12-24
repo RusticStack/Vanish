@@ -22,6 +22,7 @@ import { useSession } from "../session";
 import { loadSettings, settingsLoaded } from "../settings";
 import { useShellCommands } from "../shell-commands";
 import { Slot } from "../Slot";
+import { useUpdates } from "../updates";
 import { ChatPage, DraftPage } from "./Chat";
 import { Home, homeTab } from "./Home";
 import { Page } from "./page";
@@ -133,6 +134,8 @@ export function Phone() {
   useReadMarks();
   useSession();
   useNotices();
+  // A phone has no windows of single chats.
+  useUpdates(() => {});
   // The first steps stay until their last one is answered.
   const welcome = signal(!untracked(hasComputers));
   effect(() => {
