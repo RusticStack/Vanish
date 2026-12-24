@@ -41,7 +41,9 @@ mod tests {
 
     #[test]
     fn a_new_pin_goes_above_the_first() {
-        let top = |first| top_key(first).unwrap();
+        fn top(first: Option<&str>) -> String {
+            top_key(first).unwrap()
+        }
         assert_eq!(top(None), "n");
         assert_eq!(top(Some("n")), "h");
         assert_eq!(top(Some("b")), "an");

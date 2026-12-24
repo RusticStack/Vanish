@@ -271,7 +271,12 @@ async fn runs_and_requests_are_said_once_and_withdrawn() {
     phone.silent().await;
 
     server
-        .commit(vec![t.request("thread:main", "request:1", "command", "pending")])
+        .commit(vec![t.request(
+            "thread:main",
+            "request:1",
+            "command",
+            "pending",
+        )])
         .await;
     let approval = phone.next().await;
     assert_eq!(
@@ -279,7 +284,12 @@ async fn runs_and_requests_are_said_once_and_withdrawn() {
         ("approval", "thread:main", "An approval is waiting.")
     );
     server
-        .commit(vec![t.request("thread:main", "request:1", "command", "resolved")])
+        .commit(vec![t.request(
+            "thread:main",
+            "request:1",
+            "command",
+            "resolved",
+        )])
         .await;
     let cleared = phone.next().await;
     assert_eq!(cleared["attention"], "cleared");
@@ -316,7 +326,10 @@ async fn runs_and_requests_are_said_once_and_withdrawn() {
     assert_eq!(replayed.len(), 1, "{replayed:?}");
     // One that was told about the approval hears what was withdrawn since.
     let replayed = server.subscribe(Some(sequence(&approval))).replay().await;
-    let clears: Vec<_> = replayed.iter().filter_map(|i| i["clears"].as_u64()).collect();
+    let clears: Vec<_> = replayed
+        .iter()
+        .filter_map(|i| i["clears"].as_u64())
+        .collect();
     assert_eq!(clears, [sequence(&approval), sequence(&finished)]);
     assert_eq!(replayed.len(), 3, "{replayed:?}");
 }

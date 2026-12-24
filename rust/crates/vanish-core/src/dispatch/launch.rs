@@ -31,11 +31,11 @@ pub use vanish_contracts::OrchestrationV2ThreadLaunchWorkspaceStrategy as Worksp
 
 use super::Dispatcher;
 use crate::decide::View;
-use crate::decide::queue::disabled_for_project;
 use crate::model::{
     Command, DispatchOptions, DispatchResult, DomainEvent, Error, EventExt, IdRequest,
     ProjectRecord, ReceiptStatus,
 };
+use crate::threads::instance_enabled;
 use prepare::{Preparation, PreparedMessage};
 #[derive(Debug, Clone)]
 pub struct InitialMessage {
@@ -233,7 +233,11 @@ impl Launches {
         self.dispatcher
             .env
             .store
-            .read(move |conn| Ok(View::new(conn).thread(&thread_id)?.map(|thread| (*thread).clone())))
+            .read(move |conn| {
+                Ok(View::new(conn)
+                    .thread(&thread_id)?
+                    .map(|thread| (*thread).clone()))
+            })
             .await
     }
 
@@ -247,8 +251,7 @@ impl Launches {
             .env
             .store
             .read(move |conn| {
-                Ok(View::new(conn)
-                    .run(&thread_id, &run_id)?)
+                View::new(conn).run(&thread_id, &run_id)
             })
             .await
     }
@@ -293,9 +296,10 @@ impl Launches {
         if matches!(input.workspace_strategy, WorkspaceStrategy::Worktree(_))
             && self.host.is_scratch_project(&input.project_id).await
         {
-            input.workspace_strategy =
-                WorkspaceStrategy::Root(serde_json::from_value(json!({ "type": "root" }))
-                    .map_err(|error| LaunchError::early("resolve-project", error))?);
+            input.workspace_strategy = WorkspaceStrategy::Root(
+                serde_json::from_value(json!({ "type": "root" }))
+                    .map_err(|error| LaunchError::early("resolve-project", error))?,
+            );
         }
         let unresolved = |detail: &str| LaunchError::early("resolve-project", detail);
         if let Some(why) = self.host.project_blocked(&input.project_id) {
@@ -320,9 +324,9 @@ impl Launches {
             .map_err(|error| LaunchError::early("read-receipt", told(&error)))?;
         let instance = &input.model_selection.instance_id;
         if receipt.is_none()
-            && disabled_for_project(
+            && !instance_enabled(
                 &self.dispatcher.env.settings.settings(),
-                &input.project_id,
+                Some(&input.project_id),
                 instance,
             )
         {
@@ -426,11 +430,23 @@ impl Launches {
             ] {
                 claim.insert(key.to_owned(), value);
             }
-            set(&mut claim, "titleRenamed", input.title_renamed.then_some(&true));
-            set(&mut claim, "reviewPullRequest", input.review_pull_request.as_ref());
+            set(
+                &mut claim,
+                "titleRenamed",
+                input.title_renamed.then_some(&true),
+            );
+            set(
+                &mut claim,
+                "reviewPullRequest",
+                input.review_pull_request.as_ref(),
+            );
             set(&mut claim, "toolOverrides", input.tool_overrides.as_ref());
             set(&mut claim, "group", input.group.as_ref());
-            set(&mut claim, "importedNativeThread", input.imported_native_thread.as_ref());
+            set(
+                &mut claim,
+                "importedNativeThread",
+                input.imported_native_thread.as_ref(),
+            );
             set(&mut claim, "linkOrigin", input.link_origin.as_ref());
             set(&mut claim, "delegatedFrom", input.delegated_from.as_ref());
             set(&mut claim, "launchedFrom", input.launched_from.as_ref());
@@ -481,9 +497,8 @@ impl Launches {
         let mut sequence = None;
         let mut already_accepted = false;
         if let Some(message) = message {
-            let dispatched = |detail: String| {
-                LaunchError::new("dispatch-message", detail, Some(&thread_id))
-            };
+            let dispatched =
+                |detail: String| LaunchError::new("dispatch-message", detail, Some(&thread_id));
             let accepted = if claim_has_message {
                 claimed.clone()
             } else {
@@ -510,11 +525,11 @@ impl Launches {
                 // modes; the user's own clients launch into their own drafts, whatever they hold.
                 let options = DispatchOptions {
                     mode_limit: (input.created_by == OrchestrationV2Actor::Agent)
-                        .then(|| (input.runtime_mode.clone(), input.interaction_mode.clone())),
+                        .then_some((input.runtime_mode, input.interaction_mode)),
                     ..DispatchOptions::default()
                 };
-                let send = command(Value::Object(send))
-                    .map_err(|error| dispatched(told(&error)))?;
+                let send =
+                    command(Value::Object(send)).map_err(|error| dispatched(told(&error)))?;
                 self.dispatcher
                     .dispatch_with(send, options)
                     .await
@@ -604,7 +619,11 @@ impl Launches {
 
     /// A launch in the project's folder that names no branch records the folder's checkout, as
     /// the composer does.
-    async fn launch_branch(&self, strategy: &WorkspaceStrategy, workspace_root: &str) -> Option<String> {
+    async fn launch_branch(
+        &self,
+        strategy: &WorkspaceStrategy,
+        workspace_root: &str,
+    ) -> Option<String> {
         match strategy {
             WorkspaceStrategy::Root(root) if root.branch.is_none() => {
                 self.current_branch(workspace_root).await
@@ -624,24 +643,34 @@ impl Launches {
     ) -> Result<Map<String, Value>, LaunchError> {
         let message_id = match &message.message_id {
             Some(message_id) => message_id.clone(),
-            None => MessageId::new(
-                self.dispatcher
-                    .env
-                    .ids
-                    .allocate(IdRequest::Message { thread_id, ordinal: 1 }),
-            )
+            None => MessageId::new(self.dispatcher.env.ids.allocate(IdRequest::Message {
+                thread_id,
+                ordinal: 1,
+            }))
             .map_err(|error| LaunchError::new("dispatch-message", error, Some(thread_id)))?,
         };
         let mut fields = Map::new();
         fields.insert("messageId".to_owned(), json!(message_id));
         fields.insert("text".to_owned(), json!(message.text));
         fields.insert("attachments".to_owned(), json!(message.attachments));
-        set(&mut fields, "scheduledTaskId", message.scheduled_task_id.as_ref());
-        set(&mut fields, "senderThreadId", message.sender_thread_id.as_ref());
+        set(
+            &mut fields,
+            "scheduledTaskId",
+            message.scheduled_task_id.as_ref(),
+        );
+        set(
+            &mut fields,
+            "senderThreadId",
+            message.sender_thread_id.as_ref(),
+        );
         set(&mut fields, "linkedSender", message.linked_sender.as_ref());
         set(&mut fields, "context", message.context.as_ref());
         set(&mut fields, "outputSchema", message.output_schema.as_ref());
-        set(&mut fields, "titleSeed", input.generate_title.then_some(&input.title));
+        set(
+            &mut fields,
+            "titleSeed",
+            input.generate_title.then_some(&input.title),
+        );
         Ok(fields)
     }
 
@@ -682,11 +711,17 @@ impl Launches {
                 .and_then(|thread| thread.worktree_path),
             None => None,
         };
-        let accepted = run.as_ref().and_then(|run| run.workspace_preparation.clone());
+        let accepted = run
+            .as_ref()
+            .and_then(|run| run.workspace_preparation.clone());
         let prepared = match (&accepted, repeated) {
-            (Some(accepted @ (WorkspaceStrategy::Worktree(_) | WorkspaceStrategy::ExistingWorktree(_))), true) => {
-                accepted.clone()
-            }
+            (
+                Some(
+                    accepted @ (WorkspaceStrategy::Worktree(_)
+                    | WorkspaceStrategy::ExistingWorktree(_)),
+                ),
+                true,
+            ) => accepted.clone(),
             (Some(accepted @ WorkspaceStrategy::Root(root)), true) => match &bound {
                 Some(path) => serde_json::from_value(json!({
                     "type": "existing_worktree",
@@ -716,11 +751,15 @@ impl Launches {
         // The earlier attempt's workspace commands are recorded, so a resumed setup needs ids
         // of its own to bind the new worktree.
         let command_id = if resumes_empty {
-            CommandId::new(format!("{}:resume:{}", input.command_id, branch::random_hex(16)))
-                .map_err(|error| Error::StoredRecord {
-                    table: "launch",
-                    cause: error.to_string(),
-                })?
+            CommandId::new(format!(
+                "{}:resume:{}",
+                input.command_id,
+                branch::random_hex(16)
+            ))
+            .map_err(|error| Error::StoredRecord {
+                table: "launch",
+                cause: error.to_string(),
+            })?
         } else {
             input.command_id.clone()
         };
@@ -729,12 +768,15 @@ impl Launches {
             project_id: input.project_id.clone(),
             strategy: prepared,
             model_selection: committed.model_selection.clone(),
-            message: input.initial_message.as_ref().map(|message| PreparedMessage {
-                text: message.text.clone(),
-                attachments: message.attachments.clone(),
-                context: message.context.clone(),
-                scheduled: message.scheduled_task_id.is_some(),
-            }),
+            message: input
+                .initial_message
+                .as_ref()
+                .map(|message| PreparedMessage {
+                    text: message.text.clone(),
+                    attachments: message.attachments.clone(),
+                    context: message.context.clone(),
+                    scheduled: message.scheduled_task_id.is_some(),
+                }),
             link_origin: committed.link_origin.clone(),
             project_check_started_at: input.project_check_started_at.clone(),
             reused_base_ref: None,
@@ -866,7 +908,12 @@ impl Launches {
             reused_base_ref,
             asked_by_agent: agent.then_some(sender),
         };
-        self.schedule(preparation, thread_id.clone(), Some(run_id.clone()), reservation);
+        self.schedule(
+            preparation,
+            thread_id.clone(),
+            Some(run_id.clone()),
+            reservation,
+        );
         Ok(())
     }
 

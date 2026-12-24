@@ -102,8 +102,8 @@ export const scenarios: ReadonlyArray<Scenario> = [
       modern("tools/call", "nope"),
     );
     yield* world.list("thread:caller");
-    yield* world.list("thread:caller", { "x-t3-direct-tools": "1" });
-    yield* world.list("thread:caller", { "x-t3-tool-exposure": "deferred-proxy" });
+    yield* world.list("thread:caller", { "t3-direct-tools": "1" });
+    yield* world.list("thread:caller", { "t3-tool-exposure": "deferred-proxy" });
     yield* world.call("nope", {});
     yield* world.call("task_status", {});
     yield* world.call("task_status", { taskId: 1 });
@@ -113,7 +113,7 @@ export const scenarios: ReadonlyArray<Scenario> = [
     yield* world.call("t3_thread_read", { threadId: "thread:caller", view: "nothing" });
     yield* world.call("t3_thread_read", { threadId: "thread:caller", limit: 0 });
     yield* world.call("t3_thread_read", { threadId: "thread:caller", limit: null, view: null });
-    const proxy = { "x-t3-tool-exposure": "deferred-proxy" };
+    const proxy = { "t3-tool-exposure": "deferred-proxy" };
     yield* world.call("tool_search", { query: "remind me later" }, { headers: proxy });
     yield* world.call("tool_search", { query: "task_status" }, { headers: proxy });
     yield* world.call("tool_search", { query: "thread" }, { headers: proxy });

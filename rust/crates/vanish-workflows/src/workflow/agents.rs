@@ -17,14 +17,14 @@ use crate::time;
 
 const CORRECTIONS: u32 = 2;
 const NO_RESULT: &str = "Your turn ended without an accepted result. Do not redo the work: call \
-    `t3_submit_output` now with the result of what you did.";
+    `vanish_submit_output` now with the result of what you did.";
 const SAID_CHARS: usize = 2_000;
 const INTERRUPT_AGAIN: Duration = Duration::from_secs(30);
 
 fn misfit(problem: &str) -> String {
     format!(
         "The result you submitted does not fit: {problem}\nDo not redo the work: call \
-         `t3_submit_output` again with a corrected result."
+         `vanish_submit_output` again with a corrected result."
     )
 }
 

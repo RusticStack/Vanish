@@ -41,7 +41,7 @@ use crate::ids;
 use crate::model::{Command, EffectRequest, Error, EventBody, EventMeta, ServerCommand};
 use crate::store::reads;
 
-const DELIVERY_FAILED: &str = "T3 Code could not confirm that your answer reached the agent. If the run stays stuck, stop it and try again.";
+const DELIVERY_FAILED: &str = "Vanish could not confirm that your answer reached the agent. If the run stays stuck, stop it and try again.";
 const UNANSWERED: &str = "Answer each question before sending.";
 
 /// Plans the commands [`super::decide`] sends here.

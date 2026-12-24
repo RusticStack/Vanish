@@ -9,8 +9,7 @@ use serde_json::Value;
 use vanish_contracts::{
     CheckpointScopeId, CommandId, DateTimeUtc, ModelSelection, OrchestrationV2AppThread,
     OrchestrationV2ProviderCapabilities, OrchestrationV2ProviderSession, OrchestrationV2Subagent,
-    ProjectId,
-    ProviderDriverKind, ProviderInstanceId, ProviderInteractionMode, ProviderSessionId,
+    ProjectId, ProviderDriverKind, ProviderInstanceId, ProviderInteractionMode, ProviderSessionId,
     ProviderTurnId, RunId, RuntimeMode, ServerSettings, ThreadId,
 };
 

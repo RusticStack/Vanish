@@ -39,7 +39,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("set VANISH_REPLAY=1: without it the server uses your own accounts".into());
     }
     let launch = Launch {
-        program: std::env::var("VANISH_SERVER_BIN").unwrap_or_default().into(),
+        program: std::env::var("VANISH_SERVER_BIN")
+            .unwrap_or_default()
+            .into(),
         base_dir: if stop { second } else { first }.into(),
         port: 0,
     };

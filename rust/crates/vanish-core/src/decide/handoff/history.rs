@@ -464,7 +464,7 @@ pub fn handoff_coverage(
     format!(
         "Provider context handoff. Thread: {thread_id}. Covered app runs: {from}-{to}.\n\
          Source item range: {} through {}.\n\
-         Recover an omitted item only when the request needs it, with t3_thread_read({{threadId:\"{thread_id}\",view:\"activity\",itemId:\"<omitted item ID>\",maxCharsPerItem:4000}}); continue long text with textOffset=nextTextOffset until null. Items included below need no read. Run/item IDs identify historical activity; no foreign tool calls are replayed.",
+         Recover an omitted item only when the request needs it, with vanish_thread_read({{threadId:\"{thread_id}\",view:\"activity\",itemId:\"<omitted item ID>\",maxCharsPerItem:4000}}); continue long text with textOffset=nextTextOffset until null. Items included below need no read. Run/item IDs identify historical activity; no foreign tool calls are replayed.",
         first_item.unwrap_or("none"),
         last_item.unwrap_or("none"),
     )
