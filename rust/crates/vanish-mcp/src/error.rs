@@ -119,7 +119,7 @@ pub fn told(error: &Error) -> String {
     .unwrap_or_else(|| error.to_string())
 }
 
-/// A command a tool sent for the user was refused (`dispatchFailure`).
+/// A command a tool sent for the user was refused.
 #[must_use]
 pub fn dispatch_failure(error: Error) -> Failure {
     let short = |text: &str| -> String { text.chars().take(1000).collect() };
@@ -141,7 +141,6 @@ pub fn dispatch_failure(error: Error) -> Failure {
     }
 }
 
-/// `threadManagementFailure`.
 impl From<ThreadError> for Failure {
     fn from(error: ThreadError) -> Self {
         let code = match &error {

@@ -29,6 +29,8 @@ export function FindBar(props: {
   /** "3 of 12", "No results", or what is wrong with the expression. */
   result: string;
   invalid?: boolean;
+  /** Without the choices of case, whole words and expressions. */
+  plain?: boolean;
   placeholder?: string;
   /** With it there is a second row that replaces what was found. */
   replacement?: string;
@@ -80,19 +82,21 @@ export function FindBar(props: {
           invalid={props.invalid}
           onChange={(text) => props.onChange({ ...props.query, text })}
           trailing={
-            <View class="flex-row">
-              {toggles.map((toggle) => (
-                <Button
-                  variant="ghost-muted"
-                  size="icon-micro"
-                  icon={toggle.icon}
-                  selected={props.query[toggle.key]}
-                  accessibilityLabel={toggle.label}
-                  hint={toggle.label}
-                  onPress={() => props.onChange({ ...props.query, [toggle.key]: !props.query[toggle.key] })}
-                />
-              ))}
-            </View>
+            <If when={!props.plain}>
+              <View class="flex-row">
+                {toggles.map((toggle) => (
+                  <Button
+                    variant="ghost-muted"
+                    size="icon-micro"
+                    icon={toggle.icon}
+                    selected={props.query[toggle.key]}
+                    accessibilityLabel={toggle.label}
+                    hint={toggle.label}
+                    onPress={() => props.onChange({ ...props.query, [toggle.key]: !props.query[toggle.key] })}
+                  />
+                ))}
+              </View>
+            </If>
           }
         />
         <Text class="min-w-16 text-center text-xs text-muted-foreground" accessibilityLiveRegion="polite">

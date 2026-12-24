@@ -44,6 +44,8 @@ writes `auth` when `LEGACY_CLIENT` is true: this crate's tests turn the feature 
   that recorded events still read.
 - New: `ThreadLinkedPullRequest.snapshot`, the state of the pull request of a chat's branch. Absent
   in rows of the TypeScript server and for a linked one, whose state is in `pullRequests`.
+- New: `settingsFileFailure` in `ServerConfig` and in `settingsUpdated`: the server cannot read its
+  settings file, runs on defaults and saves no setting.
 - Also gone: peer link methods and types that carry link tokens or access levels, simulator hosts
   over SSH and the preview tunnel setting.
 - SSH servers (see DECISIONS.md) have no types here: today's are in `ipc.ts`.

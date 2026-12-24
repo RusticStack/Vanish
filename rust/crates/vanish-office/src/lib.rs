@@ -16,7 +16,11 @@ use package::Package;
 const MAX_FILE: u64 = 16 * 1024 * 1024;
 /// A small archive must not expand without bound.
 const MAX_EXPANDED: u64 = 64 * 1024 * 1024;
+/// Of all parts together, as one can be named many times.
+const MAX_READ: u64 = 2 * MAX_EXPANDED;
 const MAX_TEXT: usize = 1024 * 1024;
+/// Of a table.
+const MAX_COLUMNS: usize = 512;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

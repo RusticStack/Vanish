@@ -1,20 +1,25 @@
 // One thread in the list, as a card of three lines or as a single line. Rows are reused for
 // other threads while scrolling, so nothing of a thread is remembered here: it is read from the row.
 import { signal, Text, untracked, View, type InputRef, type JSX } from "nsh";
-import { PullRequestBadge, setting, type ChatRef } from "../../shell/api";
+import { chatKey, focusRegion, hasUnsent, PullRequestBadge, setting, type ChatRef } from "../../shell/api";
+import { showTerminal } from "../../shell/terminals";
 import { Button, ContextMenu, cx, focusRing, HoverCard, Icon, Input, Kbd, markBackground, Menu, onPhone, phone, ProviderIcon, Spinner } from "../../ui";
-import { act, openThread } from "./actions";
+import { act, discardDraft, openThread } from "./actions";
 import { ago, MINUTE, until, useClock } from "./clock";
 import { sidebarData, type ThreadRow } from "./data";
 import { ThreadDetails } from "./details";
 import { DropLine, dragging, rowDrag, sweepDrag, sweptBy } from "./drag";
+import { filesOver, rowTakesFiles } from "./file-drop";
 import { jumpHints } from "./keys";
 import { machines } from "./machines";
 import { snoozeEntries, threadEntries } from "./menus";
+import { placed, rowPressed } from "./places";
 import { ProjectBadge } from "./project-badge";
+import { RenameField } from "./rename-field";
 import { clearSelection, isSelected, renaming, selectionSize, selectTo, toggleSelected } from "./state";
 import { StatusMark, statusWords } from "./status";
 import { Swipe } from "./swipe";
+import { runningTerminals, terminalWords } from "./terminals";
 
 const chatOf = (row: ThreadRow): ChatRef => ({ server: row.server, thread: row.thread });
 
@@ -24,9 +29,13 @@ const snoozing = signal<string | null>(null);
 /** The row that was pressed. Its details stay away until the pointer leaves it, also when it moves in the list meanwhile. */
 const quiet = signal<string | null>(null);
 
+/** Something unsent stands in its message field. The open chat shows that itself. */
+const isUnsent = (row: ThreadRow) => !row.open && hasUnsent(chatKey(chatOf(row)));
+
 /** What a row is called after its title: its state and project. */
 function words(row: ThreadRow) {
-  return [statusWords(row.status), row.projectTitle, row.pinned ? "Pinned" : null].filter(Boolean).join(", ");
+  const terminals = runningTerminals(chatOf(row));
+  return [statusWords(row.status), row.projectTitle, row.pinned ? "Pinned" : null, isUnsent(row) ? "Unsent text" : null, terminals ? terminalWords(terminals.length) : null].filter(Boolean).join(", ");
 }
 
 const isBusy = (row: ThreadRow) => row.status === "preparing" || row.status === "working" || row.status === "goal";
@@ -40,13 +49,6 @@ function titleInk(row: ThreadRow) {
 }
 
 function Title(props: { id: string; row: ThreadRow }) {
-  let text = "";
-  const finish = (save: boolean) => {
-    if (untracked(renaming) !== props.id) return;
-    renaming.set(null);
-    const title = text.trim();
-    if (save && title && title !== props.row.title) void act([chatOf(props.row)], { verb: "rename", title });
-  };
   return (
     <If
       when={renaming() === props.id}
@@ -56,21 +58,7 @@ function Title(props: { id: string; row: ThreadRow }) {
         </Text>
       }
     >
-      <Input
-        class="min-w-0 flex-1"
-        size="compact"
-        accessibilityLabel="Thread title"
-        defaultValue={untracked(() => (text = props.row.title))}
-        autoFocus
-        ref={(input: InputRef) => {
-          input.focus();
-          input.setSelection(0, text.length);
-        }}
-        onChange={(value) => (text = value)}
-        onKeyDown={(key) => key === "Escape" && finish(false)}
-        onSubmit={() => finish(true)}
-        onBlur={() => finish(true)}
-      />
+      <RenameField chat={chatOf(props.row)} title={props.row.title} onDone={() => untracked(renaming) === props.id && renaming.set(null)} />
     </If>
   );
 }
@@ -94,6 +82,7 @@ function Actions(props: { id: string; row: ThreadRow }) {
   const run = (verb: "settle" | "unsettle" | "wake") => void act([chatOf(props.row)], { verb });
   return (
     <View class="shrink-0 flex-row items-center gap-0.5">
+      <If when={isUnsent(props.row)}><Button size="icon-micro" variant="ghost-muted" icon="x" hint="Discard draft" onPress={() => void discardDraft(chatKey(chatOf(props.row)))} /></If>
       <If when={props.row.section === "snoozed"}>
         <View {...sweepDrag(() => props.id, "wake")}><Button size="icon-micro" variant="ghost-muted" icon="alarm-clock-off" hint="Wake" onPress={() => run("wake")} /></View>
       </If>
@@ -124,6 +113,27 @@ function Heavy(props: { row: ThreadRow }) {
     <If when={machines().note(chatOf(props.row))}>
       {(note) => <View accessible accessibilityLabel={note()}><Icon name="triangle-alert" size="xs" tone="warning" /></View>}
     </If>
+  );
+}
+
+/** What goes on in it besides the agent: a program in a terminal, a message that is not sent. */
+function Marks(props: { row: ThreadRow }) {
+  const chat = () => chatOf(props.row);
+  return (
+    <>
+      <If when={runningTerminals(chat())}>
+        {(terminals) => (
+          <Button size="icon-micro" variant="ghost-muted" icon="square-terminal" hint="Terminal process running" onPress={() => {
+            openThread(chat());
+            showTerminal(chat(), terminals()[0]!);
+          }} />
+        )}
+      </If>
+      <If when={isUnsent(props.row)}>
+        <View accessible accessibilityLabel="Unsent text"><Icon name="square-pen" size="xs" tone="warning" /></View>
+      </If>
+      <Heavy row={props.row} />
+    </>
   );
 }
 
@@ -200,7 +210,7 @@ function Card(props: LineProps) {
         <Text class="min-w-0 shrink truncate text-xs text-sidebar-muted-foreground">{props.row.projectTitle ?? "No project"}</Text>
         <If when={props.row.pinned}><Icon name="pin" size="xs" tone="sidebar-muted" /></If>
         <View class="flex-1" />
-        <Heavy row={props.row} />
+        <Marks row={props.row} />
         <End id={props.id} row={props.row} jump={props.jump} pointed={props.pointed} />
       </View>
       <View class="min-h-5 flex-row items-center gap-1.5">
@@ -243,7 +253,7 @@ function Line(props: LineProps) {
         <If when={alone()}><Mark row={props.row} class="opacity-60" /></If>
         <Title id={props.id} row={props.row} />
         <If when={props.row.pinned}><Icon name="pin" size="xs" tone="sidebar-muted" /></If>
-        <Heavy row={props.row} />
+        <Marks row={props.row} />
         <End id={props.id} row={props.row} jump={props.jump} pointed={props.pointed} />
       </View>
       <If when={props.row.look === "folderTwoLines" || props.row.look === "member"}>
@@ -276,6 +286,9 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
     if (modifiers.control || (onPhone() && untracked(selectionSize) > 0)) return toggleSelected(props.id);
     if (modifiers.shift) return selectTo(props.id);
     if (clicks === 2) return void renaming.set(props.id);
+    rowPressed(props.id);
+    // Whoever presses the open one wants to write to it.
+    if (untracked(() => props.row.open)) focusRegion("composer");
     openThread(chat());
   };
   const line = (
@@ -290,7 +303,7 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
                 "group my-0.5 justify-center rounded-md data-dragging:opacity-50",
                 phone("active:bg-sidebar-active"),
                 insets[props.row.look],
-                props.row.open ? "bg-sidebar-active" : isSelected(props.id) || sweptBy(props.id) ? "bg-sidebar-selected" : cx(groupTint(props.row), "hover:bg-sidebar-hover"),
+                filesOver(props.id) ? "bg-sidebar-selected" : props.row.open ? "bg-sidebar-active" : isSelected(props.id) || sweptBy(props.id) ? "bg-sidebar-selected" : cx(groupTint(props.row), "hover:bg-sidebar-hover"),
                 props.row.recedes && isBusy(props.row) && "opacity-70 hover:opacity-100 focus-visible:opacity-100",
                 focusRing,
               )}
@@ -312,6 +325,8 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
                 else if (event.key === "Escape") clearSelection();
               }}
               {...(onPhone() ? {} : rowDrag(() => props.id))}
+              {...rowTakesFiles(() => props.id, () => ({ draft: chatKey(chat()), open: () => openThread(chat()) }))}
+              {...placed(() => props.id)}
             >
               <If when={props.row.look === "member"}>
                 <View class={cx("absolute left-3 top-0 w-px bg-sidebar-border", props.row.lastInGroup ? "h-1/2" : "h-full")} />

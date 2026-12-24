@@ -1,16 +1,18 @@
 // All projects, or the name, look, folders and actions of the chosen one.
-import { List, signal, Text, untracked, View } from "nsh";
+import { computed, List, signal, Text, untracked, View } from "nsh";
 import { Button as Press } from "nsh/base";
-import type { ProjectInfo } from "vanish-native";
-import { attempt, client, confirm, findProject, hasSettingsPage, navigate, runCommand, type Project } from "../../shell/api";
+import type { ProjectCheckout, ProjectInfo } from "vanish-native";
+import { attempt, client, confirm, findProject, hasSettingsPage, navigate, projectGrouping, runCommand, setGroupingRule, type Project } from "../../shell/api";
 import { Badge, Button, cx, EmptyState, focusRing, Icon, Input, onPhone, ProjectIcon, SettingsGroup, SettingsRow, Switch } from "../../ui";
 import { entryOf } from "./catalogue";
 import { ModelRow } from "./models";
+import { DamagedFiles } from "./damaged-file";
 import { PageColumn } from "./page";
 import { Actions } from "./projects/actions";
+import { Checkouts } from "./projects/checkouts";
 import { Folders, LayoutCommands } from "./projects/folders";
 import { IconDialog } from "./projects/icon";
-import { projectOf, projectValue, type At } from "./projects/use";
+import { forAll, projectOf, projectValue, type At } from "./projects/use";
 import { SettingRow } from "./row";
 import { scope, serverName, setScope } from "./scope";
 import { ScopeBar } from "./ScopeBar";
@@ -95,7 +97,7 @@ function AllProjects() {
   );
 }
 
-function NameControl(props: { at: At; title: string }) {
+function NameControl(props: { title: string; rename: (title: string) => Promise<void> }) {
   const typed = signal<string | null>(null);
   let saving = false;
   const commit = async () => {
@@ -103,7 +105,7 @@ function NameControl(props: { at: At; title: string }) {
     if (text === undefined || saving) return;
     if (text !== "" && text !== untracked(() => props.title)) {
       saving = true;
-      const saved = await attempt("Could not rename the project", settingsData().ProjectDetails.rename(props.at.server, props.at.project, text));
+      const saved = await attempt("Could not rename the project", props.rename(text));
       saving = false;
       // What could not be saved stays in the field.
       if (!saved) return;
@@ -125,43 +127,74 @@ function NameControl(props: { at: At; title: string }) {
   );
 }
 
+const threadsOf = (checkouts: readonly ProjectCheckout[]) => {
+  const count = checkouts.reduce((sum, one) => sum + one.threads, 0);
+  return count === 1 ? "1 thread" : `${count} threads`;
+};
+
 function ThisProject(props: { at: At; details: ProjectInfo }) {
   const data = settingsData().ProjectDetails;
   const { server, project } = props.at;
   const choosing = signal(false);
+  const isThis = (one: At) => one.server === server && one.project === project;
+  const group = computed(() => {
+    // Asked again when this project changes, or one on any other server.
+    const { title, path, pinned, archived, threads } = props.details;
+    client().projects();
+    const { grouping, groupingRules } = projectGrouping();
+    const alone = { title, pinned, archived, checkouts: [{ server, project, path, checkout: `${server}:${path}`, threads }] };
+    return data.group(server, project, grouping, groupingRules) ?? alone;
+  });
+  const checkouts = () => group().checkouts;
+  const shared = () => checkouts().length > 1;
+  const title = () => (shared() ? group().title : props.details.title);
+  // Two projects can share a folder; the checkouts name only the newer one.
+  const all = () => (checkouts().some(isThis) ? checkouts() : [props.at, ...checkouts()]);
+  const change = (work: (at: At) => Promise<void>) => forAll(untracked(all), work);
   const look = () => {
     const { mark, file } = props.details;
     if (file) return `The picture ${file}.`;
     return mark ? "Chosen by you." : props.details.picture ? "The picture the project brings along." : "The letters of its name.";
   };
-  const remove = async () => {
-    const { title, threads } = props.details;
-    const agreed = await confirm({
-      title: `Remove ${title}?`,
-      description: `${threads === 0 ? "The project goes from Vanish." : `The project and its ${threads === 1 ? "thread" : `${threads} threads`} go from Vanish.`} The files on the disk are not touched. This cannot be undone.`,
-      confirmLabel: "Remove project",
-      destructive: true,
-    });
-    if (agreed && (await attempt("Could not remove the project", data.remove(server, project)))) setScope({ server });
+  const remove = async (gone: readonly ProjectCheckout[]) => {
+    const name = untracked(title);
+    const one = gone.length === 1 ? gone[0] : undefined;
+    const left = untracked(checkouts).filter((checkout) => !gone.includes(checkout));
+    const threads = threadsOf(gone);
+    const none = threads === "0 threads";
+    const agreed = await confirm(
+      one && left.length > 0
+        ? { title: `Remove ${name} from ${serverName(one.server)}?`, description: `${none ? `${one.path} goes` : `${one.path} and its ${threads} go`} from Vanish, the other checkouts stay. The files on the disk are not touched. This cannot be undone.`, confirmLabel: "Remove checkout", destructive: true }
+        : one
+          ? { title: `Remove ${name}?`, description: `${none ? "The project goes" : `The project and its ${threads} go`} from Vanish. The files on the disk are not touched. This cannot be undone.`, confirmLabel: "Remove project", destructive: true }
+          : { title: `Remove ${name} everywhere?`, description: `${none ? `Its ${gone.length} checkouts go` : `Its ${gone.length} checkouts and ${threads} go`} from Vanish, on every server. The files on the disk are not touched. This cannot be undone.`, confirmLabel: "Remove all", destructive: true },
+    );
+    if (!agreed) return;
+    // This page lives as long as its own checkout, which therefore goes last.
+    for (const checkout of [...gone].sort((a, b) => Number(isThis(a)) - Number(isThis(b)))) {
+      const what = gone.length > 1 ? `Could not remove the project from ${serverName(checkout.server)}` : "Could not remove the project";
+      if (!(await attempt(what, data.remove(checkout.server, checkout.project)))) return;
+      setGroupingRule(checkout.checkout, null);
+      if (isThis(checkout)) setScope(left[0] ? { server: left[0].server, project: left[0].project } : { server });
+    }
   };
   return (
     <>
       <SettingsGroup title="Project">
-        <SettingsRow title="Name" description="What the sidebar and the lists call it. The folder keeps its name.">
-          <NameControl at={props.at} title={props.details.title} />
+        <SettingsRow title="Name" description={shared() ? "What the sidebar and the lists call it, on every server. The folders keep their names." : "What the sidebar and the lists call it. The folder keeps its name."}>
+          <NameControl title={title()} rename={(text) => change((at) => data.rename(at.server, at.project, text))} />
         </SettingsRow>
         <SettingsRow title="Icon" description={look()}>
           <View class="flex-row items-center gap-3">
-            <ProjectIcon name={props.details.title} src={props.details.picture ?? undefined} mark={props.details.mark} size="lg" />
+            <ProjectIcon name={title()} src={props.details.picture ?? undefined} mark={props.details.mark} size="lg" />
             <Button variant="outline" size="sm" label="Choose" accessibilityLabel="Choose an icon" onPress={() => choosing.set(true)} />
           </View>
         </SettingsRow>
-        <SettingsRow title="Folder" description={client().connections().length > 1 ? `Its files are on ${serverName(server)}.` : "Where its files are."} below={<Text class="font-mono text-xs text-muted-foreground select-text">{props.details.path}</Text>} />
         <SettingsRow title="Pin the project" description="Pinned projects come first where you pick a project.">
-          <Switch accessibilityLabel="Pin the project" checked={props.details.pinned} onChange={(pinned) => void attempt("Could not pin the project", data.setPinned(server, project, pinned))} />
+          <Switch accessibilityLabel="Pin the project" checked={group().pinned} onChange={(pinned) => void attempt("Could not pin the project", change((at) => data.setPinned(at.server, at.project, pinned)))} />
         </SettingsRow>
         <SettingsRow title="Archive the project" description="It no longer shows where you pick a project. Its threads and files stay.">
-          <Switch accessibilityLabel="Archive the project" checked={props.details.archived} onChange={(archived) => void attempt("Could not archive the project", data.setArchived(server, project, archived))} />
+          <Switch accessibilityLabel="Archive the project" checked={group().archived} onChange={(archived) => void attempt("Could not archive the project", change((at) => data.setArchived(at.server, at.project, archived)))} />
         </SettingsRow>
       </SettingsGroup>
       <SettingsGroup title="New threads">
@@ -173,12 +206,22 @@ function ThisProject(props: { at: At; details: ProjectInfo }) {
       </Target>
       <Folders at={props.at} />
       <LayoutCommands at={props.at} />
+      <Checkouts checkouts={checkouts()} onRemove={(checkout) => void remove([checkout])} />
       <SettingsGroup title="Remove">
-        <SettingsRow title="Remove the project" description="Deletes the project and its threads from Vanish. The files on the disk are not touched.">
-          <Button variant="destructive-outline" size="sm" label="Remove" accessibilityLabel="Remove the project" onPress={() => void remove()} />
+        <SettingsRow
+          title={shared() ? "Remove this project everywhere" : "Remove the project"}
+          description={shared() ? `Deletes all ${checkouts().length} checkouts and their threads from Vanish, on every server. The files on the disk are not touched.` : "Deletes the project and its threads from Vanish. The files on the disk are not touched."}
+        >
+          <Button
+            variant="destructive-outline"
+            size="sm"
+            label={shared() ? "Remove all" : "Remove"}
+            accessibilityLabel={shared() ? "Remove the project everywhere" : "Remove the project"}
+            onPress={() => void remove(untracked(checkouts))}
+          />
         </SettingsRow>
       </SettingsGroup>
-      <If when={choosing()}><IconDialog at={props.at} details={props.details} onClose={() => choosing.set(false)} /></If>
+      <If when={choosing()}><IconDialog at={props.at} checkouts={all()} name={title()} details={props.details} onClose={() => choosing.set(false)} /></If>
     </>
   );
 }
@@ -210,6 +253,7 @@ export function ProjectsPage() {
   return (
     <PageColumn>
       <ScopeBar />
+      <DamagedFiles />
       <If when={chosen().length === 0}><AllProjects /></If>
       <Each of={chosen()} key={(at) => `${at.server}/${at.project}`}>{(at) => <OneProject at={at()} />}</Each>
     </PageColumn>

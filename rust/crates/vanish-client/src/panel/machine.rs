@@ -662,6 +662,7 @@ mod tests {
             chats: ChatList::default(),
             clock_ahead: 0,
             notifications_error: None,
+            ports: Vec::new(),
         }
     }
 

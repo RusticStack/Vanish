@@ -1,5 +1,6 @@
-//! Moving over from Orca. The server of this computer looks and moves, because Orca's folders are
-//! here; SSH servers are found with the rest and belong to `machines`.
+//! Moving over from Orca, and without it from Claude Code and Codex themselves. The server of this
+//! computer looks and moves, because their folders are here; SSH servers are found with the rest and
+//! belong to `machines`.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -74,7 +75,7 @@ pub struct OrcaLeftOut {
     pub reason: String,
 }
 
-/// What Orca has.
+/// What was found.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct OrcaFinding {
     pub accounts: Vec<OrcaAccount>,
@@ -169,7 +170,15 @@ impl From<contracts::OrcaScan> for OrcaFinding {
     }
 }
 
-/// Looking at what Orca has.
+/// Where chats are taken from.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum OrcaSource {
+    Orca,
+    /// The folders Claude Code and Codex keep their own chats in.
+    Programs,
+}
+
+/// Looking at what there is to move over.
 #[module]
 pub struct Orca;
 
@@ -179,6 +188,15 @@ impl Orca {
     pub async fn scan() -> Result<Option<OrcaFinding>, String> {
         let found = live::command(|client| {
             client.call::<methods::OrcaScan>(ServerKey::new(LOCAL), &Empty {})
+        })
+        .await?;
+        Ok(found.scan.map(OrcaFinding::from))
+    }
+
+    /// The chats Claude Code and Codex keep on this computer; nothing when there are none.
+    pub async fn scan_programs() -> Result<Option<OrcaFinding>, String> {
+        let found = live::command(|client| {
+            client.call::<methods::ProgramsScan>(ServerKey::new(LOCAL), &Empty {})
         })
         .await?;
         Ok(found.scan.map(OrcaFinding::from))
@@ -341,16 +359,17 @@ pub struct OrcaMove {
 #[class]
 impl OrcaMove {
     /// Starts moving what was chosen, on the server of this computer.
-    pub fn new(picks: OrcaPicks) -> OrcaMove {
+    pub fn new(from: OrcaSource, picks: OrcaPicks) -> OrcaMove {
         let moved = Rc::<RefCell<Moved>>::default();
         let into = Rc::clone(&moved);
-        let feed = LiveFeed::new::<methods::OrcaImport>(
-            ServerKey::new(LOCAL),
-            &picks.into(),
-            move |state: &mut OrcaMoveState, event| {
-                advance(state, &mut into.borrow_mut(), event);
-            },
-        );
+        let hear = move |state: &mut OrcaMoveState, event: FeedEvent<OrcaImportProgress>| {
+            advance(state, &mut into.borrow_mut(), event);
+        };
+        let (server, picks) = (ServerKey::new(LOCAL), picks.into());
+        let feed = match from {
+            OrcaSource::Orca => LiveFeed::new::<methods::OrcaImport>(server, &picks, hear),
+            OrcaSource::Programs => LiveFeed::new::<methods::ProgramsImport>(server, &picks, hear),
+        };
         OrcaMove { feed, moved }
     }
 

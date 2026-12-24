@@ -75,9 +75,9 @@ impl Tab {
                 self.void_refs();
                 if frame == MAIN {
                     if !same_document {
-                        // Its dropdown went with the document.
                         for viewer in self.viewers() {
                             viewer.withdraw_menu();
+                            viewer.forget_find();
                         }
                     }
                     if !self.state().loading {

@@ -1,8 +1,9 @@
 // A chat not yet started: the question over the composer with the project it goes to, and
 // the screen before there is any project. The server is chosen in the composer.
-import { signal, Text, untracked, View } from "nsh";
-import { draftKey, findProject, moveContexts, moveDraft, replace, runCommand, shortcutFor } from "../../shell/api";
+import { signal, Text, View } from "nsh";
+import { draftKey, findProject, runCommand, shortcutFor } from "../../shell/api";
 import { draftGroup, setDraftGroup } from "../../shell/draft-group";
+import { moveNewChat } from "../../shell/unsent";
 import { Button, cx, EmptyState, focusRing, Icon, Popover, ProjectIcon } from "../../ui";
 import { addProject, addProjectAfter } from "./add-project";
 import { entryOf, sidebarData, type ProjectEntry } from "./data";
@@ -17,15 +18,6 @@ const keyOf = (to: Target) => draftKey({ chat: null, ...to });
 /** The name in the list, else the server's: the list may still be on its way. */
 const titleOf = (at: Target) => entryOf(at.server, at.projectId)?.title ?? findProject(at.server, at.projectId)?.title ?? "Choose a project";
 
-/** Moves what is being written to another project; its text goes along. */
-function moveTo(from: Target, to: Target) {
-  moveContexts(keyOf(from), keyOf(to));
-  moveDraft(keyOf(from), keyOf(to));
-  setDraftGroup(keyOf(to), untracked(() => draftGroup(keyOf(from))));
-  setDraftGroup(keyOf(from), null);
-  replace({ name: "draft", server: to.server, projectId: to.projectId });
-}
-
 function ProjectPicker(props: Target & { small?: boolean }) {
   const open = signal(false);
   const title = () => (props.projectId === null ? "No project" : titleOf(props));
@@ -35,7 +27,7 @@ function ProjectPicker(props: Target & { small?: boolean }) {
     const member = project.members.find((item) => item.server === props.server) ?? project.members[0];
     open.set(false);
     // The folder's own project stays when an older one of it is chosen again.
-    if (member && project.key !== current()) moveTo({ server: props.server, projectId: props.projectId }, { server: member.server, projectId: member.id });
+    if (member && project.key !== current()) void moveNewChat({ server: props.server, projectId: props.projectId }, { server: member.server, projectId: member.id });
   };
   const choices = (found: ProjectEntry[], searching: boolean): ProjectChoice[] => [
     // The project the chat goes to now comes first.
@@ -96,7 +88,7 @@ export function NewThreadHero(props: Target) {
               label="or start without a project"
               hint="New thread without a project"
               keys={shortcutFor("chat.newWithoutProject")}
-              onPress={() => moveTo({ server: props.server, projectId: props.projectId }, { server: props.server, projectId: null })}
+              onPress={() => void moveNewChat({ server: props.server, projectId: props.projectId }, { server: props.server, projectId: null })}
             />
           </View>
         </>

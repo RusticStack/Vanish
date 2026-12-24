@@ -980,6 +980,39 @@ pub fn import_fork_pending(
         .unwrap_or(false))
 }
 
+/// The runs of a thread that have not ended, oldest first.
+pub fn live_runs(
+    conn: &Connection,
+    thread_id: &ThreadId,
+) -> Result<Vec<OrchestrationV2Run>, Error> {
+    many(
+        conn,
+        "run",
+        "SELECT body FROM runs WHERE thread_id = ?1
+           AND status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+         ORDER BY ordinal",
+        [thread_id.as_str()],
+    )
+}
+
+/// The tasks on other servers that are still followed: without a result, or with a stop to send.
+pub fn open_remote_tasks(conn: &Connection) -> Result<Vec<(ThreadId, NodeId)>, Error> {
+    let tasks: Vec<OrchestrationV2Subagent> = many(
+        conn,
+        "subagent",
+        "SELECT body FROM subagents INDEXED BY subagents_remote
+         WHERE remote = 1 AND (json_extract(body, '$.result') IS NULL
+           OR json_extract(body, '$.remoteChild.stoppedThere') = 0
+           OR (status IN ('cancelled', 'interrupted')
+             AND json_extract(body, '$.remoteChild.stoppedThere') IS NULL))",
+        [],
+    )?;
+    Ok(tasks
+        .into_iter()
+        .map(|task| (task.thread_id, task.id))
+        .collect())
+}
+
 /// Whether a thread that held this native session was deleted, imported or started here. What
 /// a purge leaves of it still says so.
 pub fn session_was_deleted(conn: &Connection, origin: &ImportOrigin) -> Result<bool, Error> {

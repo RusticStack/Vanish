@@ -1,4 +1,4 @@
-//! The projects of this server (`toolkits/project`).
+//! The projects of this server.
 
 use serde::Deserialize;
 use serde_json::{Map, Value, json};

@@ -1,9 +1,9 @@
 // Sending: every way a message leaves the field, and what happens when it does not arrive.
 import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
 import { onPhone, toast } from "../../ui";
-import { attempt, clearContexts, currentChat, draft, draftContexts, draftKey, navigate, openSurface, putContext, runCommand, sameChat, setDraft, type DraftContext } from "../../shell/api";
+import { attempt, clearContexts, currentChat, draft, draftContexts, draftKey, findProject, navigate, openSurface, putContext, runCommand, sameChat, setDraft, type DraftContext } from "../../shell/api";
 import { draftGroup, setDraftGroup } from "../../shell/draft-group";
-import { approveWorktreeCommands, clearWorkspaceChoice, workspaceChoice } from "../../shell/git";
+import { approveWorktreeCommands, clearWorkspaceChoice, keepRepositories, workspaceChoice } from "../../shell/git";
 import { nextNewChat } from "../../shell/new-chat";
 import type { AgentRequest, Composing, Outgoing, Target } from "./data";
 import { sendLater } from "./later";
@@ -57,7 +57,7 @@ export function outbox(options: {
   cleanup(() => (shown = false));
   const compacts = () => data.compaction() !== null && !state.keepHistory() && !state.fresh();
   // Asked by every shortcut: it may change only when its answer does, not with every key.
-  const hasContent = computed(() => /\S/.test(draft(key)) || data.attachments().length > 0 || draftContexts(key).length > 0);
+  const hasContent = computed(() => /\S/.test(draft(key)) || data.attachments().length > 0 || draftContexts(key).some((context) => context.kind !== "response"));
   const uploading = () => data.attachments().some((file) => file.state === "preparing" || file.state === "uploading");
 
   const giveBack = (text: string, contexts: readonly DraftContext[], error: unknown) => {
@@ -87,7 +87,7 @@ export function outbox(options: {
       toast({ type: "success", title: "Started in background", actions: [open] });
     } else if (target.chat === null) navigate({ name: "chat", chat });
     if (!shown) return;
-    if (intent === "new") navigate({ name: "draft", server: target.server, projectId: target.projectId });
+    if (intent === "new") navigate({ name: "draft", server: target.server, projectId: findProject(target.server, target.projectId)?.id ?? null });
     if (intent === "next") runCommand("thread.next");
   };
 
@@ -134,6 +134,7 @@ export function outbox(options: {
       batch(() => {
         if (target.chat === null) {
           clearWorkspaceChoice(target.server, target.projectId);
+          keepRepositories(target.projectId, chat);
           setDraftGroup(key, null);
           nextNewChat(target);
         }

@@ -268,6 +268,68 @@ pub fn repository(typed: &str) -> Result<Repository, String> {
     })
 }
 
+/// The folders ghq clones an address into, such as `github.com`, `acme`, `harbor`. None for a
+/// folder on the computer, and when a name in it cannot be a folder everywhere.
+#[must_use]
+pub fn by_host(address: &str) -> Option<Vec<String>> {
+    let address = address.trim();
+    if is_windows(address) {
+        return None;
+    }
+    let (host, path) = match address.split_once("://") {
+        Some((scheme, rest)) => {
+            let (host, path) = rest.split_once('/')?;
+            // Git sends the `#` of an ssh address as part of the path.
+            let end: &[char] = match scheme {
+                "ssh" => &['?'],
+                "http" | "https" => &['?', '#'],
+                _ => return None,
+            };
+            let path = path.split(end).next()?;
+            let path = percent_encoding::percent_decode_str(path).decode_utf8();
+            (host, path.ok()?.into_owned())
+        }
+        None => {
+            let (host, path) = address.split_once(':')?;
+            (host, path.split('?').next()?.to_owned())
+        }
+    };
+    let host = host.rsplit('@').next()?;
+    // A port is not part of the folder's name.
+    let host = host.split(':').next()?;
+    let mut folders: Vec<String> = std::iter::once(host)
+        .chain(path.split('/').filter(|name| !name.is_empty()))
+        .map(ToOwned::to_owned)
+        .collect();
+    let last = folders.last_mut()?;
+    if let Some(name) = last.strip_suffix(".git") {
+        *last = name.to_owned();
+    }
+    (folders.len() > 1 && folders.iter().all(|name| is_folder_name(name))).then_some(folders)
+}
+
+/// Whether every system takes it as the name of a folder.
+fn is_folder_name(name: &str) -> bool {
+    let kept = |c: char| "\\/:*?\"<>|".contains(c) || c.is_control();
+    let device = name.split('.').next().unwrap_or(name).trim_end();
+    let device = device.to_ascii_lowercase();
+    let numbered = device
+        .strip_prefix("com")
+        .or_else(|| device.strip_prefix("lpt"))
+        .is_some_and(|rest| {
+            let mut rest = rest.chars();
+            let digit = |c: char| c.is_ascii_digit() || matches!(c, '¹' | '²' | '³');
+            rest.next().is_some_and(digit) && rest.next().is_none()
+        });
+    let reserved = ["con", "prn", "aux", "nul", "conin$", "conout$"].contains(&device.as_str());
+    // This also refuses `.` and `..`.
+    !name.is_empty()
+        && !name.ends_with([' ', '.'])
+        && !name.contains(kept)
+        && !reserved
+        && !numbered
+}
+
 /// The pull request in what was typed or pasted: a number, its page on GitHub, or the command
 /// that checks it out. A number comes without its `#`.
 #[must_use]
@@ -303,10 +365,16 @@ mod tests {
 
     #[test]
     fn a_typed_path_is_read_as_its_server_writes_it() {
-        assert_eq!(folder(" C:/work/../code/app\\ ", true).as_deref(), Ok("C:\\code\\app"));
+        assert_eq!(
+            folder(" C:/work/../code/app\\ ", true).as_deref(),
+            Ok("C:\\code\\app")
+        );
         assert_eq!(folder("//srv//./api/", false).as_deref(), Ok("/srv/api"));
         assert_eq!(folder("~/../shared", false).as_deref(), Ok("~/../shared"));
-        assert_eq!(folder("\\\\nas\\code\\app", true).as_deref(), Ok("\\\\nas\\code\\app"));
+        assert_eq!(
+            folder("\\\\nas\\code\\app", true).as_deref(),
+            Ok("\\\\nas\\code\\app")
+        );
         assert!(folder("C:\\work", false).is_err());
         assert!(folder("work/app", true).is_err());
     }
@@ -337,15 +405,48 @@ mod tests {
     }
 
     #[test]
+    fn a_clone_can_go_into_folders_of_its_host_and_owner() {
+        let folders = |address| by_host(address).map(|folders| folders.join("/"));
+        let harbor = Some("github.com/acme/harbor".to_owned());
+        assert_eq!(folders("https://github.com/acme/harbor.git"), harbor);
+        assert_eq!(folders("git@github.com:acme/harbor.git"), harbor);
+        assert_eq!(folders("ssh://git@github.com:22/acme/harbor/"), harbor);
+        assert_eq!(
+            folders("https://me:key@github.com/acme/harbor?tab=readme"),
+            harbor
+        );
+        assert_eq!(
+            folders("https://host.dev/a%20b/c"),
+            Some("host.dev/a b/c".to_owned())
+        );
+        for unsafe_or_local in [
+            "C:\\code\\harbor",
+            "/srv/harbor",
+            "https://github.com/../harbor",
+            "https://github.com/acme/%2e%2e%2fharbor",
+            "https://github.com/acme/con.git",
+            "https://github.com",
+        ] {
+            assert_eq!(folders(unsafe_or_local), None, "{unsafe_or_local}");
+        }
+    }
+
+    #[test]
     fn a_pull_request_is_a_number_a_page_or_a_checkout_command() {
         let page = Some("https://github.com/acme/harbor/pull/42".to_owned());
         assert_eq!(pull_request(" #42 "), Some("42".to_owned()));
-        assert_eq!(pull_request("gh pr checkout 42 --force"), Some("42".to_owned()));
+        assert_eq!(
+            pull_request("gh pr checkout 42 --force"),
+            Some("42".to_owned())
+        );
         assert_eq!(
             pull_request("https://github.com/acme/harbor/pull/42/files#r1"),
             page
         );
-        assert_eq!(pull_request("https://github.com/acme/harbor/issues/42"), None);
+        assert_eq!(
+            pull_request("https://github.com/acme/harbor/issues/42"),
+            None
+        );
         assert_eq!(pull_request("0"), None);
         assert_eq!(pull_request("my-branch"), None);
     }
