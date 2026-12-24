@@ -1,5 +1,3 @@
-//! Types of `packages/contracts/src/model.ts`.
-
 use crate::check::{self, Rule};
 use crate::de;
 use crate::lit;

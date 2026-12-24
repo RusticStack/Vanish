@@ -3946,9 +3946,7 @@ dependencies = [
  "serde",
  "serde_json",
  "url",
- "vanish-contracts",
  "vanish-contracts-derive",
- "vanish-recordings",
 ]
 
 [[package]]

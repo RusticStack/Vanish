@@ -6,14 +6,15 @@ it to the contract's methods, to HTTP and to the running server.
 
 ## What it covers
 
-| Module | Replaces (apps/server/src unless noted) |
+| Module | What it does |
 | --- | --- |
-| `lib` | the handlers of `assets.*` and `attachments.*` in `ws.ts` |
-| `http`, `body` | the asset and upload routes of `http.ts` |
-| `store` | `persistChatAttachments` in `ws.ts`, `orchestration-v2/AttachmentClaims.ts`, `cleanupAttachments` of `ResourceCleanupService.ts` |
-| `revisions` | `assets/WorkspacePreviewRevisions.ts` |
-| `images` | `assets/icns.ts`, `toolOutputImages` in `packages/shared/src/toolOutput.ts` |
-| `scripts` | the page scripts of `packages/shared/src/{htmlRender,mcpApp}.ts` |
+| `lib` | answers the methods `assets.*` and `attachments.*` |
+| `http`, `body` | answers the asset and upload addresses, streamed |
+| `token` | signs the addresses of assets only this crate knows |
+| `store` | the files of messages: takes uploads into a chat, stores pasted images, removes them |
+| `revisions` | tells an unchanged HTML preview from an edited one |
+| `images` | images inside a tool's output, and macOS icon files |
+| `scripts` | the scripts put into pages an agent wrote |
 
 ## What the caller supplies
 
@@ -27,20 +28,18 @@ it to the contract's methods, to HTTP and to the running server.
 Bodies are streamed. Read whole: previews and pages up to 5 MiB, icons, tool images. Nothing runs
 while idle; abandoned uploads are swept when an upload address is asked for.
 
-## Differences from the original
+## Good to know
 
-- Every connection is direct, so there is no 50 MB limit for relayed ones.
+- Every connection is direct, so uploads have no smaller limit for relayed ones.
 - A body that takes too long is answered with 408: 5 minutes in all, or for uploads over 50 MB a
   pause of 5 minutes.
 - An image with EXIF data in a tool's output gets no size; the client measures it.
 - An HTML page over the whole window also answers `Content-Length`.
-- The page scripts keep today's message names (`vanish/...`): clients listen for them.
+- The page scripts keep their message names (`vanish/...`): clients listen for them.
 
 ## Missing
 
-- Text extracted from documents (`DocumentText.ts`). Text extracted earlier is copied and removed.
-- Pixel sizes of images in replies and of viewed images (`MessageMediaSizes.ts`).
+- Text extracted from documents. Text extracted earlier is copied and removed.
 - `github-media`: GitHub gives these files only to a request with a token. The error returned is the
   one that makes a client load the address itself.
-- `native-app-icon` (macOS only) and theme backgrounds (dropped): not found.
-- `PendingUploadOwners.ts`: only the MCP tools use it.
+- `native-app-icon` and theme backgrounds: not found.

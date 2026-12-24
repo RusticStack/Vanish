@@ -1,5 +1,4 @@
-//! How well a whole query fits the texts of one thing: every word has to stand in one of them
-//! (`matchSearchFields` in `paletteSearch.ts`).
+//! How well a whole query fits the texts of one thing: every word has to stand in one of them.
 
 use super::text::{Field, is_accent, is_punctuation, is_space, units};
 use super::token::{self, Leniency, Token, WHOLE_WORD, WORD_START};

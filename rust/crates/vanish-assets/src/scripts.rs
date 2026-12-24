@@ -1,5 +1,5 @@
 //! The scripts put into pages an agent wrote. They talk to the app's frame around the page; the
-//! message names are those today's clients listen for.
+//! message names are those clients listen for.
 
 use std::sync::LazyLock;
 

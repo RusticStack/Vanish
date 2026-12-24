@@ -1,5 +1,3 @@
-//! Types of `packages/contracts/src/settingsSecretValue.ts`.
-
 use crate::check::{self, Rule};
 use crate::lit;
 #[allow(unused_imports)]

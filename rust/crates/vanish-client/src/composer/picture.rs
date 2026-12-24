@@ -1,4 +1,4 @@
-//! Pictures made small enough for a message, the way the web app does it.
+//! Pictures made small enough for a message.
 
 use std::io::Cursor;
 
