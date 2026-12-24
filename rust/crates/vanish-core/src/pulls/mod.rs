@@ -6,6 +6,8 @@
 //! counters moved is read in full. While nothing is open there is no timer and no request.
 
 mod agent;
+mod branches;
+pub mod chains;
 mod due;
 mod links;
 mod shell;
@@ -13,7 +15,6 @@ mod tracker;
 mod watches;
 
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
@@ -21,10 +22,9 @@ use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::{JoinError, JoinSet};
 use vanish_contracts::{
     CommandId, OrchestrationV2Command, OrchestrationV2CommandThreadPullRequestLink,
-    OrchestrationV2CommandThreadPullRequestLinkSync, OrchestrationV2CommandThreadPullRequestSync,
-    OrchestrationV2CommandThreadPullRequestSyncExpected,
-    OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, OrchestrationV2TurnItem,
-    ThreadId, ThreadLinkedPullRequest, ThreadPullRequestLink, ThreadPullRequestLinkSource,
+    OrchestrationV2CommandThreadPullRequestLinkSync,
+    OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, OrchestrationV2TurnItem, ThreadId,
+    ThreadLinkedPullRequest, ThreadPullRequestLink, ThreadPullRequestLinkSource,
     ThreadPullRequestSnapshot, lit,
 };
 use vanish_github::model::{Comment, State};
@@ -41,7 +41,7 @@ use crate::model::{Command, DomainEvent, Error, IdRequest, Publication, ServerCo
 use crate::store::reads;
 
 use agent::{Agents, Did};
-use links::pull_ref;
+pub(crate) use links::{is_linked, pull_ref};
 use tracker::{Answer, Due, Outcome, Tracker, Work};
 use watches::FAILURE_LIMIT;
 
@@ -79,10 +79,32 @@ pub struct PullRequests {
     agents: Arc<Agents>,
     inbox: Arc<Mutex<Inbox>>,
     wake: Arc<Notify>,
-    looked_at: Arc<AtomicI64>,
+    branches_wake: Arc<Notify>,
+    looked_at: Arc<watch::Sender<i64>>,
     checks_running: Arc<watch::Sender<bool>>,
     #[cfg(feature = "testing")]
-    quiet: Arc<(std::sync::atomic::AtomicU64, watch::Sender<(u64, Option<i64>)>)>,
+    quiet: Arc<Quiet>,
+}
+
+/// How far the loops got, for tests that move the clock themselves.
+#[cfg(feature = "testing")]
+#[derive(Default)]
+struct Quiet {
+    asked: std::sync::atomic::AtomicU64,
+    branches: watch::Sender<u64>,
+    /// With the time of the next read.
+    states: watch::Sender<(u64, Option<i64>)>,
+}
+
+#[cfg(feature = "testing")]
+impl Quiet {
+    fn asked(&self) -> u64 {
+        self.asked.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn ask(&self) -> u64 {
+        self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1
+    }
 }
 
 /// What a pass found, and when it started.
@@ -136,13 +158,11 @@ impl PullRequests {
             agents: Arc::default(),
             inbox: Arc::default(),
             wake: Arc::default(),
-            looked_at: Arc::new(AtomicI64::new(i64::MIN)),
+            branches_wake: Arc::default(),
+            looked_at: Arc::new(watch::Sender::new(i64::MIN)),
             checks_running: Arc::new(watch::Sender::new(false)),
             #[cfg(feature = "testing")]
-            quiet: Arc::new((
-                std::sync::atomic::AtomicU64::new(0),
-                watch::Sender::new((0, None)),
-            )),
+            quiet: Arc::default(),
         }
     }
 
@@ -187,11 +207,22 @@ impl PullRequests {
     /// as often as you like.
     pub fn somebody_looks(&self) {
         let now = self.now();
-        let last = self.looked_at.load(Ordering::Relaxed);
-        if now.saturating_sub(last) >= LOOK_EVERY {
-            self.looked_at.store(now, Ordering::Relaxed);
-            self.wake.notify_one();
+        self.looked_at.send_if_modified(|last| {
+            let is_new = now.saturating_sub(*last) >= LOOK_EVERY;
+            if is_new {
+                *last = now;
+            }
+            is_new
+        });
+    }
+
+    /// Changed from the start when somebody looked already.
+    fn looks(&self) -> watch::Receiver<i64> {
+        let mut looks = self.looked_at.subscribe();
+        if *looks.borrow() != i64::MIN {
+            looks.mark_changed();
         }
+        looks
     }
 
     /// Whether checks of a watched pull request run now: the PC should stay awake for them.
@@ -204,13 +235,19 @@ impl PullRequests {
     /// For tests, which move the clock themselves.
     #[cfg(feature = "testing")]
     pub async fn quiet(&self) -> Option<i64> {
-        let mut seen = self.quiet.1.subscribe();
-        let asked = self.quiet.0.fetch_add(1, Ordering::SeqCst) + 1;
-        self.wake.notify_one();
-        seen.wait_for(|(done, _)| *done >= asked)
-            .await
-            .ok()
-            .and_then(|state| state.1)
+        let mut next = None;
+        // What one loop stores can be work for the other.
+        for _ in 0..2 {
+            let asked = self.quiet.ask();
+            self.branches_wake.notify_one();
+            let mut branches = self.quiet.branches.subscribe();
+            branches.wait_for(|done| *done >= asked).await.ok()?;
+            let asked = self.quiet.ask();
+            self.wake.notify_one();
+            let mut states = self.quiet.states.subscribe();
+            next = states.wait_for(|(done, _)| *done >= asked).await.ok()?.1;
+        }
+        next
     }
 
     /// Reads and reacts until the future is dropped. Call it once recovery has run.
@@ -218,13 +255,18 @@ impl PullRequests {
     /// # Errors
     /// When the store cannot be read at the start.
     pub async fn run(&self) -> Result<(), Error> {
+        tokio::try_join!(self.follow_states(), self.follow_branches()).map(|_| ())
+    }
+
+    async fn follow_states(&self) -> Result<(), Error> {
         let mut published = self.env.store.subscribe();
+        let mut looks = self.looks();
         let mut tracker = Tracker::new(self.now());
         let mut pass: JoinSet<Passed> = JoinSet::new();
         let mut reload = true;
         loop {
             #[cfg(feature = "testing")]
-            let asked = self.quiet.0.load(Ordering::SeqCst);
+            let asked = self.quiet.asked();
             // Everything that is committed counts before the next read starts.
             loop {
                 match published.try_recv() {
@@ -239,13 +281,17 @@ impl PullRequests {
             if std::mem::take(&mut reload) {
                 self.reload(&mut tracker).await;
             }
+            if looks.has_changed().unwrap_or(false) {
+                looks.mark_unchanged();
+                tracker.look(self.now());
+            }
             for pull in std::mem::take(&mut self.inbox().refresh) {
                 tracker.ask(&pull, self.now());
             }
             let mut wake = None;
             if pass.is_empty() {
                 let now = self.now();
-                let looking = now.saturating_sub(self.looked_at.load(Ordering::Relaxed)) < LOOKING;
+                let looking = now.saturating_sub(*self.looked_at.borrow()) < LOOKING;
                 match tracker.due(now, looking, &self.followed()) {
                     Due::Now(work) => {
                         let this = self.clone();
@@ -256,7 +302,7 @@ impl PullRequests {
                 }
                 #[cfg(feature = "testing")]
                 if pass.is_empty() {
-                    self.quiet.1.send_replace((asked, wake));
+                    self.quiet.states.send_replace((asked, wake));
                 }
             }
             let sleep = wake.map(|at| {
@@ -272,6 +318,7 @@ impl PullRequests {
                     Err(RecvError::Closed) => return Ok(()),
                 },
                 Some(passed) = pass.join_next() => self.passed(passed, &mut tracker),
+                Ok(()) = looks.changed() => looks.mark_changed(),
                 () = self.wake.notified() => {}
                 () = sleep_for(sleep) => {}
             }
@@ -420,7 +467,11 @@ impl PullRequests {
     }
 
     /// A refusal is an answer: the thread moved on meanwhile.
-    async fn dispatched(&self, failed: &'static str, command: impl Future<Output = Result<(), Error>>) {
+    async fn dispatched(
+        &self,
+        failed: &'static str,
+        command: impl Future<Output = Result<(), Error>>,
+    ) {
         if let Err(error) = command.await {
             tracing::info!(%error, "{failed}");
         }
@@ -433,6 +484,7 @@ impl PullRequests {
         let pulls: Vec<PullRef> = work.iter().map(|work| work.pull.clone()).collect();
         let answers = self.github.pull_requests(&pulls).await;
         let mut held = Vec::new();
+        let mut ended_branches = Vec::new();
         let mut outcomes = Vec::new();
         let mut open: Vec<Option<Open>> = Vec::new();
         let mut reads: JoinSet<Read> = JoinSet::new();
@@ -457,7 +509,7 @@ impl PullRequests {
                     continue;
                 }
             };
-            self.store_state(&work, &pull).await;
+            self.store_state(&work, &pull, &mut ended_branches).await;
             let mut plan = Plan {
                 detail: false,
                 remarks: false,
@@ -509,6 +561,9 @@ impl PullRequests {
                 follow,
                 outcome,
             }));
+        }
+        if !ended_branches.is_empty() {
+            self.find_successors(ended_branches).await;
         }
         while let Some(read) = reads.join_next().await {
             match read {
@@ -564,9 +619,7 @@ impl PullRequests {
                 });
                 let said = remarks.as_ref().and_then(|remarks| remarks.as_deref().ok());
                 let now = self.now();
-                let covered = self
-                    .evaluate(&work.watches, &detail, said, now, held)
-                    .await;
+                let covered = self.evaluate(&work.watches, &detail, said, now, held).await;
                 let last = outcome.seen.take().map(|(seen, _)| seen);
                 let seen = Seen {
                     at: match &last {
@@ -622,7 +675,8 @@ impl PullRequests {
     }
 
     /// Writes a reading to the links and the branch it belongs to, where it says something new.
-    async fn store_state(&self, work: &Work, pull: &PullRequest) {
+    /// A branch whose pull request ended goes to `ended` instead.
+    async fn store_state(&self, work: &Work, pull: &PullRequest, ended: &mut Vec<ThreadId>) {
         let now = self.env.clock.now();
         let mut wrote = false;
         for (thread_id, link) in &work.links {
@@ -633,9 +687,14 @@ impl PullRequests {
             let known = reference.snapshot.as_ref();
             if !known.is_some_and(|known| links::says_the_same(known, &snapshot)) {
                 wrote = true;
-                self.dispatched("the state of a branch's pull request was not stored", async {
-                    self.store_branch(thread_id, reference, snapshot).await
-                })
+                if pull.state != State::Open {
+                    ended.push(thread_id.clone());
+                    continue;
+                }
+                self.dispatched(
+                    "the state of a branch's pull request was not stored",
+                    async { self.store_branch(thread_id, reference, snapshot).await },
+                )
                 .await;
             }
         }
@@ -655,7 +714,9 @@ impl PullRequests {
                     self.store_link(thread_id, link, pull).await;
                 }
             }
-            Err(error) => tracing::warn!(%error, "the settled threads of a pull request were not read"),
+            Err(error) => {
+                tracing::warn!(%error, "the settled threads of a pull request were not read")
+            }
         }
     }
 
@@ -707,40 +768,23 @@ impl PullRequests {
                     return Ok(None);
                 };
                 let project = reads::project(conn, &thread.project_id)?;
-                Ok(project.map(|project| (thread, project, reads::latest_sequence(conn, Some(&id)))))
+                Ok(project
+                    .map(|project| (thread, project, reads::latest_sequence(conn, Some(&id)))))
             })
             .await?;
         let Some((thread, project, sequence)) = stored else {
             return Ok(());
         };
-        let current = thread.branch_pull_request.clone().flatten();
         // Another pull request was found for the branch meanwhile.
-        if current.as_ref() != Some(reference) {
+        if thread.branch_pull_request.as_ref().and_then(Option::as_ref) != Some(reference) {
             return Ok(());
         }
-        let id = format!("server:thread-pull-request:{thread_id}:{}", self.new_id("branch"));
-        self.dispatch(OrchestrationV2Command::ThreadPullRequestSync(Box::new(
-            OrchestrationV2CommandThreadPullRequestSync {
-                r#type: lit::ThreadPullRequestSync,
-                command_id: command_id(&id)?,
-                thread_id: thread_id.clone(),
-                project_id: thread.project_id.clone(),
-                snapshot_sequence: sequence?,
-                expected: OrchestrationV2CommandThreadPullRequestSyncExpected {
-                    workspace_root: project.workspace_root,
-                    branch: thread.branch.clone(),
-                    worktree_path: thread.worktree_path.clone(),
-                    linked_pull_request: thread.linked_pull_request.clone().flatten(),
-                    branch_pull_request: current,
-                },
-                branch_pull_request: Some(ThreadLinkedPullRequest {
-                    snapshot: Some(snapshot),
-                    ..reference.clone()
-                }),
-                linked_pull_request: None,
-            },
-        )))
-        .await
+        let branch = ThreadLinkedPullRequest {
+            snapshot: Some(snapshot),
+            ..reference.clone()
+        };
+        self.sync_thread(&thread, &project, sequence?, Some(branch), None)
+            .await
     }
 
     /// Whether a follower has not seen these counters.

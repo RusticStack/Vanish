@@ -6,7 +6,8 @@ use std::collections::HashSet;
 use vanish_contracts::{
     CommandId, MessageId, MonitorNotificationSource, MonitorNotificationSourcePullRequestSection,
     MonitorNotificationSourcePullRequestSectionOutcome as Outcome, OrchestrationV2Notification,
-    OrchestrationV2NotificationSource, ThreadId, ThreadPullRequestLink, ThreadPullRequestWatch, lit,
+    OrchestrationV2NotificationSource, ThreadId, ThreadPullRequestLink, ThreadPullRequestWatch,
+    lit,
 };
 use vanish_github::model::{Comment, State};
 use vanish_github::pull::{Detail, PullRef, PullRequest};
@@ -68,7 +69,9 @@ impl Target {
             return false;
         };
         let head = self.watch.head_sha.as_deref();
-        head.is_some() && head_sha.is_none_or(|sha| Some(sha) == head) && now - pushed_at < PUSH_GRACE
+        head.is_some()
+            && head_sha.is_none_or(|sha| Some(sha) == head)
+            && now - pushed_at < PUSH_GRACE
     }
 }
 
@@ -116,7 +119,13 @@ fn outcome(name: &str) -> Outcome {
 }
 
 /// The message for a watch whose pull request is merged or closed.
-fn end_of(target: &Target, state: State, base: &str, by: Option<&str>, commit: Option<&str>) -> Held {
+fn end_of(
+    target: &Target,
+    state: State,
+    base: &str,
+    by: Option<&str>,
+    commit: Option<&str>,
+) -> Held {
     Held {
         wake: watch::end_message(
             target.pull.number,
@@ -135,9 +144,17 @@ fn end_of(target: &Target, state: State, base: &str, by: Option<&str>, commit: O
 impl PullRequests {
     /// The pull request is merged or closed: its watches end. An agent that did it itself needs
     /// no message; an `--auto` merge that happens later is news.
-    pub(super) async fn finish(&self, targets: &[Target], pull: &PullRequest, held: &mut Vec<Held>) {
+    pub(super) async fn finish(
+        &self,
+        targets: &[Target],
+        pull: &PullRequest,
+        held: &mut Vec<Held>,
+    ) {
         for target in targets {
-            if self.agents.ended_by_agent(&target.thread_id, target.pull.number) {
+            if self
+                .agents
+                .ended_by_agent(&target.thread_id, target.pull.number)
+            {
                 self.record(target, target.read(None, None)).await;
             } else {
                 held.push(end_of(
@@ -160,12 +177,17 @@ impl PullRequests {
     ) -> Vec<Target> {
         let mut open = Vec::new();
         for target in targets {
-            let merged = target.link.snapshot.clone().filter(|snapshot| {
-                snapshot.state == vanish_contracts::PullRequestState::Merged
-            });
+            let merged =
+                target.link.snapshot.clone().filter(|snapshot| {
+                    snapshot.state == vanish_contracts::PullRequestState::Merged
+                });
             match merged {
                 None => open.push(target),
-                Some(_) if self.agents.ended_by_agent(&target.thread_id, target.pull.number) => {
+                Some(_)
+                    if self
+                        .agents
+                        .ended_by_agent(&target.thread_id, target.pull.number) =>
+                {
                     self.record(&target, target.read(None, None)).await;
                 }
                 Some(snapshot) => held.push(end_of(
@@ -343,7 +365,8 @@ impl PullRequests {
         let Some((first, others)) = items.split_first() else {
             return Ok(());
         };
-        let Some(wake) = watch::combine(items.iter().map(|item| item.wake.clone()).collect()) else {
+        let Some(wake) = watch::combine(items.iter().map(|item| item.wake.clone()).collect())
+        else {
             return Ok(());
         };
         let thread_id = &first.target.thread_id;

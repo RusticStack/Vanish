@@ -41,7 +41,7 @@ fn count(conn: &Connection, sql: &str, params: impl Params) -> Result<u64, Error
 }
 
 /// \`/compact\` sent by the server itself while the thread was idle.
-fn is_idle_compaction(message: &OrchestrationV2ConversationMessage) -> bool {
+pub(crate) fn is_idle_compaction(message: &OrchestrationV2ConversationMessage) -> bool {
     message.role.as_str() == "user"
         && message.text.trim().eq_ignore_ascii_case("/compact")
         && message.attachments.is_empty()

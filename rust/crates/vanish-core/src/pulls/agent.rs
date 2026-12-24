@@ -112,9 +112,9 @@ impl Agents {
     }
 
     pub(super) fn ended_by_agent(&self, thread_id: &ThreadId, number: u64) -> bool {
-        self.ends().get(thread_id).is_some_and(|commands| {
-            commands.values().any(|end| end.closed.covers(number))
-        })
+        self.ends()
+            .get(thread_id)
+            .is_some_and(|commands| commands.values().any(|end| end.closed.covers(number)))
     }
 
     /// The commands that ended before a read starts; [`Self::forget`] them once it is done.

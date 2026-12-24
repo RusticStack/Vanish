@@ -1,7 +1,9 @@
 //! How often a pull request is read: today's intervals, laid on one grid, so that everything due
 //! at about the same time shares its requests.
 
-use vanish_contracts::{DateTimeUtc, PullRequestState, ThreadPullRequestSnapshot, ThreadPullRequestWatch};
+use vanish_contracts::{
+    DateTimeUtc, PullRequestState, ThreadPullRequestSnapshot, ThreadPullRequestWatch,
+};
 
 const MINUTE: i64 = 60_000;
 /// A watched pull request whose checks run, or whose answer a push took back.
@@ -11,7 +13,7 @@ const WATCHED: i64 = 2 * MINUTE;
 /// waits for.
 pub(super) const FRESH: i64 = MINUTE;
 const QUIET: i64 = 5 * MINUTE;
-/// Open without a change for a day, closed a short while ago, or not to be found.
+/// Open without a change for a day. Also how old a reading must be for a look to renew it.
 pub(super) const SLOW: i64 = 15 * MINUTE;
 
 const QUIET_AFTER: i64 = 30 * MINUTE;
@@ -26,28 +28,32 @@ pub(super) fn millis(at: Option<&str>) -> Option<i64> {
     DateTimeUtc::parse(at?).map(DateTimeUtc::epoch_millis)
 }
 
-/// How often a linked pull request is read, or `None` once nothing about it changes any more.
+/// How often a linked pull request is read; one that is merged or closed is not.
 pub(super) fn linked(snapshot: Option<&ThreadPullRequestSnapshot>, now: i64) -> Option<i64> {
     let Some(snapshot) = snapshot else {
         return Some(FRESH);
     };
     let ago = |at: Option<&str>| millis(at).map(|at| now - at);
     match snapshot.state {
-        // Without its time a merge cannot settle a chat.
-        PullRequestState::Merged => {
-            let known = snapshot.merged_at.as_ref().is_some_and(Option::is_some);
-            (!known).then_some(SLOW)
-        }
-        PullRequestState::Closed => {
-            let closed = snapshot.closed_at.as_ref().and_then(Option::as_deref);
-            let is_final = ago(closed).is_some_and(|ago| ago >= CLOSED_FINAL_AFTER);
-            (!is_final).then_some(SLOW)
-        }
+        PullRequestState::Merged | PullRequestState::Closed => None,
         _ => Some(match ago(snapshot.updated_at.as_deref()) {
             Some(ago) if ago >= SLOW_AFTER => SLOW,
             Some(ago) if ago >= QUIET_AFTER => QUIET,
             _ => FRESH,
         }),
+    }
+}
+
+/// Whether a look reads one that is not open again: it may be open again, or lacks the time of
+/// its merge, without which it cannot settle a chat.
+pub(super) fn may_reopen(snapshot: &ThreadPullRequestSnapshot, now: i64) -> bool {
+    let time = |at: &Option<Option<String>>| millis(at.as_ref().and_then(Option::as_deref));
+    match snapshot.state {
+        PullRequestState::Merged => time(&snapshot.merged_at).is_none(),
+        PullRequestState::Closed => {
+            time(&snapshot.closed_at).is_none_or(|at| now - at < CLOSED_FINAL_AFTER)
+        }
+        _ => false,
     }
 }
 

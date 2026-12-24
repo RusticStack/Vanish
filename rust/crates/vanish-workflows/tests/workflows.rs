@@ -12,7 +12,8 @@ use support::{FakeClock, StandIn};
 use tokio::sync::Notify;
 use vanish_contracts as wire;
 use vanish_db::Database;
-use vanish_github::{GhProgram, GitHub};
+use vanish_github::model::{Check, CheckStatus, State};
+use vanish_github::pull::{Detail, PullRef, PullRequest};
 use vanish_workflows::host::{AgentEnd, RunEventKind};
 use vanish_workflows::time::SystemClock;
 use vanish_workflows::workflow::{Address, Config, Signal, Start, Workflows};
@@ -46,10 +47,6 @@ impl Home {
     }
 
     async fn open(&self) -> (Database, Workflows) {
-        self.open_with(GhProgram::default()).await
-    }
-
-    async fn open_with(&self, gh: GhProgram) -> (Database, Workflows) {
         let db = Database::open(self.dir.path().join("state.sqlite")).unwrap();
         let workflows = Workflows::open(
             db.clone(),
@@ -58,7 +55,6 @@ impl Home {
             Arc::new(Notify::new()),
             Config {
                 directory: self.dir.path().join("workflows"),
-                github: GitHub::new(gh),
             },
         )
         .await
@@ -541,7 +537,6 @@ async fn the_one_timer_wakes_for_what_is_due_and_for_what_changes() {
     let clock = Arc::new(SystemClock);
     let config = Config {
         directory: home.dir.path().join("workflows"),
-        github: GitHub::new(GhProgram::default()),
     };
     let workflows = Workflows::open(
         db.clone(),
@@ -635,53 +630,121 @@ result: ${{ steps.go.output }} ${{ steps.q.outcome }}
     assert!(statuses.contains(&Status::Completed), "{statuses:?}");
 }
 
-/// A `gh` that answers every call with a merged pull request.
-fn answering_gh(dir: &std::path::Path) -> GhProgram {
-    let body = json!({ "data": { "repository": { "pullRequest": {
-        "number": 3, "state": "MERGED", "mergeable": "MERGEABLE", "title": "Fix it",
-        "url": "https://github.com/o/n/pull/3", "headRefOid": "abc",
-    } } } });
-    std::fs::write(
-        dir.join("answer"),
-        format!("HTTP/2.0 200 OK\r\ncontent-type: application/json\r\n\r\n{body}"),
-    )
-    .unwrap();
-    let (name, script) = if cfg!(windows) {
-        ("gh.cmd", "@findstr \"^\" >nul\r\n@type \"%~dp0answer\"\r\n")
-    } else {
-        (
-            "gh",
-            "#!/bin/sh\ncat >/dev/null\ncat \"$(dirname \"$0\")/answer\"\n",
-        )
-    };
-    let program = dir.join(name);
-    std::fs::write(&program, script).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+fn reading(state: State, checks: &[CheckStatus]) -> Result<Arc<Detail>, vanish_github::Error> {
+    let checks = checks.iter().map(|status| Check {
+        status: *status,
+        ..Check::default()
+    });
+    Ok(Arc::new(Detail {
+        pull_request: PullRequest {
+            number: 3,
+            state,
+            title: "Fix it".to_owned(),
+            url: "https://github.com/o/n/pull/3".to_owned(),
+            ..PullRequest::default()
+        },
+        checks: checks.collect(),
+        ..Detail::default()
+    }))
+}
+
+const PULL: &str = "steps:
+  - { id: pr, wait_pull_request: { repository: o/n, number: 3 }, until: UNTIL }
+  - stop: ${{ steps.pr.output.state }} ${{ steps.pr.output.checks }} ${{ steps.pr.output.url }}
+";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wait_for_a_pull_request_follows_it_to_its_end() {
+    let home = Home::new(&[
+        ("merged.yaml", &PULL.replace("UNTIL", "merged")),
+        ("checks.yaml", &PULL.replace("UNTIL", "checks")),
+    ]);
+    let (_db, workflows) = home.open().await;
+    let mut runs = Vec::new();
+    for (i, workflow) in ["merged", "checks"].into_iter().enumerate() {
+        runs.push(start(&workflows, workflow, json!({})).await);
+        assert_eq!(
+            workflows.run_due().await,
+            None,
+            "the host reads, no timer does"
+        );
+        workflows.run_due().await;
+        until_followed(&home, i + 1).await;
     }
-    GhProgram {
-        program,
-        env: Vec::new(),
+    let pulls = home.host.seen.lock().unwrap().pulls.clone();
+    assert_eq!(pulls.len(), 2, "each wait follows once");
+    assert_eq!(pulls[0].0, PullRef::new("github.com", "o/n", 3));
+    for (_, readings) in &pulls {
+        readings
+            .send(reading(State::Open, &[CheckStatus::Pending]))
+            .unwrap();
+        readings
+            .send(reading(State::Open, &[CheckStatus::Success]))
+            .unwrap();
     }
+    let done = ended(&workflows, &runs[1], Status::Stopped).await;
+    let url = "https://github.com/o/n/pull/3";
+    assert_eq!(done.run.detail, Some(format!("open passing {url}")));
+    assert_eq!(
+        workflows.get(&runs[0]).await.unwrap().run.status,
+        Status::Running
+    );
+
+    pulls[0].1.send(reading(State::Merged, &[])).unwrap();
+    let done = ended(&workflows, &runs[0], Status::Stopped).await;
+    assert_eq!(done.run.detail, Some(format!("merged none {url}")));
+    workflows.run_due().await;
+    assert!(
+        pulls.iter().all(|(_, readings)| readings.is_closed()),
+        "nobody follows any more"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_wait_for_a_pull_request_ends_once_it_is_merged() {
-    let yaml = "steps:
-  - { id: pr, wait_pull_request: { repository: o/n, number: 3 }, until: merged }
-  - stop: ${{ steps.pr.output.state }} ${{ steps.pr.output.mergeability }} ${{ steps.pr.output.url }}
-";
-    let home = Home::new(&[("pr.yaml", yaml)]);
-    let (_db, workflows) = home.open_with(answering_gh(home.dir.path())).await;
-    let run = start(&workflows, "pr", json!({})).await;
+async fn no_checks_for_two_minutes_are_none_also_after_a_restart() {
+    let home = Home::new(&[("checks.yaml", &PULL.replace("UNTIL", "checks"))]);
+    let (db, workflows) = home.open().await;
+    let run = start(&workflows, "checks", json!({})).await;
     workflows.run_due().await;
+    until_followed(&home, 1).await;
+    let readings = home.host.seen.lock().unwrap().pulls[0].1.clone();
+    readings.send(reading(State::Open, &[])).unwrap();
+    // Since when there are none is kept with the step.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let is_noted = || async {
+        let noted = "SELECT EXISTS (SELECT 1 FROM workflow_steps WHERE record LIKE '%Since\":1%')";
+        let read = move |conn: &vanish_db::rusqlite::Connection| {
+            Ok::<bool, vanish_db::Error>(conn.query_row(noted, [], |row| row.get(0))?)
+        };
+        db.read(read).await.unwrap()
+    };
+    while !is_noted().await {
+        assert!(
+            Instant::now() < deadline,
+            "the missing checks were not noted"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    workflows.close();
+    drop(workflows);
+
+    home.clock.advance(Duration::from_secs(3 * 60));
+    let (_db, workflows) = home.open().await;
+    workflows.run_due().await;
+    until_followed(&home, 2).await;
+    let readings = home.host.seen.lock().unwrap().pulls[1].1.clone();
+    readings.send(reading(State::Open, &[])).unwrap();
     let done = ended(&workflows, &run, Status::Stopped).await;
-    assert_eq!(
-        done.run.detail.as_deref(),
-        Some("merged mergeable https://github.com/o/n/pull/3")
-    );
+    let detail = done.run.detail.unwrap();
+    assert!(detail.starts_with("open none "), "{detail}");
+}
+
+async fn until_followed(home: &Home, count: usize) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while home.host.seen.lock().unwrap().pulls.len() < count {
+        assert!(Instant::now() < deadline, "nobody follows the pull request");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
 }
 
 /// What the idle service costs: nothing is due, so the timer is not armed.

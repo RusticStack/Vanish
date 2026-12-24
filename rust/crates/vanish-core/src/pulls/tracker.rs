@@ -7,10 +7,10 @@ use vanish_contracts::{ThreadId, ThreadLinkedPullRequest, ThreadPullRequestLink}
 use vanish_github::pull::PullRef;
 use vanish_github::watch::Seen;
 
+use super::PullRequests;
 use super::due::{self, Backoff, FRESH, SLOW};
 use super::links::Chat;
 use super::watches::{Target, WatchKey};
-use super::PullRequests;
 
 /// What the last reads of one pull request found.
 #[derive(Default)]
@@ -115,7 +115,10 @@ impl Tracker {
             .iter()
             .map(|target| {
                 let watch = &target.watch;
-                (target.key(), (watch.checks_pending, watch.pushed_at.clone()))
+                (
+                    target.key(),
+                    (watch.checks_pending, watch.pushed_at.clone()),
+                )
             })
             .collect();
         for target in &targets {
@@ -142,7 +145,10 @@ impl Tracker {
             .collect();
         for chat in &chats {
             for linked in chat.links.iter().filter(|linked| !linked.idle) {
-                let missing = self.pulls.get(&linked.pull).is_some_and(|memory| memory.missing);
+                let missing = self
+                    .pulls
+                    .get(&linked.pull)
+                    .is_some_and(|memory| memory.missing);
                 if linked.link.snapshot.is_none()
                     && !missing
                     && !known.contains(&(&chat.id, &linked.pull, linked.link.linked_at.as_str()))
@@ -159,6 +165,31 @@ impl Tracker {
         ending
     }
 
+    /// Somebody came to look: reads again what no interval covers.
+    pub(super) fn look(&mut self, now: i64) {
+        let mut ask = Vec::new();
+        for chat in &self.chats {
+            let links = chat.links.iter().filter(|link| !link.idle);
+            let links = links.map(|link| (&link.pull, link.link.snapshot.as_ref()));
+            let branch = chat.branch.iter();
+            let branch = branch.map(|(pull, reference)| (pull, reference.snapshot.as_ref()));
+            for (pull, snapshot) in links.chain(branch) {
+                let memory = self.pulls.get(pull);
+                let is_old = memory
+                    .and_then(|memory| memory.tried_at)
+                    .is_none_or(|at| now - at >= SLOW);
+                let is_missing = memory.is_some_and(|memory| memory.missing);
+                let may_reopen = snapshot.is_some_and(|known| due::may_reopen(known, now));
+                if is_old && (is_missing || may_reopen) {
+                    ask.push(pull.clone());
+                }
+            }
+        }
+        for pull in ask {
+            self.ask(&pull, now);
+        }
+    }
+
     /// Whether checks of a watched pull request run.
     pub(super) fn checks_running(&self) -> bool {
         self.targets
@@ -166,7 +197,12 @@ impl Tracker {
             .any(|target| target.watch.checks_pending == Some(true))
     }
 
-    fn needs(&self, now: i64, looking: bool, followed: &HashSet<PullRef>) -> HashMap<PullRef, Need> {
+    fn needs(
+        &self,
+        now: i64,
+        looking: bool,
+        followed: &HashSet<PullRef>,
+    ) -> HashMap<PullRef, Need> {
         let mut needs: HashMap<PullRef, Need> = HashMap::new();
         let mut linked = |pull: &PullRef, every: Option<i64>| {
             if let Some(every) = every {
@@ -200,8 +236,7 @@ impl Tracker {
         if memory.asked {
             sooner(&mut at, memory.backoff.map_or(now, |backoff| backoff.until));
         }
-        if let Some(every) = need.linked {
-            let every = if memory.missing { SLOW } else { every };
+        if let Some(every) = need.linked.filter(|_| !memory.missing) {
             let next = memory
                 .read_at
                 .map_or(now, |read_at| due::next(self.base, read_at, every));
@@ -209,7 +244,11 @@ impl Tracker {
             sooner(&mut at, next.max(until));
         }
         // A watch reads on while the badge backs off: what fails for good ends it.
-        for every in need.watched.into_iter().chain(need.followed.then_some(FRESH)) {
+        for every in need
+            .watched
+            .into_iter()
+            .chain(need.followed.then_some(FRESH))
+        {
             let next = memory
                 .tried_at
                 .map_or(now, |tried_at| due::next(self.base, tried_at, every));

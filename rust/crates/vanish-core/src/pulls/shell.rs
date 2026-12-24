@@ -74,10 +74,7 @@ pattern!(
 );
 pattern!(CLOSE, r"\bgh\s+(?:pr\s+(?:merge|close)|stack\s+merge)\b");
 // Commands that print other pull requests' URLs, so output beside them proves nothing.
-pattern!(
-    LISTS,
-    r"\bgh\s+(?:pr\s+(?:list|status)|search\s+prs|api)\b"
-);
+pattern!(LISTS, r"\bgh\s+(?:pr\s+(?:list|status)|search\s+prs|api)\b");
 pattern!(SEPARATOR, r"&&|\|\||[;|\n]");
 // Codex runs each command as `/bin/zsh -lc <script>`, quoting the script in pieces such as
 // `"a "'`b`'" c"`.
@@ -101,10 +98,7 @@ pattern!(
 );
 pattern!(CLOSED_QUOTE, r#"^(?:"(?:\\[\s\S]|[^"\\])*"|'[^']*')"#);
 // A whole word that names one, so a number inside `--subject "Release 20"` does not.
-pattern!(
-    NAMED,
-    r"^#?(\d+)$|^(?:[^\s-]\S*)?/pulls?/(\d+)/?$"
-);
+pattern!(NAMED, r"^#?(\d+)$|^(?:[^\s-]\S*)?/pulls?/(\d+)/?$");
 
 /// `text` without the backslashes before the characters `escapes` accepts.
 fn unescape(text: &str, escapes: impl Fn(char) -> bool) -> String {
@@ -290,8 +284,9 @@ fn carried_text(script: &str) -> Vec<Carried> {
                     index = end;
                     word_start = false;
                 } else {
-                    word_start = rest
-                        .starts_with(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '('));
+                    word_start = rest.starts_with(|c: char| {
+                        c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(')
+                    });
                     index += width(script, index);
                 }
                 continue;
@@ -326,10 +321,12 @@ fn replace_carried(
 
 /// The commands a script runs, without the text it carries.
 fn code_of(script: &str) -> String {
-    replace_carried(script, &carried_text(script), |piece, out| match piece.kind {
-        Kind::Escape => out.push_str(&script[piece.start..piece.end]),
-        Kind::Text => out.push_str("''"),
-        Kind::Heredoc(_) => {}
+    replace_carried(script, &carried_text(script), |piece, out| {
+        match piece.kind {
+            Kind::Escape => out.push_str(&script[piece.start..piece.end]),
+            Kind::Text => out.push_str("''"),
+            Kind::Heredoc(_) => {}
+        }
     })
 }
 
@@ -720,7 +717,10 @@ mod tests {
             ),
             (r#"gh pr merge --subject="20" --squash"#, Some(Closed::Any)),
             ("gh pr merge --squash # 19", Some(Closed::Any)),
-            (r#"cd x && /bin/zsh -lc "gh pr merge 19" > "log""#, only(&[19])),
+            (
+                r#"cd x && /bin/zsh -lc "gh pr merge 19" > "log""#,
+                only(&[19]),
+            ),
             ("gh stack merge", Some(Closed::Any)),
             ("gh pr view 19", None),
         ] {

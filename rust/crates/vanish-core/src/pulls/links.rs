@@ -19,7 +19,7 @@ use crate::store::reads;
 macro_rules! with_pull_requests {
     ($rest:literal) => {
         concat!(
-            "SELECT body FROM threads WHERE deleted_at IS NULL AND archived_at IS NULL
+            "SELECT body FROM threads WHERE deleted_at IS NULL
     AND (json_extract(body, '$.pullRequests[0]') IS NOT NULL
       OR json_extract(body, '$.linkedPullRequest') IS NOT NULL
       OR json_extract(body, '$.branchPullRequest') IS NOT NULL) ",
@@ -29,10 +29,16 @@ macro_rules! with_pull_requests {
 }
 
 /// The threads whose pull requests are still read.
-pub(super) const ACTIVE: &str = with_pull_requests!("AND settled_at IS NULL");
+pub(super) const ACTIVE: &str =
+    with_pull_requests!("AND archived_at IS NULL AND settled_at IS NULL");
 /// The settled threads that link a pull request with this number.
 pub(super) const SETTLED: &str = with_pull_requests!(
-    "AND settled_at IS NOT NULL AND EXISTS (
+    "AND archived_at IS NULL AND settled_at IS NOT NULL AND EXISTS (
+      SELECT 1 FROM json_each(body, '$.pullRequests') WHERE json_extract(value, '$.number') = ?1)"
+);
+/// All threads that link a pull request with this number.
+pub(super) const LINKING: &str = with_pull_requests!(
+    "AND EXISTS (
       SELECT 1 FROM json_each(body, '$.pullRequests') WHERE json_extract(value, '$.number') = ?1)"
 );
 
@@ -75,15 +81,19 @@ impl Chat {
                 });
             }
         }
-        let branch = thread.branch_pull_request.clone().flatten().and_then(|branch| {
-            let link = legacy_link(&branch);
-            let pull = pull_ref(&link);
-            let hidden = links_of(thread).iter().any(|other| {
-                other.source != ThreadPullRequestLinkSource::StackDismissed
-                    || pull_ref(other) == pull
+        let branch = thread
+            .branch_pull_request
+            .clone()
+            .flatten()
+            .and_then(|branch| {
+                let link = legacy_link(&branch);
+                let pull = pull_ref(&link);
+                let hidden = links_of(thread).iter().any(|other| {
+                    other.source != ThreadPullRequestLinkSource::StackDismissed
+                        || pull_ref(other) == pull
+                });
+                (!hidden).then_some((pull, branch))
             });
-            (!hidden).then_some((pull, branch))
-        });
         Ok(Self {
             id: thread.id.clone(),
             is_subagent: is_subagent_lineage(&thread.lineage),
@@ -105,7 +115,7 @@ impl Chat {
 }
 
 /// The name under which a link is asked for.
-pub(super) fn pull_ref(link: &ThreadPullRequestLink) -> PullRef {
+pub(crate) fn pull_ref(link: &ThreadPullRequestLink) -> PullRef {
     PullRef::new(
         link.host.trim().to_lowercase(),
         link.repository.trim().to_lowercase(),
@@ -147,7 +157,7 @@ fn is_idle_copy(
     }
 }
 
-fn threads(
+pub(super) fn threads(
     conn: &Connection,
     sql: &str,
     params: impl vanish_db::rusqlite::Params,
@@ -181,7 +191,21 @@ pub(super) fn settled_links(
     conn: &Connection,
     pull: &PullRef,
 ) -> Result<Vec<(ThreadId, ThreadPullRequestLink)>, Error> {
-    let threads = threads(conn, SETTLED, params![pull.number])?;
+    links_to(conn, SETTLED, pull)
+}
+
+/// Whether some thread, an archived one too, has a link to `pull` of its own.
+pub(crate) fn is_linked(conn: &Connection, pull: &PullRef) -> Result<bool, Error> {
+    Ok(!links_to(conn, LINKING, pull)?.is_empty())
+}
+
+fn links_to(
+    conn: &Connection,
+    sql: &str,
+    pull: &PullRef,
+) -> Result<Vec<(ThreadId, ThreadPullRequestLink)>, Error> {
+    let number = i64::try_from(pull.number).unwrap_or(i64::MAX);
+    let threads = threads(conn, sql, params![number])?;
     Ok(threads
         .iter()
         .flat_map(|thread| {
@@ -268,12 +292,18 @@ pub(super) fn says_the_same(
         synced_at: String::new(),
         closed_at: Some(snapshot.closed_at.clone().flatten()),
         merged_at: Some(snapshot.merged_at.clone().flatten()),
-        author: Some(snapshot.author.clone().flatten().map(|author| PullRequestActor {
-            is_bot: None,
-            name: None,
-            avatar_url: None,
-            ..author
-        })),
+        author: Some(
+            snapshot
+                .author
+                .clone()
+                .flatten()
+                .map(|author| PullRequestActor {
+                    is_bot: None,
+                    name: None,
+                    avatar_url: None,
+                    ..author
+                }),
+        ),
         additions: None,
         deletions: None,
         changed_files: None,
@@ -290,4 +320,40 @@ pub(super) fn renamed_url(link: &ThreadPullRequestLink, pull: &PullRequest) -> O
     (pull.url != link.url
         && PullRef::from_url(&pull.url).is_some_and(|found| found.number == link.number))
     .then(|| pull.url.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use crate::store::Store;
+    use vanish_db::Database;
+
+    #[tokio::test]
+    async fn every_read_uses_its_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(dir.path().join("store.sqlite")).unwrap();
+        let store = Store::open(db).await.unwrap();
+        for (sql, index) in [
+            (ACTIVE, "threads_pull_requests"),
+            (SETTLED, "threads_pull_requests"),
+            (LINKING, "threads_pull_requests"),
+            (crate::pulls::branches::WITH_BRANCH, "threads_unsettled"),
+        ] {
+            let plan: Vec<String> = store
+                .read(move |conn| {
+                    let mut statement = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
+                    let steps = statement.query_map([], |row| row.get(3))?;
+                    Ok(steps.collect::<Result<_, _>>()?)
+                })
+                .await
+                .unwrap();
+            assert!(plan[0].contains(index), "{sql}\n{plan:#?}");
+            assert!(
+                !plan.iter().any(|step| step.contains("TEMP B-TREE")),
+                "{plan:#?}"
+            );
+        }
+    }
 }
