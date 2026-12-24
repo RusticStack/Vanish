@@ -185,10 +185,11 @@ impl Pc {
         let (root, log) = (folders.root.path(), folders.path("log"));
         std::fs::write(&log, "").unwrap();
         let fakes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake");
+        let start = [node(), fakes.join("vendors.mjs"), log.clone()]
+            .map(|path| format!("\"{}\"", path.display()))
+            .join(" ");
         for name in ["codex", "agy", "claude"] {
-            let [node, script, log] = [&node(), &fakes.join("vendors.mjs"), &log]
-                .map(|path| format!("\"{}\"", path.display()));
-            install(root, name, &format!("{node} {script} {log} {name}"));
+            install(root, name, &format!("{start} {name}"));
         }
         let worker = json!(fakes.join("claude-worker/worker.mjs"));
         let start = format!(
@@ -211,8 +212,8 @@ impl Pc {
     fn start(&self) -> Program {
         self.folders.start_with(|command| {
             let (own, home) = (self.owner.path(), self.owner.path().join("home"));
-            let path = std::iter::once(own.to_owned())
-                .chain(std::env::split_paths(&Folders::search_path()));
+            let found = Folders::search_path();
+            let path = std::iter::once(own.to_owned()).chain(std::env::split_paths(&found));
             command
                 .env_remove("VANISH_REPLAY")
                 .env("VANISH_FAKE_PROGRAMS", self.folders.root.path())
