@@ -28,6 +28,7 @@ It began as a port of T3 Code. Nothing of that program is left in the repository
 | `rust/crates/vanish-core` | Commands, events, stored state, effects, provider sessions. Its README first |
 | `rust/crates/vanish-contracts`, `vanish-rpc` | What goes over the wire, and how |
 | `rust/crates/vanish-{claude,codex,acp}` | The vendors' programs. `vanish-claude/worker` is the only Node code that ships |
+| `skills/vanish-workflows` | The format of workflow files, for agents. `vanish-mcp` hands it out |
 | `docs/user` | For users. Every sentence is true for the app as it is |
 
 Every crate has a README or says at the top of `src/lib.rs` what it does. Logic that is not drawing belongs in Rust, where it is tested without a screen: what an area shows in `vanish-client`, what the server decides in the server's crates. TSX never reads the server's JSON and keeps no copy of its state.

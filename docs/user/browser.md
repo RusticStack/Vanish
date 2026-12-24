@@ -2,7 +2,7 @@
 
 The built-in browser shows a page next to the chat, such as the app you are building. `Ctrl+Shift+J` opens and closes it.
 
-The browser runs on the computer where the project is. With a project on a server, `localhost` is therefore the server's own, and a dev server there opens without any setup.
+The browser runs on the computer where the project is. With a project on a server, `localhost` is therefore the server's own, and a dev server there opens without any setup. The phone shows the same pages.
 
 ## Start
 
@@ -12,13 +12,17 @@ On a Linux computer the browser can miss libraries or the right to use its sandb
 
 ## Tell the agent about a page
 
-Press **Mark something on the page for the agent**. Select elements, mark a region or draw. Under **Styles** you can try other colors and sizes on what you marked. Write what should change and press **Add to message**. The note goes into the message field with a picture of the page.
+Press **Mark something on the page for the agent**. Select elements, mark a region or draw. Under **Styles** you can try other colors and sizes on what you marked. Write what should change and press **Add to message**, or send it at once. The note goes to the agent with a picture of the page.
+
+**Add a picture of the page to the message** takes only the picture. **Record the page** makes a video of what you do on it.
 
 ## Sizes and looks
 
 **Show device toolbar** gives the page the size of a phone, a tablet or any other width and height. The menu also has zoom, light or dark appearance, and **Hard reload**.
 
-**Float preview over chat** keeps the page in sight while the panel is closed or shows something else.
+`Ctrl+F` finds text on the page. A right click offers what fits the place: open or copy a link, copy the address of a picture, go back, reload.
+
+**Float preview over chat** keeps the page in sight while the panel is closed or shows something else. From there, **Open in its own window** gives it a window you can put on another screen.
 
 ## Profiles
 

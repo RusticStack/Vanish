@@ -5,7 +5,7 @@
 Do not write a key into a message: the whole chat goes to the agent's vendor.
 
 - Type `/secret` in the message field, enter a name and the value, and press **Add to message**. The value goes into a private file on the computer where the agent works. The agent's commands can read it for 24 hours. The value stays out of the chat.
-- When you paste a key of a known kind, Vanish does this by itself.
+- When you paste a key of a known kind, Vanish offers to do this. **Paste as text** puts it into the message after all.
 - An agent can ask for a key. A card with a field then shows above the message field. Press **Save securely** or **Decline**.
 
 A key that an agent's program always needs belongs to the account: add it in **Settings → Providers** under the account's environment variables and mark it as sensitive. It is saved and never shown again.

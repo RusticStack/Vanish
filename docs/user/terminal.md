@@ -31,4 +31,4 @@ Actions get two environment variables: `VANISH_PROJECT_ROOT` is the project's fo
 
 ## Dev servers
 
-When a terminal of the chat starts a server, **Servers** in the chat's panel lists it, such as `localhost:5173`. Click it to open the page in the [built-in browser](browser.md), or choose **Open in browser** or **Stop**. On Windows, servers that the agent started itself are not listed.
+When a terminal of the chat starts a server, **Servers** in the chat's panel lists it, such as `localhost:5173`. Click it to open the page in the [built-in browser](browser.md), or right-click it for **Open in browser** and **Stop**. This also works for a server on [another computer](other-computers.md): **Open in browser** then makes its port reachable on this computer for as long as you stay in the chat. On Windows, servers that the agent started itself are not listed.

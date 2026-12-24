@@ -31,9 +31,19 @@ A rented machine or a computer at work can run your agents too. They keep workin
 
 Vanish uses the `ssh` program of your computer, with its config, keys and agent. When `ssh` asks for a password, a passphrase or a code, a dialog shows the question. The answer goes to `ssh` and is not saved.
 
-The agents need their own programs and sign-ins on the server. Choose the server in **Settings → Providers** and set them up as on your own PC. Use Codex or Antigravity there; Claude Code does not work on a server yet.
+The agents need their own programs and sign-ins on the server. Choose the server in **Settings → Providers** and set them up as on your own PC.
 
 The menu of a server has **Try now**, **Stop Vanish there…** and **Remove…**. Its projects and chats stay on the server and are back when you add it again. **Update** shows when the server runs an older version than the app.
+
+## Linux on a Windows PC
+
+Windows can run Linux in a WSL distribution. **Settings → Environments** lists yours under **Linux on this computer**. Switch one on to use projects and agents in it. Vanish copies its program there, as it does on a server. Switching it off stops the agents in it. **Remove Vanish from it…** in the menu also deletes the program and leaves your projects and chats.
+
+## Move a chat to another computer
+
+Ask the agent to go on with the chat on another of your computers. A card asks you which one and in which project: press **Move** or **Not now**. The conversation and the code go along, also changes that are not committed. The chat here can then only be read.
+
+You can also ask an agent to have a part of its work done by an agent on another computer.
 
 ## When it does not connect
 

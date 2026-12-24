@@ -30,7 +30,7 @@ Before it pushes to the default branch, Vanish asks. **Check out feature branch 
 
 **Automatically pull** in **Settings → Source control** keeps the default branch up to date while its folder has no changes of its own.
 
-How the messages are written is in **Settings → Source control → Commit and pull request writing**.
+How the messages are written is in **Settings → Source control → Commit messages**.
 
 ## Worktrees
 

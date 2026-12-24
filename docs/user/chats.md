@@ -10,7 +10,7 @@ Press `Ctrl+N`. A new chat takes the project of the one you were in. Before the 
 - **Workspace**: **Current checkout** works in the project's folder. **New worktree** gives the chat its own copy on its own branch, so that chats do not disturb each other. **Previous worktree** goes on in one you used before. The workspace is fixed once the chat has begun.
 - **Branch**: where a new worktree starts. **Start from remote** takes the newest commit from the remote.
 - **Repositories**: in a project with several repositories, those the new worktree gets.
-- **Run on**: the computer, when you use more than one.
+- **Run on**: the computer, when you use more than one. `Ctrl+Shift+H` goes to the next one.
 
 `Ctrl+Enter` starts the chat in the background, so that you can write the next one.
 
@@ -27,11 +27,14 @@ Set the mode for new chats in **Settings → Threads → Permissions**. It start
 
 ## Write a message
 
-- `@` names a file, a folder or another chat.
-- `$` names a skill of the agent.
+- `@` names a file, a folder, another chat, a project or a model.
+- `$` names a skill of the agent. `:` puts the text of a skill into the message instead, so that you can change it.
 - `/` lists commands: those of the agent, such as `/compact`, and those of Vanish.
 - Paste, drop or attach files up to 50 MB each. A long text you paste becomes an attachment.
 - `Ctrl+S` puts a message you have not sent aside. You can take it back in any chat.
+- **Copy prompt link** in the command palette makes a link that opens Vanish with your text in a new chat. Nothing is sent until the person who opens it presses send. **Copy prompt link with repo and model** also names the project and the model.
+
+With **Suggest next prompt** in **Settings → Threads**, the empty message field shows a likely next message after a turn. `Tab` takes it. Each suggestion is one more request on your plan.
 
 | Command | What it does |
 | --- | --- |

@@ -18,6 +18,8 @@ Add photos from the camera or the gallery to a message. Another app can also sha
 
 What you send while the computer is away waits on the phone. It goes out when the computer is back, as long as Vanish is open. **Cancel** takes it back.
 
+Swipe a chat in the list to the left or right to act on it. **Settings → General** on the phone has **Swipe left** and **Swipe right**, where you choose what each does.
+
 ## Notifications
 
 After the first connection Vanish asks whether you want to hear from your agents while the app is closed. The phone then keeps one quiet connection to your computers, and Android shows a small notice for it. You can change this in **Settings → Notifications**:

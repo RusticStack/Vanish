@@ -8,6 +8,7 @@ The sections are **Pinned**, **Active**, **Snoozed** and **Settled**. With **Set
 
 - Drag a chat to change its place, or to pin or settle it.
 - `Ctrl+Shift+P` pins the open chat.
+- Drop files on a chat to attach them to its next message. Drop folders on the list to add them as projects.
 - The filter above the list shows only some projects, or only some of your computers.
 - To collect chats in named groups, turn on **Thread groups** in **Settings → Labs**. Then use **Add to group** in a chat's menu.
 - **Boring sidebar** in Labs groups the list by project instead.
@@ -23,7 +24,7 @@ To change several chats at once, click them with `Ctrl` or `Shift` held and righ
 | **Archive** | The chat leaves the list. Find it in **Settings → Archive**, where **Unarchive** brings it back. You cannot archive a chat while its agent works. |
 | **Delete…** | The chat is gone for good. If only this chat uses its worktree, Vanish asks whether to delete that too. |
 
-For 10 seconds you can take back a settle, a snooze, an unpin or an archive: use the notice or `Ctrl+Z`.
+For 10 seconds you can take back a settle, a snooze, an unpin or an archive, also of a whole group: use the notice or `Ctrl+Z`.
 
 Chats can also settle by themselves. **Settings → Threads** has **Auto-settle merged threads** and **Auto-settle inactive threads**. New activity brings an inactive one back. The times that the snooze menu offers are in **Snooze options** on the same page.
 
@@ -31,7 +32,9 @@ Chats can also settle by themselves. **Settings → Threads** has **Auto-settle 
 
 Search looks at titles and at what was written. A result from a message opens the chat at that message. `Ctrl+1` to `Ctrl+9` open the first nine chats of the list; hold `Ctrl` to see the numbers.
 
-A message you started and did not send stays in the list as a draft until you discard it.
+Messages you started and did not send stay in the list as drafts until you discard them. A project can have several.
+
+To jump between the chats you had open last, give **Open the previous thread again** a shortcut in **Settings → Keybindings**. While you hold its `Ctrl`, a list shows where letting go leads.
 
 ## What needs you
 

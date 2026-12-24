@@ -7,6 +7,9 @@ The app starts its server by itself. You need the program `vanish` only to run t
 | Command | What it does |
 | --- | --- |
 | `vanish serve` | Runs the server until you stop it with `Ctrl+C`. |
+| `vanish service install` | Linux: keeps the server of your account running in the background, also after a restart of the computer. Takes `--base-dir` and `--port`. |
+| `vanish service status` | Linux: shows whether it runs. |
+| `vanish service remove` | Linux: stops it and no longer starts it. |
 | `vanish browser setup` | Lets a Linux computer run the [built-in browser](browser.md): it adds missing libraries, fonts and a permission. It needs `sudo` and prints the exact command. |
 | `vanish --version` | Prints the version. Also `-V`. |
 | `vanish --help` | Prints the help. Also `-h`. |

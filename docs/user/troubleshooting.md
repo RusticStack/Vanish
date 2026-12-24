@@ -16,6 +16,10 @@ If the chat says that a limit is reached, see [Usage](usage.md).
 
 The message has two buttons. **Try again** starts the server once more, and **Open log** shows why it did not work.
 
+## The settings file is damaged
+
+If `settings.json` cannot be read, for example after an edit by hand, Vanish says so, uses careful defaults and saves no setting until it is repaired. **Open file** shows it. A repaired file is used at once.
+
 ## A chat is stuck
 
 Press `Esc` or the stop button. If the agent does not react, **Force stop** shows in the chat. To see what still runs, open **Settings → Maintenance → View diagnostics**. The list **Processes** shows the server, its agents and its terminals. You can **Stop** or **Kill** what agents and terminals started.

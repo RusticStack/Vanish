@@ -28,6 +28,7 @@ These are the shortcuts Vanish starts with. The command palette, `Ctrl+K`, finds
 | Keys | What they do |
 | --- | --- |
 | `Ctrl+N` or `Ctrl+Shift+O` | New chat |
+| `Ctrl+Alt+N` | New chat without a project |
 | `Ctrl+Tab` or `Ctrl+Shift+]` | Next chat |
 | `Ctrl+Shift+Tab` or `Ctrl+Shift+[` | Previous chat |
 | `Ctrl+1` to `Ctrl+9` | Go to that chat in the list |
@@ -59,7 +60,7 @@ These are the shortcuts Vanish starts with. The command palette, `Ctrl+K`, finds
 | `Ctrl+Shift+X` | Choose where the chat works |
 | `Ctrl+Shift+G` | Choose the branch |
 | `Ctrl+Shift+L` | Work in the previous worktree |
-| `Ctrl+Shift+H` | Choose the computer |
+| `Ctrl+Shift+H` | Start on the next computer |
 
 **Settings → Chat → Send shortcut** changes whether `Enter` or `Ctrl+Enter` sends.
 
@@ -73,7 +74,7 @@ These are the shortcuts Vanish starts with. The command palette, `Ctrl+K`, finds
 | `Ctrl+N`, `Ctrl+W` in a terminal | New terminal, close it |
 | `Ctrl+D`, `Ctrl+Shift+D` in a terminal | Split to the right, split downwards |
 | `Ctrl+Alt+[`, `Ctrl+Alt+]` in a terminal | Previous and next terminal |
-| `Ctrl+R`, `Ctrl+L` in the browser | Reload, go to the address |
+| `Ctrl+R`, `Ctrl+L`, `Ctrl+F` in the browser | Reload, go to the address, find on the page |
 
 While a terminal has the focus, most other shortcuts go to the program in it.
 

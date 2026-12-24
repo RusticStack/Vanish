@@ -27,8 +27,7 @@ Vanish never changes the account by itself. When a limit is reached, you decide 
 
 Under **Models**, mark favorites with the star, hide models you do not use, and change their order. For Claude and Codex, **Add model** adds one by its id.
 
-In **Settings → Threads**, **Model** sets what new chats start with. **Fallback model** is used for new chats while the default model's provider is out of usage.
-
+In **Settings → Threads**, **Model** sets what new chats start with.
 ## Titles, commit messages, branch names
 
 Vanish asks a model for short texts. Choose it in **Settings → Threads → Text generation model**. If its account is off or signed out, the account of the chat is used. **Writer model** in **Settings → Source control**, under **Advanced**, can use another one for commit messages and branch names.
