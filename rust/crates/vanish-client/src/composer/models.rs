@@ -29,7 +29,7 @@ const ALL_MODES: [RuntimeMode; 4] = [
 ];
 const TURNED_OFF: &str = "Turned off in the settings";
 /// How providers call their choice of effort when they do not mark it.
-const REASONING_IDS: [&str; 6] = [
+pub(crate) const REASONING_IDS: [&str; 6] = [
     "reasoningEffort",
     "effort",
     "reasoning",

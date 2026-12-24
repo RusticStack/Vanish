@@ -154,7 +154,7 @@ function ThisProject(props: { at: At; details: ProjectInfo }) {
             <Button variant="outline" size="sm" label="Choose" accessibilityLabel="Choose an icon" onPress={() => choosing.set(true)} />
           </View>
         </SettingsRow>
-        <SettingsRow title="Folder" description={`On ${serverName(server)}.`} below={<Text class="font-mono text-xs text-muted-foreground select-text">{props.details.path}</Text>} />
+        <SettingsRow title="Folder" description={client().connections().length > 1 ? `Its files are on ${serverName(server)}.` : "Where its files are."} below={<Text class="font-mono text-xs text-muted-foreground select-text">{props.details.path}</Text>} />
         <SettingsRow title="Pin the project" description="Pinned projects come first where you pick a project.">
           <Switch accessibilityLabel="Pin the project" checked={props.details.pinned} onChange={(pinned) => void attempt("Could not pin the project", data.setPinned(server, project, pinned))} />
         </SettingsRow>

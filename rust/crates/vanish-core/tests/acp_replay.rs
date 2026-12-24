@@ -48,17 +48,8 @@ fn product(text: &str) -> Cow<'_, str> {
 
 /// The recording with the names of our MCP server and its tools as they are now.
 fn renamed(line: &str) -> String {
-    static TOOL: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?P<before>(?-u:\b)|_)t3_(?P<tool>thread|queue|pending|workflow|submit|worktree|preview|environment|theme|widget|mcp_server|project|background|attachment)")
-            .expect("constant pattern")
-    });
-    let line = line
-        .replace("t3-code", "vanish")
-        .replace("t3_code_", "vanish_")
-        .replace("t3-tool-exposure", "x-vanish-tool-exposure");
-    product(&TOOL.replace_all(&line, "${before}vanish_${tool}"))
-        // The agent of this test is no process with an exit code.
-        .replace("process exited with code 3.", "process exited.")
+    // The agent of this test is no process with an exit code.
+    vanish_core::testing::renamed(line).replace("process exited with code 3.", "process exited.")
 }
 
 /// Puts the folders of a test that reads files into `dir`, with the files it read.

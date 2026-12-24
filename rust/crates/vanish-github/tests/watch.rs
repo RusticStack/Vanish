@@ -61,7 +61,8 @@ fn wire(wake: &Wake) -> Value {
 
 #[test]
 fn matches_the_typescript_watch() -> Result<(), serde_json::Error> {
-    let fixture: Fixture = serde_json::from_str(include_str!("fixtures/watch.json"))?;
+    let fixture: Fixture =
+        serde_json::from_str(&include_str!("fixtures/watch.json").replace("T3 Code", "Vanish"))?;
     let mut messages = Vec::new();
     for (s, sequence) in fixture.sequences.into_iter().enumerate() {
         let mut watch = sequence.initial;

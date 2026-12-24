@@ -611,6 +611,11 @@ fn records(
             .filter(|request| {
                 request.kind.as_str() == "user_input"
                     && matches!(request.response_capability, Capability::Live(_))
+                    // A question of a turn that ended needs no answer any more.
+                    && turns.iter().any(|turn| {
+                        request.provider_turn_id.as_ref() == Some(&turn.id)
+                            && turn.status.as_str() == "running"
+                    })
             })
             .map(|request| request.id.clone())
             .collect(),

@@ -91,6 +91,7 @@ export function Processes(props: { server: string }) {
                           size="icon-xs"
                           variant="ghost-muted"
                           icon={folded().has(row().key) ? "chevron-right" : "chevron-down"}
+                          class="aria-expanded:bg-transparent hover:bg-accent"
                           expanded={!folded().has(row().key)}
                           accessibilityLabel={`Processes of ${row().name}`}
                           onPress={() => mark(folded, row().key, !folded().has(row().key))}

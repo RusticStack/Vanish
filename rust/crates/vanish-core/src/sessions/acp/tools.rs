@@ -21,7 +21,7 @@ use super::settings::OWN_SERVER;
 use crate::model::Update;
 use crate::sessions::bridge::{ItemBase, Position, turn_item};
 use crate::sessions::presentation::{
-    McpTool, mcp_presentation, mcp_result_output, search_label, t3_tools, viewed_image,
+    McpTool, mcp_presentation, mcp_result_output, search_label, vanish_tools, viewed_image,
 };
 
 /// Our MCP tools that find and call the others.
@@ -256,7 +256,7 @@ fn mcp_call(state: &ToolState) -> Option<(String, String, Value)> {
             .strip_prefix("mcp_")?
             .strip_prefix(OWN_SERVER)?
             .strip_prefix('_')?;
-        let ours = [PROXY, FIND_TOOL].contains(&tool) || t3_tools().any(|known| known == tool);
+        let ours = [PROXY, FIND_TOOL].contains(&tool) || vanish_tools().any(|known| known == tool);
         let input = state.input().cloned().unwrap_or_else(|| json!({}));
         ours.then(|| (OWN_SERVER.to_owned(), tool.to_owned(), input))
     })?;

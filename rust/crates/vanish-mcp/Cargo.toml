@@ -12,12 +12,15 @@ http = "1.6.0"
 http-body = "1"
 http-body-util = "0.1.5"
 indexmap = { version = "2", features = ["serde"] }
-hyper = { version = "1.13.1", features = ["http1", "server"] }
+hyper = { version = "1.13.1", features = ["client", "http1", "server"] }
+hyper-util = { version = "0.1.22", features = ["tokio"] }
+regex = "1.13.2"
 serde = { version = "1.0.230", features = ["derive"] }
+serde_path_to_error = "0.1.20"
 serde_json = { version = "1.0.157", features = ["preserve_order", "raw_value"] }
 sha2 = "0.11.0"
 thiserror = "2.0.24"
-tokio = { version = "1.55.0", features = ["macros", "rt", "sync", "time"] }
+tokio = { version = "1.55.0", features = ["io-std", "io-util", "macros", "net", "rt", "sync", "time"] }
 tokio-util = "0.7.20"
 tracing = "0.1.45"
 unicode-normalization = "0.1.26"
@@ -33,6 +36,13 @@ vanish-settings = { path = "../vanish-settings" }
 vanish-setup = { path = "../vanish-setup" }
 vanish-workflows = { path = "../vanish-workflows" }
 vanish-workspace = { path = "../vanish-workspace" }
+
+[dev-dependencies]
+jiff = "1.1.1"
+tempfile = "3"
+tokio = { version = "1.55.0", features = ["process", "rt-multi-thread"] }
+vanish-core = { path = "../vanish-core", features = ["testing"] }
+vanish-rpc = { path = "../vanish-rpc" }
 
 [lints]
 workspace = true

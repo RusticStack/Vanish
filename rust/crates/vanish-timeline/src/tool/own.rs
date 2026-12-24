@@ -1,11 +1,11 @@
-//! T3 MCP tool names, row labels and group summaries
+//! Vanish MCP tool names, row labels and group summaries
 //! (`shared/t3McpToolPresentation` and `client-runtime/t3ToolSummary`).
 
 use std::collections::HashSet;
 
 use serde_json::{Map, Value};
 
-use super::t3_table::{MCP_SERVER_REMOVE, SERVER_ALIASES, TOOLS};
+use super::own_table::{MCP_SERVER_REMOVE, SERVER_ALIASES, TOOLS};
 use crate::row::{Icon, ToolStatus};
 use crate::text::trimmed;
 
@@ -77,7 +77,7 @@ pub(crate) fn without_completed(label: &str) -> &str {
     label.trim()
 }
 
-/// The T3 tool a raw tool name stands for, across the providers' spellings.
+/// The Vanish tool a raw tool name stands for, across the providers' spellings.
 pub(crate) fn tool_id(name: &str) -> Option<&'static str> {
     let label = without_completed(name);
     // `mcp__server__tool`
@@ -320,6 +320,45 @@ fn loose(value: &Value, depth: usize) -> Loose {
     }
 }
 
+/// The chat a finished call read, wrote to, started or stopped, and the environment it is in when
+/// the call names one.
+pub(crate) fn chat_of(
+    name: &str,
+    input: &Value,
+    output: &Value,
+) -> Option<(String, Option<String>)> {
+    let id = tool_id(name)?;
+    let reads = id == "t3_thread_read";
+    let acts = matches!(
+        id,
+        "t3_thread_send"
+            | "t3_thread_send_attachments"
+            | "t3_thread_start"
+            | "t3_thread_launch"
+            | "t3_thread_interrupt"
+    );
+    if !reads && !acts {
+        return None;
+    }
+    let input = read_input(input);
+    let result = super::output::envelope(output, reads);
+    if result.failed && acts {
+        return None;
+    }
+    let data = result.data.as_ref();
+    let read = data.and_then(|data| object_of(data.get("thread")));
+    let thread = if reads {
+        text_of(input.as_ref(), "threadId").or_else(|| text_of(read, "threadId"))
+    } else {
+        text_of(data, "threadId")
+    };
+    let environment = text_of(input.as_ref(), "environmentId");
+    Some((
+        thread?.trim().to_owned(),
+        environment.map(|id| id.trim().to_owned()),
+    ))
+}
+
 /// MCP errors can come back as data from a call the provider reports complete.
 pub(crate) fn result_failed(output: &Value) -> bool {
     loose(output, 0).failed
@@ -368,7 +407,7 @@ fn read_input(value: &Value) -> Option<Map<String, Value>> {
     Some(input)
 }
 
-/// One clause for several calls of a T3 action, and how many of them failed.
+/// One clause for several calls of an own action, and how many of them failed.
 #[allow(clippy::too_many_lines)]
 pub(crate) fn summarize(action: &str, calls: &[Call<'_>]) -> (String, usize) {
     let results: Vec<Read> = calls
@@ -655,7 +694,7 @@ pub(crate) fn summarize(action: &str, calls: &[Call<'_>]) -> (String, usize) {
         "html-preview" => things("Previewed", "preview", "HTML page", "HTML pages", n),
         "html-render" => things("Rendered", "render", "HTML page", "HTML pages", n),
         "send-to-user" => things("Sent", "send", "message", "messages", n),
-        "tool-search" => times("Searched T3 tools", "search T3 tools", n),
+        "tool-search" => times("Searched Vanish tools", "search Vanish tools", n),
         "thread-list" => times("Listed threads", "list threads", n),
         "task-status" => times("Checked task status", "check task status", n),
         "background-wait" => times("Updated background waits", "update background waits", n),

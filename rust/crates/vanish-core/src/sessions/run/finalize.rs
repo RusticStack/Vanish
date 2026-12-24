@@ -29,7 +29,7 @@ const STOP_REQUEST: &str = "interrupt-request";
 const STOP_RESULT: &str = "interrupt-result";
 const STOP_REASON: &str = "provider-stop-reason";
 const STOPPED_BY_PROVIDER: &str = "Stopped by the provider";
-const WORKTREE_HANDOFF_TOOL: &str = "t3_worktree_handoff";
+const WORKTREE_HANDOFF_TOOL: &str = "vanish_worktree_handoff";
 
 /// Which run ends.
 #[derive(Debug, Clone)]

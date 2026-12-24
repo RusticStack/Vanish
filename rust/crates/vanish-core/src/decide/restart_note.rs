@@ -83,7 +83,11 @@ pub fn continuation_block_reason(
     if thread.settled_override == Some(Settled::Settled) {
         return Some("settled");
     }
-    if thread.snoozed_until.flatten().is_some_and(|until| until > now) {
+    if thread
+        .snoozed_until
+        .flatten()
+        .is_some_and(|until| until > now)
+    {
         return Some("snoozed");
     }
     let turn =
@@ -108,7 +112,8 @@ pub fn continuation_block_reason(
                     request.status,
                     RequestStatus::Expired | RequestStatus::Cancelled
                 ) && not_resumable
-                    && turn.is_some_and(|turn| Some(&turn.id) == request.provider_turn_id.as_ref())))
+                    && turn
+                        .is_some_and(|turn| Some(&turn.id) == request.provider_turn_id.as_ref())))
     });
     if waiting {
         return Some("runtime-request");

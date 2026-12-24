@@ -1,5 +1,5 @@
 //! What a thread is loaded with besides what `vanish-codex` adds itself
-//! (`codexThreadRuntimeParams`): T3's MCP server, the user's servers and skill switches and
+//! (`codexThreadRuntimeParams`): Vanish's MCP server, the user's servers and skill switches and
 //! the variables of the thread's commands.
 
 use std::collections::{BTreeMap, HashMap};
@@ -11,13 +11,13 @@ use vanish_contracts::{McpServerTransport, McpServerVariable};
 
 use super::{MCP_SERVER_ENV, THREAD_ENV};
 use crate::model::RuntimePolicy;
-use crate::sessions::mcp::{McpServer, McpSession};
+use crate::sessions::mcp::{BRIDGE_ARGUMENTS, DIRECT, McpServer, McpSession, Reach};
 
 /// `request_secret` can wait an hour; Codex's MCP timeout stays above that.
-const T3_TOOL_TIMEOUT_SECS: u64 = 65 * 60;
-pub(super) const T3_SERVER: &str = "vanish";
-/// Holds the T3 tools Codex must call directly, never from Code Mode.
-pub(super) const T3_DIRECT_SERVER: &str = "vanish-direct";
+const VANISH_TOOL_TIMEOUT_SECS: u64 = 65 * 60;
+pub(super) const VANISH_SERVER: &str = "vanish";
+/// Holds the Vanish tools Codex must call directly, never from Code Mode.
+pub(super) const VANISH_DIRECT_SERVER: &str = "vanish-direct";
 const DIRECT_ONLY_TOOLS: [&str; 2] = ["vanish_thread_wait", "delegate_task"];
 const DIRECT_TOOLS_HEADER: &str = "x-vanish-direct-tools";
 
@@ -122,6 +122,41 @@ impl ServerNames {
     }
 }
 
+fn own_server(mcp: &McpSession, direct: bool) -> Value {
+    match &mcp.reach {
+        Reach::Http(url) => {
+            let mut headers = Map::new();
+            headers.insert(
+                "Authorization".to_owned(),
+                mcp.authorization.expose().as_str().into(),
+            );
+            for (name, value) in &mcp.headers {
+                headers.insert(name.clone(), value.as_str().into());
+            }
+            if direct {
+                headers.insert(DIRECT_TOOLS_HEADER.to_owned(), "1".into());
+            }
+            json!({
+                "url": url,
+                "tool_timeout_sec": VANISH_TOOL_TIMEOUT_SECS,
+                "http_headers": headers,
+            })
+        }
+        Reach::Bridge { program, socket } => {
+            let environment = mcp.bridge_environment(socket, direct.then_some(DIRECT));
+            json!({
+                "command": program,
+                "args": BRIDGE_ARGUMENTS,
+                "tool_timeout_sec": VANISH_TOOL_TIMEOUT_SECS,
+                "env": environment
+                    .into_iter()
+                    .map(|(name, value)| (name.to_owned(), value.into()))
+                    .collect::<Map<String, Value>>(),
+            })
+        }
+    }
+}
+
 /// The `config` overrides of one thread.
 pub(super) fn thread_config(
     thread_id: Option<&str>,
@@ -131,33 +166,22 @@ pub(super) fn thread_config(
 ) -> Map<String, Value> {
     let mut servers = Map::new();
     if let Some(mcp) = mcp {
-        // Only T3's servers are set whole, so servers from launch arguments survive.
+        // Only Vanish's servers are set whole, so servers from launch arguments survive.
         for server in &mcp.servers {
             servers.insert(
                 format!("mcp_servers.{}", server.name),
                 user_server(server, thread_id),
             );
         }
-        let mut headers = Map::new();
-        headers.insert("Authorization".to_owned(), mcp.authorization.expose().as_str().into());
-        for (name, value) in &mcp.headers {
-            headers.insert(name.clone(), value.as_str().into());
-        }
-        let t3 = json!({
-            "url": mcp.endpoint,
-            "tool_timeout_sec": T3_TOOL_TIMEOUT_SECS,
-            "http_headers": headers,
-        });
-        let mut plain = t3.clone();
+        let mut plain = own_server(mcp, false);
         plain["disabled_tools"] = json!(DIRECT_ONLY_TOOLS);
-        servers.insert(format!("mcp_servers.{T3_SERVER}"), plain);
+        servers.insert(format!("mcp_servers.{VANISH_SERVER}"), plain);
         // Code Mode runs a blocking wait as a nested call that the model keeps polling; a
         // second, direct-only registration makes it a plain tool call.
-        let mut direct = t3;
-        direct["http_headers"][DIRECT_TOOLS_HEADER] = "1".into();
+        let mut direct = own_server(mcp, true);
         direct["enabled_tools"] = json!(DIRECT_ONLY_TOOLS);
         direct["omit_tools_from"] = json!(["code_mode", "deferred"]);
-        servers.insert(format!("mcp_servers.{T3_DIRECT_SERVER}"), direct);
+        servers.insert(format!("mcp_servers.{VANISH_DIRECT_SERVER}"), direct);
     }
 
     let mut config = Map::new();

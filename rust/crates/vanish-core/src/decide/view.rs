@@ -10,8 +10,13 @@ use std::rc::Rc;
 
 use serde::de::DeserializeOwned;
 use vanish_contracts::{
-    MessageId, NodeId, OrchestrationV2AppThread, ProviderInstanceId, OrchestrationV2Run, OrchestrationV2RunAttempt, OrchestrationV2ExecutionNode, OrchestrationV2Subagent, OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn, OrchestrationV2RuntimeRequest, OrchestrationV2ConversationMessage, OrchestrationV2PlanArtifact, OrchestrationV2CheckpointScope, OrchestrationV2Checkpoint, OrchestrationV2ContextHandoff, OrchestrationV2ContextTransfer,
-    OrchestrationV2RunStatus, OrchestrationV2TurnItem, ProjectId, RunId, ThreadId, TurnItemId,
+    MessageId, NodeId, OrchestrationV2AppThread, OrchestrationV2Checkpoint,
+    OrchestrationV2CheckpointScope, OrchestrationV2ContextHandoff, OrchestrationV2ContextTransfer,
+    OrchestrationV2ConversationMessage, OrchestrationV2ExecutionNode, OrchestrationV2PlanArtifact,
+    OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn,
+    OrchestrationV2Run, OrchestrationV2RunAttempt, OrchestrationV2RunStatus,
+    OrchestrationV2RuntimeRequest, OrchestrationV2Subagent, OrchestrationV2TurnItem, ProjectId,
+    ProviderInstanceId, RunId, ThreadId, TurnItemId,
 };
 use vanish_db::rusqlite::{Connection, Params};
 
@@ -191,7 +196,10 @@ impl<'c> View<'c> {
         reads::message(self.conn, message_id)
     }
 
-    pub fn turn_item(&self, item_id: &TurnItemId) -> Result<Option<OrchestrationV2TurnItem>, Error> {
+    pub fn turn_item(
+        &self,
+        item_id: &TurnItemId,
+    ) -> Result<Option<OrchestrationV2TurnItem>, Error> {
         reads::turn_item(self.conn, item_id)
     }
 
@@ -387,7 +395,9 @@ impl<'c> View<'c> {
             for run in &runs {
                 prompts.extend(self.run_items_of_type(thread_id, &run.id, "user_message")?);
                 if let Some(item) = self.turn_item(&ids::user_turn_item(&run.user_message_id))?
-                    && !prompts.iter().any(|known| known.item_id() == item.item_id())
+                    && !prompts
+                        .iter()
+                        .any(|known| known.item_id() == item.item_id())
                 {
                     prompts.push(item);
                 }
@@ -511,10 +521,12 @@ impl<'c> View<'c> {
         let mut messages = Vec::new();
         while let Some(row) = rows.next()? {
             let id: String = row.get(0)?;
-            messages.push(MessageId::new(id.as_str()).map_err(|error| Error::StoredRecord {
-                table: "runs",
-                cause: error.to_string(),
-            })?);
+            messages.push(
+                MessageId::new(id.as_str()).map_err(|error| Error::StoredRecord {
+                    table: "runs",
+                    cause: error.to_string(),
+                })?,
+            );
         }
         Ok(messages)
     }
@@ -558,7 +570,10 @@ impl<'c> View<'c> {
                    AND item.type IN ('user_message', 'notification'))
              LIMIT 1",
         )?;
-        Ok(statement.exists(vanish_db::rusqlite::params![thread_id.as_str(), ordinal.cast_signed()])?)
+        Ok(statement.exists(vanish_db::rusqlite::params![
+            thread_id.as_str(),
+            ordinal.cast_signed()
+        ])?)
     }
 
     /// The thread's messages that a monitor sent.
