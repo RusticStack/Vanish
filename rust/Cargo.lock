@@ -4157,7 +4157,6 @@ dependencies = [
  "vanish-github",
  "vanish-http",
  "vanish-projects",
- "vanish-recordings",
  "vanish-rpc",
  "vanish-settings",
  "vanish-setup",
@@ -4265,7 +4264,6 @@ dependencies = [
  "vanish-contracts",
  "vanish-core",
  "vanish-db",
- "vanish-recordings",
  "vanish-settings",
 ]
 
@@ -4457,7 +4455,6 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.24",
  "vanish-contracts",
- "vanish-recordings",
 ]
 
 [[package]]
