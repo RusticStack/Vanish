@@ -103,7 +103,16 @@ fn a_message_becomes_a_turn_with_an_answer() {
     let program = folders.start();
     let peer = Peer::connect(&program);
     let config = peer.call::<m::ServerGetConfig>(json!({})).unwrap();
-    assert_eq!(config["providers"][0]["displayName"], "Replay (dev)");
+    let (replay, others): (Vec<_>, Vec<_>) = config["providers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .partition(|provider| provider["instanceId"] == "devReplay");
+    assert_eq!(replay[0]["displayName"], "Replay (dev)");
+    assert!(
+        others.iter().all(|provider| provider["availability"] == "unavailable"),
+        "a replay server must not start the user's programs: {others:?}"
+    );
 
     let created = peer
         .call::<m::ProjectsMutate>(json!({

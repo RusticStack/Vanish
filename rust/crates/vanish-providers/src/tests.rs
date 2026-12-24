@@ -70,7 +70,7 @@ impl Setup {
             cache: path("cache"),
             profiles: path("profiles"),
             plans: path("plans"),
-            replay: Some(Vec::new()),
+            replay: None,
         };
         Self { folder, options }
     }
@@ -189,11 +189,17 @@ async fn accounts_follow_the_settings_and_are_known_after_a_restart() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn accounts_this_server_cannot_use_are_shown_with_the_reason() {
-    let setup = Setup::new();
-    let providers = setup.start(&json!({
+    let mut setup = Setup::new();
+    let accounts = json!({
         "later": { "driver": "fromTheFuture", "displayName": "Later" },
         "replay": { "driver": "devReplay" },
-    }));
+        "codex": codex(),
+    });
+    let providers = setup.start(&accounts);
+    assert!(providers.account(&id("replay")).is_none() && providers.account(&id("codex")).is_some());
+    setup.options.replay = Some(Vec::new());
+    let providers = setup.start(&accounts);
+    assert!(providers.account(&id("codex")).is_none(), "a replay server starts no program");
     let later = providers.snapshot(&id("later")).unwrap();
     assert!(later.availability.is_some() && later.unavailable_reason.is_some());
     assert!(providers.account(&id("later")).is_none());

@@ -53,7 +53,7 @@ pub struct Options {
     pub profiles: PathBuf,
     /// Where sign-ins with ChatGPT are kept.
     pub plans: PathBuf,
-    /// Offers the replay provider with these scenes, on development servers only.
+    /// Offers the replay provider with these scenes, and no other. On development servers only.
     pub replay: Option<Vec<Scene>>,
 }
 
@@ -98,6 +98,10 @@ impl Account {
     fn new(instance: Instance, options: &Options, env: &Env) -> Result<Self, String> {
         let folder = options.folder.as_path();
         let kind = match &instance.settings {
+            // Its tests and screens must not start the user's programs.
+            _ if options.replay.is_some() && instance.driver != Driver::Replay => {
+                return Err("This server only runs the replay agent.".to_owned());
+            }
             DriverSettings::Codex(settings) => Kind::Codex(
                 CodexAccount::new(&instance, settings, env, folder, &options.plans).map_err(|error| error.to_string())?,
             ),

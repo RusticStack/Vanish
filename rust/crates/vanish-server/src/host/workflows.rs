@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use vanish_contracts::{
-    CommandId, MessageId, ProjectId, ScheduledTaskId, ScheduledTaskSendMode, SecretRequestError,
+    CommandId, MessageId, ProjectId, RunId, ScheduledTaskId, ScheduledTaskSendMode, SecretRequestError,
     ThreadId,
 };
 use vanish_core::model::SettingsSource as _;
@@ -186,11 +186,16 @@ impl Host for WorkflowHost {
 
     fn steer_queued<'a>(
         &'a self,
-        _thread: &'a ThreadId,
-        _command_id: &'a str,
-        _run_id: &'a str,
+        thread: &'a ThreadId,
+        command_id: &'a str,
+        run_id: &'a str,
     ) -> HostResult<'a, bool> {
-        later()
+        Box::pin(async move {
+            let command = CommandId::new(command_id).map_err(failed)?;
+            let run = RunId::new(run_id).map_err(failed)?;
+            let steered = self.threads.steer_queued(thread, command, &run).await;
+            steered.map_err(failed)
+        })
     }
 
     fn turn_change<'a>(

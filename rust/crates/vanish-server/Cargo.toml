@@ -31,14 +31,17 @@ tokio-util = { version = "0.7", features = ["rt"] }
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "registry", "std"] }
 vanish-assets = { path = "../vanish-assets" }
+vanish-claude = { path = "../vanish-claude" }
 vanish-contracts = { path = "../vanish-contracts" }
 vanish-core = { path = "../vanish-core" }
 vanish-db = { path = "../vanish-db" }
 vanish-git = { path = "../vanish-git" }
 vanish-github = { path = "../vanish-github" }
 vanish-http = { path = "../vanish-http" }
+vanish-mcp = { path = "../vanish-mcp" }
 vanish-machine = { path = "../vanish-machine" }
 vanish-orca = { path = "../vanish-orca" }
+vanish-providers = { path = "../vanish-providers" }
 vanish-rpc = { path = "../vanish-rpc" }
 vanish-projects = { path = "../vanish-projects" }
 vanish-setup = { path = "../vanish-setup" }

@@ -2556,13 +2556,21 @@ dependencies = [
  "sha2",
  "thiserror",
  "tokio",
+ "tokio-util",
  "tracing",
  "unicode-normalization",
+ "vanish-assets",
  "vanish-contracts",
  "vanish-core",
  "vanish-db",
+ "vanish-git",
+ "vanish-github",
  "vanish-http",
+ "vanish-projects",
+ "vanish-settings",
+ "vanish-setup",
  "vanish-workflows",
+ "vanish-workspace",
 ]
 
 [[package]]
@@ -2624,6 +2632,7 @@ dependencies = [
  "vanish-codex",
  "vanish-contracts",
  "vanish-core",
+ "vanish-db",
  "vanish-settings",
 ]
 
@@ -2666,6 +2675,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "vanish-assets",
+ "vanish-claude",
  "vanish-client",
  "vanish-contracts",
  "vanish-core",
@@ -2674,8 +2684,10 @@ dependencies = [
  "vanish-github",
  "vanish-http",
  "vanish-machine",
+ "vanish-mcp",
  "vanish-orca",
  "vanish-projects",
+ "vanish-providers",
  "vanish-rpc",
  "vanish-settings",
  "vanish-setup",
