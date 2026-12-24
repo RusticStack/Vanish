@@ -355,7 +355,7 @@ async fn installs_starts_and_tunnels_with_one_process() {
     assert!(tunnel.contains("-- devbox sh -c"));
     assert_eq!(
         setup.lines("requests")[0],
-        "GET /.well-known/t3/environment HTTP/1.1"
+        "GET /.well-known/vanish/environment HTTP/1.1"
     );
 
     // A second use of the same server is the same tunnel.

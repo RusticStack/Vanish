@@ -70,11 +70,11 @@ fn worktree_branch_name(pull: &PullRequest, taken: &HashSet<String>) -> String {
                 .iter()
                 .any(|branch| branch.starts_with(&format!("{name}/")))
     };
-    let preferred = format!("t3code/pr-{}/{suffix}", pull.number);
+    let preferred = format!("vanish/pr-{}/{suffix}", pull.number);
     if creatable(&preferred) {
         return preferred;
     }
-    let flat = format!("t3code-pr-{}-{}", pull.number, suffix.replace('/', "-"));
+    let flat = format!("vanish-pr-{}-{}", pull.number, suffix.replace('/', "-"));
     (1..)
         .map(|attempt| match attempt {
             1 => flat.clone(),
@@ -127,7 +127,7 @@ impl SourceControl {
 
     /// Whether this checkout's `branch` was checked out from the pull request at `url`.
     pub async fn checked_out_pull_request(&self, cwd: &Path, branch: &str, url: &str) -> bool {
-        let key = format!("branch.{branch}.t3-pull-request");
+        let key = format!("branch.{branch}.vanish-pull-request");
         let held = self
             .driver
             .read_config_value(cwd, &key, &CancellationToken::new())
@@ -157,7 +157,7 @@ impl SourceControl {
                 }
             };
             // Cleanup and settling look for this; the checkout is good without it.
-            let key = format!("branch.{}.t3-pull-request", prepared.branch);
+            let key = format!("branch.{}.vanish-pull-request", prepared.branch);
             let url = &prepared.pull_request.url;
             if let Err(error) = self.driver.write_config_value(cwd, &key, url, cancel).await {
                 tracing::warn!(%error, "could not mark the pull request branch");

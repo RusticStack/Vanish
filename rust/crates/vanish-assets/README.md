@@ -33,7 +33,7 @@ while idle; abandoned uploads are swept when an upload address is asked for.
   pause of 5 minutes.
 - An image with EXIF data in a tool's output gets no size; the client measures it.
 - An HTML page over the whole window also answers `Content-Length`.
-- The page scripts keep today's message names (`t3/...`): clients listen for them.
+- The page scripts keep today's message names (`vanish/...`): clients listen for them.
 
 ## Missing
 

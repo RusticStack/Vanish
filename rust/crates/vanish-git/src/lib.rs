@@ -25,9 +25,9 @@ pub mod review;
 pub mod stacked;
 pub mod status;
 pub mod sync;
-mod t3_project;
 pub mod text;
 mod trace2;
+mod vanish_project;
 pub mod worktree;
 
 pub use driver::{DriverError, DriverPaths, GitDriver};

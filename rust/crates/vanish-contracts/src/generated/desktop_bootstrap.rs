@@ -16,7 +16,7 @@ pub struct DesktopBackendBootstrap {
     #[serde(deserialize_with = "de_u64")]
     pub port: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub t3_home: Option<String>,
+    pub vanish_home: Option<String>,
     pub host: String,
     pub desktop_bootstrap_token: String,
     #[serde(

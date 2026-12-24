@@ -219,7 +219,7 @@ async fn ask(connection: &Connection) -> Value {
         .await
         .unwrap();
     let request = format!(
-        "GET /.well-known/t3/environment HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nx-vanish-app: test\r\nConnection: close\r\n\r\n"
+        "GET /.well-known/vanish/environment HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nx-vanish-app: test\r\nConnection: close\r\n\r\n"
     );
     stream.write_all(request.as_bytes()).await.unwrap();
     let mut answer = String::new();

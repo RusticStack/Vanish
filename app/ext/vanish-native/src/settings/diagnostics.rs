@@ -65,7 +65,7 @@ pub struct ProcessView {
 
 impl From<&ResourceTelemetrySnapshot> for ProcessView {
     fn from(snapshot: &ResourceTelemetrySnapshot) -> Self {
-        let all = &snapshot.groups.all_t3;
+        let all = &snapshot.groups.all_vanish;
         let rows = diagnostics::running(snapshot)
             .into_iter()
             .zip(&snapshot.processes)

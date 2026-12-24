@@ -265,7 +265,7 @@ fn hook_script(private: &Path, objects: &Path, refs_moved: &Path) -> String {
         "for f in pack/pack-*.pack pack/pack-*.rev pack/pack-*.promisor [0-9a-f][0-9a-f]/* pack/pack-*.idx; do".to_owned(),
         "  test -f \"$f\" || continue".to_owned(),
         format!("  test -e {target}/\"$f\" && continue"),
-        format!("  t={target}/\"${{f%/*}}/tmp_t3code_${{f##*/}}\""),
+        format!("  t={target}/\"${{f%/*}}/tmp_vanish_${{f##*/}}\""),
         format!("  mkdir -p {target}/\"${{f%/*}}\" || exit 1"),
         format!("  ln \"$f\" {target}/\"$f\" 2>/dev/null || {{ cp \"$f\" \"$t\" && mv \"$t\" {target}/\"$f\"; }} || exit 1"),
         "done".to_owned(),
@@ -671,7 +671,7 @@ impl Status {
     fn silent_env(&self) -> Env {
         let preserve = self
             .git()
-            .environment(&[], "T3CODE_GIT_PRESERVE_ASKPASS")
+            .environment(&[], "VANISH_GIT_PRESERVE_ASKPASS")
             .is_some_and(|value| value == "1");
         let askpass = preserve
             .then(|| self.git().environment(&[], "GIT_ASKPASS"))
@@ -703,7 +703,7 @@ impl Status {
         let cwd = checkout_of(common_dir);
         let objects = common_dir.join("objects");
         let private = tempfile::Builder::new()
-            .prefix("tmp_objdir-t3code-")
+            .prefix("tmp_objdir-vanish-")
             .tempdir_in(&objects)
             .map_err(|_| directory_error(cwd))?;
         let result = self

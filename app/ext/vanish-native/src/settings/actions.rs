@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use nsh_core::prelude::*;
 use vanish_client::contracts::{
-    ProjectScript, ProjectScriptIcon, ServerConfig, T3ProjectFileScript, methods,
+    ProjectScript, ProjectScriptIcon, ServerConfig, VanishProjectFileScript, methods,
 };
 use vanish_client::settings::keys::{self, Rule};
 use vanish_client::settings::scripts::{self, Edit};
@@ -173,7 +173,7 @@ fn row(config: &ServerConfig, script: &ProjectScript) -> ActionRow {
     }
 }
 
-fn offered(script: &T3ProjectFileScript) -> ActionRow {
+fn offered(script: &VanishProjectFileScript) -> ActionRow {
     ActionRow {
         id: script.name.clone(),
         name: script.name.clone(),
