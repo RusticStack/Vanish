@@ -111,6 +111,7 @@ impl SignIn {
 
 /// `agy`'s data directory below a profile.
 const DATA_DIR: &str = "antigravity-acp";
+const USED: &str = "signed-in-here";
 
 const TEXT_LIMIT: usize = 8_000;
 const LABEL_LIMIT: usize = 512;
@@ -146,13 +147,7 @@ impl Profile {
                     .into(),
             ));
         }
-        // Hex keeps ids apart on file systems that ignore case.
-        let mut name = String::with_capacity(account.len() * 2);
-        for byte in account.bytes() {
-            // Writing to a String cannot fail.
-            let _ = write!(name, "{byte:02x}");
-        }
-        let directory = root.join(name);
+        let directory = Self::folder(root, account);
         let mut builder = std::fs::DirBuilder::new();
         builder.recursive(true);
         #[cfg(unix)]
@@ -163,6 +158,35 @@ impl Profile {
             format!("{}\n", sign_in.settings()),
         )?;
         Ok(Self { directory, sign_in })
+    }
+
+    fn folder(root: &Path, account: &str) -> PathBuf {
+        // Hex keeps ids apart on file systems that ignore case.
+        let mut name = String::with_capacity(account.len() * 2);
+        for byte in account.bytes() {
+            // Writing to a String cannot fail.
+            let _ = write!(name, "{byte:02x}");
+        }
+        root.join(name)
+    }
+
+    /// Whether somebody signed in to the folder of `account`: that was noted, or, from before it
+    /// was, there is a chat.
+    #[must_use]
+    pub fn is_used(root: &Path, account: &str) -> bool {
+        let folder = Self::folder(root, account);
+        let chats = std::fs::read_dir(folder.join(DATA_DIR).join("conversations"));
+        folder.join(USED).exists() || chats.is_ok_and(|mut chats| chats.next().is_some())
+    }
+
+    /// Notes that somebody signed in to this folder. `agy` does not say where it keeps that, and
+    /// it is not for this app to read.
+    ///
+    /// # Errors
+    ///
+    /// When the folder cannot be written.
+    pub fn mark_used(&self) -> Result<(), Error> {
+        Ok(std::fs::write(self.directory.join(USED), "")?)
     }
 
     #[must_use]
