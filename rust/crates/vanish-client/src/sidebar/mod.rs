@@ -4,6 +4,7 @@
 //! chose. There is no state and no clock: the time comes in, and [`List::changes_at`] says when
 //! time alone changes the list.
 
+mod act;
 mod collate;
 mod details;
 pub mod drop;
@@ -17,6 +18,8 @@ mod parking;
 mod pins;
 mod projects;
 mod pull_requests;
+#[cfg(test)]
+mod sample;
 pub mod search;
 mod sections;
 pub mod snooze;
@@ -25,6 +28,7 @@ mod status;
 mod thread;
 mod world;
 
+pub use act::{Act, Commands, Plan, act};
 pub use details::{Agent, Details, LinkedPullRequest, Problem, details};
 pub use list::build;
 pub use menu::{GroupChoice, Menu, Single, menu};

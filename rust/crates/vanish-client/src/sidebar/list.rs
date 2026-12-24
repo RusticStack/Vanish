@@ -480,10 +480,7 @@ impl<'a> Builder<'a> {
                 look,
                 section,
                 title: shell.title.clone(),
-                retitling: shell
-                    .title_regeneration
-                    .as_ref()
-                    .is_some_and(Option::is_some),
+                retitling: thread.is_retitling(),
                 project: project.map(|project| project.key.clone()),
                 project_title: project
                     .and(place)

@@ -134,8 +134,8 @@ fn limit(window: &Window, now: i64) -> Limit {
     let resets_at = window
         .resets_at
         .as_deref()
-        .and_then(|at| DateTimeUtc::parse(at).ok())
-        .map(DateTimeUtc::epoch_millis);
+        .and_then(DateTimeUtc::parse)
+        .map(|at| at.epoch_millis());
     let length = window.window_duration_mins.unwrap_or(0) as f64 * 60_000.0;
     let passed = resets_at
         .filter(|_| length > 0.0)

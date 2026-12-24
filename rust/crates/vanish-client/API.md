@@ -96,6 +96,34 @@ ones have been taken.
   `appended`: text that only grew (`Message`, `Item` or `Plan` id and the new byte range).
   `reset`: redraw the chat.
 
+## Sidebar
+
+Pure functions over the snapshots, for the UI thread. No clock and no state: the time comes in with
+the options.
+
+```rust
+use vanish_client::sidebar::{self, Act, List, ListOptions};
+
+let list: List = sidebar::build(&servers, &options);  // rows top to bottom; list.empty says why none
+if let Some(at) = list.changes_at { wake_at(at); }    // a thread wakes, a grace period ends
+
+let menu = sidebar::menu(&servers, &chosen, now);     // one chat or a mixed selection
+let plan = sidebar::act(&servers, &chosen, now, Act::Settle);
+send(plan.commands, plan.in_order);                   // (ChatKey, ThreadCommand)
+offer_undo(plan.undo);                                // empty where there is none
+let next = sidebar::after_parking(&list, &parked, &open); // where to go; None: a new chat
+```
+
+- Rows keep their `key` while they stand for the same thing, and stay equal while a chat streams.
+- `projects` (filter, new chat, palette) and `details` (hover card).
+- `snooze::{presets, pick, custom, wake_label}` take a `Zone` (UTC offset, 12 or 24 hours).
+- `drop::{target, commands}` for a dragged thread or group, `drop::folder` for the manual project
+  order, `drop::project` and `drop::move_to` for a thread dropped on a folder. The rows
+  `drop::PINNED_LABEL` and `drop::ACTIVE_LABEL` are the screen's, shown during a drag.
+- `groups::{add, join, leave, edit, dissolve, pin, settle, snooze, wake}` for thread groups.
+- `search::search` ranks threads, with what `orchestration.searchThreads` found in messages;
+  `search::{projects, names}` rank the palette's other rows.
+
 ## Everything else
 
 - `call::<M>(server, &input)` sends any request of `vanish_contracts::methods`.
