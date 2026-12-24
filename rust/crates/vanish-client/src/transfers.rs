@@ -228,7 +228,11 @@ pub(crate) async fn read_path(
     let read = async {
         let target = target(&core, &key)?;
         let mut answer = check(crate::http::open_from(&target, &path, from).await).await?;
-        let mut at = if answer.status() == StatusCode::PARTIAL_CONTENT { from } else { 0 };
+        let mut at = if answer.status() == StatusCode::PARTIAL_CONTENT {
+            from
+        } else {
+            0
+        };
         let total = answer.body().size_hint().exact().map(|left| at + left);
         loop {
             let frame = tokio::time::timeout(STALL, answer.body_mut().frame())

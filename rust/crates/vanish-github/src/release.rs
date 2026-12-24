@@ -66,7 +66,9 @@ impl FileBytes {
             if piece.is_empty() {
                 return Ok(None);
             }
-            let skipped = usize::try_from(self.skip).unwrap_or(usize::MAX).min(piece.len());
+            let skipped = usize::try_from(self.skip)
+                .unwrap_or(usize::MAX)
+                .min(piece.len());
             self.skip -= skipped as u64;
             piece.drain(..skipped);
             if !piece.is_empty() {
@@ -79,14 +81,17 @@ impl FileBytes {
 async fn read(from: &mut (impl AsyncRead + Unpin)) -> std::io::Result<Vec<u8>> {
     let mut piece = vec![0; PIECE];
     let read = tokio::time::timeout(PAUSE, from.read(&mut piece));
-    let length = read.await.map_err(|_| std::io::Error::from(std::io::ErrorKind::TimedOut))??;
+    let length = read
+        .await
+        .map_err(|_| std::io::Error::from(std::io::ErrorKind::TimedOut))??;
     piece.truncate(length);
     Ok(piece)
 }
 
 /// Where the head of an answer of `gh api --include` ends.
 fn end_of_head(bytes: &[u8]) -> Option<usize> {
-    let ends = |mark: &[u8]| Some(bytes.windows(mark.len()).position(|at| at == mark)? + mark.len());
+    let ends =
+        |mark: &[u8]| Some(bytes.windows(mark.len()).position(|at| at == mark)? + mark.len());
     match (ends(b"\r\n\r\n"), ends(b"\n\n")) {
         (Some(one), Some(other)) => Some(one.min(other)),
         (one, other) => one.or(other),
@@ -99,22 +104,37 @@ impl GitHub {
     ///
     /// # Errors
     /// [`Error::NotFound`] when there is none, or `gh`'s account cannot see it.
-    pub async fn release_files(&self, repository: &str, tag: Option<&str>) -> Result<Vec<ReleaseFile>> {
+    pub async fn release_files(
+        &self,
+        repository: &str,
+        tag: Option<&str>,
+    ) -> Result<Vec<ReleaseFile>> {
         let path = match tag {
             Some(tag) => format!("repos/{repository}/releases/tags/{tag}"),
             None => format!("repos/{repository}/releases/latest"),
         };
-        let release: Release = serde_json::from_value(self.get(HOST, &path).await?)
-            .map_err(|_| Error::Read { operation: "release" })?;
-        let whole = |asset: &Asset| asset.state.as_deref().is_none_or(|state| state == "uploaded");
-        let files = release.assets.into_iter().filter(whole).map(|asset| ReleaseFile {
-            id: asset.id,
-            name: asset.name,
-            size: asset.size,
-            sha256: asset
-                .digest
-                .and_then(|digest| Some(digest.strip_prefix("sha256:")?.to_ascii_lowercase())),
-        });
+        let release: Release =
+            serde_json::from_value(self.get(HOST, &path).await?).map_err(|_| Error::Read {
+                operation: "release",
+            })?;
+        let whole = |asset: &Asset| {
+            asset
+                .state
+                .as_deref()
+                .is_none_or(|state| state == "uploaded")
+        };
+        let files = release
+            .assets
+            .into_iter()
+            .filter(whole)
+            .map(|asset| ReleaseFile {
+                id: asset.id,
+                name: asset.name,
+                size: asset.size,
+                sha256: asset
+                    .digest
+                    .and_then(|digest| Some(digest.strip_prefix("sha256:")?.to_ascii_lowercase())),
+            });
         Ok(files.collect())
     }
 
@@ -129,18 +149,27 @@ impl GitHub {
         from: u64,
     ) -> Result<FileBytes> {
         let host = || HOST.to_owned();
-        let request = |detail: String| Error::Request { host: host(), detail };
-        let mut args = ["api", "--hostname", HOST, "--include"].map(str::to_owned).to_vec();
-        args.extend(["-H".to_owned(), "accept: application/octet-stream".to_owned()]);
+        let request = |detail: String| Error::Request {
+            host: host(),
+            detail,
+        };
+        let mut args = ["api", "--hostname", HOST, "--include"]
+            .map(str::to_owned)
+            .to_vec();
+        args.extend([
+            "-H".to_owned(),
+            "accept: application/octet-stream".to_owned(),
+        ]);
         if from > 0 {
             args.extend(["-H".to_owned(), format!("range: bytes={from}-")]);
         }
         args.push(format!("repos/{repository}/releases/assets/{}", file.id));
-        let mut child = gh::start(&self.shared.gh, args, Stdio::null()).map_err(|error| match error {
-            RunError::Missing => Error::CliMissing { host: host() },
-            RunError::Failed(detail) => request(detail),
-            RunError::Timeout => request("timed out".into()),
-        })?;
+        let mut child =
+            gh::start(&self.shared.gh, args, Stdio::null()).map_err(|error| match error {
+                RunError::Missing => Error::CliMissing { host: host() },
+                RunError::Failed(detail) => request(detail),
+                RunError::Timeout => request("timed out".into()),
+            })?;
         let (Some(mut out), Some(mut errors)) = (child.stdout.take(), child.stderr.take()) else {
             return Err(request("gh has no output".into()));
         };
@@ -149,7 +178,9 @@ impl GitHub {
             if let Some(end) = end_of_head(&head) {
                 break end;
             }
-            let piece = read(&mut out).await.map_err(|error| request(error.to_string()))?;
+            let piece = read(&mut out)
+                .await
+                .map_err(|error| request(error.to_string()))?;
             if piece.is_empty() || head.len() > MAX_HEAD {
                 let said = read(&mut errors).await.unwrap_or_default();
                 let said = String::from_utf8_lossy(&said).trim().to_owned();
@@ -162,13 +193,17 @@ impl GitHub {
             head.extend_from_slice(&piece);
         };
         let mut waiting = head.split_off(end);
-        let status = parse_included(&String::from_utf8_lossy(&head)).map(|response| response.status);
+        let status =
+            parse_included(&String::from_utf8_lossy(&head)).map(|response| response.status);
         let skip = match status {
             Some(206) => 0,
             Some(200) => from,
             Some(401) => return Err(Error::Authentication { host: host() }),
             Some(404) => {
-                return Err(Error::NotFound { host: host(), github_errors: Vec::new() });
+                return Err(Error::NotFound {
+                    host: host(),
+                    github_errors: Vec::new(),
+                });
             }
             status => {
                 if waiting.is_empty() {
@@ -181,7 +216,14 @@ impl GitHub {
             }
         };
         // Nobody else reads what it may say, and a full pipe would stop it.
-        tokio::spawn(async move { while read(&mut errors).await.is_ok_and(|said| !said.is_empty()) {} });
-        Ok(FileBytes { _gh: child, out, waiting, skip })
+        tokio::spawn(
+            async move { while read(&mut errors).await.is_ok_and(|said| !said.is_empty()) {} },
+        );
+        Ok(FileBytes {
+            _gh: child,
+            out,
+            waiting,
+            skip,
+        })
     }
 }

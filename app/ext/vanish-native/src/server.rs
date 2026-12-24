@@ -108,7 +108,10 @@ fn program() -> Option<PathBuf> {
 fn is_older(version: &str, than: &str) -> bool {
     let numbers = |version: &str| -> Vec<u64> {
         let version = version.split(['-', '+']).next().unwrap_or_default();
-        version.split('.').map(|part| part.parse().unwrap_or(0)).collect()
+        version
+            .split('.')
+            .map(|part| part.parse().unwrap_or(0))
+            .collect()
     };
     numbers(version) < numbers(than)
 }
@@ -276,7 +279,10 @@ impl LocalServer {
                 return false;
             }
             let here = launch.clone();
-            if !spawn_blocking(move || here.answers()).await.unwrap_or(false) {
+            if !spawn_blocking(move || here.answers())
+                .await
+                .unwrap_or(false)
+            {
                 break;
             }
             ends.notified().await;

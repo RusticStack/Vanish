@@ -162,7 +162,8 @@ impl Launch {
     /// will. Whoever wants the new one after an update calls [`Self::ensure`] once it is gone.
     #[must_use]
     pub fn stop_when_idle(&self) -> bool {
-        self.running().is_some_and(|running| ask_to_stop(&running, "?when=idle").is_ok())
+        self.running()
+            .is_some_and(|running| ask_to_stop(&running, "?when=idle").is_ok())
     }
 
     fn words_path(&self) -> PathBuf {

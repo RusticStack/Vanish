@@ -98,7 +98,11 @@ pub(crate) async fn run(
     timeout: Duration,
     max_output_bytes: usize,
 ) -> Result<Output, RunError> {
-    let stdin = if input.is_some() { Stdio::piped() } else { Stdio::null() };
+    let stdin = if input.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    };
     let mut child = start(gh, args, stdin)?;
     let stdin = child.stdin.take();
     let stdout = child.stdout.take();

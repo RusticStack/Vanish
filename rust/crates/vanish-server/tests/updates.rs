@@ -67,7 +67,11 @@ fn the_files_of_a_release_arrive_from_the_byte_asked_for() {
     let (folders, fake) = (Folders::new(), Fake::new().unwrap());
     let archive: Vec<u8> = (0..300_000_u32).map(|at| b'a' + (at % 23) as u8).collect();
     let about = manifest(&archive);
-    release(&fake, &[("latest.json", &about), ("Vanish.zip", &archive)], 0);
+    release(
+        &fake,
+        &[("latest.json", &about), ("Vanish.zip", &archive)],
+        0,
+    );
     let program = start(&folders, &fake);
 
     let (status, answer) = program.http("GET", "/api/update/latest/latest.json", APP);
@@ -79,15 +83,26 @@ fn the_files_of_a_release_arrive_from_the_byte_asked_for() {
     let rest = format!("{APP}Range: bytes=299990-\r\n");
     let (status, answer) = program.http("GET", "/api/update/v1.2.0/Vanish.zip", &rest);
     assert_eq!(status, 206);
-    assert!(answer.to_lowercase().contains("content-range: bytes 299990-299999/300000"));
+    assert!(
+        answer
+            .to_lowercase()
+            .contains("content-range: bytes 299990-299999/300000")
+    );
     assert_eq!(body(&answer).as_bytes(), &archive[299_990..]);
 
     // Nothing but the files of a release, and nothing for a page in a browser.
     let asked = fake.calls().len();
-    for path in ["/api/update/latest", "/api/update/v1.2.0/../x", "/api/update/a%2Fb/x"] {
+    for path in [
+        "/api/update/latest",
+        "/api/update/v1.2.0/../x",
+        "/api/update/a%2Fb/x",
+    ] {
         assert_eq!(program.http("GET", path, APP).0, 404, "{path}");
     }
-    assert_ne!(program.http("GET", "/api/update/latest/latest.json", "").0, 200);
+    assert_ne!(
+        program.http("GET", "/api/update/latest/latest.json", "").0,
+        200
+    );
     assert_eq!(fake.calls().len(), asked);
 }
 
@@ -102,22 +117,35 @@ fn what_is_wrong_with_a_release_is_said_in_a_sentence() {
 
     // As `gh` does when nobody is signed in.
     let hint = "To get started with GitHub CLI, please run:  gh auth login";
-    fake.routes(json!([{ "when": ["releases"], "exit": 4, "stderr": hint }])).unwrap();
+    fake.routes(json!([{ "when": ["releases"], "exit": 4, "stderr": hint }]))
+        .unwrap();
     let (status, message) = said();
     assert_eq!(status, 403);
     assert!(message.contains("not signed in"), "{message}");
 
-    fake.routes(json!([{ "when": ["releases"], "status": 404, "body": {} }])).unwrap();
+    fake.routes(json!([{ "when": ["releases"], "status": 404, "body": {} }]))
+        .unwrap();
     assert_eq!(said().0, 404);
 
     // The archive is not the one that the release was made with.
     let about = manifest(b"another");
-    release(&fake, &[("latest.json", &about), ("Vanish.zip", b"archive")], 0);
+    release(
+        &fake,
+        &[("latest.json", &about), ("Vanish.zip", b"archive")],
+        0,
+    );
     let (status, message) = said();
     assert_eq!(status, 502);
     assert!(message.contains("Vanish.zip"), "{message}");
 
-    release(&fake, &[("latest.json", &manifest(b"archive")), ("Vanish.zip", b"archive")], 5);
+    release(
+        &fake,
+        &[
+            ("latest.json", &manifest(b"archive")),
+            ("Vanish.zip", b"archive"),
+        ],
+        5,
+    );
     assert_eq!(said().0, 502);
     // Cut off: the app must not take it for the whole file.
     let (_, answer) = program.http("GET", "/api/update/latest/Vanish.zip", APP);

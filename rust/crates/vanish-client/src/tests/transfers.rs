@@ -65,8 +65,14 @@ pub(super) async fn serve(mut stream: TcpStream) {
     }
     if head.contains("range: bytes=5-") {
         let left = &REPORT[5..];
-        let head = format!("HTTP/1.1 206 Partial Content\r\ncontent-length: {}\r\n\r\n", left.len());
-        return stream.write_all(&[head.as_bytes(), left].concat()).await.unwrap();
+        let head = format!(
+            "HTTP/1.1 206 Partial Content\r\ncontent-length: {}\r\n\r\n",
+            left.len()
+        );
+        return stream
+            .write_all(&[head.as_bytes(), left].concat())
+            .await
+            .unwrap();
     }
     let head = format!(
         "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n",
@@ -144,7 +150,12 @@ fn a_file_is_read_from_where_it_was_left() {
     for from in [0, 5] {
         let mut next = from;
         for event in read("/api/update/v1/file", from) {
-            let FeedEvent::Value(Piece { at, bytes, total: said }) = event else {
+            let FeedEvent::Value(Piece {
+                at,
+                bytes,
+                total: said,
+            }) = event
+            else {
                 panic!("{event:?}");
             };
             assert_eq!((at, said), (next, total));
@@ -154,8 +165,14 @@ fn a_file_is_read_from_where_it_was_left() {
         }
         assert_eq!(Some(next), total);
     }
-    let refused = CommandError::Refused { tag: None, message: "No file".to_owned() };
-    assert_eq!(read("/api/update/none/file", 0), [FeedEvent::Failed(refused)]);
+    let refused = CommandError::Refused {
+        tag: None,
+        message: "No file".to_owned(),
+    };
+    assert_eq!(
+        read("/api/update/none/file", 0),
+        [FeedEvent::Failed(refused)]
+    );
 }
 
 #[test]

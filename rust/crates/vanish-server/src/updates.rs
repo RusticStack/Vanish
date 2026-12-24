@@ -32,7 +32,9 @@ struct Refusal(StatusCode, String);
 pub(crate) async fn answer(server: &Server, request: Request<Incoming>) -> Response<Body> {
     let plain = |part: &str| {
         !part.starts_with('.')
-            && part.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+            && part
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
     };
     let path = request.uri().path().strip_prefix(PATH).unwrap_or_default();
     let Some((tag, name)) = path
@@ -57,7 +59,13 @@ pub(crate) async fn answer(server: &Server, request: Request<Incoming>) -> Respo
 fn start(headers: &HeaderMap) -> u64 {
     let range = headers.get(RANGE).and_then(|range| range.to_str().ok());
     range
-        .and_then(|range| range.strip_prefix("bytes=")?.strip_suffix('-')?.parse().ok())
+        .and_then(|range| {
+            range
+                .strip_prefix("bytes=")?
+                .strip_suffix('-')?
+                .parse()
+                .ok()
+        })
         .unwrap_or_default()
 }
 
@@ -69,7 +77,10 @@ async fn file(
 ) -> Result<Response<Body>, Refusal> {
     let refusal = |error: Error| refusal(&error, &server.environment.label());
     let github = &server.github;
-    let files = github.release_files(REPOSITORY, tag).await.map_err(refusal)?;
+    let files = github
+        .release_files(REPOSITORY, tag)
+        .await
+        .map_err(refusal)?;
     let Some(file) = files.iter().find(|file| file.name == name) else {
         let message = format!("The newest release of Vanish has no {name}.");
         return Err(Refusal(StatusCode::NOT_FOUND, message));
@@ -77,7 +88,10 @@ async fn file(
     if from >= file.size {
         return Ok(empty(StatusCode::RANGE_NOT_SATISFIABLE));
     }
-    let mut bytes = github.release_file(REPOSITORY, file, from).await.map_err(refusal)?;
+    let mut bytes = github
+        .release_file(REPOSITORY, file, from)
+        .await
+        .map_err(refusal)?;
     if name == MANIFEST && from == 0 {
         let manifest = whole(&mut bytes, file).await?;
         complete(&manifest, &files)?;
@@ -100,11 +114,15 @@ fn refusal(error: &Error, computer: &str) -> Refusal {
     match error {
         Error::CliMissing { .. } => Refusal(
             StatusCode::FORBIDDEN,
-            format!("Updates come from GitHub through its program gh, which {computer} does not have. Install it and run gh auth login."),
+            format!(
+                "Updates come from GitHub through its program gh, which {computer} does not have. Install it and run gh auth login."
+            ),
         ),
         Error::NotSignedIn { .. } | Error::Authentication { .. } => Refusal(
             StatusCode::FORBIDDEN,
-            format!("Updates come from GitHub through its program gh, which is not signed in on {computer}. Run gh auth login there."),
+            format!(
+                "Updates come from GitHub through its program gh, which is not signed in on {computer}. Run gh auth login there."
+            ),
         ),
         Error::NotFound { .. } => Refusal(
             StatusCode::NOT_FOUND,
@@ -135,7 +153,10 @@ async fn whole(bytes: &mut FileBytes, file: &ReleaseFile) -> Result<Vec<u8>, Ref
     if same {
         Ok(all)
     } else {
-        Err(broken(format!("{} did not arrive whole from GitHub.", file.name)))
+        Err(broken(format!(
+            "{} did not arrive whole from GitHub.",
+            file.name
+        )))
     }
 }
 
@@ -143,21 +164,26 @@ async fn whole(bytes: &mut FileBytes, file: &ReleaseFile) -> Result<Vec<u8>, Ref
 /// app compares what it downloads with the manifest, so with this also with what GitHub has.
 fn complete(manifest: &[u8], files: &[ReleaseFile]) -> Result<(), Refusal> {
     let wrong = |why: String| Refusal(StatusCode::BAD_GATEWAY, why);
-    let manifest: Value = serde_json::from_slice(manifest)
-        .map_err(|_| wrong("The newest release of Vanish does not say what is in it.".to_owned()))?;
+    let manifest: Value = serde_json::from_slice(manifest).map_err(|_| {
+        wrong("The newest release of Vanish does not say what is in it.".to_owned())
+    })?;
     let mut open = VecDeque::from([&manifest]);
     while let Some(value) = open.pop_front() {
         match value {
             Value::Array(all) => open.extend(all),
             Value::Object(all) => {
                 open.extend(all.values());
-                let (Some(url), Some(sum)) = (value["url"].as_str(), value["sha256"].as_str()) else {
+                let (Some(url), Some(sum)) = (value["url"].as_str(), value["sha256"].as_str())
+                else {
                     continue;
                 };
                 let name = url.rsplit('/').next().unwrap_or_default();
                 let same = files.iter().any(|file| {
                     file.name == name
-                        && file.sha256.as_ref().is_none_or(|known| known.eq_ignore_ascii_case(sum))
+                        && file
+                            .sha256
+                            .as_ref()
+                            .is_none_or(|known| known.eq_ignore_ascii_case(sum))
                         && value["size"].as_u64().is_none_or(|size| size == file.size)
                 });
                 if !same {

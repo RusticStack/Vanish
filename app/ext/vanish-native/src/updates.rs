@@ -28,7 +28,10 @@ fn path(url: &str) -> Option<String> {
 
 fn fetch(url: &str, from: u64, sink: UpdaterSink<'_>) -> Result<(), String> {
     let path = path(url).ok_or("This is not a file of a Vanish release.")?;
-    let computers = COMPUTERS.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let computers = COMPUTERS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .map_err(|error| error.to_string())?;
@@ -37,7 +40,9 @@ fn fetch(url: &str, from: u64, sink: UpdaterSink<'_>) -> Result<(), String> {
         .iter()
         .flat_map(|(client, servers)| servers.iter().map(move |server| (client, server)))
     {
-        let Some(client) = client.upgrade() else { break };
+        let Some(client) = client.upgrade() else {
+            break;
+        };
         let mut feed = client.read_path(server.clone(), path.clone(), from);
         // The app may quit meanwhile, and then it alone ends the client.
         drop(client);
