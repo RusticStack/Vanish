@@ -5,7 +5,8 @@
 
 use serde_json::{Value, json};
 use vanish_contracts::{
-    ClientServerSettingsPatch, ProjectScript, ProjectScriptIcon, ServerConfig, T3ProjectFileScript,
+    ClientServerSettingsPatch, ProjectScript, ProjectScriptIcon, ServerConfig,
+    VanishProjectFileScript,
 };
 
 use crate::{ProjectShell, Projects};
@@ -83,9 +84,9 @@ pub fn primary(scripts: &[ProjectScript]) -> Option<&ProjectScript> {
 /// The scripts the project's file declares and the list does not have.
 #[must_use]
 pub fn declared<'a>(
-    file: &'a [T3ProjectFileScript],
+    file: &'a [VanishProjectFileScript],
     list: &[ProjectScript],
-) -> Vec<&'a T3ProjectFileScript> {
+) -> Vec<&'a VanishProjectFileScript> {
     file.iter()
         .filter(|declared| {
             !list.iter().any(|script| {
@@ -308,7 +309,7 @@ mod tests {
 
     #[test]
     fn a_declared_script_is_offered_until_the_list_has_its_name_or_its_command() {
-        let file: Vec<T3ProjectFileScript> = serde_json::from_value(json!([
+        let file: Vec<VanishProjectFileScript> = serde_json::from_value(json!([
             { "name": "Dev", "command": "bun run dev" },
             { "name": "Start", "command": "other" },
             { "name": "Lint", "command": "bun run lint" },

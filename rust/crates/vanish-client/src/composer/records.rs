@@ -299,7 +299,7 @@ mod tests {
             title: "Old [chat]".to_owned(),
         };
         let (sent, context) = message_text(&text, &[excerpt()], &[linked], false);
-        assert!(sent.ends_with("\n\n[Build lines 3 to 4](t3-context://v1/terminal/c1)"));
+        assert!(sent.ends_with("\n\n[Build lines 3 to 4](vanish-context://v1/terminal/c1)"));
         let context: OrchestrationMessageContext =
             serde_json::from_value(context.unwrap()).unwrap();
         assert_eq!(context.records.len(), 2);

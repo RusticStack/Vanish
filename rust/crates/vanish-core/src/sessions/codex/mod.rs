@@ -46,9 +46,9 @@ use process::Process;
 const DRIVER: &str = "codex";
 
 /// The environment variable that names a command's thread, for port discovery.
-const THREAD_ENV: &str = "T3CODE_THREAD_ID";
+const THREAD_ENV: &str = "VANISH_THREAD_ID";
 /// Marks what belongs to an MCP server's process group.
-const MCP_SERVER_ENV: &str = "T3CODE_MCP_SERVER";
+const MCP_SERVER_ENV: &str = "VANISH_MCP_SERVER";
 
 /// One Codex provider instance.
 #[derive(Debug, Clone)]

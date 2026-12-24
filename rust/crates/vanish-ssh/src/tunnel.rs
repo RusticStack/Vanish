@@ -485,7 +485,7 @@ async fn probe(port: u16, limit: Duration) -> Answer {
     let request = async {
         let mut stream = TcpStream::connect(("127.0.0.1", port)).await?;
         let head = format!(
-            "GET /.well-known/t3/environment HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
+            "GET /.well-known/vanish/environment HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
              x-vanish-app: ssh\r\nConnection: close\r\n\r\n"
         );
         stream.write_all(head.as_bytes()).await?;

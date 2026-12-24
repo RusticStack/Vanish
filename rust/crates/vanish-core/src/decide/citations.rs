@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use vanish_contracts::AssistantCitation;
 
 const LINK: &str = "[Assistant quote](";
-const HREF_PREFIX: &str = "t3-citation://v1/";
+const HREF_PREFIX: &str = "vanish-citation://v1/";
 const MAX_HREF_LENGTH: usize = 9 * (8_000 + 8_000 + 3 * 4_096 + 2 * 32) + 1_000;
 
 /// The text a provider gets: each quote link becomes `[assistant-quote-n]`, and the quoted

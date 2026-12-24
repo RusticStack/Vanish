@@ -36,7 +36,7 @@ fn thread(number: i64) -> Value {
             "Fix the scroll position of list {number} after a resize"
         )),
     );
-    set("branch", json!(format!("t3/fix-scroll-{number}")));
+    set("branch", json!(format!("vanish/fix-scroll-{number}")));
     set("createdAt", at(ago - 60 * MINUTE));
     set("updatedAt", at(ago));
     set("latestUserMessageAt", at(ago - 10 * MINUTE));

@@ -435,9 +435,9 @@ impl Prepared {
     }
 }
 
-/// The token cap of one handoff (`T3CODE_CONTEXT_HANDOFF_TOKEN_CAP`).
+/// The token cap of one handoff (`VANISH_CONTEXT_HANDOFF_TOKEN_CAP`).
 pub(super) fn token_cap() -> u64 {
-    std::env::var("T3CODE_CONTEXT_HANDOFF_TOKEN_CAP")
+    std::env::var("VANISH_CONTEXT_HANDOFF_TOKEN_CAP")
         .ok()
         .and_then(|value| value.trim().parse::<u64>().ok())
         .unwrap_or(history::DEFAULT_HANDOFF_TOKEN_CAP)

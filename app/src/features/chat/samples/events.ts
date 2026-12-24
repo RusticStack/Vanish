@@ -78,7 +78,7 @@ export const events: Turn[] = [
     ],
   },
   {
-    user: "Why does [Terminal 1 lines 3 to 5](t3-context://v1/terminal/c1) fail since [queue.rs](t3-context://v1/mention/c2)? See [Seed the database](t3-context://v1/thread/c4) and [an old excerpt](t3-context://v1/terminal/gone).",
+    user: "Why does [Terminal 1 lines 3 to 5](vanish-context://v1/terminal/c1) fail since [queue.rs](vanish-context://v1/mention/c2)? See [Seed the database](vanish-context://v1/thread/c4) and [an old excerpt](vanish-context://v1/terminal/gone).",
     message: { context: carried },
     steps: [{ say: "The types differ. This is how I would change it." }, item("proposed_plan", { planId: "plan-1", markdown: plan, streaming: false })],
   },
