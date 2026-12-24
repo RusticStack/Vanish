@@ -3,10 +3,10 @@ import { appInfo, Clipboard } from "nsh";
 import { chatKey, client, findProject, findThread } from "./client";
 import { registerCommands, type Command } from "./commands";
 import { openPullRequest } from "./PullRequestBadge";
-import { confirm, prompt } from "./dialogs";
+import { prompt } from "./dialogs";
 import { provideKeyContext } from "./keys/context";
 import { attempt } from "./live";
-import { canGoBack, canGoForward, currentChat, goBack, goForward, navigate, replace, route } from "./navigation";
+import { canGoBack, canGoForward, currentChat, goBack, goForward, navigate, route } from "./navigation";
 import { canReopen, closeSurfaces, openSurface, panel, panelKey, reopenSurface, setPanelOpen, showSurfaceList, toggleMaximized, togglePanel, toggleTerminal, type SurfaceKind } from "./panels";
 import { openPalette, togglePalette } from "./Palette";
 import { popOut } from "./popout";
@@ -109,30 +109,6 @@ export function useShellCommands() {
       },
     },
     {
-      id: "thread.pin",
-      get title() {
-        return thread()?.pinned ? "Unpin thread" : "Pin thread";
-      },
-      icon: "pin",
-      enabled: inChat,
-      run: () => {
-        const pinned = thread()?.pinned;
-        void attempt(pinned ? "Could not unpin the thread" : "Could not pin the thread", client().setThreadPinned(currentChat()!, !pinned));
-      },
-    },
-    {
-      id: "thread.settle",
-      get title() {
-        return thread()?.settled ? "Reopen thread" : "Settle thread";
-      },
-      icon: "check",
-      enabled: inChat,
-      run: () => {
-        const settled = thread()?.settled;
-        void attempt(settled ? "Could not reopen the thread" : "Could not settle the thread", client().setThreadSettled(currentChat()!, !settled));
-      },
-    },
-    {
       id: "thread.popout",
       title: "Pop out into window",
       icon: "app-window",
@@ -145,23 +121,6 @@ export function useShellCommands() {
       icon: "copy",
       enabled: inChat,
       run: () => void Clipboard.writeText(`vanish://thread/${chatKey(currentChat()!)}`),
-    },
-    {
-      id: "thread.delete",
-      title: "Delete thread",
-      icon: "trash-2",
-      enabled: inChat,
-      run: async () => {
-        const chat = currentChat()!;
-        const ok = await confirm({
-          title: `Delete “${thread()?.title ?? "this thread"}”?`,
-          description: "The thread and its history are removed. This cannot be undone.",
-          confirmLabel: "Delete",
-          destructive: true,
-        });
-        if (!ok) return;
-        if (await attempt("Could not delete the thread", client().deleteThread(chat))) replace({ name: "home" });
-      },
     },
     { id: "gallery.open", title: "Open control gallery", icon: "panels-top-left", enabled: () => appInfo().development, run: () => navigate({ name: "gallery" }) },
   ];

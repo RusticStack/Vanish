@@ -24,3 +24,27 @@ test("the limits open to their windows", async () => {
   await app.press("role:button[Claude limits]");
   await app.waitFor("5h");
 });
+
+test("the agents and side chats of a chat show beside it, and one can be stopped", async () => {
+  const app = await start();
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("Lineage · 3 running");
+  // Stop shows under the pointer and is in the row's menu as well.
+  await app.rightClick("role:button[Read the queue's callers]");
+  await app.press("role:menuitem[Stop subagent]");
+  await app.waitFor("Lineage · 2 running");
+  await app.press("role:button[Collapse Compare three designs]");
+  await app.waitFor("role:button[Check]", { state: "gone" });
+  await app.press("role:button[Why a ring buffer?]");
+  await app.waitFor("role:tab[Why a ring buffer?]");
+});
+
+test("the tab Subagents lists the agents of agents and folds workflows", async () => {
+  const app = await start();
+  await app.press("role:button[Refactor the event queue]");
+  await app.press("role:button[Open subagents in panel]");
+  await app.waitFor("role:button[Check the migration]");
+  await app.waitFor("4 working · 3 done · 1 failed · 8 subagents");
+  await app.press("role:button[Check]");
+  await app.waitFor("role:button[Ring buffer]", { state: "gone" });
+});

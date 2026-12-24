@@ -1,10 +1,10 @@
 // The card over the chat's top right: where the chat runs, its folder and scripts, what else
 // belongs to it, and how much of the limits and of its context is used.
-import { Text, View } from "nsh";
-import { client, type ChatRef } from "../../shell/api";
+import { Scroll, Text, View } from "nsh";
+import { client, findThread, type ChatRef } from "../../shell/api";
 import { FamilySections } from "../../shell/family";
 import { chooseEditor, editorsOf, openInEditor, preferredEditor } from "../../shell/files";
-import { GitSection } from "../../shell/git";
+import { GitSection, WorkspacePicker } from "../../shell/git";
 import { ContextMenu, EditorIcon, Icon } from "../../ui";
 import { followPanel, type ThreadPanelState } from "./data";
 import { Scripts } from "./scripts";
@@ -58,6 +58,8 @@ const Rule = () => <View class="-mx-2 my-1 h-px bg-border" />;
 export function ThreadPanel(props: { chat: ChatRef }) {
   const state = followPanel(() => props.chat);
   const choices = () => parts.map((part) => ({ label: part.label, checked: shows(part.id), onSelect: () => togglePart(part.id) }));
+  /** The project, when the chat has one and its Git part is wanted. */
+  const git = () => (shows("git") ? findThread(props.chat)?.projectId : null);
   const nothing = () => parts.every((part) => !shows(part.id));
   const rule = (panel: ThreadPanelState) => (shows("usage") && panel.limits != null) || (shows("context") && panel.context != null);
   return (
@@ -66,18 +68,21 @@ export function ThreadPanel(props: { chat: ChatRef }) {
         <ContextMenu
           items={choices()}
           trigger={
-            <View class="w-70 gap-0.5 rounded-2xl border border-border bg-card p-2" accessibilityLabel="Thread details" role="group">
-              <If when={shows("server")}><Server chat={props.chat} thisMachine={panel().thisMachine} /></If>
-              <If when={shows("editor") ? panel().folder : null}>{(folder) => <OpenIn chat={props.chat} folder={folder()} reachable={panel().reachable} />}</If>
-              <If when={shows("scripts") && panel().folder}><Scripts chat={props.chat} panel={panel()} /></If>
-              <If when={shows("git") && panel().folder}><Rule /></If>
-              <If when={shows("git") && panel().folder}><GitSection chat={props.chat} /></If>
-              <If when={shows("servers")}><Servers chat={props.chat} outside={panel().thisMachine} /></If>
-              <FamilySections chat={props.chat} lineage={shows("lineage")} sideChats={shows("sideChats")} />
-              <If when={rule(panel())}><Rule /></If>
-              <If when={shows("usage") ? panel().limits : null}>{(limits) => <UsageRows limits={limits()} />}</If>
-              <If when={shows("context") ? panel().context : null}>{(context) => <ContextRow context={context()} />}</If>
-              <If when={nothing()}><Text class="px-2 py-1 text-xs text-muted-foreground">Right-click to choose what to show</Text></If>
+            <View class="max-h-full w-70 rounded-2xl border border-border bg-card" accessibilityLabel="Thread details" role="group">
+              <Scroll class="min-h-0 shrink" contentClass="gap-0.5 p-2">
+                <If when={shows("server")}><Server chat={props.chat} thisMachine={panel().thisMachine} /></If>
+                <If when={git()}>{(project) => <WorkspacePicker chat={props.chat} server={props.chat.server} projectId={project()} layout="panel" />}</If>
+                <If when={shows("editor") ? panel().folder : null}>{(folder) => <OpenIn chat={props.chat} folder={folder()} reachable={panel().reachable} />}</If>
+                <If when={shows("scripts") && panel().folder}><Scripts chat={props.chat} panel={panel()} /></If>
+                <If when={git()}><Rule /></If>
+                <If when={git()}><GitSection chat={props.chat} /></If>
+                <If when={shows("servers")}><Servers chat={props.chat} outside={panel().thisMachine} /></If>
+                <FamilySections chat={props.chat} lineage={shows("lineage")} sideChats={shows("sideChats")} />
+                <If when={rule(panel())}><Rule /></If>
+                <If when={shows("usage") ? panel().limits : null}>{(limits) => <UsageRows limits={limits()} />}</If>
+                <If when={shows("context") ? panel().context : null}>{(context) => <ContextRow context={context()} />}</If>
+                <If when={nothing()}><Text class="px-2 py-1 text-xs text-muted-foreground">Right-click to choose what to show</Text></If>
+              </Scroll>
             </View>
           }
         />

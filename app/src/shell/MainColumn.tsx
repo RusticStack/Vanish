@@ -192,7 +192,7 @@ function Body() {
             <View class="flex-1" />
           </If>
           <If when={card()}>
-            <View class="absolute right-3 top-2">
+            <View class="absolute bottom-2 right-3 top-2">
               <Slot name="Thread panel">
                 <ThreadPanel chat={target().chat!} />
               </Slot>
