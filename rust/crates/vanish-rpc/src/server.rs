@@ -548,7 +548,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_the_ack_window_as_the_typescript_server_does() {
+    fn reads_the_ack_window_of_a_client() {
         let cases = [
             ("", 1),
             ("0", 1),

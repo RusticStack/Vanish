@@ -213,7 +213,7 @@ fn scenario_file(home: &Path, scenario: &Value) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn codex_accounts_look_like_in_the_typescript() {
+async fn codex_accounts_look_as_recorded() {
     compare("codex", |mut case, scenario| {
         let file = scenario_file(&case.home, &scenario["scenario"]);
         case.env.insert("FAKE_CODEX".to_owned(), file);
@@ -252,7 +252,7 @@ pub(crate) fn fake_claude() -> vanish_claude::Claude {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn claude_accounts_look_like_in_the_typescript() {
+async fn claude_accounts_look_as_recorded() {
     let claude = fake_claude();
     compare("claude", |mut case, scenario| {
         let file = scenario_file(&case.home, &scenario);

@@ -106,6 +106,17 @@ pub fn write(root: &Path, path: &str, contents: impl AsRef<[u8]>) {
     std::fs::write(path, contents).unwrap();
 }
 
+/// Writes a hook that git runs, on Linux too.
+pub fn write_hook(root: &Path, path: &str, script: impl AsRef<[u8]>) {
+    write(root, path, script);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(root.join(path), mode).unwrap();
+    }
+}
+
 /// Removes a file or folder, if it is there.
 pub fn remove(root: &Path, path: &str) {
     let path = root.join(path);
@@ -143,7 +154,9 @@ fn hex(bytes: &[u8]) -> String {
     format!("{:?}", String::from_utf8_lossy(bytes))
 }
 
-/// Every file, directory and link below `directory`, except inside git directories.
+/// Every file, directory and link below `directory`, except inside git directories. Of a bare
+/// repository without what `git init` puts there itself: that depends on the system and on the
+/// version of Git.
 fn walk(root: &Path, directory: &Path, out: &mut String, repositories: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(directory) else {
         writeln!(out, "unreadable {}", directory.display()).unwrap();
@@ -151,8 +164,16 @@ fn walk(root: &Path, directory: &Path, out: &mut String, repositories: &mut Vec<
     };
     let mut entries: Vec<_> = entries.map(Result::unwrap).collect();
     entries.sort_by_key(std::fs::DirEntry::file_name);
+    let is_bare = directory.join("HEAD").exists();
     for entry in entries {
         let path = entry.path();
+        if is_bare && entry.file_name() == "branches"
+            || path
+                .extension()
+                .is_some_and(|extension| extension == "sample")
+        {
+            continue;
+        }
         let relative = path
             .strip_prefix(root)
             .unwrap()
@@ -177,6 +198,10 @@ fn walk(root: &Path, directory: &Path, out: &mut String, repositories: &mut Vec<
             let contents = contents.map_or_else(
                 |error| format!("{:?}", error.kind()),
                 |bytes| match std::str::from_utf8(&bytes) {
+                    Ok(text) if is_bare && entry.file_name() == "config" => {
+                        let kept = sorted_within_sections(text);
+                        hex(normalize_root(root, &kept, "\\\\").as_bytes())
+                    }
                     // Paths in it are as long as this PC has them.
                     Ok(text) => hex(normalize_root(root, text, "\\\\").as_bytes()),
                     Err(_) => hex(&bytes),
@@ -328,11 +353,14 @@ fn repository_state(root: &Path, out: &mut String) {
     }
     let config = std::fs::read_to_string(git_dir.join("config")).unwrap_or_default();
     writeln!(out, "config:\n{}", sorted_within_sections(&config)).unwrap();
+    let is_linked = git_dir.join("commondir").exists();
     let mut names: Vec<String> = std::fs::read_dir(&git_dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         // Windows still lists a folder that is being deleted while a virus scanner looks into it.
         .filter(|name| name != "index" && !name.starts_with("vanish-checkpoint-prep-"))
+        // Depends on the version of Git, the second one in a linked worktree.
+        .filter(|name| name != "branches" && (name != "refs" || !is_linked))
         // A split index's name hashes the file times inside it.
         .map(|name| match name.strip_prefix("sharedindex.") {
             Some(_) => "sharedindex.*".to_owned(),
