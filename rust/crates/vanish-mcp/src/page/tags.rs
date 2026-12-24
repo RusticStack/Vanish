@@ -82,7 +82,10 @@ impl Iterator for Tags<'_> {
             };
             let name = name.as_str().to_ascii_lowercase();
             let closing = found.get(1).is_some_and(|slash| !slash.is_empty());
-            let opens = !closing && !whole.as_str().ends_with("/>");
+            // An unquoted value may end with a slash, as in `<style data-base=/assets/>`.
+            let closes_itself = whole.as_str().ends_with("/>")
+                && ATTRIBUTE.replace_all(whole.as_str(), "").ends_with("/>");
+            let opens = !closing && !closes_itself;
             let mut code = None;
             if opens && name == "plaintext" {
                 self.from = self.html.len();

@@ -231,6 +231,25 @@ fn is_image(bytes: &[u8]) -> bool {
         ))
 }
 
+/// What follows a doctype: its declarations, in brackets, have quotes and ends of their own.
+fn after_doctype(inside: &str) -> Option<&str> {
+    let mut brackets = false;
+    let mut rest = inside;
+    loop {
+        let at = rest.find(['"', '\'', '[', ']', '>', '<'])?;
+        let (found, after) = rest.get(at..)?.split_at_checked(1)?;
+        rest = match found {
+            "\"" | "'" => after.split_once(found)?.1,
+            "<" if after.starts_with("!--") => after.split_once("-->")?.1,
+            ">" if !brackets => return Some(after),
+            _ => {
+                brackets = (brackets || found == "[") && found != "]";
+                after
+            }
+        };
+    }
+}
+
 /// Whether the first element is `svg`, behind declarations, comments and a doctype.
 fn is_svg(text: &str) -> bool {
     let mut rest = text.trim_start_matches('\u{feff}');
@@ -241,14 +260,7 @@ fn is_svg(text: &str) -> bool {
         } else if let Some(inside) = rest.strip_prefix("<!--") {
             inside.split_once("-->").map(|(_, after)| after)
         } else if let Some(inside) = without(rest, "<!doctype") {
-            // Its own declarations, in brackets, have ends of their own.
-            let ends = match (inside.find('['), inside.find('>')) {
-                (Some(open), Some(end)) if open < end => inside
-                    .split_once(']')
-                    .and_then(|(_, after)| after.split_once('>')),
-                _ => inside.split_once('>'),
-            };
-            ends.map(|(_, after)| after)
+            after_doctype(inside)
         } else {
             return rest.strip_prefix("<svg").is_some_and(|after| {
                 after.starts_with([' ', '\t', '\r', '\n', '/', '>'])
