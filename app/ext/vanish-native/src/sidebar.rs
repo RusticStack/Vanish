@@ -305,6 +305,34 @@ impl Sidebar {
         side::menu(&servers, &chats, now()).map(Into::into)
     }
 
+    /// Moves a thread to a project of its server. The conversation goes along, files stay in their
+    /// folder.
+    pub async fn move_to_project(
+        server: String,
+        thread: String,
+        project: String,
+    ) -> Result<(), String> {
+        let input = drop::move_to(&thread.into(), &project.into())
+            .ok_or("The thread or the project is not there any more.")?;
+        live::command(|client| {
+            client.call::<methods::ThreadsMoveWorkspace>(ServerKey::new(server), &input)
+        })
+        .await
+        .map(|_| ())
+    }
+
+    /// Makes a project of the folder in which a thread without one works.
+    pub async fn become_project(server: String, thread: String) -> Result<(), String> {
+        let input = serde_json::json!({ "threadId": thread }).to_string();
+        let input: contracts::ProjectCreateFromThreadInput = contracts::json::from_str(&input)
+            .map_err(|error: serde_json::Error| error.to_string())?;
+        live::command(|client| {
+            client.call::<methods::ProjectsCreateFromThread>(ServerKey::new(server), &input)
+        })
+        .await
+        .map(|_| ())
+    }
+
     /// The hover card of a thread; null when it is gone.
     pub fn details(server: String, thread: String) -> Option<SidebarDetails> {
         let servers = snapshots(&*live::client()?);

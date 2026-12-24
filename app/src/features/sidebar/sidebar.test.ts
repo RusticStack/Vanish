@@ -57,15 +57,17 @@ test("a title being typed stays while its thread goes on changing", async () => 
 
 test("a folder found by going through the folders becomes the project of a new thread", async () => {
   const app = await start();
-  await app.press("role:button[Add project]");
+  await app.waitFor("role:button[Refactor the event queue]");
+  await app.keyboard.press("mod+k");
+  await app.type("label:Commands", "add project");
+  await app.keyboard.press("enter");
   await app.press("role:button[lighthouse]");
   await app.waitFor("role:button[docs]");
   await app.press("role:button[Up one folder]");
   await app.press("role:button[orchard]");
   await app.waitFor("No folders in here.");
   expect(app.value("label:Folder")).toBe("C:/work/orchard/");
-  await app.press("label:Folder");
-  await app.keyboard.press("enter");
+  await app.press("role:button[Add]");
   await app.waitFor("role:header[What should we build in orchard?]");
 });
 
