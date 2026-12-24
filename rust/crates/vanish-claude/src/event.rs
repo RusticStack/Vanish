@@ -45,6 +45,31 @@ pub enum Event {
     Mcp { server: String, message: Value },
     /// A subagent or workflow and its current state.
     Subagent(Subagent),
+    /// The `usage` object of the main agent's request that streams now; `start` marks a new
+    /// request.
+    Usage { usage: Value, start: bool },
+    /// What became of a prompt or steer sent with a `uuid`: the program started on it, or
+    /// dropped it unread. `before_result` when it said so before the turn's result.
+    /// The result that follows ends a turn something else began; a sent prompt is still to be
+    /// answered.
+    OtherTurn,
+    PromptState {
+        uuid: String,
+        read: bool,
+        before_result: bool,
+    },
+    /// A whole message of the main agent: where its conversation can be resumed or forked, and
+    /// the model it came from.
+    AssistantMessage { uuid: String, model: Option<String> },
+    /// A `result` message as the program sent it, also one that ends no turn here, such as that of
+    /// a segment a steer cut off.
+    ResultMessage(Value),
+    /// Background work that is no subagent, as the program reports it: started or ended.
+    BackgroundTask(BackgroundTask),
+    /// The program's own list of the background work that runs now.
+    BackgroundTasks(Vec<BackgroundTask>),
+    /// `/rename` changed the conversation's title.
+    Renamed { title: String },
     /// The agent's to-do list.
     Todos(Vec<Todo>),
     /// A plan proposed in plan mode (markdown).
@@ -122,6 +147,24 @@ pub struct ToolCall {
     pub title: Option<String>,
     /// The MCP server a tool of someone else's integration belongs to.
     pub source: Option<ToolSource>,
+    /// Why the tool did not run, as the CLI says, such as `user-rejected`.
+    pub non_execution_kind: Option<String>,
+}
+
+/// A shell command or monitor the CLI runs beside the turn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackgroundTask {
+    pub task_id: String,
+    /// The tool call that started it.
+    pub tool_id: Option<String>,
+    /// The CLI's task type, such as `local_bash`; empty when the report names none.
+    pub task_type: String,
+    pub description: String,
+    /// The subagent whose own work this is.
+    pub parent_task_id: Option<String>,
+    pub status: Status,
+    /// The CLI's words about how it ended.
+    pub summary: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -199,6 +242,8 @@ pub struct PermissionRequest {
     pub reason: Option<String>,
     /// False when the CLI forbids a standing grant for this request.
     pub can_allow_for_session: bool,
+    /// An `ask` rule of the settings made the CLI ask.
+    pub matched_ask_rule: bool,
     /// Set when a subagent asks.
     pub agent_id: Option<String>,
 }
@@ -231,6 +276,8 @@ pub struct Subagent {
     pub task_id: String,
     /// The `Agent` call that launched it; child events name it as their parent.
     pub tool_id: Option<String>,
+    /// The `Agent` call of the subagent that launched this one.
+    pub parent_tool_id: Option<String>,
     pub title: String,
     pub prompt: Option<String>,
     pub progress: Option<String>,

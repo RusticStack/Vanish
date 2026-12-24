@@ -1,4 +1,4 @@
-//! What a scan finds. The wire shapes will come from `vanish-contracts`.
+//! What a scan finds, with everything an import needs. The screen gets [`crate::wire`].
 
 use std::path::PathBuf;
 
@@ -36,7 +36,7 @@ pub struct Scan {
     pub warnings: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LeftOut {
     pub what: String,

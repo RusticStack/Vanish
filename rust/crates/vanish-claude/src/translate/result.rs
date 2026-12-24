@@ -146,18 +146,29 @@ fn reset_time(limits: &[(String, Option<i64>)]) -> Option<i64> {
 
 impl Translator {
     pub(super) fn result(&mut self, result: &Value, out: &mut Out) {
+        // The end of a turn something else began while our prompt still waits to be read.
+        let another = !self.turn.interrupted && self.answers_another_prompt(result);
+        if another {
+            if !self.echoes_early {
+                // It was shown as part of the prompt's turn, which goes on.
+                self.end_blocks(Status::Completed, out);
+                return;
+            }
+            out.events.push_back(Event::OtherTurn);
+        }
+        out.events.push_back(Event::ResultMessage(result.clone()));
+        if result["subtype"] == "success"
+            && result["is_error"] != true
+            && result["local_command"] == "rename"
+            && let Some(title) = self.title.take()
+        {
+            out.events.push_back(Event::Renamed { title });
+        }
         // A background task's report can end a native turn that ran no model request.
         if result["origin"]["kind"] == "task-notification" && result["num_turns"] == 0 {
             return;
         }
         let interrupted = self.turn.interrupted;
-        // A background task can wake Claude between a prompt and its answer. Unless the CLI
-        // already marks which frames are the prompt's, that wake is part of the prompt's turn.
-        let another = !interrupted && self.answers_another_prompt(result);
-        if another && !self.echoes_early {
-            self.end_blocks(Status::Completed, out);
-            return;
-        }
         if !another
             && !(result["origin"]["kind"] == "task-notification" && self.awaiting.is_empty())
         {
@@ -233,12 +244,15 @@ impl Translator {
         self.turn.active = !self.awaiting.is_empty();
     }
 
-    /// Whether this is the result of a wake that arrived while a prompt is still unanswered.
+    /// Whether this is the result of a turn that a background task or another session began
+    /// while a prompt is still unanswered.
     fn answers_another_prompt(&self, result: &Value) -> bool {
         let ours = |uuid: &str| self.awaiting.iter().any(|a| a == uuid);
         let names_prompts = echoed(result).next().is_some() || self.echoes_prompts;
         !self.awaiting.is_empty()
-            && result["origin"]["kind"] == "task-notification"
+            && result["origin"]["kind"]
+                .as_str()
+                .is_some_and(|kind| kind != "human")
             && names_prompts
             && !echoed(result).any(ours)
     }

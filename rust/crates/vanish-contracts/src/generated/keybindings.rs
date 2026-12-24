@@ -120,7 +120,7 @@ ThreadJump9 = "thread.jump.9",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct KeybindingRule {
     #[serde(deserialize_with = "de_string_2")]
@@ -134,7 +134,7 @@ pub struct KeybindingRule {
     pub when: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct KeybindingShortcut {
     #[serde(deserialize_with = "de_string_3")]
@@ -155,7 +155,7 @@ Or(Box<KeybindingWhenNodeOr>) = Some("or"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct KeybindingWhenNodeIdentifier {
     pub r#type: lit::Identifier,
@@ -163,14 +163,14 @@ pub struct KeybindingWhenNodeIdentifier {
     pub name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct KeybindingWhenNodeNot {
     pub r#type: lit::Not,
     pub node: KeybindingWhenNode,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct KeybindingWhenNodeAnd {
     pub r#type: lit::And,
@@ -178,7 +178,7 @@ pub struct KeybindingWhenNodeAnd {
     pub right: KeybindingWhenNode,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct KeybindingWhenNodeOr {
     pub r#type: lit::Or,
@@ -186,7 +186,7 @@ pub struct KeybindingWhenNodeOr {
     pub right: KeybindingWhenNode,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct KeybindingsConfigError {
     #[serde(rename = "_tag")]
@@ -201,14 +201,14 @@ pub struct KeybindingsConfigError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewForwardedShortcut {
     pub command: KeybindingCommand,
     pub shortcut: KeybindingShortcut,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolvedKeybindingRule {
     pub command: KeybindingCommand,

@@ -50,7 +50,7 @@ Failed = "failed",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageModelFilter {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -59,7 +59,7 @@ pub struct UsageModelFilter {
     pub exclude: Option<Vec<UsageModelSelector>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageModelSelector {
     #[serde(
@@ -72,7 +72,7 @@ pub struct UsageModelSelector {
     pub model: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageAccessRequest {
     pub instance_id: ProviderInstanceId,
@@ -82,7 +82,7 @@ pub struct UsageAccessRequest {
     pub paths: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageBucket {
     pub day: UsageDay,
@@ -156,7 +156,7 @@ text_newtype!(
     ]
 );
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageTokenTotals {
     #[serde(deserialize_with = "de_u64")]
@@ -171,7 +171,7 @@ pub struct UsageTokenTotals {
     pub reasoning_tokens: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageCategoryCost {
     #[serde(serialize_with = "json::numbers")]
@@ -184,7 +184,7 @@ pub struct UsageCategoryCost {
     pub output: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct UsagePricing {
     pub status: UsagePricingStatus,
@@ -196,7 +196,7 @@ pub struct UsagePricing {
     pub known_models: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageReadError {
     #[serde(rename = "_tag")]
@@ -219,7 +219,7 @@ InvalidWindow = "invalidWindow",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageSource {
     pub fingerprint: UsageSourceFingerprint,
@@ -242,7 +242,7 @@ pub struct UsageSource {
     pub refreshing: Option<lit::True>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageSourceFingerprint {
     #[serde(deserialize_with = "de_string")]
@@ -259,7 +259,7 @@ pub struct UsageSourceFingerprint {
     pub physical_source_id: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageSummary {
     #[serde(serialize_with = "json::numbers")]
@@ -294,7 +294,7 @@ pub struct UsageSummary {
     pub not_modified: Option<lit::True>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageSummaryInput {
     pub since_day: UsageDay,

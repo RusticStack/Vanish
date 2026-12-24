@@ -6,7 +6,7 @@
 mod support;
 
 use serde_json::Value;
-use vanish_orca::{Provider, Role, read_history, scan};
+use vanish_orca::{Models, Provider, Role, read_history, scan};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn transcripts_read_like_the_typescript_parser() {
@@ -45,7 +45,7 @@ async fn transcripts_read_like_the_typescript_parser() {
         assert_eq!(chat.provider, provider, "{name}");
         assert_eq!(chat.session_id, expected["providerSessionId"], "{name}");
         assert_eq!(chat.title, expected["title"], "{name}");
-        let history = read_history(chat.provider, &chat.transcript).unwrap();
+        let history = read_history(chat.provider, &chat.transcript, &Models::default()).unwrap();
         let messages: Vec<Value> = history
             .messages
             .iter()

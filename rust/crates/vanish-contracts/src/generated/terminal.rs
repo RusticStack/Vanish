@@ -21,7 +21,7 @@ Error = "error",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalAttachInput {
     #[serde(deserialize_with = "de_string")]
@@ -101,14 +101,14 @@ Activity(TerminalAttachStreamEventActivity) = Some("activity"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalAttachStreamEventSnapshot {
     pub r#type: lit::Snapshot,
     pub snapshot: TerminalSessionSnapshot,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalSessionSnapshot {
     #[serde(deserialize_with = "de_string_3")]
@@ -172,7 +172,7 @@ pub struct TerminalSessionSnapshot {
     pub error: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalAttachStreamEventOutput {
     #[serde(deserialize_with = "de_string_3")]
@@ -189,7 +189,7 @@ pub struct TerminalAttachStreamEventOutput {
     pub data: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalAttachStreamEventExited {
     #[serde(deserialize_with = "de_string_3")]
@@ -209,7 +209,7 @@ pub struct TerminalAttachStreamEventExited {
     pub exit_signal: Option<i64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalAttachStreamEventClosed {
     #[serde(deserialize_with = "de_string_3")]
@@ -225,7 +225,7 @@ pub struct TerminalAttachStreamEventClosed {
     pub r#type: lit::Closed,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalAttachStreamEventError {
     #[serde(deserialize_with = "de_string_3")]
@@ -243,7 +243,7 @@ pub struct TerminalAttachStreamEventError {
     pub message: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalAttachStreamEventCleared {
     #[serde(deserialize_with = "de_string_3")]
@@ -265,7 +265,7 @@ pub struct TerminalAttachStreamEventCleared {
     pub pending_control_sequence: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalAttachStreamEventRestarted {
     #[serde(deserialize_with = "de_string_3")]
@@ -282,7 +282,7 @@ pub struct TerminalAttachStreamEventRestarted {
     pub snapshot: TerminalSessionSnapshot,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalAttachStreamEventActivity {
     #[serde(deserialize_with = "de_string_3")]
@@ -313,7 +313,7 @@ pub struct TerminalAttachStreamEventActivity {
     pub rows: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalClearInput {
     #[serde(deserialize_with = "de_string")]
@@ -322,7 +322,7 @@ pub struct TerminalClearInput {
     pub terminal_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalCloseInput {
     #[serde(deserialize_with = "de_string")]
@@ -345,7 +345,7 @@ TerminalCwdStatError(TerminalCwdStatError) = Some("TerminalCwdStatError"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalCwdNotFoundError {
     #[serde(rename = "_tag")]
@@ -353,7 +353,7 @@ pub struct TerminalCwdNotFoundError {
     pub cwd: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalCwdNotDirectoryError {
     #[serde(rename = "_tag")]
@@ -361,7 +361,7 @@ pub struct TerminalCwdNotDirectoryError {
     pub cwd: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalCwdStatError {
     #[serde(rename = "_tag")]
@@ -384,7 +384,7 @@ TerminalResizeError(TerminalResizeError) = Some("TerminalResizeError"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalHistoryError {
     #[serde(rename = "_tag")]
@@ -408,7 +408,7 @@ Migrate = "migrate",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalSessionLookupError {
     #[serde(rename = "_tag")]
@@ -417,7 +417,7 @@ pub struct TerminalSessionLookupError {
     pub terminal_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalProviderInstanceNotFoundError {
     #[serde(rename = "_tag")]
@@ -425,7 +425,7 @@ pub struct TerminalProviderInstanceNotFoundError {
     pub provider_instance_id: ProviderInstanceId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalProviderEnvironmentError {
     #[serde(rename = "_tag")]
@@ -434,7 +434,7 @@ pub struct TerminalProviderEnvironmentError {
     pub cause: Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalNotRunningError {
     #[serde(rename = "_tag")]
@@ -443,14 +443,14 @@ pub struct TerminalNotRunningError {
     pub terminal_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalProcessChangedError {
     #[serde(rename = "_tag")]
     pub tag: lit::TerminalProcessChangedError,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalWriteError {
     #[serde(rename = "_tag")]
@@ -462,7 +462,7 @@ pub struct TerminalWriteError {
     pub cause: Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalResizeError {
     #[serde(rename = "_tag")]
@@ -491,7 +491,7 @@ Activity(TerminalAttachStreamEventActivity) = Some("activity"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalEventStarted {
     #[serde(deserialize_with = "de_string_3")]
@@ -516,7 +516,7 @@ Remove(TerminalMetadataStreamEventRemove) = Some("remove"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalMetadataStreamEventSnapshot {
     pub r#type: lit::Snapshot,
@@ -525,7 +525,7 @@ pub struct TerminalMetadataStreamEventSnapshot {
     pub manager_id: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalSummary {
     #[serde(deserialize_with = "de_string_3")]
@@ -549,14 +549,14 @@ pub struct TerminalSummary {
     pub updated_at: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalMetadataStreamEventUpsert {
     pub r#type: lit::Upsert,
     pub terminal: TerminalSummary,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalMetadataStreamEventRemove {
     pub r#type: lit::Remove,
@@ -566,7 +566,7 @@ pub struct TerminalMetadataStreamEventRemove {
     pub terminal_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalObserveInput {
     #[serde(deserialize_with = "de_string")]
@@ -595,7 +595,7 @@ pub struct TerminalObserveInput {
     pub session_generation: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalOpenInput {
     #[serde(deserialize_with = "de_string")]
@@ -634,7 +634,7 @@ pub struct TerminalOpenInput {
     pub stop_on_settle: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalResizeInput {
     #[serde(deserialize_with = "de_string")]
@@ -647,14 +647,14 @@ pub struct TerminalResizeInput {
     pub rows: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalThreadInput {
     #[serde(deserialize_with = "de_string")]
     pub thread_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalWriteInput {

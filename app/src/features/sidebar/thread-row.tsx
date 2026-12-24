@@ -1,0 +1,265 @@
+// One thread in the list, as a card of three lines or as a single line. Rows are reused for
+// other threads while scrolling, so nothing here is remembered: it is all read from the row.
+import { Text, untracked, View, type InputRef, type JSX } from "nsh";
+import { PullRequestBadge, type ChatRef } from "../../shell/api";
+import { Button, ContextMenu, cx, focusRing, HoverCard, Icon, Input, Kbd, Menu, ProjectIcon, ProviderIcon, Spinner } from "../../ui";
+import { act, openThread } from "./actions";
+import { ago, MINUTE, until, useClock } from "./clock";
+import type { ThreadRow } from "./data";
+import { ThreadDetails } from "./details";
+import { dropEdge, rowDrag } from "./drag";
+import { jumpHints } from "./keys";
+import { findEntry, snoozeEntries, threadEntries } from "./menus";
+import { clearSelection, isSelected, renaming, selectionSize, selectTo, toggleSelected } from "./state";
+import { StatusMark, statusWords } from "./status";
+
+const chatOf = (row: ThreadRow): ChatRef => ({ server: row.server, thread: row.thread });
+
+/** What a row is called after its title: its state and project. */
+function words(row: ThreadRow) {
+  return [statusWords(row.status), row.projectTitle, row.pinned ? "Pinned" : null].filter(Boolean).join(", ");
+}
+
+function Title(props: { id: string; row: ThreadRow; class?: string }) {
+  let text = "";
+  const finish = (save: boolean) => {
+    if (untracked(renaming) !== props.id) return;
+    renaming.set(null);
+    const title = text.trim();
+    if (save && title && title !== props.row.title) void act([chatOf(props.row)], { do: "rename", title });
+  };
+  return (
+    <If
+      when={renaming() === props.id}
+      else={
+        <Text class={cx("min-w-0 flex-1 truncate text-sm", props.row.recedes ? "text-sidebar-muted-foreground" : "font-medium text-sidebar-foreground", props.class)}>
+          {props.row.title}
+        </Text>
+      }
+    >
+      <Input
+        class="min-w-0 flex-1"
+        size="compact"
+        accessibilityLabel="Thread title"
+        defaultValue={untracked(() => (text = props.row.title))}
+        autoFocus
+        ref={(input: InputRef) => input.focus()}
+        onChange={(value) => (text = value)}
+        onKeyDown={(key) => key === "Escape" && finish(false)}
+        onSubmit={() => finish(true)}
+        onBlur={() => finish(true)}
+      />
+    </If>
+  );
+}
+
+function Time(props: { row: ThreadRow }) {
+  const now = useClock(MINUTE);
+  const text = () => {
+    if (props.row.wakesAt !== null && props.row.section === "snoozed") return until(props.row.wakesAt, now());
+    return props.row.time === null ? "" : ago(props.row.time, now());
+  };
+  return (
+    <View class="shrink-0 flex-row items-center gap-1">
+      {props.row.section === "snoozed" ? <Icon name="alarm-clock" size="xs" tone="sidebar-muted" /> : null}
+      <Text class="text-xs tabular-nums text-sidebar-muted-foreground">{text()}</Text>
+    </View>
+  );
+}
+
+/** Settle, snooze and wake, in the place of the time while the pointer is on the row. */
+function Actions(props: { row: ThreadRow }) {
+  const run = (action: "settle" | "unsettle" | "wake") => void act([chatOf(props.row)], { do: action });
+  return (
+    <View class="shrink-0 flex-row items-center gap-0.5">
+      {props.row.section === "snoozed" ? (
+        <Button size="icon-micro" variant="ghost-muted" icon="alarm-clock-off" hint="Wake" onPress={() => run("wake")} />
+      ) : props.row.section === "settled" ? (
+        <Button size="icon-micro" variant="ghost-muted" icon="undo-2" hint="Un-settle" onPress={() => run("unsettle")} />
+      ) : (
+        <>
+          {props.row.canSnooze ? (
+            <Menu
+              align="end"
+              trigger={<Button size="icon-micro" variant="ghost-muted" icon="clock" hint="Snooze" />}
+              items={snoozeEntries([chatOf(props.row)], props.row.status === "woke")}
+            />
+          ) : null}
+          <Button size="icon-micro" variant="ghost-muted" icon="circle-check" hint="Settle" onPress={() => run("settle")} />
+        </>
+      )}
+    </View>
+  );
+}
+
+/** The end of a row's first line: the shortcut while its key is held, the actions under the pointer, else state or time. */
+function End(props: { row: ThreadRow; jump: number | null }) {
+  return (
+    <If when={jumpHints() && props.jump !== null} else={
+      <>
+        <View class="shrink-0 flex-row items-center group-hover:hidden">
+          {props.row.status === "none" ? <Time row={props.row} /> : <StatusMark status={props.row.status} since={props.row.statusSince} />}
+        </View>
+        <View class="hidden shrink-0 flex-row items-center group-hover:flex">
+          <Actions row={props.row} />
+        </View>
+      </>
+    }>
+      <Kbd keys={`mod+${props.jump}`} />
+    </If>
+  );
+}
+
+function Mark(props: { row: ThreadRow; class?: string }) {
+  const project = () => findEntry(props.row.project);
+  return (
+    <If when={props.row.projectTitle} else={<Icon name="message-square" size="sm" tone="sidebar-muted" class={props.class} />}>
+      <ProjectIcon name={props.row.projectTitle!} src={project()?.picture ?? undefined} size="xs" class={props.class} />
+    </If>
+  );
+}
+
+function Providers(props: { row: ThreadRow }) {
+  return (
+    <View class="shrink-0 flex-row items-center gap-1">
+      <Each of={props.row.providers.slice(1, 3)} key={(provider, index) => `${index}-${provider}`}>
+        {(provider) => <ProviderIcon provider={provider()} size="xs" class="opacity-50" />}
+      </Each>
+      {props.row.providers[0] ? <ProviderIcon provider={props.row.providers[0]} size="sm" /> : null}
+    </View>
+  );
+}
+
+/** The server it runs on, and whether it has a checkout of its own. The branch is in the hover card. */
+function Place(props: { row: ThreadRow }) {
+  return (
+    <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
+      <Icon name={props.row.thisMachine ? "laptop" : "server"} size="xs" tone="sidebar-muted" />
+      <Text class="min-w-0 shrink truncate text-xs text-sidebar-muted-foreground">{props.row.serverLabel}</Text>
+      {props.row.inWorktree ? (
+        <View accessible accessibilityLabel="In its own worktree">
+          <Icon name="folder-git-2" size="xs" tone="sidebar-muted" />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function Card(props: { id: string; row: ThreadRow; jump: number | null }) {
+  return (
+    <View class="w-full gap-0.5">
+      <View class="min-h-5 flex-row items-center gap-1.5">
+        <Mark row={props.row} />
+        <Text class="min-w-0 shrink truncate text-xs text-sidebar-muted-foreground">{props.row.projectTitle ?? "No project"}</Text>
+        {props.row.pinned ? <Icon name="pin" size="xs" tone="sidebar-muted" /> : null}
+        <View class="flex-1" />
+        <End row={props.row} jump={props.jump} />
+      </View>
+      <View class="min-h-5 flex-row items-center gap-1.5">
+        <Title id={props.id} row={props.row} />
+        {props.row.retitling ? <Spinner size="xs" tone="sidebar-muted" label="Writing a title" /> : null}
+      </View>
+      <View class="min-h-4.5 flex-row items-center gap-1.5">
+        <Place row={props.row} />
+        {props.row.subagents > 0 ? (
+          <View class="shrink-0 flex-row items-center gap-0.5" accessible accessibilityLabel={`${props.row.subagents} subagents running`}>
+            <Icon name="bot" size="xs" tone="sidebar-muted" />
+            <Text class="text-xs tabular-nums text-sidebar-muted-foreground">{props.row.subagents}</Text>
+          </View>
+        ) : null}
+        <PullRequests row={props.row} />
+        <Providers row={props.row} />
+      </View>
+    </View>
+  );
+}
+
+function PullRequests(props: { row: ThreadRow }) {
+  return (
+    <If when={props.row.pullRequest}>
+      {(pull) => (
+        <View class="shrink-0 flex-row items-center gap-1">
+          <PullRequestBadge pullRequest={{ number: pull().number, url: pull().url, state: pull().state ?? "open", checks: pull().checks }} />
+          {props.row.pullRequests > 1 ? <Text class="text-2xs text-sidebar-muted-foreground">{`+${props.row.pullRequests - 1}`}</Text> : null}
+        </View>
+      )}
+    </If>
+  );
+}
+
+function Line(props: { id: string; row: ThreadRow; jump: number | null }) {
+  const alone = () => props.row.look === "slim";
+  return (
+    <View class="w-full gap-0.5">
+      <View class="min-h-5 flex-row items-center gap-1.5">
+        {alone() ? <Mark row={props.row} class="opacity-60" /> : null}
+        <Title id={props.id} row={props.row} class={props.row.section === "settled" || props.row.section === "snoozed" ? "font-normal text-sidebar-muted-foreground" : ""} />
+        {props.row.pinned ? <Icon name="pin" size="xs" tone="sidebar-muted" /> : null}
+        <End row={props.row} jump={props.jump} />
+      </View>
+      {props.row.look === "folderTwoLines" || props.row.look === "member" ? (
+        <View class="min-h-4 flex-row items-center gap-1.5">
+          <Place row={props.row} />
+          <PullRequests row={props.row} />
+          <Providers row={props.row} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const insets = { card: "px-2.5 py-2", slim: "min-h-9 px-2.5 py-1", folder: "min-h-9 py-1 pl-9 pr-2.5", folderTwoLines: "py-1.5 pl-9 pr-2.5", member: "py-1.5 pl-6 pr-2.5" };
+
+export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | null }): JSX.Element {
+  const chat = () => chatOf(props.row);
+  const press = (modifiers: { control: boolean; shift: boolean }, clicks: number) => {
+    if (untracked(renaming) === props.id) return;
+    if (modifiers.control) return toggleSelected(props.id);
+    if (modifiers.shift) return selectTo(props.id);
+    if (clicks === 2) return void renaming.set(props.id);
+    openThread(chat());
+  };
+  return (
+    <ContextMenu
+      items={threadEntries(props.row)}
+      trigger={
+        <HoverCard
+          disabled={renaming() !== null || selectionSize() > 0}
+          trigger={
+            <View
+              class={cx(
+                "group my-0.5 justify-center rounded-md data-dragging:opacity-50",
+                insets[props.row.look],
+                props.row.open ? "bg-sidebar-active" : isSelected(props.id) ? "bg-sidebar-selected" : "hover:bg-sidebar-hover",
+                props.row.recedes && !props.row.open && props.row.status !== "none" && "opacity-70",
+                focusRing,
+              )}
+              role="button"
+              focusable
+              accessible
+              accessibilityLabel={props.row.title}
+              accessibilityValue={{ text: words(props.row) }}
+              accessibilityState={{ selected: isSelected(props.id), current: props.row.open ? "page" : undefined }}
+              onPress={(event) => press(event.modifiers, event.clickCount)}
+              onKeyDown={(event) => {
+                if (event.key === "F2") renaming.set(props.id);
+                else if (event.key === "Escape") clearSelection();
+              }}
+              {...rowDrag(() => props.id)}
+            >
+              {props.row.look === "member" ? (
+                <View class={cx("absolute left-3 top-0 w-px bg-sidebar-border", props.row.lastInGroup ? "h-1/2" : "h-full")} />
+              ) : null}
+              {props.row.look === "card" ? <Card id={props.id} row={props.row} jump={props.jump} /> : <Line id={props.id} row={props.row} jump={props.jump} />}
+              {dropEdge(props.id) === "before" ? <View class="absolute -top-0.5 left-1 right-1 h-0.5 rounded-full bg-primary" /> : null}
+              {dropEdge(props.id) === "after" ? <View class="absolute -bottom-0.5 left-1 right-1 h-0.5 rounded-full bg-primary" /> : null}
+            </View>
+          }
+        >
+          <ThreadDetails chat={chat()} />
+        </HoverCard>
+      }
+    />
+  );
+}
+

@@ -16,7 +16,7 @@ Boolean = "boolean",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct BooleanProviderOptionDescriptor {
     #[serde(deserialize_with = "de_string")]
@@ -36,7 +36,7 @@ pub struct BooleanProviderOptionDescriptor {
     pub role: Option<lit::Mode>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct CustomModelEntry {
     #[serde(deserialize_with = "de_string")]
@@ -51,7 +51,7 @@ pub struct CustomModelEntry {
     pub capabilities: Option<ModelCapabilities>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelCapabilities {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -71,7 +71,7 @@ Boolean(BooleanProviderOptionDescriptor) = Some("boolean"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SelectProviderOptionDescriptor {
     #[serde(deserialize_with = "de_string")]
@@ -102,7 +102,7 @@ pub struct SelectProviderOptionDescriptor {
     pub role: Option<SelectProviderOptionDescriptorRole>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderOptionChoice {
     #[serde(deserialize_with = "de_string")]
@@ -133,7 +133,7 @@ pub enum CustomModelSetting {
     CustomModelEntry(CustomModelEntry),
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderOptionSelection {
     #[serde(deserialize_with = "de_string")]

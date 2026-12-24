@@ -145,6 +145,8 @@ pub struct Write {
     pub guard_pending_request_cancellations: bool,
     /// Gives this turn item a new position after all others.
     pub move_turn_item_to_end: Option<TurnItemId>,
+    /// Puts this turn item at the first position of its run while that is free.
+    pub run_start_item: Option<TurnItemId>,
     /// Every `provider-thread.updated` keeps the stored `contextUsage`.
     pub keep_stored_context_usage: bool,
     /// Every `run.updated` replaces only the stored row's `delegatedCompletion`.
@@ -175,6 +177,17 @@ pub struct ImportedThread {
     pub records: Records,
 }
 
+/// A chat the store already holds: imported earlier, or a session started here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportedChat {
+    pub thread_id: ThreadId,
+    pub project_id: ProjectId,
+    /// The thread's `updated_at` as the last import gave it. Absent for one started here.
+    pub updated_at: Option<DateTimeUtc>,
+    /// A turn has run here: its history is now ours and an import never replaces it.
+    pub ran_here: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Imported {
     /// The stored thread: the earlier one when this origin was imported before.
@@ -196,6 +209,9 @@ pub struct DispatchResult {
 pub struct DispatchOptions {
     /// The modes an agent caller may not go above (`DispatchModeLimit`).
     pub mode_limit: Option<(RuntimeMode, ProviderInteractionMode)>,
+    /// For the Stop of a `cancel_task`: the task record carrying `cancelledRunId`, written in the
+    /// same commit.
+    pub cancelled_task: Option<Box<OrchestrationV2Subagent>>,
 }
 
 /// What a committed transaction tells subscribers, after it is on disk.

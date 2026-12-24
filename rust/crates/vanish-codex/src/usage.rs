@@ -33,6 +33,8 @@ pub struct AccountUsage {
     pub reset_credits: Option<ResetCredits>,
     /// The plan as the backend names it now.
     pub plan_type: Option<String>,
+    /// The workspace the allowance belongs to.
+    pub account_id: Option<String>,
 }
 
 /// Credits that reset a usage limit early.
@@ -151,12 +153,13 @@ pub(crate) fn account_usage(response: &Value) -> AccountUsage {
     AccountUsage {
         windows,
         reset_credits,
-        plan_type: snapshot["planType"].as_str().map(str::to_owned),
+        plan_type: response["rateLimits"]["planType"].as_str().map(str::to_owned),
+        account_id: response["accountId"].as_str().map(str::to_owned),
     }
 }
 
 /// Applies a partial update; omitted fields keep their earlier values.
-pub(crate) fn merge(previous: &mut Value, update: &Value) {
+pub fn merge(previous: &mut Value, update: &Value) {
     // Model-specific snapshots must not overwrite the main allowance.
     if !is_main(update) {
         return;
@@ -175,12 +178,49 @@ pub(crate) fn merge(previous: &mut Value, update: &Value) {
 }
 
 /// The windows of `update` that differ from what `previous` said.
-pub(crate) fn changed_windows(update: &Value, previous: &Value) -> Vec<UsageWindow> {
+pub fn changed_windows(update: &Value, previous: &Value) -> Vec<UsageWindow> {
     let before = windows(previous);
     windows(update)
         .into_iter()
         .filter(|window| !before.contains(window))
         .collect()
+}
+
+/// The plan limit the snapshot says is used up, and when all of it has reset (`None` when
+/// Codex gives no time). Windows already reset at `now_millis` do not count.
+#[must_use]
+pub fn active_limit(snapshot: &Value, now_millis: Option<i64>) -> Option<Option<String>> {
+    let now = now_millis.and_then(|millis| Timestamp::from_millisecond(millis).ok());
+    let windows = windows(snapshot);
+    let plan = windows
+        .iter()
+        .any(|window| window.id == "primary" || window.id == "secondary");
+    let mut latest: Option<Timestamp> = None;
+    for window in windows
+        .iter()
+        .filter(|window| !(plan && window.id == "individual"))
+        .filter(|window| window.used_percent >= 100.0)
+    {
+        let Some(resets_at) = window.resets_at.as_deref().and_then(|at| at.parse().ok()) else {
+            return Some(None);
+        };
+        if now.is_none_or(|now| resets_at > now) {
+            latest = latest.max(Some(resets_at));
+        }
+    }
+    latest.map(|at| Some(rfc3339(at)))
+}
+
+/// The reset Codex wrote into a limit's error text, read at `failed_at_millis` in the zone
+/// Codex runs in (its `TZ`, else the machine's).
+#[must_use]
+pub fn reset_from_message(
+    message: &str,
+    failed_at_millis: i64,
+    tz: Option<&str>,
+) -> Option<String> {
+    let failed_at = Timestamp::from_millisecond(failed_at_millis).ok()?;
+    message_reset_at(message, failed_at, &codex_time_zone(tz))
 }
 
 /// When every exhausted window of the snapshot has reset. `None` when unknown.

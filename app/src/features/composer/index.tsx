@@ -1,0 +1,464 @@
+// Where the user writes to the agents, and where the agents' requests are answered.
+import { computed, cleanup, effect, signal, Text, untracked, View, type PasteEvent, type ViewRef } from "nsh";
+import { Button, cx, editableFocus, Icon, toast } from "../../ui";
+import {
+  attempt,
+  draft,
+  draftContexts,
+  draftKey,
+  provideKeyContext,
+  registerCommands,
+  registerRegion,
+  removeContext,
+  runCommand,
+  setDraft,
+  setting,
+  shortcutFor,
+  type ChatProps,
+} from "../../shell/api";
+import { AddSecretDialog } from "./add-secret";
+import { AttachmentStrip } from "./attachments";
+import { composing, provideComposing, type NewFile, type Notice, type QueuedMessage, type Stashed, type Suggestion, type Target } from "./data";
+import { Field, type FieldHandle } from "./field";
+import { fixtureComposing } from "./fixture";
+import { AttachButton, PermissionMenu, PlanSwitch, RoundButton, StopButton, UsageMeter } from "./footer";
+import { deliveryFor, LARGE_PASTE, tokenText, tooLong } from "./logic";
+import { ModelPicker } from "./model-picker";
+import { editKey, outbox, type Intent } from "./outbox";
+import { questionFlow } from "./question";
+import { GoalLine, Notices, Queue } from "./queue";
+import { Requests } from "./requests";
+import { StashButton } from "./stash";
+import { appendDraft, composerState, frontRequest, typingGate } from "./state";
+import { Strip } from "./strip";
+import { SuggestionList, suggestions } from "./suggestions";
+
+provideComposing(fixtureComposing);
+
+/** A lost connection is mentioned after this long: most come back sooner. */
+const OFFLINE_AFTER = 2_000;
+
+export function Composer(props: ChatProps) {
+  const key = computed(() => draftKey(props));
+  return <Each of={[key()]} key={(value) => value}>{(value) => <ChatComposer composerKey={value()} target={untracked(() => ({ chat: props.chat, server: props.server, projectId: props.projectId }))} />}</Each>;
+}
+
+function ChatComposer(props: { composerKey: string; target: Target }) {
+  const { target, composerKey: key } = props;
+  const data = composing(target);
+  const state = composerState(key);
+  let field: FieldHandle | null = null;
+  let card: ViewRef | null = null;
+  let afterField: ViewRef | null = null;
+  const box = signal<ViewRef | null>(null);
+  const width = signal(0);
+  const fieldFocused = signal(false);
+  const focusField = () => field?.focus();
+
+  // What the agent asks.
+  const gate = typingGate();
+  gate.reset(untracked(data.requests));
+  effect(() => gate.arrived(data.requests()));
+  const waiting = computed(() => data.requests().filter((request) => !gate.held().has(request.id)));
+  const front = computed(() => frontRequest(state, waiting()));
+  const question = computed(() => {
+    const id = front()?.question ? front()!.id : null;
+    if (id === null) return null;
+    let last = untracked(front)!;
+    // Kept for as long as the question is in front.
+    return questionFlow(data, state, () => {
+      const now = front();
+      if (now?.id === id) last = now;
+      return last;
+    });
+  });
+  const approvals = () => waiting().filter((request) => request.approval && request.from === null && !state.answered().has(request.id));
+
+  // The focus follows an answer: to the next request, or back to the text.
+  let shown = untracked(front);
+  effect(() => {
+    const now = front();
+    const before = shown;
+    shown = now;
+    if (!before || now?.id === before.id || untracked(fieldFocused) || !untracked(state.answered).has(before.id)) return;
+    queueMicrotask(() => (now ? card?.focus() : focusField()));
+  });
+
+  // The text: the chat's own draft, the answer of the question in front, or a waiting message.
+  const textKey = computed(() => question()?.draftKey() ?? (state.editing() ? editKey(state.editing()!) : key));
+  const text = () => draft(textKey());
+  const literal = () => question() !== null || state.editing() !== null;
+  effect(() => {
+    // The message being edited went out: its text stays with the chat's draft.
+    const editing = state.editing();
+    if (editing === null || data.queue().some((message) => message.runId === editing)) return;
+    untracked(() => {
+      if (state.sending()) return;
+      const left = draft(editKey(editing)).trim();
+      state.editing.set(null);
+      setDraft(editKey(editing), "");
+      if (left && !draft(key)) appendDraft(key, left);
+      toast({ type: "info", title: "The message is no longer waiting", description: left ? "Your edit is in the message field." : undefined });
+    });
+  });
+
+  const out = outbox({ target, data, state, question, approvals });
+  const menu = suggestions(() => data);
+  const send = (intent: Intent) => {
+    menu.close();
+    gate.release();
+    out.send(intent);
+  };
+
+  // An open chat is ready to be written to, or its request to be answered.
+  queueMicrotask(() => {
+    if (untracked(editableFocus)) return;
+    if (card && untracked(front)) card.focus();
+    else focusField();
+  });
+
+  const attach = (files: readonly NewFile[]) => {
+    if (question()) {
+      toast({ type: "info", title: "This question takes text only" });
+      return;
+    }
+    void attempt("Could not attach the file", data.attach(files).then((links) => links && field?.insert(`${links} `)));
+  };
+  /** A pasted key never stands in the text: a private file does. */
+  const secure = async (pasted: string) => {
+    const asText = { label: "Paste it as text", onPress: () => field?.insert(pasted) };
+    try {
+      field?.insert(await data.secure(pasted));
+      toast({ type: "info", title: "The key is kept out of the chat", description: "This chat's commands can read it from a private file for 24 hours." });
+    } catch (error) {
+      toast({ type: "error", title: "The key was not pasted", description: error instanceof Error ? error.message : String(error), actions: [asText] });
+    }
+  };
+  const onPaste = (paste: PasteEvent, plain: boolean) => {
+    if (plain) return false;
+    for (const file of paste.tooLarge) toast({ type: "error", title: `${file.name} is too large`, description: "A file can have up to 50 MB." });
+    const files: NewFile[] = [...paste.uris.map((uri) => ({ path: pathOf(uri) })), ...paste.files.map((file) => ({ file }))];
+    // A program that copies a picture and its text means the text.
+    if (files.length > 0 && !(paste.text && paste.uris.length === 0)) {
+      attach(files);
+      return true;
+    }
+    if (!question() && data.hasKey(paste.text)) {
+      void secure(paste.text);
+      return true;
+    }
+    if (paste.text.length < LARGE_PASTE || question()) return false;
+    attach([{ name: "pasted-text.txt", text: paste.text }]);
+    return true;
+  };
+
+  const addingSecret = signal(false);
+  const addSecret = async (name: string, value: string): Promise<string | null> => {
+    try {
+      field?.insert(`${await data.storeSecret(name, value)} `);
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  };
+
+  const choose = (suggestion: Suggestion) => {
+    const trigger = untracked(menu.trigger);
+    menu.close();
+    if (!trigger) return;
+    field?.accept(suggestion, trigger);
+    switch (suggestion.action) {
+      case "model":
+        runCommand("modelPicker.toggle");
+        return;
+      case "clear":
+        state.fresh.set(true);
+        break;
+      case "fork":
+        void out.fork();
+        break;
+      case "secret":
+        addingSecret.set(true);
+        return;
+    }
+    focusField();
+  };
+
+  const edit = (message: QueuedMessage) => {
+    setDraft(editKey(message.runId), message.text);
+    state.editing.set(message.runId);
+    queueMicrotask(focusField);
+  };
+  const cancelEdit = () => {
+    const editing = untracked(state.editing);
+    state.editing.set(null);
+    if (editing) setDraft(editKey(editing), "");
+    queueMicrotask(focusField);
+  };
+
+  const canStash = () => !literal() && (draft(key).trim() !== "" || data.attachments().length > 0);
+  const stash = async () => {
+    const text = untracked(() => draft(key));
+    setDraft(key, "");
+    if (!(await attempt("Could not put the prompt aside", data.stash(text)))) appendDraft(key, text);
+    focusField();
+  };
+  const unstash = async (entry: Stashed) => {
+    await attempt("Could not take the prompt back", data.unstash(entry.id).then((text) => text && appendDraft(key, text)));
+    queueMicrotask(() => {
+      focusField();
+      field?.toEnd();
+    });
+  };
+
+  // What to know before sending.
+  const offline = signal(false);
+  effect(() => {
+    if (data.connected()) {
+      offline.set(false);
+      return;
+    }
+    const timer = setTimeout(() => offline.set(true), OFFLINE_AFTER);
+    cleanup(() => clearTimeout(timer));
+  });
+  const length = computed(() => (question() ? null : tooLong(text().trim().length)));
+  const notices = (): Notice[] => {
+    const own: Notice[] = [];
+    const add = (id: string, tone: Notice["tone"], title: string, detail: string | null, action?: string) =>
+      own.push({ id, tone, title, detail, actions: action ? [{ id, label: action }] : [], dismissible: false });
+    if (offline()) add("offline", "warning", "Reconnecting", "What you type is kept.");
+    if (question()) return own;
+    if (state.editing()) add("editing", "info", "Editing a waiting message", null, "Cancel");
+    if (state.fresh()) add("fresh", "info", "Your next message starts a fresh session", "The agent will not see earlier messages.", "Keep the session");
+    if (out.held()) add("held", "info", "Sending once the files are uploaded", null, "Cancel");
+    return [...data.notices(), ...own];
+  };
+  const act = (notice: Notice, action: string | null) => {
+    if (notice.id === "editing") cancelEdit();
+    else if (notice.id === "fresh") state.fresh.set(false);
+    else if (notice.id === "held") out.held.set(null);
+    else void attempt("That did not work", data.act(notice.id, action));
+  };
+
+  // The button at the end.
+  const running = () => data.turn().phase !== "idle";
+  const stopping = () => data.turn().phase === "stopping" && !data.turn().stopTimedOut;
+  const hasContent = () => (literal() ? text().trim() !== "" : out.hasContent());
+  const refuses = () => approvals().length > 0 && draft(key).trim() !== "";
+  const offersCompaction = () => data.compaction() !== null && !literal() && !state.fresh() && !running();
+  const hint = () => {
+    const asked = front();
+    if (asked?.plan) return "Say what to change in the plan";
+    if (approvals().length === 0) return "Ask anything. @ files, $ skills, / commands";
+    return approvals()[0]!.approval!.supportsFeedback ? "Decline and say what to do instead" : "Decline and send a message instead";
+  };
+  const button = computed((): { icon: Parameters<typeof RoundButton>[0]["icon"]; label: string; hint: string; disabled: boolean } | null => {
+    const flow = question();
+    if (flow) return { icon: flow.last() ? "check" : "arrow-right", label: flow.last() ? (flow.count() > 1 ? "Submit answers" : "Submit answer") : "Next question", hint: flow.last() ? "Send the answer" : "Next question", disabled: !flow.complete() || state.answered().has(front()!.id) || !data.connected() };
+    if (state.editing()) return { icon: "check", label: "Save the waiting message", hint: "Save", disabled: !hasContent() };
+    if (!hasContent()) {
+      if (running()) return null;
+      if (data.turn().canResume) return { icon: "play", label: "Resume", hint: "Go on where the agent stopped", disabled: !data.connected() };
+    }
+    const why = data.blocked() ?? length();
+    const disabled = !hasContent() || why !== null;
+    if (refuses()) {
+      const reason = approvals()[0]!.approval!.supportsFeedback;
+      return { icon: "arrow-up", label: reason ? "Decline with this reason" : "Decline and send", hint: reason ? "Declines the request and tells the agent why" : "Declines the request and sends your message", disabled };
+    }
+    if (!running()) return { icon: "arrow-up", label: out.compacts() ? "Compact and send" : "Send", hint: why ?? (out.compacts() ? `Summarizes ${tokenText(data.compaction()!)} tokens of history, then sends` : "Send"), disabled };
+    const delivery = deliveryFor(data.turn(), data.followUp(), false);
+    if (delivery === "queue") return { icon: "list-plus", label: "Queue message", hint: why ?? (data.turn().canSteer ? "Send after this turn. Ctrl-click sends it into the running turn." : "Send after this turn"), disabled };
+    return { icon: "corner-up-right", label: "Steer", hint: why ?? "Send into the running turn. Ctrl-click sends it after the turn.", disabled };
+  });
+
+  provideKeyContext("composerFocus", fieldFocused);
+  provideKeyContext("composerEmpty", () => fieldFocused() && !question() && !state.editing() && !out.hasContent());
+  provideKeyContext("turnRunning", running);
+  provideKeyContext("draftThreadRoute", () => fieldFocused() && target.chat === null);
+  registerRegion("composer", focusField);
+  const stop = () => {
+    if (!untracked(stopping)) void attempt("Could not stop the agent", data.stop());
+  };
+  registerCommands([
+    { id: "thread.stop", title: "Stop the agent", icon: "circle-stop", enabled: () => running() && !stopping(), run: stop },
+    { id: "composer.sendAlternate", enabled: hasContent, run: () => send(setting("composerRequiresModifier") ? "send" : "alternate") },
+    { id: "composer.sendBackground", enabled: () => target.chat === null && hasContent(), run: () => send("background") },
+    { id: "composer.sendAndNewThread", enabled: hasContent, run: () => send("new") },
+    { id: "composer.sendAndNextThread", enabled: hasContent, run: () => send("next") },
+    { id: "thread.steerQueuedMessage", title: "Send the first waiting message now", icon: "arrow-up", enabled: () => data.queue().length > 0, run: () => {
+      const first = data.queue().find((message) => message.held === null && !message.saving);
+      if (first) void attempt("Could not send the message", data.sendQueued(first.runId));
+    } },
+    { id: "thread.editQueuedMessage", title: "Edit the last waiting message", icon: "pencil", enabled: () => data.queue().length > 0 && !question() && !state.editing(), run: () => edit(data.queue().at(-1)!) },
+    { id: "composer.stash", title: "Put the prompt aside", icon: "bookmark", enabled: canStash, run: () => void stash() },
+    { id: "composer.focus", title: "Write a message", icon: "square-pen", run: focusField },
+  ]);
+
+  const onEnter = () => {
+    if (untracked(out.held)) return;
+    send("send");
+  };
+
+  return (
+    <View
+      class="items-center px-6 pb-4"
+      onFileDrop={(event) => {
+        const files: NewFile[] = event.uris.map((uri) => ({ path: pathOf(uri) }));
+        if (files.length > 0) attach(files);
+        else if (event.links.length > 0) field?.insert(event.links.join(" "));
+        focusField();
+      }}
+      testID="composer"
+    >
+      <View class="w-full max-w-184">
+        <Notices notices={notices()} onAct={act} />
+        <If when={!question()}>
+          <GoalLine data={data} />
+          <Queue data={data} editing={state.editing()} onEdit={edit} />
+        </If>
+        <Requests data={data} state={state} requests={waiting()} fieldFocused={fieldFocused()} onCard={(made) => (card = made)} />
+        <View
+          ref={(made: ViewRef) => box.set(made)}
+          onLayout={(event) => width.set(event.bounds.size.width)}
+          class={cx("rounded-2xl border bg-card", fieldFocused() ? "border-ring/50" : "border-border")}
+        >
+          <If when={!literal()}>
+            <AttachmentStrip
+              attachments={data.attachments()}
+              contexts={draftContexts(key)}
+              onRemove={data.detach}
+              onRetry={data.retryAttachment}
+              onRemoveContext={(id) => removeContext(key, id)}
+            />
+          </If>
+          <Each of={[textKey()]} key={(value) => value}>
+            {(value) => (
+              <Field
+                textKey={value()}
+                ref={(made) => {
+                  // The text of another key takes over with the focus.
+                  const focused = untracked(fieldFocused);
+                  field = made;
+                  if (made && focused) queueMicrotask(made.focus);
+                }}
+                placeholder={question()?.placeholder() ?? hint()}
+                accessibilityLabel={question() ? "Your answer" : "Message"}
+                readOnly={question() !== null && !question()!.question().allowCustomAnswer}
+                requiresModifier={setting("composerRequiresModifier")}
+                literal={question() !== null}
+                menuOpen={menu.choosing()}
+                onMenuKey={(pressed) => {
+                  if (pressed === "up" || pressed === "down") menu.move(pressed === "up" ? -1 : 1);
+                  else if (pressed === "accept") {
+                    const chosen = untracked(menu.found)[untracked(menu.at)];
+                    if (chosen && !chosen.disabled) choose(chosen);
+                  } else menu.close();
+                }}
+                onTrigger={(trigger) => void menu.ask(trigger)}
+                onTyped={(typed) => {
+                  gate.typed();
+                  out.held.set(null);
+                  question()?.typed(typed);
+                }}
+                onEnter={onEnter}
+                onLeave={(step) => {
+                  if (step === 1) afterField?.focus();
+                  else if (card) card.focus();
+                  else runCommand("workspace.focusPrevious");
+                }}
+                onPaste={onPaste}
+                recall={(steps) => (untracked(literal) ? Promise.resolve(null) : data.history(steps))}
+                onFocus={() => fieldFocused.set(true)}
+                onBlur={() => {
+                  fieldFocused.set(false);
+                  gate.release();
+                }}
+              />
+            )}
+          </Each>
+          {length() ? (
+            <View class="flex-row items-center gap-1.5 px-4 pt-1" role="alert">
+              <Icon name="circle-alert" size="sm" tone="destructive" />
+              <Text class="min-w-0 flex-1 text-xs text-destructive-foreground">{length()}</Text>
+            </View>
+          ) : null}
+          <View class="min-h-11 flex-row items-center gap-1 px-2 pb-2 pt-1">
+            {question() ? (
+              question()!.index() > 0 ? <Button variant="ghost-muted" size="sm" icon="arrow-left" label="Previous" accessibilityLabel="Previous question" onPress={question()!.back} /> : null
+            ) : (
+              <>
+                <AttachButton ref={(view) => (afterField = view)} disabled={state.editing() !== null} onFiles={attach} onClosed={focusField} />
+                <PlanSwitch data={data} disabled={false} />
+                <StashButton data={data} onTake={(entry) => void unstash(entry)} onClosed={focusField} />
+              </>
+            )}
+            <View class="min-w-0 flex-1" />
+            <If when={!question()}>
+              <UsageMeter data={data} />
+              <View class="min-w-0 shrink">
+                <ModelPicker data={data} disabled={state.editing() !== null} onClosed={focusField} />
+              </View>
+              {target.chat ? <PermissionMenu data={data} size="sm" disabled={false} onClosed={focusField} /> : null}
+            </If>
+            {offersCompaction() ? (
+              <Button
+                variant="ghost-muted"
+                size="sm"
+                icon="minimize-2"
+                label={`${state.keepHistory() ? "Keep" : "Compact"} ${tokenText(data.compaction()!)}`}
+                selected={!state.keepHistory()}
+                accessibilityLabel={`Compact ${tokenText(data.compaction()!)} tokens of history before sending`}
+                hint={state.keepHistory() ? "The next message sends the whole history. Press to summarize it first." : "The next message summarizes the history first, which uses less of your limit. Press to keep all of it."}
+                onPress={() => state.keepHistory.update((on) => !on)}
+              />
+            ) : null}
+            {running() ? <StopButton stopping={stopping()} disabled={stopping() || !data.connected()} onPress={stop} /> : null}
+            {button() && question() ? (
+              <Button
+                variant="default"
+                size="sm"
+                label={state.answered().has(front()!.id) ? "Submitting…" : button()!.label}
+                hint={button()!.disabled ? undefined : button()!.hint}
+                disabled={button()!.disabled}
+                onPress={() => {
+                  send("send");
+                  focusField();
+                }}
+              />
+            ) : button() ? (
+              <RoundButton
+                icon={button()!.icon}
+                label={button()!.label}
+                hint={button()!.hint}
+                keys={running() ? shortcutFor("composer.sendAlternate") : undefined}
+                disabled={button()!.disabled || out.held() !== null}
+                busy={out.held() !== null || (state.sending() && !hasContent())}
+                onPress={(modified) => {
+                  send(modified ? (target.chat === null ? "background" : "alternate") : "send");
+                  focusField();
+                }}
+              />
+            ) : null}
+          </View>
+        </View>
+        {target.chat === null ? <Strip target={target} data={data} onClosed={focusField} /> : null}
+      </View>
+      <AddSecretDialog
+        open={addingSecret()}
+        onAdd={addSecret}
+        onClose={() => {
+          addingSecret.set(false);
+          queueMicrotask(focusField);
+        }}
+      />
+      <SuggestionList suggestions={menu} anchor={box()} width={width()} onChoose={choose} />
+    </View>
+  );
+}
+
+/** The path a `file:` address names. */
+function pathOf(uri: string): string {
+  const path = decodeURIComponent(uri.replace(/^file:\/\//, ""));
+  return /^\/[A-Za-z]:/.test(path) ? path.slice(1) : path;
+}

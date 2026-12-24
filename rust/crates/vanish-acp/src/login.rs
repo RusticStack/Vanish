@@ -13,10 +13,11 @@ use tokio::task::JoinHandle;
 use tokio::time::{Instant, timeout_at};
 use url::Url;
 
+use crate::agent::initialize_params;
 use crate::error::Error;
 use crate::process::{self, Launch, Process};
 use crate::rpc::{self, Incoming};
-use crate::session::{ClientInfo, initialize_params};
+use crate::session::ClientInfo;
 
 /// How long the user has to finish signing in.
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
@@ -157,6 +158,12 @@ impl Login {
         &self.url
     }
 
+    /// Whether the user's input is a code of this sign-in, so that they can be asked again.
+    #[must_use]
+    pub fn accepts(&self, response: &str) -> bool {
+        accepted_response(&self.state, response).is_some()
+    }
+
     /// Passes the code from the sign-in page to `agy` and waits for it to finish.
     ///
     /// # Errors
@@ -218,9 +225,7 @@ pub async fn logout(launch: &Launch) -> Result<(), Error> {
     let (mut writer, mut incoming) = rpc::connect(spawned.stdout, spawned.stdin);
     let failed = || Error::Transport("Antigravity sign-out failed. Try again.".into());
     let work = async {
-        let mut id = writer
-            .request("initialize", initialize_params(&ClientInfo::default()))
-            .await?;
+        let mut id = writer.request("initialize", initialize_params(&ClientInfo::default()))?;
         let mut initialized = false;
         loop {
             match incoming.recv().await {
@@ -233,7 +238,7 @@ pub async fn logout(launch: &Launch) -> Result<(), Error> {
                         return Err(invalid("This Antigravity release cannot sign out."));
                     }
                     initialized = true;
-                    id = writer.request("logout", json!({})).await?;
+                    id = writer.request("logout", json!({}))?;
                 }
                 Some(Incoming::Closed(_)) | None => return Err(failed()),
                 Some(_) => {}

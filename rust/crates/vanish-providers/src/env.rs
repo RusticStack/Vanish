@@ -1,0 +1,173 @@
+//! The environment a provider's program is started with. Replaces `instanceEnvironment.ts` and
+//! `pathExpansion.ts`.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use vanish_contracts::{EnvironmentValue, ProviderInstanceEnvironmentVariable};
+
+pub type Env = BTreeMap<String, String>;
+
+/// This process's environment, as far as it is text.
+#[must_use]
+pub fn inherited() -> Env {
+    std::env::vars_os()
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+        .collect()
+}
+
+/// Looks a variable up; Windows ignores the case of names.
+#[must_use]
+pub fn get<'a>(env: &'a Env, name: &str) -> Option<&'a str> {
+    if cfg!(windows) {
+        env.iter()
+            .rfind(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    } else {
+        env.get(name).map(String::as_str)
+    }
+}
+
+/// Sets a variable and removes its other spellings.
+pub(crate) fn set(env: &mut Env, name: &str, value: Option<String>) {
+    let name = if cfg!(windows) {
+        env.retain(|key, _| !key.eq_ignore_ascii_case(name));
+        name.to_uppercase()
+    } else {
+        env.remove(name);
+        name.to_owned()
+    };
+    if let Some(value) = value {
+        env.insert(name, value);
+    }
+}
+
+/// The user's home folder as programs started with `env` see it.
+#[must_use]
+pub fn home(env: &Env) -> PathBuf {
+    let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    get(env, name).filter(|home| !home.trim().is_empty()).map_or_else(PathBuf::new, PathBuf::from)
+}
+
+/// Expands a leading `~`; a program started by us gets no shell to do it.
+#[must_use]
+pub fn expand_home(path: &str, home: &Path) -> PathBuf {
+    match path.strip_prefix('~') {
+        Some("") => home.to_owned(),
+        Some(rest) if rest.starts_with(['/', '\\']) => home.join(&rest[1..]),
+        _ => PathBuf::from(path),
+    }
+}
+
+/// The variables of an instance laid over the inherited ones.
+#[must_use]
+pub fn for_instance(base: &Env, variables: &[ProviderInstanceEnvironmentVariable]) -> Env {
+    let mut env = base.clone();
+    let home = home(base);
+    for variable in variables {
+        // Without its secret a variable is left out: an inherited value of the same name must
+        // not stand in for it.
+        let value = match &variable.value {
+            EnvironmentValue::Secret(_) => None,
+            EnvironmentValue::Text(value)
+                if matches!(variable.name.as_str(), "CODEX_HOME" | "CLAUDE_CONFIG_DIR") =>
+            {
+                Some(expand_home(value, &home).to_string_lossy().into_owned())
+            }
+            EnvironmentValue::Text(value) => Some(value.clone()),
+        };
+        set(&mut env, &variable.name, value);
+    }
+    env
+}
+
+/// The folders the vendors' install scripts put their programs in.
+#[must_use]
+pub fn vendor_folders(env: &Env) -> Vec<PathBuf> {
+    let home = home(env);
+    if !cfg!(windows) {
+        return vec![home.join(".local/bin")];
+    }
+    let local = get(env, "LOCALAPPDATA")
+        .map(str::trim)
+        .filter(|folder| !folder.is_empty())
+        .map_or_else(|| home.join(r"AppData\Local"), PathBuf::from);
+    vec![
+        home.join(r".local\bin"),
+        local.join(r"Programs\OpenAI\Codex\bin"),
+        local.join(r"agy\bin"),
+    ]
+}
+
+/// Adds the vendors' folders after the user's own `PATH`, so that a program installed a moment
+/// ago is found without a restart and never hides the user's copy.
+pub fn add_vendor_folders(env: &mut Env) {
+    let Some(path) = get(env, "PATH").map(str::to_owned) else {
+        return;
+    };
+    let normal = |folder: &Path| {
+        let text = folder.to_string_lossy();
+        let text = text.trim_end_matches(['/', '\\']);
+        if cfg!(windows) { text.to_lowercase() } else { text.to_owned() }
+    };
+    let present: Vec<String> = std::env::split_paths(&path).map(|folder| normal(&folder)).collect();
+    let separator = if cfg!(windows) { ";" } else { ":" };
+    let mut extended = path;
+    for folder in vendor_folders(env) {
+        if !present.contains(&normal(&folder)) {
+            extended.push_str(separator);
+            extended.push_str(&folder.to_string_lossy());
+        }
+    }
+    set(env, "PATH", Some(extended));
+}
+
+/// For checks in the background: a mise shim would otherwise download a missing program.
+pub(crate) fn for_probe(env: &Env) -> Env {
+    let mut env = env.clone();
+    env.insert("MISE_OFFLINE".to_owned(), "1".to_owned());
+    env
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(name: &str, value: &str) -> ProviderInstanceEnvironmentVariable {
+        ProviderInstanceEnvironmentVariable {
+            name: name.to_owned(),
+            value: EnvironmentValue::Text(value.to_owned()),
+            sensitive: false,
+            value_redacted: None,
+        }
+    }
+
+    fn base() -> Env {
+        let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        Env::from([
+            (home.to_owned(), "/home/user".to_owned()),
+            ("PATH".to_owned(), "/bin".to_owned()),
+        ])
+    }
+
+    #[test]
+    fn own_variables_win_and_homes_are_expanded() {
+        let env = for_instance(&base(), &[text("CODEX_HOME", "~/work"), text("PATH", "/own")]);
+        assert_eq!(
+            PathBuf::from(&env["CODEX_HOME"]),
+            Path::new("/home/user").join("work")
+        );
+        assert_eq!(get(&env, "PATH"), Some("/own"));
+    }
+
+    #[test]
+    fn vendor_folders_come_last_and_once() {
+        let mut env = base();
+        add_vendor_folders(&mut env);
+        let once = env.clone();
+        add_vendor_folders(&mut env);
+        assert_eq!(env, once);
+        assert!(env["PATH"].starts_with("/bin"));
+        assert!(env["PATH"].len() > "/bin".len());
+    }
+}

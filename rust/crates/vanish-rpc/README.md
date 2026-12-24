@@ -13,6 +13,8 @@ contract types.
 - **Transport:** its own RFC 6455 framing with `permessage-deflate` (no maintained crate without a
   C toolchain or copyleft did it), 48 KiB frame parts, heartbeat, ping and timeout rules, close
   codes.
+- **Heartbeat:** a client may ask with `heartbeatSeconds` for none (0) or up to 30 minutes, for a
+  connection that must not wake a phone; the default is the TypeScript server's 20 seconds.
 - **Server:** `Service`, `serve`, `ServeOptions::from_query`, and `ws::accept` /
   `ws::Upgrade::accept` + `ws::WebSocket::server` behind an HTTP stack.
 - **Client:** `Client` for Windows, Linux and Android; `PingGroup` shares radio wake-ups.

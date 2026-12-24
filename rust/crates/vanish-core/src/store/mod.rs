@@ -1,12 +1,15 @@
 //! The database: one commit writes receipt, events, rows and outbox, and only then is it
 //! published. No clock and no decisions here. Package A.
 
-mod apply;
+pub(crate) mod apply;
+pub(crate) mod attachments;
 mod commit;
+mod import;
 mod load;
 pub mod outbox;
 mod positions;
 mod project;
+mod prune;
 pub mod reads;
 mod rows;
 mod schema;
@@ -14,14 +17,12 @@ mod schema;
 use std::sync::Arc;
 
 use tokio::sync::{Mutex, Notify, broadcast};
-use vanish_contracts::{DateTimeUtc, ThreadId};
+use vanish_contracts::ThreadId;
 use vanish_db::Database;
 use vanish_db::rusqlite::Connection;
 use vanish_db::rusqlite::Transaction;
 
-use crate::model::{
-    EffectLane, EffectStatus, Error, Imported, ImportedThread, Publication, Records,
-};
+use crate::model::{EffectLane, EffectStatus, Error, Publication, Records};
 
 pub use positions::ItemPlacement;
 pub(crate) use rows::{decode, many, one};
@@ -52,6 +53,10 @@ struct Signals {
 
 impl Store {
     /// Creates the tables this database does not have yet (DESIGN.md section 2).
+    pub async fn close(&self) -> Result<(), Error> {
+        Ok(self.db.close().await?)
+    }
+
     pub async fn open(db: Database) -> Result<Self, Error> {
         db.migrate(schema::SCHEMA).await?;
         Ok(Self {
@@ -232,26 +237,5 @@ impl Tx<'_> {
         let threads = load::records(self.conn, records)?;
         crate::read::rebuild_derived(self.conn, &threads, load::newest(records))?;
         Ok(())
-    }
-
-    /// Writes or updates a finished thread from another program, matched by its origin or by
-    /// the native session id of a thread started here. A thread that has run here since keeps
-    /// what it has.
-    pub fn import_thread(
-        &mut self,
-        imported: ImportedThread,
-        now: DateTimeUtc,
-    ) -> Result<Imported, Error> {
-        todo!("package A")
-    }
-
-    /// The first turn opened a copy of the imported session: later turns resume the copy.
-    pub fn import_forked(&mut self, thread_id: &ThreadId) -> Result<(), Error> {
-        todo!("package A")
-    }
-
-    /// Deletes events older than `before`; they only serve resumes (`ProjectionMaintenance`).
-    pub fn prune_events(&mut self, before: DateTimeUtc) -> Result<usize, Error> {
-        todo!("package A")
     }
 }

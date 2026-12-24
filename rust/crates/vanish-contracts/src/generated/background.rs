@@ -47,7 +47,7 @@ Critical = "critical",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundPolicySnapshot {
     pub host_power: HostPowerSnapshot,
@@ -59,7 +59,7 @@ pub struct BackgroundPolicySnapshot {
     pub updated_at: DateTimeUtc,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct HostPowerSnapshot {
     pub source: HostPowerSource,
@@ -75,7 +75,7 @@ pub struct HostPowerSnapshot {
     pub updated_at: DateTimeUtc,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientActivityLease {
     pub session_id: AuthSessionId,
@@ -123,13 +123,13 @@ Thread(BackgroundScopeThread) = Some("thread"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundScopeServerConfig {
     pub r#type: lit::ServerConfig,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundScopeProviderStatus {
     pub r#type: lit::ProviderStatus,
@@ -141,34 +141,34 @@ pub struct BackgroundScopeProviderStatus {
     pub instance_id: Option<ProviderInstanceId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundScopeVcsStatus {
     pub r#type: lit::VcsStatus,
     pub cwd: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundScopeGitRefs {
     pub r#type: lit::GitRefs,
     pub cwd: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundScopeDiagnostics {
     pub r#type: lit::Diagnostics,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundScopeThread {
     pub r#type: lit::Thread,
     pub thread_id: ThreadId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientActivityReportInput {
     #[serde(

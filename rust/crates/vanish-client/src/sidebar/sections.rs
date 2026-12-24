@@ -1,0 +1,140 @@
+//! Which section each visible thread lists in, and in what order (`threadList.ts`).
+
+use std::collections::HashSet;
+
+use super::model::{ListOptions, Millis};
+use super::projects::Directory;
+use super::snooze::INDEFINITE;
+use super::sort::{self, ActiveOrder};
+use super::world::{Index, World};
+
+/// Two machines' clocks differ a little, so an end just ahead of now still counts as just now.
+const PAUSE: Millis = 4_000;
+
+/// The threads of the list by section, each in its order.
+#[derive(Debug, Default)]
+pub(crate) struct Sections {
+    pub pinned: Vec<Index>,
+    pub active: Vec<Index>,
+    pub working: Vec<Index>,
+    pub snoozed: Vec<Index>,
+    /// Only the first `settled_shown` are in order, and none while the shelf is closed.
+    pub settled: Vec<Index>,
+    /// Every visible thread of a group, whatever its section.
+    pub grouped: Vec<Index>,
+    /// When time alone moves a thread to another section.
+    pub changes_at: Option<Millis>,
+}
+
+pub(crate) fn soonest(left: Option<Millis>, right: Option<Millis>) -> Option<Millis> {
+    match (left, right) {
+        (Some(left), Some(right)) => Some(left.min(right)),
+        (left, right) => left.or(right),
+    }
+}
+
+impl Sections {
+    pub fn new(
+        world: &World,
+        directory: &Directory,
+        scope: Option<&HashSet<usize>>,
+        options: &ListOptions,
+    ) -> Self {
+        let now = options.now;
+        let hidden: Vec<bool> = world
+            .servers
+            .iter()
+            .map(|server| options.hidden_servers.contains(&server.key))
+            .collect();
+        let has_shelf = has_working_shelf(options);
+        let mut sections = Self::default();
+        for (index, thread) in world.listed() {
+            if hidden[thread.server]
+                || scope.is_some_and(|scope| {
+                    directory
+                        .group_of(thread)
+                        .is_none_or(|group| !scope.contains(&group))
+                })
+            {
+                continue;
+            }
+            if thread.group.is_some() {
+                sections.grouped.push(index);
+            }
+            if thread.is_snoozed(now) {
+                let wake = thread.snoozed_until().filter(|wake| *wake < INDEFINITE);
+                sections.changes_at = soonest(sections.changes_at, wake);
+                sections.snoozed.push(index);
+            } else if thread.is_settled() {
+                sections.settled.push(index);
+            } else if thread.is_pinned() {
+                sections.pinned.push(index);
+            } else if has_shelf && thread.group.is_none() {
+                // A group stays in place while its threads work.
+                if thread.is_working() {
+                    sections.working.push(index);
+                } else if let Some(until) = thread
+                    .working_until()
+                    .filter(|until| *until > now && until - now < PAUSE)
+                {
+                    sections.changes_at = soonest(sections.changes_at, Some(until));
+                    sections.working.push(index);
+                } else {
+                    sections.active.push(index);
+                }
+            } else {
+                sections.active.push(index);
+            }
+        }
+        sections.sort(world, options);
+        sections
+    }
+
+    fn sort(&mut self, world: &World, options: &ListOptions) {
+        sort::follow_pinned_groups(world, &mut self.pinned, &mut self.active);
+        sort::sort_pinned(world, &mut self.pinned);
+        sort::gather_groups(world, &mut self.pinned, false);
+        if options.folders.is_some() {
+            // Folders show flat rows, so groups they do not show must not change the order.
+            sort::sort_by_send(world, &mut self.active);
+        } else {
+            let order = active_order(options);
+            sort::sort_active(world, &mut self.active, &self.grouped, order);
+            sort::gather_groups(world, &mut self.active, true);
+        }
+        if options.working_open {
+            sort::sort_by_send(world, &mut self.working);
+            sort::gather_groups(world, &mut self.working, true);
+        }
+        if options.snoozed_open {
+            sort::sort_snoozed(world, &mut self.snoozed);
+            sort::gather_groups(world, &mut self.snoozed, true);
+        }
+        if options.settled_open {
+            sort::sort_settled(world, &mut self.settled, options.settled_shown);
+        }
+    }
+
+    /// The rows of the open settled shelf: the last settled ones, and the open chat even when it
+    /// lies beyond them.
+    pub fn settled_page(&self, world: &World, shown: usize, open: Option<Index>) -> Vec<Index> {
+        let (page, rest) = self.settled.split_at(shown.min(self.settled.len()));
+        let mut page = page.to_vec();
+        page.extend(open.filter(|open| rest.contains(open)));
+        sort::gather_groups(world, &mut page, false);
+        page
+    }
+}
+
+/// Folders already separate the work, so they have no Working shelf.
+pub(crate) fn has_working_shelf(options: &ListOptions) -> bool {
+    options.working_shelf && options.folders.is_none()
+}
+
+pub(crate) fn active_order(options: &ListOptions) -> ActiveOrder {
+    if has_working_shelf(options) {
+        ActiveOrder::Inbox
+    } else {
+        ActiveOrder::Placed
+    }
+}
