@@ -1,7 +1,5 @@
 //! A Codex account that spends a ChatGPT plan through OpenAI's "Sign in with ChatGPT" for apps
 //! (`setupMode: "managed"`). OpenAI issues the token to Vanish; Codex's own sign-in is not touched.
-//! Replaces `CodexManagedProvider.ts`, `CodexManagedRuntime.ts` and the account part of
-//! `CodexChatGptAuth.ts`.
 
 use std::fmt;
 use std::path::Path;

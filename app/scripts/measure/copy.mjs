@@ -28,11 +28,12 @@ for (const found of Object.values(config.dependencies)) {
 writeFileSync(join(target, "nsh.json"), JSON.stringify(config, null, 2));
 
 const entry = readFileSync(join(app, "App.tsx"), "utf8");
-if (!entry.includes("mount(Shell);")) throw new Error("App.tsx no longer mounts the shell by itself");
+const mounts = "mount(onPhone() ? Phone : Shell);";
+if (!entry.includes(mounts)) throw new Error("App.tsx no longer mounts the shell by itself");
 writeFileSync(
   join(target, "App.tsx"),
   entry.replace(
-    "mount(Shell);",
+    mounts,
     `import { effect } from "nsh";
 import { Diagnostics } from "vanish-native";
 import { client } from "./src/shell/client";

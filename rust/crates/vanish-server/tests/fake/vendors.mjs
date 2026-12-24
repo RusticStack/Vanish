@@ -1,7 +1,10 @@
 // Stands in for the programs codex, agy and claude:
 // vendors.mjs <log> <name> <arguments of the program>.
 // Writes how it was started and which conversation it opened to the log, and answers a prompt with
-// "<name> heard <prompt>". Claude answers nothing while <log>.hold exists.
+// "<name> heard <prompt>". Claude answers nothing while <log>.hold exists, and every prompt to agy
+// fails while <log>.broken does.
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { text } from "node:stream/consumers";
@@ -29,7 +32,19 @@ const say = (frame) => process.stdout.write(`${JSON.stringify(frame)}\n`);
 let tools;
 let turns = 0;
 
+/** Behind a socket file the tools are a program to start. It ends when nobody writes any more. */
+async function askProgram(message) {
+  const program = spawn(tools.command, tools.args, { env: tools.env, stdio: ["pipe", "pipe", "inherit"] });
+  const ended = new Promise((done) => program.once("exit", done));
+  program.stdin.write(`${message}\n`);
+  const { value } = await createInterface({ input: program.stdout })[Symbol.asyncIterator]().next();
+  program.stdin.end();
+  return { status: `ended with ${await ended}`, answer: value };
+}
+
 async function use(name, args) {
+  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+  if (tools.command) return note({ method: name, ...(await askProgram(body)) });
   const response = await fetch(tools.url, {
     method: "POST",
     headers: {
@@ -37,10 +52,15 @@ async function use(name, args) {
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
     },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    body,
   });
   note({ method: name, status: response.status, answer: await response.text() });
 }
+
+/** Hears the user's answer to codex's question. */
+let asked;
+/** Ends codex's turn early. */
+let stop;
 
 function codex({ id, method, params }) {
   const answer = (result) => say({ id, result });
@@ -55,7 +75,7 @@ function codex({ id, method, params }) {
   if (method === "thread/name/set") return answer({});
   if (["thread/start", "thread/resume", "thread/fork"].includes(method)) {
     note({ method, session: params.threadId ?? null, folder: params.cwd });
-    tools = Object.values(params.config ?? {}).find((server) => server?.url && server.http_headers);
+    tools = Object.values(params.config ?? {}).find((server) => server?.command || (server?.url && server.http_headers));
     const thread = {
       id: method === "thread/resume" ? params.threadId : `copy-of-${params.threadId}`,
       createdAt: now(),
@@ -66,6 +86,10 @@ function codex({ id, method, params }) {
     };
     const model = params.model ?? "gpt-test";
     return answer({ thread, model, modelProvider: "openai", cwd: params.cwd });
+  }
+  if (method === "turn/interrupt") {
+    answer({});
+    return stop();
   }
   if (method === "turn/start") {
     const { threadId } = params;
@@ -79,12 +103,32 @@ function codex({ id, method, params }) {
     tell("turn/started", { turn: { ...turn, startedAt: now() } });
     tell("item/started", { turnId: turn.id, item: { ...item, text: "" } });
     tell("item/completed", { turnId: turn.id, item });
+    const complete = () => tell("turn/completed", { turn: { ...turn, status: "completed", completedAt: now() } });
+    stop = () => tell("turn/completed", { turn: { ...turn, status: "interrupted", completedAt: now() } });
     // The turn goes on until it is stopped.
     const target = text.match(/Give this to (\w+)/)?.[1];
     if (target) {
       return void use("delegate_task", { task: "Count to three", title: "Counting", target: { providerInstanceId: target } });
     }
-    return tell("turn/completed", { turn: { ...turn, status: "completed", completedAt: now() } });
+    const goesOn = text.includes("Hold on");
+    const call = text.match(/Use (\w+) (\{.*\})/);
+    if (call) {
+      const used = use(call[1], JSON.parse(call[2]));
+      return void (goesOn ? used : used.then(complete));
+    }
+    if (goesOn) return;
+    if (text.includes("Ask me first")) {
+      const options = ["Big", "Small"].map((label) => ({ label, description: label }));
+      const questions = [{ id: "size", header: "Size", question: "Which size?", options }];
+      asked = ({ answers }) => {
+        const told = { ...item, id: "item-2", text: `codex was told ${answers.size.answers.join()}` };
+        tell("item/started", { turnId: turn.id, item: { ...told, text: "" } });
+        tell("item/completed", { turnId: turn.id, item: told });
+        complete();
+      };
+      return say({ id: "ask-1", method: "item/tool/requestUserInput", params: { threadId, turnId: turn.id, itemId: "ask-1", isBlocking: true, questions } });
+    }
+    return complete();
   }
   if (id !== undefined) say({ id, error: { code: -32601, message: `unknown method ${method}` } });
 }
@@ -100,12 +144,20 @@ function agy({ id, method, params }) {
     });
   }
   if (method === "session/resume" || method === "session/fork" || method === "session/new") {
-    note({ method, session: params.sessionId ?? null, folder: params.cwd });
-    return answer(method === "session/resume" ? {} : { sessionId: `copy-of-${params.sessionId}` });
+    const session = params.sessionId ?? null;
+    const sessionId = {
+      "session/new": randomUUID(),
+      "session/fork": `copy-of-${session}`,
+      "session/resume": session,
+    }[method];
+    note({ method, session, folder: params.cwd, opened: sessionId });
+    return answer(method === "session/resume" ? {} : { sessionId });
   }
   if (method === "session/prompt") {
     const { sessionId, prompt } = params;
-    const text = `agy heard ${prompt.map((part) => part.text ?? "").join("")}`;
+    const text = existsSync(`${log}.broken`)
+      ? "Agent execution terminated due to error."
+      : `agy heard ${prompt.map((part) => part.text ?? "").join("")}`;
     const update = { sessionUpdate: "agent_message_chunk", content: { type: "text", text } };
     say({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update } });
     return answer({ stopReason: "end_turn" });
@@ -143,5 +195,6 @@ if (argv.includes("--version")) {
     const frame = JSON.parse(line);
     // Answers to what was never asked do not matter here.
     if (frame.method) serve(frame);
+    else if (frame.id === "ask-1") asked(frame.result);
   }
 }

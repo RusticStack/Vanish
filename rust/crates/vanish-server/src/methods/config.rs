@@ -23,6 +23,13 @@ pub(super) async fn probe(_: Arc<Server>, _: Empty) -> Result<Value, Never> {
     Ok(json!({ "serverTime": iso_now() }))
 }
 
+/// Where the settings file is and why it is not in use, if it is not.
+fn settings_file_failure(server: &Server) -> Option<Value> {
+    let message = server.settings.file_failure().borrow().clone()?;
+    let path = server.settings.path().to_string_lossy();
+    Some(json!({ "path": path, "message": message }))
+}
+
 fn load(
     server: &Server,
     omit_keybindings: bool,
@@ -78,6 +85,9 @@ fn load(
         "pastedSecretReferences": true,
         "serverTime": iso_now(),
     });
+    if let Some(failure) = settings_file_failure(server) {
+        config["settingsFileFailure"] = failure;
+    }
     if let Some(kind) = installed.reveal_kind {
         config["shellRevealInFileManager"] = true.into();
         config["shellRevealInFileManagerKind"] = json!(kind);
@@ -113,6 +123,20 @@ async fn newest<T: Clone>(changes: &mut broadcast::Receiver<T>) -> Option<T> {
     }
 }
 
+async fn settings_updated(server: &Arc<Server>) -> Result<Value, End<ServerGetConfigError>> {
+    let server = Arc::clone(server);
+    blocking(move || {
+        let settings = server.settings.get()?;
+        let mut payload = json!({ "settings": server.settings.for_client(&settings)? });
+        if let Some(failure) = settings_file_failure(&server) {
+            payload["settingsFileFailure"] = failure;
+        }
+        Ok(json!({ "version": 1, "type": "settingsUpdated", "payload": payload }))
+    })
+    .await
+    .map_err(|error| End::Failed(ServerGetConfigError::ServerSettingsError(error)))
+}
+
 pub(super) async fn subscribe(
     server: Arc<Server>,
     input: SubscribeServerConfigInput,
@@ -121,6 +145,7 @@ pub(super) async fn subscribe(
     let omit_keybindings = input.omit_keybindings == Some(true);
     // Before the snapshot, so that no change falls between the two.
     let mut settings_changes = server.settings.subscribe();
+    let mut file_failure = server.settings.file_failure();
     let mut keybindings_changes = server.keybindings.subscribe();
 
     // Apps follow this only while they are in front, where the user may come back to from
@@ -156,16 +181,8 @@ pub(super) async fn subscribe(
 
     loop {
         let event = tokio::select! {
-            Some(settings) = newest(&mut settings_changes) => {
-                let for_client = server.settings.for_client(&settings).map_err(|error| {
-                    End::Failed(ServerGetConfigError::ServerSettingsError(error))
-                })?;
-                json!({
-                    "version": 1,
-                    "type": "settingsUpdated",
-                    "payload": { "settings": for_client },
-                })
-            }
+            Some(_) = newest(&mut settings_changes) => settings_updated(&server).await?,
+            Ok(()) = file_failure.changed() => settings_updated(&server).await?,
             Some(state) = newest(&mut keybindings_changes), if !omit_keybindings => json!({
                 "version": 1,
                 "type": "keybindingsUpdated",

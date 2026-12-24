@@ -1,4 +1,6 @@
 // What ext/vanish-native/src/settings*.rs gives TSX. Keep it in step with the Rust side.
+import type { SidebarGrouping, SidebarGroupingRule } from "./sidebar";
+
 export interface SettingsScope { server?: string | null; project?: string | null }
 export type ValueSource = "builtIn" | "server" | "projectFile" | "project";
 export type SaveStage = "saved" | "saving" | "waiting" | "failed";
@@ -30,7 +32,7 @@ export interface ModelChoicesModule {
 }
 
 export type SignedIn = "yes" | "no" | "unknown";
-export interface GitHubState { installed: boolean; version?: string | null; signedIn: SignedIn; account?: string | null; host?: string | null; detail?: string | null; hint?: string | null }
+export interface GitHubState { gitMissing?: string | null; installed: boolean; version?: string | null; signedIn: SignedIn; account?: string | null; host?: string | null; detail?: string | null; hint?: string | null }
 export interface GitHubModule { check(server: string): Promise<GitHubState> }
 
 export interface KeyRule { command: string; keys: string; when?: string | null }
@@ -56,20 +58,20 @@ export interface CleanupModule {
   run(server: string): Promise<void>;
 }
 
-export interface DatabaseSpace { reclaimable: number; canReclaim: boolean; command: string; minutes: number; failure?: string | null }
-export interface DatabaseModule {
-  now(server: string): DatabaseSpace | null;
-  onChange(server: string, listener: (space: DatabaseSpace | null) => void): () => void;
-  reclaim(server: string): Promise<void>;
+export interface SettingsFileFault { path: string; message: string }
+export interface SettingsFileModule {
+  now(server: string): SettingsFileFault | null;
+  onChange(server: string, listener: (fault: SettingsFileFault | null) => void): () => void;
+  open(server: string): Promise<void>;
 }
 
 // MCP servers, with the texts to show.
 export type McpGroup = "signedIn" | "needsSignIn" | "other";
 export type McpTone = "ready" | "muted" | "warning" | "error";
 export interface McpNote { label: string; detail: string; tone: McpTone }
-export interface McpServerRow { name: string; address: string; command: boolean; group: McpGroup; note?: McpNote | null; canSignIn: boolean; unreachable: boolean; off: boolean; eager?: boolean | null }
+export interface McpServerRow { name: string; address: string; command: boolean; group: McpGroup; note?: McpNote | null; canSignIn: boolean; unreachable: boolean; off: boolean }
 export type FoundState = "new" | "added" | "off" | "unsupported";
-export interface FoundServer { name: string; address?: string | null; command: boolean; from: string; files: string; agents: string[]; state: FoundState; eager?: boolean | null }
+export interface FoundServer { name: string; address?: string | null; command: boolean; from: string; files: string; agents: string[]; state: FoundState }
 export interface McpFailure { key: string; name: string; agent: string; project?: string | null; chat?: string | null; needsSignIn: boolean; origin: "server" | "project" | "agent"; removable: boolean }
 export interface ToolApproval { key: string; tool: string; project: string; agent: string }
 export interface McpState {
@@ -100,7 +102,6 @@ export interface McpModule {
   problem(server: string, draft: McpDraft): McpProblem | null;
   save(server: string, draft: McpDraft): Promise<void>;
   turnOn(server: string, name: string, found: boolean): Promise<void>;
-  setEager(server: string, name: string, eager: boolean): Promise<void>;
   remove(server: string, project: string | null, name: string, origin: "server" | "project" | "agent"): Promise<void>;
   signIn(server: string, project: string | null, name: string, chat: string | null): Promise<string | null>;
   finishSignIn(server: string, project: string | null, name: string, chat: string | null, address: string): Promise<void>;
@@ -191,6 +192,10 @@ export interface ServerInfoModule {
 export type MarkKind = "lucide" | "emoji" | "monogram";
 export interface ChosenMark { kind: MarkKind; value: string; color?: string | null }
 export interface ProjectInfo { title: string; path: string; mark?: ChosenMark | null; /** A picture file in the project, when one was chosen. */ file?: string | null; /** The address of the picture that shows. */ picture?: string | null; pinned: boolean; archived: boolean; threads: number }
+/** One of the folders a project is in. The same repository can be a project on several servers. */
+export interface ProjectCheckout { server: string; project: string; path: string; /** What a grouping rule names it by. */ checkout: string; threads: number }
+/** A project as the sidebar shows it: one entry for all its checkouts. */
+export interface ProjectGroup { title: string; pinned: boolean; archived: boolean; /** The one that stands for them comes first. */ checkouts: ProjectCheckout[] }
 export interface ProjectFolder { path: string; /** Short, below the project's own folder. */ shown: string; name: string; state: "git" | "plain" | "missing"; /** Found inside the project: there as long as it is on the disk. */ fixed: boolean; /** Named in the project's workspace file, not added yet. */ offered: boolean }
 export interface LayoutCommand { kind: "create" | "remove"; title: string; about: string; command: string; approved: boolean }
 export interface PictureFile { path: string; name: string }
@@ -198,6 +203,8 @@ export interface FolderChoices { folders: { name: string; path: string }[]; up?:
 export interface ProjectDetailsModule {
   now(server: string, project: string): ProjectInfo | null;
   onChange(server: string, project: string, listener: (details: ProjectInfo | null) => void): () => void;
+  /** The project with all its checkouts, by the grouping of the sidebar. */
+  group(server: string, project: string, all: SidebarGrouping, rules: SidebarGroupingRule[]): ProjectGroup | null;
   rename(server: string, project: string, title: string): Promise<void>;
   /** Null: the picture the project brings along, or its letters. */
   setMark(server: string, project: string, mark: ChosenMark | null): Promise<void>;

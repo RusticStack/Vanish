@@ -1,6 +1,6 @@
 // The Git of a chat's folder, kept in Rust: see ext/vanish-native/src/git.rs.
 import { cleanup, computed, effect, untracked, type Accessor } from "nsh";
-import { ChatRepositories, Live, type ChatRepository, type GitPlace } from "vanish-native";
+import { ChatRepositories, Git, Live, type ChatRepository, type GitPlace } from "vanish-native";
 import type { ChatRef } from "../../shell/api";
 import { instanceState } from "../../shell/instance";
 import { startGitFixture } from "./fixture";
@@ -49,5 +49,8 @@ export function chatRepositories(chat: Accessor<ChatRef>): Accessor<readonly Cha
   const state = follow(() => placeOf(chat()), (at) => new ChatRepositories(at));
   return () => state().shown;
 }
+
+/** What was added to a new chat stays with it once it is sent as `chat`. */
+export const keepRepositories = (projectId: string | null, chat: ChatRef) => Git.keepRepositories({ server: chat.server, project: projectId }, placeOf(chat));
 
 export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));

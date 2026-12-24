@@ -76,7 +76,6 @@ fn a_change_shows_at_once_and_is_what_the_server_then_has() {
             "observability.otlpLogsUrl",
             json!("http://localhost:4318"),
         ),
-        (&all, "eagerMcpServers.docs", json!(true)),
         (&all, "disabledAgentMcpServers.docs", json!(true)),
         (&all, "disabledSkills.review", json!(true)),
         (

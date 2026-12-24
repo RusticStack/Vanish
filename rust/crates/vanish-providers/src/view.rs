@@ -1,5 +1,4 @@
-//! What clients are sent of the accounts, and the request to refresh them. Replaces the provider
-//! parts of `ws.ts`.
+//! What clients are sent of the accounts, and the request to refresh them.
 
 use std::sync::Arc;
 use std::time::Duration;

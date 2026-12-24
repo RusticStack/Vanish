@@ -1,5 +1,4 @@
-//! This server: its load, its preferences and the MCP servers the user added
-//! (`toolkits/environment`).
+//! This server: its load, its preferences and the MCP servers the user added.
 
 use std::sync::Arc;
 

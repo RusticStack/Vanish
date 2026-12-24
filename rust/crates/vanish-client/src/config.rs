@@ -152,7 +152,10 @@ pub(crate) fn project(config: &mut Option<Arc<ServerConfig>>, event: Event) -> b
             next.issues = event.payload.issues;
         }
         Event::ProviderStatuses(event) => next.providers = event.payload.providers,
-        Event::SettingsUpdated(event) => next.settings = event.payload.settings,
+        Event::SettingsUpdated(event) => {
+            next.settings = event.payload.settings;
+            next.settings_file_failure = event.payload.settings_file_failure;
+        }
         Event::EnvironmentThemesUpdated(event) => {
             next.environment_themes = Some(event.payload.themes);
         }

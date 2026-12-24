@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use http::{Request, Response};
 use hyper::body::Incoming;
 use serde_json::Value;
-use tokio::sync::Notify;
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::{Notify, mpsc};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -34,6 +34,7 @@ use vanish_machine::{Editors, HostResources, LocalServers, Processes};
 use vanish_mcp::host::Bridge;
 use vanish_mcp::sessions::ChatSessions;
 use vanish_mcp::{Mcp, Services};
+use vanish_peers::{Listed, Neighbours, OwnTailnet, Peers};
 use vanish_preview::Preview;
 use vanish_projects::{Projects, Workspaces};
 use vanish_providers::autoupdate::AutoUpdates;
@@ -62,8 +63,10 @@ use crate::host::chats::ChatHost;
 use crate::host::cleanup::{CleanupHost, follow_deletions};
 use crate::host::computer::Computer;
 use crate::host::core::{CoreHost, Policy, Preparing};
+use crate::host::elsewhere::OtherComputers;
 use crate::host::launch::ChatStarts;
 use crate::host::mcp::ToolHost;
+use crate::host::peers::PeerHost;
 use crate::host::projects::{Overrides, ProjectsHost};
 use crate::host::records::{CurrentSettings, Records};
 use crate::host::secret_requests::SecretRequests;
@@ -79,12 +82,13 @@ use crate::intake::Intake;
 use crate::lifecycle::Lifecycle;
 use crate::methods::machine::Machine;
 use crate::methods::providers;
+use crate::ports::Ports;
 use crate::replay::{self, Accounts};
 use crate::repositories::Repositories;
 use crate::rpc::{Connection, blocking};
 use crate::stopping::Stopping;
 use crate::wrong_tokens::WrongTokens;
-use crate::{VERSION, awake, clock, logs};
+use crate::{VERSION, awake, clock, logs, mcp_starts};
 
 /// How long background work may take to end.
 const TASKS_END_WITHIN: Duration = Duration::from_secs(2);
@@ -163,6 +167,8 @@ pub(crate) struct Server {
     pub(crate) source: Arc<Source>,
     pub(crate) texts: Arc<Texts>,
     pub(crate) terminals: TerminalManager,
+    #[cfg(target_os = "linux")]
+    pub(crate) scopes: Arc<vanish_terminal::process::AgentScopes>,
     pub(crate) clones: CloneTracker,
     pub(crate) usage: Usage,
     pub(crate) core: Core,
@@ -177,6 +183,8 @@ pub(crate) struct Server {
     pub(crate) diffs: Diffs,
     pub(crate) stopping: Stopping,
     pub(crate) intake: Intake,
+    /// The other computers of the same person.
+    pub(crate) peers: Peers,
     pub(crate) projects: Projects,
     pub(crate) repositories: Arc<Repositories>,
     pub(crate) workspaces: Workspaces,
@@ -184,6 +192,8 @@ pub(crate) struct Server {
     pub(crate) threads: Threads,
     /// The browser of agents and the user.
     pub(crate) preview: Preview,
+    /// Where that browser reaches the files the server shows; see `files_door`.
+    pub(crate) files_origin: tokio::sync::OnceCell<String>,
     /// What the sessions of chats connect to.
     pub(crate) tools: Arc<ChatSessions>,
     /// Set once the address is known.
@@ -193,6 +203,7 @@ pub(crate) struct Server {
     /// Somebody waits already for the end of the agents' work.
     ends_at_rest: AtomicBool,
     pub(crate) wrong_tokens: WrongTokens,
+    pub(crate) ports: Ports,
     pub(crate) scheduled: ScheduledTasks,
     pub(crate) workflows: Workflows,
     /// Held by the import from Orca that runs.
@@ -248,6 +259,7 @@ const TABLES: &[Schema] = &[
     vanish_workflows::tasks::SCHEMA,
     vanish_workflows::workflow::SCHEMA,
     task_folders::SCHEMA,
+    vanish_peers::SCHEMA,
 ];
 
 /// What start reads from the secret store.
@@ -277,6 +289,26 @@ fn random_secret(store: &SecretStore, name: &str) -> Result<Vec<u8>, StartError>
         .map_err(|error| StartError::Identity(std::io::Error::other(error)))?;
     store.set(name, &value)?;
     Ok(value)
+}
+
+/// Where the machine page reads what the agents use.
+#[cfg(target_os = "linux")]
+fn agent_groups(
+    scopes: &vanish_terminal::process::AgentScopes,
+) -> Option<vanish_machine::AgentGroups> {
+    let groups = scopes.control_groups()?;
+    let agents = groups
+        .agents
+        .into_iter()
+        .map(|group| vanish_machine::AgentGroup {
+            control_group: group.path,
+            thread_id: group.thread_id,
+            agent: group.agent,
+        });
+    Some(vanish_machine::AgentGroups {
+        slice: groups.slice,
+        agents: agents.collect(),
+    })
 }
 
 struct Door(Arc<Server>);
@@ -315,6 +347,18 @@ pub struct Running {
 
 fn environment_variable(name: &str) -> Option<OsString> {
     std::env::var_os(name)
+}
+
+/// Names a file with the other computers for a server that keeps away from real accounts. It
+/// never asks Tailscale for them.
+const OTHER_COMPUTERS: &str = "VANISH_OTHER_COMPUTERS";
+
+fn neighbours(whose: &Accounts) -> Arc<dyn Neighbours> {
+    if *whose == Accounts::Real {
+        return Arc::new(OwnTailnet);
+    }
+    let list = environment_variable(OTHER_COMPUTERS).unwrap_or_default();
+    Arc::new(Listed(PathBuf::from(list)))
 }
 
 /// What a start needs from disks, off the async threads.
@@ -418,7 +462,12 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         },
         &records,
     );
-    let background = Arc::new(Background::default());
+    // Tests must not depend on whether somebody locked the computer they run on.
+    let background = Arc::new(if whose == Accounts::Real {
+        Background::new(vanish_machine::power_state)
+    } else {
+        Background::default()
+    });
     let mut gh = GhProgram::default();
     if let Some(folder) = whose.fakes() {
         gh.program = folder.join("gh");
@@ -506,10 +555,19 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         }),
     )
     .map_err(StartError::Attachments)?;
+    // Before recovery: agents a killed server left behind end here.
+    #[cfg(target_os = "linux")]
+    let scopes = vanish_terminal::process::AgentScopes::start(&paths.state_dir).await;
     let machine = Machine {
         editors: Editors::new(),
         resources: HostResources::new(
             [paths.base_dir.clone(), paths.worktrees_dir.clone()],
+            #[cfg(target_os = "linux")]
+            {
+                let scopes = Arc::clone(&scopes);
+                move || agent_groups(&scopes)
+            },
+            #[cfg(not(target_os = "linux"))]
             || None,
         ),
         processes: Processes::new(),
@@ -518,8 +576,11 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             move || background.somebody_looks(&settings.settings())
         }),
     };
-    core.sessions
-        .use_machine(Arc::new(Computer(machine.local_servers.clone())));
+    core.sessions.use_machine(Arc::new(Computer {
+        servers: machine.local_servers.clone(),
+        #[cfg(target_os = "linux")]
+        scopes: Arc::clone(&scopes),
+    }));
     let preparing = Preparing::default();
     let mut terminals = vanish_terminal::Options::new(&paths.terminal_logs_dir);
     terminals.version = VERSION.to_owned();
@@ -531,11 +592,9 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         preparing: preparing.clone(),
         local_servers: machine.local_servers.clone(),
     });
-    // Before recovery: agents a killed server left behind end here.
     #[cfg(target_os = "linux")]
     {
-        let scopes = vanish_terminal::process::AgentScopes::start(&paths.state_dir, false).await;
-        terminals.agent_scopes = Some(scopes);
+        terminals.agent_scopes = Some(Arc::clone(&scopes));
     }
     let terminals = TerminalManager::start(terminals).map_err(StartError::Terminals)?;
     let mut usage = vanish_usage::Config::new(
@@ -555,7 +614,11 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             runtime: tokio::runtime::Handle::current(),
         }),
     );
-    let preview = crate::preview::start(&paths);
+    let preview = crate::preview::start(
+        &paths,
+        #[cfg(target_os = "linux")]
+        &scopes,
+    );
     let stop = CancellationToken::new();
     let setup_scripts = SetupScripts::new(terminals.clone(), stop.clone());
     let core_host = CoreHost {
@@ -620,7 +683,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         commands: Arc::clone(&core.dispatcher) as _,
         settings: Arc::new(Overrides(Arc::clone(&settings))),
         host: Arc::new(ProjectsHost {
-            identities,
+            identities: Arc::clone(&identities),
             favicons: Arc::clone(assets.favicons()),
             restorer: Arc::clone(&disk.restorer),
             setups: setups.clone(),
@@ -655,6 +718,25 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     );
     // The projects behind a launch ask the schedules, which ask this host.
     let _ = host.launches.set(launches.clone());
+    let environment = Arc::new(environment);
+    let peers = Peers::new(vanish_peers::Parts {
+        here: environment.id.clone(),
+        db: db.clone(),
+        threads: threads.clone(),
+        assets: assets.clone(),
+        host: Arc::new(PeerHost {
+            environment: Arc::clone(&environment),
+            records: records.clone(),
+            git: disk.git.clone(),
+            moves_dir: paths.state_dir.join("moves"),
+            providers: providers.clone(),
+            identities,
+            task_folders: Arc::clone(&disk.task_folders),
+            workspaces: workspaces.clone(),
+            launch: Arc::clone(&launch_host),
+        }),
+        neighbours: neighbours(&whose),
+    });
     let server = Arc::new(Server {
         cleanup,
         settling,
@@ -667,6 +749,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         providers,
         threads,
         preview,
+        files_origin: tokio::sync::OnceCell::new(),
         tools: Arc::default(),
         mcp: OnceLock::new(),
         projects,
@@ -682,7 +765,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             checkpoints: Checkpoints::new(disk.git.clone()),
         },
         paths,
-        environment: Arc::new(environment),
+        environment,
+        peers,
         settings,
         keybindings,
         lifecycle: Lifecycle::default(),
@@ -693,6 +777,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         source: Arc::new(source),
         texts,
         terminals,
+        #[cfg(target_os = "linux")]
+        scopes,
         clones,
         usage,
         core,
@@ -704,6 +790,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         asked_to_end: Notify::new(),
         ends_at_rest: AtomicBool::new(false),
         wrong_tokens: WrongTokens::default(),
+        ports: Ports::default(),
         scheduled,
         workflows,
         orca: tokio::sync::Mutex::default(),
@@ -731,6 +818,10 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             vanish_workflows::run_timer(tasks, workflows, Arc::new(SystemClock), wake).await;
             Ok(())
         }
+    });
+    server.keep("chats and tasks on other computers", |server| async move {
+        server.peers.run().await;
+        Ok(())
     });
     server.keep("the repositories of projects", |server| async move {
         let (records, streams) = (server.records.clone(), Arc::clone(&server.core.streams));
@@ -815,6 +906,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             )?;
             let state = RuntimeState::current(None, door.port(), Some(VERSION));
             let address = state.origin.clone();
+            // Nobody could ask for it before.
+            let _ = server.files_origin.set(address.clone());
             let published = ownership::publish(&server.paths.runtime_state_path, &state)
                 .inspect_err(|error| tracing::warn!(%error, "could not publish the address"))
                 .ok();
@@ -865,6 +958,20 @@ fn agents_tools(
 ) -> Result<Arc<Mcp>, String> {
     let descriptor =
         serde_json::from_value(descriptor.clone()).map_err(|error| error.to_string())?;
+    let (starts, events) = mpsc::unbounded_channel();
+    let reports = starts.clone();
+    server
+        .tools
+        .report_to(Box::new(move |thread, instance, name, failure| {
+            let _ = reports.send(mcp_starts::Event::Start {
+                thread: thread.clone(),
+                instance: instance.clone(),
+                name: name.to_owned(),
+                failure,
+            });
+        }));
+    let follower = Arc::clone(server);
+    server.spawn(async move { mcp_starts::follow(&follower, events).await });
     let mcp = Mcp::new(Services {
         threads: server.threads.clone(),
         launches: server.intake.launches.clone(),
@@ -888,10 +995,16 @@ fn agents_tools(
             machine: Arc::clone(&server.machine),
             secrets: Arc::clone(&server.secrets),
             preview: server.preview.clone(),
+            starts,
             descriptor,
             origin: bridge.is_none().then(|| address.to_owned()),
             bridge,
             runtime: tokio::runtime::Handle::current(),
+            others: OtherComputers {
+                directory: server.peers.directory.clone(),
+                moves: server.peers.moves.clone(),
+                work: server.peers.work.clone(),
+            },
         }),
     });
     mcp.map(Arc::new).map_err(|error| error.to_string())
@@ -914,6 +1027,8 @@ fn start_core(server: &Arc<Server>, is_replay: bool) -> [JoinHandle<()>; 2] {
             attachments_dir,
             settings: Arc::clone(&server.settings),
             replay: replay.map(|agent| Arc::new(agent) as _),
+            #[cfg(target_os = "linux")]
+            scopes: Arc::clone(&server.scopes),
         },
     );
     let effects = server.effects.clone();
@@ -1014,6 +1129,12 @@ impl Running {
         // Before chats end, so no step takes its chat's end for a failure.
         server.workflows.close();
         server.cleanup.stop();
+        if tokio::time::timeout(TASKS_END_WITHIN, server.peers.stop())
+            .await
+            .is_err()
+        {
+            tracing::warn!("a chat that moves is taken up again at the next start");
+        }
         server.stop.cancel();
         accounts.iter().for_each(JoinHandle::abort);
         server.tasks.close();
@@ -1042,6 +1163,8 @@ impl Running {
         }
         server.source.shutdown();
         tokio::join!(server.terminals.shutdown(), server.preview.close());
+        #[cfg(target_os = "linux")]
+        server.scopes.shutdown().await;
         if let Err(error) = server.db.close().await {
             tracing::error!(%error, "could not close the database");
         }

@@ -1,6 +1,6 @@
 // What the app reads from and asks of its servers: `nativeClient` over the Rust client, or
 // `fixtureClient` with invented data for tests and pictures. The types come from Rust.
-import type { Alert, Connection, LocalServerStatus, Project, Thread } from "vanish-native";
+import type { Alert, Connection, LocalServerStatus, Project, QuitEffects, Thread } from "vanish-native";
 import type { LiveList } from "./live";
 
 export type { Attention, Connection, Project, Provider, PullRequestState, Thread, ThreadStatus } from "vanish-native";
@@ -65,6 +65,8 @@ export interface Client {
   retryLocalServer(): void;
   /** Ends the server on this computer and what its agents do. */
   stopLocalServer(): Promise<boolean>;
+  /** What would end with it; null without a connection to it. */
+  quitEffects(): Promise<QuitEffects | null>;
 }
 
 let current: Client | null = null;

@@ -402,8 +402,10 @@ impl Source {
                 client.call::<methods::GetThreadTitles>(server.clone(), &input)
             })
             .await?;
-            let known: HashMap<&str, &String> =
-                known.iter().map(|(id, title)| (id.as_str(), title)).collect();
+            let known: HashMap<&str, &String> = known
+                .iter()
+                .map(|(id, title)| (id.as_str(), title))
+                .collect();
             missing
                 .titles
                 .iter()
@@ -615,7 +617,16 @@ impl FamilyFeed {
 async fn detach(chat: ChatKey) -> Result<(), String> {
     let sessions: Vec<Id> = live::client()
         .and_then(|client| client.chat(&chat))
-        .and_then(|chat| Some(chat.data.as_ref()?.provider_sessions.keys().cloned().collect()))
+        .and_then(|chat| {
+            Some(
+                chat.data
+                    .as_ref()?
+                    .provider_sessions
+                    .keys()
+                    .cloned()
+                    .collect(),
+            )
+        })
         .unwrap_or_default();
     for session in sessions {
         dispatch(
@@ -804,7 +815,10 @@ impl SideThreadFeed {
                 move |changes| {
                     let held = parent.borrow();
                     touched(&touching, changes)
-                        || held.parent.as_ref().is_some_and(|key| touched(key, changes))
+                        || held
+                            .parent
+                            .as_ref()
+                            .is_some_and(|key| touched(key, changes))
                 },
                 move |client| side_thread(client, &read, &belonging),
             ),

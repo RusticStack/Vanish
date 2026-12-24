@@ -1,5 +1,4 @@
-//! The environment a provider's program is started with. Replaces `instanceEnvironment.ts` and
-//! `pathExpansion.ts`.
+//! The environment a provider's program is started with.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

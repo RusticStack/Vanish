@@ -1,5 +1,5 @@
-//! The commit and push steps of a stacked action against the TypeScript `GitManager`: results,
-//! progress events, what text generation is asked and the repositories left behind.
+//! The commit and push steps of a stacked action, as recorded: results, progress events, what text
+//! generation is asked and the repositories left behind.
 
 #![allow(
     clippy::unwrap_used,
@@ -7,63 +7,56 @@
     reason = "test helpers fail by panicking"
 )]
 
-mod pair;
+mod case;
 mod support;
 
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
+use std::time::Duration;
 
-use pair::{Pair, compare, cwd_text, driver, normalized, without_nulls};
+use case::{Case, driver, git, push_state};
 use serde_json::{Value, json};
-use support::{Oracle, commit_all, remove, run, write};
+use support::{Recording, commit_all, remove, run, write};
 use tokio_util::sync::CancellationToken;
-use vanish_git::DriverError;
 use vanish_git::branch_name::unused_feature_branch_name;
+use vanish_git::branches::CreateRefInput;
 use vanish_git::push::PushState;
 use vanish_git::stacked::{
     ActionEvent, CheckoutStatus, CommitMessageRequest, Event, FinalCheckout,
     GeneratedCommitMessage, PrStep, PullRequestRequest, StackedError, StackedHost, StackedInput,
     run_stacked_action,
 };
+use vanish_git::status::{LocalOptions, RemoteOptions, Status};
+use vanish_git::{DriverError, DriverPaths, GitCommandError, GitDriver};
 
-/// What other parts of the server provide, answered by their TypeScript originals, which run on
-/// the Rust side's repository.
+/// What other parts of the server provide.
 struct Host {
-    oracle: Arc<Mutex<Oracle>>,
+    status: Status,
+    driver: GitDriver,
     generated: Value,
     requests: Mutex<Vec<Value>>,
 }
 
-impl Host {
-    fn ask(&self, op: &str, input: Value) -> Result<Value, StackedError> {
-        let mut answer = self.oracle.lock().unwrap().call(op, input);
-        match answer.get_mut("ok") {
-            Some(ok) => Ok(ok.take()),
-            None => Err(StackedError::Host(
-                answer["error"]["message"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .into(),
-            )),
-        }
-    }
-
-    fn state(&self, cwd: &Path) -> Result<Value, StackedError> {
-        self.ask("pushState", json!({ "cwd": cwd_text(cwd) }))
-    }
+fn failed(error: GitCommandError) -> StackedError {
+    StackedError::Driver(error.into())
 }
 
 impl StackedHost for Host {
     async fn status(
         &self,
         cwd: &Path,
-        _: &CancellationToken,
+        cancel: &CancellationToken,
     ) -> Result<CheckoutStatus, StackedError> {
-        let status = self.ask("status", json!({ "cwd": cwd_text(cwd) }))?;
+        let options = LocalOptions {
+            without_numstat: true,
+            ..LocalOptions::default()
+        };
+        let details = self.status.local_details(cwd, &options, cancel).await;
+        let details = details.map_err(failed)?;
         Ok(CheckoutStatus {
-            branch: status["branch"].as_str().map(str::to_owned),
-            has_upstream: status["hasUpstream"].as_bool().unwrap(),
-            ahead_count: status["aheadCount"].as_u64().unwrap(),
+            branch: details.branch,
+            has_upstream: details.has_upstream,
+            ahead_count: details.ahead_count,
         })
     }
 
@@ -72,7 +65,7 @@ impl StackedHost for Host {
         cwd: &Path,
         _: &CancellationToken,
     ) -> Result<PushState, StackedError> {
-        Ok(serde_json::from_value(self.state(cwd)?).unwrap())
+        push_state(&self.status, cwd).await.map_err(failed)
     }
 
     async fn generate_commit_message(
@@ -98,10 +91,9 @@ impl StackedHost for Host {
     async fn local_branch_names(
         &self,
         cwd: &Path,
-        _: &CancellationToken,
+        cancel: &CancellationToken,
     ) -> Result<Vec<String>, StackedError> {
-        let names = self.ask("localBranchNames", json!({ "cwd": cwd_text(cwd) }))?;
-        Ok(serde_json::from_value(names).unwrap())
+        Ok(self.driver.list_local_branch_names(cwd, cancel).await?)
     }
 
     async fn create_and_switch(
@@ -109,10 +101,16 @@ impl StackedHost for Host {
         cwd: &Path,
         branch: &str,
         start_point: &str,
-        _: &CancellationToken,
+        cancel: &CancellationToken,
     ) -> Result<(), StackedError> {
-        let input = json!({ "cwd": cwd_text(cwd), "branch": branch, "startPoint": start_point });
-        self.ask("createAndSwitch", input).map(drop)
+        let input = CreateRefInput {
+            cwd: cwd.to_owned(),
+            ref_name: branch.to_owned(),
+            switch_ref: true,
+            start_point: Some(start_point.to_owned()),
+        };
+        self.driver.create_ref(&input, cancel).await?;
+        Ok(())
     }
 
     async fn open_pull_request(
@@ -125,11 +123,17 @@ impl StackedHost for Host {
     }
 
     async fn final_checkout(&self, cwd: &Path) -> Option<FinalCheckout> {
-        let status = self.state(cwd).ok()?;
-        status["branch"].as_str()?;
+        let options = RemoteOptions {
+            await_fetch: true,
+            ..RemoteOptions::default()
+        };
+        let cancel = CancellationToken::new();
+        let details = self.status.remote_details(cwd, &options, &cancel).await;
+        let details = details.ok()?;
+        details.branch.as_ref()?;
         Some(FinalCheckout {
-            is_default_branch: status["isDefaultBranch"].as_bool()?,
-            has_upstream: status["hasUpstream"].as_bool()?,
+            is_default_branch: details.is_default_branch,
+            has_upstream: details.has_upstream,
         })
     }
 }
@@ -149,8 +153,7 @@ fn settled(mut outcome: Value) -> Value {
         }
         match event["kind"].as_str() {
             Some("hook_output") => {
-                // TypeScript names the hook only once its file watcher has fired, which on Windows
-                // can be after git has ended. The Rust names are asserted by the hook test.
+                // The hook test asserts the names.
                 event.as_object_mut().unwrap().remove("hookName");
                 lines.push(event);
             }
@@ -164,82 +167,55 @@ fn settled(mut outcome: Value) -> Value {
     outcome
 }
 
-/// Returns the events the Rust side reported.
-async fn compare_action(
-    oracle: &Arc<Mutex<Oracle>>,
-    name: &str,
-    scenario: &Scenario,
-) -> Vec<ActionEvent> {
-    let pair = Pair::new(scenario.setup);
-    let generated = json!({
-        "subject": "Add the thing.",
-        "body": "\n  Because it was missing.  \n",
-        "branch": "feature/add-the-thing",
-    });
-    let request = |root: &Path| {
-        let mut request = scenario.input.clone();
-        request["cwd"] = json!(cwd_text(&root.join("work")));
-        request["actionId"] = json!("action-1");
-        request
+/// Returns the events the action reported.
+async fn act(recording: &Recording, name: &str, scenario: &Scenario) -> Vec<ActionEvent> {
+    let mut case = Case::new(recording, name, scenario.setup);
+    let mut request = scenario.input.clone();
+    request["cwd"] = json!(case.work());
+    request["actionId"] = json!("action-1");
+    let input: StackedInput = serde_json::from_value(request).unwrap();
+    let paths = DriverPaths {
+        worktrees_dir: case.state.join("worktrees"),
+        home_dir: case.state.join("home"),
     };
-
-    let ts = oracle.lock().unwrap().call(
-        "stacked",
-        json!({ "action": request(&pair.ts), "actionId": "action-1", "commit": generated }),
-    );
-    let ts = ts.get("ok").unwrap_or(&ts).clone();
-
     let host = Host {
-        oracle: Arc::clone(oracle),
-        generated,
+        status: Status::new(git(), Box::new(|| Duration::from_secs(30))),
+        driver: GitDriver::new(git(), paths),
+        generated: json!({
+            "subject": "Add the thing.",
+            "body": "\n  Because it was missing.  \n",
+            "branch": "feature/add-the-thing",
+        }),
         requests: Mutex::default(),
     };
-    let input: StackedInput = serde_json::from_value(request(&pair.rust)).unwrap();
     let events = Mutex::new(Vec::<ActionEvent>::new());
     let record = |event: &ActionEvent| events.lock().unwrap().push(event.clone());
     let result = run_stacked_action(
-        &driver(&pair.state),
+        &driver(&case.state),
         &host,
         &input,
         Some(&record),
         &CancellationToken::new(),
     )
     .await;
-    let mut rust = json!({
-        "events": serde_json::to_value(&*events.lock().unwrap()).unwrap(),
+    host.status.shutdown();
+    let reported = events.into_inner().unwrap();
+    let mut outcome = json!({
+        "events": reported,
         "requests": *host.requests.lock().unwrap(),
     });
     match result {
-        Ok(result) => rust["result"] = serde_json::to_value(result).unwrap(),
+        Ok(result) => outcome["result"] = serde_json::to_value(result).unwrap(),
         Err(error) => {
             let tag = match &error {
                 StackedError::Manager { .. } => "GitManagerError",
                 StackedError::Driver(error) => error.tag(),
                 _ => "Host",
             };
-            rust["error"] = json!({ "tag": tag, "message": error.to_string() });
+            outcome["error"] = json!({ "tag": tag, "message": error.to_string() });
         }
     }
-
-    let reported = events.into_inner().unwrap();
-    let ts = settled(without_nulls(normalized(&pair.ts, &ts)));
-    let rust = settled(without_nulls(normalized(&pair.rust, &rust)));
-    if std::env::var_os("VANISH_SHOW_ANSWERS").is_some() {
-        let kinds: Vec<&str> = rust["events"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|event| event["kind"].as_str())
-            .collect();
-        eprintln!(
-            "ANSWER {name}: {kinds:?} lines {} hooks {} {} {}",
-            rust["lines"].as_array().map_or(0, Vec::len),
-            rust["hooks"].as_array().map_or(0, Vec::len),
-            rust["result"]["toast"],
-            rust["error"]
-        );
-    }
-    compare(&pair, name, &ts, &rust);
+    case.check("outcome", settled(outcome));
     reported
 }
 
@@ -336,28 +312,21 @@ fn detached(root: &Path) {
 }
 
 /// A name, the repository it starts from and the request.
-type Case = (&'static str, fn(&Path), Value);
+type Named = (&'static str, fn(&Path), Value);
 
-async fn compare_all(scenarios: Vec<Case>) -> Vec<ActionEvent> {
+async fn act_all(recording: &str, scenarios: Vec<Named>) -> Vec<ActionEvent> {
+    let recording = Recording::open(recording);
     let mut reported = Vec::new();
-    let Some(oracle) = Oracle::start_script("stacked.mjs", &pair::IDENTITY) else {
-        return reported;
-    };
-    let oracle = Arc::new(Mutex::new(oracle));
-    let only = std::env::var("VANISH_SCENARIO").ok();
     for (name, setup, input) in scenarios {
-        if only.as_deref().is_none_or(|only| only == name) {
-            reported.extend(compare_action(&oracle, name, &Scenario { setup, input }).await);
-        }
+        reported.extend(act(&recording, name, &Scenario { setup, input }).await);
     }
     reported
 }
 
 #[test]
-fn feature_branch_names_match() {
-    let Some(mut oracle) = Oracle::start_script("commit.mjs", &[]) else {
-        return;
-    };
+fn feature_branch_names_as_recorded() {
+    let recording = Recording::open("feature_branch_names");
+    let mut names = recording.scenario("names");
     let long = "word ".repeat(30);
     let subjects = [
         "Add the thing.",
@@ -391,95 +360,95 @@ fn feature_branch_names_match() {
         "user-2",
         "feature/update",
     ];
-    let mut differences = Vec::new();
     for subject in subjects {
         for existing in [&existing[..], &[], &["feature"]] {
-            let answer = oracle.call(
-                "featureBranchName",
-                json!({ "existing": existing, "preferred": subject }),
+            let name = unused_feature_branch_name(existing.iter().copied(), subject);
+            names.answer(
+                &format!("{subject:?} beside {}", existing.len()),
+                &json!(name),
             );
-            let ts = answer["ok"].as_str().unwrap();
-            let rust = unused_feature_branch_name(existing.iter().copied(), subject);
-            if ts != rust {
-                differences.push(format!("{subject:?} {existing:?}: {ts:?} vs {rust:?}"));
-            }
         }
     }
-    assert!(differences.is_empty(), "{}", differences.join("\n"));
 }
 
 #[tokio::test]
-async fn commits_match() {
+async fn commits_as_recorded() {
     let long = format!("Subject {}\r\n\r\nBody line\r\n", "x".repeat(90));
-    compare_all(vec![
-        (
-            "typed commit",
-            edited,
-            json!({ "action": "commit", "commitMessage": long }),
-        ),
-        ("generated commit", edited, json!({ "action": "commit" })),
-        (
-            "selected files",
-            edited,
-            json!({ "action": "commit", "filePaths": ["a.txt", "c.txt"] }),
-        ),
-        (
-            "nothing to commit",
-            published,
-            json!({ "action": "commit" }),
-        ),
-        (
-            "nothing to commit, typed",
-            published,
-            json!({ "action": "commit", "commitMessage": "x" }),
-        ),
-        ("commit detached", detached, json!({ "action": "commit" })),
-        (
-            "the branch moved",
-            edited,
-            json!({ "action": "commit", "expectedBranch": "other" }),
-        ),
-    ])
+    act_all(
+        "stacked_commits",
+        vec![
+            (
+                "typed commit",
+                edited,
+                json!({ "action": "commit", "commitMessage": long }),
+            ),
+            ("generated commit", edited, json!({ "action": "commit" })),
+            (
+                "selected files",
+                edited,
+                json!({ "action": "commit", "filePaths": ["a.txt", "c.txt"] }),
+            ),
+            (
+                "nothing to commit",
+                published,
+                json!({ "action": "commit" }),
+            ),
+            (
+                "nothing to commit, typed",
+                published,
+                json!({ "action": "commit", "commitMessage": "x" }),
+            ),
+            ("commit detached", detached, json!({ "action": "commit" })),
+            (
+                "the branch moved",
+                edited,
+                json!({ "action": "commit", "expectedBranch": "other" }),
+            ),
+        ],
+    )
     .await;
 }
 
 #[tokio::test]
-async fn pushes_match() {
-    compare_all(vec![
-        (
-            "commit and push",
-            edited,
-            json!({ "action": "commit_push" }),
-        ),
-        (
-            "commit and push a topic",
-            topic,
-            json!({ "action": "commit_push" }),
-        ),
-        ("push", ahead, json!({ "action": "push" })),
-        ("push up to date", published, json!({ "action": "push" })),
-        (
-            "push detached",
-            detached,
-            json!({ "action": "commit_push" }),
-        ),
-        (
-            "the expected branch",
-            edited,
-            json!({ "action": "commit_push", "expectedBranch": "main" }),
-        ),
-        (
-            "rejected push",
-            rejecting_remote,
-            json!({ "action": "push" }),
-        ),
-    ])
+async fn pushes_as_recorded() {
+    act_all(
+        "stacked_pushes",
+        vec![
+            (
+                "commit and push",
+                edited,
+                json!({ "action": "commit_push" }),
+            ),
+            (
+                "commit and push a topic",
+                topic,
+                json!({ "action": "commit_push" }),
+            ),
+            ("push", ahead, json!({ "action": "push" })),
+            ("push up to date", published, json!({ "action": "push" })),
+            (
+                "push detached",
+                detached,
+                json!({ "action": "commit_push" }),
+            ),
+            (
+                "the expected branch",
+                edited,
+                json!({ "action": "commit_push", "expectedBranch": "main" }),
+            ),
+            (
+                "rejected push",
+                rejecting_remote,
+                json!({ "action": "push" }),
+            ),
+        ],
+    )
     .await;
 }
 
 #[tokio::test]
-async fn feature_branches_match() {
-    compare_all(vec![
+async fn feature_branches_as_recorded() {
+    act_all("stacked_feature_branches", vec![
         (
             "feature branch",
             edited,
@@ -520,16 +489,19 @@ async fn feature_branches_match() {
 }
 
 #[tokio::test]
-async fn hooks_match() {
-    let reported = compare_all(vec![
-        ("hook output", talking_hook, json!({ "action": "commit" })),
-        ("hook failure", failing_hook, json!({ "action": "commit" })),
-        (
-            "hook failure on a new branch",
-            failing_hook,
-            json!({ "action": "commit", "featureBranch": true }),
-        ),
-    ])
+async fn hooks_as_recorded() {
+    let reported = act_all(
+        "stacked_hooks",
+        vec![
+            ("hook output", talking_hook, json!({ "action": "commit" })),
+            ("hook failure", failing_hook, json!({ "action": "commit" })),
+            (
+                "hook failure on a new branch",
+                failing_hook,
+                json!({ "action": "commit", "featureBranch": true }),
+            ),
+        ],
+    )
     .await;
     // Git runs hooks with their output on stderr, so every such line belongs to `pre-commit`.
     for event in &reported {

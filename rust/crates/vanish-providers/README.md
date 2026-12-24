@@ -57,7 +57,7 @@ skills are compared field by field.
 - CLIProxyAPI, the model list fetched from another project, version lookups of our own (`npm` is
   asked), private copies of the programs.
 
-## Different from the TypeScript
+## Decisions
 
 - The newest version is asked through `npm`, also for a program its own installer put there: at most
   every six hours, and only while automatic updates are on or somebody asks for the accounts. Without
@@ -73,12 +73,4 @@ skills are compared field by field.
   accounts" and when a chat cannot start (`Providers::look_again`), by no clock.
 - `VANISH_CLAUDE_PROBE_TIMEOUT_MS`, `VANISH_CODEX_…` and `VANISH_ANTIGRAVITY_…` give checks more time
   on a slow computer.
-- An account whose own folder is gone starts nothing, instead of an empty new one.
 - Secrets kept in an external secret provider are not resolved: such an account says so.
-
-## Replaces
-
-`apps/server/src/provider`: `ProviderRegistry`, `ProviderInstanceRegistry`, `ProviderAuthService`,
-`*Provider`, `*Auth`, `*Installation`, `ClaudeModelCatalog`, `ModelManifest`, `*Skills`, `Drivers/*`,
-`providerMaintenance*`, `providerStatusCache`, `CodexManaged*`; the provider methods of `ws.ts`; and
-`orchestration-v2/ProviderAdapterRegistry`.

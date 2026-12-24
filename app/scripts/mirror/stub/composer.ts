@@ -5,6 +5,16 @@ import type { Provider } from "./types";
 
 export type ComposerRuntimeMode = "approval-required" | "auto-accept-edits" | "auto" | "full-access";
 
+export interface ComposerModeLimit {
+  mode: ComposerRuntimeMode;
+  why: string;
+}
+
+export interface ComposerPastedKey {
+  name: string;
+  value: string;
+}
+
 export type ComposerInteractionMode = "default" | "plan";
 
 export interface ComposerChat {
@@ -14,6 +24,9 @@ export interface ComposerChat {
 
 export interface ComposerStatus {
   connected: boolean;
+  server: string;
+  givenUp: boolean;
+  reason?: string | null;
   blocked?: string | null;
   started: boolean;
 }
@@ -116,6 +129,7 @@ export interface ComposerQueuedMessage {
   text: string;
   attachments: (ComposerAttachment)[];
   from?: string | null;
+  automation?: string | null;
   held?: string | null;
   saving: boolean;
 }
@@ -251,9 +265,9 @@ export interface ComposerRequest {
 
 export type ComposerSuggestionMarker = "@" | "$" | "/";
 
-export type ComposerSuggestionKind = "file" | "folder" | "thread" | "skill" | "command" | "app";
+export type ComposerSuggestionKind = "file" | "folder" | "thread" | "model" | "skill" | "command" | "app";
 
-export type ComposerSuggestionAction = "model" | "side" | "fork" | "clear" | "secret";
+export type ComposerSuggestionAction = "model" | "side" | "fork" | "clear" | "secret" | "limits";
 
 export interface ComposerSuggestion {
   id: string;
@@ -324,11 +338,19 @@ const idle = async (): Promise<never> => {
   throw new Error("Not connected to a server.");
 };
 
+export interface ComposerPlace {
+  server: string;
+  thread?: string;
+  project?: string;
+}
+
 export class Composer {
   constructor(_server: string, _thread: string | null, _project: string | null) {}
   static chatLink = (thread: string, title: string) => `[${title}](vanish-context://v1/thread/thread_${thread})`;
+  static handOver = (_from: ComposerPlace, _to: ComposerPlace) => {};
+  static dropFiles = (_place: ComposerPlace) => {};
   close: () => void = () => {};
-  status: () => ComposerStatus = () => ({ connected: false, blocked: null, started: false });
+  status: () => ComposerStatus = () => ({ connected: false, server: "", givenUp: false, blocked: null, started: false });
   onStatus: (listener: (value: ComposerStatus) => void) => () => void = none;
   turn: () => ComposerTurn = () => ({ phase: "idle", runId: null, canSteer: false, stopTimedOut: false, canResume: false });
   onTurn: (listener: (value: ComposerTurn) => void) => () => void = none;
@@ -362,15 +384,20 @@ export class Composer {
   setSelection: (selection: ComposerModelSelection) => Promise<void> = idle;
   setRuntimeMode: (mode: ComposerRuntimeMode) => Promise<void> = idle;
   setInteractionMode: (mode: ComposerInteractionMode) => Promise<void> = idle;
+  leastBusy: () => Promise<string | null> = async () => null;
   moveTo: (server: string, project: string | null) => void = () => {};
-  history: (before: number) => string | null = () => null;
-  attach: (files: (ComposerFile)[]) => Promise<string> = idle;
+  history: (before: number) => Promise<string | null> = async () => null;
+  modeLimits: () => Promise<(ComposerModeLimit)[]> = async () => [];
+  attach: (files: (ComposerFile)[], resize: boolean) => Promise<string> = idle;
   detach: (id: string) => void = () => {};
   retryAttachment: (id: string) => void = () => {};
   hasKey: (text: string) => boolean = () => false;
+  onlyKey: (text: string) => ComposerPastedKey | null = () => null;
+  pastedChat: (text: string) => string | null = () => null;
+  skillText: (name: string) => Promise<string> = idle;
   secure: (text: string) => Promise<string> = idle;
   storeSecret: (name: string, value: string) => Promise<string> = idle;
-  suggest: (marker: ComposerSuggestionMarker, query: string, atStart: boolean) => Promise<(ComposerSuggestion)[]> = idle;
+  suggest: (marker: ComposerSuggestionMarker, query: string, atStart: boolean, skills: boolean) => Promise<(ComposerSuggestion)[]> = idle;
   send: (message: ComposerMessage) => Promise<ComposerChat> = idle;
   stop: () => Promise<void> = idle;
   resume: () => Promise<void> = idle;
@@ -386,12 +413,27 @@ export class Composer {
   answerSecret: (request: string, values: Record<string, string> | null) => Promise<void> = idle;
   answerHandoff: (request: string, environmentId: string | null, projectId: string | null) => Promise<void> = idle;
   act: (notice: string, action: string | null) => Promise<void> = idle;
+  nextPrompt: () => string | null = () => null;
+  onNextPrompt: (listener: (value: string | null) => void) => () => void = none;
+  dismissNextPrompt: () => void = () => {};
   setGoal: (action: ComposerGoalAction) => Promise<void> = idle;
-  stash: (text: string) => Promise<void> = idle;
+  stash: (text: string) => Promise<string | null> = async () => null;
   unstash: (id: string) => Promise<string> = idle;
   dropStashed: (id: string) => Promise<void> = idle;
   startSideChat: (text: string) => Promise<ComposerChat> = idle;
   fork: () => Promise<ComposerChat> = idle;
 }
 
-export const NewChats = { id: (server: string, project: string | null) => `next-${server}-${project ?? ""}` };
+const nextIds = new Map<string, string>();
+const nextOf = (server: string, project: string | null) => `${server}-${project ?? ""}`;
+export const NewChats = {
+  id(server: string, project: string | null) {
+    const of = nextOf(server, project);
+    if (!nextIds.has(of)) nextIds.set(of, `next-${of}${nextIds.size > 0 ? `-${nextIds.size}` : ""}`);
+    return nextIds.get(of)!;
+  },
+  handOver(server: string, from: string | null, to: string | null) {
+    nextIds.set(nextOf(server, to), this.id(server, from));
+    nextIds.delete(nextOf(server, from));
+  },
+};

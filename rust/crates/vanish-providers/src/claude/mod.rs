@@ -1,5 +1,5 @@
 //! One Claude account: its folder, how it is doing, its models, commands and skills. Everything is
-//! asked of the user's own `claude`. Replaces `ClaudeProvider.ts` and `ClaudeDriver.ts`.
+//! asked of the user's own `claude`.
 
 pub(crate) mod launch;
 mod signed_in;
@@ -616,6 +616,9 @@ impl ClaudeAccount {
                         "Timed out after {}s while checking Claude account status.",
                         self.limit(REPORT_LIMIT).as_secs()
                     ),
+                    ReportError::Host(why @ (HostError::NotInstalled | HostError::NoGlibc)) => {
+                        why.to_string()
+                    }
                     _ => "Claude Agent CLI failed while checking account status.".to_owned(),
                 });
                 return provider;

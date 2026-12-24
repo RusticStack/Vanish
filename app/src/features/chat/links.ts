@@ -2,7 +2,7 @@
 import type { AuxClickEvent, PressEvent } from "nsh";
 import { ChatLinks, ChatPulls, type ChatFileLink } from "vanish-native";
 import { openDiff, openFavorite, openFile } from "../../shell/files";
-import { parseLink } from "../../shell/links";
+import { openVanishLink } from "../../shell/prompt-links";
 import { client, navigate, openSurface, setting, type ChatRef } from "../../shell/api";
 import type { MenuEntry } from "../../ui";
 import { assetAt, isPicture, isWebPage } from "./assets";
@@ -30,11 +30,7 @@ export function openLink(view: ChatView, url: string, editor = false) {
     else void openWeb(url);
     return;
   }
-  const route = parseLink(url);
-  if (route) {
-    navigate(route);
-    return;
-  }
+  if (openVanishLink(url)) return;
   const file = ChatLinks.fileLink(url);
   if (file) openPlace(view, file, editor);
 }
