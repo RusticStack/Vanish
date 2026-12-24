@@ -1,12 +1,13 @@
 //! What our logic makes of a case, in the shape the original's answers are printed in.
 
 use serde_json::{Value, json};
+use vanish_client::contracts::DateTimeUtc;
 use vanish_client::sidebar::drop::{self, Drag};
 use vanish_client::sidebar::search::{self, Messages};
 use vanish_client::sidebar::snooze::{self, Clock, Custom, Unit, Zone};
 use vanish_client::sidebar::{
-    Commands, Dot, List, ListOptions, Look, PullRequestState, Row, RowBody, RowStatus, Section,
-    ThreadRow, after_parking, build, menu, projects,
+    Commands, Dot, List, ListOptions, Look, Plan, PullRequestState, Row, RowBody, RowStatus,
+    Section, ThreadRow, after_parking, build, menu, projects,
 };
 use vanish_client::{ChatKey, ServerKey, ThreadCommand};
 
@@ -258,9 +259,18 @@ fn sent(commands: &Commands) -> Value {
         .map(|(chat, command)| {
             let (name, value) = match command {
                 ThreadCommand::Settle => ("settle", Value::Null),
-                ThreadCommand::Unsettle { .. } => ("unsettle", Value::Null),
+                ThreadCommand::Unsettle {
+                    restore_unsettled_at: at,
+                } => (
+                    "unsettle",
+                    json!(at.flatten().map(DateTimeUtc::epoch_millis)),
+                ),
                 ThreadCommand::Unpin => ("unpin", Value::Null),
                 ThreadCommand::Unsnooze => ("wake", Value::Null),
+                ThreadCommand::Snooze { until } => ("snooze", json!(until.epoch_millis())),
+                ThreadCommand::Visit { visited_at, .. } => {
+                    ("visit", json!(visited_at.epoch_millis()))
+                }
                 ThreadCommand::Pin { order_key } => ("pin", json!(order_key)),
                 ThreadCommand::ReorderPinned { order_key } => ("reorder-pinned", json!(order_key)),
                 ThreadCommand::ReorderActive { order_key } => ("reorder-active", json!(order_key)),
@@ -282,8 +292,8 @@ fn drags(case: &Case, list: &List) -> Value {
                 lower: drag["lower"].as_bool().unwrap(),
             };
             let target = drop::target(&case.servers, &case.options, list, seen);
-            let commands = drop::commands(&case.servers, &case.options, list, seen);
-            assert!(target.is_some() || commands.is_empty());
+            let plan = drop::commands(&case.servers, &case.options, list, seen);
+            assert!(target.is_some() || plan == Plan::default());
             json!({
                 "dragged": seen.dragged,
                 "over": seen.over,
@@ -291,7 +301,8 @@ fn drags(case: &Case, list: &List) -> Value {
                 "drop": target.map(|target| json!({
                     "section": section(target.section),
                     "group": target.group.as_deref(),
-                    "commands": sent(&commands),
+                    "commands": sent(&plan.commands),
+                    "undo": sent(&plan.undo),
                 })),
             })
         })

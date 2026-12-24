@@ -18,8 +18,68 @@ test("settling the open thread moves on to the next one, and undo brings it back
   await app.waitFor("role:header[Fix the flaky upload test]");
   await app.keyboard.press("mod+shift+s");
   await app.waitFor("role:header[Add rate limits to the public routes]");
-  await app.press("undo");
-  await app.waitUntil(() => !app.shows("undo"));
+  await app.waitFor("Settled,");
+  await app.press("role:button[Undo]");
+  await app.waitUntil(() => !app.shows("role:button[Undo]"));
+  await app.waitFor("role:button[Fix the flaky upload test]");
+});
+
+test("the undo keys take a settle back also from the message field, until something is typed there", async () => {
+  const app = await start();
+  await app.press("role:button[Fix the flaky upload test]");
+  await app.waitFor("role:header[Fix the flaky upload test]");
+  await app.keyboard.press("mod+shift+s");
+  await app.waitFor("Settled,");
+  await app.type("label:Message", "");
+  await app.keyboard.press("mod+z");
+  await app.waitUntil(() => !app.shows("Settled,"));
+  await app.waitFor("role:button[Fix the flaky upload test]");
+  await app.press("role:button[Fix the flaky upload test]");
+  await app.keyboard.press("mod+shift+s");
+  await app.waitFor("Settled,");
+  await app.type("label:Message", "Next");
+  await app.keyboard.press("mod+z");
+  expect(app.shows("Settled,")).toBe(true);
+});
+
+test("the arrow keys go from row to row, and over a heading they fold and unfold", async () => {
+  const app = await start();
+  await app.waitFor("role:button[Settled]");
+  await app.keyboard.press("f6");
+  await app.keyboard.press("end");
+  await app.keyboard.press("right");
+  await app.waitFor("role:button[Ideas for the release notes]");
+  // Into the shelf, back to its heading, and closed again.
+  await app.keyboard.press("right");
+  await app.keyboard.press("left");
+  await app.keyboard.press("left");
+  await app.waitFor("role:button[Ideas for the release notes]", { state: "gone" });
+  await app.keyboard.press("home");
+  await app.keyboard.press("down");
+  await app.keyboard.press("enter");
+  await app.waitFor("role:header[Fix the flaky upload test]");
+});
+
+test("a shortcut goes back to the chat before, and shows the last ones while Ctrl stays down", async () => {
+  const app = await start();
+  await app.press("role:button[Refactor the event queue]");
+  await app.press("role:button[Fix the flaky upload test]");
+  await app.press("role:button[Write the setup guide]");
+  await app.waitFor("role:header[Write the setup guide]");
+  await app.keyboard.press("mod+k");
+  await app.type("label:Commands", ">previous thread again");
+  await app.keyboard.press("enter");
+  await app.waitFor("role:header[Fix the flaky upload test]");
+});
+
+test("Ctrl+N asks for the project while there are several", async () => {
+  const app = await start();
+  await app.press("role:button[Refactor the event queue]");
+  await app.keyboard.press("mod+n");
+  await app.waitFor("C:/work/paper-lantern");
+  await app.keyboard.press("escape");
+  await app.keyboard.press("mod+shift+n");
+  await app.waitFor("role:header[New thread]");
 });
 
 test("search narrows the list to the threads whose title matches", async () => {
@@ -42,7 +102,7 @@ test("the settle button drawn over other rows settles them all", async () => {
   await app.waitFor("Settled 3,");
   await app.waitUntil(() => !app.shows("Input"));
   expect(app.shows("Failed")).toBe(true);
-  await app.press("undo");
+  await app.press("role:button[Undo]");
   await app.waitFor("Input");
 });
 
@@ -155,6 +215,32 @@ test("the project filter goes by keyboard: arrows, Enter, and the pin shortcut f
   await app.waitFor("role:button[Refactor the event queue]");
 });
 
+test("the title of a chat opens its menu, and a double click renames it", async () => {
+  const app = await start();
+  await app.press("role:button[Refactor the event queue]");
+  await app.press("label:Thread actions for Refactor the event queue");
+  await app.press("role:menuitem[Auto-settle behavior]");
+  await app.press("role:menuitemcheckbox[Never]");
+  await app.press("label:Thread actions for Refactor the event queue");
+  await app.press("role:menuitem[New thread on refactor/queue]");
+  await app.waitFor("role:header[New thread]");
+  await app.waitFor("Current worktree");
+  await app.press("role:button[Refactor the event queue]");
+  const title = "label:Thread actions for Refactor the event queue";
+  await Promise.all([app.press(title), app.press(title)]);
+  await app.type("label:Thread title", "Ring buffer");
+  await app.keyboard.press("enter");
+  await app.waitFor("role:header[Ring buffer]");
+});
+
+test("a fork leads back to the chat it came from", async () => {
+  const app = await start({ width: 1280 });
+  await app.press("role:button[Refactor the event queue]");
+  await app.press("role:button[Deploy script for the staging server]");
+  await app.press("role:link[Forked from Refactor the event queue]");
+  await app.waitFor("role:header[Refactor the event queue]");
+});
+
 test("the notice about a short computer leads to its largest agent, and goes when it is dismissed", async () => {
   const app = await open("./sample-app.tsx", { platform: "windows", width: 1100, height: 780, storage: settled });
   const notice = "role:button[2 machines need attention]";
@@ -165,4 +251,88 @@ test("the notice about a short computer leads to its largest agent, and goes whe
   await app.press(notice);
   await app.press("role:button[Until it clears]");
   await app.waitFor(notice, { state: "gone" });
+});
+
+test("files dropped on a thread go into its message, and a dropped folder becomes a project", async () => {
+  const app = await start();
+  await app.waitFor("role:button[Fix the flaky upload test]");
+  await app.dropFiles("role:button[Fix the flaky upload test]", ["file:///C:/work/trace.log"]);
+  await app.waitFor("role:header[Fix the flaky upload test]");
+  await app.waitFor("trace.log");
+  await app.dropFiles("role:button[Settled]", ["file:///C:/work/trace.log"]);
+  await app.waitFor("Only folders can be added as projects");
+  await app.dropFiles("role:button[Settled]", ["file:///C:/work/lighthouse"]);
+  await app.waitFor("What should we build in");
+});
+
+test("a thread with an unsent message is marked in the list until that is thrown away", async () => {
+  const app = await start();
+  await app.press("role:button[Fix the flaky upload test]");
+  await app.type("label:Message", "Also look at the retries");
+  expect(app.shows("label:Unsent text")).toBe(false);
+  await app.press("role:button[Add rate limits to the public routes]");
+  await app.waitFor("label:Unsent text");
+  await app.hover("role:button[Fix the flaky upload test]");
+  await app.press("label:Discard draft");
+  await app.waitFor("label:Unsent text", { state: "gone" });
+  await app.press("role:button[Undo]");
+  await app.waitFor("label:Unsent text");
+});
+
+test("news about the program of an agent stays above the footer until it is dismissed", async () => {
+  const app = await open("./sample-app.tsx", { platform: "windows", width: 1100, height: 780, storage: settled });
+  await app.waitFor("Codex needs an update to work");
+  await app.press("role:button[Dismiss]");
+  await app.waitFor("Claude 2.1.9 is available");
+  await app.press("role:button[Claude 2.1.9 is available]");
+  await app.waitFor("Claude 2.1.9 is available", { state: "gone" });
+});
+
+test("selected threads go together into a message, and Escape ends the selection from anywhere", async () => {
+  const app = await start();
+  await app.press("role:button[Fix the flaky upload test]");
+  await app.keyboard.down("ctrl");
+  await app.press("role:button[Refactor the event queue]");
+  await app.press("role:button[Add rate limits to the public routes]");
+  await app.keyboard.up("ctrl");
+  await app.drag("role:button[Refactor the event queue]", "id:composer");
+  await app.waitUntil(() => /Refactor the event queue.*Add rate limits to the public routes/.test(app.value("label:Message") ?? ""));
+  // A menu over them closes first.
+  await app.rightClick("role:button[Refactor the event queue]");
+  await app.waitFor("Settle (2)");
+  await app.keyboard.press("escape");
+  await app.waitFor("Settle (2)", { state: "gone" });
+  await app.rightClick("role:button[Refactor the event queue]");
+  await app.waitFor("Settle (2)");
+  await app.keyboard.press("escape");
+  await app.waitFor("Settle (2)", { state: "gone" });
+  await app.keyboard.press("escape");
+  await app.rightClick("role:button[Refactor the event queue]");
+  // Only one thread can be renamed.
+  await app.waitFor("Rename…");
+});
+
+test("a new thread leaves the one being written in the list, and each opens again with all it has", async () => {
+  const app = await start();
+  const written = () => app.value("label:Message") ?? "";
+  await app.type("label:Message", "Draw the map");
+  await app.dropFiles("id:composer", ["file:///C:/work/map.png"]);
+  await app.waitFor("map.png");
+  await app.keyboard.press("mod+shift+n");
+  await app.waitUntil(() => written() === "");
+  expect(app.shows("map.png")).toBe(false);
+  await app.type("label:Message", "Count the boats");
+  await app.press("role:button[Draft: Draw the map]");
+  await app.waitUntil(() => written() === "Draw the map");
+  await app.waitFor("map.png");
+  await app.press("role:button[Draft: Count the boats]");
+  await app.waitUntil(() => written() === "Count the boats");
+  expect(app.shows("map.png")).toBe(false);
+  // Thrown away and taken back, it still has its file.
+  await app.hover("role:button[Draft: Draw the map]");
+  await app.press("label:Discard draft");
+  await app.waitFor("role:button[Draft: Draw the map]", { state: "gone" });
+  await app.press("role:button[Undo]");
+  await app.press("role:button[Draft: Draw the map]");
+  await app.waitFor("map.png");
 });

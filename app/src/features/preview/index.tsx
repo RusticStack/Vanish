@@ -1,6 +1,6 @@
 // The browser: pages of a browser that runs on the server, in the right panel and floating over the chat.
 import { untracked, View } from "nsh";
-import { provideKeyContext, registerCommands, activateSurface, chatHomes, homeKey, openSurface, panel, setPanelOpen, type ChatHome, type ChatProps, type PanelProps } from "../../shell/api";
+import { provideKeyContext, registerCommands, activateSurface, chatHomes, chatsBeside, homeKey, openSurface, panel, setPanelOpen, type ChatHome, type ChatProps, type ChatRef, type PanelProps } from "../../shell/api";
 import { Spinner } from "../../ui";
 import { Panel } from "./panel";
 import { Players } from "./player";
@@ -33,11 +33,24 @@ function toggle() {
   setPanelOpen(true);
 }
 
+/** The browser of a side chat: what its agent opens floats over the chat it is beside. */
+function Beside(props: { of: string; chat: ChatRef; project: string | null }) {
+  const session = untracked(() => startSession({ key: props.of, chat: props.chat, server: props.chat.server, thread: props.chat.thread, project: props.project }, "beside"));
+  return <Players session={session} />;
+}
+
 function Host(props: { home: ChatHome }) {
   const session = startSession(untracked(() => props.home));
   provideKeyContext("previewOpen", () => panel().open && panel().surfaces.some((surface) => surface.id === panel().active && surface.kind === "preview"));
   registerCommands([{ id: "preview.toggle", title: "Toggle browser", icon: "globe", run: toggle }]);
-  return <Players session={session} />;
+  return (
+    <>
+      <Players session={session} />
+      <Each of={chatsBeside()} key={(chat) => `${chat.server}/${chat.thread}`}>
+        {(chat) => <Beside of={session.home.key} chat={chat()} project={session.home.project} />}
+      </Each>
+    </>
+  );
 }
 
 /** The browser of the chat on screen, for as long as it is: follows its tabs and lets one float over it. */
@@ -56,7 +69,10 @@ export function openInBrowser(url: string): boolean {
   const here = untracked(session);
   if (!here) return false;
   void here.open({ url }).then((tab) => {
-    if (tab) showInPanel(here.home, tab, url.replace(/^https?:\/\//, ""));
+    if (tab) showInPanel(here.home, tab, url.replace(/^https?:\/\//, "").replace(/^\/api\/assets\/.*\//, ""));
   });
   return true;
 }
+
+/** Where the browser of the chat on screen runs, also of one that is not sent yet. Reactive. */
+export const browserServer = () => session()?.home.server ?? null;

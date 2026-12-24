@@ -6,10 +6,9 @@ use std::ops::ControlFlow;
 
 use crate::package::{Package, Token, attribute, of_kind};
 use crate::table::Table;
-use crate::{Error, Text};
+use crate::{Error, MAX_COLUMNS, MAX_TEXT, Text};
 
 const MAX_ROWS: usize = 10_000;
-const MAX_COLUMNS: usize = 512;
 const MAX_CELLS: usize = 200_000;
 
 /// `BC12` is column 54 (from 0).
@@ -230,6 +229,8 @@ struct Cell {
 struct Sheet {
     rows: Vec<(usize, Vec<(usize, String)>)>,
     cells: usize,
+    /// Of the texts of all cells: one shared text can be in each of them.
+    length: usize,
     is_cut: bool,
     has_empty_formulas: bool,
 }
@@ -246,7 +247,9 @@ impl Sheet {
         for column in 0..=last {
             table.cell(&column_name(column));
         }
-        for (row, cells) in &self.rows {
+        // More would be cut anyway.
+        let rows = MAX_TEXT / (last + 2) + 1;
+        for (row, cells) in self.rows.iter().take(rows) {
             table.row();
             table.cell(&row.to_string());
             let mut next = 0;
@@ -302,13 +305,19 @@ fn sheet(package: &mut Package<impl Read + Seek>, part: &str, book: &Book) -> Re
                 if cell.column >= MAX_COLUMNS {
                     sheet.is_cut = true;
                 } else if cell.has_value && !text.is_empty() {
+                    sheet.cells += 1;
+                    sheet.length += text.len();
                     cells.push((cell.column, text));
+                }
+                if sheet.length > MAX_TEXT || sheet.cells >= MAX_CELLS {
+                    sheet.is_cut = true;
+                    sheet.rows.push((row, std::mem::take(&mut cells)));
+                    return ControlFlow::Break(());
                 }
             }
             Token::Close("row") if !cells.is_empty() => {
-                sheet.cells += cells.len();
                 sheet.rows.push((row, std::mem::take(&mut cells)));
-                if sheet.rows.len() >= MAX_ROWS || sheet.cells >= MAX_CELLS {
+                if sheet.rows.len() >= MAX_ROWS {
                     sheet.is_cut = true;
                     return ControlFlow::Break(());
                 }

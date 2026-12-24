@@ -26,6 +26,8 @@ pub const VANISH_TOOLS: &[&str] = &[
     "vanish_thread_update",
     "vanish_thread_send",
     "vanish_thread_wait",
+    "vanish_thread_handoff",
+    "vanish_environment_links",
     "vanish_thread_interrupt",
     "vanish_thread_search",
     "vanish_thread_configure",

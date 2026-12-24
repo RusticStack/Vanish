@@ -19,11 +19,15 @@ const orders = Array.from({ length: 200 }, (_, i) => `<article><h2>Order ${i + 1
 const pages = {
   "/": page("Harbor", '<h1>Harbor</h1><p><a href="/orders">All orders</a></p><form action="/found"><input name="q" aria-label="Search" placeholder="Search"> <button>Find</button></form><p><button onclick="document.title = prompt(\'Name the ship\') ?? \'Nothing\'">Name</button></p>'),
   "/orders": page("Orders", `<h1>Orders</h1>${orders}`),
+  "/quay": page("Quay", '<a href="/orders" style="display:block;height:90vh">To the orders</a>'),
+  "/later": page("Later", "<h1>Later</h1>"),
   // The page scrolls by itself, a step with every frame it draws.
   "/moving": page("Moving", `<h1>Moving</h1>${orders}<script>let y = 0;const step = () => { y = (y + 8) % 12000; scrollTo(0, y); requestAnimationFrame(step); };step();</script>`),
 };
 const site = createServer((request, response) => {
   const url = new URL(request.url, "http://localhost");
+  // Somebody else opens a page in the chat, two seconds after this one was asked for.
+  if (url.pathname === "/later") setTimeout(() => server.call("preview.open", { threadId: "thread-harbor", url: "http://localhost:47632/orders", runtime: "server", reveal: true }).catch(console.error), 2000);
   const body = url.pathname === "/found" ? page(`Found ${url.searchParams.get("q")}`, "<h1>Found</h1>") : pages[url.pathname];
   response.writeHead(body ? 200 : 404, { "content-type": "text/html; charset=utf-8" }).end(body ?? page("Nothing", "Nothing here"));
 });
@@ -32,8 +36,9 @@ await new Promise((go, fail) => site.once("error", fail).listen(47632, "127.0.0.
 const server = await serve(here, program);
 let result = 1;
 try {
-  await server.project("harbor", here.repository("harbor", { "README.md": "# Harbor\n" }));
+  await server.project("harbor", here.repository("harbor", { "README.md": "# Harbor\n", "berths.html": page("Berths", "<h1>Berths</h1><p>Four are free.</p>") }));
   await server.chat("thread-harbor", "harbor", "Look at the harbor", { branch: "main" });
+  await server.chat("thread-crews", "harbor", "Look at the crews", { branch: "main" });
   console.log(`server ${server.url}, process ${server.pid}`);
   result = await test("BrowserLive.test.tsx", server, options);
 } finally {

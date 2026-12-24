@@ -6,7 +6,7 @@ use tokio::io::AsyncWriteExt;
 use vanish_rpc::ws::{Compression, Message, WebSocket};
 
 use super::*;
-use crate::preview::wire::{Controller, FromServer, FromViewer};
+use crate::preview::wire::{Controller, Found, FromServer, FromViewer};
 use crate::preview::{
     BrowserTab, Button, Hand, Link, Modifiers, Point, TabEvent, address, viewport,
 };
@@ -250,6 +250,15 @@ fn a_page_that_was_replaced_comes_back_and_one_that_is_gone_does_not() {
             TabEvent::Copied("copied".to_owned())
         ]
     );
+
+    let found = |query: &str| {
+        let query = query.to_owned();
+        FromServer::Found(Found { query, count: 3, at: 1, more: false })
+    };
+    tell(&fake, &found("ab"));
+    until("the matches", || tab.state().found.is_some_and(|found| found.count == 3));
+    tell(&fake, &found(""));
+    until("the end of the search", || tab.state().found.is_none());
 
     push(&fake, ToViewer::Close(1012, ""));
     until("the next connection", || count(&fake, "open") == 2);

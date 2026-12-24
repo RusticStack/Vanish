@@ -8,7 +8,7 @@ import { LiveScreen, NotReady, useScreen } from "./screen";
 import { KIND, type Session } from "./state";
 
 function Player(props: { session: Session; device: Device }) {
-  const { home, id } = untracked(() => ({ home: props.session.home, id: props.device.id }));
+  const { home, beside, id } = untracked(() => ({ home: props.session.home, beside: props.session.beside, id: props.device.id }));
   const screen = useScreen();
   return (
     <FloatingFrame
@@ -18,7 +18,7 @@ function Player(props: { session: Session; device: Device }) {
       title={props.device.name}
       icon="smartphone"
       ratio={screen.ratio()}
-      onPanel={() => showInPanel(home, KIND, id, untracked(() => props.device.name))}
+      onPanel={beside ? undefined : () => showInPanel(home, KIND, id, untracked(() => props.device.name))}
       bar={
         <View class="h-7 flex-row items-center justify-center gap-2" role="toolbar" accessibilityLabel="Device controls">
           {buttons.map(({ button, label, icon }) => (

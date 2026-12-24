@@ -1,6 +1,5 @@
 //! One Antigravity account: a folder of Google's own `agy`, how it is doing, and what its sessions
-//! say about models, modes and commands. Replaces `AntigravityProvider.ts`, `AntigravityDriver.ts`
-//! and the settings part of `antigravityAuthSupport.ts`.
+//! say about models, modes and commands.
 //!
 //! A check only asks for the version. Who is signed in and which models there are is known once a
 //! session has started, because `agy` tells nothing without one.

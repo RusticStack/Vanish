@@ -387,6 +387,7 @@ literal!(
 );
 literal!(OrcaError, "OrcaError");
 literal!(QuitEffectsError, "QuitEffectsError");
+literal!(PeersPassOnError, "PeersPassOnError");
 literal!(OrchestratorMcpFailure, "OrchestratorMcpFailure");
 literal!(Output, "output");
 literal!(PastedText, "pasted-text");

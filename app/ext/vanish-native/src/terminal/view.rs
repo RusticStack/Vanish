@@ -571,6 +571,21 @@ impl View {
         self.change(|screen| screen.scroll_by(if older { -rows } else { rows }));
     }
 
+    /// Goes to the oldest or the newest output unless a program has the screen to itself.
+    fn reach(&self, oldest: bool, bytes: &KeyBytes) {
+        let modes = self.modes();
+        if modes.alternate_screen {
+            return self.send(bytes.encode(modes));
+        }
+        self.change(|screen| {
+            if oldest {
+                screen.scroll_to(0);
+            } else {
+                screen.scroll_to_end();
+            }
+        });
+    }
+
     fn bind_keys(self: &Rc<Self>) {
         let bind = |keys: &str, run: KeyAction| {
             let view = self.clone();
@@ -600,6 +615,8 @@ impl View {
                 "ctrl+v" if os() == Os::Windows => bind(&keys, Box::new(Self::paste)),
                 "shift+pageup" => bind(&keys, Box::new(move |view| view.page(true, &bytes))),
                 "shift+pagedown" => bind(&keys, Box::new(move |view| view.page(false, &bytes))),
+                "ctrl+shift+home" => bind(&keys, Box::new(move |view| view.reach(true, &bytes))),
+                "ctrl+shift+end" => bind(&keys, Box::new(move |view| view.reach(false, &bytes))),
                 _ => bind(
                     &keys,
                     Box::new(move |view| view.send(bytes.encode(view.modes()))),
@@ -617,6 +634,12 @@ impl View {
         for keys in ["ctrl+shift+v", "shift+insert"] {
             bind(keys, Box::new(Self::paste));
         }
+        bind(
+            "ctrl+shift+a",
+            Box::new(|view| {
+                view.change(Screen::select_all);
+            }),
+        );
         bind(
             "ctrl+shift+f",
             Box::new(|view| view.cx.emit(TerminalViewEvent::FindRequest)),

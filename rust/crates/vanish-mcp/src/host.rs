@@ -12,6 +12,7 @@ use vanish_core::dispatch::launch::LaunchHost;
 use vanish_core::model::BoxFuture;
 use vanish_github::pull::{PullRef, PullRequest};
 
+use crate::elsewhere::Others;
 use crate::token::Origin;
 
 /// How new the accounts' states must be.
@@ -128,6 +129,11 @@ pub trait Host: Send + Sync + 'static {
 
     /// `None`: agents are offered no devices.
     fn devices(&self) -> Option<&dyn Devices> {
+        None
+    }
+
+    /// The user's other computers. `None`: this server cannot reach any.
+    fn others(&self) -> Option<&dyn Others> {
         None
     }
 

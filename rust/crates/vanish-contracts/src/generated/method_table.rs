@@ -400,6 +400,10 @@ SubscribeCommandOutput = "orchestration.subscribeCommandOutput", Stream, Orchest
 SubscribePromptSuggestion = "orchestration.subscribePromptSuggestion", Stream, OrchestrationV2SubscribePromptSuggestionInput => Option<OrchestrationV2PromptSuggestion>, Never;
 /// `server.getQuitEffects`
 ServerGetQuitEffects = "server.getQuitEffects", Unary, Empty => QuitEffects, QuitEffectsError;
+/// `peers.offer`: sends nothing.
+PeersOffer = "peers.offer", Stream, PeersOfferInput => Empty, Never;
+/// `peers.passOn`
+PeersPassOn = "peers.passOn", Unary, PeersPassOnInput => Empty, PeersPassOnError;
 /// `orca.scan`
 OrcaScan = "orca.scan", Unary, Empty => OrcaScanResult, OrcaError;
 /// `orca.import`: ending the stream stops after the item at hand.

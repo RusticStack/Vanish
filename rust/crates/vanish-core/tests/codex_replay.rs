@@ -740,6 +740,7 @@ impl Replay {
             let config = CodexConfig {
                 instance_id: read(&json!("codex"), "instance").expect("instance"),
                 launch: Launch {
+                    launcher: Vec::new(),
                     binary: "codex".to_owned(),
                     home: None,
                     launch_args: String::new(),

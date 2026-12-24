@@ -13,6 +13,7 @@ use vanish_core::model::Error;
 use vanish_http::{Body, FromThisPc, PeerAddress, empty, json_response, read_body};
 use vanish_workflows::{HookHttpRequest, handle_hook};
 
+use crate::host::elsewhere;
 use crate::server::Server;
 
 /// The tools of agents.
@@ -70,6 +71,15 @@ pub(crate) async fn answer(server: Arc<Server>, request: Request<Incoming>) -> R
     }
     if path.starts_with(vanish_device_wire::PATH) {
         return crate::device::answer(server, request).await;
+    }
+    if path.starts_with(crate::ports::PATH) {
+        return crate::ports::answer(server, request).await;
+    }
+    if path == elsewhere::PATH {
+        return elsewhere::answer(server, request).await;
+    }
+    if path.starts_with(vanish_peers::PATH) {
+        return server.peers.answer(request).await;
     }
     if path.starts_with(vanish_http::ASSETS) || path.starts_with(UPLOADS) {
         return server.assets.answer(request).await;

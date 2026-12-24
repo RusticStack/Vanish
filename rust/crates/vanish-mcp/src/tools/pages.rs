@@ -1,4 +1,4 @@
-//! Pages an agent shows in its chat (`toolkits/html`, `HtmlRender.ts`).
+//! Pages an agent shows in its chat.
 
 use std::time::Duration;
 

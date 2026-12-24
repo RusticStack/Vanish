@@ -11,6 +11,7 @@ const ofFile = { scripts: [{ name: "Lint", command: "echo lint", icon: "lint" }]
 const logo = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path fill="#3a6df0" d="M0 0h8v8H0z"/></svg>';
 const harbor = place.repository("harbor", { "vanish.json": JSON.stringify(ofFile), "logo.svg": logo, "a.txt": "a\n" });
 place.git(harbor, "branch", "develop");
+place.put(place.at("home"), { ".claude.json": JSON.stringify({ mcpServers: { notes: { type: "stdio", command: "notes-mcp", args: ["--all"] } } }) });
 const lantern = place.repository("lantern", { "a.txt": "a\n" });
 
 const only = process.env.ONLY;

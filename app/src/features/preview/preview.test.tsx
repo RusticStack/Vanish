@@ -116,6 +116,57 @@ test("a note about the page waits in the composer", async () => {
   await gone(app, "role:group[Note about the page]");
   await app.waitFor("Make it larger");
   await app.screenshot(`${SHOTS}/note-in-message.png`);
+
+  // The next one goes out at once, with the first.
+  await app.press("role:button[Note about the page]");
+  await app.waitFor("Mark what the note is about");
+  await app.press("label:Picture of the page");
+  await app.waitFor("button.primary");
+  await app.press("role:button[Send now]");
+  await gone(app, "role:group[Note about the page]");
+  await gone(app, "Make it larger");
+});
+
+test("a text is found on the page, and its picture and video are taken along", async () => {
+  const app = await browsing();
+  await go(app, "localhost:5173");
+  await app.waitFor("You have control");
+  await app.press("label:Preview menu");
+  await app.press("Find on page");
+  await app.waitFor("label:Find");
+  await app.type("label:Find", "berth");
+  await app.waitFor("1 of 3");
+  await app.keyboard.press("enter");
+  await app.waitFor("2 of 3");
+  await app.keyboard.press("shift+enter");
+  await app.keyboard.press("shift+enter");
+  await app.waitFor("3 of 3");
+  await app.screenshot(`${SHOTS}/find.png`);
+  await app.type("label:Find", " number nine");
+  await app.waitFor("No results");
+  await app.keyboard.press("escape");
+  await gone(app, "label:Find");
+  await app.press("label:Add a picture of the page to the message");
+  await app.waitFor("browser-page.png");
+  await app.press("label:Preview menu");
+  await app.press("Record the page");
+  await app.waitFor("label:Stop recording");
+  await app.screenshot(`${SHOTS}/recording.png`);
+  await app.press("label:Stop recording");
+  await app.waitFor("Downloaded recording.webm");
+  await gone(app, "label:Stop recording");
+});
+
+test("a right click offers what the page has there", async () => {
+  const app = await browsing();
+  await go(app, "localhost:5173");
+  await app.waitFor("You have control");
+  await app.rightClick("label:Browser page");
+  await app.waitFor("Copy link");
+  await app.screenshot(`${SHOTS}/menu.png`);
+  await app.press("Open link in new tab");
+  await app.waitFor("Berth 1");
+  expect(app.shows("Copy link")).toBe(false);
 });
 
 test("a device keeps its size in the panel", async () => {
@@ -157,7 +208,23 @@ test("a closed panel leaves its page floating, and closing its tab ends the page
   await app.waitFor("Recently used");
 });
 
-test("links open in the browser of the app where the setting says", async () => {
+test("a page in its own window goes on there, and comes back over its chat", async () => {
+  const app = await browsing();
+  await go(app, "localhost:5173");
+  await app.waitFor("You have control");
+  await app.press("label:Float preview over chat");
+  await app.press("label:Open in its own window");
+  await app.waitUntil(() => app.windowIds().length === 2);
+  await gone(app, "label:Floating browser preview");
+  const id = app.windowIds()[1]!;
+  await app.wait(500);
+  await app.window(id).screenshot(`${SHOTS}/window.png`);
+  await app.press("label:Float over the chat again");
+  await app.waitUntil(() => app.windowIds().length === 1);
+  await app.waitFor("label:Floating browser preview");
+});
+
+test("the settings of the browser", async () => {
   const app = await start();
   await app.press("role:button[Settings]");
   await app.press("role:button[Browser]");

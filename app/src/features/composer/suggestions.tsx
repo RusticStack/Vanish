@@ -14,12 +14,13 @@ const icons: Record<SuggestionKind, IconName | null> = {
   file: "file",
   folder: "folder",
   thread: "message-square",
+  model: "bot",
   skill: "sparkles",
   command: null,
   app: null,
 };
 
-const nothing = { "@": "No matching files or folders.", $: "No matching skill.", "/": "No matching command." };
+const nothing = { "@": "Nothing found.", $: "No matching skill.", ":": "No matching skill.", "/": "No matching command." };
 
 /** What the typed word finds, and which of it is highlighted. */
 export function suggestions(data: () => Composing) {

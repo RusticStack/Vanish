@@ -2,13 +2,15 @@
 // the chat keep in step with them.
 import { cleanup, effect, signal, untracked, type Accessor } from "nsh";
 import { Devices, type Device, type DeviceChange, type DeviceFacts, type DeviceList, type DeviceOpened, type DeviceParts } from "vanish-native";
-import { attempt, draftKey, endFloat, floatFromPanel, floating, offerFiles, onPanelsOf, openSurface, panel, panelKey, reveal, setting, showInPanel, syncSurfaces, type ChatHome } from "../../shell/api";
+import { attempt, draftKey, endFloat, float, floatFromPanel, floating, offerFiles, onPanelsOf, openSurface, panel, panelKey, reveal, setting, showInPanel, syncSurfaces, type ChatHome } from "../../shell/api";
 import { toast } from "../../ui";
 
 export const KIND = "device";
 
 export interface Session {
   home: ChatHome;
+  /** Of a side chat: its devices only float, because the panel has those of the other. */
+  beside: boolean;
   list: Accessor<DeviceList>;
   find(device: string): Device | undefined;
   /** Looks for devices; false after a notice that it failed. */
@@ -33,7 +35,7 @@ export const session = () => sessions().find((item) => item.home.key === panelKe
 const closed = new Set<string>();
 
 /** Follows the devices of a chat while it is on screen. */
-export function startSession(home: ChatHome): Session {
+export function startSession(home: ChatHome, beside = false): Session {
   const devices = new Devices(home.server, home.thread);
   const list = signal(devices.now());
   const find = (device: string) => list().devices.find((item) => item.id === device);
@@ -44,6 +46,7 @@ export function startSession(home: ChatHome): Session {
 
   const session: Session = {
     home,
+    beside,
     list,
     find,
     refresh: () => attempt("Could not look for devices", devices.refresh()),
@@ -79,11 +82,13 @@ export function startSession(home: ChatHome): Session {
     // First, so that a device floats before it has a tab in the panel.
     for (const { device, byAgent } of news) {
       if (!byAgent) continue;
-      if (setting("browserAutoShowFloatingPreview")) reveal(home, KIND, device, false);
+      if (beside) {
+        if (setting("browserAutoShowFloatingPreview")) float(home, KIND, device);
+      } else if (setting("browserAutoShowFloatingPreview")) reveal(home, KIND, device, false);
       else showInPanel(home, KIND, device, nameOf(device));
     }
     for (const device of now.shown) expected.delete(device);
-    syncSurfaces(KIND, [...now.shown, ...expected].map((device) => ({ resource: device, title: nameOf(device) })));
+    if (!beside) syncSurfaces(KIND, [...now.shown, ...expected].map((device) => ({ resource: device, title: nameOf(device) })));
     const over = floating(home, KIND);
     if (over !== null && !now.shown.includes(over)) endFloat(home, KIND);
   };
@@ -94,6 +99,7 @@ export function startSession(home: ChatHome): Session {
   });
   list.set(devices.now());
   untracked(() => sync([]));
+  if (beside) return session;
 
   // Closing a tab of the panel takes the device out of the chat; it stays on.
   let placed: ReadonlySet<string> = new Set();

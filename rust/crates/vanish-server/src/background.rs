@@ -1,4 +1,5 @@
-//! Which background work is worth doing now: somebody has to be looking.
+//! Which background work is worth doing now: somebody has to be looking, and the computer must not
+//! be locked or save power, as far as the user wants that.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -25,10 +26,17 @@ struct Lease {
 }
 
 /// The windows that are open, by connection and client id.
-#[derive(Default)]
 pub(crate) struct Background {
     leases: Mutex<HashMap<(String, String), Lease>>,
     arrived: Notify,
+    computer: Box<dyn Fn() -> PowerState + Send + Sync>,
+}
+
+/// On a computer that is neither locked nor saves power.
+impl Default for Background {
+    fn default() -> Self {
+        Self::new(PowerState::default)
+    }
 }
 
 struct Preset {
@@ -125,6 +133,18 @@ impl Activity {
 }
 
 impl Background {
+    pub(crate) fn new(computer: impl Fn() -> PowerState + Send + Sync + 'static) -> Self {
+        Self {
+            leases: Mutex::default(),
+            arrived: Notify::new(),
+            computer: Box::new(computer),
+        }
+    }
+
+    pub(crate) fn computer(&self) -> PowerState {
+        (self.computer)()
+    }
+
     fn leases(&self) -> MutexGuard<'_, HashMap<(String, String), Lease>> {
         self.leases.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -176,12 +196,13 @@ impl Background {
     fn any(&self, settings: &ServerSettings, wants: impl Fn(&BackgroundScope) -> bool) -> bool {
         let activity = Activity::of(settings);
         let now = Instant::now();
-        self.leases().values().any(|lease| {
+        let is_wanted = self.leases().values().any(|lease| {
             lease.expires > now
                 && !(activity.pause_when_client_low_power && lease.low_power)
                 && (activity.always_when_open || lease.foreground)
                 && lease.scopes.iter().any(&wants)
-        })
+        });
+        is_wanted && !activity.pauses(self.computer())
     }
 
     /// Whether somebody looks at the Git status of `cwd`.
@@ -192,7 +213,8 @@ impl Background {
         )
     }
 
-    /// Whether anybody uses a client, so that its accounts and projects should be kept current.
+    /// Whether anybody uses a client, so that its accounts and projects should be kept current. Who
+    /// asks looks at the computer too.
     pub(crate) fn somebody_is_here(&self, settings: &ServerSettings) -> bool {
         let activity = Activity::of(settings);
         let now = Instant::now();
@@ -208,15 +230,16 @@ impl Background {
         self.arrived.notified().await;
     }
 
-    /// Whether any window is in front of somebody.
+    /// Whether any window is in front of somebody, on a computer that may work for it.
     pub(crate) fn somebody_looks(&self, settings: &ServerSettings) -> bool {
         let activity = Activity::of(settings);
         let now = Instant::now();
-        self.leases().values().any(|lease| {
+        let is_seen = self.leases().values().any(|lease| {
             lease.expires > now
                 && lease.foreground
                 && !(activity.pause_when_client_low_power && lease.low_power)
-        })
+        });
+        is_seen && !activity.pauses(self.computer())
     }
 }
 
@@ -262,6 +285,50 @@ mod tests {
         );
         background.report("one", report("/b", true));
         assert!(told().await);
+    }
+
+    #[test]
+    fn leaves_a_locked_or_saving_computer_alone() {
+        let computer = std::sync::Arc::new(Mutex::new(PowerState::default()));
+        let background = Background::new({
+            let computer = computer.clone();
+            move || *computer.lock().unwrap()
+        });
+        background.report("one", report("/a", true));
+        let works = |computer_is: PowerState, activity: serde_json::Value| {
+            *computer.lock().unwrap() = computer_is;
+            let settings = serde_json::json!({ "backgroundActivity": activity });
+            let settings = serde_json::from_value(settings).unwrap();
+            let looks = background.somebody_looks(&settings);
+            assert_eq!(background.wants_git_status(&settings, "/a"), looks);
+            looks
+        };
+        let profile = |name: &str| serde_json::json!({ "schemaVersion": 1, "profile": name });
+        let (mut locked, mut saves, mut battery) =
+            <(PowerState, PowerState, PowerState)>::default();
+        locked.locked = true;
+        saves.saves_power = true;
+        battery.on_battery = true;
+        for (computer_is, name, expected) in [
+            (locked, "balanced", false),
+            (locked, "performance", false),
+            (saves, "balanced", false),
+            (saves, "performance", true),
+            (battery, "balanced", true),
+            (battery, "battery-saver", false),
+        ] {
+            assert_eq!(
+                works(computer_is, profile(name)),
+                expected,
+                "{computer_is:?} {name}"
+            );
+        }
+        let own = serde_json::json!({
+            "schemaVersion": 1,
+            "profile": "custom",
+            "overrides": { "pauseWhenHostLocked": false },
+        });
+        assert!(works(locked, own));
     }
 
     #[test]

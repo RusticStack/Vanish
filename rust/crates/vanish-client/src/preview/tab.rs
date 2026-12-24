@@ -8,8 +8,8 @@ use parking_lot::{Mutex, MutexGuard};
 use tokio::sync::{Notify, watch};
 use vanish_contracts::PreviewStreamHostSetup;
 use vanish_preview_wire::stream::{
-    Controller, Dialog, FromServer, FromViewer, MouseAction, Note, NoteMarks, NoteTool, Pointer,
-    SelectMenu,
+    Controller, Dialog, Found, FromServer, FromViewer, MouseAction, Note, NoteMarks, NoteTool,
+    Place, Pointer, SelectMenu,
 };
 
 use crate::pictures::{Picture, Pool};
@@ -59,6 +59,10 @@ pub struct TabState {
     pub menu: Option<SelectMenu>,
     /// The note about the page that is being written, and its tool.
     pub note: Option<(NoteTool, NoteMarks)>,
+    /// What the search on the page found last.
+    pub found: Option<Found>,
+    /// The page is recorded for the user.
+    pub recording: bool,
     /// The browser loaded the page and draws nothing.
     pub stalled: bool,
 }
@@ -90,6 +94,12 @@ pub enum TabEvent {
     TakesText { x: f64, y: f64, editable: bool },
     /// The user finished a note about the page.
     Noted(Box<Note>),
+    /// What is where the user clicked with the right button.
+    Place(Place),
+    /// The picture of the page that was asked for, PNG or JPEG in base64.
+    Shot(String),
+    /// Why there is no picture or no video.
+    Failed(String),
 }
 
 /// The view's size and the most pixels it can show.
@@ -313,7 +323,9 @@ impl Inner {
     /// become one.
     pub fn push(&mut self, message: FromViewer) -> bool {
         let allowed = match message {
-            FromViewer::TakeControl => self.state.can_operate,
+            FromViewer::TakeControl | FromViewer::Shoot | FromViewer::Record { .. } => {
+                self.state.can_operate
+            }
             _ => self.state.is_ours(),
         };
         if !allowed || self.outgoing.len() >= WAITING_INPUT {
@@ -383,6 +395,7 @@ impl Inner {
                 if !state.is_ours() {
                     state.menu = None;
                     state.note = None;
+                    state.found = None;
                     self.outgoing.clear();
                 }
                 return !was_ours && self.state.is_ours();
@@ -422,6 +435,11 @@ impl Inner {
             }
             FromServer::Note { tool, marks } => state.note = tool.map(|tool| (tool, marks)),
             FromServer::Noted(note) => self.event(TabEvent::Noted(note)),
+            FromServer::Found(found) => state.found = Some(found).filter(|it| !it.query.is_empty()),
+            FromServer::Recording { on } => state.recording = on,
+            FromServer::Place(place) => self.event(TabEvent::Place(place)),
+            FromServer::Shot { picture } => self.event(TabEvent::Shot(picture)),
+            FromServer::Failed { message } => self.event(TabEvent::Failed(message)),
             // These are the connection's business.
             FromServer::FrameCapSupported
             | FromServer::HostSetup { .. }

@@ -24,11 +24,13 @@ mod feed;
 pub mod files;
 pub mod git;
 mod http;
+mod lend;
 mod mode;
 mod model;
 mod optimistic;
 pub mod panel;
 mod pictures;
+mod ports;
 pub mod preview;
 pub mod prompt_links;
 pub mod pull_requests;
@@ -60,6 +62,7 @@ pub use model::{
     ChatKey, ConnectionStatus, Failure, FailureReason, Id, Phase, ServerKey, ServerTarget, Stage,
     SyncStatus, Wake,
 };
+pub use ports::ForwardedPort;
 pub use reach::{Found, Reach, Trouble, is_tailnet};
 pub use shell::{ChatList, ProjectShell, Projects, ThreadShell, Threads};
 pub use snapshot::{ChatSnapshot, PendingMessage, ServerSnapshot};

@@ -1,10 +1,19 @@
 //! Linux: each agent and terminal in its own systemd scope under one memory-limited slice, so a
-//! runaway one is stopped before the server and sshd are. Mirrors `process/agentScope.ts`.
-//! Without a systemd user manager, commands only get their OOM score raised.
+//! runaway one is stopped before the server and sshd are.
+//!
+//! Without a systemd user manager that lives as long as the server, commands only get their OOM
+//! score raised. What an agent leaves behind is then found by the mark in its environment.
 
+use std::io;
+use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
+use rustix::process::{Pid, PidfdFlags, Signal, kill_process, pidfd_open};
+use tokio::io::Interest;
+use tokio::io::unix::AsyncFd;
 
 use super::run::{RunInput, RunOutput, TimeoutBehavior, run};
 use crate::types::Env;
@@ -18,6 +27,11 @@ const PARENT_PROPERTIES: [&str; 3] = ["CPUWeight=10", "IOWeight=10", "TasksMax=2
 const SCOPE_OPTIONS: [&str; 2] = ["--property=TimeoutStopSec=10s", "--property=Delegate=yes"];
 /// Keeps an emptied OOMPolicy=continue scope loaded until its OOM count has been read.
 const HOLD_SCRIPT: &str = "PATH=/usr/bin:/bin${PATH:+:$PATH} setsid sleep 2147483647 </dev/null >/dev/null 2>&1 &\nexec \"$@\"";
+/// Marks an agent and everything it starts: the server's slice and the agent's unit.
+const MARK: &str = "VANISH_AGENT";
+/// Before the others for agents. Each step replaces the last one, so this is the agent's own PID.
+const AGENT_SCRIPT: &str =
+    "VANISH_AGENT=$1\nexport VANISH_AGENT\nprintf %s \"$$\" >\"$2\"\nshift 2\n";
 const LAUNCH_SCRIPT: &str = "{ echo 300 >/proc/self/oom_score_adj; } 2>/dev/null\nexec \"$@\"";
 const SCOPED_LAUNCH_SCRIPT: &str = "{ echo 300 >/proc/self/oom_score_adj; } 2>/dev/null\n: \"${XDG_RUNTIME_DIR:=$1}\"\nexport XDG_RUNTIME_DIR\nshift\nexec \"$@\"";
 /// SD_MESSAGE_UNIT_OOMD_KILL, which the user manager logs for a unit systemd-oomd killed.
@@ -25,7 +39,13 @@ const OOMD_MESSAGE_ID: &str = "d989611b15e44c9dbf31e3c81256e4ed";
 const MAX_TRACKED_THREADS: usize = 500;
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 const POLL_ATTEMPTS: u32 = 20;
+/// How long the end of an agent may take to be explained. A busy computer needs seconds for it.
+const DIAGNOSIS_LIMIT: Duration = Duration::from_secs(10);
 const GIB: u64 = 1024 * 1024 * 1024;
+/// How long a launch may take until the agent's PID is known and it is in its scope.
+const LAUNCH_LIMIT: Duration = Duration::from_secs(30);
+/// What an agent leaves behind has this long to end by itself.
+const LEFTOVER_LIMIT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Default)]
 pub struct WrapInput {
@@ -53,6 +73,8 @@ struct Systemd {
     run: String,
     ctl: String,
     runtime_dir: String,
+    /// The control group of [`AGENT_SLICE`].
+    slice: String,
     oom_policy: bool,
 }
 
@@ -189,10 +211,186 @@ fn unit_name(name: &str) -> String {
     format!("vanish-{name}-{:08x}.scope", u32::from_le_bytes(random))
 }
 
+/// A user's manager ends with their last login session, and every scope in it. A server that
+/// somebody started over SSH goes on, so its agents must not depend on such a manager.
+fn manager_outlives(own_group: &str, lingers: bool) -> bool {
+    let below = |part: &str| part.starts_with("user@") && part.ends_with(".service");
+    lingers || own_group.trim().split('/').any(below)
+}
+
+fn user_lingers() -> bool {
+    let user = rustix::process::getuid().as_raw().to_string();
+    let accounts = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
+    let name = accounts.lines().find_map(|line| {
+        let mut fields = line.split(':');
+        let name = fields.next()?;
+        (fields.nth(1) == Some(user.as_str())).then_some(name)
+    });
+    // Accounts from a directory service are not in the file.
+    let name = name
+        .map(str::to_owned)
+        .or_else(|| std::env::var("USER").ok());
+    name.is_some_and(|name| Path::new("/var/lib/systemd/linger").join(name).exists())
+}
+
+/// The processes of this user whose mark starts so.
+fn marked(mark: &str) -> Vec<Pid> {
+    let start = format!("{MARK}={mark}");
+    std::fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let pid = Pid::from_raw(entry.file_name().to_str()?.parse().ok()?)?;
+            if pid == rustix::process::getpid() {
+                return None;
+            }
+            // Those of other users cannot be read.
+            let environment = std::fs::read(entry.path().join("environ")).ok()?;
+            let mut variables = environment.split(|byte| *byte == 0);
+            variables
+                .any(|variable| variable.starts_with(start.as_bytes()))
+                .then_some(pid)
+        })
+        .collect()
+}
+
+/// Ends the marked processes, asking first.
+async fn sweep(mark: String, patience: Duration) {
+    let signal = async |signal: Signal| {
+        let mark = mark.clone();
+        let found = tokio::task::spawn_blocking(move || marked(&mark)).await;
+        let found = found.unwrap_or_default();
+        for pid in &found {
+            let _ = kill_process(*pid, signal);
+        }
+        !found.is_empty()
+    };
+    if signal(Signal::TERM).await {
+        tokio::time::sleep(patience).await;
+        signal(Signal::KILL).await;
+    }
+}
+
+#[expect(
+    unsafe_code,
+    reason = "tokio has no safe way to wait for a file descriptor"
+)]
+fn watch(fd: OwnedFd) -> io::Result<AsyncFd<OwnedFd>> {
+    // SAFETY: an `OwnedFd` is open and stays the same for as long as the `AsyncFd` holds it.
+    Ok(unsafe { AsyncFd::register_with_interest(fd, Interest::READABLE) }?)
+}
+
+/// Waits without polling until a file of the system changes.
+struct Changes(AsyncFd<OwnedFd>);
+
+impl Changes {
+    fn of(path: &str) -> io::Result<Self> {
+        let inotify = inotify::init(CreateFlags::NONBLOCK | CreateFlags::CLOEXEC)?;
+        inotify::add_watch(&inotify, path, WatchFlags::MODIFY)?;
+        watch(inotify).map(Self)
+    }
+
+    async fn next(&self) {
+        loop {
+            let Ok(mut ready) = self.0.readable().await else {
+                return std::future::pending().await;
+            };
+            let read = ready.try_io(|watch| Ok(rustix::io::read(watch, &mut [0; 1024])?));
+            match read {
+                Ok(Ok(_)) => return,
+                Ok(Err(_)) => return std::future::pending().await,
+                Err(_) => {}
+            }
+        }
+    }
+}
+
+/// The PID an agent wrote as it started.
+async fn told(file: &Path) -> Option<Pid> {
+    let look = async {
+        loop {
+            // It can be there and still empty.
+            if let Ok(text) = std::fs::read_to_string(file)
+                && let Ok(pid) = text.parse()
+            {
+                return Pid::from_raw(pid);
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    };
+    let pid = tokio::time::timeout(LAUNCH_LIMIT, look)
+        .await
+        .ok()
+        .flatten();
+    let _ = std::fs::remove_file(file);
+    pid
+}
+
+/// Whether the system has already killed the process, or it ends by itself. One that ran out of
+/// memory is still listed for a while after its kill was counted.
+fn is_dying(pid: u32) -> bool {
+    const KILL: u64 = 1 << 8;
+    const PF_EXITING: u64 = 4;
+    let read = |file: &str| std::fs::read_to_string(format!("/proc/{pid}/{file}"));
+    let (Ok(status), Ok(stat)) = (read("status"), read("stat")) else {
+        return true;
+    };
+    let is_killed = ["SigPnd:", "ShdPnd:"].iter().any(|key| {
+        let signals = status.lines().find_map(|line| line.strip_prefix(key));
+        signals
+            .and_then(|signals| u64::from_str_radix(signals.trim(), 16).ok())
+            .is_some_and(|signals| signals & KILL != 0)
+    });
+    // The name before it may hold spaces and parentheses.
+    let flags = stat.rsplit_once(')').and_then(|(_, fields)| {
+        let flags = fields.split_whitespace().nth(6)?;
+        flags.parse::<u64>().ok()
+    });
+    is_killed || flags.is_some_and(|flags| flags & PF_EXITING != 0)
+}
+
+/// The control group of a process, once it is in its scope.
+async fn scope_group(pid: Pid, unit: &str) -> Option<String> {
+    let look = async {
+        loop {
+            let groups =
+                std::fs::read_to_string(format!("/proc/{}/cgroup", pid.as_raw_nonzero())).ok()?;
+            let group = groups.lines().find_map(|line| line.strip_prefix("0::"))?;
+            if group.ends_with(unit) {
+                return Some(group.to_owned());
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    };
+    tokio::time::timeout(LAUNCH_LIMIT, look)
+        .await
+        .ok()
+        .flatten()
+}
+
+/// Where the control groups of the agents are, below the root of all groups.
+#[derive(Debug, Clone, Default)]
+pub struct ControlGroups {
+    pub slice: String,
+    pub agents: Vec<ControlGroup>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ControlGroup {
+    pub path: String,
+    /// Not known for a program that several threads share.
+    pub thread_id: Option<String>,
+    /// What was launched, such as `claude`.
+    pub agent: String,
+}
+
 #[derive(Debug)]
 pub struct AgentScopes {
     shell: String,
     owned_slice: String,
+    /// The PIDs of agents that just start.
+    starting: PathBuf,
     systemd: Option<Systemd>,
     /// Oldest first.
     tracked: Mutex<Vec<Tracked>>,
@@ -202,30 +400,45 @@ pub struct AgentScopes {
 impl AgentScopes {
     /// Probes systemd and stops agents a previous server left running. Call it before any
     /// recovery, so two copies of one session never work in the same worktree.
-    pub async fn start(state_dir: &Path, has_other_live_owner: bool) -> Arc<Self> {
-        let env: Env = std::env::vars().collect();
+    /// The caller holds the state directory, so everything it finds there is of a server that is
+    /// gone.
+    pub async fn start(state_dir: &Path) -> Arc<Self> {
+        Self::start_in(state_dir, &std::env::vars().collect()).await
+    }
+
+    /// With the variables of `env` instead of this process's.
+    pub async fn start_in(state_dir: &Path, env: &Env) -> Arc<Self> {
         let here = PathBuf::from("/");
         let find = |name: &str| {
-            super::find_program(name, &env, &here).map(|p| p.to_string_lossy().into_owned())
+            super::find_program(name, env, &here).map(|p| p.to_string_lossy().into_owned())
         };
         let shell = if Path::new("/bin/sh").exists() {
             "/bin/sh".to_owned()
         } else {
             find("sh").unwrap_or_else(|| "/bin/sh".to_owned())
         };
+        let starting = state_dir.join("starting-agents");
+        let _ = std::fs::remove_dir_all(&starting);
+        if let Err(error) = std::fs::create_dir_all(&starting) {
+            tracing::warn!(%error, "agents cannot be watched");
+        }
         let mut scopes = Self {
             shell,
             owned_slice: owned_slice(state_dir),
+            starting,
             systemd: None,
             tracked: Mutex::new(Vec::new()),
             applied_memory: tokio::sync::Mutex::new(None),
         };
-        let runtime_dir = env.get("XDG_RUNTIME_DIR").filter(|d| !d.is_empty());
+        sweep(scopes.mark(""), Duration::from_millis(200)).await;
+        let own_group = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
+        let outlives = manager_outlives(&own_group, user_lingers());
+        let runtime_dir = env
+            .get("XDG_RUNTIME_DIR")
+            .filter(|d| outlives && !d.is_empty());
         match (runtime_dir, find("systemd-run"), find("systemctl")) {
             (Some(runtime_dir), Some(run), Some(ctl)) => {
-                if !has_other_live_owner {
-                    scopes.stop_leftovers(&ctl).await;
-                }
+                scopes.stop_leftovers(&ctl).await;
                 let probe = async |extra: &[&str]| {
                     let slice = format!("--slice={AGENT_SLICE}");
                     let mut args = vec!["--user", "--scope", "--quiet", "--collect", &slice];
@@ -237,10 +450,18 @@ impl AgentScopes {
                 // Scopes take OOMPolicy from systemd 253; older managers still get scopes.
                 let oom_policy = probe(&["--property=OOMPolicy=stop"]).await;
                 if oom_policy || probe(&[]).await {
+                    let manager = quick(&ctl, &["--user", "show", "--property=ControlGroup"]).await;
+                    let manager =
+                        manager.map(|shown| key_value(&shown.stdout, "ControlGroup").to_owned());
                     let systemd = Systemd {
                         run,
                         ctl: ctl.clone(),
                         runtime_dir: runtime_dir.clone(),
+                        slice: manager.unwrap_or_default()
+                            + "/app.slice/"
+                            + PARENT_SLICE
+                            + "/"
+                            + AGENT_SLICE,
                         oom_policy,
                     };
                     scopes.systemd = Some(systemd);
@@ -251,13 +472,59 @@ impl AgentScopes {
                     tracing::info!("agent scopes are off: no systemd user manager");
                 }
             }
-            _ => tracing::info!("agent scopes are off: no systemd user manager"),
+            _ => tracing::info!(
+                "agent scopes are off: no systemd user manager that outlives a login"
+            ),
         }
         Arc::new(scopes)
     }
 
     pub fn enabled(&self) -> bool {
         self.systemd.is_some()
+    }
+
+    fn mark(&self, unit: &str) -> String {
+        format!("{}/{unit}", self.owned_slice)
+    }
+
+    /// Ends what still runs of the agents, once their sessions are closed.
+    pub async fn shutdown(&self) {
+        if let Some(systemd) = &self.systemd {
+            let owned = format!("/sys/fs/cgroup{}/{}", systemd.slice, self.owned_slice);
+            // cgroup.kill needs Linux 5.14.
+            if Path::new(&owned).exists() && std::fs::write(owned + "/cgroup.kill", "1").is_err() {
+                quick(&systemd.ctl, &["--user", "stop", &self.owned_slice]).await;
+            }
+        }
+        sweep(self.mark(""), Duration::from_millis(500)).await;
+    }
+
+    /// Where the memory of the agents can be read. Reads one folder.
+    pub fn control_groups(&self) -> Option<ControlGroups> {
+        let slice = &self.systemd.as_ref()?.slice;
+        let owned = format!("{slice}/{}", self.owned_slice);
+        let units = std::fs::read_dir(format!("/sys/fs/cgroup{owned}"))
+            .into_iter()
+            .flatten();
+        let tracked = self.tracked();
+        let agents = units
+            .filter_map(|entry| {
+                let unit = entry.ok()?.file_name().into_string().ok()?;
+                let name = unit.strip_prefix("vanish-")?.strip_suffix(".scope")?;
+                Some(ControlGroup {
+                    path: format!("{owned}/{unit}"),
+                    thread_id: tracked
+                        .iter()
+                        .find(|t| t.unit == unit)
+                        .map(|t| t.thread_id.clone()),
+                    agent: name.rsplit_once('-')?.0.to_owned(),
+                })
+            })
+            .collect();
+        Some(ControlGroups {
+            slice: slice.clone(),
+            agents,
+        })
     }
 
     async fn stop_leftovers(&self, ctl: &str) {
@@ -308,7 +575,8 @@ impl AgentScopes {
         self.tracked.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The command that runs `input` inside its own scope.
+    /// The command that runs `input` inside its own scope. An agent is then watched until it ends;
+    /// what it leaves behind ends with it.
     pub async fn wrap(self: &Arc<Self>, input: WrapInput) -> Wrapped {
         let env: Env = input
             .env
@@ -323,9 +591,26 @@ impl AgentScopes {
             };
         };
         let resolved = resolved.to_string_lossy().into_owned();
+        let unit = unit_name(&input.name);
+        let script = |rest: &str| {
+            let first = if input.survives_restart {
+                ""
+            } else {
+                AGENT_SCRIPT
+            };
+            [first, rest].concat()
+        };
+        let mut watched = Vec::new();
+        if !input.survives_restart {
+            let file = self.starting.join(&unit);
+            watched = vec![self.mark(&unit), file.to_string_lossy().into_owned()];
+            tokio::spawn(Arc::clone(self).follow(unit.clone(), file));
+        }
         let mut args = vec!["-c".to_owned()];
         let Some(systemd) = &self.systemd else {
-            args.extend([LAUNCH_SCRIPT.into(), "vanish-agent".into(), resolved]);
+            args.extend([script(LAUNCH_SCRIPT), "vanish-agent".into()]);
+            args.extend(watched);
+            args.push(resolved);
             args.extend(input.args);
             return Wrapped {
                 command: self.shell.clone(),
@@ -334,7 +619,6 @@ impl AgentScopes {
             };
         };
         self.apply_memory_limits().await;
-        let unit = unit_name(&input.name);
         // An agent outlives a tool's OOM kill. Terminals and browsers have no agent to spare.
         let continuing = systemd.oom_policy && (input.shared || input.thread_id.is_some());
         let owned = input.thread_id.is_some() && !(continuing && input.shared);
@@ -347,10 +631,10 @@ impl AgentScopes {
         } else {
             &self.owned_slice
         };
+        args.extend([script(SCOPED_LAUNCH_SCRIPT), "vanish-agent".into()]);
+        args.extend(watched);
         args.extend(
             [
-                SCOPED_LAUNCH_SCRIPT,
-                "vanish-agent",
                 &systemd.runtime_dir,
                 &systemd.run,
                 "--user",
@@ -387,8 +671,81 @@ impl AgentScopes {
         }
     }
 
+    /// Watches an agent until it ends, then ends what it left. An agent can be the child of
+    /// another program, so its end is read from the system.
+    async fn follow(self: Arc<Self>, unit: String, file: PathBuf) {
+        let Some(pid) = told(&file).await else {
+            return;
+        };
+        let number = pid.as_raw_nonzero().get().unsigned_abs();
+        self.hold(&unit, number);
+        let process = pidfd_open(pid, PidfdFlags::NONBLOCK).map_err(io::Error::from);
+        let process = process.and_then(watch);
+        let ended = async {
+            match &process {
+                Ok(process) => drop(process.readable().await),
+                // It has already ended, or the system is older than Linux 5.3.
+                Err(_) => {
+                    while rustix::process::test_kill_process(pid).is_ok() {
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                    }
+                }
+            }
+        };
+        let mut ended = std::pin::pin!(ended);
+        if self.systemd.is_none() {
+            ended.await;
+            sweep(self.mark(&unit), LEFTOVER_LIMIT).await;
+            return;
+        }
+        let group = tokio::select! {
+            () = &mut ended => None,
+            group = scope_group(pid, &unit) => group,
+        };
+        let Some(group) = group else {
+            self.stop(&unit, false, None).await;
+            return;
+        };
+        let kills = || counter(&cgroup_file(&group, "memory.events"), "oom_kill").unwrap_or(0);
+        let mut of_tools = kills();
+        let changes = Changes::of(&format!("/sys/fs/cgroup{group}/memory.events")).ok();
+        loop {
+            let changed = async {
+                match &changes {
+                    Some(changes) => changes.next().await,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                biased;
+                () = &mut ended => break,
+                () = changed => {}
+            }
+            // The agent's own end shows a moment after the kill was counted.
+            tokio::select! {
+                biased;
+                () = &mut ended => break,
+                () = tokio::time::sleep(POLL_INTERVAL) => {}
+            }
+            // On a busy computer that moment is longer.
+            let counted = kills();
+            if !is_dying(number) {
+                of_tools = counted;
+            }
+        }
+        let emptied = counter(&cgroup_file(&group, "cgroup.events"), "populated") != Some(1);
+        if let Some(entry) = self.tracked().iter_mut().find(|t| t.unit == unit) {
+            entry.tool_oom_kills = of_tools;
+        }
+        // An agent that just ends leaves its scope held. The tool servers it started then see the
+        // end of their input and have time to end by themselves.
+        let killed = kills() > of_tools || emptied;
+        self.stop(&unit, killed, (!killed).then_some(LEFTOVER_LIMIT))
+            .await;
+    }
+
     /// Records the agent's own PID, which tells its OOM kill from a tool's.
-    pub fn hold(&self, unit: &str, pid: u32) {
+    fn hold(&self, unit: &str, pid: u32) {
         if let Some(tracked) = self.tracked().iter_mut().find(|t| t.unit == unit) {
             tracked.pid = Some(pid);
         }
@@ -488,7 +845,8 @@ impl AgentScopes {
         let pid = entry.pid.filter(|_| state.oom_policy == "continue")?;
         let alive = cgroup_file(&state.control_group, "cgroup.procs")
             .lines()
-            .any(|line| line.parse() == Ok(pid));
+            .any(|line| line.parse() == Ok(pid))
+            && !is_dying(pid);
         if alive {
             entry.tool_oom_kills = state.oom_kills.unwrap_or(entry.tool_oom_kills);
         }
@@ -518,7 +876,8 @@ impl AgentScopes {
         let Some(oom_policy) = self.systemd.as_ref().map(|s| s.oom_policy) else {
             return false;
         };
-        for _ in 0..POLL_ATTEMPTS {
+        let asked = Instant::now();
+        while asked.elapsed() < DIAGNOSIS_LIMIT {
             let state = self.read_scope(&unit).await;
             let status = state.as_ref().map(classify);
             let alive = match (&state, &status) {

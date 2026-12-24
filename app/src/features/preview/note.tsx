@@ -1,7 +1,7 @@
 // A note for the agent about the page: the marks are made on the page itself, the words and the
 // styles to try are written here. The note waits in the composer with a picture of its marks.
 import { signal, Text, View } from "nsh";
-import type { BrowserNote, BrowserNoteMarks, BrowserNoteTool } from "vanish-native";
+import type { BrowserNote, BrowserNoteMarks, BrowserNoteTool, BrowserShot } from "vanish-native";
 import { contextId, contextLimits, draftKey, offerFiles, putContext, type ChatHome } from "../../shell/api";
 import { Button, focusKeys, Input, ScrollArea, type IconName } from "../../ui";
 import type { Page } from "./stage";
@@ -32,13 +32,18 @@ const styles: readonly { property: string; label: string; px?: boolean }[] = [
   { property: "gap", label: "Gap", px: true },
 ];
 
-/** Gives a finished note to the draft of its chat. */
-export function keepNote(home: ChatHome, note: BrowserNote, words: string) {
-  const key = draftKey({ chat: home.chat, server: home.server, projectId: home.project });
+const draftOf = (home: ChatHome) => draftKey({ chat: home.chat, server: home.server, projectId: home.project });
+
+/** Gives a picture of the page to the draft of its chat. */
+export const keepShot = (home: ChatHome, shot: BrowserShot) => offerFiles(draftOf(home), [shot]);
+
+/** Gives a finished note to the draft of its chat, or sends it with what the draft has. */
+export function keepNote(home: ChatHome, note: BrowserNote, words: string, send: boolean) {
+  const key = draftOf(home);
   const comment = words.trim().slice(0, contextLimits.pageNote);
   const label = (comment || note.pageTitle || "Note on a page").replace(/\s+/g, " ").slice(0, contextLimits.label);
   putContext(key, { kind: "preview-annotation", id: contextId(), label, pageUrl: note.pageUrl, pageTitle: note.pageTitle ?? null, comment, targetSummary: note.summary, details: note.details });
-  if (note.picture) offerFiles(key, [{ name: "browser-note.png", bytes: note.picture }]);
+  if (note.picture || send) offerFiles(key, note.picture ? [{ name: "browser-note.png", bytes: note.picture }] : [], send);
 }
 
 const several = (count: number, name: string) => (count === 0 ? [] : [`${count} ${name}${count === 1 ? "" : "s"}`]);
@@ -71,7 +76,7 @@ function StyleField(props: { label: string; value: string; px?: boolean; onChang
   );
 }
 
-export function NoteBar(props: { page: Page; marks: BrowserNoteMarks; words: string; onWords: (words: string) => void }) {
+export function NoteBar(props: { page: Page; marks: BrowserNoteMarks; words: string; onWords: (words: string) => void; onDone: (send: boolean) => void }) {
   const styling = signal(false);
   const count = () => props.marks.elements + props.marks.regions + props.marks.strokes;
   const summary = () => {
@@ -80,10 +85,10 @@ export function NoteBar(props: { page: Page; marks: BrowserNoteMarks; words: str
     return parts.join(", ") || "Mark what the note is about";
   };
   const value = (property: string) => props.marks.style.find((style) => style.property === property)?.value ?? "";
-  const done = () => {
-    if (count() > 0) props.page.view()?.noteDone();
+  const done = (send: boolean) => {
+    if (count() > 0) props.onDone(send);
   };
-  const keys = focusKeys({ "mod+enter": done, escape: () => props.page.view()?.note(null) });
+  const keys = focusKeys({ "mod+enter": () => done(false), "mod+shift+enter": () => done(true), escape: () => props.page.view()?.note(null) });
   return (
     <View class="gap-2 border-t border-border p-2" role="group" accessibilityLabel="Note about the page" {...keys}>
       <View class="flex-row items-center gap-1">
@@ -107,7 +112,8 @@ export function NoteBar(props: { page: Page; marks: BrowserNoteMarks; words: str
       <Input multiline accessibilityLabel="Note" placeholder="What should change?" value={props.words} onChange={props.onWords} />
       <View class="flex-row items-center justify-end gap-1">
         <Button variant="ghost-muted" size="xs" label="Cancel" onPress={() => props.page.view()?.note(null)} />
-        <Button size="xs" label="Add to message" hint="Add to message" keys="mod+enter" disabled={count() === 0} onPress={done} />
+        <Button variant="ghost" size="xs" label="Send now" hint="Send it with what the message has so far" keys="mod+shift+enter" disabled={count() === 0} onPress={() => done(true)} />
+        <Button size="xs" label="Add to message" hint="Add to message" keys="mod+enter" disabled={count() === 0} onPress={() => done(false)} />
       </View>
     </View>
   );

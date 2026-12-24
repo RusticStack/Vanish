@@ -15,7 +15,8 @@ import { setting } from "./settings";
 export interface ChatHome {
   /** The panels they belong to. */
   key: string;
-  chat: ChatRef | null;
+  /** Null until the new one is sent. */
+  readonly chat: ChatRef | null;
   server: string;
   thread: string;
   project: string | null;
@@ -25,13 +26,30 @@ export interface ChatHome {
 export function chatHomes(props: ChatProps): Accessor<readonly ChatHome[]> {
   return computed(() => {
     const key = panelKey();
-    const { chat, server, projectId } = props;
-    return key === null ? [] : [{ key, chat, server, project: projectId, thread: chat?.thread ?? newChat({ server, projectId }).thread }];
+    if (key === null) return [];
+    const { server, projectId: project } = props;
+    const thread = props.chat?.thread ?? newChat({ server, projectId: project }).thread;
+    const home: ChatHome = {
+      key,
+      // What starts with a new chat goes on when it is sent.
+      get chat() {
+        return untracked(() => props.chat);
+      },
+      server,
+      thread,
+      project,
+    };
+    return [home];
   });
 }
 export const homeKey = (home: ChatHome) => `${home.key}/${home.thread}/${home.project}`;
 
+/** The side chats of the panel: what their agents open floats over the chat they are beside. */
+export const chatsBeside = () => panel().surfaces.flatMap((surface) => (surface.kind === "thread" && surface.chat ? [surface.chat] : []));
+
 interface Float {
+  /** The chat it belongs to: the one on screen, or one beside it. */
+  thread: string;
   kind: SurfaceKind;
   resource: string;
   width: number | null;
@@ -43,18 +61,20 @@ const floats = signal<ReadonlyMap<string, Float>>(new Map());
 /** The surface of this kind that floats over the chat. */
 export const floating = (home: ChatHome, kind: SurfaceKind) => {
   const float = floats().get(home.key);
-  return float?.kind === kind ? float.resource : null;
+  return float?.kind === kind && float.thread === home.thread ? float.resource : null;
 };
 
 /** Shows a surface over the chat, where the one before it was. */
 export function float(home: ChatHome, kind: SurfaceKind, resource: string) {
   const now = untracked(floats).get(home.key);
-  floats.set(new Map(untracked(floats)).set(home.key, { width: now?.width ?? null, at: now?.at ?? null, kind, resource }));
+  floats.set(new Map(untracked(floats)).set(home.key, { width: now?.width ?? null, at: now?.at ?? null, thread: home.thread, kind, resource }));
 }
 
 export function endFloat(home: ChatHome, kind: SurfaceKind) {
+  if (untracked(() => floating(home, kind)) === null) return;
   const next = new Map(untracked(floats));
-  if (next.get(home.key)?.kind === kind && next.delete(home.key)) floats.set(next);
+  next.delete(home.key);
+  floats.set(next);
 }
 
 /** Shows a surface in the panel instead of over the chat. */
@@ -119,7 +139,10 @@ export interface FloatingFrameProps {
   icon: IconName;
   /** The width of the picture by its height. */
   ratio: number;
-  onPanel: () => void;
+  /** Not for what the panel cannot show. */
+  onPanel?: () => void;
+  /** More buttons before those of every frame. */
+  actions?: JSX.Element;
   /** The picture, and a bar of 28 under it. */
   children: JSX.Element;
   bar: JSX.Element;
@@ -152,7 +175,10 @@ function Moved(props: { of: FloatingFrameProps; room: Box }) {
           <Icon name={props.of.icon} size="xs" />
           <Text class="min-w-0 flex-1 truncate text-xs font-medium text-foreground">{props.of.title}</Text>
         </View>
-        <Button variant="ghost" size="icon-xs" icon="panel-right" accessibilityLabel="Open in right panel" hint="Open in right panel" onPress={() => props.of.onPanel()} />
+        {props.of.actions}
+        <If when={props.of.onPanel}>
+          <Button variant="ghost" size="icon-xs" icon="panel-right" accessibilityLabel="Open in right panel" hint="Open in right panel" onPress={() => props.of.onPanel?.()} />
+        </If>
         <Button variant="ghost" size="icon-xs" icon="x" accessibilityLabel="Close floating preview" hint="Close" onPress={() => endFloat(home, untracked(() => props.of.kind))} />
       </View>
       <View class="overflow-hidden" style={{ height: frame().height - BARS }}>{props.of.children}</View>

@@ -1,5 +1,4 @@
-//! The MCP servers and skills of the user's settings, as one chat gets them (`resolveAgentTools.ts`,
-//! `agentTools.ts`, `mcpEnvironmentReferences.ts`).
+//! The MCP servers and skills of the user's settings, as one chat gets them.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;

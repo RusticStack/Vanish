@@ -8,7 +8,7 @@ use std::thread::LocalKey;
 
 use nsh_core::prelude::*;
 use vanish_client::contracts::{
-    ClientServerSettingsPatch, Rpc, ServerUpdateSettingsInput, methods,
+    ClientServerSettingsPatch, EditorId, LaunchEditorInput, Rpc, ServerUpdateSettingsInput, methods,
 };
 use vanish_client::{
     Client, Feed, FeedEvent, ServerChanges, ServerConfig, ServerKey, ServerSnapshot,
@@ -30,6 +30,25 @@ pub fn config(server: &ServerKey) -> Result<Arc<ServerConfig>, String> {
         .config
         .clone()
         .ok_or_else(|| format!("{} has not said yet how it is set up.", known.label))
+}
+
+/// Opens a file of a server in an editor of its computer.
+pub async fn open_file(
+    server: ServerKey,
+    path: fn(&ServerConfig) -> Option<String>,
+) -> Result<(), String> {
+    let config = config(&server)?;
+    let mut editors = config.available_editors.iter().copied();
+    let editor = editors.find(|editor| *editor != EditorId::FileManager);
+    let input = LaunchEditorInput {
+        cwd: path(&config).ok_or("There is nothing to open any more.")?,
+        editor: editor.unwrap_or(EditorId::FileManager),
+        position: None,
+        project_root: None,
+        // The file manager shows the file in its folder.
+        reveal: editor.is_none().then_some(true),
+    };
+    live::command(|client| client.call::<methods::ShellOpenInEditor>(server, &input)).await
 }
 
 /// Changes a server's settings.

@@ -1,6 +1,6 @@
 // Android emulators and phones of the server's computer, in the right panel and floating over the chat.
 import { untracked, View } from "nsh";
-import { activateSurface, chatHomes, homeKey, openSurface, panel, registerCommands, setPanelOpen, type ChatHome, type ChatProps, type PanelProps } from "../../shell/api";
+import { activateSurface, chatHomes, chatsBeside, homeKey, openSurface, panel, registerCommands, setPanelOpen, type ChatHome, type ChatProps, type ChatRef, type PanelProps } from "../../shell/api";
 import { Spinner } from "../../ui";
 import { DeviceTab } from "./device";
 import { DeviceList } from "./list";
@@ -48,10 +48,23 @@ function toggle() {
   setPanelOpen(true);
 }
 
+/** The devices of a side chat. */
+function Beside(props: { of: string; chat: ChatRef; project: string | null }) {
+  const session = untracked(() => startSession({ key: props.of, chat: props.chat, server: props.chat.server, thread: props.chat.thread, project: props.project }, true));
+  return <Players session={session} />;
+}
+
 function Host(props: { home: ChatHome }) {
   const session = startSession(untracked(() => props.home));
   registerCommands([{ id: "device.toggle", title: "Toggle devices", icon: "smartphone", run: toggle }]);
-  return <Players session={session} />;
+  return (
+    <>
+      <Players session={session} />
+      <Each of={chatsBeside()} key={(chat) => `${chat.server}/${chat.thread}`}>
+        {(chat) => <Beside of={session.home.key} chat={chat()} project={session.home.project} />}
+      </Each>
+    </>
+  );
 }
 
 /** The devices of the chat on screen, for as long as it is: follows them and lets one float over it. */
