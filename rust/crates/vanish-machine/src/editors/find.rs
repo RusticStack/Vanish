@@ -136,7 +136,7 @@ fn windows_installs(editor: &Editor, env: &HostEnv) -> Vec<PathBuf> {
                         .strip_prefix(*name)
                         .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
                 };
-                if editor.folders.iter().any(|name| versioned(name)) {
+                if editor.folders.iter().any(versioned) {
                     let bin = folder.join(&entry).join("bin");
                     candidates.push(bin.join(format!("{command}64.exe")));
                     candidates.push(bin.join(format!("{command}.exe")));

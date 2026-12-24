@@ -13,6 +13,12 @@ if (command === "--version") {
   process.stdout.write(scenario.versionOutput ?? "codex-cli 0.179.0\n");
   process.exit(0);
 }
+if (command === "update") {
+  const { latest } = JSON.parse(readFileSync(process.env.FAKE_NPM, "utf8"));
+  const versions = { versionOutput: `codex-cli ${latest}\n`, userAgent: `vanish/${latest} (test)` };
+  writeFileSync(process.env.FAKE_CODEX, JSON.stringify({ ...scenario, ...versions }));
+  process.exit(0);
+}
 if (scenario.exit) {
   process.stderr.write(scenario.exit.stderr ?? "");
   process.exit(scenario.exit.code);
