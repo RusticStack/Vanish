@@ -665,7 +665,7 @@ mod tests {
             };
             let list = build(&[server], &options);
             let key = row_key(&chat("one"));
-            let row = list.rows.iter().find(|row| row.key == key).unwrap();
+            let row = list.rows.iter().find(|row| *row.key == *key).unwrap();
             let RowBody::Thread(row) = &row.body else {
                 panic!("a thread has a thread's row");
             };
