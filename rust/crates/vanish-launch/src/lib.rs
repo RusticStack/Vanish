@@ -278,6 +278,18 @@ mod tests {
         assert!(matches!(launch.ensure(), Err(LaunchError::Missing(_))));
     }
 
+    /// Ends what a test started, whatever happened to the test.
+    struct Ends(Option<Child>);
+
+    impl Drop for Ends {
+        fn drop(&mut self) {
+            if let Some(child) = &mut self.0 {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
     /// With the real server: `VANISH_SERVER_BIN=…/vanish cargo test -p vanish-launch -- --ignored`.
     #[test]
     #[ignore = "needs a built server"]
@@ -285,17 +297,28 @@ mod tests {
         let program = std::env::var("VANISH_SERVER_BIN").unwrap();
         let (_folder, launch) = launch(&program);
         let started = Instant::now();
-        let both: Vec<_> = std::thread::scope(|scope| {
-            let ensure = || launch.ensure().unwrap();
-            let threads = [scope.spawn(ensure), scope.spawn(ensure)];
-            threads.map(|thread| thread.join().unwrap()).into()
+        let ensure = || {
+            launch
+                .ensure()
+                .map(|(running, child)| (running, Ends(child)))
+        };
+        let (one, two) = std::thread::scope(|scope| {
+            let other = scope.spawn(ensure);
+            (ensure(), other.join().unwrap())
         });
         println!("ready after {:?}", started.elapsed());
-        assert_eq!(both[0].0, both[1].0);
-        let again = launch.ensure().unwrap();
-        assert_eq!(again.0, both[0].0);
-        assert!(again.1.is_none(), "found, not started");
+        let ((one, first), (two, second)) = (one.unwrap(), two.unwrap());
+        assert_eq!(one, two);
+        assert!(
+            first.0.is_some() != second.0.is_some(),
+            "one of them started it"
+        );
+        let (again, child) = launch.ensure().unwrap();
+        assert_eq!(again, one);
+        assert!(child.is_none(), "found, not started");
+        let asked = Instant::now();
         assert!(launch.stop(), "ends when asked");
+        println!("ended after {:?}", asked.elapsed());
         assert_eq!(launch.running(), None);
     }
 }
