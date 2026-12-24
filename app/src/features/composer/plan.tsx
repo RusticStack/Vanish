@@ -27,7 +27,7 @@ export function PlanCard(props: RequestCardProps) {
   const implement = (index: number) => void answerOnce(props.state, props.request, () => props.data.implement(props.request, CHOICES[index]!.newChat));
   const dismiss = () => void answerOnce(props.state, props.request, () => props.data.dismissPlan(props.request));
   const expanded = () => props.state.expanded();
-  useNumberKeys(() => (props.disabled ? 0 : CHOICES.length), implement);
+  useNumberKeys(props.data, () => (props.disabled ? 0 : CHOICES.length), implement);
   return (
     <RequestFrame
       icon="list-todo"

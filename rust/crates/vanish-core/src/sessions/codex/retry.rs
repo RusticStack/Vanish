@@ -104,7 +104,7 @@ pub(super) struct Continuation {
 }
 
 impl Continuation {
-    pub(super) fn apply(self, turn: &mut Turn) {
+    pub(super) fn apply(self, turn: &mut Turn, now: DateTimeUtc) {
         turn.attempts = self.attempts;
         if self.retry.native_code.as_deref() == Some("serverOverloaded") {
             if self.prompt_recorded {
@@ -114,7 +114,7 @@ impl Continuation {
         }
         turn.run_turns = self.run_turns;
         turn.run_turns.push(self.turn_id);
-        turn.watchdog = Some(Instant::now() + self.retry.remaining(turn.started_at));
+        turn.watchdog = Some(Instant::now() + self.retry.remaining(now));
         turn.retry = Some(self.retry);
     }
 }
@@ -541,6 +541,7 @@ impl State {
         turn.retry = Some(state);
         turn.watchdog = None;
         turn.backoff = Some(Instant::now() + Duration::from_millis(delay));
+        turn.failed_at = Some(finish.completed_at);
         let session = turn.session;
         self.emit(session, update);
         true
@@ -583,7 +584,7 @@ impl State {
             stopped: false,
             waiters: Vec::new(),
         });
-        let mut finish = Finish::new(TurnStatus::Failed, now);
+        let mut finish = Finish::new(TurnStatus::Failed, turn.failed_at.unwrap_or(now));
         finish.continue_run = true;
         self.finalize_turn(turn_id, finish);
         self.start_continuation(token, turn_id.to_owned(), input, retry);

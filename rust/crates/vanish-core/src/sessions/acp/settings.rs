@@ -1,0 +1,425 @@
+//! How a session is opened, and the requests that give it the model, options and mode of a turn.
+
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::path::PathBuf;
+
+use serde_json::{Value, json};
+use vanish_acp::{OwnMcpTools, SessionInfo, SessionOptions, select_values, session_mode};
+use vanish_contracts::{
+    McpServerTransport, McpServerVariable, ModelSelection, ProviderInteractionMode,
+    ProviderOptionSelectionValue, RuntimeMode,
+};
+
+use super::Shared;
+use crate::model::{OptionChange, RuntimePolicy};
+use crate::sessions::instructions::PULL_REQUEST_LINKING_INSTRUCTIONS;
+use crate::sessions::mcp::McpSession;
+use crate::sessions::presentation::t3_tools;
+
+/// Our own MCP server, as the agent sees it.
+pub(super) const OWN_SERVER: &str = "vanish";
+/// Asks our MCP server to declare few tools and let the agent search for the rest.
+const EXPOSURE: (&str, &str) = ("x-vanish-tool-exposure", "deferred-proxy");
+/// The model of an account that chooses for itself.
+const ACCOUNT_DEFAULT: &str = "antigravity-default";
+/// The mode a user picked, as the clients know it.
+const SESSION_MODE: &str = "_t3/session-mode";
+/// An empty value, which the clients cannot send as it is.
+const EMPTY: &str = "_t3/empty";
+
+/// Which conversation a new agent process opens.
+pub(super) enum Source {
+    New,
+    Resume(String),
+    /// A copy of it: another program may be writing to the original.
+    Fork(String),
+}
+
+/// Whether the session's system prompt can carry instructions of ours.
+pub(super) fn carries_system_prompt(info: &SessionInfo) -> bool {
+    info.agent["agentCapabilities"]["_meta"]["antigravity"]["systemPrompt"]["append"] == true
+}
+
+pub(super) fn policy(policy: &RuntimePolicy) -> vanish_acp::RuntimePolicy {
+    let parsed = |value: &Option<Value>| value.clone();
+    vanish_acp::RuntimePolicy {
+        runtime_mode: match policy.runtime_mode {
+            RuntimeMode::ApprovalRequired => vanish_acp::RuntimeMode::ApprovalRequired,
+            RuntimeMode::AutoAcceptEdits => vanish_acp::RuntimeMode::AutoAcceptEdits,
+            RuntimeMode::Auto => vanish_acp::RuntimeMode::Auto,
+            RuntimeMode::FullAccess => vanish_acp::RuntimeMode::FullAccess,
+        },
+        // What cannot be read must not open anything up: then the user is asked.
+        approval_policy: parsed(&policy.approval_policy)
+            .map(|value| serde_json::from_value(value).unwrap_or(vanish_acp::ApprovalPolicy::Ask)),
+        sandbox: parsed(&policy.sandbox_policy)
+            .map(|value| serde_json::from_value(value).unwrap_or(vanish_acp::Sandbox::ReadOnly)),
+        cwd: policy.cwd.as_ref().map(PathBuf::from),
+        extra_roots: policy
+            .workspace
+            .as_ref()
+            .and_then(|workspace| workspace["extraRoots"].as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(PathBuf::from)
+            .collect(),
+    }
+}
+
+pub(super) fn session_options(
+    shared: &Shared,
+    runtime: &RuntimePolicy,
+    mcp: Option<&McpSession>,
+    source: Source,
+) -> SessionOptions {
+    let mut launch = shared.config.launch.clone();
+    for (name, value) in &runtime.environment {
+        launch.env.insert(name.into(), value.expose().into());
+    }
+    if let Some(mcp) = mcp {
+        add_device_environment(&mut launch.env, mcp);
+    }
+    let cwd = match &runtime.cwd {
+        Some(cwd) => PathBuf::from(cwd),
+        None => std::env::current_dir().unwrap_or_default(),
+    };
+    let mut options = SessionOptions::new(launch, cwd);
+    match source {
+        Source::New => {}
+        Source::Resume(session) => options.resume = Some(session),
+        Source::Fork(session) => options.fork = Some(session),
+    }
+    options.policy = policy(runtime);
+    options.read_roots = vec![shared.host.attachments_dir()];
+    options.system_prompt_append = Some(PULL_REQUEST_LINKING_INSTRUCTIONS.to_owned());
+    if let Some(mcp) = mcp {
+        options.mcp_servers = mcp_servers(mcp);
+        options.own_mcp_tools = Some(OwnMcpTools {
+            server: OWN_SERVER.to_owned(),
+            tools: t3_tools().map(str::to_owned).collect(),
+        });
+    }
+    options
+}
+
+fn add_device_environment(env: &mut BTreeMap<OsString, OsString>, mcp: &McpSession) {
+    for (name, value) in &mcp.device_environment {
+        let mut value = OsString::from(value.expose());
+        if name == "PATH" {
+            // Windows keeps the case of a name but ignores it.
+            let own = env
+                .keys()
+                .find(|key| key.eq_ignore_ascii_case("PATH"))
+                .cloned();
+            if let Some(own) = own.and_then(|key| env.remove(&key)) {
+                value.push(if cfg!(windows) { ";" } else { ":" });
+                value.push(own);
+            }
+        }
+        env.insert(name.into(), value);
+    }
+}
+
+fn pairs(variables: &[McpServerVariable]) -> Vec<Value> {
+    variables
+        .iter()
+        .map(|variable| json!({"name": variable.name, "value": variable.value}))
+        .collect()
+}
+
+fn mcp_servers(mcp: &McpSession) -> Vec<Value> {
+    let own = json!({
+        "type": "http",
+        "name": OWN_SERVER,
+        "url": mcp.endpoint,
+        "headers": [
+            {"name": "Authorization", "value": mcp.authorization.expose()},
+            {"name": EXPOSURE.0, "value": EXPOSURE.1},
+        ],
+    });
+    let users = mcp.servers.iter().map(|server| match &server.transport {
+        McpServerTransport::Stdio(stdio) => json!({
+            "name": server.name,
+            "command": stdio.command,
+            "args": stdio.args,
+            "env": pairs(&stdio.env),
+        }),
+        McpServerTransport::Http(http) => json!({
+            "type": "http",
+            "name": server.name,
+            "url": http.url,
+            "headers": pairs(&http.headers),
+        }),
+    });
+    std::iter::once(own).chain(users).collect()
+}
+
+/// A change of the session, as the request that makes it.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Setting {
+    pub method: &'static str,
+    pub params: Value,
+}
+
+fn set_option(info: &SessionInfo, id: &Value, value: Value) -> Setting {
+    let kind = value.is_boolean().then_some("boolean");
+    let mut params = json!({
+        "sessionId": info.session_id,
+        "configId": id,
+        "value": value,
+    });
+    if let Some(kind) = kind {
+        params["type"] = kind.into();
+    }
+    Setting {
+        method: "session/set_config_option",
+        params,
+    }
+}
+
+/// The request for the model of `selection`; `None` when the session runs on it. The error is the
+/// text for a model the account does not have.
+pub(super) fn model(
+    info: &SessionInfo,
+    selection: &ModelSelection,
+    default_model: Option<&str>,
+) -> Result<Option<Setting>, String> {
+    let models = info.models();
+    let listed = |id: &str| models.iter().any(|model| model.id == id);
+    let requested = selection.model.trim();
+    let wanted = if requested.is_empty() || requested == ACCOUNT_DEFAULT {
+        match default_model.filter(|model| listed(model)) {
+            Some(model) => model,
+            None => return Ok(None),
+        }
+    } else {
+        requested
+    };
+    let option = info.option("model");
+    // Older chats name a model with its effort, which the list has as an option of its own.
+    let family = models
+        .iter()
+        .any(|model| wanted.starts_with(&format!("{}-", model.id)));
+    let Some(option) = option.filter(|_| listed(wanted) || family) else {
+        return Err(format!(
+            "Antigravity model '{wanted}' is unavailable for this Google account. Select an \
+             available model."
+        ));
+    };
+    Ok((option["currentValue"] != wanted).then(|| set_option(info, &option["id"], wanted.into())))
+}
+
+/// What a refused model is reported as.
+pub(super) fn refused_model(model: &str) -> String {
+    format!(
+        "The agent did not accept the model \"{model}\". Choose another model for this provider, \
+         then retry."
+    )
+}
+
+/// The user's picks as `(option id, value)`.
+fn picks(selection: &ModelSelection) -> impl Iterator<Item = (&str, Value)> {
+    selection
+        .options
+        .iter()
+        .flat_map(|options| &options.0)
+        .map(|pick| {
+            let value = match &pick.value {
+                ProviderOptionSelectionValue::Flag(flag) => Value::from(*flag),
+                ProviderOptionSelectionValue::Text(text) if text == EMPTY => "".into(),
+                ProviderOptionSelectionValue::Text(text) => text.as_str().into(),
+            };
+            (pick.id.as_str(), value)
+        })
+}
+
+/// The requests for the other options of `selection`. What this model does not offer is left out.
+pub(super) fn options(info: &SessionInfo, selection: &ModelSelection) -> Vec<Setting> {
+    let (mode_option, _) = info.current_mode();
+    let offered = info.config_options.as_array();
+    picks(selection)
+        .filter(|(id, _)| *id != SESSION_MODE && Some(*id) != mode_option)
+        .filter_map(|(id, value)| {
+            let option = offered?.iter().find(|option| option["id"] == id)?;
+            let listed = option["type"] != "select"
+                || value
+                    .as_str()
+                    .is_some_and(|value| select_values(option).any(|(known, _)| known == value));
+            (listed && option["currentValue"] != value)
+                .then(|| set_option(info, &option["id"], value))
+        })
+        .collect()
+}
+
+/// How much a mode lets the agent do without asking.
+fn freedom(mode: &str) -> Option<u8> {
+    match mode {
+        "default" | "plan" => Some(0),
+        "auto_edit" => Some(1),
+        "auto" => Some(2),
+        "yolo" => Some(3),
+        _ => None,
+    }
+}
+
+fn plans(mode: &str) -> bool {
+    let name = mode.rsplit_once('#').map_or(mode, |(_, name)| name);
+    matches!(name, "plan" | "architect")
+}
+
+/// The request for the mode: planning, else the user's pick unless it allows more than the
+/// thread does, else the one of the runtime mode.
+pub(super) fn mode(
+    info: &SessionInfo,
+    selection: &ModelSelection,
+    policy: &vanish_acp::RuntimePolicy,
+    interaction: ProviderInteractionMode,
+) -> Option<Setting> {
+    let available = info.mode_ids();
+    let by_policy = session_mode(policy.runtime_mode);
+    let (mode_option, _) = info.current_mode();
+    let plan = (interaction == ProviderInteractionMode::Plan)
+        .then(|| available.iter().copied().find(|mode| plans(mode)))
+        .flatten()
+        .map(str::to_owned);
+    let picked = || {
+        picks(selection)
+            .find(|(id, _)| *id == SESSION_MODE || Some(*id) == mode_option)
+            .and_then(|(_, value)| value.as_str().map(str::to_owned))
+            .filter(|mode| available.contains(&mode.as_str()))
+            .filter(|mode| {
+                freedom(mode).is_some_and(|freedom| Some(freedom) <= self::freedom(by_policy))
+            })
+    };
+    let wanted = plan.or_else(picked);
+    let (method, params) = info.mode_request(wanted.as_deref().unwrap_or(by_policy))?;
+    Some(Setting { method, params })
+}
+
+/// What a request of [`Setting`] changed.
+pub(super) fn applied(info: &mut SessionInfo, setting: &Setting, result: &Value) {
+    if result["configOptions"].is_array() {
+        info.config_options = result["configOptions"].clone();
+    } else if setting.method == "session/set_mode"
+        && let Some(modes) = info.modes.as_object_mut()
+    {
+        modes.insert("currentModeId".into(), setting.params["modeId"].clone());
+    } else if let Some(option) = info
+        .config_options
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .find(|option| option["id"] == setting.params["configId"])
+    {
+        option["currentValue"] = setting.params["value"].clone();
+    }
+}
+
+/// The mode the agent changed itself since `configured`, when the user has a pick for it.
+pub(super) fn mode_change(
+    info: &SessionInfo,
+    selection: &ModelSelection,
+    configured: Option<&str>,
+) -> Option<OptionChange> {
+    let (mode_option, current) = info.current_mode();
+    let current = current?;
+    let (id, from) = picks(selection).find(|(id, _)| {
+        Some(*id) == mode_option || (mode_option.is_none() && *id == SESSION_MODE)
+    })?;
+    let from = from.as_str()?;
+    (Some(current) != configured && current != from).then(|| OptionChange {
+        id: id.to_owned(),
+        from: from.to_owned(),
+        to: current.to_owned(),
+    })
+}
+
+/// The model the agent switched to itself, when it offered the one the user picked.
+pub(super) fn model_change(
+    info: &SessionInfo,
+    selection: &ModelSelection,
+) -> Option<crate::model::ModelChange> {
+    let current = info.current_model().filter(|model| !model.is_empty())?;
+    let offered = info
+        .models()
+        .iter()
+        .any(|model| model.id == selection.model);
+    (offered && current != selection.model).then(|| crate::model::ModelChange {
+        from: selection.model.clone(),
+        to: current.to_owned(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn info() -> SessionInfo {
+        SessionInfo {
+            session_id: "s1".into(),
+            config_options: json!([
+                {"id": "model", "category": "model", "type": "select", "currentValue": "a",
+                 "options": [{"value": "a", "name": "A"}, {"value": "b", "name": "B"}]},
+                {"id": "effort", "category": "thought_level", "type": "select",
+                 "currentValue": "low",
+                 "options": [{"value": "low", "name": "Low"}, {"value": "high", "name": "High"}]},
+            ]),
+            modes: json!({"currentModeId": "default", "availableModes": [
+                {"id": "default"}, {"id": "auto_edit"}, {"id": "plan"}, {"id": "yolo"}]}),
+            ..SessionInfo::default()
+        }
+    }
+
+    fn selection(model: &str, options: Value) -> ModelSelection {
+        serde_json::from_value(
+            json!({"instanceId": "antigravity", "model": model, "options": options}),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn only_what_differs_is_requested() {
+        let info = info();
+        let same = selection("a", json!([{"id": "effort", "value": "low"}]));
+        assert_eq!(model(&info, &same, None), Ok(None));
+        assert_eq!(options(&info, &same), []);
+        let other = selection(
+            "b",
+            json!([{"id": "effort", "value": "high"}, {"id": "gone", "value": "x"},
+                   {"id": "effort", "value": "none"}]),
+        );
+        let request = model(&info, &other, None).unwrap().unwrap();
+        assert_eq!(request.params["value"], "b");
+        assert_eq!(options(&info, &other).len(), 1);
+        assert!(model(&info, &selection("c", json!([])), None).is_err());
+        let default = selection(ACCOUNT_DEFAULT, json!([]));
+        assert_eq!(model(&info, &default, None), Ok(None));
+        assert!(model(&info, &default, Some("b")).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_picked_mode_never_allows_more_than_the_thread() {
+        let info = info();
+        let mode_of = |runtime_mode, pick: &str, interaction| {
+            let policy = vanish_acp::RuntimePolicy {
+                runtime_mode,
+                ..vanish_acp::RuntimePolicy::default()
+            };
+            let selection = selection("a", json!([{"id": SESSION_MODE, "value": pick}]));
+            mode(&info, &selection, &policy, interaction)
+                .map(|setting| setting.params["modeId"].as_str().unwrap().to_owned())
+        };
+        let build = ProviderInteractionMode::Default;
+        use vanish_acp::RuntimeMode::{ApprovalRequired, FullAccess};
+        assert_eq!(mode_of(ApprovalRequired, "yolo", build), None);
+        assert_eq!(
+            mode_of(FullAccess, "auto_edit", build).as_deref(),
+            Some("auto_edit")
+        );
+        assert_eq!(mode_of(FullAccess, "", build).as_deref(), Some("yolo"));
+        let plan = ProviderInteractionMode::Plan;
+        assert_eq!(mode_of(FullAccess, "", plan).as_deref(), Some("plan"));
+    }
+}

@@ -154,7 +154,7 @@ fn submodule_paths(text: &str) -> HashSet<String> {
 }
 
 /// For each scope, the folders below it that other scopes own.
-pub(super) async fn nested_paths(
+pub async fn nested_paths(
     scopes: &[&OrchestrationV2CheckpointScope],
 ) -> HashMap<CheckpointScopeId, Vec<String>> {
     let mut resolved = Vec::with_capacity(scopes.len());

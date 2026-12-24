@@ -1,0 +1,45 @@
+# vanish-server
+
+The server program, `vanish`: it puts the other crates together into one running server for the
+Vanish apps. The crate holds the wiring and what belongs to no other crate; the work itself is in
+the crates it uses.
+
+```
+vanish serve [--base-dir PATH] [--port N | --socket PATH]
+vanish --version
+```
+
+`~/.vanish` (or `VANISH_HOME`) holds everything; one server per folder. It listens on 127.0.0.1 and
+the Tailscale address, port 8264, or on the socket file and nowhere else. Ctrl+C, SIGTERM, the end of
+the Windows session and `POST /api/shutdown` from this PC end it.
+
+## Modules
+
+| Module | Replaces (apps/server/src) |
+| --- | --- |
+| `cli`, `signals`, `session_end`, `logs`, `server` | `bin.ts`, `server.ts`, `serverRuntimeStartup.ts`, `bootstrap.ts`, `serverOwnership.ts`, `serverLogger.ts` |
+| `environment`, `lifecycle`, `methods/config` | `environment/ServerEnvironment.ts`, `serverLifecycleEvents.ts`, the config stream of `ws.ts` |
+| `methods/*`, `rpc` | `ws.ts` |
+| `routes` | `http.ts`, the webhook routes, assets and uploads |
+| `host/*` | the layers that join services in `server.ts`; each file implements the host trait of one crate over storage |
+| `host/secret_requests` | `secrets/SecretRequests.ts` |
+| `diffs` | `checkpointing/CheckpointDiffQuery.ts` |
+| `stopping` | `forceStopThread` and `stopWorkflow` of `ThreadManagementService.ts` |
+| `intake` | `orchestration-v2/ThreadMessageIntake.ts` |
+| `database` | `persistence/DatabaseStorage.ts`, pruning of old events |
+
+## Start and stop
+
+Start: folders, owner lock, log, database, settings, hosts, tasks and workflows, then the door.
+Stop: the published address goes, the door closes, workflows close, background work, terminals, the
+log, the database, the lock. Whoever started the server can wait for the lock.
+
+While nobody is connected and no chat works, only file watches and the next due task are waited for.
+
+## A method that is not there
+
+It answers one error, "`name` is not available yet in this version of the Vanish server.", and a
+capability is announced only when its methods work (`environment`). Dropped for good: sign-in and
+sessions, guest links, relay, peer links, handoff, devices, themes, issues, pull request pages,
+publishing a repository, sign-in to GitHub, updates from inside the server, trace diagnostics,
+managed policy, voice.

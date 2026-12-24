@@ -1,0 +1,865 @@
+//! The state on the thread, and what each command does to it.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use tokio::sync::{Notify, mpsc, oneshot};
+use tokio::task::{AbortHandle, spawn_blocking, spawn_local};
+use vanish_ssh::{
+    Askpass, Connection, DiscoveredHost, HostSource, PasswordPrompt, Platform, ServerInstall,
+    SshError, SshServers, SshTarget, TunnelState,
+};
+
+use crate::diagnosis::diagnose;
+use crate::environment::{self, Environment, PORT};
+use crate::saved::{self, Kind, LOCAL, Saved, SavedMachine};
+use crate::tailnet::{self, Peer, Tailnet};
+use crate::{
+    Found, Machine, MachineError, MachineKind, Options, Prompt, Shared, Snapshot, TailscalePhase,
+    Way,
+};
+
+pub(crate) type Job = Box<dyn FnOnce(Rc<Hub>) + Send>;
+
+/// Longest pause between attempts at a server that does not answer.
+const MAX_PAUSE: Duration = Duration::from_secs(60);
+/// How long closing the tunnels may hold up the end of the app.
+const CLOSING: Duration = Duration::from_secs(1);
+
+/// The way to one SSH server.
+struct Link {
+    task: AbortHandle,
+    retry: Arc<Notify>,
+    way: Way,
+    connection: Option<Connection>,
+    managed: bool,
+    version: Option<String>,
+}
+
+impl Drop for Link {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+struct Seen {
+    peer: Peer,
+    /// None while it is off or did not answer as Vanish.
+    environment: Option<Environment>,
+}
+
+struct Asked {
+    prompt: Prompt,
+    answer: oneshot::Sender<Option<String>>,
+}
+
+struct State {
+    saved: Saved,
+    /// The list could not be read: nothing may overwrite it.
+    error: Option<String>,
+    links: HashMap<String, Link>,
+    tailnet: Option<Tailnet>,
+    seen: Vec<Seen>,
+    prompts: Vec<Asked>,
+    asked: u64,
+    probing: Option<AbortHandle>,
+}
+
+pub(crate) struct Hub {
+    state: RefCell<State>,
+    shared: Arc<Shared>,
+    ssh: SshServers,
+    file: PathBuf,
+    home: Option<PathBuf>,
+    tailscale: PathBuf,
+    app_version: String,
+}
+
+fn now() -> u64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.map_or(0, |since| {
+        u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+    })
+}
+
+impl Hub {
+    pub fn new(
+        options: Options,
+        saved: Result<Saved, String>,
+        prompts: mpsc::Sender<PasswordPrompt>,
+    ) -> Result<(Self, Arc<Shared>), MachineError> {
+        let (saved, error) = match saved {
+            Ok(saved) => (saved, None),
+            Err(error) => (Saved::default(), Some(error)),
+        };
+        let app_version = options.binaries.version.clone();
+        let mut ssh = options.ssh;
+        ssh.askpass = options.askpass.map(|program| Askpass { program, prompts });
+        let ssh = SshServers::new(
+            ssh,
+            ServerInstall {
+                binaries: options.binaries,
+                launcher_id: Some(saved.launcher_id.clone()),
+            },
+        )?;
+        let shared = Arc::new(Shared {
+            snapshot: Mutex::default(),
+            on_change: options.on_change,
+        });
+        let hub = Self {
+            state: RefCell::new(State {
+                saved,
+                error,
+                links: HashMap::new(),
+                tailnet: None,
+                seen: Vec::new(),
+                prompts: Vec::new(),
+                asked: 0,
+                probing: None,
+            }),
+            shared: shared.clone(),
+            ssh,
+            file: options.file,
+            home: options.home,
+            tailscale: options.tailscale,
+            app_version,
+        };
+        // What the file says can be shown before the thread has run once.
+        let first = hub.snapshot();
+        *hub.shared
+            .snapshot
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Arc::new(first);
+        Ok((hub, shared))
+    }
+
+    fn with<R>(&self, change: impl FnOnce(&mut State) -> R) -> R {
+        let result = change(&mut self.state.borrow_mut());
+        self.publish();
+        result
+    }
+
+    fn publish(&self) {
+        let next = self.snapshot();
+        {
+            let mut held = self
+                .shared
+                .snapshot
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if **held == next {
+                return;
+            }
+            *held = Arc::new(next);
+        }
+        (self.shared.on_change)();
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        let state = self.state.borrow();
+        let mut machines: Vec<Machine> = state
+            .saved
+            .machines
+            .iter()
+            .map(|saved| self.row(&state, saved))
+            .collect();
+        // Computers Tailscale knows that nobody switched on yet.
+        machines.extend(
+            state
+                .seen
+                .iter()
+                .filter(|seen| saved_peer(&state.saved, &seen.peer.name).is_none())
+                .map(|seen| {
+                    let mut machine =
+                        SavedMachine::new(peer_id(&seen.peer.name), kind_of(&seen.peer));
+                    machine.enabled = false;
+                    self.row(&state, &machine)
+                }),
+        );
+        Snapshot {
+            machines,
+            tailscale: state.tailnet.as_ref().map(|tailnet| match tailnet {
+                Tailnet::Missing => (TailscalePhase::Missing, None),
+                Tailnet::Off => (TailscalePhase::Off, None),
+                Tailnet::On { name, .. } => (TailscalePhase::On, Some(name.clone())),
+            }),
+            load_balancing: state.saved.load_balancing,
+            prompts: state
+                .prompts
+                .iter()
+                .map(|asked| asked.prompt.clone())
+                .collect(),
+            error: state.error.clone(),
+        }
+    }
+
+    fn row(&self, state: &State, saved: &SavedMachine) -> Machine {
+        let named = |own: &str| {
+            if saved.label.is_empty() {
+                own.to_owned()
+            } else {
+                saved.label.clone()
+            }
+        };
+        let row = Machine {
+            id: saved.id.clone(),
+            kind: MachineKind::Local,
+            label: named("This computer"),
+            os: std::env::consts::OS.to_owned(),
+            address: String::new(),
+            enabled: saved.enabled,
+            pinned: saved.pinned,
+            weight: saved.weight,
+            way: if saved.enabled { Way::Open } else { Way::Off },
+            url: None,
+            version: Some(self.app_version.clone()),
+            managed: false,
+            has_vanish: Some(true),
+        };
+        match &saved.kind {
+            Kind::Local => row,
+            Kind::Tailscale { name, address, os } => {
+                let seen = state.seen.iter().find(|seen| seen.peer.name == *name);
+                let address = seen.map_or(address, |seen| &seen.peer.address);
+                let environment = seen.and_then(|seen| seen.environment.as_ref());
+                let short = name.split('.').next().unwrap_or(name);
+                let away = seen.is_some_and(|seen| !seen.peer.online);
+                Machine {
+                    kind: MachineKind::Tailscale,
+                    label: named(environment.map_or(short, |environment| &environment.label)),
+                    os: os.clone(),
+                    address: short.to_owned(),
+                    way: match (away, saved.enabled) {
+                        (true, _) => Way::Offline,
+                        (false, true) => Way::Open,
+                        (false, false) => Way::Off,
+                    },
+                    // The client keeps trying an address, also of a computer that is away.
+                    url: saved.enabled.then(|| ws_url(address)),
+                    version: environment.and_then(|environment| environment.server_version.clone()),
+                    has_vanish: seen.map(|_| environment.is_some()),
+                    ..row
+                }
+            }
+            Kind::Ssh { target, .. } => {
+                let link = state.links.get(&saved.id);
+                Machine {
+                    kind: MachineKind::Ssh,
+                    label: named(&target.alias),
+                    os: "linux".to_owned(),
+                    address: target.to_string(),
+                    way: link.map_or(Way::Off, |link| link.way.clone()),
+                    url: link
+                        .and_then(|link| link.connection.as_ref())
+                        .map(Connection::ws_base_url),
+                    version: link.and_then(|link| link.version.clone()),
+                    managed: link.is_some_and(|link| link.managed),
+                    has_vanish: None,
+                    ..row
+                }
+            }
+        }
+    }
+
+    fn find(&self, id: &str) -> Result<SavedMachine, MachineError> {
+        let state = self.state.borrow();
+        if let Some(saved) = state.saved.machines.iter().find(|machine| machine.id == id) {
+            return Ok(saved.clone());
+        }
+        let seen = state
+            .seen
+            .iter()
+            .find(|seen| peer_id(&seen.peer.name) == id);
+        let mut machine = SavedMachine::new(
+            id.to_owned(),
+            kind_of(&seen.ok_or(MachineError::Gone)?.peer),
+        );
+        machine.enabled = false;
+        Ok(machine)
+    }
+
+    fn target(&self, id: &str) -> Result<SshTarget, MachineError> {
+        match self.find(id)?.kind {
+            Kind::Ssh { target, .. } => Ok(target),
+            Kind::Local | Kind::Tailscale { .. } => Err(MachineError::NotSsh),
+        }
+    }
+
+    async fn save(&self) -> Result<(), MachineError> {
+        let saved = {
+            let state = self.state.borrow();
+            if let Some(error) = &state.error {
+                return Err(MachineError::Read(error.clone()));
+            }
+            state.saved.clone()
+        };
+        let file = self.file.clone();
+        spawn_blocking(move || saved::write(&file, &saved))
+            .await
+            .map_err(|error| MachineError::Save(std::io::Error::other(error)))?
+            .map_err(MachineError::Save)
+    }
+
+    fn link(&self, id: &str, change: impl FnOnce(&mut Link)) {
+        self.with(|state| state.links.get_mut(id).map(change));
+    }
+
+    pub fn cancel_probe(&self) {
+        if let Some(probing) = self.state.borrow_mut().probing.take() {
+            probing.abort();
+        }
+    }
+
+    pub fn retry(&self, id: &str) -> Result<(), MachineError> {
+        let state = self.state.borrow();
+        if let Some(link) = state.links.get(id) {
+            link.retry.notify_one();
+            if let Some(connection) = &link.connection {
+                connection.check();
+            }
+        }
+        Ok(())
+    }
+
+    pub fn check(&self, id: &str) {
+        let state = self.state.borrow();
+        if let Some(connection) = state
+            .links
+            .get(id)
+            .and_then(|link| link.connection.as_ref())
+        {
+            connection.check();
+        }
+    }
+
+    pub fn resumed(&self) {
+        for link in self.state.borrow().links.values() {
+            link.retry.notify_one();
+            if let Some(connection) = &link.connection {
+                connection.resumed();
+            }
+        }
+    }
+
+    pub fn answer(&self, id: u64, text: Option<String>) {
+        let asked = self.with(|state| {
+            let index = state
+                .prompts
+                .iter()
+                .position(|asked| asked.prompt.id == id)?;
+            Some(state.prompts.remove(index))
+        });
+        if let Some(asked) = asked {
+            // Fails when `ssh` gave up in the meantime.
+            let _ = asked.answer.send(text);
+        }
+    }
+}
+
+fn ws_url(address: &str) -> String {
+    if address.contains(':') {
+        format!("ws://[{address}]:{PORT}")
+    } else {
+        format!("ws://{address}:{PORT}")
+    }
+}
+
+fn peer_id(name: &str) -> String {
+    format!("tailscale-{name}")
+}
+
+fn kind_of(peer: &Peer) -> Kind {
+    Kind::Tailscale {
+        name: peer.name.clone(),
+        address: peer.address.clone(),
+        os: peer.os.clone(),
+    }
+}
+
+fn saved_peer<'a>(saved: &'a Saved, name: &str) -> Option<&'a SavedMachine> {
+    saved.machines.iter().find(
+        |machine| matches!(&machine.kind, Kind::Tailscale { name: known, .. } if known == name),
+    )
+}
+
+fn known(saved: &Saved, target: &SshTarget) -> Option<String> {
+    let key = target.key();
+    saved
+        .machines
+        .iter()
+        .find_map(|machine| match &machine.kind {
+            Kind::Ssh { target, .. } if target.key() == key => Some(if machine.label.is_empty() {
+                target.alias.clone()
+            } else {
+                machine.label.clone()
+            }),
+            _ => None,
+        })
+}
+
+pub(crate) async fn run(
+    hub: Hub,
+    mut work: mpsc::UnboundedReceiver<Job>,
+    mut asked: mpsc::Receiver<PasswordPrompt>,
+) {
+    let hub = Rc::new(hub);
+    let wanted: Vec<(String, SshTarget, Option<u16>)> = hub
+        .state
+        .borrow()
+        .saved
+        .machines
+        .iter()
+        .filter(|machine| machine.enabled)
+        .filter_map(|machine| match &machine.kind {
+            Kind::Ssh { target, port } => Some((machine.id.clone(), target.clone(), *port)),
+            _ => None,
+        })
+        .collect();
+    for (id, target, port) in wanted {
+        open(&hub, id, target, port);
+    }
+    loop {
+        tokio::select! {
+            job = work.recv() => match job {
+                Some(job) => job(hub.clone()),
+                None => break,
+            },
+            Some(prompt) = asked.recv() => put(&hub, prompt),
+        }
+    }
+    hub.state.borrow_mut().links.clear();
+    // Whatever does not close in time ends with the process.
+    let _ = tokio::time::timeout(CLOSING, hub.ssh.close_all()).await;
+}
+
+/// Shows a question until it is answered or `ssh` no longer waits for it.
+fn put(hub: &Rc<Hub>, mut asked: PasswordPrompt) {
+    let (answer, answered) = oneshot::channel();
+    let id = hub.with(|state| {
+        state.asked += 1;
+        state.prompts.push(Asked {
+            prompt: Prompt {
+                id: state.asked,
+                destination: asked.destination.clone(),
+                masked: is_secret(&asked.prompt),
+                text: asked.prompt.clone(),
+                attempt: asked.attempt,
+            },
+            answer,
+        });
+        state.asked
+    });
+    let hub = hub.clone();
+    spawn_local(async move {
+        let text = tokio::select! {
+            text = answered => text.ok().flatten(),
+            () = asked.abandoned() => {
+                hub.with(|state| state.prompts.retain(|asked| asked.prompt.id != id));
+                return;
+            }
+        };
+        if let Some(text) = text {
+            asked.answer(text);
+        }
+    });
+}
+
+/// A one-time code is used up once typed, so it may be read; everything else is hidden.
+fn is_secret(question: &str) -> bool {
+    let question = question.to_ascii_lowercase();
+    let says = |words: &[&str]| words.iter().any(|word| question.contains(word));
+    !says(&[
+        "verification code",
+        "one-time",
+        "otp",
+        "token code",
+        "(yes/no",
+    ])
+}
+
+/// Starts holding the way to a server open.
+fn open(hub: &Rc<Hub>, id: String, target: SshTarget, port: Option<u16>) {
+    let retry = Arc::new(Notify::new());
+    let task = spawn_local(follow(hub.clone(), id.clone(), target, port, retry.clone()));
+    hub.with(|state| {
+        state.links.insert(
+            id,
+            Link {
+                task: task.abort_handle(),
+                retry,
+                way: Way::Connecting,
+                connection: None,
+                managed: false,
+                version: None,
+            },
+        )
+    });
+}
+
+async fn follow(hub: Rc<Hub>, id: String, target: SshTarget, port: Option<u16>, retry: Arc<Notify>) {
+    let explain = |error: &SshError| {
+        let label = hub.find(&id).map_or_else(
+            |_| target.alias.clone(),
+            |saved| {
+                if saved.label.is_empty() {
+                    target.alias.clone()
+                } else {
+                    saved.label
+                }
+            },
+        );
+        diagnose(error, &target, &label)
+    };
+    if let Some(port) = port {
+        hub.ssh.prefer_port(&target, port).await;
+    }
+    let mut failures = 0;
+    loop {
+        let error = match hub.ssh.connect(&target).await {
+            Ok(connection) => {
+                failures = 0;
+                remember_port(&hub, &id, connection.local_port()).await;
+                let mut states = connection.state();
+                hub.link(&id, |link| link.connection = Some(connection));
+                let ended = loop {
+                    let state = states.borrow_and_update().clone();
+                    match state {
+                        TunnelState::Connected(server) => hub.link(&id, |link| {
+                            link.way = Way::Open;
+                            link.managed = server.managed();
+                            link.version = server.version;
+                        }),
+                        TunnelState::Reconnecting { attempt, error } => {
+                            let diagnosis = explain(&error);
+                            hub.link(&id, |link| {
+                                link.way = Way::Reconnecting {
+                                    attempt,
+                                    retry_at: None,
+                                    diagnosis,
+                                };
+                            });
+                        }
+                        TunnelState::Failed(error) => break Some(error),
+                        TunnelState::Closed => break None,
+                    }
+                    if states.changed().await.is_err() {
+                        break None;
+                    }
+                };
+                match ended {
+                    Some(error) => error,
+                    None => continue,
+                }
+            }
+            Err(error) => error,
+        };
+        hub.link(&id, |link| link.connection = None);
+        // Reads the state, which `link` holds while it changes it.
+        let diagnosis = explain(&error);
+        if error.is_permanent() {
+            hub.link(&id, |link| link.way = Way::Failed(diagnosis));
+            retry.notified().await;
+            failures = 0;
+        } else {
+            failures += 1;
+            let pause = Duration::from_secs(2)
+                .saturating_mul(1 << failures.min(5))
+                .min(MAX_PAUSE);
+            let millis = u64::try_from(pause.as_millis()).unwrap_or(u64::MAX);
+            hub.link(&id, |link| {
+                link.way = Way::Reconnecting {
+                    attempt: failures,
+                    retry_at: Some(now() + millis),
+                    diagnosis,
+                };
+            });
+            tokio::select! {
+                () = tokio::time::sleep(pause) => {}
+                () = retry.notified() => failures = 0,
+            }
+        }
+        hub.link(&id, |link| link.way = Way::Connecting);
+    }
+}
+
+/// Addresses kept for this server, such as those of pictures, stay valid across restarts.
+async fn remember_port(hub: &Hub, id: &str, local: u16) {
+    let changed = hub.with(|state| {
+        let machine = state
+            .saved
+            .machines
+            .iter_mut()
+            .find(|machine| machine.id == id)?;
+        match &mut machine.kind {
+            Kind::Ssh { port, .. } if *port != Some(local) => *port = Some(local),
+            _ => return None,
+        }
+        Some(())
+    });
+    if changed.is_some() {
+        // Without it the next start only uses another port.
+        let _ = hub.save().await;
+    }
+}
+
+/// Runs `work` so that `cancel_probe` can end it.
+async fn cancellable<T: 'static>(
+    hub: &Hub,
+    work: impl Future<Output = Result<T, MachineError>> + 'static,
+) -> Result<T, MachineError> {
+    hub.cancel_probe();
+    let task = spawn_local(work);
+    hub.state.borrow_mut().probing = Some(task.abort_handle());
+    task.await.unwrap_or(Err(MachineError::Cancelled))
+}
+
+pub(crate) async fn refresh(hub: Rc<Hub>) -> Result<(), MachineError> {
+    if let Some(error) = &hub.state.borrow().error {
+        return Err(MachineError::Read(error.clone()));
+    }
+    let tailnet = tailnet::look(&hub.tailscale).await.unwrap_or(Tailnet::Off);
+    let peers = match &tailnet {
+        Tailnet::On { peers, .. } => peers.clone(),
+        Tailnet::Missing | Tailnet::Off => Vec::new(),
+    };
+    let asked: Vec<_> = peers
+        .into_iter()
+        .map(|peer| {
+            spawn_local(async move {
+                let environment = if peer.online {
+                    environment::ask(&peer.address, PORT).await
+                } else {
+                    None
+                };
+                Seen { peer, environment }
+            })
+        })
+        .collect();
+    let mut seen = Vec::with_capacity(asked.len());
+    for answer in asked {
+        seen.extend(answer.await);
+    }
+    let moved = hub.with(|state| {
+        let mut moved = false;
+        for seen in &seen {
+            for machine in &mut state.saved.machines {
+                if let Kind::Tailscale { name, address, .. } = &mut machine.kind
+                    && *name == seen.peer.name
+                    && *address != seen.peer.address
+                {
+                    address.clone_from(&seen.peer.address);
+                    moved = true;
+                }
+            }
+        }
+        state.tailnet = Some(tailnet);
+        state.seen = seen;
+        moved
+    });
+    if moved { hub.save().await } else { Ok(()) }
+}
+
+pub(crate) async fn hosts(hub: Rc<Hub>) -> Result<Vec<DiscoveredHost>, MachineError> {
+    let Some(home) = hub.home.clone() else {
+        return Ok(Vec::new());
+    };
+    let hosts = spawn_blocking(move || vanish_ssh::discover_hosts(&home)).await;
+    Ok(hosts.map_err(|_| MachineError::Cancelled)??)
+}
+
+pub(crate) async fn probe(hub: Rc<Hub>, target: SshTarget) -> Result<Found, MachineError> {
+    let work = {
+        let hub = hub.clone();
+        async move {
+            let same_as = known(&hub.state.borrow().saved, &target);
+            let found = hub.ssh.test(&target).await?;
+            let resolved = hub.ssh.resolve(&target.alias).await;
+            Ok(Found {
+                address: SshTarget {
+                    username: target.username.clone().or(resolved.username),
+                    port: target.port.or(resolved.port),
+                    hostname: resolved.hostname,
+                    alias: target.alias.clone(),
+                }
+                .to_string(),
+                platform: match found.platform {
+                    Platform::LinuxX64 => "Linux, x64",
+                    Platform::LinuxArm64 => "Linux, ARM64",
+                },
+                running: found.server.is_some(),
+                version: found.server.and_then(|server| server.version),
+                same_as,
+            })
+        }
+    };
+    cancellable(&hub, work).await
+}
+
+pub(crate) async fn add_ssh(
+    hub: Rc<Hub>,
+    target: SshTarget,
+    label: String,
+) -> Result<String, MachineError> {
+    if let Some(label) = known(&hub.state.borrow().saved, &target) {
+        return Err(MachineError::Known(label));
+    }
+    let work = {
+        let (hub, target) = (hub.clone(), target.clone());
+        async move { Ok(hub.ssh.connect(&target).await?) }
+    };
+    let connection = cancellable(&hub, work).await?;
+    let port = Some(connection.local_port());
+    let id = format!("ssh-{}", uuid::Uuid::new_v4().simple());
+    let mut machine = SavedMachine::new(
+        id.clone(),
+        Kind::Ssh {
+            target: target.clone(),
+            port,
+        },
+    );
+    label.trim().clone_into(&mut machine.label);
+    hub.with(|state| state.saved.machines.push(machine));
+    // Takes over the tunnel that is open already.
+    open(&hub, id.clone(), target, port);
+    hub.save().await?;
+    Ok(id)
+}
+
+/// Whether two targets mean one server. What one of them leaves open is decided by ssh's config,
+/// so under the same name it does not make them different.
+fn same_server(a: &SshTarget, b: &SshTarget) -> bool {
+    if a.host().eq_ignore_ascii_case(b.host()) {
+        return a
+            .username
+            .as_ref()
+            .zip(b.username.as_ref())
+            .is_none_or(|(a, b)| a == b)
+            && a.port.zip(b.port).is_none_or(|(a, b)| a == b);
+    }
+    a.hostname.eq_ignore_ascii_case(&b.hostname)
+        && a.username == b.username
+        && a.port.unwrap_or(22) == b.port.unwrap_or(22)
+}
+
+pub(crate) async fn save_ssh(
+    hub: Rc<Hub>,
+    mut target: SshTarget,
+    label: String,
+) -> Result<(String, bool), MachineError> {
+    let named = hosts(hub.clone()).await.unwrap_or_default();
+    let configured = named
+        .iter()
+        .any(|host| host.source == HostSource::SshConfig && host.target.alias == target.alias);
+    if !configured {
+        target.alias.clone_from(&target.hostname);
+    }
+    let known = hub
+        .state
+        .borrow()
+        .saved
+        .machines
+        .iter()
+        .find_map(|machine| {
+            let Kind::Ssh { target: known, .. } = &machine.kind else {
+                return None;
+            };
+            same_server(known, &target).then(|| machine.id.clone())
+        });
+    if let Some(id) = known {
+        return Ok((id, false));
+    }
+    let id = format!("ssh-{}", uuid::Uuid::new_v4().simple());
+    let mut machine = SavedMachine::new(id.clone(), Kind::Ssh { target, port: None });
+    machine.enabled = false;
+    label.trim().clone_into(&mut machine.label);
+    hub.with(|state| state.saved.machines.push(machine));
+    hub.save().await?;
+    Ok((id, true))
+}
+
+/// Changes what is kept about a computer; one that Tailscale found is kept from then on.
+pub(crate) async fn change(
+    hub: Rc<Hub>,
+    id: String,
+    change: impl FnOnce(&mut SavedMachine),
+) -> Result<(), MachineError> {
+    let mut machine = hub.find(&id)?;
+    change(&mut machine);
+    hub.with(
+        |state| match state.saved.machines.iter_mut().find(|known| known.id == id) {
+            Some(known) => *known = machine,
+            None => state.saved.machines.push(machine),
+        },
+    );
+    hub.save().await
+}
+
+pub(crate) async fn set_enabled(
+    hub: Rc<Hub>,
+    id: String,
+    enabled: bool,
+) -> Result<(), MachineError> {
+    change(hub.clone(), id.clone(), move |machine| {
+        // This computer is always there.
+        machine.enabled = enabled || machine.id == LOCAL;
+    })
+    .await?;
+    let Kind::Ssh { target, port } = hub.find(&id)?.kind else {
+        return Ok(());
+    };
+    if enabled {
+        if !hub.state.borrow().links.contains_key(&id) {
+            open(&hub, id, target, port);
+        }
+    } else {
+        hub.with(|state| state.links.remove(&id));
+        hub.ssh.disconnect(&target).await;
+    }
+    Ok(())
+}
+
+pub(crate) async fn set_load_balancing(hub: Rc<Hub>, enabled: bool) -> Result<(), MachineError> {
+    hub.with(|state| state.saved.load_balancing = enabled);
+    hub.save().await
+}
+
+pub(crate) async fn update(hub: Rc<Hub>, id: String) -> Result<(), MachineError> {
+    let target = hub.target(&id)?;
+    hub.with(|state| state.links.remove(&id));
+    let stopped = hub.ssh.stop(&target).await;
+    open(&hub, id, target, None);
+    stopped?;
+    Ok(())
+}
+
+pub(crate) async fn stop(hub: Rc<Hub>, id: String) -> Result<(), MachineError> {
+    let target = hub.target(&id)?;
+    hub.with(|state| state.links.remove(&id));
+    hub.ssh.stop(&target).await?;
+    change(hub, id, |machine| machine.enabled = false).await
+}
+
+pub(crate) async fn remove(hub: Rc<Hub>, id: String, uninstall: bool) -> Result<(), MachineError> {
+    let machine = hub.find(&id)?;
+    match &machine.kind {
+        Kind::Local => return Err(MachineError::NotSsh),
+        Kind::Tailscale { .. } => {}
+        Kind::Ssh { target, .. } => {
+            if uninstall {
+                // Before anything is forgotten: when it fails the server stays in the list.
+                hub.ssh.remove(target).await?;
+            } else {
+                hub.ssh.disconnect(target).await;
+            }
+        }
+    }
+    hub.with(|state| {
+        state.links.remove(&id);
+        state.saved.machines.retain(|machine| machine.id != id);
+    });
+    hub.save().await
+}

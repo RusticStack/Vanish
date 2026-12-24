@@ -493,12 +493,21 @@ pub enum ChatTurn {
 
 /// How the newest turn stands, from its run's id and status.
 pub fn turn(data: &ChatData, latest: Option<&(String, String)>) -> Option<ChatTurn> {
-    let pending = data.runtime_requests.values().filter(|request| wire(&request.status) == "pending");
+    let pending = data
+        .runtime_requests
+        .values()
+        .filter(|request| wire(&request.status) == "pending");
     let kinds: Vec<String> = pending.map(|request| wire(&request.kind)).collect();
-    if kinds.iter().any(|kind| kind == "user_input" || kind == "mcp_elicitation") {
+    if kinds
+        .iter()
+        .any(|kind| kind == "user_input" || kind == "mcp_elicitation")
+    {
         return Some(ChatTurn::NeedsInput);
     }
-    if kinds.iter().any(|kind| !matches!(kind.as_str(), "auth_refresh" | "dynamic_tool_call")) {
+    if kinds
+        .iter()
+        .any(|kind| !matches!(kind.as_str(), "auth_refresh" | "dynamic_tool_call"))
+    {
         return Some(ChatTurn::NeedsApproval);
     }
     Some(match latest?.1.as_str() {
@@ -558,7 +567,7 @@ pub fn wire(value: &impl Serialize) -> String {
     }
 }
 
-fn millis(at: Option<&str>) -> Option<f64> {
+pub fn millis(at: Option<&str>) -> Option<f64> {
     let at: contracts::DateTimeUtc = serde_json::from_value(Value::from(at?)).ok()?;
     Some(number(at.epoch_millis()))
 }
@@ -633,9 +642,18 @@ impl Context<'_> {
             Kind::Working(working) => ChatRowBody::Working(ChatWorking {
                 started_at: working.started_at.map(number),
                 compacting: working.compacting,
-                agents: working.agents.as_ref().map(|agents| number(agents.running as i64)),
-                group: working.agents.as_ref().map(|agents| shared(&agents.group_id)),
-                open: working.agents.as_ref().is_some_and(|agents| agents.expanded),
+                agents: working
+                    .agents
+                    .as_ref()
+                    .map(|agents| number(agents.running as i64)),
+                group: working
+                    .agents
+                    .as_ref()
+                    .map(|agents| shared(&agents.group_id)),
+                open: working
+                    .agents
+                    .as_ref()
+                    .is_some_and(|agents| agents.expanded),
             }),
             Kind::ViewedImages(images) => ChatRowBody::Images(ChatImages {
                 images: images
@@ -668,7 +686,9 @@ impl Context<'_> {
                 title: shared(&page.title),
             }),
             Kind::McpApp(app) => {
-                let word = |key: &str| shared(app.app.get(key).and_then(Value::as_str).unwrap_or_default());
+                let word = |key: &str| {
+                    shared(app.app.get(key).and_then(Value::as_str).unwrap_or_default())
+                };
                 ChatRowBody::App(ChatApp {
                     server: word("server"),
                     tool: word("tool"),
@@ -690,7 +710,12 @@ impl Context<'_> {
             },
             sender: None,
             text: shared(text),
-            summary: shared(text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default()),
+            summary: shared(
+                text.lines()
+                    .map(str::trim)
+                    .find(|line| !line.is_empty())
+                    .unwrap_or_default(),
+            ),
             files: Vec::new(),
             time: self.time(message.created_at),
             delivery: delivery(message),
@@ -751,9 +776,7 @@ impl Context<'_> {
             id: shared(id),
             text: shared(text),
             streaming: message.streaming,
-            empty: text.trim().is_empty()
-                && !message.streaming
-                && !message.suppress_empty_response,
+            empty: text.trim().is_empty() && !message.streaming && !message.suppress_empty_response,
             meta,
         }
     }
@@ -796,7 +819,10 @@ impl Context<'_> {
                 &answers
             })
         });
-        let question = entry.question.as_ref().and_then(|card| card.answers.first());
+        let question = entry
+            .question
+            .as_ref()
+            .and_then(|card| card.answers.first());
         let label = display_label
             .or(question.map(|answer| &*answer.question))
             .unwrap_or(&entry.label);
@@ -836,7 +862,11 @@ impl Context<'_> {
         if !event.subagents.is_empty() {
             let disclosure = event.agent_disclosure.as_ref();
             return ChatRowBody::Agents(ChatAgents {
-                agents: event.subagents.iter().filter_map(|source| self.agent(&source.item)).collect(),
+                agents: event
+                    .subagents
+                    .iter()
+                    .filter_map(|source| self.agent(&source.item))
+                    .collect(),
                 group: disclosure.map(|more| shared(&more.group_id)),
                 hidden: disclosure.map_or(0.0, |more| number(more.count as i64)),
                 open: disclosure.is_some_and(|more| more.expanded),
@@ -862,9 +892,21 @@ impl Context<'_> {
                     source["threadId"].as_str().unwrap_or_default()
                 };
                 marker.icon = ChatIcon::GitFork;
-                marker.label = if made_here { "Conversation fork" } else { "Forked from conversation" }.into();
+                marker.label = if made_here {
+                    "Conversation fork"
+                } else {
+                    "Forked from conversation"
+                }
+                .into();
                 marker.chat = Some(self.chat(other));
-                marker.action = Some(if made_here { "Open fork" } else { "Open source conversation" }.into());
+                marker.action = Some(
+                    if made_here {
+                        "Open fork"
+                    } else {
+                        "Open source conversation"
+                    }
+                    .into(),
+                );
             }
             Item::Handoff(handoff) => {
                 marker.icon = ChatIcon::ArrowRightLeft;
@@ -888,7 +930,9 @@ impl Context<'_> {
             Item::ThreadCreated(created) => {
                 let title = created.title.as_deref().filter(|title| !title.is_empty());
                 marker.label = match title {
-                    Some(title) if !event.resource_summary => shared(format!("Created thread · {title}")),
+                    Some(title) if !event.resource_summary => {
+                        shared(format!("Created thread · {title}"))
+                    }
                     Some(title) => shared(title),
                     None => "Created thread".into(),
                 };
@@ -941,13 +985,18 @@ impl Context<'_> {
             (true, None) => "Usage limit reached.".to_owned(),
             (false, _) => entry.label.to_string(),
         };
-        let message = Some(failure.message.trim()).filter(|text| !limit && !text.is_empty() && *text != label);
+        let message = Some(failure.message.trim())
+            .filter(|text| !limit && !text.is_empty() && *text != label);
         Some(ChatFailure {
             label: shared(&label),
             message: message.map(shared),
             limit,
             time: self.time(entry.created_at),
-            verify_url: failure.verification_url.as_ref().filter(|url| url.starts_with("https://")).map(shared),
+            verify_url: failure
+                .verification_url
+                .as_ref()
+                .filter(|url| url.starts_with("https://"))
+                .map(shared),
             retry_run: self.retry(error.run_id.as_ref()),
         })
     }
@@ -965,19 +1014,28 @@ impl Context<'_> {
             "failed" => ChatAgentState::Failed,
             _ => ChatAgentState::Stopped,
         };
-        let active = matches!(state, ChatAgentState::Queued | ChatAgentState::Running | ChatAgentState::Waiting);
+        let active = matches!(
+            state,
+            ChatAgentState::Queued | ChatAgentState::Running | ChatAgentState::Waiting
+        );
         let title = agent_title(agent.title.as_deref().unwrap_or_default());
         let (first, second) = if active {
             (&agent.progress, &agent.result)
         } else {
             (&agent.result, &agent.progress)
         };
-        let detail = first.as_deref().filter(|text| !text.trim().is_empty()).or(second.as_deref());
-        let detail = detail
-            .map(one_line)
-            .filter(|text| !text.is_empty() && *text != title && !text.starts_with("Child task ended with status"));
+        let detail = first
+            .as_deref()
+            .filter(|text| !text.trim().is_empty())
+            .or(second.as_deref());
+        let detail = detail.map(one_line).filter(|text| {
+            !text.is_empty() && *text != title && !text.starts_with("Child task ended with status")
+        });
         let child = agent.child_thread_id.as_ref().map(|id| id.as_str());
-        let request = self.requests.iter().find(|(thread, _)| Some(thread.as_str()) == child);
+        let request = self
+            .requests
+            .iter()
+            .find(|(thread, _)| Some(thread.as_str()) == child);
         let needs = request.map(|(_, request)| match request {
             SubagentRequest::Approval => "Needs approval",
             SubagentRequest::UserInput => "Needs input",
@@ -1027,7 +1085,9 @@ fn agent_title(title: &str) -> String {
     let words = name.split(['_', '-']).filter(|word| !word.is_empty());
     let words = words.map(|word| {
         let mut letters = word.chars();
-        letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+        letters.next().map_or_else(String::new, |first| {
+            first.to_uppercase().chain(letters).collect()
+        })
     });
     words.collect::<Vec<_>>().join(" ")
 }
@@ -1035,12 +1095,22 @@ fn agent_title(title: &str) -> String {
 fn handoff_models(handoff: &contracts::OrchestrationV2TurnItemHandoff) -> Option<SharedString> {
     let value = serde_json::to_value(handoff).ok()?;
     let from = value.get("fromModelSelections").and_then(Value::as_array);
-    let from = from.into_iter().flatten().filter_map(|model| model.get("model")?.as_str());
+    let from = from
+        .into_iter()
+        .flatten()
+        .filter_map(|model| model.get("model")?.as_str());
     let mut from: Vec<&str> = from.collect();
     if from.is_empty() {
-        from = handoff.from_provider_instance_ids.iter().map(|id| id.as_str()).collect();
+        from = handoff
+            .from_provider_instance_ids
+            .iter()
+            .map(|id| id.as_str())
+            .collect();
     }
-    let to = handoff.to_model.as_deref().unwrap_or(handoff.to_provider_instance_id.as_str());
+    let to = handoff
+        .to_model
+        .as_deref()
+        .unwrap_or(handoff.to_provider_instance_id.as_str());
     Some(shared(format!("{} → {to}", from.join(", "))))
 }
 
@@ -1088,7 +1158,10 @@ fn plan_row(row: &timeline::ProposedPlanRow) -> ChatPlan {
     }
     if let Some((head, after)) = body.split_once('\n')
         && head.starts_with('#')
-        && head.trim_start_matches('#').trim().eq_ignore_ascii_case("summary")
+        && head
+            .trim_start_matches('#')
+            .trim()
+            .eq_ignore_ascii_case("summary")
     {
         body = after.trim();
     }
@@ -1102,7 +1175,10 @@ fn plan_row(row: &timeline::ProposedPlanRow) -> ChatPlan {
 }
 
 fn setup_row(row: &timeline::WorktreeSetupRow) -> ChatSetup {
-    use contracts::{WorktreeSetupPhase as Phase, WorktreeSetupStageId as Stage, WorktreeSetupStageStatus as Status};
+    use contracts::{
+        WorktreeSetupPhase as Phase, WorktreeSetupStageId as Stage,
+        WorktreeSetupStageStatus as Status,
+    };
     let snapshot = &row.snapshot;
     let script = snapshot.setup_script.as_ref();
     ChatSetup {
@@ -1139,7 +1215,11 @@ fn setup_row(row: &timeline::WorktreeSetupRow) -> ChatSetup {
                 percent: stage.percent.map(number),
                 started_at: millis(stage.started_at.as_deref()),
                 ended_at: millis(stage.ended_at.as_deref()),
-                output: stage.tail.iter().map(|line| shared(vanish_ansi::plain_text(line))).collect(),
+                output: stage
+                    .tail
+                    .iter()
+                    .map(|line| shared(vanish_ansi::plain_text(line)))
+                    .collect(),
             })
             .collect(),
         error: snapshot.error.as_ref().map(shared),
@@ -1167,7 +1247,9 @@ fn file(attachment: &impl Serialize) -> Option<ChatFile> {
             Some("audio") => ChatFileKind::Audio,
             _ => ChatFileKind::File,
         },
-        size: shared(size(value.get("sizeBytes").and_then(Value::as_u64).unwrap_or(0))),
+        size: shared(size(
+            value.get("sizeBytes").and_then(Value::as_u64).unwrap_or(0),
+        )),
     })
 }
 
@@ -1208,7 +1290,10 @@ fn delivery(message: &timeline::MessageRow) -> Option<ChatDelivery> {
             Some("waiting to be read"),
             "Waiting for the agent to read this. It reads steers between steps, after a running command finishes.",
         ),
-        _ if promoted => (None, "Originally queued, then promoted to steer the active turn"),
+        _ if promoted => (
+            None,
+            "Originally queued, then promoted to steer the active turn",
+        ),
         _ => (None, "Steered the active turn"),
     };
     Some(ChatDelivery {
@@ -1291,7 +1376,8 @@ fn gap(row: &timeline::Row) -> f64 {
         Kind::Thinking(thinking) if thinking.expanded => 0.0,
         Kind::Work(_) | Kind::WorkToggle(_) | Kind::WorkLive(_) | Kind::Thinking(_) => work,
         Kind::Event(event)
-            if !event.subagents.is_empty() || matches!(event.source.item, Item::RunInterruptResult(_)) =>
+            if !event.subagents.is_empty()
+                || matches!(event.source.item, Item::RunInterruptResult(_)) =>
         {
             work
         }

@@ -94,8 +94,9 @@ export function QuestionCard(props: RequestCardProps) {
     chooseOption(props.state, props.request, question, option.value);
     if (!question.multiSelect) advancing = setTimeout(flow.forward, ADVANCE);
   };
-  useNumberKeys(() => (props.disabled ? 0 : flow.question().options.length), choose);
+  useNumberKeys(props.data, () => (props.disabled ? 0 : flow.question().options.length), choose);
 
+  const dismissible = computed(() => props.request.question?.dismissible ?? false);
   const dismiss = () =>
     void answerOnce(props.state, props.request, () => props.data.dismissQuestion(props.request)).then((sent) => {
       if (sent) keepTypedAnswers(props.state, props.request);
@@ -109,7 +110,7 @@ export function QuestionCard(props: RequestCardProps) {
       note={flow.count() > 1 ? `${flow.index() + 1}/${flow.count()}` : null}
       problem={props.request.problem ?? props.state.failures().get(props.request.id)}
       actions={
-        props.request.question!.dismissible ? (
+        dismissible() ? (
           <Button variant="ghost-muted" size="icon-xs" icon="x" accessibilityLabel="Dismiss question without answering" hint="Dismiss question without answering" disabled={props.disabled} onPress={dismiss} />
         ) : undefined
       }
@@ -145,15 +146,15 @@ export function QuestionCard(props: RequestCardProps) {
                               on() ? "border-primary bg-primary" : "border-input bg-input/32",
                             )}
                           >
-                            {on() ? question().multiSelect ? <Icon name="check" size="xs" tone="primary-foreground" /> : <View class="size-1.5 rounded-full bg-primary-foreground" /> : null}
+                            <If when={on()}><If when={question().multiSelect} else={<View class="size-1.5 rounded-full bg-primary-foreground" />}><Icon name="check" size="xs" tone="primary-foreground" /></If></If>
                           </View>
                           <View class="min-w-0 flex-1">
                             <Text class="text-sm font-medium text-foreground">{option().label}</Text>
-                            {option().description && option().description !== option().label ? <Text class="text-xs text-muted-foreground">{option().description}</Text> : null}
+                            <If when={option().description && option().description !== option().label}><Text class="text-xs text-muted-foreground">{option().description}</Text></If>
                           </View>
-                          {at() < 9 ? <Kbd keys={props.keyFor(at())} /> : null}
+                          <If when={at() < 9 ? props.keyFor(at()) : undefined}>{(keys) => <Kbd keys={keys()} />}</If>
                         </Press>
-                        {option().preview ? <TextView markdown={option().preview!} classes={prose} selectable class="px-2 pb-1 pl-8.5 text-xs" /> : null}
+                        <If when={option().preview}>{(preview) => <TextView markdown={preview()} classes={prose} selectable class="px-2 pb-1 pl-8.5 text-xs" />}</If>
                       </View>
                     );
                   }}

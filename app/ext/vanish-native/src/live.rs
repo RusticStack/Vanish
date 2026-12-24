@@ -95,9 +95,10 @@ fn deliver() {
     let Some(client) = client() else {
         return;
     };
+    #[cfg(not(target_os = "android"))]
     let changes = client.take_changes();
     #[cfg(target_os = "android")]
-    crate::android::seen(&changes);
+    let changes = crate::android::changes(&client);
     if changes.is_empty() {
         return;
     }
@@ -253,6 +254,14 @@ impl<T: JsValue + Clone + PartialEq + Default + 'static> LiveValue<T> {
         part.held.borrow().clone().unwrap_or_default()
     }
 
+    /// Reads the value again because something besides the client's state changed.
+    pub fn refresh(&self) {
+        let asked_for = self.0.held.borrow().is_some();
+        if let (Some(client), true) = (client(), asked_for) {
+            self.0.reread(&client);
+        }
+    }
+
     /// Calls `listener` with each later value until the returned function is called.
     pub fn on_change(&self, listener: Callback<T>) -> Stop {
         // Later values are compared with this one.
@@ -269,9 +278,14 @@ impl<T: JsValue + Clone + PartialEq + Default + 'static> LiveValue<T> {
 
 impl<T: JsValue + Clone + PartialEq + 'static> Part for Value<T> {
     fn changed(&self, client: &Client, changes: &Changes) {
-        if !(self.touches)(changes) {
-            return;
+        if (self.touches)(changes) {
+            self.reread(client);
         }
+    }
+}
+
+impl<T: JsValue + Clone + PartialEq + 'static> Value<T> {
+    fn reread(&self, client: &Client) {
         if self.listeners.is_empty() {
             self.stale.set(true);
             return;
@@ -365,7 +379,8 @@ impl<R: Clone + PartialEq + 'static> LiveList<R> {
     /// Reads the rows again because something besides the client's state changed: a filter, a
     /// folded section. TSX hears the difference like any other.
     pub fn refresh(&self) {
-        if let (Some(client), true) = (client(), self.0.held.borrow().is_some()) {
+        let asked_for = self.0.held.borrow().is_some();
+        if let (Some(client), true) = (client(), asked_for) {
             self.0.reread(&client);
         }
     }

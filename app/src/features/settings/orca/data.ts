@@ -10,6 +10,8 @@ export interface OrcaAccount {
   organization?: string;
   /** Its sign-in is in Orca's own vault, which nobody else opens. */
   needsSignIn: boolean;
+  /** Its folder is in Orca's data: with that folder the account is gone too. */
+  inOrcaFolder: boolean;
   selected: boolean;
 }
 
@@ -38,9 +40,7 @@ export interface OrcaChat {
   key: string;
   provider: Provider;
   title: string;
-  account?: string;
   project?: string;
-  cwd?: string;
   updatedAt: string;
   /** Another program has it open right now. */
   open?: boolean;
@@ -49,7 +49,6 @@ export interface OrcaChat {
 }
 
 export interface OrcaScan {
-  orcaVersion?: string;
   accounts: readonly OrcaAccount[];
   servers: readonly OrcaServer[];
   projects: readonly OrcaProject[];
@@ -57,6 +56,10 @@ export interface OrcaScan {
   reasons: readonly string[];
   leftOut: readonly { what: string; reason: string }[];
   warnings: readonly string[];
+  /** Keys of what is in Vanish already. */
+  present?: readonly string[];
+  /** Keys of what was moved earlier and removed in Vanish since: it comes back only when asked for. */
+  removed?: readonly string[];
 }
 
 export interface OrcaChoices {
@@ -83,7 +86,7 @@ export interface OrcaData {
 
   /** Reads what Orca has. Forgets the last report. */
   look(): Promise<void>;
-  /** Moves what was chosen. Items that are in Vanish already are not added twice. */
+  /** Moves what was chosen. What is in Vanish already is not added twice; its chats are brought up to date. */
   move(choices: OrcaChoices): Promise<void>;
   /** Stops after the item at hand. What was moved stays, and the next time goes on from there. */
   stop(): void;

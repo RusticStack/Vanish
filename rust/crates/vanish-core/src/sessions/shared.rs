@@ -42,6 +42,23 @@ pub(super) struct Registry {
     pub sessions: HashMap<Key, Entry>,
     /// Held while a session opens or closes.
     locks: HashMap<Key, Arc<tokio::sync::Mutex<()>>>,
+    /// The threads that took up each session and were not detached, in the order they came.
+    /// The session's status is reported to all of them.
+    pub attached: HashMap<ProviderSessionId, Vec<ThreadId>>,
+    /// The instance of each key that is being opened.
+    pub opening: HashMap<Key, ProviderInstanceId>,
+}
+
+/// Lives as long as [`Registry::opening`] holds the key.
+pub(super) struct Opening<'a> {
+    shared: &'a Shared,
+    key: Key,
+}
+
+impl Drop for Opening<'_> {
+    fn drop(&mut self) {
+        self.shared.registry().opening.remove(&self.key);
+    }
 }
 
 pub(super) struct Shared {
@@ -104,6 +121,49 @@ impl Shared {
         held
     }
 
+    pub fn attach(&self, key: &Key) {
+        let mut registry = self.registry();
+        let threads = registry.attached.entry(key.0.clone()).or_default();
+        if !threads.contains(&key.1) {
+            threads.push(key.1.clone());
+        }
+    }
+
+    pub fn attached(&self, session_id: &ProviderSessionId) -> Vec<ThreadId> {
+        let registry = self.registry();
+        registry
+            .attached
+            .get(session_id)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Which threads hear that the session ended, now that the key's process is gone: none while
+    /// another thread still runs it.
+    pub fn released(&self, key: &Key, detached: bool) -> Vec<ThreadId> {
+        let (session_id, thread_id) = key;
+        let mut registry = self.registry();
+        let live = registry.sessions.keys().any(|(id, _)| id == session_id);
+        if detached && let Some(threads) = registry.attached.get_mut(session_id) {
+            threads.retain(|attached| attached != thread_id);
+        }
+        if live {
+            return Vec::new();
+        }
+        let threads = registry.attached.remove(session_id).unwrap_or_default();
+        // The status needs a thread to be stored through, also when all have been detached.
+        if threads.is_empty() && detached {
+            vec![thread_id.clone()]
+        } else {
+            threads
+        }
+    }
+
+    pub fn opening(&self, key: Key, instance_id: ProviderInstanceId) -> Opening<'_> {
+        self.registry().opening.insert(key.clone(), instance_id);
+        Opening { shared: self, key }
+    }
+
     /// Every key with a session, or with one that is opening or closing now.
     pub fn keys(&self) -> HashSet<Key> {
         let registry = self.registry();
@@ -138,7 +198,7 @@ impl Shared {
 
     pub fn record(&self, key: &Key, record: &OrchestrationV2ProviderSession) {
         if let Some(entry) = self.registry().sessions.get_mut(key) {
-            entry.record = Box::new(record.clone());
+            *entry.record = record.clone();
         }
     }
 
@@ -146,7 +206,7 @@ impl Shared {
         if let Some(entry) = self.registry().sessions.get_mut(key)
             && entry.provider_thread.id == thread.id
         {
-            entry.provider_thread = Box::new(thread.clone());
+            *entry.provider_thread = thread.clone();
         }
     }
 }

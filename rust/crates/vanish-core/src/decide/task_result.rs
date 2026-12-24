@@ -22,7 +22,8 @@ pub(crate) const PROVIDER_STOP_REASON_SIGNAL: &str = "provider-stop-reason";
 const THINKING_LEVEL_SUFFIXES: [&str; 6] = ["minimal", "low", "medium", "high", "xhigh", "max"];
 
 /// The run is over.
-pub(crate) fn is_terminal_run(status: RunStatus) -> bool {
+#[must_use]
+pub fn is_terminal_run(status: RunStatus) -> bool {
     matches!(
         status,
         RunStatus::Completed
@@ -136,7 +137,7 @@ pub(crate) struct TaskResult {
 }
 
 /// The message of the notice carrying a provider's stop reason for a run.
-fn stop_notice<'a>(output: &ChildOutput<'a>, run: &OrchestrationV2Run) -> Option<&'a str> {
+pub(crate) fn stop_notice<'a>(output: &ChildOutput<'a>, run: &OrchestrationV2Run) -> Option<&'a str> {
     let ids = [
         ids::run_signal_turn_item(&run.id, PROVIDER_STOP_REASON_SIGNAL),
         ids::run_signal_turn_item(&run.id, "interrupt-result"),

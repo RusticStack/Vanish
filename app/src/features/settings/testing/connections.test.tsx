@@ -10,17 +10,15 @@ test("a server from the ssh config is looked at, then added; the password goes t
   await app.waitFor("role:dialog[Sign in to deploy@10.0.4.17]");
   await app.type("label:deploy@10.0.4.17's password:", "wrong");
   await app.submit("label:deploy@10.0.4.17's password:");
-  await app.waitFor("The server refused the sign-in. Check the user name and the password.");
-  expect(app.value("label:Server")).toBe("orchard-prod");
-  await app.press("role:button[Continue]");
-  await app.waitFor("label:deploy@10.0.4.17's password:");
+  await app.waitFor("The last answer was not accepted. Try again.");
+  expect(app.value("label:deploy@10.0.4.17's password:")).toBe("");
   await app.type("label:deploy@10.0.4.17's password:", "right");
   await app.submit("label:deploy@10.0.4.17's password:");
   await app.waitFor("role:dialog[Connect to deploy@10.0.4.17]");
   await app.waitFor("Ubuntu 24.04, x64");
   await app.press("role:button[Connect]");
   await app.waitFor("role:switch[Connect to orchard-prod]");
-  await app.waitFor("deploy@10.0.4.17 · Connected");
+  await app.waitFor("Connected · deploy@10.0.4.17");
 });
 
 test("an unknown host key is never accepted by the app", async () => {
@@ -39,15 +37,15 @@ test("a server that does not answer says what was tried and what to do", async (
   await app.waitFor("gpu.lantern.example answers on port 22");
   await app.waitFor("What to try");
   await app.press("role:button[Try now]");
-  await app.waitFor("ada@gpu.lantern.example · Connected");
+  await app.waitFor("Connected · ada@gpu.lantern.example");
   expect(app.shows("gpu-box does not answer.")).toBe(false);
 });
 
 test("an older server is updated", async () => {
   const app = await page("connections");
-  await app.waitFor("ada@build.harbor.example:2222 · Connected · v0.0.9");
+  await app.waitFor("Connected · ada@build.harbor.example:2222 · v0.0.9");
   await app.press("role:button[Update Vanish on build]");
-  await app.waitFor("ada@build.harbor.example:2222 · Connected");
+  await app.waitFor("Connected · ada@build.harbor.example:2222");
   await app.waitUntil(() => !app.shows("role:button[Update Vanish on build]"));
 });
 
@@ -64,4 +62,12 @@ test("without Tailscale the page says how to get it", async () => {
   const app = await page("connections", { connections: "no-tailscale" });
   await app.waitFor("role:button[Get Tailscale]");
   expect(app.shows("Your other computers")).toBe(false);
+});
+
+test("a list that could not be read is tried again", async () => {
+  const app = await page("connections", { connections: "failed" });
+  await app.waitFor("Computers could not be loaded");
+  await app.waitFor("Could not look for computers");
+  await app.press("role:button[Try again]");
+  await app.waitFor("Your other computers");
 });

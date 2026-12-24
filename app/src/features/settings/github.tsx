@@ -3,7 +3,7 @@ import { Text, View } from "nsh";
 import type { GitHubState } from "vanish-native";
 import { Button, CodeBlock, Icon, SettingsRow } from "../../ui";
 import { ask } from "./asked";
-import { EachServer, FailedRow, LoadingRows } from "./servers";
+import { EachServer, Unanswered } from "./servers";
 import { settingsData } from "./source";
 
 function words(state: GitHubState): { title: string; text: string; ok: boolean; command?: string } {
@@ -29,7 +29,7 @@ function GitHubRow(props: { server: string }) {
     <Button variant="outline" size="sm" icon="refresh-cw" label={asked.busy() ? "Checking…" : "Check again"} loading={asked.busy()} onPress={() => void asked.again()} />
   );
   return (
-    <If when={asked.value()} else={asked.error() ? <FailedRow title="Could not check GitHub" error={asked.error()!} onRetry={() => void asked.again()} /> : <LoadingRows />}>
+    <If when={asked.value()} else={<Unanswered title="Could not check GitHub" error={asked.error()} onRetry={() => void asked.again()} />}>
       {(state) => (
         <SettingsRow
           title={words(state()).title}
@@ -37,9 +37,9 @@ function GitHubRow(props: { server: string }) {
           description={words(state()).text}
           note={
             <View class="flex-row flex-wrap gap-x-3">
-              {state().version ? <Text class="text-xs text-muted-foreground">{`GitHub CLI ${state().version}`}</Text> : null}
-              {state().host && state().host !== "github.com" ? <Text class="text-xs text-muted-foreground">{state().host}</Text> : null}
-              {asked.error() ? <Text class="text-xs text-destructive-foreground">{`Could not check again: ${asked.error()}`}</Text> : null}
+              <If when={state().version}><Text class="text-xs text-muted-foreground">{`GitHub CLI ${state().version}`}</Text></If>
+              <If when={state().host && state().host !== "github.com"}><Text class="text-xs text-muted-foreground">{state().host}</Text></If>
+              <If when={asked.error()}><Text class="text-xs text-destructive-foreground">{`Could not check again: ${asked.error()}`}</Text></If>
             </View>
           }
           below={words(state()).command ? <CodeBlock language="shell" title="Terminal" code={words(state()).command!} /> : null}

@@ -41,7 +41,9 @@ function DefaultRow(props: { server: string; account: Account; starting: string 
         ? `They start with this account and ${props.account.defaultModel}, unless a project has its own choice.`
         : "They should start with this account, but it is off. Turn it on, or let Vanish choose.";
     }
-    if (!usable()) return props.account.enabled ? "Sign in first to start new chats with this account." : "Turn this account on first to start new chats with it.";
+    if (!props.account.enabled) return "Turn this account on first to start new chats with it.";
+    if (!props.account.installed) return `Install ${programNames[props.account.provider]} first to start new chats with it.`;
+    if (!usable()) return "Sign in first to start new chats with this account.";
     return props.starting ? `They start with “${props.starting}” now.` : "Vanish chooses the account now.";
   };
   const set = (id: string | null) => void attempt("Could not change the account for new chats", () => data.setDefault(props.server, id));
@@ -94,7 +96,7 @@ export function AccountDetails(props: { server: string; account: Account; severa
   const resettable = computed(() => props.account.builtIn && props.account.changed);
   const reset = async () => {
     const { id, name } = props.account;
-    if (!(await confirm({ title: `Reset “${name}”?`, description: "Its name, color, program settings and variables go back to how they came, and it is turned off. The sign-in stays.", confirmLabel: "Reset", destructive: true }))) return;
+    if (!(await confirm({ title: `Reset “${name}”?`, description: "Its name, color, program settings and variables go back to how they came. The sign-in stays.", confirmLabel: "Reset", destructive: true }))) return;
     void attempt("Could not reset the account", () => data.reset(props.server, id));
   };
   const remove = async () => {
@@ -107,9 +109,9 @@ export function AccountDetails(props: { server: string; account: Account; severa
       <View class="min-h-14 flex-row items-center gap-3 px-4 pt-2">
         <AccountIcon provider={props.account.provider} color={props.account.color} />
         <Text class="min-w-0 shrink text-lg font-semibold text-foreground truncate" role="header">{props.account.name}</Text>
-        {props.account.version ? <Text class="text-xs text-muted-foreground">{versionLabel(props.account.version)}</Text> : null}
+        <If when={props.account.version}><Text class="text-xs text-muted-foreground">{versionLabel(props.account.version)}</Text></If>
         <View class="flex-1" />
-        {resettable() ? <Button size="icon-sm" variant="ghost-muted" icon="undo-2" accessibilityLabel={`Reset ${props.account.name}`} hint="Reset to defaults" onPress={() => void reset()} /> : null}
+        <If when={resettable()}><Button size="icon-sm" variant="ghost-muted" icon="undo-2" accessibilityLabel={`Reset ${props.account.name}`} hint="Reset to defaults" onPress={() => void reset()} /></If>
         <If when={!props.account.builtIn}>
           <Button size="icon-sm" variant="ghost-destructive" icon="trash-2" accessibilityLabel={`Remove ${props.account.name}`} hint="Remove account" onPress={() => void remove()} />
         </If>

@@ -1,11 +1,16 @@
 //! What clients are sent of the accounts, and the request to refresh them. Replaces the provider
 //! parts of `ws.ts`.
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tokio::sync::watch;
+use tokio::time::Instant;
 use vanish_contracts::{
-    ProviderRuntimeModeLimitsInput, ProviderRuntimeModeLimitsResult, ProviderSetupError,
+    DateTimeUtc, ProviderRuntimeModeLimitsInput, ProviderRuntimeModeLimitsResult, ProviderSetupError,
     ServerProvider, ServerProviderSkill, ServerProviderSlashCommand, ServerProviderUpdatedPayload,
-    ServerProviderWorkspaceSnapshot, ServerRefreshProvidersInput,
+    ServerProviderWorkspaceSnapshot, ServerRefreshProvidersInput, SubscribeServerConfigInput,
 };
 
 use crate::auth::setup_error;
@@ -23,6 +28,100 @@ pub struct ConfigView {
     pub catalogs_on_demand: bool,
     /// `providerCatalogDigests`
     pub catalog_digests: bool,
+    /// `providerStatusDeltas`
+    pub deltas: bool,
+}
+
+impl From<&SubscribeServerConfigInput> for ConfigView {
+    fn from(input: &SubscribeServerConfigInput) -> Self {
+        let wants = |option: Option<bool>| option == Some(true);
+        Self {
+            usage_limits_command: wants(input.usage_limits_command),
+            folders_on_demand: wants(input.workspace_snapshots_on_demand),
+            catalogs_on_demand: wants(input.provider_catalogs_on_demand),
+            catalog_digests: wants(input.provider_catalog_digests),
+            deltas: wants(input.provider_status_deltas),
+        }
+    }
+}
+
+/// A check changes a few fields one after the other.
+const SETTLE: Duration = Duration::from_millis(200);
+/// A check that found nothing new is only sent to a client whose last one is this old.
+const STAMP_AGE: i64 = 5 * 60_000;
+
+/// The accounts as one client follows them. Holds nothing but what the client has.
+#[derive(Debug)]
+pub struct Statuses {
+    view: ConfigView,
+    sent: Vec<ServerProvider>,
+    changes: watch::Receiver<Arc<[ServerProvider]>>,
+    due: Option<Instant>,
+}
+
+impl Statuses {
+    /// What the first snapshot of the config contains.
+    #[must_use]
+    pub fn first(&self) -> &[ServerProvider] {
+        &self.sent
+    }
+
+    /// The next event of the config stream. Can be dropped while waiting, without a loss. `None`
+    /// when the server stops.
+    pub async fn next(&mut self) -> Option<Value> {
+        loop {
+            if let Some(due) = self.due {
+                tokio::time::sleep_until(due).await;
+                self.due = None;
+                let now = for_config(&self.changes.borrow_and_update().clone(), self.view);
+                if !only_checked_again(&self.sent, &now) {
+                    let event = self.event(&now);
+                    self.sent = now;
+                    return Some(event);
+                }
+            }
+            self.changes.changed().await.ok()?;
+            self.due = Some(Instant::now() + SETTLE);
+        }
+    }
+
+    fn event(&self, now: &[ServerProvider]) -> Value {
+        if !self.view.deltas {
+            return json!({ "version": 1, "type": "providerStatuses", "payload": { "providers": now } });
+        }
+        let changed: Vec<Value> = now
+            .iter()
+            .map(|provider| {
+                let mut value = json!(provider);
+                let known = self.sent.iter().find(|known| known.instance_id == provider.instance_id);
+                if let (Some(known), Some(fields)) = (known, value.as_object_mut()) {
+                    for (field, same) in [
+                        ("models", known.models == provider.models),
+                        ("slashCommands", known.slash_commands == provider.slash_commands),
+                        ("skills", known.skills == provider.skills),
+                    ] {
+                        if same {
+                            fields.shift_remove(field);
+                        }
+                    }
+                }
+                value
+            })
+            .collect();
+        json!({ "version": 1, "type": "providerStatusDeltas", "payload": { "providers": changed } })
+    }
+}
+
+fn only_checked_again(sent: &[ServerProvider], now: &[ServerProvider]) -> bool {
+    let millis = |provider: &ServerProvider| {
+        provider.checked_at.parse::<DateTimeUtc>().map_or(0, DateTimeUtc::epoch_millis)
+    };
+    sent.len() == now.len()
+        && sent.iter().zip(now).all(|(sent, now)| {
+            sent == now
+                || ((0..STAMP_AGE).contains(&(millis(now) - millis(sent)))
+                    && *sent == ServerProvider { checked_at: sent.checked_at.clone(), ..now.clone() })
+        })
 }
 
 /// Whether the account's commands and skills are read per folder.
@@ -63,8 +162,7 @@ fn with_usage_command(providers: &mut [ServerProvider]) {
 /// The same after a restart.
 fn digest(provider: &ServerProvider) -> Option<String> {
     let text = serde_json::to_vec(&(&provider.slash_commands, &provider.skills)).ok()?;
-    let hash = Sha256::digest(&text);
-    Some(hash.iter().take(8).map(|byte| format!("{byte:02x}")).collect())
+    Some(crate::short_hash(&text))
 }
 
 fn names(commands: &[ServerProviderSlashCommand]) -> Vec<ServerProviderSlashCommand> {
@@ -141,6 +239,14 @@ fn for_folder(mut provider: ServerProvider, cwd: &str, input: &ServerRefreshProv
 }
 
 impl Providers {
+    /// Follows the accounts for one client.
+    #[must_use]
+    pub fn statuses(&self, view: ConfigView) -> Statuses {
+        let mut changes = self.subscribe();
+        let sent = for_config(&changes.borrow_and_update().clone(), view);
+        Statuses { view, sent, changes, due: None }
+    }
+
     /// Answers `server.refreshProviders`. `scan_cwd` is the folder to read when `cwd` of the
     /// request does not exist yet.
     ///

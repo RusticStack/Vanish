@@ -27,6 +27,8 @@ export interface InputProps {
   masked?: boolean;
   multiline?: boolean;
   autoFocus?: boolean;
+  /** Enter submits and leaves the focus here, for a field that is used again at once. */
+  keepsFocus?: boolean;
   /** No border or fill, for a field that is part of a larger surface. */
   bare?: boolean;
   testID?: string;
@@ -53,7 +55,7 @@ export function Input(props: InputProps) {
         props.class,
       )}
     >
-      {props.icon ? <Icon name={props.icon} size="sm" /> : null}
+      <If when={props.icon}>{(icon) => <Icon name={icon()} size="sm" />}</If>
       <Base
         ref={props.ref}
         class={cx(
@@ -69,6 +71,7 @@ export function Input(props: InputProps) {
         masked={props.masked}
         multiline={props.multiline}
         autoFocus={props.autoFocus}
+        submitBehavior={props.keepsFocus ? "submit" : undefined}
         autoCorrect={false}
         autoCapitalize="none"
         testID={props.testID}
@@ -97,11 +100,9 @@ export function Field(props: { label: string; help?: string; error?: string; chi
     <View class={cx("gap-1.5", props.class)}>
       <Text class="text-sm font-medium text-foreground">{props.label}</Text>
       {props.children}
-      {props.error ? (
-        <Text class="text-xs text-destructive-foreground">{props.error}</Text>
-      ) : props.help ? (
-        <Text class="text-xs text-muted-foreground">{props.help}</Text>
-      ) : null}
+      <If when={props.error || props.help}>
+        {(text) => <Text class={cx("text-xs", props.error ? "text-destructive-foreground" : "text-muted-foreground")}>{text()}</Text>}
+      </If>
     </View>
   );
 }

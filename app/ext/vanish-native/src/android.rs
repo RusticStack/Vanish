@@ -20,8 +20,8 @@ use vanish_client::{
 /// The server's port when only its name is typed.
 const PORT: u16 = 3773;
 
-/// The one server of a phone.
-const SERVER: &str = "pc";
+/// The one server of a phone, under the key the app's screens take for their own computer.
+const SERVER: &str = crate::server::LOCAL;
 
 /// The background timing: a ping every ten minutes is six wake-ups an hour, and a PC that
 /// silently went away is noticed within that. Retries grow to the same pause, and run only
@@ -43,6 +43,8 @@ struct Host {
     shown: String,
     /// Wakes the screen's thread, which then takes the changes itself.
     screen: Option<Box<dyn Fn() + Send>>,
+    /// What changed while the screen was hidden, for it to take when it shows again.
+    held: Option<Changes>,
 }
 
 static HOST: Mutex<Host> = Mutex::new(Host {
@@ -52,6 +54,7 @@ static HOST: Mutex<Host> = Mutex::new(Host {
     online: true,
     shown: String::new(),
     screen: None,
+    held: None,
 });
 
 fn lock() -> MutexGuard<'static, Host> {
@@ -99,22 +102,50 @@ pub fn on_screen(wake: impl Fn() + Send + 'static) -> Option<Arc<Client>> {
     Some(client)
 }
 
-/// What the screen's changes mean for the notifications.
-pub fn seen(changes: &Changes) {
-    lock().seen(changes);
+/// What the screen's thread has to hear: everything since it last looked.
+pub fn changes(client: &Client) -> Changes {
+    // Taken under the lock, so that nothing newer gets behind what was held back.
+    let mut host = lock();
+    let new = client.take_changes();
+    host.seen(&new);
+    match host.held.take() {
+        Some(mut all) => {
+            all.merge(new);
+            all
+        }
+        None => new,
+    }
 }
 
-/// Takes the changes while no screen does, and wakes the screen otherwise.
+/// The screen says whether it can be seen; the service says so too while it runs.
+pub fn set_visible(visible: bool) {
+    lock().visible(visible);
+}
+
+/// The screen says whether there is a network; the service says so too while it runs.
+pub fn set_online(online: bool) {
+    lock().network(online);
+}
+
+/// Takes the changes while no screen shows, and wakes the screen otherwise. What a hidden
+/// screen has to hear is kept for it: it runs nothing while it cannot be seen.
 fn drain(woken: Receiver<()>) {
     while woken.recv().is_ok() {
         let mut host = lock();
-        match (&host.screen, &host.client) {
-            (Some(screen), _) if host.visible => screen(),
-            (_, Some(client)) => {
-                let changes = client.take_changes();
-                host.seen(&changes);
-            }
-            _ => {}
+        if host.visible
+            && let Some(screen) = &host.screen
+        {
+            screen();
+            continue;
+        }
+        let Some(client) = host.client.clone() else {
+            continue;
+        };
+        let mut changes = client.take_changes();
+        host.seen(&changes);
+        if host.screen.is_some() {
+            changes.notifications.clear();
+            host.held.get_or_insert_default().merge(changes);
         }
     }
 }
@@ -169,6 +200,9 @@ impl Host {
             if visible {
                 client.set_mode(Mode::Foreground);
                 client.wake(Wake::Foreground);
+                if let (Some(screen), Some(_)) = (&self.screen, &self.held) {
+                    screen();
+                }
             } else {
                 client.set_mode(Mode::Background(quiet()));
             }
@@ -209,6 +243,10 @@ impl Host {
             log::info!("vanish: notice {} {:?}", notice.sequence, notice.attention);
             if notice.attention == Attention::Cleared {
                 jni::cancel(&tag);
+                continue;
+            }
+            // With the app in front, the app says it itself.
+            if self.visible {
                 continue;
             }
             let text = match (notice.text.as_str(), notice.attention) {

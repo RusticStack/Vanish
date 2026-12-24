@@ -126,10 +126,10 @@ function SaveNote(props: { bound: Bound; path: string }) {
       {(line) => (
         <View class="flex-row flex-wrap items-center gap-x-2 pt-0.5" accessibilityLiveRegion="polite">
           <Text class={failed() ? "min-w-0 shrink text-xs text-destructive-foreground" : "min-w-0 shrink text-xs text-warning-foreground"}>{line()}</Text>
-          {failed() ? <Button variant="link" size="micro" label="Try again" onPress={() => ServerSettings.retry(untracked(scope), props.path)} /> : null}
-          {failed() || setting()?.save === "waiting" ? (
+          <If when={failed()}><Button variant="link" size="micro" label="Try again" onPress={() => ServerSettings.retry(untracked(scope), props.path)} /></If>
+          <If when={failed() || setting()?.save === "waiting"}>
             <Button variant="link" size="micro" label="Undo" onPress={() => ServerSettings.discard(untracked(scope), props.path)} />
-          ) : null}
+          </If>
         </View>
       )}
     </If>
@@ -141,7 +141,7 @@ function Mark(props: { entry: Entry; bound: Bound }) {
   const setting = () => props.bound.server();
   return (
     <View class="flex-row items-center gap-1">
-      {props.bound.changed() && !props.bound.locked() ? (
+      <If when={props.bound.changed() && !props.bound.locked()}>
         <Button
           variant="ghost-muted"
           size="icon-micro"
@@ -150,9 +150,9 @@ function Mark(props: { entry: Entry; bound: Bound }) {
           hint={path && scope().project ? "Use the inherited value" : "Reset to default"}
           onPress={props.bound.reset}
         />
-      ) : null}
-      {path && setting() && scope().project && !setting()!.serverOnly ? <SourceMark entry={props.entry} path={path} setting={setting()!} /> : null}
-      {path && setting() && setting()!.projects.length > 0 ? <OverrideMark entry={props.entry} path={path} setting={setting()!} /> : null}
+      </If>
+      <If when={path && setting() && scope().project && !setting()!.serverOnly}><SourceMark entry={props.entry} path={path!} setting={setting()!} /></If>
+      <If when={path && setting() && setting()!.projects.length > 0}><OverrideMark entry={props.entry} path={path!} setting={setting()!} /></If>
     </View>
   );
 }
@@ -180,7 +180,7 @@ export function SettingRow(props: { entry: Entry; bound?: Bound; description?: s
       note={
         <>
           {props.note}
-          {entry.server ? <SaveNote bound={bound} path={entry.server} /> : null}
+          <If when={entry.server}><SaveNote bound={bound} path={entry.server!} /></If>
         </>
       }
       below={wide ? <Control entry={entry} bound={bound} /> : props.below}

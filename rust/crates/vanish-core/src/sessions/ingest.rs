@@ -19,9 +19,9 @@ use vanish_contracts::{
     OrchestrationV2ProviderTurn, OrchestrationV2ProviderTurnStatus, OrchestrationV2Run,
     OrchestrationV2RunStatus, OrchestrationV2RuntimeRequestResponseCapability,
     OrchestrationV2RuntimeRequestStatus, OrchestrationV2Subagent, OrchestrationV2SubagentOrigin,
-    OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus,
-    ProviderDriverKind, ProviderOptionSelectionValue, ProviderThreadId, ProviderTurnId, RunId,
-    RuntimeRequestId, ThreadId, TurnItemId,
+    OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus, ProviderDriverKind,
+    ProviderOptionSelectionValue, ProviderThreadId, ProviderTurnId, RunId, RuntimeRequestId,
+    ThreadId, TurnItemId,
 };
 
 use super::bridge::{self, ItemBase, turn_item};
@@ -58,11 +58,11 @@ impl Ingest {
         }
         let mut stored = tx.write(write_for(input, events))?.unwrap_or_default();
         // A native subagent's child thread has no runs of its own, so it follows its task here.
-        if let Update::SubagentUpdated { subagent, .. } = &input.update {
-            if !stored.is_empty() {
-                stored.extend(out.sync_child_model(tx, subagent)?);
-                stored.extend(out.unsettle_resumed_child(tx, subagent)?);
-            }
+        if let Update::SubagentUpdated { subagent, .. } = &input.update
+            && !stored.is_empty()
+        {
+            stored.extend(out.sync_child_model(tx, subagent)?);
+            stored.extend(out.unsettle_resumed_child(tx, subagent)?);
         }
         Ok(stored)
     }
@@ -126,7 +126,7 @@ fn write_for(input: &IngestInput, events: Vec<DomainEvent>) -> Write {
             thread_id: input.thread_id.clone(),
             run_id: run.run_id.clone(),
             active_attempt_id: run.active_attempt_id.clone(),
-            expected_status: run.expected_status.clone(),
+            expected_status: run.expected_status,
             unless_interrupt_requested: None,
         });
     } else if let Update::SteerUpdated {
@@ -136,10 +136,10 @@ fn write_for(input: &IngestInput, events: Vec<DomainEvent>) -> Write {
     } = &input.update
     {
         // The provider put the steered message first in its turn.
-        if let Some(DomainEvent::TurnItemUpdated(event)) = events.first() {
-            if let OrchestrationV2TurnItem::UserMessage(item) = &event.payload {
-                write.move_turn_item_to_end = Some(item.id.clone());
-            }
+        if let Some(DomainEvent::TurnItemUpdated(event)) = events.first()
+            && let OrchestrationV2TurnItem::UserMessage(item) = &event.payload
+        {
+            write.move_turn_item_to_end = Some(item.id.clone());
         }
     }
     write.events = events;
@@ -306,11 +306,12 @@ impl Events<'_> {
                     return Ok(());
                 }
                 let mut changed = false;
-                if let Some(change) = model_change {
-                    if change.from == selection.model && change.to != selection.model {
-                        selection.model.clone_from(&change.to);
-                        changed = true;
-                    }
+                if let Some(change) = model_change
+                    && change.from == selection.model
+                    && change.to != selection.model
+                {
+                    selection.model.clone_from(&change.to);
+                    changed = true;
                 }
                 for option in selection
                     .options
@@ -595,16 +596,12 @@ impl Events<'_> {
             let node = reads::node(conn, &request.node_id)?;
             // A nested approval points to the top-level child even if that child has finished.
             // Only the provider knows whether the descendant is still waiting.
-            if let Some(node) = &node {
-                if node.kind == OrchestrationV2ExecutionNodeKind::ApprovalRequest {
-                    if let Some(parent) = &node.parent_node_id {
-                        if reads::subagent(conn, parent)?
-                            .is_some_and(|child| child.thread_id == *thread_id)
-                        {
-                            continue;
-                        }
-                    }
-                }
+            if let Some(node) = &node
+                && node.kind == OrchestrationV2ExecutionNodeKind::ApprovalRequest
+                && let Some(parent) = &node.parent_node_id
+                && reads::subagent(conn, parent)?.is_some_and(|child| child.thread_id == *thread_id)
+            {
+                continue;
             }
             if matches!(
                 request.response_capability,
@@ -1039,9 +1036,10 @@ pub(super) fn failure_item(
         "Provider error"
     };
     let base = ItemBase {
-        id: terminal.failure_item_id.clone().unwrap_or_else(|| {
-            bridge::failure_item_id(driver, &terminal.provider_turn_id)
-        }),
+        id: terminal
+            .failure_item_id
+            .clone()
+            .unwrap_or_else(|| bridge::failure_item_id(driver, &terminal.provider_turn_id)),
         thread_id: thread_id.clone(),
         run_id: run_id.cloned(),
         node_id: node_id.cloned(),

@@ -1,0 +1,539 @@
+//! The registry with the fake programs in `tests/fake`.
+
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use vanish_contracts::{
+    ProviderAuthInteraction as Interaction, ProviderAuthState, ProviderAuthStatePhase as Phase,
+    ProviderInstallState, ProviderInstallStatePhase, ProviderInstanceId, ServerProvider,
+    ServerProviderAuthStatus as Auth, ServerProviderState as State, ServerRefreshProvidersInput,
+    ServerSettings,
+};
+
+use crate::recorded_checks::{environment, fake, fake_claude, scenarios, tests_folder};
+use crate::registry::{FolderRequest, OpenSessions, Options, Providers, lock};
+use crate::view::{self, ConfigView};
+
+const LONG: Duration = Duration::from_secs(60);
+
+struct Setup {
+    folder: TempDir,
+    options: Options,
+}
+
+fn id(name: &str) -> ProviderInstanceId {
+    ProviderInstanceId::new(name).unwrap()
+}
+
+/// Settings with these accounts, and the default ones off.
+fn settings(accounts: &Value) -> ServerSettings {
+    let mut instances = json!({
+        "codex": { "driver": "codex", "enabled": false },
+        "claudeAgent": { "driver": "claudeAgent", "enabled": false },
+        "antigravity": { "driver": "antigravity", "enabled": false },
+    });
+    for (name, account) in accounts.as_object().unwrap() {
+        instances[name] = account.clone();
+    }
+    serde_json::from_value(json!({ "providerInstances": instances })).unwrap()
+}
+
+impl Setup {
+    fn new() -> Self {
+        let folder = tempfile::tempdir().unwrap();
+        let path = |name: &str| {
+            let path = folder.path().join(name);
+            std::fs::create_dir_all(&path).unwrap();
+            path
+        };
+        let home = path("home");
+        let mut env = environment(&home);
+        let mut file = |name: &str, file: &str| {
+            env.insert(name.to_owned(), folder.path().join(file).display().to_string());
+        };
+        file("FAKE_LOG", "log");
+        file("FAKE_SIGN_IN", "signed-in");
+        file("FAKE_CODEX", "codex.json");
+        file("FAKE_CLAUDE", "claude.json");
+        let mut codex = scenarios("codex")[0]["scenario"].clone();
+        codex["signInAfter"] = json!(500);
+        std::fs::write(folder.path().join("codex.json"), codex.to_string()).unwrap();
+        std::fs::write(folder.path().join("claude.json"), scenarios("claude")[0].to_string()).unwrap();
+        let options = Options {
+            claude: fake_claude(),
+            env,
+            folder: home,
+            cache: path("cache"),
+            profiles: path("profiles"),
+            plans: path("plans"),
+            replay: None,
+        };
+        Self { folder, options }
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.folder.path().join(name)
+    }
+
+    fn start(&self, accounts: &Value) -> Providers {
+        Providers::new(self.options.clone(), &settings(accounts))
+    }
+
+    fn log(&self) -> String {
+        std::fs::read_to_string(self.path("log")).unwrap_or_default()
+    }
+}
+
+fn codex() -> Value {
+    json!({ "driver": "codex", "config": { "binaryPath": fake("codex") } })
+}
+
+fn antigravity() -> Value {
+    json!({ "driver": "antigravity", "config": { "binaryPath": fake("agy") } })
+}
+
+async fn until(providers: &Providers, name: &str, test: impl Fn(&ServerProvider) -> bool) -> ServerProvider {
+    let mut snapshots = providers.subscribe();
+    let id = id(name);
+    let found = tokio::time::timeout(LONG, async {
+        loop {
+            let found = snapshots.borrow_and_update().iter().find(|known| known.instance_id == id).cloned();
+            if let Some(found) = found.filter(&test) {
+                return found;
+            }
+            snapshots.changed().await.unwrap();
+        }
+    });
+    found.await.unwrap_or_else(|_| panic!("{:#?}", providers.snapshot(&id)))
+}
+
+/// Follows a sign-in to the state `test` accepts.
+async fn state(providers: &Providers, name: &str, client: &str, test: impl Fn(&ProviderAuthState) -> bool) -> ProviderAuthState {
+    let mut states = providers.sign_in_states(&id(name), client);
+    tokio::time::timeout(LONG, async {
+        loop {
+            let state = states.next().await.unwrap();
+            if test(&state) {
+                return state;
+            }
+        }
+    })
+    .await
+    .unwrap()
+}
+
+fn start(name: &str, method: &str) -> vanish_contracts::ProviderAuthStartInput {
+    serde_json::from_value(json!({ "instanceId": name, "methodId": method })).unwrap()
+}
+
+#[derive(Default)]
+struct Chats(Mutex<Vec<String>>);
+
+impl OpenSessions for Chats {
+    fn working<'a>(&'a self, _: &'a [ProviderInstanceId]) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+        Box::pin(async { false })
+    }
+
+    fn close<'a>(
+        &'a self,
+        instances: &'a [ProviderInstanceId],
+        detail: &'a str,
+    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+        for id in instances {
+            lock(&self.0).push(format!("{id}: {detail}"));
+        }
+        Box::pin(async {})
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn accounts_follow_the_settings_and_are_known_after_a_restart() {
+    let setup = Setup::new();
+    std::fs::write(setup.path("signed-in"), json!({ "type": "chatgpt", "email": "a@example.invalid", "planType": "plus" }).to_string()).unwrap();
+    let providers = setup.start(&json!({ "codex": codex() }));
+    let first = providers.snapshot(&id("codex")).unwrap();
+    assert_eq!((first.status, first.enabled), (State::Warning, true));
+    assert_eq!(providers.snapshot(&id("antigravity")).unwrap().status, State::Disabled);
+    providers.check_new();
+    let checked = until(&providers, "codex", |provider| provider.status == State::Ready).await;
+    assert_eq!(checked.auth.email.as_deref(), Some("a@example.invalid"));
+    assert!(!checked.models.is_empty());
+
+    // The next start shows what the last one knew, before anything is asked again.
+    let again = setup.start(&json!({ "codex": codex() }));
+    let shown = again.snapshot(&id("codex")).unwrap();
+    assert_eq!((shown.status, shown.version, shown.models), (checked.status, checked.version, checked.models));
+
+    // A renamed account keeps its program; one with another program starts anew.
+    let account = providers.account(&id("codex")).unwrap();
+    let mut renamed = codex();
+    renamed["displayName"] = json!("Work");
+    let mut other = codex();
+    other["config"]["homePath"] = json!(setup.path("other").display().to_string());
+    let changes = providers.apply_settings(&settings(&json!({ "codex": renamed, "codex_other": other })));
+    assert!(changes.closed.is_empty(), "{changes:?}");
+    assert_eq!(providers.snapshot(&id("codex")).unwrap().display_name.as_deref(), Some("Work"));
+    let kept = providers.account(&id("codex")).unwrap();
+    assert_eq!(kept.codex().unwrap().continuation_key(), account.codex().unwrap().continuation_key());
+    until(&providers, "codex_other", |provider| provider.status == State::Ready).await;
+
+    let changes = providers.apply_settings(&settings(&json!({ "codex": { "driver": "codex", "enabled": false } })));
+    assert_eq!(changes.closed.len(), 2, "{changes:?}");
+    assert_eq!(providers.snapshot(&id("codex")).unwrap().status, State::Disabled);
+    assert_eq!(providers.snapshot(&id("codex_other")), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn accounts_this_server_cannot_use_are_shown_with_the_reason() {
+    let mut setup = Setup::new();
+    let accounts = json!({
+        "later": { "driver": "fromTheFuture", "displayName": "Later" },
+        "replay": { "driver": "devReplay" },
+        "codex": codex(),
+    });
+    let providers = setup.start(&accounts);
+    assert!(providers.account(&id("replay")).is_none() && providers.account(&id("codex")).is_some());
+    setup.options.replay = Some(Vec::new());
+    let providers = setup.start(&accounts);
+    assert!(providers.account(&id("codex")).is_none(), "a replay server starts no program");
+    let later = providers.snapshot(&id("later")).unwrap();
+    assert!(later.availability.is_some() && later.unavailable_reason.is_some());
+    assert!(providers.account(&id("later")).is_none());
+    providers.check_new();
+    let replay = until(&providers, "replay", |provider| provider.status == State::Ready).await;
+    assert_eq!((replay.auth.status, replay.supports_text_generation), (Auth::Authenticated, Some(false)));
+    assert!(replay.version_advisory.is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn codex_signs_in_and_out() {
+    let setup = Setup::new();
+    let providers = setup.start(&json!({ "codex": codex() }));
+    let chats = Arc::new(Chats::default());
+    providers.use_sessions(chats.clone());
+    providers.check_new();
+    until(&providers, "codex", |provider| provider.auth.status == Auth::Unauthenticated).await;
+
+    let first = state(&providers, "codex", "me", |_| true).await;
+    let methods: Vec<String> = first.methods.unwrap().into_iter().map(|method| method.id).collect();
+    providers.start_sign_in(&start("codex", &methods[0]), "me").unwrap();
+    let asked = state(&providers, "codex", "me", |state| state.phase == Phase::Waiting).await;
+    let Some(Some(Interaction::DeviceCode(device))) = asked.interaction else { panic!("{asked:?}") };
+    assert_eq!(device.user_code, "ABCD-1234");
+    // Codes are for the client that asked for them.
+    let other = state(&providers, "codex", "other", |_| true).await;
+    assert_eq!((other.authorization_url, other.interaction, other.flow_id), (None, Some(None), None));
+    let refused = providers.start_sign_in(&start("codex", &methods[0]), "other").unwrap_err();
+    assert_eq!(refused.detail, "Provider setup is already in progress.");
+    let done = state(&providers, "codex", "me", |state| state.phase == Phase::Succeeded).await;
+    assert_eq!(done.message.as_deref(), Some("Sign-in complete."));
+    let provider = providers.snapshot(&id("codex")).unwrap();
+    assert_eq!(provider.auth.status, Auth::Authenticated);
+
+    let signed_out = providers.sign_out(&id("codex")).await.unwrap();
+    assert_eq!(signed_out.phase, Phase::Idle);
+    assert_eq!(providers.snapshot(&id("codex")).unwrap().auth.status, Auth::Unauthenticated);
+    assert!(!setup.path("signed-in").exists());
+    assert_eq!(*lock(&chats.0), ["codex: Provider sign-in changed."; 2]);
+
+    let key = methods.last().unwrap();
+    let started = providers.start_sign_in(&start("codex", key), "me").unwrap();
+    let asked = state(&providers, "codex", "me", |state| state.phase == Phase::Waiting).await;
+    let Some(Some(Interaction::Credentials(field))) = asked.interaction else { panic!("{asked:?}") };
+    let answer = |key: &str| {
+        serde_json::from_value(json!({
+            "instanceId": "codex",
+            "flowId": started.flow_id,
+            "interactionId": field.id,
+            "response": { "type": "credentials", "values": { "apiKey": key } },
+        }))
+        .unwrap()
+    };
+    assert!(providers.respond_to_sign_in(answer("bad-key"), "other").await.is_err());
+    providers.respond_to_sign_in(answer("bad-key"), "me").await.unwrap();
+    let failed = state(&providers, "codex", "me", |state| state.phase == Phase::Failed).await;
+    assert_eq!(failed.message.as_deref(), Some("Codex did not accept the API key."));
+    assert!(!format!("{failed:?}").contains("bad-key"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn claude_signs_in_with_a_pasted_code() {
+    let setup = Setup::new();
+    let account = json!({ "driver": "claudeAgent", "config": { "binaryPath": fake("claude") } });
+    let providers = setup.start(&json!({ "claudeAgent": account }));
+    let first = state(&providers, "claudeAgent", "me", |_| true).await;
+    let method = &first.methods.unwrap()[0].id;
+    let started = providers.start_sign_in(&start("claudeAgent", method), "me").unwrap();
+    let flow = started.flow_id.unwrap();
+    state(&providers, "claudeAgent", "me", |state| state.phase == Phase::Waiting).await;
+    let cancelled = providers.cancel_sign_in(&id("claudeAgent"), &flow, "me").unwrap();
+    assert_eq!(cancelled.phase, Phase::Cancelled);
+    assert!(!setup.path("signed-in").exists());
+
+    let started = providers.start_sign_in(&start("claudeAgent", method), "me").unwrap();
+    let flow = started.flow_id.unwrap();
+    let asked = state(&providers, "claudeAgent", "me", |state| state.phase == Phase::Waiting).await;
+    assert!(asked.authorization_url.unwrap().starts_with("https://claude.ai/"));
+    providers.complete_sign_in(&id("claudeAgent"), &flow, "the-code", "me").await.unwrap();
+    state(&providers, "claudeAgent", "me", |state| state.phase == Phase::Succeeded).await;
+    assert!(setup.path("signed-in").exists());
+    providers.sign_out(&id("claudeAgent")).await.unwrap();
+    assert!(!setup.path("signed-in").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn antigravity_signs_in_and_lists_its_models() {
+    let setup = Setup::new();
+    let providers = setup.start(&json!({ "antigravity": antigravity() }));
+    providers.check_new();
+    let checked = until(&providers, "antigravity", |provider| provider.version.is_some()).await;
+    assert_eq!(checked.version.as_deref(), Some("1.5.30"));
+    assert_eq!(setup.log(), "start --version\n", "a check starts no session");
+
+    let failed = providers.refresh_models(&id("antigravity")).await.unwrap_err();
+    assert!(!failed.is_empty());
+    assert_eq!(providers.snapshot(&id("antigravity")).unwrap().auth.status, Auth::Unauthenticated);
+
+    let input = serde_json::from_value(json!({ "instanceId": "antigravity" })).unwrap();
+    let started = providers.start_sign_in(&input, "me").unwrap();
+    let asked = state(&providers, "antigravity", "me", |state| state.phase == Phase::Waiting).await;
+    assert!(asked.authorization_url.unwrap().starts_with("https://accounts.google.com/"));
+    let Some(Some(Interaction::Credentials(field))) = asked.interaction else { panic!() };
+    let answer = |code: &str| {
+        serde_json::from_value(json!({
+            "instanceId": "antigravity",
+            "flowId": started.flow_id,
+            "interactionId": field.id,
+            "response": { "type": "credentials", "values": { "code": code } },
+        }))
+        .unwrap()
+    };
+    let refused = providers.respond_to_sign_in(answer("not a code"), "me").await.unwrap_err();
+    assert!(refused.detail.starts_with("Paste the code"));
+    providers.respond_to_sign_in(answer("good-code"), "me").await.unwrap();
+    state(&providers, "antigravity", "me", |state| state.phase == Phase::Succeeded).await;
+    let provider = providers.snapshot(&id("antigravity")).unwrap();
+    assert_eq!((provider.status, provider.auth.status), (State::Ready, Auth::Authenticated));
+    let models = json!(provider.models);
+    assert_eq!(models[0]["slug"], "gemini-a");
+    assert_eq!(models[0]["capabilities"]["optionDescriptors"][0]["currentValue"], "high");
+    assert_eq!(models[1]["capabilities"]["optionDescriptors"], json!([]));
+    assert_eq!(json!(provider.slash_commands)[0]["name"], "plan");
+
+    assert!(providers.is_sign_out_command(&id("antigravity"), " /logout ", false));
+    providers.sign_out(&id("antigravity")).await.unwrap();
+    assert_eq!(providers.snapshot(&id("antigravity")).unwrap().auth.status, Auth::Unauthenticated);
+    // Only our own file is in the account's folder.
+    let folder = providers.account(&id("antigravity")).unwrap().antigravity().unwrap().data_folder().unwrap();
+    assert_eq!(std::fs::read_dir(folder).unwrap().count(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_is_read_once_and_sent_on_demand() {
+    let setup = Setup::new();
+    let providers = setup.start(&json!({ "antigravity": antigravity() }));
+    let project = setup.path("project");
+    let skill = project.join(".agents/skills/tidy");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(skill.join("SKILL.md"), "---\nname: tidy\ndescription: Tidies up\n---\n").unwrap();
+    let cwd = project.display().to_string();
+    let ask = |extra: Value| -> ServerRefreshProvidersInput {
+        let mut input = json!({ "instanceId": "antigravity", "cwd": cwd });
+        for (name, value) in extra.as_object().unwrap() {
+            input[name] = value.clone();
+        }
+        serde_json::from_value(input).unwrap()
+    };
+    let on_demand = json!({ "workspaceSnapshotsOnDemand": true, "providerCatalogsOnDemand": true });
+    let answer = providers.refresh_request(&ask(on_demand.clone()), None).await.unwrap().providers;
+    assert_eq!(answer.len(), 1);
+    let folders = answer[0].workspace_snapshots.as_ref().unwrap();
+    assert_eq!((folders[0].cwd.as_str(), folders[0].skills[0].name.as_str()), (cwd.as_str(), "tidy"));
+    assert!(answer[0].models.is_empty());
+
+    // Known folders are not read again until asked for.
+    std::fs::write(skill.join("SKILL.md"), "---\nname: tidier\ndescription: Tidies up\n---\n").unwrap();
+    let answer = providers.refresh_request(&ask(on_demand.clone()), None).await.unwrap().providers;
+    assert_eq!(answer[0].workspace_snapshots.as_ref().unwrap()[0].skills[0].name, "tidy");
+    providers
+        .refresh_folder(&id("antigravity"), FolderRequest { cwd: cwd.clone(), scan_cwd: None, fresh: true })
+        .await;
+    let all = providers.snapshots();
+    let known = all.iter().find(|provider| provider.instance_id == id("antigravity")).unwrap();
+    assert_eq!(known.workspace_snapshots.as_ref().unwrap()[0].skills[0].name, "tidier");
+
+    let config = view::for_config(
+        &all,
+        ConfigView { usage_limits_command: true, folders_on_demand: true, catalogs_on_demand: true, catalog_digests: true, deltas: false },
+    );
+    assert!(config.iter().all(|provider| provider.workspace_snapshots.is_none() && provider.skills.is_empty()));
+    assert_eq!(config[0].catalog_digest.as_ref().unwrap().len(), 16);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_installation_shows_its_progress_and_can_be_stopped() {
+    let setup = Setup::new();
+    let bin = setup.path("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let mut options = setup.options.clone();
+    let node = crate::process::locate("node", &options.env).unwrap();
+    // Without anything the person running the tests has installed.
+    let system = if cfg!(windows) {
+        let root = options.env["SYSTEMROOT"].clone();
+        vec![format!("{root}\\System32"), format!("{root}\\System32\\WindowsPowerShell\\v1.0")]
+    } else {
+        vec!["/bin".to_owned(), "/usr/bin".to_owned()]
+    };
+    let folders = std::iter::once(bin.clone()).chain(system.into_iter().map(PathBuf::from));
+    let path = std::env::join_paths(folders).unwrap().into_string().unwrap();
+    options.env.insert("PATH".to_owned(), path);
+    let codex = json!({ "driver": "codex" });
+    let providers = Providers::new(options, &settings(&json!({ "codex": codex })));
+    let ended = async |phase: ProviderInstallStatePhase| -> ProviderInstallState {
+        let mut states = providers.install_states(&id("codex")).unwrap();
+        tokio::time::timeout(LONG, states.wait_for(|state| state.phase == phase)).await.unwrap().unwrap().clone()
+    };
+    let program = if cfg!(windows) { "codex.cmd" } else { "codex" };
+    let installer = |ending: &str| {
+        let to = bin.join(program).display().to_string();
+        let (node, script) = (node.display(), tests_folder().join("fake/codex.mjs"));
+        let script = script.display();
+        if cfg!(windows) {
+            let text = format!("@\"{node}\" \"{script}\" %*");
+            format!("'downloading'; Set-Content -LiteralPath '{to}' -Value '{text}'; {ending}")
+        } else {
+            let text = format!("#!/bin/sh\nexec '{node}' '{script}' \"$@\"");
+            format!("echo downloading; cat > '{to}' <<'END'\n{text}\nEND\nchmod +x '{to}'; {ending}")
+        }
+    };
+    *lock(&providers.0.installs.script) = Some(if cfg!(windows) { "Start-Sleep 60" } else { "sleep 60" }.to_owned());
+    let started = providers.start_install(&id("codex")).unwrap();
+    assert!(providers.start_install(&id("codex")).is_err());
+    providers.cancel_install(&id("codex"), started.operation_id.as_deref().unwrap()).unwrap();
+    ended(ProviderInstallStatePhase::Cancelled).await;
+
+    *lock(&providers.0.installs.script) = Some(installer("exit 3"));
+    providers.start_install(&id("codex")).unwrap();
+    let failed = ended(ProviderInstallStatePhase::Failed).await;
+    assert!(failed.message.is_some());
+    std::fs::remove_file(bin.join(program)).unwrap();
+
+    *lock(&providers.0.installs.script) = Some(installer("exit 0"));
+    providers.start_install(&id("codex")).unwrap();
+    let done = ended(ProviderInstallStatePhase::Succeeded).await;
+    assert_eq!(done.installed_version.or(done.version).as_deref(), Some("0.179.0"), "{:?}", done.message);
+    until(&providers, "codex", |provider| provider.installed && provider.version.is_some()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_is_told_what_changed() {
+    let setup = Setup::new();
+    let providers = setup.start(&json!({ "codex": codex() }));
+    let mut statuses = providers.statuses(ConfigView { deltas: true, ..ConfigView::default() });
+    let position = |event: &Value| {
+        let sent = event["payload"]["providers"].as_array().unwrap();
+        sent.iter().position(|provider| provider["instanceId"] == "codex").unwrap()
+    };
+    providers.check_new();
+    let event = tokio::time::timeout(LONG, statuses.next()).await.unwrap().unwrap();
+    assert_eq!(event["type"], "providerStatusDeltas");
+    let codex = &event["payload"]["providers"][position(&event)];
+    assert_eq!(codex["auth"]["status"], "unauthenticated");
+    until(&providers, "codex", |provider| provider.auth.status == Auth::Unauthenticated).await;
+
+    // The same answer again is no news.
+    providers.refresh_account(&id("codex")).await;
+    let mut version = providers.snapshot(&id("codex")).unwrap().version_advisory;
+    let quiet = tokio::time::timeout(Duration::from_secs(2), async {
+        while let Some(event) = statuses.next().await {
+            let codex = &event["payload"]["providers"][position(&event)];
+            assert!(codex.get("models").is_none(), "unchanged lists are left out");
+            let advisory = providers.snapshot(&id("codex")).unwrap().version_advisory;
+            assert_ne!(advisory, version.take(), "{codex}");
+            version = advisory;
+        }
+    });
+    assert!(quiet.await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chatgpt_connection_waits_for_its_own_sign_in() {
+    let setup = Setup::new();
+    let mut account = codex();
+    account["config"]["setupMode"] = json!("managed");
+    let providers = setup.start(&json!({ "codex_plan": account }));
+    providers.check_new();
+    let signed_out = until(&providers, "codex_plan", |provider| provider.auth.status == Auth::Unauthenticated).await;
+    assert_eq!(signed_out.message.as_deref(), Some("Sign in with ChatGPT to use Codex."));
+    assert_eq!((signed_out.status, signed_out.version.as_deref()), (State::Warning, Some("0.179.0")));
+    assert!(signed_out.slash_commands.iter().all(|command| command.name != "feedback"));
+    assert_eq!(setup.log(), "start --version\n", "without a sign-in nothing is asked of Codex");
+    let first = state(&providers, "codex_plan", "me", |_| true).await;
+    assert_eq!(first.methods.unwrap()[1].id, "chatgpt-change-account");
+    // OpenAI's page answers to this computer only.
+    providers.start_sign_in(&start("codex_plan", "chatgpt"), "me").unwrap();
+    let failed = state(&providers, "codex_plan", "me", |state| state.phase == Phase::Failed).await;
+    assert!(failed.message.unwrap().contains("on the computer that runs the server"));
+    let account = providers.account(&id("codex_plan")).unwrap();
+    let error = account.codex().unwrap().ready(&setup.path("home")).await.unwrap_err();
+    assert_eq!(error.to_string(), "Sign in with ChatGPT to use managed Codex.");
+}
+
+struct NoTools;
+
+impl vanish_core::sessions::mcp::McpSessions for NoTools {
+    fn mcp_session<'a>(
+        &'a self,
+        _: &'a vanish_contracts::ThreadId,
+    ) -> vanish_core::model::BoxFuture<'a, Option<vanish_core::sessions::mcp::McpSession>> {
+        Box::pin(async { None })
+    }
+}
+
+impl crate::adapters::ChatHost for NoTools {
+    fn attachments_dir(&self) -> PathBuf {
+        PathBuf::new()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn chats_run_on_the_accounts_of_the_settings() {
+    let setup = Setup::new();
+    let claude = json!({ "driver": "claudeAgent", "config": { "binaryPath": fake("claude") } });
+    let providers = setup.start(&json!({ "codex": codex(), "claudeAgent": claude, "antigravity": antigravity() }));
+    let db = vanish_db::Database::open(setup.path("test.sqlite")).unwrap();
+    let clock = Arc::new(vanish_core::testing::FixedClock(crate::snapshot::clock()));
+    let env = vanish_core::Env {
+        store: vanish_core::store::Store::open(db).await.unwrap(),
+        ids: Arc::new(vanish_core::ids::RandomIds::new(clock.clone())),
+        clock,
+        settings: Arc::new(vanish_core::testing::FixedSettings(Arc::default())),
+    };
+    let sessions = vanish_core::sessions::Sessions::new(env.clone(), Arc::default(), Vec::new());
+    let task = providers.serve_chats(&sessions, env, Arc::new(NoTools));
+    let mut keys = Vec::new();
+    for name in ["codex", "claudeAgent", "antigravity"] {
+        let adapter = sessions.adapter(&id(name)).unwrap();
+        assert!(adapter.enabled() && adapter.driver().as_str() == name);
+        keys.push(adapter.continuation_key().unwrap());
+    }
+    assert_eq!(keys[2], "antigravity:instance:antigravity");
+
+    let mut other = codex();
+    other["config"]["homePath"] = json!(setup.path("other").display().to_string());
+    providers.apply_settings(&settings(&json!({ "codex": { "driver": "codex", "enabled": false }, "codex_other": other })));
+    let added = async {
+        while sessions.adapter(&id("codex_other")).is_none() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(LONG, added).await.unwrap();
+    assert!(!sessions.adapter(&id("codex")).unwrap().enabled());
+    assert_ne!(sessions.adapter(&id("codex_other")).unwrap().continuation_key().unwrap(), keys[0]);
+    assert!(!providers.has_working_sessions(&[id("codex_other")], LONG).await);
+    task.abort();
+}

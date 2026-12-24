@@ -1,20 +1,29 @@
 //! The server program: puts the other crates together into one running server.
 
 pub mod cli;
+mod awake;
 mod background;
+mod core;
+mod database;
+mod diffs;
 mod disk;
 mod environment;
+mod errors;
 mod host;
 mod ids;
+mod intake;
 mod lifecycle;
 mod logs;
 mod methods;
+mod replay;
 mod routes;
 mod rpc;
+mod stopping;
 mod server;
 #[cfg(windows)]
 mod session_end;
 mod signals;
+mod tools;
 
 pub use server::{Options, Running, StartError, start};
 

@@ -8,7 +8,7 @@ import { attempt, useNow } from "./accounts/parts";
 import { Email } from "./accounts/sign-in";
 import { ago } from "./accounts/words";
 import type { OrcaAccount, OrcaChat, OrcaOutcome, OrcaProject, OrcaScan, OrcaServer } from "./orca/data";
-import { chatsByProject, choicesOf, obstacle, outcomeText, planOf, reportTotals, totalsText, type Switched } from "./orca/plan";
+import { chatsByProject, choicesOf, obstacle, openChatsOf, outcomeText, planOf, reportTotals, totalsText, type Switched } from "./orca/plan";
 import { orcaData } from "./orca/source";
 
 type Filter = "all" | "added" | "skipped" | "failed";
@@ -34,7 +34,7 @@ function rowsOf(scan: OrcaScan, query: string, opened: ReadonlySet<string>, outc
   const rows: Row[] = [];
   const accounts = scan.accounts.filter((account) => shown(account.key) && matches(account.label, account.organization));
   if (accounts.length > 0) {
-    rows.push({ key: "heading:accounts", kind: "heading", title: "Accounts", text: "Used where they are, so nobody signs in again. The login files are never opened." });
+    rows.push({ key: "heading:accounts", kind: "heading", title: "Accounts", text: "Used where they are, so you stay signed in. The login files are never opened." });
     for (const account of accounts) rows.push({ key: account.key, kind: "account", account });
   }
   const servers = scan.servers.filter((server) => shown(server.key) && matches(server.label, server.host));
@@ -53,7 +53,7 @@ function rowsOf(scan: OrcaScan, query: string, opened: ReadonlySet<string>, outc
     const open = narrowed ? found.length > 0 : opened.has(key);
     groups.push({ key: `group:${key}`, kind: "project", project, chats: all.length, open });
     if (!open) return;
-    for (const chat of found) groups.push({ key: chat.key, kind: "chat", chat, blocked: obstacle(chat, project ?? undefined), reason: chat.historyOnly === undefined ? null : (scan.reasons[chat.historyOnly] ?? null) });
+    for (const chat of found) groups.push({ key: chat.key, kind: "chat", chat, blocked: obstacle(project ?? undefined), reason: chat.historyOnly === undefined ? null : (scan.reasons[chat.historyOnly] ?? null) });
   };
   for (const project of scan.projects) addGroup(project, project.key);
   if (chats.has(HOMELESS)) addGroup(null, HOMELESS);
@@ -73,10 +73,12 @@ const outcomeMarks: Record<OrcaOutcome["type"], { icon: IconName; tone: "success
   failed: { icon: "circle-alert", tone: "destructive" },
 };
 
-/** The box of an item, and after the move what became of it. */
-function Mark(props: { taken: boolean; partly?: boolean; disabled?: boolean; outcome: OrcaOutcome | undefined; label: string; onChange: (on: boolean) => void }) {
+const already: OrcaOutcome = { type: "alreadyThere" };
+
+/** The box of an item. A sign instead for one that is in Vanish already, and after the move for what became of it. */
+function Mark(props: { taken: boolean; partly?: boolean; disabled?: boolean; present: boolean; outcome: OrcaOutcome | undefined; label: string; onChange: (on: boolean) => void }) {
   return (
-    <If when={props.outcome} else={<Checkbox checked={props.taken} indeterminate={props.partly} disabled={props.disabled} accessibilityLabel={props.label} onChange={props.onChange} />}>
+    <If when={props.outcome ?? (props.present ? already : undefined)} else={<Checkbox checked={props.taken} indeterminate={props.partly} disabled={props.disabled} accessibilityLabel={props.label} onChange={props.onChange} />}>
       {(outcome) => <Icon name={outcomeMarks[outcome().type].icon} tone={outcomeMarks[outcome().type].tone} />}
     </If>
   );
@@ -103,7 +105,9 @@ function Items(props: { scan: OrcaScan }) {
   const moving = computed(() => data.progress() !== null);
   const finished = computed(() => totals() !== null);
   const stage = computed(() => (moving() ? "moving" : finished() ? "finished" : "choosing"));
-  const openChats = computed(() => props.scan.chats.filter((chat) => chat.open && chat.provider !== "antigravity" && chat.historyOnly === undefined));
+  const openChats = computed(() => openChatsOf(props.scan));
+  /** A chat that is here already gets what was written in Orca since. */
+  const refreshable = computed(() => props.scan.chats.some((chat) => plan().present.has(chat.key)));
   const copying = computed(() => openChats().filter((chat) => plan().taken.has(chat.key)).length);
 
   const outcome = (key: string) => outcomes()?.get(key);
@@ -118,7 +122,7 @@ function Items(props: { scan: OrcaScan }) {
   const turnChat = (chat: OrcaChat, on: boolean) =>
     switched.update((map) => {
       const next = new Map(map).set(chat.key, on);
-      if (!on || chat.project === undefined || map.get(chat.project) !== false) return next;
+      if (!on || chat.project === undefined || (map.get(chat.project) ?? !untracked(plan).removed.has(chat.project))) return next;
       // The project was off, and with it the other chats: they stay off.
       next.set(chat.project, true);
       for (const other of untracked(() => props.scan).chats) if (other.project === chat.project && other.key !== chat.key) next.set(other.key, false);
@@ -145,12 +149,23 @@ function Items(props: { scan: OrcaScan }) {
     filter.set("all");
     void data.look();
   };
+  /** Where an item stands before a move, when it is not simply new. */
+  const standing = (key: string) => (plan().present.has(key) ? "In Vanish already." : plan().removed.has(key) && !plan().taken.has(key) ? "You removed it in Vanish. Tick it to take it again." : null);
   const chatNote = (row: Extract<Row, { kind: "chat" }>) => {
     const became = outcome(row.key);
+    if (became?.type === "skipped" && row.blocked) return row.blocked;
+    if (!became && standing(row.key)) return standing(row.key);
     if (became) return became.type === "added" && row.chat.open ? "Added as a copy. The chat in Orca stays as it is." : outcomeText(became);
     if (row.blocked) return row.blocked;
     if (row.reason) return `${row.reason} It can be taken for reading only.`;
     return row.chat.open ? "Open in Orca now. Vanish continues a copy: both go on, and neither sees what the other writes." : null;
+  };
+  const accountNote = (account: OrcaAccount) => {
+    const became = outcome(account.key);
+    const lent = "Its folder is in Orca's data. Keep that folder if you ever remove Orca.";
+    if (!became) return standing(account.key) ?? (account.needsSignIn ? "Needs one sign-in in Vanish: Orca keeps this one to itself." : account.inOrcaFolder ? lent : null);
+    if (became.type !== "added") return outcomeText(became);
+    return account.needsSignIn ? "Added. Sign in to it once, under Providers." : account.inOrcaFolder ? `Added. ${lent}` : "Added";
   };
   const share = () => {
     const progress = data.progress();
@@ -181,9 +196,13 @@ function Items(props: { scan: OrcaScan }) {
           <Icon name="info" tone="info" class="mt-0.5" />
           <View class="min-w-0 flex-1 gap-0.5">
             <Text class="text-sm font-medium text-foreground">{openChats().length === 1 ? "1 chat is open in Orca" : `${openChats().length} chats are open in Orca`}</Text>
-            <Text class="text-xs text-muted-foreground">Two programs must not write one chat. Close them in Orca and look again, or continue copies here: from then on each goes its own way.</Text>
+            <Text class="text-xs text-muted-foreground">
+              {openChats().length === 1
+                ? "Two programs must not write one chat. Close it in Orca and look again, or go on with a copy here. The copy and the chat in Orca then no longer follow each other."
+                : "Two programs must not write one chat. Close them in Orca and look again, or go on with copies here. The copies and the chats in Orca then no longer follow each other."}
+            </Text>
           </View>
-          <Checkbox label="Take copies" checked={copying() === openChats().length} indeterminate={copying() > 0 && copying() < openChats().length} onChange={turnOpen} />
+          <Checkbox label={openChats().length === 1 ? "Take a copy" : "Take copies"} checked={copying() === openChats().length} indeterminate={copying() > 0 && copying() < openChats().length} onChange={turnOpen} />
         </View>
       </If>
       <Each of={props.scan.warnings} key={(warning) => warning}>
@@ -209,7 +228,7 @@ function Items(props: { scan: OrcaScan }) {
                     </View>
                   ) : kind() === "account" ? (
                     <View class="min-h-10 flex-row items-center gap-3 py-1">
-                      <Mark taken={plan().taken.has(row().key)} disabled={moving()} outcome={outcome(row().key)} label={`Take the account ${at<"account">().account.label}`} onChange={(on) => turn(row().key, on)} />
+                      <Mark taken={plan().taken.has(row().key)} present={plan().present.has(row().key)} disabled={moving()} outcome={outcome(row().key)} label={`Take the account ${at<"account">().account.label}`} onChange={(on) => turn(row().key, on)} />
                       <ProviderIcon provider={at<"account">().account.provider} />
                       <View class="min-w-0 flex-1">
                         <View class="flex-row items-center gap-2">
@@ -218,17 +237,17 @@ function Items(props: { scan: OrcaScan }) {
                           </Each>
                           <Text class="min-w-0 shrink text-xs text-muted-foreground truncate">{at<"account">().account.organization ?? ""}</Text>
                         </View>
-                        <Note bad={outcome(row().key)?.type === "failed"} text={outcome(row().key) ? outcomeText(outcome(row().key)!) : at<"account">().account.needsSignIn ? "Needs one sign-in in Vanish: Orca keeps this one to itself." : null} />
+                        <Note bad={outcome(row().key)?.type === "failed"} text={accountNote(at<"account">().account)} />
                       </View>
                     </View>
                   ) : kind() === "server" ? (
                     <View class="min-h-10 flex-row items-center gap-3 py-1">
-                      <Mark taken={plan().taken.has(row().key)} disabled={moving()} outcome={outcome(row().key)} label={`Take the server ${at<"server">().server.label}`} onChange={(on) => turn(row().key, on)} />
+                      <Mark taken={plan().taken.has(row().key)} present={plan().present.has(row().key)} disabled={moving()} outcome={outcome(row().key)} label={`Take the server ${at<"server">().server.label}`} onChange={(on) => turn(row().key, on)} />
                       <Icon name="server" />
                       <View class="min-w-0 flex-1">
                         <Text class="text-sm text-foreground truncate">{at<"server">().server.label}</Text>
                         <Text class="text-xs text-muted-foreground truncate">
-                          {outcome(row().key) ? outcomeText(outcome(row().key)!) : `${at<"server">().server.user ? `${at<"server">().server.user}@` : ""}${at<"server">().server.host}${at<"server">().server.port === 22 ? "" : `:${at<"server">().server.port}`}`}
+                          {outcome(row().key) ? outcomeText(outcome(row().key)!) : standing(row().key) ?? `${at<"server">().server.user ? `${at<"server">().server.user}@` : ""}${at<"server">().server.host}${at<"server">().server.port === 22 ? "" : `:${at<"server">().server.port}`}`}
                         </Text>
                       </View>
                     </View>
@@ -240,6 +259,7 @@ function Items(props: { scan: OrcaScan }) {
                             taken={plan().taken.has(project().key)}
                             partly={plan().taken.has(project().key) && (plan().counts.get(project().key)?.taken ?? 0) < (plan().counts.get(project().key)?.possible ?? 0)}
                             disabled={moving() || project().missing}
+                            present={plan().present.has(project().key)}
                             outcome={outcome(project().key)}
                             label={`Take the project ${project().name}`}
                             onChange={(on) => turnProject(project(), on)}
@@ -266,6 +286,7 @@ function Items(props: { scan: OrcaScan }) {
                               const became = project && outcome(project.key);
                               if (became) return outcomeText(became);
                               if (!project) return "These chats ran in no folder that can be found.";
+                              if (standing(project.key)) return standing(project.key);
                               if (project.missing) return "Its folder no longer exists.";
                               if (project.hidden) return "Hidden in Orca.";
                               if (project.fromChats) return "Not a project in Orca. Chats were held in this folder.";
@@ -277,7 +298,8 @@ function Items(props: { scan: OrcaScan }) {
                           {(() => {
                             const { project, chats } = at<"project">();
                             if (chats === 0) return "No chats";
-                            const taken = project ? (plan().counts.get(project.key)?.taken ?? 0) : 0;
+                            const { taken, present } = (project && plan().counts.get(project.key)) || { taken: 0, present: 0 };
+                            if (!finished() && present > 0) return present === chats ? `${chats === 1 ? "1 chat" : `${chats} chats`} in Vanish` : `${taken} of ${chats - present} new ${chats - present === 1 ? "chat" : "chats"}`;
                             return finished() ? (chats === 1 ? "1 chat" : `${chats} chats`) : `${taken} of ${chats} ${chats === 1 ? "chat" : "chats"}`;
                           })()}
                         </Text>
@@ -285,7 +307,7 @@ function Items(props: { scan: OrcaScan }) {
                     </View>
                   ) : kind() === "chat" ? (
                     <View class="min-h-9 flex-row items-center gap-3 py-1 pl-7">
-                      <Mark taken={plan().taken.has(row().key)} disabled={moving() || at<"chat">().blocked !== null} outcome={outcome(row().key)} label={`Take the chat ${at<"chat">().chat.title}`} onChange={(on) => turnChat(at<"chat">().chat, on)} />
+                      <Mark taken={plan().taken.has(row().key)} present={plan().present.has(row().key)} disabled={moving() || at<"chat">().blocked !== null} outcome={outcome(row().key)} label={`Take the chat ${at<"chat">().chat.title}`} onChange={(on) => turnChat(at<"chat">().chat, on)} />
                       <ProviderIcon provider={at<"chat">().chat.provider} size="sm" />
                       <View class="min-w-0 flex-1">
                         <Text class={cx("text-sm truncate", at<"chat">().blocked ? "text-muted-foreground" : "text-foreground")}>{at<"chat">().chat.title}</Text>
@@ -331,8 +353,11 @@ function Items(props: { scan: OrcaScan }) {
           </>
         ) : (
           <>
-            <Text class="min-w-40 flex-1 text-sm text-muted-foreground">{totalsText(plan().totals)}</Text>
-            <Button label="Move over" disabled={plan().taken.size === 0} onPress={move} />
+            <Text class="min-w-40 flex-1 text-sm text-muted-foreground">
+              {[plan().taken.size > 0 ? totalsText(plan().totals) : "Nothing new", plan().present.size > 0 && `${plan().present.size} in Vanish already`].filter(Boolean).join(" · ")}
+            </Text>
+            <Button size="icon" variant="outline" icon="refresh-cw" accessibilityLabel="Look again" hint="Look again" onPress={again} />
+            <Button label={plan().taken.size === 0 && refreshable() ? "Bring chats up to date" : "Move over"} disabled={plan().taken.size === 0 && !refreshable()} onPress={move} />
           </>
         )}
       </View>
@@ -358,7 +383,9 @@ function Looking() {
 
 export function OrcaPage() {
   const data = orcaData();
-  if (untracked(() => data.phase()) === "unknown") void data.look();
+  const phase = computed(() => data.phase());
+  // Orca may have changed since the last visit; a report and a running move stay.
+  if (untracked(() => !data.progress() && !data.report())) void data.look();
   const look = () => void data.look();
   return (
     <View class="min-h-0 flex-1 items-center px-6 pt-6 pb-4">
@@ -367,12 +394,12 @@ export function OrcaPage() {
           <Text class="text-base font-semibold text-foreground" role="header">Move from Orca</Text>
           <Text class="text-sm text-muted-foreground">Take your projects, chats, accounts and servers with you. Vanish only reads from Orca, and you can do this again at any time.</Text>
         </View>
-        {data.phase() === "found" ? (
+        {phase() === "found" ? (
           <If when={data.scan()}>{(scan) => <Items scan={scan()} />}</If>
-        ) : data.phase() === "absent" ? (
-          <EmptyState class="min-h-80" icon="folder-input" title="Orca is not on this computer" description="When it is, its projects, chats and accounts show here." actions={<Button variant="outline" icon="refresh-cw" label="Look again" onPress={look} />} />
-        ) : data.phase() === "failed" ? (
-          <EmptyState class="min-h-80" icon="circle-alert" title="Orca could not be read" description={data.message() ?? undefined} actions={<Button variant="outline" icon="refresh-cw" label="Try again" onPress={look} />} />
+        ) : phase() === "absent" ? (
+          <View><EmptyState class="min-h-80" icon="folder-input" title="Orca is not on this computer" description="When it is, its projects, chats and accounts show here." actions={<Button variant="outline" icon="refresh-cw" label="Look again" onPress={look} />} /></View>
+        ) : phase() === "failed" ? (
+          <View><EmptyState class="min-h-80" icon="circle-alert" title="Orca could not be read" description={data.message() ?? undefined} actions={<Button variant="outline" icon="refresh-cw" label="Try again" onPress={look} />} /></View>
         ) : (
           <Looking />
         )}

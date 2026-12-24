@@ -1,0 +1,71 @@
+//! What the message composer knows and does, without a screen.
+//!
+//! The parts under it read the client's snapshots into plain values, or start work on the
+//! client's thread and give a [`Reply`]. Nothing here keeps state of a chat: what the user has not
+//! sent yet belongs to the screen's side.
+
+mod actions;
+mod answers;
+mod context;
+mod files;
+mod goal;
+mod history;
+mod links;
+mod machines;
+mod models;
+mod notices;
+mod picture;
+mod queue;
+mod records;
+mod requests;
+mod secrets;
+mod send;
+mod stash;
+mod suggest;
+mod turn;
+mod upload;
+mod visible_text;
+mod wire;
+
+pub use actions::{
+    GoalStep, act, answer_handoff, change_goal, find_files, handoff_options, set_favorite,
+};
+pub use answers::AnswerBook;
+pub use context::{CompactionOffer, ContextUse, compaction_offer, context_use};
+pub use files::{
+    FileKind, Intake, MAX_ATTACHMENTS, MAX_PICTURES, NewFile, Prepared, ServerPlace, clean,
+    discard, prepare,
+};
+pub use goal::{Goal, goal, token_text};
+pub use history::written_before;
+pub use links::file_link;
+pub use machines::{Machine, machines};
+pub use models::{
+    Driver, Model, ModelOption, OptionChoice, OptionKind, OptionRole, OptionValue,
+    ProviderInstance, Selection, UsageWindow, allowed_interaction_mode, allowed_runtime_mode,
+    can_switch_to, default_runtime_mode, default_selection, favorites, providers,
+    wire as wire_selection,
+};
+pub use notices::{Action, Detail, Notice, Tone, blocked, notices};
+pub use queue::{QueuedMessage, SendNow, queue, send_now};
+pub use records::{DraftContext, LinkedThread, linked_threads, message_text, title_seed};
+pub use requests::{
+    AgentRequest, Approval, ApprovalOption, Ask, HandoffPlace, HandoffProject, ProposedPlan,
+    Question, QuestionChoice, QuestionSet, SecretAsk, SecretField, asking_children, child_requests,
+    handoff_places, requests,
+};
+pub use secrets::{MAX_SECRET, PastedKey, check_secret, pasted_keys};
+pub use send::{
+    Outgoing, OutgoingTarget, RequestAnswer, answer_request, answer_secret, edit_queued, fork,
+    implement_plan, implement_plan_in_new_chat, keep_secret, resume, secure_text, send,
+    send_queued, set_selection, start_side_chat, waits_for,
+};
+pub use stash::{MAX_STASHED, Stashed, put_aside, read_stash, take_back};
+pub use suggest::{
+    AppAction, MAX_FILES, Marker, Place, Suggestion, SuggestionKind, suggest, suggest_files,
+    suggest_threads,
+};
+pub use turn::{StopPress, Turn, TurnPhase, turn};
+pub use upload::{Upload, remove_upload, upload};
+pub use visible_text::{TextMark, VisibleText, visible_text};
+pub use wire::Reply;

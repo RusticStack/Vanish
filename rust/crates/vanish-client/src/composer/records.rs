@@ -1,0 +1,263 @@
+//! What a message carries beside its text, and the text it goes out with.
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::links;
+use crate::{Id};
+
+/// UTF-16 units of the title a new chat starts with.
+const TITLE_LENGTH: usize = 50;
+/// Sent when the user attached something and wrote nothing.
+const ONLY_FILES: &str = "[User attached one or more files without additional text. Respond using the conversation context and the attached files.]";
+
+/// A part of a draft that is no text.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase"
+)]
+pub enum DraftContext {
+    /// A comment on lines of a file or a diff.
+    ReviewComment {
+        id: String,
+        label: String,
+        section_id: String,
+        section_title: String,
+        file_path: String,
+        start_index: u64,
+        end_index: u64,
+        range_label: String,
+        text: String,
+        diff: String,
+        fence_language: String,
+    },
+    /// Lines of a terminal.
+    Terminal {
+        id: String,
+        label: String,
+        terminal_id: String,
+        terminal_label: String,
+        line_start: u64,
+        line_end: u64,
+        text: String,
+    },
+    /// A file of the project.
+    Mention {
+        id: String,
+        label: String,
+        path: String,
+    },
+}
+
+impl DraftContext {
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::ReviewComment { .. } => "review-comment",
+            Self::Terminal { .. } => "terminal",
+            Self::Mention { .. } => "mention",
+        }
+    }
+
+    fn named(&self) -> (&str, &str) {
+        match self {
+            Self::ReviewComment { id, label, .. }
+            | Self::Terminal { id, label, .. }
+            | Self::Mention { id, label, .. } => (id, label),
+        }
+    }
+
+    fn record(&self) -> Value {
+        let (id, label) = self.named();
+        let mut record = match self {
+            Self::ReviewComment {
+                section_id,
+                section_title,
+                file_path,
+                start_index,
+                end_index,
+                range_label,
+                text,
+                diff,
+                fence_language,
+                ..
+            } => json!({
+                "sectionId": section_id,
+                "sectionTitle": section_title,
+                "filePath": file_path,
+                "startIndex": start_index,
+                "endIndex": end_index,
+                "rangeLabel": range_label,
+                "text": text,
+                "diff": diff,
+                "fenceLanguage": fence_language,
+            }),
+            Self::Terminal {
+                terminal_id,
+                terminal_label,
+                line_start,
+                line_end,
+                text,
+                ..
+            } => json!({
+                "terminalId": terminal_id,
+                "terminalLabel": terminal_label,
+                "lineStart": line_start,
+                "lineEnd": line_end,
+                "text": text,
+            }),
+            Self::Mention { path, .. } => json!({ "path": path }),
+        };
+        record["version"] = json!(1);
+        record["contextId"] = json!(id);
+        record["label"] = json!(links::context_label(label, self.kind()));
+        record["kind"] = json!(self.kind());
+        record
+    }
+}
+
+/// A thread the text can link to: its machine, id and title.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkedThread {
+    pub environment: String,
+    pub thread: Id,
+    pub title: String,
+}
+
+/// The id of a thread's record in a message.
+fn thread_record(thread: &str) -> String {
+    format!("thread_{thread}")
+}
+
+/// What takes the place of `@name` when the user picks a chat.
+pub(crate) fn thread_link(thread: &str, title: &str) -> String {
+    links::context_link("thread", &thread_record(thread), title)
+}
+
+/// The ids of the chats a text links to.
+#[must_use]
+pub fn linked_threads(text: &str) -> Vec<Id> {
+    let mut ids: Vec<Id> = Vec::new();
+    for id in links::linked(text, "thread") {
+        if let Some(thread) = id.strip_prefix("thread_")
+            && !ids.iter().any(|known| **known == *thread)
+        {
+            ids.push(thread.into());
+        }
+    }
+    ids
+}
+
+/// The text and the records of a message as they are sent.
+#[must_use]
+pub fn message_text(
+    text: &str,
+    contexts: &[DraftContext],
+    linked: &[LinkedThread],
+    has_attachments: bool,
+) -> (String, Option<Value>) {
+    let text = text.trim();
+    let chips: Vec<String> = contexts
+        .iter()
+        .map(|context| {
+            let (id, label) = context.named();
+            links::context_link(context.kind(), id, label)
+        })
+        .collect();
+    let chips = chips.join(" ");
+    let sent = match (text.is_empty(), chips.is_empty()) {
+        (true, true) if has_attachments => ONLY_FILES.to_owned(),
+        (_, true) => text.to_owned(),
+        (true, false) => chips,
+        (false, false) => format!("{text}\n\n{chips}"),
+    };
+    let records: Vec<Value> = contexts
+        .iter()
+        .map(DraftContext::record)
+        .chain(linked.iter().map(|linked| {
+            let title = links::context_label(&linked.title, "thread");
+            json!({
+                "version": 1,
+                "kind": "thread",
+                "contextId": thread_record(&linked.thread),
+                "label": title,
+                "environmentId": linked.environment,
+                "threadId": &*linked.thread,
+                "title": title,
+            })
+        }))
+        .collect();
+    let context = (!records.is_empty()).then(|| json!({ "version": 1, "records": records }));
+    (sent, context)
+}
+
+/// The title a new chat has until the server makes a better one.
+#[must_use]
+pub fn title_seed(text: &str, contexts: &[DraftContext], first_file: Option<&str>) -> String {
+    let plain = links::without_context_links(text, None);
+    let words: Vec<&str> = plain.split_whitespace().collect();
+    let title = words.join(" ");
+    if !title.is_empty() {
+        let mut units = 0;
+        let cut: String = title
+            .chars()
+            .take_while(|character| {
+                units += character.len_utf16();
+                units <= TITLE_LENGTH
+            })
+            .collect();
+        return if cut.len() < title.len() {
+            format!("{}...", cut.trim_end())
+        } else {
+            cut
+        };
+    }
+    if let Some(file) = first_file {
+        return format!("File: {file}");
+    }
+    contexts.first().map_or_else(
+        || "New thread".to_owned(),
+        |context| context.named().1.to_owned(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use vanish_contracts::OrchestrationMessageContext;
+
+    use super::*;
+
+    fn excerpt() -> DraftContext {
+        serde_json::from_value(json!({
+            "kind": "terminal", "id": "c1", "label": "Build lines 3 to 4", "terminalId": "t",
+            "terminalLabel": "Build", "lineStart": 3, "lineEnd": 4, "text": "error: x",
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_message_carries_its_contexts_and_linked_chats_as_the_server_reads_them() {
+        let link = thread_link("t-9", "Old [chat]");
+        let text = format!("Look at {link} and {link}");
+        assert_eq!(linked_threads(&text), [Id::from("t-9")]);
+        let linked = LinkedThread {
+            environment: "e".to_owned(),
+            thread: "t-9".into(),
+            title: "Old [chat]".to_owned(),
+        };
+        let (sent, context) = message_text(&text, &[excerpt()], &[linked], false);
+        assert!(sent.ends_with("\n\n[Build lines 3 to 4](t3-context://v1/terminal/c1)"));
+        let context: OrchestrationMessageContext =
+            serde_json::from_value(context.unwrap()).unwrap();
+        assert_eq!(context.records.len(), 2);
+    }
+
+    #[test]
+    fn a_message_without_text_still_says_something() {
+        assert_eq!(message_text(" ", &[], &[], true).0, ONLY_FILES);
+        assert_eq!(message_text(" ", &[], &[], false), (String::new(), None));
+        assert_eq!(title_seed("", &[], Some("a.png")), "File: a.png");
+        assert_eq!(title_seed(&"word ".repeat(20), &[], None).len(), 52);
+    }
+}
