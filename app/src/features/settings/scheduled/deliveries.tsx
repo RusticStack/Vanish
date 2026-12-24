@@ -72,9 +72,7 @@ export function Deliveries(props: { server: string; task: TaskRow; onClose: () =
               else={list.error() ? <FailedRow title="Could not read the requests" error={list.error()!} onRetry={() => void list.again()} /> : <LoadingRows rows={3} />}
             >
               {(deliveries) =>
-                deliveries().length === 0 ? (
-                  <Text class="py-6 text-center text-sm text-muted-foreground">No requests yet.</Text>
-                ) : (
+                <If when={deliveries().length > 0} else={<Text class="py-6 text-center text-sm text-muted-foreground">No requests yet.</Text>}>
                   <List each={deliveries()} viewport="parent" keyExtractor={(delivery) => delivery.id} accessibilityLabel="Requests">
                     {(delivery) => (
                       <Press
@@ -89,7 +87,7 @@ export function Deliveries(props: { server: string; task: TaskRow; onClose: () =
                       </Press>
                     )}
                   </List>
-                )
+                </If>
               }
             </If>
           }

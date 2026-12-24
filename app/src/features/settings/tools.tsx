@@ -1,6 +1,6 @@
 // MCP servers: the ones Vanish gives every agent, the sign-ins it holds for them, and the ones the
 // agents bring along in their own configuration.
-import { effect, signal, Text, untracked, View } from "nsh";
+import { computed, effect, signal, Text, untracked, View } from "nsh";
 import type { FoundServer, McpDraft, McpFailure, McpServerRow, McpState } from "vanish-native";
 import { attempt, client, confirm, navigate } from "../../shell/api";
 import { Button, SettingsGroup, SettingsRow, Select } from "../../ui";
@@ -62,12 +62,13 @@ function ServerTools(props: { server: string; label: string }) {
 
   const Actions = (row: { server: McpServerRow; own: boolean }) => {
     const leaving = signal(false);
+    const group = computed(() => row.server.group);
     const at = () => (row.own ? project() : null);
     const name = () => row.server.name;
     const fixed = () => !row.own && locked();
     return (
       <>
-        {row.server.group === "signedIn" ? (
+        {group() === "signedIn" ? (
           <Button
             size="sm"
             variant="outline"
@@ -80,7 +81,7 @@ function ServerTools(props: { server: string; label: string }) {
               leaving.set(false);
             }}
           />
-        ) : row.server.group === "needsSignIn" ? (
+        ) : group() === "needsSignIn" ? (
           <Button size="sm" label="Sign in" disabled={!row.server.canSignIn} accessibilityLabel={`Sign in to ${name()}`} onPress={() => signIn.set({ server: props.server, project: at(), name: name(), chat: null })} />
         ) : row.server.unreachable ? (
           <Button
@@ -110,7 +111,7 @@ function ServerTools(props: { server: string; label: string }) {
         <Each of={shown()} key={(entry) => entry.group}>
           {(entry) => (
             <View class="border-t border-border first:border-t-0">
-              {titled() ? <GroupLine title={entry().title} /> : null}
+              <If when={titled()}><GroupLine title={entry().title} /></If>
               <Each of={entry().rows} key={(row) => row.name}>
                 {(row) => (
                   <ServerLine row={row()} locked={!table.own && locked()} onEager={(eager) => setEager(row().name, eager)}>
@@ -165,50 +166,57 @@ function ServerTools(props: { server: string; label: string }) {
         description={locked() ? "These servers are for all projects. Choose All projects to change them." : undefined}
         actions={<Button size="sm" variant="outline" icon="plus" label="Add server" disabled={locked()} onPress={() => form.set(newDraft())} />}
       >
-        {state().gatewayOff ? (
+        <If when={state().gatewayOff}>
           <View class="flex-row items-center gap-3 border-b border-border bg-muted px-4 py-2">
             <Text class="min-w-0 flex-1 text-xs text-muted-foreground">{state().gatewayOff}</Text>
             <Button size="sm" variant="outline" label="Open Labs" onPress={() => navigate({ name: "settings", page: "labs" })} />
           </View>
-        ) : null}
+        </If>
         <If
           when={state().servers}
           else={state().error ? <FailedRow title="Could not check your MCP servers" error={state().error!} onRetry={() => act("Could not check your MCP servers", mcp.check(props.server, project()))} /> : <LoadingRows rows={2} />}
         >
-          {(rows) => (rows().length === 0 ? <SettingsRow title="No MCP servers" description="Add one here, or from the servers your agents use below." /> : <Rows rows={rows()} own={false} />)}
+          {(rows) => (
+            <If when={rows().length > 0} else={<SettingsRow title="No MCP servers" description="Add one here, or from the servers your agents use below." />}>
+              <Rows rows={rows()} own={false} />
+            </If>
+          )}
         </If>
       </SettingsGroup>
       <SettingsGroup
         title={title("Found in your agents")}
         description="Servers from the configuration of your agents. Adding one copies it to Vanish and leaves their files as they are."
         actions={
-          agents().length > 1 ? (
+          <If when={agents().length > 1}>
             <Select size="compact" accessibilityLabel="Agent" value={shownAgent()} options={[{ value: "all", label: "All agents" }, ...agents()]} onChange={agent.set} />
-          ) : undefined
+          </If>
         }
       >
         <If
           when={state().found}
           else={state().foundError ? <FailedRow title="Could not read the configuration of your agents" error={state().foundError!} onRetry={() => act("Could not read the configuration of your agents", mcp.check(props.server, project()))} /> : <LoadingRows rows={2} />}
         >
-          {found().length === 0 ? (
+          <If
+            when={found().length === 0}
+            else={
+              <View>
+                <Columns from />
+                <Each of={found()} key={(row) => row.name}>
+                  {(row) => (
+                    <FoundLine
+                      row={row()}
+                      locked={locked()}
+                      onEager={(eager) => setEager(row().name, eager)}
+                      onAdd={() => open("agent", row().name)}
+                      onTurnOn={() => act(`Could not turn on ${row().name}`, mcp.turnOn(props.server, row().name, true))}
+                    />
+                  )}
+                </Each>
+              </View>
+            }
+          >
             <SettingsRow title="No MCP servers found" description="None of Claude, Codex and Antigravity names one in its configuration." />
-          ) : (
-            <View>
-              <Columns from />
-              <Each of={found()} key={(row) => row.name}>
-                {(row) => (
-                  <FoundLine
-                    row={row()}
-                    locked={locked()}
-                    onEager={(eager) => setEager(row().name, eager)}
-                    onAdd={() => open("agent", row().name)}
-                    onTurnOn={() => act(`Could not turn on ${row().name}`, mcp.turnOn(props.server, row().name, true))}
-                  />
-                )}
-              </Each>
-            </View>
-          )}
+          </If>
         </If>
       </SettingsGroup>
       <If when={state().approvals.length > 0}>

@@ -1,5 +1,5 @@
 // Making a scheduled task, or changing one.
-import { signal, Text, untracked, View } from "nsh";
+import { computed, signal, Text, untracked, View } from "nsh";
 import type { ScheduleKind, TaskDraft, TaskField, TaskPlace, TaskThread, WebhookFilter } from "vanish-native";
 import { attempt, client, confirm } from "../../../shell/api";
 import { Button, Calendar, Checkbox, Combobox, Dialog, Field, Input, Popover, ScrollArea, Select, Switch, Tabs } from "../../../ui";
@@ -76,15 +76,15 @@ function Filters(props: Part) {
         </View>
         <Button size="sm" variant="outline" icon="plus" label="Add filter" disabled={filters().length >= MOST_FILTERS} onPress={() => props.change({ filters: [...filters(), { path: "", rule: "equals", value: "" }] })} />
       </View>
-      <Each of={filters()}>
+      <Each of={filters()} key="index">
         {(filter, index) => (
           <View class="gap-1">
             <View class="flex-row flex-wrap items-center gap-2">
               <Input class="min-w-36 flex-1" accessibilityLabel={`Filter ${index() + 1}: path`} placeholder="body.action" value={filter().path} onChange={(path) => change(index(), { path })} />
               <Select class="w-36 min-w-36" accessibilityLabel={`Filter ${index() + 1}: rule`} options={rules} value={filter().rule} onChange={(rule) => change(index(), { rule: rule as WebhookFilter["rule"] })} />
-              {filter().rule === "exists" ? null : (
+              <If when={filter().rule !== "exists"}>
                 <Input class="min-w-36 flex-1" accessibilityLabel={`Filter ${index() + 1}: value`} placeholder={filter().rule === "in" ? "opened, reopened" : "opened"} value={filter().value} onChange={(value) => change(index(), { value })} />
-              )}
+              </If>
               <Button size="icon-sm" variant="ghost-destructive" icon="x" accessibilityLabel={`Remove filter ${index() + 1}`} hint="Remove" onPress={() => props.change({ filters: filters().filter((_, place) => place !== index()) })} />
             </View>
             {props.at("filter", index()) ? <Text class="text-xs text-destructive-foreground">{props.at("filter", index())}</Text> : null}
@@ -146,7 +146,7 @@ function Webhook(props: Part & { server: string }) {
         </View>
         <Switch checked={props.draft.signed} accessibilityLabel="Require a signature" onChange={(signed) => props.change({ signed })} />
       </View>
-      {props.draft.signed ? (
+      <If when={props.draft.signed}>
         <View class="flex-row flex-wrap gap-3">
           <Field class="min-w-44 flex-1" label="Header" error={props.at("signature")}>
             <Input accessibilityLabel="Signature header" value={props.draft.signatureHeader} onChange={(signatureHeader) => props.change({ signatureHeader })} />
@@ -161,7 +161,7 @@ function Webhook(props: Part & { server: string }) {
             <Input masked accessibilityLabel="Signature secret" placeholder={props.draft.secretSaved ? "Saved. Type to replace it." : "Shared secret"} value={props.draft.secret} onChange={(secret) => props.change({ secret })} />
           </Field>
         </View>
-      ) : null}
+      </If>
     </View>
   );
 }
@@ -173,32 +173,35 @@ function When(props: Part & { zone: string | null }) {
   };
   return (
     <View class="gap-1">
-      {props.draft.kind === "interval" ? (
+      <If
+        when={props.draft.kind === "interval"}
+        else={
+          <View class="flex-row flex-wrap items-center gap-2">
+            <Text class="text-sm text-foreground">{props.draft.kind === "once" ? "Run on" : "Run at"}</Text>
+            <If when={props.draft.kind === "once"}>
+              <Popover padding="compact" trigger={<Button size="sm" variant="outline" icon="calendar" label={props.draft.date || "Choose a day"} accessibilityLabel={`Day: ${props.draft.date}. Change it`} />}>
+                <Calendar value={props.draft.date} firstDayOfWeek={1} onChange={(date) => typeof date === "string" && props.change({ date })} />
+              </Popover>
+            </If>
+            {props.draft.kind === "once" ? <Text class="text-sm text-foreground">at</Text> : null}
+            <TimeInput label="Time" value={props.draft.time} onChange={(time) => props.change({ time })} />
+            {props.zone ? <Text class="text-xs text-muted-foreground">{props.zone}</Text> : null}
+            <If when={props.draft.kind === "time"}>
+              <View class="flex-row items-center gap-1" role="group" accessibilityLabel="Days to run">
+                <Text class="pr-1 text-sm text-foreground">on</Text>
+                {weekdays.map(({ day, short, name }) => (
+                  <Button size="sm" variant={props.draft.weekdays.includes(day) ? "secondary" : "ghost-muted"} selected={props.draft.weekdays.includes(day)} label={short} accessibilityLabel={name} onPress={() => toggle(day)} />
+                ))}
+              </View>
+            </If>
+          </View>
+        }
+      >
         <View class="flex-row items-center gap-2">
           <Text class="text-sm text-foreground">Run every</Text>
           <NumberControl label="Interval" unit={props.draft.minutes === "1" ? "minute" : "minutes"} min={1} max={525_600} value={Number(props.draft.minutes)} onChange={(minutes) => props.change({ minutes: String(minutes) })} />
         </View>
-      ) : (
-        <View class="flex-row flex-wrap items-center gap-2">
-          <Text class="text-sm text-foreground">{props.draft.kind === "once" ? "Run on" : "Run at"}</Text>
-          {props.draft.kind === "once" ? (
-            <Popover padding="compact" trigger={<Button size="sm" variant="outline" icon="calendar" label={props.draft.date || "Choose a day"} accessibilityLabel={`Day: ${props.draft.date}. Change it`} />}>
-              <Calendar value={props.draft.date} firstDayOfWeek={1} onChange={(date) => typeof date === "string" && props.change({ date })} />
-            </Popover>
-          ) : null}
-          {props.draft.kind === "once" ? <Text class="text-sm text-foreground">at</Text> : null}
-          <TimeInput label="Time" value={props.draft.time} onChange={(time) => props.change({ time })} />
-          {props.zone ? <Text class="text-xs text-muted-foreground">{props.zone}</Text> : null}
-          {props.draft.kind === "time" ? (
-            <View class="flex-row items-center gap-1" role="group" accessibilityLabel="Days to run">
-              <Text class="pr-1 text-sm text-foreground">on</Text>
-              {weekdays.map(({ day, short, name }) => (
-                <Button size="sm" variant={props.draft.weekdays.includes(day) ? "secondary" : "ghost-muted"} selected={props.draft.weekdays.includes(day)} label={short} accessibilityLabel={name} onPress={() => toggle(day)} />
-              ))}
-            </View>
-          ) : null}
-        </View>
-      )}
+      </If>
       {props.at("time") || props.at("minutes") ? <Text class="text-xs text-destructive-foreground">{props.at("time") ?? props.at("minutes")}</Text> : null}
     </View>
   );
@@ -213,6 +216,8 @@ export function TaskForm(props: { server: string; draft: TaskDraft; servers: rea
   const change = (next: Partial<TaskDraft>) => draft.update((now) => ({ ...now, ...next }));
   const problem = () => (tried() ? tasks.problem(props.server, draft()) : null);
   const at = (field: TaskField, index = 0) => (problem()?.field === field && problem()!.index === index ? problem()!.text : undefined);
+  // The draft is a new object with every key typed; what stands there depends only on these.
+  const place = computed(() => draft().place);
   const list = serverValue(tasks, () => props.server);
   const saved = props.draft.id != null;
   const gone = () => saved && list() !== null && !list()!.tasks.some((task) => task.id === props.draft.id);
@@ -286,14 +291,14 @@ export function TaskForm(props: { server: string; draft: TaskDraft; servers: rea
             <Select class="w-full" accessibilityLabel="Workspace" options={places} value={draft().place} onChange={(place) => change({ place: place as TaskPlace })} />
           </Field>
         </View>
-        {draft().place === "worktree" ? (
+        {place() === "worktree" ? (
           <Field label="Base branch">
             <View class="flex-row flex-wrap items-center gap-3">
               <Input class="min-w-40 flex-1" accessibilityLabel="Base branch" placeholder="The project's default branch" value={draft().branch} onChange={(branch) => change({ branch })} />
               <Checkbox label="Start from the newest on origin" checked={draft().fromOrigin} onChange={(fromOrigin) => change({ fromOrigin })} />
             </View>
           </Field>
-        ) : draft().place === "checkout" ? (
+        ) : place() === "checkout" ? (
           <Field label="Path of the checkout" error={at("checkout")}>
             <Input accessibilityLabel="Path of the checkout" value={draft().checkout} invalid={at("checkout") !== undefined} onChange={(checkout) => change({ checkout })} />
           </Field>
@@ -302,17 +307,17 @@ export function TaskForm(props: { server: string; draft: TaskDraft; servers: rea
           <Field class="min-w-56 flex-1" label="Thread">
             <Select class="w-full" accessibilityLabel="Thread" options={threads} value={draft().thread} onChange={(thread) => change({ thread: thread as TaskThread, ...(thread === "new" ? { chat: "" } : {}) })} />
           </Field>
-          {draft().thread === "new" ? null : (
+          <If when={draft().thread !== "new"}>
             <Field class="min-w-56 flex-1" label="Which thread">
               <Combobox class="w-full" accessibilityLabel="Which thread" empty="No thread of the project has this name" options={choices()} value={draft().chat} onChange={(chat) => change({ chat: chat ?? "" })} />
             </Field>
-          )}
+          </If>
         </View>
-        {draft().thread === "continue" ? (
+        <If when={draft().thread === "continue"}>
           <Field label="While the thread works" help={draft().steer ? "The prompt goes into the turn that runs, when it can take it. Otherwise it waits for its turn." : "The prompt waits for the turn that runs to end, then starts a new one."}>
             <Tabs variant="segmented" accessibilityLabel="While the thread works" tabs={[{ value: "queue", label: "Queue" }, { value: "auto", label: "Steer or start" }]} value={draft().steer ? "auto" : "queue"} onChange={(value) => change({ steer: value === "auto" })} />
           </Field>
-        ) : null}
+        </If>
         <Field label="Prompt" error={at("prompt")}>
           <Input multiline accessibilityLabel="Prompt" placeholder="What should the agent do each time this runs?" value={draft().prompt} invalid={at("prompt") !== undefined} onChange={(prompt) => change({ prompt })} />
         </Field>
@@ -330,13 +335,15 @@ export function TaskForm(props: { server: string; draft: TaskDraft; servers: rea
               onChange={(kind) => change({ kind: kind as ScheduleKind, ...(kind === "once" && !draft().date ? soon() : {}), ...(kind === "webhook" && !draft().prompt.trim() ? { prompt: WEBHOOK_PROMPT } : {}) })}
             />
           </View>
-          {draft().kind === "webhook" ? <Webhook server={props.server} draft={draft()} at={at} change={change} /> : <When zone={list()?.zone ?? null} draft={draft()} at={at} change={change} />}
+          <If when={draft().kind === "webhook"} else={<When zone={list()?.zone ?? null} draft={draft()} at={at} change={change} />}>
+            <Webhook server={props.server} draft={draft()} at={at} change={change} />
+          </If>
         </View>
-        {draft().kind === "webhook" ? null : (
+        <If when={draft().kind !== "webhook"}>
           <Field label="Check before a run" help="A shell command that runs first. The agent starts only when it ends with 0. Leave it empty to run always.">
             <Input accessibilityLabel="Check before a run" placeholder={'test -n "$(git status --porcelain)"'} value={draft().gate} onChange={(gate) => change({ gate })} />
           </Field>
-        )}
+        </If>
       </ScrollArea>
     </Dialog>
   );

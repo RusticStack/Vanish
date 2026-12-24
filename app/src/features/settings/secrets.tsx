@@ -71,7 +71,7 @@ function Account(props: { value: string }) {
   return (
     <View class="flex-row items-center gap-1">
       <Text class="text-xs text-muted-foreground">{`1Password · ${secret() && !shown() ? maskEmail(props.value) : props.value}`}</Text>
-      {secret() ? <Button size="icon-xs" variant="ghost-muted" icon={shown() ? "eye-off" : "eye"} accessibilityLabel={shown() ? "Hide the account" : "Show the account"} onPress={() => shown.set(!shown())} /> : null}
+      <If when={secret()}><Button size="icon-xs" variant="ghost-muted" icon={shown() ? "eye-off" : "eye"} accessibilityLabel={shown() ? "Hide the account" : "Show the account"} onPress={() => shown.set(!shown())} /></If>
     </View>
   );
 }
@@ -94,12 +94,12 @@ function Stores(props: { server: string; onEdit: (store: SecretStore) => void })
     <If when={stores()} else={<LoadingRows />}>
       {(list) => (
         <View>
-          {list().length === 0 ? <SettingsRow title="No password manager" description="Add a 1Password account, then choose it as the source of a variable under Providers." /> : null}
+          <If when={list().length === 0}><SettingsRow title="No password manager" description="Add a 1Password account, then choose it as the source of a variable under Providers." /></If>
           <Each of={list()} key={(store) => store.id}>
             {(store) => (
               <SettingsRow title={store().label} note={store().supported ? <Account value={store().account ?? ""} /> : <Text class="text-xs text-muted-foreground">Vanish does not know this kind of password manager.</Text>}>
                 <View class="flex-row items-center gap-1">
-                  {store().supported ? <Button size="sm" variant="ghost" label="Edit" accessibilityLabel={`Edit ${store().label}`} onPress={() => props.onEdit(store())} /> : null}
+                  <If when={store().supported}><Button size="sm" variant="ghost" label="Edit" accessibilityLabel={`Edit ${store().label}`} onPress={() => props.onEdit(store())} /></If>
                   <Button size="sm" variant="ghost" label="Remove" accessibilityLabel={`Remove ${store().label}`} onPress={() => void remove(store())} />
                 </View>
               </SettingsRow>
