@@ -504,7 +504,10 @@ impl ProviderSession for AcpSession {
             self.rewind().await.map_err(|fault| {
                 failed(
                     ProviderErrorKind::RollbackThread,
-                    format!("Failed to roll back {} provider thread {id}.", self.driver()),
+                    format!(
+                        "Failed to roll back {} provider thread {id}.",
+                        self.driver()
+                    ),
                     &fault,
                 )
             })

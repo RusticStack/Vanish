@@ -120,7 +120,10 @@ mod tests {
     fn a_served_read_is_complete_whatever_agy_says() {
         let mut reads = Reads::default();
         for id in ["first", "second"] {
-            assert_eq!(repaired(&mut reads, call(id, "pending"))["status"], "pending");
+            assert_eq!(
+                repaired(&mut reads, call(id, "pending"))["status"],
+                "pending"
+            );
         }
         assert_eq!(reads.answered("/repo/a.ts", true).as_deref(), Some("first"));
         assert_eq!(reads.answered("/repo/a.ts", false), None);

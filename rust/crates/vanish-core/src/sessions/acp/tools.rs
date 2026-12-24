@@ -10,9 +10,9 @@ use regex::Regex;
 use serde_json::{Map, Value, json};
 use vanish_acp::{ChangedPaths, Progress, ToolState, first_text, output_text, unified};
 use vanish_contracts::{
-    DateTimeUtc, OrchestrationV2FileChangeDetail, OrchestrationV2FileOperation, OrchestrationV2FileSearchResult,
-    OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus as Status,
-    OrchestrationV2WebSearchResult,
+    DateTimeUtc, OrchestrationV2FileChangeDetail, OrchestrationV2FileOperation,
+    OrchestrationV2FileSearchResult, OrchestrationV2TurnItem,
+    OrchestrationV2TurnItemStatus as Status, OrchestrationV2WebSearchResult,
 };
 
 use super::grep;
@@ -186,7 +186,10 @@ pub(super) fn rows(
     now: DateTimeUtc,
 ) -> [Update; 2] {
     let (node, base) = records.tool(native_id, id, position, call.status(), now);
-    [node, records.scope.item_update(item(base, &call.state, cwd))]
+    [
+        node,
+        records.scope.item_update(item(base, &call.state, cwd)),
+    ]
 }
 
 /// The timeline item of a call. `status` may differ from the reported one at the end of a turn.

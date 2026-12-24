@@ -4,6 +4,7 @@
 //!
 //! `VANISH_ACP_TEST` runs only the tests whose name contains it.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -38,6 +39,13 @@ const STEP: Duration = Duration::from_secs(3_600);
 
 // Recording
 
+/// The recording knows this app by its old name, and so may some texts still.
+fn product(text: &str) -> Cow<'_, str> {
+    static NAME: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?-u:\b)T3( Code)?(?-u:\b)").expect("constant pattern"));
+    NAME.replace_all(text, "Vanish")
+}
+
 /// The recording with the names of our MCP server and its tools as they are now.
 fn renamed(line: &str) -> String {
     static TOOL: LazyLock<Regex> = LazyLock::new(|| {
@@ -48,7 +56,7 @@ fn renamed(line: &str) -> String {
         .replace("t3-code", "vanish")
         .replace("t3_code_", "vanish_")
         .replace("t3-tool-exposure", "x-vanish-tool-exposure");
-    TOOL.replace_all(&line, "${before}vanish_${tool}")
+    product(&TOOL.replace_all(&line, "${before}vanish_${tool}"))
         // The agent of this test is no process with an exit code.
         .replace("process exited with code 3.", "process exited.")
 }
@@ -62,7 +70,11 @@ fn with_files(rows: Vec<Value>, dir: &Path) -> Vec<Value> {
             Value::String(text) => {
                 let place = |found: &regex::Captures<'_>| {
                     let path = format!("{}{}", dir.display(), &found[0]);
-                    if cfg!(windows) { path } else { path.replace('\\', "/") }
+                    if cfg!(windows) {
+                        path
+                    } else {
+                        path.replace('\\', "/")
+                    }
                 };
                 Value::String(ROOT.replace_all(&text, place).into_owned())
             }
@@ -79,7 +91,9 @@ fn with_files(rows: Vec<Value>, dir: &Path) -> Vec<Value> {
     }
     let rows: Vec<Value> = rows.into_iter().map(|row| moved(row, dir)).collect();
     for row in rows.iter().filter(|row| reads(row)) {
-        let answer = rows.iter().find(|r| r["k"] == "sres" && r["id"] == row["id"]);
+        let answer = rows
+            .iter()
+            .find(|r| r["k"] == "sres" && r["id"] == row["id"]);
         let content = answer.and_then(|answer| answer["ok"]["content"].as_str());
         let path = PathBuf::from(text_of(&row["params"]["path"]));
         if let Some(content) = content {
@@ -251,6 +265,9 @@ impl Matcher {
                     })
                     .map(|(key, value)| format!("{path}.{key}: not recorded, got {}", brief(value)))
             }
+            (_, Value::String(b)) if matches!(product(b), Cow::Owned(_)) => {
+                self.differ(expected, &product(b).into_owned().into(), path)
+            }
             // A hunk of one line, written in both ways of a unified diff.
             (Value::String(a), Value::String(b))
                 if a.contains("@@ -") && a.replace(",1 ", " ") == *b =>
@@ -301,7 +318,9 @@ struct Setup {
 }
 
 fn text_of(value: &Value) -> String {
-    value.as_str().map_or_else(|| value.to_string(), str::to_owned)
+    value
+        .as_str()
+        .map_or_else(|| value.to_string(), str::to_owned)
 }
 
 impl Setup {
@@ -539,7 +558,9 @@ fn agent_states(rows: &[Value], s: &Value, p: &Value) -> VecDeque<AgentState> {
                 .or(error["message"].as_str()).unwrap_or_default(),
         });
         if OPENS.contains(method)
-            && states.back().is_some_and(|state| matches!(state.openings.back(), Some(Ok(_))))
+            && states
+                .back()
+                .is_some_and(|state| matches!(state.openings.back(), Some(Ok(_))))
         {
             states.push_back(AgentState::default());
         }
@@ -567,7 +588,8 @@ fn agent_states(rows: &[Value], s: &Value, p: &Value) -> VecDeque<AgentState> {
     }
     for state in &mut states {
         if state.initialize["protocolVersion"].is_null() {
-            state.initialize = json!({"protocolVersion": 1, "agentInfo": {"name": "agy", "version": "1.6.3"}});
+            state.initialize =
+                json!({"protocolVersion": 1, "agentInfo": {"name": "agy", "version": "1.6.3"}});
         }
         let version = &mut state.initialize["agentInfo"]["version"];
         if version == "1.5.11" || version == "1.5.29" {
@@ -843,8 +865,7 @@ impl Replay<'_> {
                 };
                 let recorded = self.recorded(s, &row["instance"]);
                 let adapter = Arc::clone(&recorded.adapter);
-                recorded.opening =
-                    Some(tokio::spawn(async move { adapter.open(request).await }));
+                recorded.opening = Some(tokio::spawn(async move { adapter.open(request).await }));
                 Outcome::Nothing
             }
             "ensureThread" | "resumeThread" => Outcome::Open,
@@ -997,7 +1018,9 @@ impl Replay<'_> {
                 .await
                 .map_err(|error| format!("{name} {error}"))?
                 .map(|()| Value::Null),
-            Outcome::Value(task) => done(task).await.map_err(|error| format!("{name} {error}"))?,
+            Outcome::Value(task) => done(task)
+                .await
+                .map_err(|error| format!("{name} {error}"))?,
         };
         match actual {
             Ok(value) if failed.is_null() => {
@@ -1046,7 +1069,8 @@ impl Replay<'_> {
         let p = row["p"].as_u64().unwrap_or_default();
         let id = row["id"].as_u64().unwrap_or_default();
         let method = row["m"].as_str().unwrap_or_default();
-        self.wait_until(row["at"].as_i64().unwrap_or_default()).await;
+        self.wait_until(row["at"].as_i64().unwrap_or_default())
+            .await;
         match row["k"].as_str().unwrap_or_default() {
             "call" => self.call(row, rest).await,
             "ret" => self.returned(row).await,
@@ -1131,7 +1155,10 @@ impl Replay<'_> {
 
     /// The call of a subagent behind a read. The recorded double kept it to itself.
     async fn child_read(&mut self, s: u64, p: u64, id: u64) -> Result<(), String> {
-        let read = self.rows.iter().find(|row| row["k"] == "sreq" && row["id"] == id);
+        let read = self
+            .rows
+            .iter()
+            .find(|row| row["k"] == "sreq" && row["id"] == id);
         let params = &read.ok_or("no read")?["params"];
         let double = self.double(s, p).await?;
         for status in ["in_progress", "completed"] {
@@ -1172,16 +1199,16 @@ impl Replay<'_> {
                 }
                 let recorded = &self.recorded(s, &Value::Null).setup;
                 if *recorded != setup {
-                    return Err(format!("the agent is set to {setup:?}, recorded {recorded:?}"));
+                    return Err(format!(
+                        "the agent is set to {setup:?}, recorded {recorded:?}"
+                    ));
                 }
                 Ok(())
             }
             "cancel" => {
                 let double = self.double(s, p).await?;
                 double
-                    .wait(|state| {
-                        (state.cancels > 0).then(|| state.cancels -= 1)
-                    })
+                    .wait(|state| (state.cancels > 0).then(|| state.cancels -= 1))
                     .await
                     .ok_or_else(|| "no session/cancel was sent".to_owned())
             }
@@ -1257,7 +1284,12 @@ impl Replay<'_> {
             thread["providerThread"]["updatedAt"].take();
             let repeated = std::mem::replace(&mut self.thread, thread) == self.thread;
             // The adapter reported the use of the context once more when a run took it over.
-            if repeated && self.peek(s).await.is_none_or(|next| next["type"] != kind.as_str()) {
+            if repeated
+                && self
+                    .peek(s)
+                    .await
+                    .is_none_or(|next| next["type"] != kind.as_str())
+            {
                 return Ok(());
             }
             if self.name.contains(ABANDONED) && expected["providerThread"]["status"] == "idle" {
@@ -1271,7 +1303,10 @@ impl Replay<'_> {
             let Some(actual) = self.next_update(s, STEP).await else {
                 self.recorded(s, &Value::Null).held = passed;
                 let failed = self.failed_calls().await;
-                return Err(format!("no further update; recorded {}{failed}", brief(&expected)));
+                return Err(format!(
+                    "no further update; recorded {}{failed}",
+                    brief(&expected)
+                ));
             };
             let mut matcher = self.matcher.clone();
             let difference = matcher.differ(&expected, &actual, &kind);
@@ -1286,7 +1321,11 @@ impl Replay<'_> {
                 }
                 Some(_) if any_order => passed.push_back(actual),
                 Some(_) if actual["type"] != kind.as_str() => {
-                    return Err(format!("recorded {}, got {}", brief(&expected), brief(&actual)));
+                    return Err(format!(
+                        "recorded {}, got {}",
+                        brief(&expected),
+                        brief(&actual)
+                    ));
                 }
                 Some(difference) => return Err(difference),
             }
@@ -1391,7 +1430,10 @@ fn is_over(rows: &[Value], at: usize) -> bool {
         && row["err"]["tag"] == "Interrupted"
         && method_of(rows, row["id"].as_u64().unwrap_or_default()) == "prompt"
         && !rows[at..].iter().any(|row| {
-            matches!(row["k"].as_str(), Some("call" | "ret" | "n" | "sreq" | "req" | "wake"))
+            matches!(
+                row["k"].as_str(),
+                Some("call" | "ret" | "n" | "sreq" | "req" | "wake")
+            )
         })
 }
 
@@ -1486,7 +1528,9 @@ async fn play(rows: &[Value], scene: &str) -> Result<Vec<Value>, String> {
                 decision: read(&json!("accept"), "decision")?,
                 feedback: None,
                 answers: read(
-                    &form.then(|| json!({"schema_vs_ui_flexibility": "UI flexibility"})).into(),
+                    &form
+                        .then(|| json!({"schema_vs_ui_flexibility": "UI flexibility"}))
+                        .into(),
                     "answers",
                 )?,
             };
@@ -1510,7 +1554,11 @@ fn the_replay_provider_plays_every_scene() {
     for scene in replay::SCENES {
         let updates = runtime().block_on(play(&rows, scene.id));
         let updates = updates.unwrap_or_else(|error| panic!("{}: {error}", scene.id));
-        let status = if scene.id == "failure" { "failed" } else { "completed" };
+        let status = if scene.id == "failure" {
+            "failed"
+        } else {
+            "completed"
+        };
         let last = updates.last().expect("an end");
         assert_eq!(last["status"], status, "{}: {last}", scene.id);
         let rows: std::collections::BTreeMap<_, _> = updates
@@ -1527,7 +1575,10 @@ fn the_replay_provider_plays_every_scene() {
 
 /// Tests whose recorded behavior the bridge leaves out on purpose, by a part of the name.
 const LEFT_OUT: &[(&str, &str)] = &[
-    ("negotiates native goals (true)", "no goals of other ACP agents"),
+    (
+        "negotiates native goals (true)",
+        "no goals of other ACP agents",
+    ),
     ("serves confined reads and leaves edits", PARTIAL),
     ("a silent prompt whose session log", PRIVATE_FILES),
     ("html_render pages", PRIVATE_FILES),
@@ -1542,8 +1593,14 @@ const LEFT_OUT: &[(&str, &str)] = &[
     ("records the model agy's transcript reports", PRIVATE_FILES),
     ("native session belongs to another checkout", PRIVATE_FILES),
     ("once the native log finishes", PRIVATE_FILES),
-    ("on 1.5.1, which does not advertise", "releases before 1.5.30 are refused"),
-    ("confines file requests to the workspace", "the core opens another session for another folder"),
+    (
+        "on 1.5.1, which does not advertise",
+        "releases before 1.5.30 are refused",
+    ),
+    (
+        "confines file requests to the workspace",
+        "the core opens another session for another folder",
+    ),
     ("two parallel background commands", ENDS_EARLIER),
     ("PLANNER_RESPONSE still has pending", ENDS_EARLIER),
     ("skips cancel when detached subagents", PRIVATE_FILES),
@@ -1559,7 +1616,11 @@ const UNTIL: &[(&str, usize, &str)] = &[
         "a turn ends with the answer to its prompt, also when an older prompt is open; the \
          adapter waited 10 s more",
     ),
-    ("keeps agy running for a wake's command", 82, "a fault of the test's own files follows"),
+    (
+        "keeps agy running for a wake's command",
+        82,
+        "a fault of the test's own files follows",
+    ),
     (
         "approvals the chat's mode answers",
         20,
@@ -1605,6 +1666,9 @@ fn replays_the_antigravity_adapter_tests() {
             Err(error) => failures.push(format!("## {name}\n{error}")),
         }
     }
-    println!("{passed} passed, {skipped} skipped, {} failed", failures.len());
+    println!(
+        "{passed} passed, {skipped} skipped, {} failed",
+        failures.len()
+    );
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

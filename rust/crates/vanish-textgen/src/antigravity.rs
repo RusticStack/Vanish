@@ -341,7 +341,9 @@ impl Talk<'_> {
         }
         self.select_model(session).await?;
         self.select_thinking(session).await?;
-        let mode = session.info.mode_request(session_mode(RuntimeMode::ApprovalRequired));
+        let mode = session
+            .info
+            .mode_request(session_mode(RuntimeMode::ApprovalRequired));
         if let Some((method, params)) = mode {
             let set = session.set(method, params).await;
             set.map_err(|error| self.failed(&error))?;

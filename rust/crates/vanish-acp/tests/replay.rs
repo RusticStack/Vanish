@@ -322,7 +322,10 @@ async fn answered(agent: &mut Agent, request: i64) -> Result<Value, i64> {
 fn prompt(agent: &mut Agent, session: &str, text: &str) -> i64 {
     let blocks = [json!({"type": "text", "text": text})];
     agent
-        .request("session/prompt", json!({"sessionId": session, "prompt": blocks}))
+        .request(
+            "session/prompt",
+            json!({"sessionId": session, "prompt": blocks}),
+        )
         .unwrap()
 }
 
@@ -393,7 +396,9 @@ async fn an_agent_over_pipes() {
         }
     }
     let (id, _) = asked(&mut agent, "terminal/create").await;
-    agent.respond_error(&id, -32601, "Method not found").unwrap();
+    agent
+        .respond_error(&id, -32601, "Method not found")
+        .unwrap();
     let (id, params) = asked(&mut agent, "session/request_permission").await;
     let option = answered_option(&params, &json!("Needs review")).unwrap();
     agent.respond(&id, chosen(&option)).unwrap();
