@@ -26,13 +26,16 @@ const ENDINGS: &[(Viewer, &[&str])] = &[
     (
         Viewer::Image,
         &[
-            "apng", "avif", "bmp", "gif", "ico", "jfif", "jpg", "jpeg", "png", "svg", "webp",
+            "apng", "avif", "bmp", "gif", "ico", "jfif", "jpg", "jpeg", "png", "svg", "tif", "tiff",
+            "webp",
         ],
     ),
-    (Viewer::Video, &["mp4", "webm", "mov", "mkv", "avi", "m4v"]),
+    (Viewer::Video, &["mp4", "webm", "mov", "mkv", "avi", "m4v", "ogv"]),
     (
         Viewer::Audio,
-        &["mp3", "wav", "ogg", "flac", "aac", "m4a", "opus"],
+        &[
+            "mp3", "wav", "ogg", "oga", "flac", "aac", "m4a", "opus", "aiff", "weba",
+        ],
     ),
     (Viewer::Archive, &["zip", "jar", "tar", "gz", "tgz"]),
     (Viewer::Database, &["sqlite", "sqlite3", "db"]),

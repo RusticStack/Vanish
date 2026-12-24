@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry as Slot;
 use std::io::{Cursor, Read};
 use std::ops::Range;
+use std::sync::Arc;
 
 use flate2::read::MultiGzDecoder;
 use zip::ZipArchive;
@@ -86,9 +87,11 @@ enum Place {
     Bytes(usize),
 }
 
+type Zip = ZipArchive<Cursor<Arc<[u8]>>>;
+
 enum Held {
-    Zip(ZipArchive<Cursor<Vec<u8>>>, Option<Vec<u8>>),
-    Plain(Vec<u8>),
+    Zip(Zip, Option<Vec<u8>>),
+    Plain(Arc<[u8]>),
 }
 
 pub struct Archive {
@@ -132,7 +135,7 @@ fn is_tar(bytes: &[u8]) -> bool {
 
 impl Archive {
     /// Reads what is inside; `name` is the name of the file.
-    pub fn read(name: &str, bytes: Vec<u8>, password: Option<&str>) -> Result<Self, Refusal> {
+    pub fn read(name: &str, bytes: Arc<[u8]>, password: Option<&str>) -> Result<Self, Refusal> {
         if bytes.len() as u64 > MOST_FILE {
             return Err(Refusal::FileTooLarge);
         }
@@ -143,16 +146,16 @@ impl Archive {
         if ends_with(name, &[".gz", ".tgz"]) || bytes.starts_with(&[0x1f, 0x8b]) {
             let limit = (MOST_FILE as usize).min(bytes.len().saturating_mul(MOST_RATIO));
             let unpacked = read_up_to(
-                MultiGzDecoder::new(bytes.as_slice()),
+                MultiGzDecoder::new(&*bytes),
                 limit,
                 Refusal::ExpandsTooFar,
                 Refusal::DamagedEntry,
             )?;
             if ends_with(name, &[".tar.gz", ".tgz"]) || is_tar(&unpacked) {
-                return Self::tar(unpacked);
+                return Self::tar(unpacked.into());
             }
             let inner = name.strip_suffix(".gz").filter(|inner| !inner.is_empty());
-            return Ok(Self::one(inner.unwrap_or("contents"), unpacked));
+            return Ok(Self::one(inner.unwrap_or("contents"), unpacked.into()));
         }
         Self::tar(bytes)
     }
@@ -166,7 +169,7 @@ impl Archive {
     }
 
     /// A single packed file.
-    fn one(name: &str, bytes: Vec<u8>) -> Self {
+    fn one(name: &str, bytes: Arc<[u8]>) -> Self {
         let item = Item {
             place: Place::Bytes(0),
             size: bytes.len() as u64,
@@ -178,7 +181,7 @@ impl Archive {
         archive
     }
 
-    fn zip(bytes: Vec<u8>, password: Option<&str>) -> Result<Self, Refusal> {
+    fn zip(bytes: Arc<[u8]>, password: Option<&str>) -> Result<Self, Refusal> {
         let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|_| Refusal::DamagedZip)?;
         if zip.len() > MOST_ENTRIES {
             return Err(Refusal::TooManyEntries);
@@ -214,9 +217,9 @@ impl Archive {
         archive.checked()
     }
 
-    fn tar(bytes: Vec<u8>) -> Result<Self, Refusal> {
+    fn tar(bytes: Arc<[u8]>) -> Result<Self, Refusal> {
         let mut found: Vec<(String, Item)> = Vec::new();
-        let mut tar = tar::Archive::new(bytes.as_slice());
+        let mut tar = tar::Archive::new(&*bytes);
         let entries = tar.entries().map_err(|_| Refusal::DamagedTar)?;
         for entry in entries {
             let entry = entry.map_err(|_| Refusal::DamagedTar)?;
@@ -336,7 +339,7 @@ impl Archive {
     }
 }
 
-fn unpack(zip: &mut ZipArchive<Cursor<Vec<u8>>>, index: usize, password: Option<&[u8]>) -> Result<Vec<u8>, Refusal> {
+fn unpack(zip: &mut Zip, index: usize, password: Option<&[u8]>) -> Result<Vec<u8>, Refusal> {
     let entry = match password {
         Some(password) => zip.by_index_decrypt(index, password),
         None => zip.by_index(index),
@@ -389,6 +392,10 @@ mod tests {
         encoder.finish().unwrap()
     }
 
+    fn read(name: &str, bytes: Vec<u8>, password: Option<&str>) -> Result<Archive, Refusal> {
+        Archive::read(name, bytes.into(), password)
+    }
+
     fn names(archive: &Archive, folder: &str) -> Vec<String> {
         archive.list(folder).into_iter().map(|row| row.name).collect()
     }
@@ -397,7 +404,7 @@ mod tests {
     fn folders_that_only_their_files_name_are_listed_first() {
         let files: &[(&str, &[u8])] = &[("b10.txt", b"x"), ("b2.txt", b"y"), ("src/deep/a.rs", b"fn")];
         for bytes in [zip(files, SimpleFileOptions::default()), tar(files), gzip(&tar(files))] {
-            let mut archive = Archive::read("files", bytes, None).unwrap();
+            let mut archive = read("files", bytes, None).unwrap();
             assert_eq!(names(&archive, ""), ["src", "b2.txt", "b10.txt"]);
             assert_eq!(names(&archive, "src"), ["deep"]);
             assert_eq!(archive.open("src/deep/a.rs").unwrap(), b"fn");
@@ -408,33 +415,33 @@ mod tests {
 
     #[test]
     fn a_single_packed_file_is_shown_under_its_name() {
-        let mut archive = Archive::read("notes.txt.gz", gzip(b"hello"), None).unwrap();
+        let mut archive = read("notes.txt.gz", gzip(b"hello"), None).unwrap();
         assert_eq!(names(&archive, ""), ["notes.txt"]);
         assert_eq!(archive.open("notes.txt").unwrap(), b"hello");
         // Two packed files one after the other are one.
         let two = [gzip(b"a"), gzip(b"b")].concat();
-        assert_eq!(Archive::read("x.gz", two, None).unwrap().open("x").unwrap(), b"ab");
+        assert_eq!(read("x.gz", two, None).unwrap().open("x").unwrap(), b"ab");
     }
 
     #[test]
     fn a_locked_archive_opens_with_its_password() {
         let options = SimpleFileOptions::default().with_aes_encryption(AesMode::Aes256, "secret");
         let bytes = zip(&[("a.txt", b"hello")], options);
-        let read = |password| Archive::read("a.zip", bytes.clone(), password).map(|_| ());
-        assert_eq!(read(None), Err(Refusal::NeedsPassword));
-        assert_eq!(read(Some("wrong")), Err(Refusal::WrongPassword));
-        let mut archive = Archive::read("a.zip", bytes.clone(), Some("secret")).unwrap();
+        let tried = |password| read("a.zip", bytes.clone(), password).map(|_| ());
+        assert_eq!(tried(None), Err(Refusal::NeedsPassword));
+        assert_eq!(tried(Some("wrong")), Err(Refusal::WrongPassword));
+        let mut archive = read("a.zip", bytes.clone(), Some("secret")).unwrap();
         assert_eq!(archive.open("a.txt").unwrap(), b"hello");
     }
 
     #[test]
     fn what_unpacks_too_far_is_refused() {
         let zeros = vec![0; 11 * 1024 * 1024];
-        let mut archive = Archive::read("a.zip", zip(&[("zeros", &zeros)], SimpleFileOptions::default()), None).unwrap();
+        let mut archive = read("a.zip", zip(&[("zeros", &zeros)], SimpleFileOptions::default()), None).unwrap();
         assert_eq!(archive.open("zeros"), Err(Refusal::EntryTooLarge));
-        assert_eq!(Archive::read("a.gz", gzip(&zeros), None).map(|_| ()), Err(Refusal::ExpandsTooFar));
-        let damaged = Archive::read("a.zip", b"PK\x03\x04 and no more".to_vec(), None);
+        assert_eq!(read("a.gz", gzip(&zeros), None).map(|_| ()), Err(Refusal::ExpandsTooFar));
+        let damaged = read("a.zip", b"PK\x03\x04 and no more".to_vec(), None);
         assert_eq!(damaged.map(|_| ()), Err(Refusal::DamagedZip));
-        assert_eq!(Archive::read("a.tar", vec![1; 2048], None).map(|_| ()), Err(Refusal::DamagedTar));
+        assert_eq!(read("a.tar", vec![1; 2048], None).map(|_| ()), Err(Refusal::DamagedTar));
     }
 }

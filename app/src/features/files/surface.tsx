@@ -3,12 +3,16 @@ import { computed, effect, signal, Text, untracked, View } from "nsh";
 import { Button, focusKeys, Spinner, Split, SplitPanel } from "../../ui";
 import { attempt, chatFolder, findProject, openSurface, setting, type Surface } from "../../shell/api";
 import { Files } from "vanish-native";
+import { ArchiveView } from "./archive";
+import { DatabaseView } from "./database";
 import { useDocument, useFolder, type Document } from "./documents";
 import { TextEditor, type TextControl } from "./editor";
 import { FileExplorer, type ExplorerControl } from "./explorer";
+import { FontView } from "./font";
 import { FileHeader } from "./header";
 import { ImageView } from "./image";
 import { MarkdownView } from "./markdown";
+import { AudioView, VideoView } from "./media";
 import { LoadingFile, NoPreview, ReadFailure, Strip } from "./notices";
 import { saveCopy, reveal, revealLabel, type FilePlace, type Workspace } from "./open";
 import { fileName, isAbsolute, sizeText, wholePath } from "./paths";
@@ -22,7 +26,9 @@ export interface FileSurfaceControl {
 /** As much of a file as the server sends at once. */
 const READ = 1024 * 1024;
 
-type Shown = "loading" | "failed" | "folder" | "image" | "none" | "markdown" | "table" | "text";
+const INSIDE = ["archive", "database", "font", "audio", "video"] as const;
+type Inside = (typeof INSIDE)[number];
+type Shown = "loading" | "failed" | "folder" | "image" | "none" | "markdown" | "table" | "text" | Inside;
 
 export function FileSurface(props: {
   at: Workspace;
@@ -74,6 +80,7 @@ export function FileSurface(props: {
 
   const view = computed<Shown>(() => {
     const phase = state()?.phase ?? "loading";
+    if (phase === "none") return INSIDE.find((one) => one === kind()) ?? "none";
     if (phase !== "text") return phase;
     return rendered() ? (kind() as "markdown" | "table") : "text";
   });
@@ -91,6 +98,15 @@ export function FileSurface(props: {
   };
   const whole = () => wholePath(folder() ?? "", props.path ?? "");
   const save = () => void saveCopy(props.at.server, folder() ?? "", props.path!);
+
+  const nothing = (text: string) => (
+    <NoPreview title="No preview for this file" text={text}>
+      <Button variant="outline" size="sm" label="Save a copy…" onPress={save} />
+      <If when={place()?.local}>
+        <Button variant="outline" size="sm" label={revealLabel(place()?.windows ?? false)} onPress={() => void reveal(props.at.server, whole())} />
+      </If>
+    </NoPreview>
+  );
 
   const body = (shown: Document) => {
     text = undefined;
@@ -112,14 +128,17 @@ export function FileSurface(props: {
       case "image":
         return <If when={state()?.url}>{(url) => <ImageView url={url()} name={fileName(props.path ?? "")} />}</If>;
       case "none":
-        return (
-          <NoPreview title="No preview for this file" text={noPreview(props.path ?? "")}>
-            <Button variant="outline" size="sm" label="Save a copy…" onPress={save} />
-            <If when={place()?.local}>
-              <Button variant="outline" size="sm" label={revealLabel(place()?.windows ?? false)} onPress={() => void reveal(props.at.server, whole())} />
-            </If>
-          </NoPreview>
-        );
+        return nothing(noPreview(props.path ?? ""));
+      case "archive":
+        return <ArchiveView document={shown} />;
+      case "database":
+        return <DatabaseView document={shown} />;
+      case "font":
+        return <FontView document={shown} damaged={nothing("The font is damaged or unsupported. Save it to open in another app.")} />;
+      case "audio":
+        return <AudioView document={shown} />;
+      case "video":
+        return <VideoView document={shown} />;
       case "markdown":
         return (
           <MarkdownView
@@ -219,7 +238,7 @@ function Strips(props: { document: Document | null; place: { local: boolean }; s
   const state = () => props.document?.state() ?? null;
   const page = computed(() => state()?.kind === "html" && state()?.phase === "text");
   const preview = async () => {
-    const [server, folder, path] = JSON.parse(props.document!.key) as [string, string, string];
+    const { server, folder, path } = props.document!;
     const show = async () => openSurface("preview", { resource: await Files.url(server, folder, path), title: fileName(path) });
     await attempt("Unable to open file in browser", show());
   };

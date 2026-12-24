@@ -144,3 +144,54 @@ test("the tab's menu closes the others and keeps this one", async () => {
   await app.waitUntil(() => !app.shows("label:Close worker.ts"));
   expect(app.shows("label:Close notes.md")).toBe(true);
 });
+
+test("an archive opens its folders and files, and asks for its password", async () => {
+  const app = await start();
+  await pick(app, "assets/release.zip");
+  await app.waitFor("role:grid[Archive entries]");
+  expect(app.shows("4 entries · 18 KB")).toBe(true);
+  await app.press("label:docs, 0 bytes, 2026-12-20");
+  await app.waitFor("setup.md");
+  // The keyboard is at the way back, not at a row that is gone.
+  await app.keyboard.press("enter");
+  await app.waitFor("harbor.exe");
+  await app.press("label:docs, 0 bytes, 2026-12-20");
+  await app.waitFor("setup.md");
+  await app.press("label:setup.md, 49 bytes, 2026-12-20");
+  await app.waitFor("label:Contents of setup.md");
+  expect(text(app, "setup.md")).toContain("harbor start");
+  await app.press("role:button[Back to archive]");
+  await app.waitFor("setup.md");
+  await app.press("role:button[Parent folder]");
+  await app.press("label:harbor.exe, 412 KB, 2026-12-20");
+  await app.waitFor("Only UTF-8 text and images can be opened inside an archive.");
+
+  await pick(app, "assets/private.zip");
+  await app.waitFor("This file requires a password.");
+  await app.type("label:File password", "boat");
+  await app.keyboard.press("enter");
+  await app.waitFor("Incorrect password. Try again.");
+  await app.type("label:File password", "harbor");
+  await app.press("role:button[Unlock]");
+  await app.waitFor("role:grid[Archive entries]");
+});
+
+test("a database shows its tables page by page", async () => {
+  const app = await start();
+  await pick(app, "data/harbor.sqlite");
+  await app.waitFor("role:table[berths]");
+  expect(app.shows("1–50 of 120")).toBe(true);
+  expect(app.shows("[blob: 401 bytes]")).toBe(true);
+  await app.press("role:button[Next rows]");
+  await app.waitFor("51–100 of 120");
+  await app.press("role:button[Next rows]");
+  await app.waitFor("Berth 120");
+  expect(app.enabled("role:button[Next rows]")).toBe(false);
+  // Another file and back: the same rows.
+  await goTo(app, "docs/notes.md");
+  await pick(app, "data/harbor.sqlite");
+  await app.waitFor("Berth 120");
+  await app.press("role:combobox[Table]");
+  await app.press("visits (0 rows)");
+  await app.waitFor("This table is empty.");
+});

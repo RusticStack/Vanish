@@ -26,7 +26,14 @@ const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 type Content = { text?: string; base64?: string; bytes?: number };
 const harbor = (): Record<string, Content> => ({
   ...invented.files,
+  "assets/broken.ttf": { bytes: 120 },
   "assets/harbor.bin": { bytes: 48_213 },
+  "assets/harbor.ttf": { bytes: 206_000 },
+  "assets/horn.wav": { bytes: 88_244 },
+  "assets/private.zip": { bytes: 1_204 },
+  "assets/release.zip": { bytes: 18_432 },
+  "assets/tour.mp4": { bytes: 2_400_000 },
+  "data/harbor.sqlite": { bytes: 24_576 },
   "data/events.log": { text: Array.from({ length: 30_000 }, (_, n) => "2026-12-24T10:" + String(n % 60).padStart(2, "0") + ":00Z info job " + n + " taken by worker " + (n % 4) + ", kind mail, attempt 1").join("\n") + "\n" },
   "data/tides.csv": { text: "day,low,high,station\n" + Array.from({ length: 5000 }, (_, n) => n + "," + (n % 12) + ":" + String((n * 7) % 60).padStart(2, "0") + "," + ((n + 6) % 12) + ":" + String((n * 11) % 60).padStart(2, "0") + ",station " + (n % 9)).join("\n") + "\n" },
   "docs/locked.md": { text: "# Locked\n\nThis file may only be read.\n" },
@@ -37,7 +44,7 @@ const disk = (folder: string) => { let found = disks.get(folder); if (!found) di
 const ignoredIn = (path: string) => invented.ignored.some((entry) => path === entry || path === entry.replace(/\/$/, "") || entry.startsWith(path + "/") || path.startsWith(entry.replace(/\/?$/, "/")));
 const changedIn = (folder: string) => (folder.endsWith("refactor-queue") ? invented.scopes.workingTree.map((file) => file.path) : []);
 const natural = (a: string, b: string) => a.toLowerCase().localeCompare(b.toLowerCase(), undefined, { numeric: true });
-const kinds: [RegExp, FileKind][] = [[/\.(md|mdx|markdown|mdown|mkd)$/i, "markdown"], [/\.(csv|tsv)$/i, "table"], [/\.html?$/i, "html"], [/\.(mmd|mermaid)$/i, "diagram"], [/\.(apng|avif|bmp|gif|ico|jfif|jpe?g|png|svg|webp)$/i, "image"], [/\.(mp4|webm|mov|mkv|avi|m4v)$/i, "video"], [/\.(mp3|wav|ogg|flac|aac|m4a|opus)$/i, "audio"], [/\.(zip|jar|tar|gz|tgz)$/i, "archive"], [/\.(sqlite3?|db)$/i, "database"], [/\.(ttf|otf|woff2?)$/i, "font"]];
+const kinds: [RegExp, FileKind][] = [[/\.(md|mdx|markdown|mdown|mkd)$/i, "markdown"], [/\.(csv|tsv)$/i, "table"], [/\.html?$/i, "html"], [/\.(mmd|mermaid)$/i, "diagram"], [/\.(apng|avif|bmp|gif|ico|jfif|jpe?g|png|svg|tiff?|webp)$/i, "image"], [/\.(mp4|webm|mov|mkv|avi|m4v|ogv)$/i, "video"], [/\.(mp3|wav|og[ga]|flac|aac|m4a|opus|aiff|weba)$/i, "audio"], [/\.(zip|jar|tar|gz|tgz)$/i, "archive"], [/\.(sqlite3?|db)$/i, "database"], [/\.(ttf|otf|woff2?)$/i, "font"]];
 const kindOf = (path: string): FileKind => kinds.find(([ending]) => ending.test(path))?.[1] ?? "text";
 const childrenOf = (files: Record<string, Content>, folder: string) => { const folders = new Set<string>(), leaves: string[] = []; for (const path of Object.keys(files)) { if (!path.startsWith(folder)) continue; const rest = path.slice(folder.length), slash = rest.indexOf("/"); if (slash < 0) leaves.push(path); else folders.add(folder + rest.slice(0, slash)); } return { folders: [...folders].sort(natural), leaves: leaves.sort(natural) }; };
 
@@ -94,7 +101,7 @@ export class OpenFile {
     const files = disk(this.folder), content = files[this.path], generation = this.#state.generation + 1;
     if (!content) return this.#post(Object.keys(files).some((path) => path.startsWith(this.path.replace(/\/$/, "") + "/")) ? { phase: "folder" } : { phase: "failed", message: "'" + this.path + "' does not exist." });
     if (content.base64) return this.#post({ phase: "image", bytes: Math.floor(content.base64.length * 0.75), url: "data:image/png;base64," + content.base64, generation });
-    if (content.text === undefined) return this.#post({ phase: "none", kind: "other", bytes: content.bytes ?? 0 });
+    if (content.text === undefined) return this.#post({ phase: "none", kind: ["text", "image"].includes(this.#state.kind) ? "other" : this.#state.kind, bytes: content.bytes ?? 0 });
     const text = content.text, bytes = text.length;
     this.#text = this.#base = text;
     const table = this.#state.kind === "table" ? this.#table(text) : null;
@@ -129,10 +136,40 @@ export const Files = {
   /** One folder, for the menus of the path above a file. */
   async list(_server: string, folder: string, path: string): Promise<FolderList> { await wait(5); if (path === "deploy") throw new Error("The folder could not be read."); const { folders, leaves } = childrenOf(disk(folder), path ? path + "/" : ""); return { entries: [...folders.map((at) => ({ path: at, name: at.split("/").pop()!, folder: true, ignored: ignoredIn(at) })), ...leaves.map((at) => ({ path: at, name: at.split("/").pop()!, folder: false, ignored: ignoredIn(at) }))], more: false }; },
   /** An address the app can load an image from. */
-  async url(_server: string, folder: string, path: string): Promise<string> { await wait(5); const content = disk(folder)[path]; if (!content?.base64) throw new Error("The file could not be loaded."); return "data:image/png;base64," + content.base64; },
+  async url(_server: string, folder: string, path: string): Promise<string> { await wait(5); if (path === "assets/harbor.ttf") return "file:///C:/Windows/Fonts/georgia.ttf"; if (path === "assets/horn.wav") return "file:///C:/Windows/Media/Alarm01.wav"; const content = disk(folder)[path]; if (!content?.base64) throw new Error("The file could not be loaded."); return "data:image/png;base64," + content.base64; },
 };
 export const Editors = {
   async list(_server: string): Promise<EditorChoice[]> { await wait(5); return [{ id: "vscode", name: "VS Code" }, { id: "zed", name: "Zed" }, { id: "file-manager", name: "File Explorer" }]; },
   async open(_server: string, _path: string, editor: string, _line: number | null, _column: number | null): Promise<string | null> { await wait(5); if (editor === "zed") throw new Error("Zed could not be started."); return null; },
   async reveal(_server: string, _path: string) { await wait(5); },
 };
+
+export type ArchivePhase = "ready" | "locked" | "failed";
+export interface ArchiveInfo { phase: ArchivePhase; message?: string | null; files: number; bytes: number }
+export interface ArchiveRow { name: string; path: string; folder: boolean; bytes: number; changed?: string | null }
+export interface ArchiveEntry { text?: string | null; image?: string | null; cut: boolean }
+const packed: Record<string, Content> = { "docs/setup.md": { text: "# Setup\n\nCopy the folder and run `harbor start`.\n" }, "docs/logo.png": invented.files["assets/logo.png"] ?? { bytes: 1 }, "harbor.exe": { bytes: 412_000 }, "notes.txt": { text: "Harbor 1.4\n\n- Tides are read every ten minutes.\n- Moorings show who is late.\n" } };
+/** An archive of a folder on a server. */
+export class ArchiveFile {
+  constructor(readonly server: string, readonly folder: string, readonly path: string) {}
+  /** Loads it and reads what is inside, with a password when it asked for one. */
+  async open(password: string | null): Promise<ArchiveInfo> { await wait(5); if (this.path.endsWith("private.zip") && password !== "harbor") return { phase: "locked", message: password === null ? "This file requires a password." : "Incorrect password. Try again.", files: 0, bytes: 1_204 }; if (!(this.path in disk(this.folder))) return { phase: "failed", message: "This is not a readable ZIP archive.", files: 0, bytes: 0 }; return { phase: "ready", files: Object.keys(packed).length, bytes: disk(this.folder)[this.path]!.bytes ?? 0 }; }
+  /** What is in a folder of it; the top is an empty path. */
+  list(folder: string): ArchiveRow[] { const { folders, leaves } = childrenOf(packed, folder ? folder + "/" : ""); const name = (path: string) => path.split("/").pop()!; return [...folders.map((path) => ({ name: name(path), path, folder: true, bytes: 0, changed: "2026-12-20" })), ...leaves.map((path) => ({ name: name(path), path, folder: false, bytes: packed[path]!.bytes ?? packed[path]!.text?.length ?? 1_300, changed: "2026-12-20" }))]; }
+  /** A text or a picture inside it. */
+  async show(path: string): Promise<ArchiveEntry> { await wait(5); const { text, base64 } = packed[path] ?? {}; if (base64) return { image: "data:image/png;base64," + base64, cut: false }; if (text === undefined) throw new Error("Only UTF-8 text and images can be opened inside an archive."); return { text, cut: false }; }
+  dispose() {}
+}
+export interface DatabaseTable { name: string; rows: number }
+export interface DatabaseInfo { tables: DatabaseTable[]; bytes: number; page: number }
+export interface DatabaseCell { text: string; note: boolean }
+export interface DatabasePage { columns: string[]; rows: DatabaseCell[][] }
+/** An SQLite file of a folder on a server, only to read. */
+export class DatabaseFile {
+  constructor(readonly server: string, readonly folder: string, readonly path: string) {}
+  /** Loads it and says what it holds. */
+  async open(): Promise<DatabaseInfo> { await wait(5); return { tables: [{ name: "berths", rows: 120 }, { name: "visits", rows: 0 }], bytes: 24_576, page: 50 }; }
+  /** The rows of one page of a table, counted from 0. */
+  async page(table: string, page: number): Promise<DatabasePage> { await wait(5); const cell = (text: string, note = false) => ({ text, note }); if (table === "visits") return { columns: ["id", "ship"], rows: [] }; return { columns: ["id", "name", "ship", "plan"], rows: Array.from({ length: Math.min(50, 120 - page * 50) }, (_, n) => { const id = page * 50 + n + 1; return [cell(String(id)), cell("Berth " + id), id % 4 === 0 ? cell("NULL", true) : cell("ship " + (id * 7) % 30), cell("[blob: " + (400 + id) + " bytes]", true)]; }) }; }
+  dispose() {}
+}
