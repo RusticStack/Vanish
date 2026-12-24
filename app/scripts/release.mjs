@@ -61,6 +61,8 @@ function problems() {
   if (changed) found.push(`The tree has changes that are in no commit:\n${changed.split("\n").slice(0, 10).join("\n")}`);
   const tags = git("tag", "--list", "vanish-*", "--sort=-v:refname").split("\n").filter(Boolean);
   if (tags.includes(tag) && git("rev-parse", `${tag}^{commit}`) !== commit) found.push(`${tag} is there already, for another commit. A new version: node app/scripts/version.mjs <version>`);
+  const newest = tags.find((name) => name !== tag)?.slice("vanish-".length);
+  if (newest && newest.localeCompare(version, "en", { numeric: true }) > 0) found.push(`${version} is older than ${newest}, which is out already, so nobody would get it.`);
   if (/^wip/i.test(git("log", "-1", "--format=%s"))) found.push("The last commit is unfinished work (wip).");
   if (!process.env.ANDROID_KEYSTORE && !existsSync(at(names.android))) found.push("ANDROID_KEYSTORE does not name the release key.");
   if (process.platform !== "win32") found.push("The release is made on Windows.");
