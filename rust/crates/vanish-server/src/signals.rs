@@ -3,6 +3,7 @@
 
 use std::io::Read as _;
 use std::sync::Arc;
+#[cfg(windows)]
 use std::time::Duration;
 
 use tokio::sync::watch;

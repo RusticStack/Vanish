@@ -403,12 +403,16 @@ impl ClaudeAccount {
         }
     }
 
+    fn limit(&self, usual: Duration) -> Duration {
+        process::limit("CLAUDE", usual, &self.env)
+    }
+
     async fn version(&self) -> Result<process::Output, RunError> {
         let env = env::for_probe(&self.env);
         let program = process::find(&self.binary, &env);
         process::run(
             process::command(&program, &["--version"], &env, &self.folder),
-            VERSION_LIMIT,
+            self.limit(VERSION_LIMIT),
         )
         .await
     }
@@ -451,9 +455,10 @@ impl ClaudeAccount {
                 },
             ))
         };
-        let (probe, mut report): (Probe, Report) = tokio::time::timeout(REPORT_LIMIT, start)
-            .await
-            .map_err(|_| ReportError::Timeout)??;
+        let (probe, mut report): (Probe, Report) =
+            tokio::time::timeout(self.limit(REPORT_LIMIT), start)
+                .await
+                .map_err(|_| ReportError::Timeout)??;
         if ask != Ask::Commands {
             let asked = now();
             match tokio::time::timeout(USAGE_LIMIT, probe.usage()).await {
@@ -609,8 +614,11 @@ impl ClaudeAccount {
                 provider.message = Some(match error {
                     ReportError::Timeout => format!(
                         "Timed out after {}s while checking Claude account status.",
-                        REPORT_LIMIT.as_secs()
+                        self.limit(REPORT_LIMIT).as_secs()
                     ),
+                    ReportError::Host(why @ (HostError::NotInstalled | HostError::NoGlibc)) => {
+                        why.to_string()
+                    }
                     _ => "Claude Agent CLI failed while checking account status.".to_owned(),
                 });
                 return provider;

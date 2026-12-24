@@ -2,7 +2,8 @@
 // SSH. Shapes follow vanish-ssh (TunnelState, DiscoveredHost, Probe, PasswordPrompt) and the
 // client's connection state. Times are epoch milliseconds.
 
-export type MachineKind = "local" | "tailscale" | "ssh";
+/** "wsl" is a distribution on this computer. */
+export type MachineKind = "local" | "tailscale" | "ssh" | "wsl";
 
 /** What a computer is shown as. The names are the server's. */
 export type MachineIcon = "server" | "cloud" | "linux" | "desktop" | "laptop" | "mac-mini" | "mac-studio";

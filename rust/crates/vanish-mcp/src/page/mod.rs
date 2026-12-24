@@ -27,9 +27,7 @@ pub enum PageError {
         "{0} is not a readable HTML document. Pass an absolute path to a regular .html file that starts with <!doctype html> or <html>, or pass html instead."
     )]
     NotAPage(String),
-    #[error(
-        "{0} does not exist. Write the file first or fix the path, or pass html instead."
-    )]
+    #[error("{0} does not exist. Write the file first or fix the path, or pass html instead.")]
     NotFound(String),
     #[error("{0} is {size}; a page must be at most {limit}.", size = mib(*.1), limit = mib(MAX_PAGE_BYTES))]
     FileTooLarge(String, u64),

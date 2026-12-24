@@ -4,6 +4,7 @@ mod browser;
 mod environment;
 mod files;
 mod launch;
+mod pages;
 mod projects;
 mod pulls;
 mod read;
@@ -141,6 +142,7 @@ impl Call<'_> {
             "vanish_workflow_stop" => self.stop_workflow(self.input(input)?).await,
             "vanish_background_wait" => self.background_wait(self.input(input)?).await,
             "vanish_submit_output" => self.submit_output(self.input(input)?).await,
+            "html_render" => self.render_page(self.input(input)?).await,
             "send_to_user" => self.send_to_user(self.input(input)?).await,
             "vanish_thread_launch" => self.launch_thread(self.input(input)?).await,
             "vanish_thread_list" => answer(self.list_threads(self.input(input)?).await?),

@@ -58,7 +58,7 @@
      "title": null,
      "prompt": "Read tsconfig.json in the current workspace. Report its relevant compiler configuration. Do not modify files.",
      "progress": "/bin/bash -lc \"sed -n '1,260p' ../../tsconfig.base.json\"",
-     "result": "`tsconfig.json` contains:\n\n- Extends [../../tsconfig.base.json](/home/replay-user/t3code/tsconfig.base.json)\n- Adds Node typings: `\"types\": [\"node\"]`\n- Includes TypeScript files under:\n  - `src`\n  - `scripts`\n  - `test`\n\nInherited compiler settings include:\n\n- `target: \"ESNext\"`\n- `module` and `moduleResolution`: `\"NodeNext\"`\n- `noEmit: true`\n- `strict: true`\n- `noUncheckedIndexedAccess: true`\n- `exactOptionalPropertyTypes: true`\n- `verbatimModuleSyntax: true`\n- `erasableSyntaxOnly: true`\n- `resolveJsonModule: true`\n- `skipLibCheck: true`\n- Effect language-service plugin enabled with several diagnostics configured as errors."
+     "result": "`tsconfig.json` contains:\n\n- Extends [../../tsconfig.base.json](/home/replay-user/vanish/tsconfig.base.json)\n- Adds Node typings: `\"types\": [\"node\"]`\n- Includes TypeScript files under:\n  - `src`\n  - `scripts`\n  - `test`\n\nInherited compiler settings include:\n\n- `target: \"ESNext\"`\n- `module` and `moduleResolution`: `\"NodeNext\"`\n- `noEmit: true`\n- `strict: true`\n- `noUncheckedIndexedAccess: true`\n- `exactOptionalPropertyTypes: true`\n- `verbatimModuleSyntax: true`\n- `erasableSyntaxOnly: true`\n- `resolveJsonModule: true`\n- `skipLibCheck: true`\n- Effect language-service plugin enabled with several diagnostics configured as errors."
     },
     {
      "nativeItemId": "rs_0d9c3ccc064d6d8c016ab5c89494f887d09af8953553f08f42",
@@ -248,7 +248,7 @@
      "type": "assistant_message",
      "status": "completed",
      "title": null,
-     "text": "`tsconfig.json` contains:\n\n- Extends [../../tsconfig.base.json](/home/replay-user/t3code/tsconfig.base.json)\n- Adds Node typings: `\"types\": [\"node\"]`\n- Includes TypeScript files under:\n  - `src`\n  - `scripts`\n  - `test`\n\nInherited compiler settings include:\n\n- `target: \"ESNext\"`\n- `module` and `moduleResolution`: `\"NodeNext\"`\n- `noEmit: true`\n- `strict: true`\n- `noUncheckedIndexedAccess: true`\n- `exactOptionalPropertyTypes: true`\n- `verbatimModuleSyntax: true`\n- `erasableSyntaxOnly: true`\n- `resolveJsonModule: true`\n- `skipLibCheck: true`\n- Effect language-service plugin enabled with several diagnostics configured as errors.",
+     "text": "`tsconfig.json` contains:\n\n- Extends [../../tsconfig.base.json](/home/replay-user/vanish/tsconfig.base.json)\n- Adds Node typings: `\"types\": [\"node\"]`\n- Includes TypeScript files under:\n  - `src`\n  - `scripts`\n  - `test`\n\nInherited compiler settings include:\n\n- `target: \"ESNext\"`\n- `module` and `moduleResolution`: `\"NodeNext\"`\n- `noEmit: true`\n- `strict: true`\n- `noUncheckedIndexedAccess: true`\n- `exactOptionalPropertyTypes: true`\n- `verbatimModuleSyntax: true`\n- `erasableSyntaxOnly: true`\n- `resolveJsonModule: true`\n- `skipLibCheck: true`\n- Effect language-service plugin enabled with several diagnostics configured as errors.",
      "phase": "final_answer"
     }
    ],

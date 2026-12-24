@@ -3,6 +3,8 @@ import { signal, Storage, untracked } from "nsh";
 import { onPhone } from "../ui/form";
 import type { BrowserAppearance, BrowserProfileRow, BrowserSearch, BrowserSize, SidebarGroupingRule } from "vanish-native";
 
+export type SwipeAction = "settle" | "snooze" | "pin" | "unread" | "none";
+
 export interface DeviceSettings {
   sidebarOpen: boolean;
   sidebarWidth: number;
@@ -32,6 +34,9 @@ export interface DeviceSettings {
   sidebarProjectSortOrder: "updated_at" | "created_at" | "manual";
   usageInSidebar: boolean;
   sidebarWorkingShelfEnabled: boolean;
+  /** What a finger does to a row of the list. */
+  swipeLeft: SwipeAction;
+  swipeRight: SwipeAction;
   confirmThreadUnpin: boolean;
   confirmThreadArchive: boolean;
   confirmThreadDelete: boolean;
@@ -115,6 +120,8 @@ export const deviceDefaults: DeviceSettings = {
   sidebarProjectSortOrder: "updated_at",
   usageInSidebar: true,
   sidebarWorkingShelfEnabled: true,
+  swipeLeft: "settle",
+  swipeRight: "snooze",
   confirmThreadUnpin: false,
   confirmThreadArchive: false,
   confirmThreadDelete: true,

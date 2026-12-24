@@ -34,6 +34,9 @@ pub struct Launch {
     pub version: Option<String>,
     /// Config settings (`key=value`) this app requires. They follow the user's arguments.
     pub overrides: Vec<String>,
+    /// Starts the app-server in place of the program itself: a command that ends with the program,
+    /// such as one that puts it in a control group.
+    pub launcher: Vec<String>,
 }
 
 /// Values in `env` may be secrets, so only their names are printed.
@@ -49,6 +52,7 @@ impl fmt::Debug for Launch {
             .field("clear_env", &self.clear_env)
             .field("version", &self.version)
             .field("overrides", &self.overrides)
+            .field("launcher", &self.launcher)
             .finish()
     }
 }
@@ -64,10 +68,11 @@ impl Launch {
             clear_env: false,
             version: None,
             overrides: Vec::new(),
+            launcher: Vec::new(),
         }
     }
 
-    pub(crate) fn variable(&self, name: &str) -> Option<OsString> {
+    pub fn variable(&self, name: &str) -> Option<OsString> {
         self.env
             .iter()
             .rev()
@@ -127,13 +132,26 @@ impl Launch {
     }
 
     pub(crate) fn command(&self) -> Command {
-        self.program(self.arguments())
+        match self.launcher.split_first() {
+            Some((first, rest)) => {
+                self.start(first.as_ref(), rest.iter().cloned().chain(self.arguments()))
+            }
+            None => self.program(self.arguments()),
+        }
     }
 
     /// Another command of the same program for the same account, such as `--version`. Its
     /// standard streams are piped and it is killed when dropped.
     pub fn program<I: IntoIterator<Item = S>, S: AsRef<OsStr>>(&self, arguments: I) -> Command {
-        let mut command = Command::new(self.executable());
+        self.start(self.executable().as_ref(), arguments)
+    }
+
+    fn start<I: IntoIterator<Item = S>, S: AsRef<OsStr>>(
+        &self,
+        program: &OsStr,
+        arguments: I,
+    ) -> Command {
+        let mut command = Command::new(program);
         command
             .args(arguments)
             .current_dir(&self.cwd)

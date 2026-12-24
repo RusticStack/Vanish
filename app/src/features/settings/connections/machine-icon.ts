@@ -17,7 +17,7 @@ const kinds = Object.keys(machineIcons) as MachineIcon[];
 export const isMachineIcon = (name: string | null | undefined): name is MachineIcon => !!name && name in machineIcons;
 
 /** Without a word from the owner or the computer itself. */
-const guess = (machine: Machine): MachineIcon => (machine.kind === "ssh" ? "server" : machine.kind === "local" ? "desktop" : "laptop");
+const guess = (machine: Machine): MachineIcon => ({ local: "desktop", tailscale: "laptop", ssh: "server", wsl: "linux" } as const)[machine.kind];
 
 export const machineIcon = (machine: Machine): IconName =>
   !machine.icon && machine.os === "android" ? "smartphone" : machineIcons[machine.icon ?? machine.seenAs ?? guess(machine)].icon;
