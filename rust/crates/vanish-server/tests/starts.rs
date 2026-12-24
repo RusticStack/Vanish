@@ -141,6 +141,49 @@ fn a_scheduled_task_starts_a_chat() {
 }
 
 #[test]
+fn a_webhook_starts_a_chat_for_a_caller_who_only_knows_its_address() {
+    let folders = Folders::new();
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    peer.create_project(&folders.path("project"));
+    let made = peer
+        .call::<m::ScheduledTasksUpsert>(json!({
+            "title": "Build failed",
+            "prompt": "Look at the build.",
+            "enabled": true,
+            "schedule": { "type": "webhook", "signature": null },
+            "projectId": "project-one",
+            "workspaceStrategy": { "type": "root" },
+            "modelSelection": model("reply"),
+            "runtimeMode": "full-access",
+            "interactionMode": "default",
+        }))
+        .unwrap();
+    let path = made["task"]["webhook"]["path"].as_str().unwrap();
+    let error = |(status, answer): (u16, String)| {
+        (status, answer.split("\r\n\r\n").nth(1).unwrap().to_owned())
+    };
+    // Which hooks exist cannot be found out.
+    let (hook, _) = path.rsplit_once('/').unwrap();
+    let wrong = error(program.http("POST", &format!("{hook}/wrong"), ""));
+    assert_eq!(wrong.0, 404);
+    assert_eq!(wrong, error(program.http("POST", "/api/hooks/nothing/wrong", "")));
+    let large = error(program.http("POST", path, "Content-Length: 99000000\r\n"));
+    assert_eq!(large.0, 413, "{large:?}");
+    assert_eq!(program.http("GET", path, "").0, 403);
+
+    assert_eq!(program.http("POST", path, "").0, 202);
+    let chat = wait("the webhook starts no chat", || {
+        let server = peer.client.server(&peer.key)?;
+        Some(server.chats.threads.keys().next()?.to_string())
+    });
+    wait("its turn does not end", || {
+        (runs(&peer, &chat)[0]["status"] == "completed").then_some(())
+    });
+    program.end();
+}
+
+#[test]
 fn a_server_that_ends_in_a_turn_leaves_no_turn_that_runs() {
     let folders = Folders::new();
     let program = folders.start();
