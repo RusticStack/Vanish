@@ -69,10 +69,10 @@ test("several chats are selected and settled at once", async () => {
   await app.press("role:button[Fix the flaky upload test]");
   await app.waitFor("role:header[2 selected]");
   await app.press("label:Settle them");
-  await app.waitFor("Settled 2");
+  await app.waitFor("Settled 2,");
   await app.waitFor("role:header[Vanish]");
-  await app.press("role:button[Refactor the event queue]");
-  await app.waitFor("role:header[Refactor the event queue]");
+  await app.press("role:button[Write the setup guide]");
+  await app.waitFor("role:header[Write the setup guide]");
 });
 
 test("a photo of the camera is attached", async () => {

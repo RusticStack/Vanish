@@ -166,7 +166,7 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
       <If when={position()}>
         {(at) => (
           <>
-            <Minimap view={view} turns={turns} room={(width() - column()) / 2} />
+            <Minimap view={view} turns={turns} room={Math.max(0, (width() - column()) / 2)} />
             {finding() ? null : <ToEnd view={view} position={at()} />}
           </>
         )}
