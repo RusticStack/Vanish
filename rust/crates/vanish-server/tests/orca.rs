@@ -227,14 +227,7 @@ impl Pc {
 
         let (root, log) = (folders.root.path(), folders.path("log"));
         std::fs::write(&log, "").unwrap();
-        let fakes = install_vendors(root, &log);
-        let worker = json!(fakes.join("claude-worker/worker.mjs"));
-        let start = format!(
-            "import {{ pathToFileURL }} from \"node:url\";\nglobalThis.fakeLog = {};\nawait import(pathToFileURL({worker}));\n",
-            json!(log),
-        );
-        put(&root.join("claude-worker/worker.mjs"), &[]);
-        std::fs::write(root.join("claude-worker/worker.mjs"), start).unwrap();
+        install_vendors(root, &log);
 
         let owner = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(owner.path().join("home/.claude/projects")).unwrap();

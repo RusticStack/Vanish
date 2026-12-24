@@ -2,6 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
+use serde_json::json;
+
 /// A program of this name in the folder.
 pub fn install(folder: &Path, name: &str, command: &str) {
     #[cfg(windows)]
@@ -27,9 +29,9 @@ fn node() -> PathBuf {
     found.expect("this test needs Node.js")
 }
 
-/// `codex`, `agy` and `claude` in `folder`, which note in `log` how they were started. Returns the
-/// folder with their code.
-pub fn install_vendors(folder: &Path, log: &Path) -> PathBuf {
+/// `codex`, `agy`, `claude` and Claude's worker in `folder`. They write to `log` which
+/// conversations they opened.
+pub fn install_vendors(folder: &Path, log: &Path) {
     std::fs::write(log, "").unwrap();
     let fakes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake");
     let start = [node(), fakes.join("vendors.mjs"), log.to_owned()]
@@ -38,5 +40,11 @@ pub fn install_vendors(folder: &Path, log: &Path) -> PathBuf {
     for name in ["codex", "agy", "claude"] {
         install(folder, name, &format!("{start} {name}"));
     }
-    fakes
+    let worker = json!(fakes.join("claude-worker/worker.mjs"));
+    let start = format!(
+        "import {{ pathToFileURL }} from \"node:url\";\nglobalThis.fakeLog = {};\nawait import(pathToFileURL({worker}));\n",
+        json!(log),
+    );
+    std::fs::create_dir_all(folder.join("claude-worker")).unwrap();
+    std::fs::write(folder.join("claude-worker/worker.mjs"), start).unwrap();
 }

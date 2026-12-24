@@ -1,8 +1,8 @@
 // Stands in for the programs codex, agy and claude:
 // vendors.mjs <log> <name> <arguments of the program>.
 // Writes how it was started and which conversation it opened to the log, and answers a prompt with
-// "<name> heard <prompt>".
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+// "<name> heard <prompt>". Claude answers nothing while <log>.hold exists.
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { text } from "node:stream/consumers";
 
@@ -25,6 +25,22 @@ const note = (opened) =>
 
 const say = (frame) => process.stdout.write(`${JSON.stringify(frame)}\n`);
 
+/** The server's own tools, as the thread was given them. */
+let tools;
+
+async function use(name, args) {
+  const response = await fetch(tools.url, {
+    method: "POST",
+    headers: {
+      ...tools.http_headers,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  });
+  note({ method: name, status: response.status, answer: await response.text() });
+}
+
 function codex({ id, method, params }) {
   const answer = (result) => say({ id, result });
   if (method === "initialize") return answer({ userAgent: "vanish/0.170.0 (fake)" });
@@ -38,6 +54,7 @@ function codex({ id, method, params }) {
   if (method === "thread/name/set") return answer({});
   if (["thread/start", "thread/resume", "thread/fork"].includes(method)) {
     note({ method, session: params.threadId ?? null, folder: params.cwd });
+    tools = Object.values(params.config ?? {}).find((server) => server?.url && server.http_headers);
     const thread = {
       id: method === "thread/resume" ? params.threadId : `copy-of-${params.threadId}`,
       createdAt: now(),
@@ -59,6 +76,11 @@ function codex({ id, method, params }) {
     tell("turn/started", { turn: { ...turn, startedAt: now() } });
     tell("item/started", { turnId: turn.id, item: { ...item, text: "" } });
     tell("item/completed", { turnId: turn.id, item });
+    // The turn goes on until it is stopped.
+    const target = text.match(/Give this to (\w+)/)?.[1];
+    if (target) {
+      return void use("delegate_task", { task: "Count to three", title: "Counting", target: { providerInstanceId: target } });
+    }
     return tell("turn/completed", { turn: { ...turn, status: "completed", completedAt: now() } });
   }
   if (id !== undefined) say({ id, error: { code: -32601, message: `unknown method ${method}` } });
@@ -101,6 +123,8 @@ async function writeText() {
   writeFileSync(file("--output-last-message"), JSON.stringify(answer));
 }
 
+// The test decides when the account is known.
+while (program === "claude" && existsSync(`${log}.hold`)) await new Promise((done) => setTimeout(done, 20));
 if (argv.includes("--version")) {
   console.log({ codex: "codex-cli 0.170.0", agy: "1.5.30", claude: "2.2.50 (Claude Code)" }[program]);
 } else if (program === "codex" && argv.includes("exec")) {

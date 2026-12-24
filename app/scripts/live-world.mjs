@@ -20,7 +20,7 @@ export function world(folder) {
   const vendors = ["claude", "codex", "agy", "gh"].flatMap((name) => ["", ".exe", ".cmd"].map((end) => name + end));
   const PATH = process.env.PATH.split(delimiter).filter((dir) => !vendors.some((name) => existsSync(join(dir, name)))).join(delimiter);
   const home = at("home");
-  const env = { ...process.env, PATH, Path: PATH, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, XDG_CONFIG_HOME: home, VANISH_REPLAY: "1", GIT_TERMINAL_PROMPT: "0" };
+  const env = { ...process.env, PATH, Path: PATH, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, XDG_CONFIG_HOME: home, VANISH_REPLAY: "1", VANISH_REPLAY_PAUSE: "8", GIT_TERMINAL_PROMPT: "0" };
   for (const name of ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "VANISH_HOME", "ORCA_HOME", "GIT_CONFIG_GLOBAL", "VANISH_REAL_ACCOUNTS"]) delete env[name];
 
   const git = (cwd, ...args) => execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -87,7 +87,7 @@ export async function serve({ at, env }, program) {
     pid: server.pid,
     call,
     project: (id, folder) => call("projects.mutate", { type: "project.create", commandId: `p:${id}`, projectId: id, title: id, workspaceRoot: folder }),
-    chat: (id, project, title, { model = "reply", branch = null, worktree = null } = {}) =>
+    chat: (id, project, title, { model = "showcase", branch = null, worktree = null } = {}) =>
       dispatch("thread.create", { threadId: id, projectId: project, title, modelSelection: { instanceId: "devReplay", model }, runtimeMode: "full-access", interactionMode: "default", branch, worktreePath: worktree }),
     say: (thread, text) => dispatch("message.dispatch", { threadId: thread, messageId: `m:${commands}`, text, attachments: [], dispatchMode: { type: "start_immediately" } }),
     async stop() {

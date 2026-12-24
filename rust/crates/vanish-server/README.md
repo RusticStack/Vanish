@@ -49,13 +49,38 @@ Claude's worker. `<folder>/home` is the home folder of the server and of every a
 variables it hands on none that could name a program, a folder or a key; an account that leads
 outside of the folder is refused; nothing is fetched by itself. `tests/orca.rs` shows how to use it.
 
+`VANISH_REPLAY_PAUSE=<milliseconds>` caps the pauses of the replay agent. Its models are its scenes:
+showcase, todo-list, approval, question, multi-turn, command-output, background, failure,
+bench-heavy and bench-stream.
+
+## The tools of agents
+
 Agents get Vanish's own tools at `/mcp` on 127.0.0.1 with a token of their chat. Behind a socket
-file there is no such address, and no other one is opened for it.
+file there is no such address, and no other one is opened for it: agents then start
+`vanish mcp-bridge`, which passes their messages on to the socket.
+
+On Linux a server that no shell started, as from the desktop or by systemd, starts itself again
+with the environment of the user's login shell. `PATH` and the variables that MCP servers name are
+then the same as in a terminal.
 
 ## A method that is not there
 
 It answers one error, "`name` is not available yet in this version of the Vanish server.", and a
-capability is announced only when its methods work (`environment`). Dropped for good: sign-in and
-sessions, guest links, relay, peer links, handoff, devices, themes, issues, pull request pages,
-publishing a repository, sign-in to GitHub, updates from inside the server, trace diagnostics,
-managed policy, voice.
+capability is announced only when its methods work (`environment`).
+
+| Methods | |
+| --- | --- |
+| `preview.*`, `subscribePreviewEvents` | come with the browser |
+| `mcpGateway.*`, `provider.mcpSignIn.*` | later: signing in to the user's MCP servers |
+| `provider.chatgpt.*` | later: a second ChatGPT profile |
+| `server.listTextGeneratorModels` | dropped with the text generators that need a key |
+| `server.checkSecretSource` | dropped with secrets from password managers |
+| `tools.agentMcpServers` | dropped: the files it reads can hold keys |
+| `mcpApps.*`, `subscribeHtmlPreviewTheme`, `device.*`, `subscribeDeviceState` | dropped: widgets and devices |
+| `peerLinks.*`, `threadHandoff.*`, `agentSessions.*` | dropped: other machines, old imports |
+| `server.updateServer*`, `server.commitDesktopUpdate`, `server.getNpmRelease` | dropped: the app updates the server |
+| `server.getTraceDiagnostics`, `server.checkOtlpEndpoint`, `server.prepareTriage`, `provider.uploadFeedback` | dropped: telemetry and triage |
+| `sourceControl.star`, `sourceControl.starred`, `workflows.about` | dropped with sign-in to GitHub, issues and pull request pages |
+
+Dropped as a whole, with their methods: sign-in and sessions, guest links, relay, themes,
+publishing a repository, managed policy, voice.
