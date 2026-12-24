@@ -218,7 +218,9 @@ mod tests {
             });
             let error = serde_json::value::to_raw_value(&sent).unwrap();
             let error = CallError::Failed(vec![Cause::Fail { error }]);
-            failure(&CommandError::from_call::<methods::ProjectsReadFile>(&error))
+            failure(&CommandError::from_call::<methods::ProjectsReadFile>(
+                &error,
+            ))
         };
         assert_eq!(known("binary_file"), Failure::Binary);
         assert_eq!(known("path_not_file"), Failure::NotAFile);

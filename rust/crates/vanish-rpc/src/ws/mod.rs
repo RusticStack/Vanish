@@ -335,11 +335,7 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
     }
 
     /// Buffers a text message. With `Compression::Off`, or without the extension, it goes as is.
-    pub fn push_text(
-        &mut self,
-        text: &str,
-        compression: Compression,
-    ) -> std::io::Result<()> {
+    pub fn push_text(&mut self, text: &str, compression: Compression) -> std::io::Result<()> {
         match &mut self.compressor {
             // An empty message has no deflate form worth sending.
             Some(compressor) if compression == Compression::Deflate && !text.is_empty() => {

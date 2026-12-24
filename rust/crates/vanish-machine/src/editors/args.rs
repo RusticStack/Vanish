@@ -70,8 +70,7 @@ pub(crate) fn zed_would_misread(target: &str, position: &LaunchEditorInputPositi
         line,
         column: position.column.filter(|column| *column > 0),
     };
-    target.split(':').skip(1).any(is_digits)
-        || may_exist(&positioned.joined())
+    target.split(':').skip(1).any(is_digits) || may_exist(&positioned.joined())
 }
 
 /// `position` is the one the client sent. Without it, a `:line:column` suffix of the target counts.

@@ -218,14 +218,12 @@ pub fn active_usage_limits(conn: &Connection, now: DateTimeUtc) -> Result<Vec<Ac
             }
             limit => limit?,
         };
-        limits.extend(limit.map(
-            |(thread, run, reset_at)| ActiveLimit {
-                provider_instance_id: thread.provider_instance_id,
-                reset_at,
-                updated_at: run.completed_at.unwrap_or(thread.updated_at),
-                model: run.model_selection.model,
-            },
-        ));
+        limits.extend(limit.map(|(thread, run, reset_at)| ActiveLimit {
+            provider_instance_id: thread.provider_instance_id,
+            reset_at,
+            updated_at: run.completed_at.unwrap_or(thread.updated_at),
+            model: run.model_selection.model,
+        }));
     }
     Ok(limits)
 }

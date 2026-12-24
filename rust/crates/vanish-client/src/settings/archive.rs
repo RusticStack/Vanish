@@ -44,7 +44,9 @@ impl Archived {
         let mut threads: HashMap<String, Vec<Thread>> = HashMap::new();
         for thread in snapshot.threads {
             let created_at = thread.created_at.epoch_millis();
-            let of_project = threads.entry(thread.project_id.as_str().to_owned()).or_default();
+            let of_project = threads
+                .entry(thread.project_id.as_str().to_owned())
+                .or_default();
             of_project.push(Thread {
                 id: thread.id.as_str().to_owned(),
                 folded: thread.title.to_lowercase(),
@@ -54,7 +56,9 @@ impl Archived {
                     .parent_thread_id
                     .map(|parent| parent.as_str().to_owned()),
                 tags: thread.tags.map(|tags| tags.0).unwrap_or_default(),
-                archived_at: thread.archived_at.map_or(created_at, |at| at.epoch_millis()),
+                archived_at: thread
+                    .archived_at
+                    .map_or(created_at, |at| at.epoch_millis()),
                 created_at,
             });
         }
@@ -203,14 +207,19 @@ pub fn rows(places: &[Place<'_>], project: Option<&str>, query: &str) -> (Vec<Ro
                 favicon: of.favicon.clone(),
             });
             let last = found.len() - 1;
-            rows.extend(found.into_iter().enumerate().map(|(index, thread)| Row::Thread {
-                server: place.server.to_owned(),
-                id: thread.id.clone(),
-                title: thread.title.clone(),
-                archived_at: thread.archived_at,
-                created_at: thread.created_at,
-                last: index == last,
-            }));
+            rows.extend(
+                found
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, thread)| Row::Thread {
+                        server: place.server.to_owned(),
+                        id: thread.id.clone(),
+                        title: thread.title.clone(),
+                        archived_at: thread.archived_at,
+                        created_at: thread.created_at,
+                        last: index == last,
+                    }),
+            );
         }
     }
     (rows, total)
@@ -259,7 +268,10 @@ mod tests {
             threads: HashMap::from([
                 (
                     "api".to_owned(),
-                    vec![thread("b", "Nightly job", 2), thread("a", "Split the worker", 1)],
+                    vec![
+                        thread("b", "Nightly job", 2),
+                        thread("a", "Split the worker", 1),
+                    ],
                 ),
                 ("web".to_owned(), vec![thread("c", "Landing page", 3)]),
             ]),
@@ -296,7 +308,10 @@ mod tests {
     #[test]
     fn a_thread_that_is_live_again_is_not_listed() {
         let archived = archived();
-        assert_eq!(found(&archived, "", "c"), (vec!["api".into(), "b".into(), "a".into()], 2));
+        assert_eq!(
+            found(&archived, "", "c"),
+            (vec!["api".into(), "b".into(), "a".into()], 2)
+        );
     }
 
     #[test]

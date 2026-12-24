@@ -78,7 +78,10 @@ pub(super) async fn serve_files(mut stream: TcpStream, head: &str) {
     } else {
         ("409 Conflict", body)
     };
-    let head = format!("HTTP/1.1 {status}\r\ncontent-length: {}\r\n\r\n", answer.len());
+    let head = format!(
+        "HTTP/1.1 {status}\r\ncontent-length: {}\r\n\r\n",
+        answer.len()
+    );
     stream.write_all(head.as_bytes()).await.unwrap();
     stream.write_all(&answer).await.unwrap();
 }
@@ -129,7 +132,9 @@ pub(super) fn count(fake: &Fake, what: &str) -> usize {
 
 pub(super) fn acks(fake: &Fake) -> usize {
     let requests = fake.requests();
-    let acks = requests.iter().filter(|(_, message)| message["type"] == "ack");
+    let acks = requests
+        .iter()
+        .filter(|(_, message)| message["type"] == "ack");
     acks.count()
 }
 
@@ -200,7 +205,10 @@ fn a_shown_tab_draws_its_page_and_takes_input_only_while_it_has_the_page() {
     );
     fake.take_requests();
     for x in 0..50 {
-        let place = Point { x: x.into(), y: 1.0 };
+        let place = Point {
+            x: x.into(),
+            y: 1.0,
+        };
         assert!(tab.send(hand.moved(place, plain)));
     }
     let delta = Point { x: 0.0, y: 10.0 };
@@ -208,7 +216,9 @@ fn a_shown_tab_draws_its_page_and_takes_input_only_while_it_has_the_page() {
     tab.send(Hand::wheel(spot, delta, plain));
     tab.send(hand.down(Button::Left, spot, spot, plain, Instant::now()));
     until("the click", || {
-        said(&fake).last().is_some_and(|last| last["action"] == "down")
+        said(&fake)
+            .last()
+            .is_some_and(|last| last["action"] == "down")
     });
     let said = said(&fake);
     assert!(said.len() < 20, "moves go out together: {said:?}");
@@ -217,11 +227,15 @@ fn a_shown_tab_draws_its_page_and_takes_input_only_while_it_has_the_page() {
 
     client.set_mode(Mode::Minimized);
     until("the pause", || {
-        fake.requests().iter().any(|(_, message)| message["type"] == "pause")
+        fake.requests()
+            .iter()
+            .any(|(_, message)| message["type"] == "pause")
     });
     client.set_mode(Mode::Foreground);
     until("the pictures' return", || {
-        fake.requests().iter().any(|(_, message)| message["type"] == "resume")
+        fake.requests()
+            .iter()
+            .any(|(_, message)| message["type"] == "resume")
     });
     tab.hide();
     until("the end of the connection", || count(&fake, "left") == 1);
@@ -235,9 +249,19 @@ fn a_page_that_was_replaced_comes_back_and_one_that_is_gone_does_not() {
     tab.resize((300.0, 200.0), 1.0);
     until("the viewer", || count(&fake, "open") == 1);
     control(&fake, Controller::You);
-    tell(&fake, &FromServer::Popup { tab_id: "tab-2".to_owned() });
+    tell(
+        &fake,
+        &FromServer::Popup {
+            tab_id: "tab-2".to_owned(),
+        },
+    );
     tell(&fake, &FromServer::Unknown);
-    tell(&fake, &FromServer::Clipboard { text: "copied".to_owned() });
+    tell(
+        &fake,
+        &FromServer::Clipboard {
+            text: "copied".to_owned(),
+        },
+    );
     let mut events = Vec::new();
     until("two events", || {
         events.extend(tab.take());
@@ -253,10 +277,17 @@ fn a_page_that_was_replaced_comes_back_and_one_that_is_gone_does_not() {
 
     let found = |query: &str| {
         let query = query.to_owned();
-        FromServer::Found(Found { query, count: 3, at: 1, more: false })
+        FromServer::Found(Found {
+            query,
+            count: 3,
+            at: 1,
+            more: false,
+        })
     };
     tell(&fake, &found("ab"));
-    until("the matches", || tab.state().found.is_some_and(|found| found.count == 3));
+    until("the matches", || {
+        tab.state().found.is_some_and(|found| found.count == 3)
+    });
     tell(&fake, &found(""));
     until("the end of the search", || tab.state().found.is_none());
 
@@ -271,7 +302,12 @@ fn a_page_that_was_replaced_comes_back_and_one_that_is_gone_does_not() {
     // Trying again is showing it again.
     tab.show(true, || {});
     until("another try", || count(&fake, "open") == 3);
-    tell(&fake, &FromServer::Unavailable { message: "No browser.".to_owned() });
+    tell(
+        &fake,
+        &FromServer::Unavailable {
+            message: "No browser.".to_owned(),
+        },
+    );
     push(&fake, ToViewer::Close(4500, ""));
     until("the reason", || {
         tab.state().link == Link::Unavailable("No browser.".to_owned())
@@ -281,7 +317,9 @@ fn a_page_that_was_replaced_comes_back_and_one_that_is_gone_does_not() {
 #[test]
 fn files_go_to_the_page_and_come_from_it() {
     let (_fake, _host, client, tab) = connected();
-    until("the connection", || phase(&client) == Some(Phase::Connected));
+    until("the connection", || {
+        phase(&client) == Some(Phase::Connected)
+    });
     let folder = tempfile::tempdir().unwrap();
     let to = folder.path().join("saved.txt");
     let mut feed =
@@ -306,11 +344,17 @@ fn files_go_to_the_page_and_come_from_it() {
         panic!("the fake refuses files");
     };
     assert_eq!(message, "saved.txt\n10\ndownloaded");
-    assert!(answer(vec![folder.path().to_owned()]).is_err(), "a folder is no file");
+    assert!(
+        answer(vec![folder.path().to_owned()]).is_err(),
+        "a folder is no file"
+    );
 }
 
 #[test]
 fn the_shared_rules_are_reachable() {
-    assert_eq!(address::normalize("localhost:3000").unwrap(), "http://localhost:3000/");
+    assert_eq!(
+        address::normalize("localhost:3000").unwrap(),
+        "http://localhost:3000/"
+    );
     assert_eq!(viewport::PRESETS.len(), 17);
 }

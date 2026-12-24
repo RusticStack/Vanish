@@ -223,7 +223,9 @@ fn schedule_words(schedule: &Schedule, next: Option<i64>, clock: &dyn Clock) -> 
                 [] | [0, 1, 2, 3, 4, 5, 6] => "Daily".to_owned(),
                 [1, 2, 3, 4, 5] => "Weekdays".to_owned(),
                 days => {
-                    let names = days.iter().filter_map(|day| DAYS.get(usize::try_from(*day).ok()?));
+                    let names = days
+                        .iter()
+                        .filter_map(|day| DAYS.get(usize::try_from(*day).ok()?));
                     names.copied().collect::<Vec<_>>().join(", ")
                 }
             };
@@ -300,7 +302,11 @@ mod testing {
     impl Berlin {
         fn offset(at: i64) -> i64 {
             let summer = millis("2026-03-29T01:00Z").unwrap()..millis("2026-10-25T01:00Z").unwrap();
-            if summer.contains(&at) { 7_200_000 } else { 3_600_000 }
+            if summer.contains(&at) {
+                7_200_000
+            } else {
+                3_600_000
+            }
         }
     }
 

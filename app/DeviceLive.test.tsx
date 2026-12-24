@@ -79,6 +79,14 @@ const bare = async (app: App) => {
   await app.press("role:switch[Show elements]");
   await gone(app, "label:Elements of the screen");
 };
+/** Notches of the wheel, one after the other as a hand turns it; a device that is busy may miss one. */
+const scroll = async (app: App, notches: number) => {
+  for (let i = 0; i < Math.abs(notches); i += 1) {
+    await app.wheel(SCREEN, { y: Math.sign(notches) * 120 });
+    await app.wait(300);
+  }
+  await app.wait(1500);
+};
 const keys: Record<string, string> = { " ": "space" };
 const type = async (app: App, text: string) => {
   for (const letter of text) await app.keyboard.press(keys[letter] ?? letter);
@@ -121,12 +129,10 @@ live("a finger, the wheel and the keyboard reach the device", async () => {
   await picture(app, "live-device-elements");
   const before = await elements(app);
   await bare(app);
-  await app.wheel(SCREEN, { y: 600 });
-  await app.wait(1500);
+  await scroll(app, 4);
   expect(await elements(app)).not.toEqual(before);
   await bare(app);
-  await app.wheel(SCREEN, { y: -2000 });
-  await app.wait(1500);
+  await scroll(app, -12);
   await element(app, /: Settings$/);
   await bare(app);
   // A test's finger lands in the middle, here on the entry "Apps".
@@ -150,6 +156,14 @@ live("a finger, the wheel and the keyboard reach the device", async () => {
   await element(app, /^EditText: sound 7$/);
   await picture(app, "live-device-typed");
   await bare(app);
+  // The search is an app of its own over the settings, and would come back with them.
+  for (let i = 0; i < 4; i += 1) {
+    await app.press("role:button[Back]");
+    await app.wait(1500);
+    const back = (await elements(app)).some((name) => /: Settings$/.test(name));
+    await bare(app);
+    if (back) break;
+  }
   await app.press("role:button[Home]");
   await app.press("role:button[Read the device again]");
   await gone(app, "role:button[Stop com.android.settings]");
@@ -175,12 +189,13 @@ live("the screen turns, and settings, place and permissions change", async () =>
   await app.type("label:Set the location", "59.3293, 18.0686");
   await app.keyboard.press("enter");
   await app.waitUntil(() => app.value("label:Set the location") === "", LONG);
-  await launch(app, "com.android.camera2");
-  await app.press("role:button[Revoke Camera]");
-  await app.waitFor("Revoked", LONG);
-  // Without it the app would ask for it the next time.
+  // It does not ask for the camera by itself, which would put the question in front.
+  await launch(app, "com.android.chrome");
   await app.press("role:button[Allow Camera]");
   await app.waitFor("Allowed", LONG);
+  await app.press("role:button[Revoke Camera]");
+  // Android ends an app that loses a permission, so another one may be in front already.
+  await app.waitUntil(() => app.shows("Revoked") || !app.shows("role:button[Stop com.android.chrome]"), LONG);
   await app.press("role:button[Home]");
 });
 

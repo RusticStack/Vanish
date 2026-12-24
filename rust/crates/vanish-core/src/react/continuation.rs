@@ -14,9 +14,7 @@ const DEFAULT_TEXT: &str = "Background task completed.";
 pub(super) type Requests = Option<UnboundedReceiver<(ProviderDriverKind, ContinuationRequest)>>;
 
 /// The next request; never resolves once there can be no more.
-pub(super) async fn next(
-    requests: &mut Requests,
-) -> (ProviderDriverKind, ContinuationRequest) {
+pub(super) async fn next(requests: &mut Requests) -> (ProviderDriverKind, ContinuationRequest) {
     if let Some(receiver) = requests {
         if let Some(request) = receiver.recv().await {
             return request;

@@ -314,6 +314,10 @@ pub struct BrowserPageViewProps {
 
 /// The events of [`BrowserPageView`].
 #[derive(Debug, Clone, PartialEq, Event)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "each one goes straight to the app"
+)]
 pub enum BrowserPageViewEvent {
     /// Something about the page is different.
     #[args(event)]

@@ -111,12 +111,17 @@ pub fn threads_with_old_steps(conn: &Connection, now: DateTimeUtc) -> Result<Vec
         .prepare_cached(IDLE)?
         .query_map(steps_kept_since(now), |row| row.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(ids.into_iter().filter_map(|id| ThreadId::new(id).ok()).collect())
+    Ok(ids
+        .into_iter()
+        .filter_map(|id| ThreadId::new(id).ok())
+        .collect())
 }
 
 /// Whether thread `?1` is deleted and nobody reads it anymore: no other thread, no earlier
 /// effect, and no live parent that settles its delegated task from this child's runs.
-const PURGEABLE: &str = concat!(shown!(), "SELECT EXISTS (SELECT 1 FROM threads WHERE id = ?1 AND deleted_at IS NOT NULL)
+const PURGEABLE: &str = concat!(
+    shown!(),
+    "SELECT EXISTS (SELECT 1 FROM threads WHERE id = ?1 AND deleted_at IS NOT NULL)
     AND NOT EXISTS (SELECT 1 FROM shown WHERE thread_id = ?1)
     AND NOT EXISTS (SELECT 1 FROM outbox WHERE thread_id = ?1
       AND status IN ('pending', 'running')
@@ -125,7 +130,8 @@ const PURGEABLE: &str = concat!(shown!(), "SELECT EXISTS (SELECT 1 FROM threads 
       JOIN threads AS parent ON parent.id = task.thread_id
       WHERE task.child_thread_id = ?1
         AND task.status IN ('idle', 'pending', 'running', 'waiting')
-        AND parent.deleted_at IS NULL)");
+        AND parent.deleted_at IS NULL)"
+);
 
 /// The thread, and the sources whose history it shows: deleting a fork can release them.
 const WITH_SOURCES: &str = "WITH RECURSIVE chain (thread_id) AS (

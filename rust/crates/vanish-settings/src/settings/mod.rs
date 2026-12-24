@@ -462,10 +462,8 @@ const PROJECT_SELECTIONS: [&str; 3] = [
     "textGenerationModelSelection",
     "sourceControlWriterModelSelection",
 ];
-const NULLABLE_SELECTIONS: [&str; 2] = [
-    "defaultModelSelection",
-    "sourceControlWriterModelSelection",
-];
+const NULLABLE_SELECTIONS: [&str; 2] =
+    ["defaultModelSelection", "sourceControlWriterModelSelection"];
 
 fn mutate_instance(settings: &mut Value, mutation: &Value, id: &str) {
     if mutation["operation"] != "remove" {
