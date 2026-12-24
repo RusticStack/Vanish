@@ -13,6 +13,8 @@ import type { ChatView } from "./view";
 
 /** Longer messages are cut to half of this until they are unfolded. */
 const LONG = 352;
+/** A quote of an answer in the text. */
+const cards = /\]\(vanish-citation:/;
 
 /** That a message goes to another model than the one before it. */
 export const ModelSwitch = (props: { words: string | null | undefined }) => (
@@ -85,16 +87,19 @@ function Delivery(props: { prompt: ChatPrompt }) {
 
 function Bubble(props: { view: ChatView; prompt: ChatPrompt }) {
   const full = signal(0);
+  // A card in the text is as wide as the line, so the bubble has to have a width of its own.
+  const wide = () => props.prompt.contexts.some((context) => context.quote || context.kind === "excerpt") || cards.test(props.prompt.text);
   const open = () => props.view.kept(`message:${props.prompt.id}`, false);
   const long = () => full() >= LONG;
   const cut = () => long() && !open()();
   return (
-    <View class="max-w-[80%] items-end gap-1.5 self-end">
+    <View class={cx("max-w-[80%] items-end gap-1.5 self-end", wide() && "w-[80%]")}>
       <View
         class={cx(
-          "overflow-hidden rounded-2xl bg-message-surface p-3",
+          "max-w-full overflow-hidden rounded-2xl bg-message-surface p-3",
           (props.prompt.groupedWithPrevious || props.prompt.files.length > 0) && "rounded-tr-md",
           props.prompt.groupedWithNext && "rounded-br-md",
+          wide() && "w-full",
         )}
         style={{ maxHeight: cut() ? LONG / 2 : undefined }}
       >

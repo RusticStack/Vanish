@@ -61,7 +61,7 @@ fn skills(case: &Value, root: &Path) -> Value {
 }
 
 #[test]
-fn skills_are_those_of_the_typescript() {
+fn skills_are_the_recorded_ones() {
     let cases: Vec<Value> = serde_json::from_str(&fixture("skills-cases.json")).unwrap();
     let recorded = fixture("skills.jsonl");
     let recorded: Vec<Value> = recorded

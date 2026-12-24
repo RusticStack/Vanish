@@ -426,8 +426,6 @@ pub struct ServerSettingsFullWire {
     #[serde(default, deserialize_with = "de_null_default_bool")]
     pub mcp_gateway_enabled: bool,
     #[serde(default, deserialize_with = "de_null_default_vec_string_2")]
-    pub eager_mcp_servers: Vec<String>,
-    #[serde(default, deserialize_with = "de_null_default_vec_string_2")]
     pub dismissed_mcp_sign_ins: Vec<String>,
     #[serde(default, deserialize_with = "de_null_default_vec_string_2")]
     pub disabled_agent_mcp_servers: Vec<String>,
@@ -667,7 +665,6 @@ impl Default for ServerSettingsFullWire {
             prompt_suggestions_enabled: false,
             background_compaction_enabled: false,
             mcp_gateway_enabled: false,
-            eager_mcp_servers: Vec::new(),
             dismissed_mcp_sign_ins: Vec::new(),
             disabled_agent_mcp_servers: Vec::new(),
             sidebar_auto_settle_keep_pull_requests: false,
@@ -1704,18 +1701,6 @@ pub struct ClientServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub eager_mcp_servers: Option<Vec<String>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub set_mcp_server_eager: Option<ClientServerSettingsPatchSetMcpServerEager>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub dismissed_mcp_sign_ins: Option<Vec<String>>,
     #[serde(
         default,
@@ -2076,13 +2061,6 @@ pub struct ClientServerSettingsPatchStorageCleanup {
 
 pub type ClientServerSettingsPatchProjectSettingsOverridesValue =
     ServerSettingsFullWireProjectSettingsOverridesValue;
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ClientServerSettingsPatchSetMcpServerEager {
-    pub name: String,
-    pub eager: bool,
-}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
@@ -3133,8 +3111,6 @@ pub struct ServerSettings {
     #[serde(default, deserialize_with = "de_null_default_bool")]
     pub mcp_gateway_enabled: bool,
     #[serde(default, deserialize_with = "de_null_default_vec_string_2")]
-    pub eager_mcp_servers: Vec<String>,
-    #[serde(default, deserialize_with = "de_null_default_vec_string_2")]
     pub dismissed_mcp_sign_ins: Vec<String>,
     #[serde(default, deserialize_with = "de_null_default_vec_string_2")]
     pub disabled_agent_mcp_servers: Vec<String>,
@@ -3374,7 +3350,6 @@ impl Default for ServerSettings {
             prompt_suggestions_enabled: true,
             background_compaction_enabled: false,
             mcp_gateway_enabled: false,
-            eager_mcp_servers: Vec::new(),
             dismissed_mcp_sign_ins: Vec::new(),
             disabled_agent_mcp_servers: Vec::new(),
             sidebar_auto_settle_keep_pull_requests: false,
@@ -3794,18 +3769,6 @@ pub struct ServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub eager_mcp_servers: Option<Vec<String>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub set_mcp_server_eager: Option<ClientServerSettingsPatchSetMcpServerEager>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub dismissed_mcp_sign_ins: Option<Vec<String>>,
     #[serde(
         default,
@@ -4193,8 +4156,6 @@ pub struct ServerSettingsUpdateResult {
     #[serde(default, deserialize_with = "de_null_default_bool")]
     pub mcp_gateway_enabled: bool,
     #[serde(default, deserialize_with = "de_null_default_vec_string_2")]
-    pub eager_mcp_servers: Vec<String>,
-    #[serde(default, deserialize_with = "de_null_default_vec_string_2")]
     pub dismissed_mcp_sign_ins: Vec<String>,
     #[serde(default, deserialize_with = "de_null_default_vec_string_2")]
     pub disabled_agent_mcp_servers: Vec<String>,
@@ -4444,7 +4405,6 @@ impl Default for ServerSettingsUpdateResult {
             prompt_suggestions_enabled: false,
             background_compaction_enabled: false,
             mcp_gateway_enabled: false,
-            eager_mcp_servers: Vec::new(),
             dismissed_mcp_sign_ins: Vec::new(),
             disabled_agent_mcp_servers: Vec::new(),
             sidebar_auto_settle_keep_pull_requests: false,

@@ -94,6 +94,9 @@ export interface DeviceSettings {
   browserSearchEngine: BrowserSearch;
   browserCustomSearchUrl: string;
   browserRecordingFrameRate: 30 | 60;
+  snapShotEnabled: boolean;
+  /** Heard in every program while SnapShots are on. */
+  snapShotShortcut: string;
 }
 
 export const ZOOM = { min: 80, max: 150, step: 10 };
@@ -173,6 +176,8 @@ export const deviceDefaults: DeviceSettings = {
   browserSearchEngine: "duckduckgo",
   browserCustomSearchUrl: "",
   browserRecordingFrameRate: 30,
+  snapShotEnabled: false,
+  snapShotShortcut: "mod+shift+9",
 };
 
 const KEY = "vanish.settings";

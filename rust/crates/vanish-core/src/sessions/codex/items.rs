@@ -1,5 +1,4 @@
-//! The turn items, nodes, plans and streamed text of a turn, and the notifications about
-//! items (`CodexAdapter.ts`).
+//! The turn items, nodes, plans and streamed text of a turn, and the notifications about items.
 
 use std::collections::HashSet;
 use std::sync::LazyLock;
@@ -985,8 +984,7 @@ fn is_output(item: &Value) -> bool {
 const WAKE_COMMAND_CHARS: usize = 200;
 const WAKE_OUTPUT_CHARS: usize = 1000;
 
-/// What a turn woken by a background command reads (`codexBackgroundCommandDetail`). The limits
-/// are UTF-16 units, like today's.
+/// What a turn woken by a background command reads. The limits are UTF-16 units.
 fn background_command_detail(command: &str, exit_code: Option<i64>, output: &str) -> String {
     let mut units = 0;
     let cut = command.char_indices().find(|(_, c)| {

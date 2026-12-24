@@ -307,6 +307,24 @@ fn edit_odd_names(root: &Path) {
     write(&repo, "it's \u{a0}odd.txt", "o\n");
 }
 
+/// An open file is never locked on Linux: one without any rights cannot be read either.
+#[cfg(unix)]
+fn unreadable(path: PathBuf) -> Held {
+    use std::os::unix::fs::PermissionsExt;
+
+    struct Unreadable(PathBuf);
+    fn set(path: &Path, mode: u32) {
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode));
+    }
+    impl Drop for Unreadable {
+        fn drop(&mut self) {
+            set(&self.0, 0o644);
+        }
+    }
+    set(&path, 0o000);
+    Box::new(Unreadable(path))
+}
+
 fn locked_file(root: &Path) -> Held {
     let path = r(root).join("a.txt");
     #[cfg(windows)]
@@ -319,11 +337,7 @@ fn locked_file(root: &Path) -> Held {
         Box::new(file.ok())
     }
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o000));
-        Box::new(())
-    }
+    unreadable(path)
 }
 
 fn locked_new_file(root: &Path) -> Held {
@@ -339,9 +353,7 @@ fn locked_new_file(root: &Path) -> Held {
         Box::new(file.ok())
     }
     #[cfg(unix)]
-    {
-        Box::new(())
-    }
+    unreadable(repo.join("locked-new.txt"))
 }
 
 fn read_only(root: &Path) {

@@ -1,6 +1,5 @@
-//! The Antigravity bridge: Google's own `agy acp` behind [`crate::model::ProviderAdapter`]
-//! (`provider-acp/adapter.ts` with the Antigravity flavor). Records are built with
-//! [`super::bridge`].
+//! The Antigravity bridge: Google's own `agy acp` behind [`crate::model::ProviderAdapter`]. Records
+//! are built with [`super::bridge`].
 //!
 //! Every session has its own program with one native session. A task owns the program, the turn
 //! and the update stream ([`process`]); it wakes for messages and deadlines only. `agy` ends each

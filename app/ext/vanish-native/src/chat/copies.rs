@@ -20,6 +20,7 @@ pub struct ChatCopied {
 /// Words of an answer and where they stand in it, as the protocol has them.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ChatCitation {
+    pub version: f64,
     pub environment_id: SharedString,
     pub thread_id: SharedString,
     pub message_id: SharedString,
@@ -138,6 +139,7 @@ pub fn reply(
         item_id: shared(item),
         subagents: subagents.unwrap_or_default(),
         citation: ChatCitation {
+            version: 1.0,
             environment_id: shared(citation.environment_id.as_str()),
             thread_id: shared(citation.thread_id.as_str()),
             message_id: shared(citation.message_id.as_str()),

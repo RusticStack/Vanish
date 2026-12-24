@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
+use vanish_terminal::process::OwnedChild;
 
 use crate::env::Env;
 
@@ -152,10 +153,10 @@ pub(crate) async fn run(command: Command, limit: Duration) -> Result<Output, Run
         io::ErrorKind::NotFound => RunError::NotFound,
         _ => RunError::Io(error),
     })?;
-    let (stdout, stderr) = (tree.child.stdout.take(), tree.child.stderr.take());
+    let (stdout, stderr) = (tree.0.child.stdout.take(), tree.0.child.stderr.take());
     let work = async {
         let (stdout, stderr) = tokio::try_join!(read(stdout), read(stderr))?;
-        let code = tree.child.wait().await?.code();
+        let code = tree.ended().await?;
         Ok(Output {
             code,
             stdout,
@@ -182,28 +183,30 @@ const KEPT_OUTPUT: usize = 10_000;
 
 /// A program with everything it starts. Dropping it before its end stops them all.
 #[derive(Debug)]
-pub(crate) struct Tree {
-    child: tokio::process::Child,
-}
+pub(crate) struct Tree(OwnedChild);
 
 impl Tree {
     pub(crate) fn spawn(mut command: Command) -> io::Result<Self> {
-        #[cfg(unix)]
-        command.process_group(0);
-        let child = command
+        command
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()?;
-        Ok(Self { child })
+            .kill_on_drop(true);
+        OwnedChild::spawn(&mut command).map(Self)
+    }
+
+    /// The exit code, once the program ended by itself.
+    async fn ended(&mut self) -> io::Result<Option<i32>> {
+        let status = self.0.child.wait().await?;
+        self.0.let_go();
+        Ok(status.code())
     }
 
     /// Waits for the end. `line` gets each line the program prints.
     pub(crate) async fn finish(mut self, line: impl Fn(&str)) -> io::Result<Output> {
-        let (stdout, stderr) = (self.child.stdout.take(), self.child.stderr.take());
+        let (stdout, stderr) = (self.0.child.stdout.take(), self.0.child.stderr.take());
         let (stdout, stderr) = tokio::try_join!(tail(stdout, &line), tail(stderr, &line))?;
-        let code = self.child.wait().await?.code();
+        let code = self.ended().await?;
         Ok(Output {
             code,
             stdout,
@@ -244,40 +247,4 @@ async fn tail(stream: Option<impl AsyncRead + Unpin>, line: &impl Fn(&str)) -> i
     }
     kept.drain(..kept.len().saturating_sub(KEPT_OUTPUT));
     Ok(String::from_utf8_lossy(&kept).into_owned())
-}
-
-impl Drop for Tree {
-    fn drop(&mut self) {
-        // There is no id any more once the end was waited for.
-        let Some(id) = self.child.id() else { return };
-        // Waited for, because the children are only found while their parent still runs.
-        if let Err(error) = kill_tree(id) {
-            tracing::warn!(%error, "could not stop a program and its children");
-        }
-    }
-}
-
-#[cfg(windows)]
-fn kill_tree(id: u32) -> io::Result<()> {
-    use std::os::windows::process::CommandExt as _;
-    let root =
-        std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
-    std::process::Command::new(root.join("System32").join("taskkill.exe"))
-        .args(["/T", "/F", "/PID", &id.to_string()])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .creation_flags(0x0800_0000)
-        .status()
-        .map(drop)
-}
-
-/// The program leads the process group of everything it starts.
-#[cfg(unix)]
-fn kill_tree(id: u32) -> io::Result<()> {
-    use rustix::process::{Pid, Signal, kill_process_group};
-    match i32::try_from(id).ok().and_then(Pid::from_raw) {
-        Some(group) => Ok(kill_process_group(group, Signal::KILL)?),
-        None => Ok(()),
-    }
 }

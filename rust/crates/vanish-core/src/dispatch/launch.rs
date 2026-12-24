@@ -1,5 +1,5 @@
-//! Starting a thread: claim it with its first message, make its workspace, run the project's
-//! setup script, release the run (`ThreadLaunchService.ts`).
+//! Starting a thread: claim it with its first message, make its workspace, run the project's setup
+//! script, release the run.
 //!
 //! Nothing is resumed when the server starts: recovery ends the runs a restart caught in
 //! preparation, and a client that repeats a launch under its command id takes it up again.

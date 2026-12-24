@@ -132,6 +132,8 @@ pub struct HandoffPlace {
     pub problem: Option<String>,
     /// To choose from; empty when the project is there already.
     pub projects: Vec<HandoffProject>,
+    /// It only lacks the project, which can be added there.
+    pub lacks_project: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -409,6 +411,8 @@ pub fn handoff_places(options: &ThreadHandoffOptionsOutput) -> Vec<HandoffPlace>
                     path: project.workspace_root.clone(),
                 })
                 .collect();
+            let lacks_project =
+                option.project_selection_required == Some(true) && projects.is_empty();
             // A project still to be chosen is a reason too, but one the user can settle.
             let problem = option.reason.clone().filter(|_| projects.is_empty());
             HandoffPlace {
@@ -416,6 +420,7 @@ pub fn handoff_places(options: &ThreadHandoffOptionsOutput) -> Vec<HandoffPlace>
                 label: option.label.clone(),
                 problem,
                 projects,
+                lacks_project,
             }
         })
         .collect()

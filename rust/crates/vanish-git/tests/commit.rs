@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use case::{Case, answer, driver, git, push_state};
 use serde_json::{Value, json};
-use support::{Recording, commit_all, remove, run, try_run, write};
+use support::{Recording, commit_all, remove, run, try_run, write, write_hook};
 use tokio_util::sync::CancellationToken;
 use vanish_git::commit::{CommitOptions, CommitStage, PatchDetail};
 use vanish_git::error::OutputStream;
@@ -52,14 +52,11 @@ fn dirty(root: &Path) {
 }
 
 fn hook(work: &Path, name: &str, script: &str) {
-    let path = work.join(".git/hooks").join(name);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(&path, format!("#!/bin/sh\n{script}")).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    write_hook(
+        work,
+        &format!(".git/hooks/{name}"),
+        format!("#!/bin/sh\n{script}"),
+    );
 }
 
 async fn check_prepare(
@@ -726,8 +723,11 @@ async fn pushes_as_recorded() {
         "rejected by the server",
         |root| {
             ahead(root);
-            let path = root.join("remote.git/hooks/pre-receive");
-            std::fs::write(&path, "#!/bin/sh\necho 'error: policy' >&2\nexit 1\n").unwrap();
+            write_hook(
+                root,
+                "remote.git/hooks/pre-receive",
+                "#!/bin/sh\necho 'error: policy' >&2\nexit 1\n",
+            );
         },
         plain,
     )
@@ -798,7 +798,7 @@ async fn pushes_as_recorded() {
             ahead(root);
             let work = root.join("work");
             run(&work, &["config", "core.hooksPath", ".husky/_"]);
-            write(
+            write_hook(
                 &work,
                 ".husky/_/pre-push",
                 "#!/usr/bin/env sh\n. \"$(dirname \"$0\")/h\"",

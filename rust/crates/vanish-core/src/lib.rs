@@ -1,24 +1,24 @@
-//! The core: commands, events, stored state and effects. See DESIGN.md.
+//! The core: commands, events, stored state and effects. The README says how each part behaves.
 //!
-//! [`model`] holds the types the other modules share. Every other module belongs to one work
-//! package of DESIGN.md section 7:
+//! [`model`] holds the types the other modules share.
 //!
-//! | Package | Modules |
+//! | What | Modules |
 //! |---|---|
-//! | A storage | [`store`], [`ids`] |
-//! | B reading and streaming | [`read`], [`streams`] |
-//! | C decisions on one thread | [`decide`] (`view`, `plan`, `policy`, `messages`, `queue`, `runs`, `requests`, `stop`, `metadata`), [`dispatch`] |
-//! | D across threads, reactions, recovery | [`decide`] (`delegation`, `fork`, `handoff`, `provider_switch`, `settlement`), [`react`], [`recovery`] |
-//! | E effects | [`effects`] |
-//! | F providers | [`sessions`] |
-//! | M chats for agents, workflows and the server | [`threads`] |
-//! | R pull requests of chats, settling | [`pulls`], [`settling`] |
+//! | Storage | [`store`], [`ids`] |
+//! | Reading and streaming | [`read`], [`streams`] |
+//! | Decisions on one thread | [`decide`] (`view`, `plan`, `policy`, `messages`, `queue`, `runs`, `requests`, `stop`, `metadata`), [`dispatch`] |
+//! | Decisions across threads, reactions, recovery | [`decide`] (`delegation`, `fork`, `handoff`, `provider_switch`, `settlement`), [`react`], [`recovery`] |
+//! | Effects | [`effects`] |
+//! | Providers | [`sessions`] |
+//! | Chats for agents, workflows and the server | [`threads`] |
+//! | Pull requests of chats, settling | [`pulls`], [`settling`] |
 
 pub mod decide;
 pub mod dispatch;
 pub mod effects;
 pub mod ids;
 pub mod model;
+mod nap;
 pub mod output_schema;
 pub mod pulls;
 pub mod react;

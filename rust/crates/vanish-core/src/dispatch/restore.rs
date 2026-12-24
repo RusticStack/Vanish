@@ -1,6 +1,5 @@
-//! Whether a file restore touches only the thread's own work
-//! (`CheckpointRestoreSafety.ts`). Checkpoints restore whole checkouts, which can turn out to be
-//! shared. Only a rewind that restores files reads any of this.
+//! Whether a file restore touches only the thread's own work. Checkpoints restore whole checkouts,
+//! which can turn out to be shared. Only a rewind that restores files reads any of this.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;

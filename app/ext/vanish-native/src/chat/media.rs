@@ -87,6 +87,7 @@ fn place(name: &str) -> Result<Copies, String> {
         owned: true,
         size: 0,
         digest: None,
+        window: None,
     }]))
 }
 

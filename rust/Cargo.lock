@@ -3942,7 +3942,6 @@ dependencies = [
  "base64 0.23.1",
  "dunce",
  "regex",
- "rustix",
  "serde",
  "serde_json",
  "similar",
@@ -3951,6 +3950,7 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+ "vanish-terminal",
 ]
 
 [[package]]
@@ -4004,6 +4004,7 @@ dependencies = [
  "thiserror 2.0.24",
  "tokio",
  "tracing",
+ "vanish-terminal",
 ]
 
 [[package]]
@@ -4064,6 +4065,7 @@ dependencies = [
  "thiserror 2.0.24",
  "tokio",
  "ureq",
+ "vanish-terminal",
  "windows-sys 0.101.0",
 ]
 
@@ -4458,7 +4460,6 @@ dependencies = [
  "getrandom 0.4.4",
  "indexmap",
  "regex-lite",
- "rustix",
  "saphyr-parser",
  "serde",
  "serde_json",
@@ -4476,6 +4477,7 @@ dependencies = [
  "vanish-core",
  "vanish-db",
  "vanish-settings",
+ "vanish-terminal",
 ]
 
 [[package]]

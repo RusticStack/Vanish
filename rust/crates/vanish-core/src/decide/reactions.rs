@@ -1,5 +1,5 @@
-//! Server commands the reactions send that change one thread only: releasing held messages
-//! nobody reviews, and queueing a restart continuation again. Package D.
+//! Server commands the reactions send that change one thread only: releasing held messages nobody
+//! reviews, and queueing a restart continuation again.
 
 use std::collections::BTreeSet;
 

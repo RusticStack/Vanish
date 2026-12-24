@@ -1,4 +1,4 @@
-//! `thread.delete` (`ThreadDeletion.ts`), for a thread and what works for it.
+//! `thread.delete`, for a thread and what works for it.
 
 use vanish_contracts::{
     OrchestrationV2Command, OrchestrationV2CommandThreadDelete,

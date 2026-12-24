@@ -94,6 +94,7 @@ impl Drop for ComposerFiles {
 
 #[class]
 impl ComposerFiles {
+    /// `slot` names the text of the chat.
     pub fn new(server: String, thread: String, slot: String) -> Self {
         let target = Target {
             server: ServerKey::new(server),
@@ -174,6 +175,11 @@ fn new_files(files: Vec<ComposerFile>) -> Vec<logic::NewFile> {
             (None, Some(bytes)) => Some(logic::NewFile::Bytes {
                 name: file.name,
                 bytes,
+                window: file.window.map(|window| logic::CapturedWindow {
+                    app: window.app,
+                    title: window.title,
+                    taken_at: window.taken_at,
+                }),
             }),
             (None, None) => None,
         })

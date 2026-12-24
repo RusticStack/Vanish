@@ -1,7 +1,6 @@
-//! What a decision reads: a thread's records, loaded on first use and kept for this one
-//! command. The methods that return a whole list load the whole thread; the narrow ones read
-//! only the rows their rule needs, so a long chat costs a command no more than a short one.
-//! Package C.
+//! What a decision reads: a thread's records, loaded on first use and kept for this one command.
+//! The methods that return a whole list load the whole thread; the narrow ones read only the rows
+//! their rule needs, so a long chat costs a command no more than a short one.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

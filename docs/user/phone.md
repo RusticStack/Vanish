@@ -5,12 +5,14 @@ The Android app shows the chats of your computers: read them, write to them, app
 ## Connect it
 
 1. Install Tailscale on the phone and on the computer, and sign in with the same user on both.
-2. Keep Vanish running on the computer. **Settings → Environments** on the computer shows under **Tailscale** the name it is on as.
+2. Keep Vanish running on the computer, or let its server [start with the computer](command-line.md#start-with-the-computer). **Settings → Environments** on the computer shows under **Tailscale** the name it is on as.
 3. Open Vanish on the phone and enter that name, or the address that starts with 100. Press **Connect**.
 
 If it does not get through, the phone says how far it came: whether the phone is online, whether Tailscale is on, whether the computer answers, and whether Vanish runs on it.
 
 More computers are added on the phone in **Settings → Computers**. Removing one there takes its chats off the phone. They stay on the computer.
+
+Hold the app's icon on the home screen for a new chat and the chats you opened last.
 
 ## Write from the phone
 

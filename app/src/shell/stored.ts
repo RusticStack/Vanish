@@ -3,7 +3,10 @@ import { signal, Storage, untracked } from "nsh";
 
 export interface Stored<T extends object> {
   now: () => T;
-  change: (change: Partial<T>) => void;
+  /** Fulfilled once the change is stored. */
+  change: (change: Partial<T>) => Promise<void>;
+  /** Fulfilled once what was stored is read. */
+  ready: Promise<void>;
 }
 
 /** `what` names the values in the log: "the files panel's view". */
@@ -18,11 +21,12 @@ export function remembered<T extends object>(key: string, what: string, initial:
     })
     .catch((error) => console.warn(`${what} could not be read`, error));
   return {
+    ready: read,
     now: () => values(),
     change(change) {
       early = { ...early, ...change };
       values.update((now) => ({ ...now, ...change }));
-      void read
+      return read
         .then(() => Storage.setItem(key, JSON.stringify(untracked(values))))
         .catch((error) => console.warn(`${what} could not be saved`, error));
     },

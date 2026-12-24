@@ -1,4 +1,4 @@
-//! Project commands: one event each, applied to the project's row (`ProjectStore.ts`).
+//! Project commands: one event each, applied to the project's row.
 
 use vanish_contracts::{ApplicationProjectEvent, DateTimeUtc};
 use vanish_db::rusqlite::{Connection, params};

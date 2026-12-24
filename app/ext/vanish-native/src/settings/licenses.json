@@ -287,6 +287,7 @@
 {"name":"prost-derive","version":"0.14.6","license":"Apache-2.0","url":"https://github.com/tokio-rs/prost","parts":["server"],"text":163},
 {"name":"pty-process","version":"0.5.4","license":"MIT","url":"https://git.tozt.net/pty-process","parts":["server"],"text":164},
 {"name":"pulldown-cmark","version":"0.13.6","license":"MIT","url":"https://github.com/raphlinus/pulldown-cmark","parts":["app","server"],"text":165},
+{"name":"pulldown-cmark-escape","version":"0.11.0","license":"MIT","url":"https://github.com/raphlinus/pulldown-cmark","parts":["app","server"],"text":165},
 {"name":"pxfm","version":"0.2.3","license":"BSD-3-Clause OR Apache-2.0","url":"https://github.com/awxkee/pxfm","parts":["app"],"text":142},
 {"name":"quick-error","version":"2.0.1","license":"MIT/Apache-2.0","url":"http://github.com/tailhook/quick-error","parts":["app"],"text":166},
 {"name":"quick-xml","version":"0.42.0","license":"MIT","url":"https://github.com/tafia/quick-xml","parts":["app","server"],"text":167},

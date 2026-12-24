@@ -169,6 +169,7 @@ pub(crate) struct Server {
     pub(crate) disk: Disk,
     pub(crate) background: Arc<Background>,
     pub(crate) source: Arc<Source>,
+    pub(crate) github: GitHub,
     pub(crate) texts: Arc<Texts>,
     pub(crate) terminals: TerminalManager,
     #[cfg(target_os = "linux")]
@@ -200,6 +201,8 @@ pub(crate) struct Server {
     pub(crate) devices: Devices,
     /// Where that browser reaches the files the server shows; see `files_door`.
     pub(crate) files_origin: tokio::sync::OnceCell<String>,
+    /// Set once the server listens.
+    pub(crate) on_tailnet: OnceLock<vanish_http::OnTailnet>,
     /// What the sessions of chats connect to.
     pub(crate) tools: Arc<ChatSessions>,
     /// Set once the address is known.
@@ -520,7 +523,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         &records,
         &disk,
         Arc::clone(&repositories),
-        github,
+        github.clone(),
         source.control.clone(),
         Arc::new(providers.clone()),
     );
@@ -777,6 +780,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         neighbours: neighbours(&whose),
     });
     let server = Arc::new(Server {
+        github,
         cleanup,
         settling,
         database: DatabaseCare::new(records.clone()),
@@ -790,6 +794,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         preview,
         devices,
         files_origin: tokio::sync::OnceCell::new(),
+        on_tailnet: OnceLock::new(),
         tools: Arc::default(),
         mcp: OnceLock::new(),
         projects,
@@ -930,7 +935,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     });
 
     let app = Arc::new(Door(Arc::clone(&server)));
-    let (door, address, published) = match &options.socket {
+    let (door, address, state) = match &options.socket {
         #[cfg(unix)]
         Some(path) => {
             let door = vanish_http::Server::bind_socket(app, path, Limits::default())?;
@@ -943,7 +948,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
                 origin: address.clone(),
                 ..RuntimeState::current(None, 0, Some(VERSION))
             };
-            (door, address, published(&server, &state))
+            (door, address, state)
         }
         #[cfg(not(unix))]
         Some(_) => return Err(StartError::Tailscale("no socket files here".to_owned())),
@@ -962,7 +967,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             let address = state.origin.clone();
             // Nobody could ask for it before.
             let _ = server.files_origin.set(address.clone());
-            (door, address, published(&server, &state))
+            let _ = server.on_tailnet.set(door.on_tailnet());
+            (door, address, state)
         }
     };
 
@@ -985,6 +991,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         let _ = server.mcp.set(Arc::clone(mcp));
     }
     server.tools.connect(mcp);
+    // Only now: a command asks for the tools as soon as it finds the address.
+    let published = published(&server, &state);
     server
         .lifecycle
         .welcome(&descriptor, &server.environment.home.to_string_lossy());

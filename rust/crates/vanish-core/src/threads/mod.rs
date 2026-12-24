@@ -1,7 +1,7 @@
 //! What the agents' tools, workflows and the server do with a chat beyond one command: send and
-//! wait, stop a turn or a tree of delegated tasks, hand in a run's result, settle after the turn
-//! (`ThreadManagementService.ts`). Every change is a command of the dispatcher under the caller's
-//! command id, so a repeated call does its work once. Package M.
+//! wait, stop a turn or a tree of delegated tasks, hand in a run's result, settle after the turn.
+//! Every change is a command of the dispatcher under the caller's command id, so a repeated call
+//! does its work once.
 
 mod background;
 mod error;

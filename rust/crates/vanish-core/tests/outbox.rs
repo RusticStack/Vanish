@@ -1,5 +1,5 @@
 //! Every recorded outbox sequence replayed: each operation gives the same answer and leaves the
-//! same table. Differences from today's outbox that are meant: there is no lease, so no worker id.
+//! same table. Differences that are meant: there is no lease, so no worker id.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use serde_json::{Value, json};

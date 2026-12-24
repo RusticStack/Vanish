@@ -987,7 +987,7 @@ impl SubagentCard {
     }
 }
 
-// Provider failures (`failure.ts`)
+// Provider failures
 
 const MAX_MESSAGE: usize = 4_096;
 const MAX_CODE: usize = 128;

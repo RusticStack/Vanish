@@ -32,11 +32,10 @@ const send = async (app: App, text: string) => {
 live("a message becomes a working line, then an answer under its fold", async () => {
   const app = await chat("chat-command-output");
   await app.waitFor("The command printed one JSON line.", { timeout: 15_000 });
-  const before = app.texts("text:/^Worked for/").length;
   const text = `Hello ${Date.now() % 100_000}`;
   await send(app, text);
   await app.waitFor(text, { timeout: 15_000 });
-  await app.waitUntil(() => app.texts("text:/^Worked for/").length > before, { timeout: 20_000 });
+  await app.waitUntil(() => app.texts("label:Conversation").join("").split(text)[1]?.includes("Worked for") ?? false, { timeout: 20_000 });
   await app.waitFor("label:Conversation >> text:/^Working/", { state: "gone", timeout: 20_000 });
 }, 90_000);
 
@@ -63,10 +62,11 @@ live("a reply says which answer it is to", async () => {
   await app.press(`role:button[Reply to this response] >> nth=${app.count("role:button[Reply to this response]") - 1}`);
   const text = `Why ${Date.now() % 100_000}`;
   await send(app, text);
-  await app.waitFor(`label:Conversation >> text:${text}`, { timeout: 15_000 });
+  // The chip of the reply stands before it.
+  await app.waitFor(`label:Conversation >> text:/${text}$/`, { timeout: 15_000 });
   await app.waitFor("label:Conversation >> text:/^Working/", { timeout: 15_000 });
   await app.waitFor("label:Conversation >> text:/^Working/", { state: "gone", timeout: 20_000 });
-  await app.waitFor("label:Conversation >> label:/^Reply to/");
+  await app.waitFor("label:Go to the response this replies to: The command printed one JSON line.");
 }, 90_000);
 
 live("a chat goes back to before a message, which is a draft again", async () => {
