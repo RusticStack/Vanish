@@ -590,8 +590,8 @@ impl Pump {
         }
         // The provider's programs list a delegated task like any conversation, so a finished one is
         // put away once its parent has the result.
-        let archive =
-            close.reason == Reason::IdleTimeout && self.delivery().await == Some(Delivery::Done);
+        let archive = (close.reason == Reason::IdleTimeout || close.detach)
+            && self.delivery().await == Some(Delivery::Done);
         // The stream is dropped first, so that a bridge writing to it cannot hold up its close.
         drop(self.updates);
         let closing = if archive {
