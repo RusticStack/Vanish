@@ -112,8 +112,12 @@ pub(super) fn normalize(
     let run_ordinals: HashMap<RunId, u64> = events
         .iter()
         .filter_map(|event| match event {
-            DomainEvent::RunCreated(event) => Some((event.payload.id.clone(), event.payload.ordinal)),
-            DomainEvent::RunUpdated(event) => Some((event.payload.id.clone(), event.payload.ordinal)),
+            DomainEvent::RunCreated(event) => {
+                Some((event.payload.id.clone(), event.payload.ordinal))
+            }
+            DomainEvent::RunUpdated(event) => {
+                Some((event.payload.id.clone(), event.payload.ordinal))
+            }
             _ => None,
         })
         .collect();
@@ -178,9 +182,9 @@ fn keep_recorded_answer(conn: &Connection, event: &mut DomainEvent) -> Result<()
             if let Some(OrchestrationV2TurnItem::UserInputRequest(stored)) =
                 reads::turn_item(conn, &item.id)?
             {
-                item.question_answer = stored.question_answer.filter(|answer| {
-                    answer.request_id == item.request_id.as_str()
-                });
+                item.question_answer = stored
+                    .question_answer
+                    .filter(|answer| answer.request_id == item.request_id.as_str());
             }
         }
         _ => {}
@@ -230,7 +234,11 @@ impl Threads {
         conn: &Connection,
         thread_id: &ThreadId,
     ) -> Result<Option<&mut OrchestrationV2AppThread>, Error> {
-        if let Some(index) = self.changed.iter().position(|thread| thread.id == *thread_id) {
+        if let Some(index) = self
+            .changed
+            .iter()
+            .position(|thread| thread.id == *thread_id)
+        {
             return Ok(self.changed.get_mut(index));
         }
         let Some(thread) = reads::thread(conn, thread_id)? else {
@@ -285,7 +293,8 @@ fn apply_one(
         DomainEvent::ThreadCreated(event) => {
             touches = false;
             threads.set(&event.payload);
-            if let Some(OrchestrationV2AppThreadForkedFrom::Run(from)) = &event.payload.forked_from {
+            if let Some(OrchestrationV2AppThreadForkedFrom::Run(from)) = &event.payload.forked_from
+            {
                 forks.push((
                     event.payload.id.clone(),
                     from.thread_id.clone(),
@@ -348,7 +357,9 @@ fn apply_one(
             let task = &event.payload;
             let kept = match task.completion_delivery {
                 Some(_) => None,
-                None => reads::subagent(conn, &task.id)?.and_then(|stored| stored.completion_delivery),
+                None => {
+                    reads::subagent(conn, &task.id)?.and_then(|stored| stored.completion_delivery)
+                }
             };
             match kept {
                 Some(delivery) => {
@@ -579,10 +590,9 @@ fn link_key(host: &str, repository: &str, number: u64) -> (String, String, u64) 
 
 /// Whether the one link older events stored names the same pull request.
 fn linked_matches(linked: &ThreadLinkedPullRequest, updated: &ThreadPullRequestLink) -> bool {
-    let host = linked
-        .url
-        .split_once("://")
-        .map_or("unknown", |(_, rest)| rest.split(['/', '?', '#']).next().unwrap_or("unknown"));
+    let host = linked.url.split_once("://").map_or("unknown", |(_, rest)| {
+        rest.split(['/', '?', '#']).next().unwrap_or("unknown")
+    });
     link_key(host, &linked.repository, linked.number)
         == link_key(&updated.host, &updated.repository, updated.number)
 }
