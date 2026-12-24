@@ -1,14 +1,14 @@
 // Usage: tokens and costs over time, and the limits of each account.
 import { cleanup, effect, Text, untracked, View, type JSX } from "nsh";
 import { registerCommands } from "../../shell/api";
-import { Button, EmptyState, ScrollArea, Skeleton } from "../../ui";
+import { Button, EmptyState, ScrollArea, Skeleton, Tabs } from "../../ui";
 import { AccessQuestion } from "./access";
 import { usage, type UsageStanding } from "./data";
 import { Limits } from "./limits";
 import { ModelDialog } from "./model";
 import { Overview } from "./overview";
 import { PriceDialog } from "./prices";
-import { filter, metric, openModel, openPrices, periods, setDays, setMetric, source, type Metric } from "./state";
+import { days, filter, metric, openModel, openPrices, periods, setDays, setMetric, source, type Days, type Metric } from "./state";
 
 export { UsageBar } from "./bar";
 
@@ -25,6 +25,23 @@ function Loading() {
       </View>
       <Skeleton class="h-12 w-full" />
       <Skeleton class="h-40 w-full" />
+    </View>
+  );
+}
+
+/** Which stretch of time, above what it changes. */
+function Range(props: { shown: string }) {
+  return (
+    <View class="mb-6 flex-row flex-wrap items-center gap-2">
+      <Tabs
+        variant="segmented"
+        accessibilityLabel="Time"
+        tabs={periods.map((period) => ({ value: String(period.days), label: period.label }))}
+        value={String(days())}
+        onChange={(next) => setDays(Number(next) as Days)}
+      />
+      <Text class="min-w-0 flex-1 truncate pl-1 text-xs text-muted-foreground">{props.shown}</Text>
+      <Button size="compact" variant="ghost-muted" icon="sliders-horizontal" label="Model prices" onPress={() => openPrices.set({ model: "" })} />
     </View>
   );
 }
@@ -68,6 +85,7 @@ export function UsagePage() {
     const now = limits() ? own.limits().standing : own.report().standing;
     return now === "shown" && limits() && own.limits().accounts.length === 0 ? "nothing" : now;
   };
+  const ranged = () => !limits() && ["shown", "loading", "failed"].includes(standing());
   const what = () => (limits() ? "limits" : "usage");
   const page = (state: UsageStanding | "access" | "nothing"): JSX.Element => {
     switch (state) {
@@ -106,6 +124,9 @@ export function UsagePage() {
     <View class="min-h-0 flex-1">
       <ScrollArea contentClass="px-6 pb-12 pt-6">
         <View class="mx-auto w-full max-w-240">
+          <If when={ranged()}>
+            <Range shown={own.report().window} />
+          </If>
           <Each of={[standing()]} key={(state) => state}>
             {(state) => page(untracked(state))}
           </Each>

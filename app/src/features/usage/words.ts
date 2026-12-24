@@ -73,7 +73,7 @@ export function pace(window: UsageLimitWindow, now: number): "ahead" | "on" | "u
   return gap > 5 ? "ahead" : gap < -5 ? "under" : "on";
 }
 
-export const paceWords = { ahead: "Faster than its time", on: "On pace", under: "Slower than its time" };
+export const paceWords = { ahead: "Ahead of pace", on: "On pace", under: "Under pace" };
 
 /** The driver of an account, when it is one with a mark of its own. */
 export function providerOf(driver: string | null | undefined): UsageProvider | null {

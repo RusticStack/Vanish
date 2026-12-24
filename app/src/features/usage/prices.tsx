@@ -25,8 +25,9 @@ interface Line {
   removed: boolean;
 }
 
-const NAME = "min-w-0 flex-[2]";
-const CELL = "min-w-0 flex-1";
+// The heads and the fields below them are boxes of the same shares, so they line up.
+const NAME = "min-w-0 flex-[7]";
+const CELL = "min-w-0 flex-[4]";
 
 function PriceTable(props: { model: string; close: () => void }) {
   let ids = 0;
@@ -117,10 +118,18 @@ function PriceTable(props: { model: string; close: () => void }) {
       </View>
       <If when={lines().length > 0} else={<Text class="py-8 text-center text-sm text-muted-foreground">Every model has its automatic price.</Text>}>
         <View class="flex-row gap-2 border-b border-border pb-2 pr-8">
-          <Text class={`${NAME} text-xs text-muted-foreground`}>Model</Text>
-          <Text class={`${NAME} text-xs text-muted-foreground`}>Map to</Text>
+          <View class={NAME}>
+            <Text class="text-xs text-muted-foreground">Model</Text>
+          </View>
+          <View class={NAME}>
+            <Text class="text-xs text-muted-foreground">Map to</Text>
+          </View>
           <Each of={rates} key={(rate) => rate.field}>
-            {(rate) => <Text class={`${CELL} text-xs text-muted-foreground`}>{rate().label}</Text>}
+            {(rate) => (
+              <View class={CELL}>
+                <Text class="truncate text-xs text-muted-foreground">{rate().label}</Text>
+              </View>
+            )}
           </Each>
         </View>
         <ScrollArea class="min-h-0 shrink" contentClass="gap-2 pb-1">
@@ -130,26 +139,31 @@ function PriceTable(props: { model: string; close: () => void }) {
               return (
                 <View class="gap-1" onFocusIn={() => typing.set(one().id)} onFocusOut={() => typing() === one().id && typing.set(null)}>
                   <View class="min-h-7 flex-row items-center gap-2">
-                    <If
-                      when={!one().known}
-                      else={<Text class={`${NAME} text-sm ${one().removed ? "text-muted-foreground line-through" : "text-foreground"}`}>{one().price.model}</Text>}
-                    >
-                      <Input class={NAME} size="compact" accessibilityLabel="New model ID" placeholder="Model ID" value={one().price.model} autoFocus={untracked(() => !one().price.model)} disabled={saving()} onChange={(model) => change(one(), { model })} />
-                    </If>
-                    <If when={!one().removed} else={<Text class="min-w-0 flex-[6] text-sm text-muted-foreground">Automatic pricing after saving</Text>}>
-                      <Input class={NAME} size="compact" accessibilityLabel={`Map ${name()} to model`} placeholder="Optional" value={one().price.countsAs} disabled={saving()} onChange={(countsAs) => change(one(), { countsAs })} />
-                      <If when={!one().price.countsAs.trim()} else={<Text class="min-w-0 flex-[4] truncate text-sm text-muted-foreground">{`Counted as ${one().price.countsAs.trim()}`}</Text>}>
+                    <View class={NAME}>
+                      <If
+                        when={!one().known}
+                        else={<Text class={`text-sm ${one().removed ? "text-muted-foreground line-through" : "text-foreground"}`}>{one().price.model}</Text>}
+                      >
+                        <Input size="compact" accessibilityLabel="New model ID" placeholder="Model ID" value={one().price.model} autoFocus={untracked(() => !one().price.model)} disabled={saving()} onChange={(model) => change(one(), { model })} />
+                      </If>
+                    </View>
+                    <If when={!one().removed} else={<Text class="min-w-0 flex-[23] text-sm text-muted-foreground">Automatic pricing after saving</Text>}>
+                      <View class={NAME}>
+                        <Input size="compact" accessibilityLabel={`Map ${name()} to model`} placeholder="Optional" value={one().price.countsAs} disabled={saving()} onChange={(countsAs) => change(one(), { countsAs })} />
+                      </View>
+                      <If when={!one().price.countsAs.trim()} else={<Text class="min-w-0 flex-[16] truncate text-sm text-muted-foreground">{`Counted as ${one().price.countsAs.trim()}`}</Text>}>
                         <Each of={rates} key={(rate) => rate.field}>
                           {(rate) => (
-                            <Input
-                              class={CELL}
-                              size="compact"
-                              accessibilityLabel={`${rate().label} price for ${name()}`}
-                              placeholder={rate().optional ? "Input rate" : "0.00"}
-                              value={one().price[rate().field]}
-                              disabled={saving()}
-                              onChange={(text) => change(one(), { [rate().field]: text })}
-                            />
+                            <View class={CELL}>
+                              <Input
+                                size="compact"
+                                accessibilityLabel={`${rate().label} price for ${name()}`}
+                                placeholder={rate().optional ? "Input" : "0.00"}
+                                value={one().price[rate().field]}
+                                disabled={saving()}
+                                onChange={(text) => change(one(), { [rate().field]: text })}
+                              />
+                            </View>
                           )}
                         </Each>
                       </If>

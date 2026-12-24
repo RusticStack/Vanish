@@ -45,6 +45,7 @@ export function ModelDialog(props: { source: UsageSource; metric: "cost" | "toke
     return wanted ? props.source.report().models.find((one) => one.provider === wanted.provider && one.model === wanted.model) : undefined;
   });
   const own = computed(() => (row() ? props.source.model(row()!.provider, row()!.model) : null));
+  const unpriced = computed(() => (row()?.unpricedTokens ?? 0) > 0);
   const share = () => {
     const all = props.source.report().totals.cost;
     const cost = row()?.cost;
@@ -59,7 +60,7 @@ export function ModelDialog(props: { source: UsageSource; metric: "cost" | "toke
       size="xl"
       title={row()?.model ?? ""}
       footer={
-        <If when={(row()?.unpricedTokens ?? 0) > 0}>
+        unpriced() ? (
           <View class="min-w-0 flex-1 flex-row items-center gap-3">
             <Text class="min-w-0 flex-1 text-xs text-muted-foreground">{`${tokens(row()?.unpricedTokens ?? 0)} tokens have no known price`}</Text>
             <Button
@@ -72,7 +73,7 @@ export function ModelDialog(props: { source: UsageSource; metric: "cost" | "toke
               }
             />
           </View>
-        </If>
+        ) : undefined
       }
     >
       <If when={row()}>

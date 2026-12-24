@@ -1,15 +1,26 @@
 // What the bar above the Usage page shows: whose usage, how long, and which side of it.
-import { Text, View } from "nsh";
-import { shortcutFor } from "../../shell/api";
-import { Button, Checkbox, Popover, ProviderIcon, providerLabels, Tabs } from "../../ui";
+import { signal, Text, View } from "nsh";
+import { Button, Checkbox, Popover, ProviderIcon, providerLabels, Tabs, type IconName } from "../../ui";
 import type { UsageServer } from "./data";
-import { allProviders, days, hidden, metric, openPrices, periods, servers, setDays, setHidden, setMetric, source, type Days, type Metric } from "./state";
+import { allProviders, hidden, metric, servers, setHidden, setMetric, source, type Metric } from "./state";
 
 const Slash = () => <Text class="text-sm text-muted-foreground">/</Text>;
 
 const tones = { ready: "text-muted-foreground", busy: "text-info-foreground", trouble: "text-destructive-foreground" };
 
-function Environments() {
+/** Opens a filter: with what it is set to, or in a narrow bar with an icon. */
+function Filter(props: { small: boolean; icon: IconName; name: string; value: string }) {
+  return (
+    <If
+      when={props.small}
+      else={<Button size="sm" variant="ghost" trailingIcon="chevron-down" label={props.value} accessibilityLabel={`${props.name}: ${props.value}`} />}
+    >
+      <Button size="icon-sm" variant="ghost" icon={props.icon} accessibilityLabel={`${props.name}: ${props.value}`} hint={props.value} />
+    </If>
+  );
+}
+
+function Environments(props: { small: boolean }) {
   const all = (): readonly UsageServer[] => (metric() === "limits" ? source()?.limits().servers : source()?.report().servers) ?? [];
   const picked = (key: string) => servers()?.includes(key) ?? true;
   const some = () => all().filter((server) => picked(server.key));
@@ -23,7 +34,7 @@ function Environments() {
     servers.set(next.length === all().length ? null : next);
   };
   return (
-    <Popover width="md" padding="compact" align="start" trigger={<Button size="sm" variant="ghost" trailingIcon="chevron-down" label={label()} accessibilityLabel={`Environments: ${label()}`} />}>
+    <Popover width="md" padding="compact" align="start" trigger={<Filter small={props.small} icon="server" name="Environments" value={label()} />}>
       <View class="gap-1">
         <If when={all().length > 1}>
           <Checkbox class="min-h-7" label="All environments" checked={some().length === all().length} indeterminate={some().length > 0 && some().length < all().length} onChange={(on) => servers.set(on ? null : [])} />
@@ -45,14 +56,14 @@ function Environments() {
   );
 }
 
-function Providers() {
+function Providers(props: { small: boolean }) {
   const shown = () => allProviders.filter((provider) => !hidden().includes(provider));
   const label = () => {
     if (shown().length === allProviders.length) return "All providers";
     return shown().length === 1 ? providerLabels[shown()[0]!] : shown().length === 0 ? "No providers" : `${shown().length} providers`;
   };
   return (
-    <Popover width="sm" padding="compact" align="start" trigger={<Button size="sm" variant="ghost" trailingIcon="chevron-down" label={label()} accessibilityLabel={`Providers: ${label()}`} />}>
+    <Popover width="sm" padding="compact" align="start" trigger={<Filter small={props.small} icon="bot" name="Providers" value={label()} />}>
       <View class="gap-1">
         <Each of={allProviders} key={(provider) => provider}>
           {(provider) => (
@@ -72,29 +83,29 @@ function Providers() {
   );
 }
 
+// Below this width the filters are icons.
+const ROOMY = 600;
+
 export function UsageBar() {
+  const width = signal(ROOMY);
+  const small = () => width() < ROOMY;
   const limits = () => metric() === "limits";
   const busy = () => (limits() ? source()?.limits().busy : source()?.report().standing === "loading" || source()?.report().partial) ?? false;
   const refresh = () => (limits() ? "Refresh limits" : "Refresh usage");
   return (
-    <View class="min-w-0 flex-1 flex-row items-center gap-2">
+    <View class="min-w-0 flex-1 flex-row items-center gap-2" onLayout={(event) => width.set(event.bounds.size.width)}>
       <Text class="shrink-0 text-sm font-semibold text-foreground" role="header">
         Usage
       </Text>
-      <Slash />
-      <Environments />
-      <Slash />
-      <Providers />
-      <View class="flex-1" />
-      <If when={!limits()}>
-        <Tabs
-          variant="segmented"
-          accessibilityLabel="Time"
-          tabs={periods.map((period) => ({ value: String(period.days), label: period.label }))}
-          value={String(days())}
-          onChange={(next) => setDays(Number(next) as Days)}
-        />
+      <If when={!small()}>
+        <Slash />
       </If>
+      <Environments small={small()} />
+      <If when={!small()}>
+        <Slash />
+      </If>
+      <Providers small={small()} />
+      <View class="flex-1" />
       <Tabs
         variant="segmented"
         accessibilityLabel="What to show"
@@ -102,10 +113,7 @@ export function UsageBar() {
         value={metric()}
         onChange={(next) => setMetric(next as Metric)}
       />
-      <If when={!limits()}>
-        <Button size="icon-sm" variant="ghost" icon="sliders-horizontal" accessibilityLabel="Model prices" hint="Model prices" onPress={() => openPrices.set({ model: "" })} />
-      </If>
-      <Button size="icon-sm" variant="ghost" icon="refresh-cw" accessibilityLabel={refresh()} hint={refresh()} keys={shortcutFor("usage.refresh")} loading={busy()} onPress={() => source()?.refresh()} />
+      <Button size="icon-sm" variant="ghost" icon="refresh-cw" accessibilityLabel={refresh()} hint={refresh()} loading={busy()} onPress={() => source()?.refresh()} />
     </View>
   );
 }
