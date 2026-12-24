@@ -24,6 +24,7 @@ mod computers;
 mod connections;
 mod dev_servers;
 mod editors;
+mod elsewhere;
 mod family;
 mod files;
 mod git;
@@ -80,6 +81,7 @@ fn native(registry: &mut Registry) {
         .module::<prompt_links::PromptLinks>()
         .module::<editors::Editors>()
         .module::<new_project::NewProjects>()
+        .module::<elsewhere::Elsewhere>()
         .module::<pull_request::PullRequestChats>()
         .class::<new_project::ProjectClones>()
         .module::<sidebar::Sidebar>()

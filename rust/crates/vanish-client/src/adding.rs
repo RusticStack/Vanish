@@ -186,6 +186,18 @@ pub fn start(base: &str) -> String {
     }
 }
 
+/// The folder of a project below the root of its repository, with `/` between the names. None when
+/// the project is the whole repository.
+#[must_use]
+pub fn below(root: &str, folder: &str) -> Option<String> {
+    let (root, mut folder) = (read(root)?, read(folder)?);
+    let names = folder
+        .parts
+        .split_off(root.parts.len().min(folder.parts.len()));
+    let is_below = !names.is_empty() && same(&root.to_string(), &folder.to_string());
+    is_below.then(|| names.join("/"))
+}
+
 /// The folders whose name begins with, or else contains, what was typed. Those that begin with a
 /// dot show when a dot was typed.
 #[must_use]
@@ -266,6 +278,73 @@ pub fn repository(typed: &str) -> Result<Repository, String> {
         address: typed.to_owned(),
         name: name.to_owned(),
     })
+}
+
+/// The address of a repository that a folder was cloned from, for a clone on another computer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Remote {
+    /// Without a login.
+    pub address: String,
+    /// Its addresses over SSH and HTTPS, if it is on GitHub.
+    pub ways: Option<[String; 2]>,
+}
+
+/// Reads the address in the settings of a repository.
+#[must_use]
+pub fn remote(address: &str) -> Remote {
+    let address = address.trim();
+    let web = ["https://", "http://"]
+        .iter()
+        .find_map(|scheme| Some((scheme, address.strip_prefix(scheme)?)));
+    let address = web.map_or_else(
+        || address.to_owned(),
+        |(scheme, rest)| {
+            let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+            let host = host.rsplit('@').next().unwrap_or(host);
+            format!("{scheme}{host}{path}")
+        },
+    );
+    let on_github = [
+        "https://github.com/",
+        "http://github.com/",
+        "ssh://git@github.com/",
+        "ssh://git@github.com:22/",
+        "git@github.com:",
+    ];
+    let path = on_github.iter().find_map(|site| {
+        let path = address.strip_prefix(site)?.trim_matches('/');
+        (!path.is_empty()).then_some(path)
+    });
+    let ways = path.map(|path| {
+        [
+            format!("git@github.com:{path}"),
+            format!("https://github.com/{path}"),
+        ]
+    });
+    Remote { address, ways }
+}
+
+/// The most a file can hold that goes along to another computer: a server sends no more of one.
+const FILE_LIMIT: u64 = 1024 * 1024;
+
+/// How large a file is, or that it is too large to go along to another computer.
+///
+/// # Errors
+/// The text to show for a file that is too large.
+pub fn file_size(bytes: u64) -> Result<String, String> {
+    if bytes > FILE_LIMIT {
+        return Err("Over 1 MB".to_owned());
+    }
+    Ok(crate::panel::machine::bytes(bytes))
+}
+
+/// Whether a file that Git ignores is wanted on nearly every other computer: the variables a
+/// program is started with.
+#[must_use]
+pub fn is_wanted_elsewhere(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let more = name.strip_prefix(".env.");
+    matches!(name, ".env" | ".envrc" | ".dev.vars") || more.is_some_and(|rest| !rest.is_empty())
 }
 
 /// The folders ghq clones an address into, such as `github.com`, `acme`, `harbor`. None for a
@@ -402,6 +481,38 @@ mod tests {
         assert_eq!(start("code"), "~/code/");
         assert_eq!(start("D:\\code"), "D:\\code\\");
         assert_eq!(inside("D:\\code\\", "app"), "D:\\code\\app");
+    }
+
+    #[test]
+    fn a_project_goes_to_another_computer_by_the_address_of_its_repository() {
+        let github = Some([
+            "git@github.com:acme/harbor.git".to_owned(),
+            "https://github.com/acme/harbor.git".to_owned(),
+        ]);
+        for address in [
+            "https://me:key@github.com/acme/harbor.git",
+            "ssh://git@github.com:22/acme/harbor.git",
+            "git@github.com:acme/harbor.git",
+        ] {
+            let remote = remote(address);
+            assert_eq!(remote.ways, github, "{address}");
+            assert!(!remote.address.contains("key"));
+        }
+        // Another host may serve one of the two only.
+        let own = remote("https://me@git.acme.dev/harbor");
+        assert_eq!(own.address, "https://git.acme.dev/harbor");
+        assert_eq!(own.ways, None);
+
+        let part = Some("apps/web".to_owned());
+        assert_eq!(below("C:/work/harbor", "c:\\work\\harbor\\apps\\web"), part);
+        assert_eq!(below("/srv/harbor/", "/srv/harbor"), None);
+        assert_eq!(below("/srv/harbor", "/srv/harbor-api/web"), None);
+        assert_eq!(below("/srv/harbor", "/srv"), None);
+
+        assert!(is_wanted_elsewhere("apps/web/.env.local"));
+        assert!(!is_wanted_elsewhere("notes/.environment"));
+        assert!(file_size(FILE_LIMIT).is_ok());
+        assert!(file_size(FILE_LIMIT + 1).is_err());
     }
 
     #[test]
