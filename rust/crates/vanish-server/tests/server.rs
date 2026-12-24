@@ -462,3 +462,74 @@ fn measure() {
     std::thread::sleep(Duration::from_secs(60));
     println!("ended after {:?}", program.end());
 }
+
+/// A chat made the ordinary way keeps the id Codex gave its thread, so that the first message after
+/// a restart resumes it.
+#[cfg(debug_assertions)]
+#[test]
+fn a_codex_chat_is_resumed_after_a_restart() {
+    let folders = Folders::new();
+    let (project, log) = (folders.path("project"), folders.path("log"));
+    fakes::install_vendors(folders.root.path(), &log);
+    let start = || {
+        folders.start_with(|command| {
+            command
+                .env_remove("VANISH_REPLAY")
+                .env("VANISH_FAKE_PROGRAMS", folders.root.path());
+        })
+    };
+    // The chat's provider threads and finished answers, once there are `count` of the latter.
+    let answered = |peer: &Peer, count: usize| {
+        let began = Instant::now();
+        loop {
+            let chat = peer.call::<m::GetThreadProjection>(json!({ "threadId": "thread-one" }));
+            let chat = chat.unwrap();
+            let runs = chat["runs"].as_array().unwrap();
+            if runs.len() == count && runs.iter().all(|run| run["status"] == "completed") {
+                return chat["providerThreads"].clone();
+            }
+            let patient = began.elapsed() < Duration::from_secs(120);
+            assert!(patient, "{chat:#}\n{}", std::fs::read_to_string(&log).unwrap());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+
+    let program = start();
+    let peer = Peer::connect(&program);
+    peer.create_project(&project);
+    peer.create_chat_with(&json!({ "instanceId": "codex", "model": "gpt-test" }));
+    peer.say("Hello");
+    let first = answered(&peer, 1);
+    let native = first[0]["nativeThreadRef"]["nativeId"].clone();
+    assert!(native.is_string(), "{first:#}");
+    program.end();
+
+    let program = start();
+    let peer = Peer::connect(&program);
+    peer.call::<m::DispatchCommand>(json!({
+        "type": "message.dispatch",
+        "commandId": "command:again",
+        "createdBy": "user",
+        "creationSource": "web",
+        "threadId": "thread-one",
+        "messageId": "message-two",
+        "text": "Hello again",
+        "attachments": [],
+        "dispatchMode": { "type": "start_immediately" },
+    }))
+    .unwrap();
+    let second = answered(&peer, 2);
+    program.end();
+
+    assert_eq!(second.as_array().unwrap().len(), 1, "{second:#}");
+    assert_eq!(second[0]["nativeThreadRef"]["nativeId"], native);
+    let log = std::fs::read_to_string(&log).unwrap();
+    let opened: Vec<(Value, Value)> = log
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|entry| entry["method"].as_str().is_some_and(|name| name.starts_with("thread/")))
+        .map(|entry| (entry["method"].clone(), entry["session"].clone()))
+        .collect();
+    let started = (json!("thread/start"), Value::Null);
+    assert_eq!(opened, [started, (json!("thread/resume"), native)], "{log}");
+}
