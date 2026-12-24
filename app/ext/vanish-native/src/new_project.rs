@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use nsh_core::prelude::*;
@@ -87,7 +88,7 @@ pub enum ProjectCloneState {
     Cancelled,
 }
 
-fn connected(server: &ServerKey) -> Result<(Rc<Client>, std::sync::Arc<ServerSnapshot>), String> {
+fn connected(server: &ServerKey) -> Result<(Arc<Client>, Arc<ServerSnapshot>), String> {
     let client = live::client().ok_or("Not connected to a server.")?;
     let snapshot = client.server(server).ok_or("Not connected to a server.")?;
     Ok((client, snapshot))

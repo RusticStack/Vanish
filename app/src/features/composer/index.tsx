@@ -19,6 +19,7 @@ import {
   shortcutFor,
   type ChatProps,
 } from "../../shell/api";
+import { scrollChat } from "../../shell/chat-scroll";
 import { BranchNotice } from "../../shell/git";
 import { AddSecretDialog } from "./add-secret";
 import { AttachmentStrip } from "./attachments";
@@ -382,6 +383,7 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
                   question()?.typed(typed);
                 }}
                 onEnter={onEnter}
+                onScrollChat={(to) => scrollChat(target.chat, to)}
                 onLeave={(step) => {
                   if (step === 1) afterField?.focus();
                   else if (card) card.focus();
