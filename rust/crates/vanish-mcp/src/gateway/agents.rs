@@ -212,12 +212,15 @@ fn of_codex(name: &str, entry: &Map<String, Value>) -> Option<Found> {
     })
 }
 
+/// Reads one entry of a file: its name and its fields.
+type Read = fn(&str, &Map<String, Value>) -> Option<Found>;
+
 fn servers_in(content: &str, format: ConfigFormat) -> Vec<Found> {
     let file: Option<Value> = match format {
         ConfigFormat::Json => serde_json::from_str(content).ok(),
         ConfigFormat::Toml => toml::from_str(content).ok(),
     };
-    let (key, read): (_, fn(&str, &Map<String, Value>) -> Option<Found>) = match format {
+    let (key, read): (_, Read) = match format {
         ConfigFormat::Json => ("mcpServers", of_json),
         ConfigFormat::Toml => ("mcp_servers", of_codex),
     };

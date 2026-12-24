@@ -70,12 +70,6 @@ const DIFFERENT: &[(&str, &[usize], &str, &str)] = &[
     ),
     (
         "launch",
-        &[5],
-        "$.answer.body.status",
-        "how far the start is when the answer is made",
-    ),
-    (
-        "launch",
         &[14],
         "$.answer.body.",
         "a signed address with its time",
@@ -376,6 +370,28 @@ async fn replay(scenario: &str, twice: bool) {
                         .cloned()
                         .unwrap_or_else(|| text.to_owned())
                 });
+                // The recorded preparation of an earlier launch was over before this answer.
+                let mut before = commands(&step["did"], &plain, &mut seen.clone());
+                before.retain(|command| {
+                    let id = command.split(' ').next().unwrap_or_default();
+                    let launch: Vec<&str> = id.split(':').take(3).collect();
+                    is_later(id) && known.contains(&launch.join(":"))
+                });
+                let over = async {
+                    loop {
+                        let sent = world.commands().await;
+                        let is_sent = |command: &String| {
+                            let id = command.split(' ').next().unwrap_or_default();
+                            sent.iter().any(|(one, _)| plain.text(one, true) == id)
+                        };
+                        if before.iter().all(is_sent) {
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                };
+                let over = tokio::time::timeout(Duration::from_secs(60), over).await;
+                assert!(over.is_ok(), "{at}: never came: {before:?}");
                 let token = token(step["as"].as_str().unwrap());
                 let reply = world.client.call(&token, &headers, tool, &arguments).await;
                 let message = reply.message();
