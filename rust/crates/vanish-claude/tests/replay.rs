@@ -682,7 +682,11 @@ async fn a_prompt_is_reported_read_once() {
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
         .filter(|entry| entry["frame"]["type"] == "prompt.offer")
-        .filter_map(|entry| entry["frame"]["message"]["uuid"].as_str().map(str::to_owned))
+        .filter_map(|entry| {
+            entry["frame"]["message"]["uuid"]
+                .as_str()
+                .map(str::to_owned)
+        })
         .collect();
     assert!(!sent.is_empty());
     let read: Vec<(String, bool)> = sent.into_iter().map(|uuid| (uuid, true)).collect();

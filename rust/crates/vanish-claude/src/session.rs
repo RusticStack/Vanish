@@ -210,6 +210,13 @@ impl Session {
         }
     }
 
+    /// Whether this program names the prompt a frame answers before the turn's result, so that
+    /// frames of other turns can be told apart as they arrive.
+    #[must_use]
+    pub fn echoes_prompts_early(&self) -> bool {
+        self.translator.echoes_early()
+    }
+
     /// Sends a user message built with [`crate::message::UserMessage`].
     ///
     /// # Errors
