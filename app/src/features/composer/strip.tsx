@@ -116,7 +116,7 @@ function MachineMenu(props: { target: Target; data: Composing; onClosed: () => v
 }
 
 /** Under a chat that has begun it only names the place; the branch can still change. */
-export function Strip(props: { target: Target; data: Composing; several: boolean; onClosed: () => void }) {
+export function Strip(props: { target: Target; data: Composing; several: boolean; words: boolean; onClosed: () => void }) {
   const { chat, server } = props.target;
   const projectId = () => (chat ? (findThread(chat)?.projectId ?? null) : props.target.projectId);
   const machine = () => (props.data.machines().length > 1 ? props.data.machines().find((one) => one.server === server) : undefined);
@@ -145,7 +145,7 @@ export function Strip(props: { target: Target; data: Composing; several: boolean
       </If>
       <View class="flex-1" />
       <If when={projectId()}>{(project) => <BranchPicker chat={chat} server={server} projectId={project()} layout="composer" onClose={props.onClosed} />}</If>
-      {chat ? null : <PermissionMenu data={props.data} size="xs" disabled={false} onClosed={props.onClosed} />}
+      {chat ? null : <PermissionMenu data={props.data} size="xs" words={props.words} disabled={false} onClosed={props.onClosed} />}
     </View>
   );
 }

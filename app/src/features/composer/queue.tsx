@@ -1,13 +1,13 @@
 // The messages that wait for the turn to end, and the goal the agent works toward.
 import { signal, Text, View } from "nsh";
-import { Button, cx, Icon, onPhone, ScrollArea, tooltip } from "../../ui";
+import { Button, cx, Icon, Menu, onPhone, ScrollArea, tooltip } from "../../ui";
 import { attempt, shortcutFor } from "../../shell/api";
 import { editSchedule } from "../../shell/schedules";
 import type { Composing, Goal, Notice, QueuedMessage } from "./data";
 
 const FOLDED = 2;
 
-function QueueRow(props: { message: QueuedMessage; server: string; first: boolean; last: boolean; editing: boolean; editable: boolean; disabled: boolean; onMove: (step: 1 | -1) => void; onSend: () => void; onEdit: () => void; onRemove: () => void }) {
+function QueueRow(props: { message: QueuedMessage; server: string; first: boolean; last: boolean; editing: boolean; editable: boolean; brief: boolean; disabled: boolean; onMove: (step: 1 | -1) => void; onSend: () => void; onEdit: () => void; onRemove: () => void }) {
   const over = signal(false);
   const actions = () => over() || props.editing || props.first;
   return (
@@ -29,36 +29,57 @@ function QueueRow(props: { message: QueuedMessage; server: string; first: boolea
       <If when={props.message.attachments.length > 0}>
         <Text class="shrink-0 text-xs text-muted-foreground">{`${props.message.attachments.length} ${props.message.attachments.length === 1 ? "file" : "files"}`}</Text>
       </If>
-      <If when={props.editing}><Text class="shrink-0 text-xs text-muted-foreground">Editing below</Text></If>
-      {/* Kept in place, so that a row does not jump under the pointer. */}
-      <View class={cx("shrink-0 flex-row items-center", !actions() && "opacity-0")}>
-        <If when={props.message.automation}>
-          {(task) => <Button variant="ghost-muted" size="icon-xs" icon="calendar-clock" accessibilityLabel="Open the scheduled task" hint="Open the scheduled task" onPress={() => editSchedule(props.server, task())} />}
-        </If>
-        {props.first && props.last ? null : (
-          <>
-            <Button variant="ghost-muted" size="icon-xs" icon="chevron-up" accessibilityLabel="Move up" hint="Move up" disabled={props.disabled || props.first} onPress={() => props.onMove(-1)} />
-            <Button variant="ghost-muted" size="icon-xs" icon="chevron-down" accessibilityLabel="Move down" hint="Move down" disabled={props.disabled || props.last} onPress={() => props.onMove(1)} />
-          </>
-        )}
-        <Button
-          variant="ghost-muted"
-          size="icon-xs"
-          icon="arrow-up"
-          accessibilityLabel="Send now"
-          hint={props.message.held ?? "Send into the running turn"}
-          keys={props.first && !props.message.held ? shortcutFor("thread.steerQueuedMessage") : undefined}
-          disabled={props.disabled || props.message.held !== null}
-          onPress={props.onSend}
+      <If when={props.editing && !props.brief}><Text class="shrink-0 text-xs text-muted-foreground">Editing below</Text></If>
+      <If
+        when={props.brief}
+        else={
+          // Kept in place, so that a row does not jump under the pointer.
+          <View class={cx("shrink-0 flex-row items-center", !actions() && "opacity-0")}>
+            <If when={props.message.automation}>
+              {(task) => <Button variant="ghost-muted" size="icon-xs" icon="calendar-clock" accessibilityLabel="Open the scheduled task" hint="Open the scheduled task" onPress={() => editSchedule(props.server, task())} />}
+            </If>
+            {props.first && props.last ? null : (
+              <>
+                <Button variant="ghost-muted" size="icon-xs" icon="chevron-up" accessibilityLabel="Move up" hint="Move up" disabled={props.disabled || props.first} onPress={() => props.onMove(-1)} />
+                <Button variant="ghost-muted" size="icon-xs" icon="chevron-down" accessibilityLabel="Move down" hint="Move down" disabled={props.disabled || props.last} onPress={() => props.onMove(1)} />
+              </>
+            )}
+            <Button
+              variant="ghost-muted"
+              size="icon-xs"
+              icon="arrow-up"
+              accessibilityLabel="Send now"
+              hint={props.message.held ?? "Send into the running turn"}
+              keys={props.first && !props.message.held ? shortcutFor("thread.steerQueuedMessage") : undefined}
+              disabled={props.disabled || props.message.held !== null}
+              onPress={props.onSend}
+            />
+            <Button variant="ghost-muted" size="icon-xs" icon="pencil" accessibilityLabel="Edit" hint={props.editable || props.editing ? "Edit in the message field" : "Save or cancel the message you are editing first"} keys={props.last ? shortcutFor("thread.editQueuedMessage") : undefined} disabled={props.disabled || !props.editable} onPress={props.onEdit} />
+            <Button variant="ghost-muted" size="icon-xs" icon="x" accessibilityLabel="Remove from queue" hint="Remove from queue" disabled={props.disabled} onPress={props.onRemove} />
+          </View>
+        }
+      >
+        <Menu
+          align="end"
+          items={[
+            ...(props.first && props.last ? [] : [
+              { label: "Move up", icon: "chevron-up", disabled: props.disabled || props.first, onSelect: () => props.onMove(-1) },
+              { label: "Move down", icon: "chevron-down", disabled: props.disabled || props.last, onSelect: () => props.onMove(1) },
+            ] as const),
+            { label: "Send now", icon: "arrow-up", disabled: props.disabled || props.message.held !== null, onSelect: props.onSend },
+            { label: "Edit", icon: "pencil", disabled: props.disabled || !props.editable, onSelect: props.onEdit },
+            !!props.message.automation && { label: "Open the scheduled task", icon: "calendar-clock", onSelect: () => editSchedule(props.server, props.message.automation!) },
+            { label: "Remove from queue", icon: "x", disabled: props.disabled, onSelect: props.onRemove },
+          ]}
+          trigger={<Button variant="ghost-muted" size="icon-xs" icon="ellipsis" accessibilityLabel="Actions" />}
         />
-        <Button variant="ghost-muted" size="icon-xs" icon="pencil" accessibilityLabel="Edit" hint={props.editable || props.editing ? "Edit in the message field" : "Save or cancel the message you are editing first"} keys={props.last ? shortcutFor("thread.editQueuedMessage") : undefined} disabled={props.disabled || !props.editable} onPress={props.onEdit} />
-        <Button variant="ghost-muted" size="icon-xs" icon="x" accessibilityLabel="Remove from queue" hint="Remove from queue" disabled={props.disabled} onPress={props.onRemove} />
-      </View>
+      </If>
     </View>
   );
 }
 
-export function Queue(props: { data: Composing; server: string; editing: string | null; onEdit: (message: QueuedMessage) => void }) {
+/** `brief`: a row has one menu instead of its buttons. */
+export function Queue(props: { data: Composing; server: string; editing: string | null; brief: boolean; onEdit: (message: QueuedMessage) => void }) {
   const all = signal(false);
   const busy = signal(false);
   const messages = () => props.data.queue();
@@ -89,6 +110,7 @@ export function Queue(props: { data: Composing; server: string; editing: string 
                   last={index() === messages().length - 1}
                   editing={props.editing === message().runId}
                   editable={props.editing === null}
+                  brief={props.brief}
                   disabled={busy() || message().saving || !props.data.connected()}
                   onMove={(step) => move(index(), step)}
                   onSend={() => void run("Could not send the message", () => props.data.sendQueued(message().runId))}
@@ -107,7 +129,8 @@ export function Queue(props: { data: Composing; server: string; editing: string 
   );
 }
 
-export function GoalLine(props: { data: Composing }) {
+/** `brief`: without how far it is, which its description tells too. */
+export function GoalLine(props: { data: Composing; brief: boolean }) {
   const goal = (): Goal | null => props.data.goal();
   return (
     <If when={goal()}>
@@ -115,10 +138,10 @@ export function GoalLine(props: { data: Composing }) {
         <View class="mx-5.5 min-h-9 flex-row items-center gap-2 rounded-t-2xl border border-b-0 border-border bg-card px-3" role="group" accessible={false} accessibilityLabel={`${shown().title}: ${shown().objective}`} testID="goal">
           <Icon name="target" size="sm" tone={shown().active ? "primary" : "muted"} />
           <Text class="shrink-0 text-sm font-medium text-foreground">{shown().title}</Text>
-          <Text class="min-w-0 flex-1 truncate text-sm text-muted-foreground" tooltip={tooltip(shown().objective, undefined, "top")}>
+          <Text class="min-w-0 flex-1 truncate text-sm text-muted-foreground" tooltip={tooltip([shown().objective, props.brief && shown().progress].filter(Boolean).join("\n"), undefined, "top")}>
             {shown().objective}
           </Text>
-          <If when={shown().progress}><Text class="shrink-0 text-xs text-muted-foreground">{shown().progress}</Text></If>
+          <If when={!props.brief && shown().progress}><Text class="shrink-0 text-xs text-muted-foreground">{shown().progress}</Text></If>
           <If when={shown().canResume}>
             <Button variant="ghost-muted" size="xs" label="Resume" onPress={() => void attempt("Could not resume the goal", props.data.setGoal("resume"))} />
           </If>
