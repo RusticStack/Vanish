@@ -70,14 +70,15 @@ export function fixtureConnections(scenario: ConnectionsScenario = "content"): C
   const prompts = signal<readonly SshPrompt[]>([]);
   const waiting = new Map<string, (text: string | null) => void>();
   let serial = 0;
+  let failing = scenario === "failed";
   let probing = 0;
   const patch = (id: string, change: Partial<Machine>) => machines.update((list) => list.map((item) => (item.id === id ? { ...item, ...change } : item)));
   const get = (id: string) => untracked(machines).find((item) => item.id === id);
-  const ask = (destination: string, prompt: string, masked = true) =>
+  const ask = (destination: string, prompt: string, attempt = 1, masked = true) =>
     new Promise<string | null>((done) => {
       const id = `prompt-${++serial}`;
       waiting.set(id, done);
-      prompts.update((list) => [...list, { id, destination, prompt, masked }]);
+      prompts.update((list) => [...list, { id, destination, prompt, masked, attempt }]);
     });
   const settle = (id: string, text: string | null) => {
     prompts.update((list) => list.filter((item) => item.id !== id));
@@ -103,7 +104,12 @@ export function fixtureConnections(scenario: ConnectionsScenario = "content"): C
     prompts,
 
     refresh: async () => {
+      if (scenario === "loading") return;
       await wait(4 * STEP);
+      if (failing) {
+        failing = false;
+        throw new Error("The list of computers could not be read.");
+      }
       if (untracked(phase) !== "ready") machines.set(invented(Date.now()));
       phase.set("ready");
     },
@@ -117,10 +123,14 @@ export function fixtureConnections(scenario: ConnectionsScenario = "content"): C
       const address = addressOf(target);
       if (target.host === "stranger") throw new Error("This server's key is not known yet. Connect once with ssh in a terminal, check the key and accept it, then try again.");
       if (target.host === "orchard-prod") {
-        const text = await ask(address, `${address}'s password:`);
-        if (text === null || mine !== probing) throw new Error("The sign-in was cancelled.");
-        await wait(STEP);
-        if (text === "wrong") throw new Error("The server refused the sign-in. Check the user name and the password.");
+        // ssh itself asks three times.
+        for (let attempt = 1; ; attempt += 1) {
+          const text = await ask(address, `${address}'s password:`, attempt);
+          if (text === null || mine !== probing) throw new Error("The sign-in was cancelled.");
+          await wait(STEP);
+          if (text !== "wrong") break;
+          if (attempt === 3) throw new Error("The server refused the sign-in. Check the user name and the password.");
+        }
       }
       if (mine !== probing) throw new Error("Cancelled.");
       const same = untracked(machines).find((item) => item.kind === "ssh" && item.address === address);
