@@ -284,7 +284,7 @@ function finder(pattern: string | null | undefined): RegExp | null {
   try {
     return new RegExp(pattern, "g");
   } catch {
-    return new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\function Search(props: { view: ChatView; search: ChatSearch }) {"), "g");
+    return new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, (sign) => `\\${sign}`), "g");
   }
 }
 
