@@ -13,6 +13,7 @@ const message = "id:message";
 const REPLY = "Repeats the message";
 const stop = "role:button[Stop]";
 const allow = "role:button[Allow once]";
+const longText = "a long line of a log\n".repeat(4_000);
 const logFile = "label:pasted-text.txt, 82 KB";
 const queued = (text: string) => `role:group[${text}]`;
 const top = (app: App, selector: string) => app.layout(selector)!.y;
@@ -94,8 +95,10 @@ real("waiting messages are edited, moved, removed and sent in order", async () =
   await app.press(`${queued("queued one")} >> role:button[Edit]`);
   await app.waitUntil(() => app.value(message) === "queued one");
   await app.type(message, ", edited");
+  await app.paste(message, { text: longText });
+  await app.waitFor(logFile);
   await app.keyboard.press("enter");
-  await app.waitFor(queued("queued one, edited"));
+  await app.waitFor(`${queued("queued one, edited")} >> 1 file`);
   await app.press(`${queued("queued three")} >> role:button[Move up]`);
   await app.press(stop);
   await app.press("role:button[Resume]");
@@ -144,9 +147,26 @@ real("a question is answered and the agent goes on", async () => {
   await send(app, "Ask me something");
   await app.waitFor("Should this fixture prefer strict schemas or UI flexibility?");
   await app.wait(1_600);
+  await app.paste(message, { text: longText });
+  await app.waitFor(logFile);
   await app.press("UI flexibility");
   await app.waitFor("plan questions fixture complete");
   await app.waitUntil(() => !app.shows("id:request") && !app.shows(stop));
+});
+
+real("one prompt goes to two models, each in a worktree of its own", async () => {
+  const app = await start();
+  await newChat(app, REPLY);
+  await app.press("id:model");
+  await app.type("label:Search models", "Command output");
+  await app.keyboard.press("shift+enter");
+  await app.waitFor("2 models");
+  await app.keyboard.press("escape");
+  await app.waitFor("New worktree for each model");
+  const words = `Twice ${Date.now()}`;
+  await send(app, words);
+  await app.waitUntil(() => app.count(`role:button[${words}]`) === 2);
+  await app.waitUntil(() => app.value(message) === "");
 });
 
 real("files, threads and commands come from the server", async () => {
@@ -164,8 +184,11 @@ real("files, threads and commands come from the server", async () => {
 real("a file goes up, is still there in another run and arrives with the message", async () => {
   const first = await start();
   await newChat(first, REPLY);
-  await first.paste(message, { text: "a long line of a log\n".repeat(4_000) });
+  await first.paste(message, { text: longText });
   await first.waitFor(logFile);
+  await first.press("label:Read pasted-text.txt");
+  await first.waitUntil(() => first.value("label:Text of pasted-text.txt")?.startsWith("a long line") === true);
+  await first.keyboard.press("escape");
   await first.type(message, "Read this log");
   await first.waitUntil(() => JSON.stringify(first.storage()).includes("Read this log"));
   const app = await start({ storage: first.storage() });

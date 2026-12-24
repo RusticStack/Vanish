@@ -54,6 +54,7 @@ import { StashButton } from "./stash";
 import { appendDraft, composerState, frontRequest, hasKeys, setSeveralModels, severalModels, takeKeys, typingGate } from "./state";
 import { Strip } from "./strip";
 import { SuggestionList, suggestions } from "./suggestions";
+import { TextFileDialog } from "./text-file";
 
 provideComposing(Live.fixtures() ? fixtureComposing : nativeComposing);
 if (Live.fixtures()) provideDraftFiles({ move: (from, to) => fixtureComposing(from).moveTo(to), drop: (at) => fixtureComposing(at).set.attachments.set([]) });
@@ -239,7 +240,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     return true;
   };
 
-  /** The attached picture over the whole window. */
+  /** The attached picture over the whole window, or the text of a file in a dialog. */
   const shownFile = signal<string | null>(null);
   const replaceFile = async (id: string, file: NewFile) => {
     const from = untracked(files);
@@ -689,6 +690,14 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
           if (id === null) backToField();
         }}
         onReplace={replaceFile}
+      />
+      <TextFileDialog
+        file={files()?.attachments().find((file) => file.id === shownFile() && file.text) ?? null}
+        read={(id) => untracked(files)!.fileText(id)}
+        onClose={() => {
+          shownFile.set(null);
+          backToField();
+        }}
       />
       <AddSecretDialog
         secret={addingSecret()}

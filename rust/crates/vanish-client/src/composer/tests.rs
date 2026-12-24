@@ -468,6 +468,7 @@ fn a_reached_limit_never_moves_a_new_chat_to_another_account() {
 #[test]
 fn a_new_chat_goes_on_with_the_model_of_the_open_one_unless_a_default_is_set() {
     let mut settings = config();
+    claude(&mut settings);
     let open = chosen("claudeAgent", "claude-opus-5-6");
     let taken = |settings: &Value| {
         let config = server(settings.clone());

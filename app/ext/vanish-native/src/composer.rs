@@ -27,10 +27,10 @@ use self::part::Part;
 use self::state::{Shared, Stale, Target, keep_running, now};
 use self::types::{
     ComposerAnswerFiles, ComposerApprovalDecision, ComposerAttachment, ComposerChat,
-    ComposerChoice, ComposerContextUse, ComposerDelivery, ComposerFile, ComposerGoal,
-    ComposerGoalAction, ComposerGroup, ComposerInteractionMode, ComposerMachine, ComposerMessage,
-    ComposerModeLimit, ComposerModelSelection, ComposerNotice, ComposerPastedKey, ComposerPlace,
-    ComposerProvider, ComposerQueuedEdit, ComposerQueuedMessage, ComposerRequest,
+    ComposerChoice, ComposerContextUse, ComposerDelivery, ComposerFile, ComposerFileText,
+    ComposerGoal, ComposerGoalAction, ComposerGroup, ComposerInteractionMode, ComposerMachine,
+    ComposerMessage, ComposerModeLimit, ComposerModelSelection, ComposerNotice, ComposerPastedKey,
+    ComposerPlace, ComposerProvider, ComposerQueuedEdit, ComposerQueuedMessage, ComposerRequest,
     ComposerRuntimeMode, ComposerStashed, ComposerStatus, ComposerSuggestion,
     ComposerSuggestionMarker, ComposerTurn, ComposerWorkspaceMode,
 };
@@ -140,6 +140,12 @@ impl ComposerFiles {
     /// Removes a file.
     pub fn detach(&self, id: String) {
         self.shared.detach(&id);
+    }
+
+    /// Reads a file to look at.
+    pub async fn file_text(this: Instance<Self>, id: String) -> Result<ComposerFileText, String> {
+        let reply = this.with(|own| own.shared.file_text(&id))?;
+        told(reply.await).map(Into::into)
     }
 
     /// Uploads a file again.
@@ -832,6 +838,12 @@ impl Composer {
     /// Removes a file from the message.
     pub fn detach(&self, id: String) {
         self.shared.detach(&id);
+    }
+
+    /// Reads a file to look at.
+    pub async fn file_text(this: Instance<Self>, id: String) -> Result<ComposerFileText, String> {
+        let reply = this.with(|own| own.shared.file_text(&id))?;
+        told(reply.await).map(Into::into)
     }
 
     /// Uploads a file again.

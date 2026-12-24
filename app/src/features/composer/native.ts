@@ -43,6 +43,7 @@ export function nativeComposing(target: Target): Composing {
       attach: async (added) => own.attach(...(await readAll(added))),
       detach: (id) => own.detach(id),
       retryAttachment: (id) => own.retryAttachment(id),
+      fileText: (id) => own.fileText(id),
       clear: () => own.clear(),
       moveToMessage: () => own.moveToMessage(),
     };
@@ -89,6 +90,7 @@ export function nativeComposing(target: Target): Composing {
     attach: async (files) => rust.attach(...(await readAll(files))),
     detach: (id) => rust.detach(id),
     retryAttachment: (id) => rust.retryAttachment(id),
+    fileText: (id) => rust.fileText(id),
     hasKey: (text) => rust.hasKey(text),
     onlyKey: (text) => rust.onlyKey(text),
     pastedChat: (text) => rust.pastedChat(text),
