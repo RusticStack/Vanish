@@ -6,7 +6,7 @@ import { Button, editableFocus, trackEditable } from "../../ui";
 import { codeFont, draft, promptFont, setDraft, setting } from "../../shell/api";
 import type { ChatScroll } from "../../shell/chat-scroll";
 import type { Suggestion } from "./data";
-import { CHIP_BEFORE, chipsOf, continueList, isListItem, lineOf, styledOf, triggerAt, type Styled, type Trigger } from "./logic";
+import { CHIP_BEFORE, chipsOf, continueList, isListItem, lineOf, lineShown, styledOf, triggerAt, type Styled, type Trigger } from "./logic";
 
 /** The height of a line, by the size of its text. */
 const LINE = 22 / 14;
@@ -14,6 +14,8 @@ const LINE = 22 / 14;
 const READ_AFTER = 300;
 /** A shorter text is read with every key. */
 const SHORT = 2_000;
+/** Lines of a longer one that are drawn as Markdown above and below the middle: nine show. */
+const AROUND = 40;
 const MONO = "Consolas";
 
 const styles: Record<Styled["kind"], () => Partial<EditorDecoration>> = {
@@ -99,12 +101,21 @@ export function Field(props: FieldProps) {
   let dismissed: { line: number; start: number } | null = null;
   let plainPaste = false;
   let timer: number | null = null;
+  let scrolled: Parameters<typeof lineShown>[1] | null = null;
+
+  /** The lines of a long text that are drawn: those around the caret, or around what is scrolled to. */
+  const near = (): [number, number] => {
+    if (text.length <= SHORT) return [0, Number.POSITIVE_INFINITY];
+    const shown = scrolled ? lineShown(text, scrolled, untracked(promptFont).fontSize / 2) : caret.line;
+    const middle = Math.abs(shown - caret.line) < AROUND ? caret.line : shown;
+    return [Math.max(0, middle - AROUND), middle + AROUND];
+  };
 
   const read = () => {
     if (timer !== null) clearTimeout(timer);
     timer = null;
     const range = (part: { line: number; start: number; end: number }) => ({ start: { line: part.line, column: part.start }, end: { line: part.line, column: part.end } });
-    const markdown = untracked(() => props.rich) ? styledOf(text).map((part): EditorDecoration => ({ range: range(part), ...untracked(styles[part.kind]) })) : [];
+    const markdown = untracked(() => props.rich) ? styledOf(text, ...near()).map((part): EditorDecoration => ({ range: range(part), ...untracked(styles[part.kind]) })) : [];
     const chips = chipsOf(text).map((chip): EditorDecoration => ({
       range: range(chip),
       label: chip.label,
@@ -324,6 +335,10 @@ export function Field(props: FieldProps) {
           setDraft(key, value);
           readSoon();
           props.onTyped(value);
+        }}
+        onScroll={(view) => {
+          scrolled = view;
+          if (text.length > SHORT) readSoon();
         }}
         onSelectionChange={({ selections }) => {
           const last = selections.at(-1)!;
