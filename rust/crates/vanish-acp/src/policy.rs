@@ -1,6 +1,4 @@
 //! What the client lets the agent do without asking.
-//!
-//! Replaces `packages/provider-acp/src/server/clientPolicy.ts`.
 
 use std::ffi::OsString;
 use std::io;

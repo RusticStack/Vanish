@@ -7,7 +7,7 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::watch;
 use vanish_contracts::ThreadId;
 use vanish_core::decide::background::task_holds_completion;
-use vanish_core::model::{Error, EventExt as _, SettingsSource as _};
+use vanish_core::model::{Error, EventExt as _, SettingsSource as _, StoredEvent};
 use vanish_core::store::reads;
 use vanish_db::rusqlite::Connection;
 use vanish_machine::KeepAwake;
@@ -30,7 +30,12 @@ fn works(conn: &Connection, thread_id: &ThreadId) -> Result<bool, Error> {
     Ok(live
         || reads::provider_threads(conn, thread_id)?
             .iter()
-            .any(|thread| thread.pending_background_tasks.iter().any(task_holds_completion)))
+            .any(|thread| {
+                thread
+                    .pending_background_tasks
+                    .iter()
+                    .any(task_holds_completion)
+            }))
 }
 
 /// The chats that work now.
@@ -48,6 +53,34 @@ fn working(conn: &Connection) -> Result<HashSet<ThreadId>, Error> {
         }
     }
     Ok(found)
+}
+
+/// Whether a chat may have begun or stopped to work with this.
+fn can_change(stored: &StoredEvent) -> bool {
+    matches!(
+        stored.event.event_type(),
+        "run.created" | "run.updated" | "provider-thread.updated" | "thread.deleted"
+    )
+}
+
+/// Resolves as soon as no chat works.
+pub(crate) async fn at_rest(records: &Records) {
+    let mut commits = records.store.subscribe();
+    loop {
+        match records.store.read(working).await {
+            Ok(busy) if busy.is_empty() => return,
+            Ok(_) => {}
+            Err(error) => tracing::warn!(%error, "could not tell which chats work"),
+        }
+        loop {
+            match commits.recv().await {
+                Ok(commit) if commit.events.iter().any(can_change) => break,
+                Ok(_) => {}
+                Err(RecvError::Lagged(_)) => break,
+                Err(RecvError::Closed) => return,
+            }
+        }
+    }
 }
 
 /// Runs until the server stops.
@@ -69,7 +102,8 @@ pub(crate) async fn run(
                 Err(error) => tracing::warn!(%error, "could not tell which chats work"),
             }
         }
-        let wanted = (!busy.is_empty() || *checks.borrow_and_update()) && records.settings.settings().keep_awake_while_agents_work;
+        let wanted = (!busy.is_empty() || *checks.borrow_and_update())
+            && records.settings.settings().keep_awake_while_agents_work;
         if !wanted {
             held = None;
         } else if held.is_none() {
@@ -80,12 +114,8 @@ pub(crate) async fn run(
                 Ok(commit) => {
                     let mut touched: Vec<ThreadId> = Vec::new();
                     for stored in &commit.events {
-                        let can_change = matches!(
-                            stored.event.event_type(),
-                            "run.created" | "run.updated" | "provider-thread.updated" | "thread.deleted"
-                        );
                         let id = stored.event.event_thread_id();
-                        if can_change && !touched.contains(id) {
+                        if can_change(stored) && !touched.contains(id) {
                             touched.push(id.clone());
                         }
                     }

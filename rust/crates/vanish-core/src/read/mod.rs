@@ -31,6 +31,7 @@ use vanish_db::rusqlite::Connection;
 
 use crate::model::{DomainEvent, Error, EventExt as _, StoredEvent};
 pub use rows::ItemCounts;
+pub(crate) use shell::is_unattended;
 pub use snapshot::{OlderSettled, RepositoryIdentities};
 pub use text::without_webhook_token;
 pub use timeline::{TimelinePage, TimelineQuery};

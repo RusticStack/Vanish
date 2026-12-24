@@ -4,11 +4,12 @@
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 use vanish_contracts::{
     DateTimeUtc, OrchestrationV2ProviderCapabilities, OrchestrationV2ProviderSession,
     OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn, ProviderDriverKind,
@@ -18,13 +19,14 @@ use vanish_core::Env;
 use vanish_core::decide::policy::LiveRuntimePolicy;
 use vanish_core::dispatch::CommandSink;
 use vanish_core::effects::launches::{AccountFacts, Accounts};
+use vanish_core::effects::worker::{Execute, Worker, default_limits};
 use vanish_core::effects::{
-    Effects, Hold, Host, Launches, PromptCommandResult, RepositoryFolder, TitleRequest,
+    Effects, Failure, Hold, Host, LaunchSlot, Launches, PromptCommandResult, RepositoryFolder, TitleRequest,
     WorkspaceFailure,
 };
 use vanish_core::model::{
     AppContextNote, BoxFuture, ClaimOptions, Clock, Command, Commit, DispatchResult, DomainEvent,
-    EffectRequest, Error, ForkInput, OpenSession, Opened, PendingEffect, Plan, ProjectRecord,
+    Effect, EffectRequest, Error, ForkInput, OpenSession, Opened, PendingEffect, Plan, ProjectRecord,
     ProviderAdapter, ProviderError, ProviderErrorKind, ProviderResult, ProviderSession, Records,
     RequestAnswer, RollbackTarget, SteerInput, TerminalStatus, ThreadDisposition, TitleKind,
     TurnInput, TurnTerminal, Update,
@@ -803,6 +805,109 @@ async fn a_first_message_runs_to_a_checkpoint_and_then_nothing_wakes() -> Outcom
     );
     assert!(parks <= 6, "the runtime was woken {parks} times");
     workers.abort();
+    Ok(())
+}
+
+/// The thread and its deletion are stored, its content was not cleared, and its row cannot be read.
+#[tokio::test]
+async fn a_deleted_chat_that_cannot_be_cleared_holds_up_no_message() -> Outcome {
+    let dir = tempfile::tempdir()?;
+    prepare(dir.path()).await?;
+    let server = serve(dir.path(), None).await?;
+    server
+        .store
+        .transact(|tx| {
+            tx.conn().execute(
+                "INSERT INTO threads (id, project_id, root_id, deleted_at, updated_at, body)
+                 VALUES ('', 'project', '', 1, 1, '{\"title\": \"A chat without a name\"}')",
+                [],
+            )?;
+            Ok(())
+        })
+        .await?;
+    let left_over = server.store.read(reads::unpurged_thread_ids).await;
+    assert!(left_over.is_err(), "{left_over:?}");
+    let effects = server.effects.clone();
+    let workers = tokio::spawn(async move { effects.run().await });
+    until(async || server.run_status().await.is_ok_and(|run| run == "completed")).await?;
+    assert!(!workers.is_finished());
+    workers.abort();
+    Ok(())
+}
+
+/// A clock that panics as often as it is told to.
+struct Broken(Arc<AtomicUsize>);
+
+impl Clock for Broken {
+    fn now(&self) -> DateTimeUtc {
+        let left = |left: usize| left.checked_sub(1);
+        let broken = self.0.try_update(Ordering::SeqCst, Ordering::SeqCst, left);
+        assert!(broken.is_err(), "the clock is broken");
+        Now.now()
+    }
+}
+
+/// Its first effect never ends, so that the lane dies while it runs.
+struct Slow {
+    started: Mutex<Vec<String>>,
+    first: Arc<Notify>,
+}
+
+impl Execute for Slow {
+    fn execute<'a>(
+        &'a self,
+        effect: &'a Effect,
+        _: bool,
+        _: Option<LaunchSlot>,
+    ) -> BoxFuture<'a, Result<(), Failure>> {
+        Box::pin(async move {
+            let is_first = {
+                let mut started = self.started.lock().expect("started");
+                started.push(effect.id.clone());
+                started.len() == 1
+            };
+            if is_first {
+                self.first.notify_one();
+                std::future::pending::<()>().await;
+            }
+            Ok(())
+        })
+    }
+
+    fn fail_starting_run<'a>(&'a self, _: &'a Effect) -> BoxFuture<'a, Result<(), Failure>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+#[tokio::test]
+async fn a_lane_that_panics_goes_on_with_what_it_ran_and_what_waits() -> Outcome {
+    let dir = tempfile::tempdir()?;
+    prepare(dir.path()).await?;
+    let server = serve(dir.path(), None).await?;
+    server.skip().await?;
+    let slow = Arc::new(Slow {
+        started: Mutex::default(),
+        first: Arc::default(),
+    });
+    let panics = Arc::new(AtomicUsize::new(0));
+    let worker = Worker {
+        store: server.store.clone(),
+        clock: Arc::new(Broken(Arc::clone(&panics))),
+        execute: Arc::clone(&slow) as _,
+        passes: Arc::default(),
+    };
+    let running = tokio::spawn(async move { worker.run(default_limits).await });
+    server.enqueue("one", EffectRequest::TerminalCleanup {}).await?;
+    slow.first.notified().await;
+    panics.store(1, Ordering::SeqCst);
+    // The first holds it back: they are of one thread.
+    server.enqueue("two", EffectRequest::PreviewCleanup {}).await?;
+    until(async || server.idle().await).await?;
+    assert_eq!(panics.load(Ordering::SeqCst), 0, "no lane panicked");
+    let started = slow.started.lock().map_err(|_| "poisoned")?.clone();
+    assert_eq!(started, ["one", "one", "two"]);
+    assert!(!running.is_finished());
+    running.abort();
     Ok(())
 }
 

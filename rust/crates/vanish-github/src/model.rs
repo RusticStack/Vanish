@@ -1,5 +1,4 @@
-//! What is known of a pull request. Field names follow `packages/contracts`, which
-//! `vanish-contracts` is to take over.
+//! What is known of a pull request. Field names are those of the wire.
 
 use serde::{Deserialize, Serialize};
 

@@ -1,6 +1,4 @@
 //! `fs/read_text_file`, confined to the session's folders.
-//!
-//! Replaces `AntigravityClientFiles.ts`.
 
 use std::path::{Path, PathBuf};
 

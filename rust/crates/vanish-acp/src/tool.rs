@@ -1,7 +1,4 @@
 //! The state of one tool call, merged from its updates.
-//!
-//! Replaces the tool parts of `runtimeModel.ts`, `adapter.ts` and
-//! `AntigravityProtocol.ts`.
 
 use serde_json::{Map, Value, json};
 

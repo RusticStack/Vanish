@@ -1,5 +1,4 @@
-//! The line over a folded group of tool calls (`summarizeToolGroup`,
-//! `toolGroupSummaryKind`).
+//! The line over a folded group of tool calls.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
