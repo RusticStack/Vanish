@@ -196,7 +196,7 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
     queueMicrotask(focusField);
   };
 
-  const canStash = () => !literal() && (draft(key).trim() !== "" || data.attachments().length > 0);
+  const canStash = computed(() => !literal() && (/\S/.test(draft(key)) || data.attachments().length > 0));
   const stash = async () => {
     const text = untracked(() => draft(key));
     setDraft(key, "");
@@ -243,8 +243,8 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
   // The button at the end.
   const running = () => data.turn().phase !== "idle";
   const stopping = () => data.turn().phase === "stopping" && !data.turn().stopTimedOut;
-  const hasContent = () => (literal() ? text().trim() !== "" : out.hasContent());
-  const refuses = () => approvals().length > 0 && draft(key).trim() !== "";
+  const hasContent = computed(() => (literal() ? /\S/.test(text()) : out.hasContent()));
+  const refuses = computed(() => approvals().length > 0 && /\S/.test(draft(key)));
   const offersCompaction = () => data.compaction() !== null && !literal() && !state.fresh() && !running();
   const hint = () => {
     const asked = front();

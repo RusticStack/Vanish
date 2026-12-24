@@ -51,7 +51,7 @@ export function KeyButton(props: {
   return (
     <Button size="sm" variant={props.variant ?? "outline"} icon={props.icon} disabled={props.disabled} hint={props.hint} accessibilityLabel={props.label} onPress={props.onPress}>
       <Text class="truncate text-sm font-medium">{props.label}</Text>
-      {props.keys ? <Kbd keys={props.keys} variant={props.variant === "default" ? "on-primary" : "default"} /> : null}
+      <If when={props.keys}><Kbd keys={props.keys} variant={props.variant === "default" ? "on-primary" : "default"} /></If>
     </Button>
   );
 }
@@ -77,19 +77,19 @@ export function RequestFrame(props: {
         <Text class="shrink truncate text-sm font-medium text-foreground" role="header">
           {props.title}
         </Text>
-        {props.note ? <Text class="min-w-0 shrink truncate text-sm text-muted-foreground">{props.note}</Text> : null}
+        <If when={props.note}><Text class="min-w-0 shrink truncate text-sm text-muted-foreground">{props.note}</Text></If>
         <View class="flex-1" />
         {props.actions}
         <Button variant="ghost-muted" size="icon-xs" icon="chevron-down" accessibilityLabel="Fold away" hint="Fold away" onPress={props.onFold} />
       </View>
       {props.children}
-      {props.problem ? (
+      <If when={props.problem}>
         <View class="flex-row items-center gap-1.5" role="alert">
           <Icon name="circle-alert" size="sm" tone="destructive" />
           <Text class="min-w-0 flex-1 text-xs text-destructive-foreground">{props.problem}</Text>
         </View>
-      ) : null}
-      {footer ? <View class="flex-row flex-wrap items-center gap-2">{footer}</View> : null}
+      </If>
+      <If when={footer}><View class="flex-row flex-wrap items-center gap-2">{footer}</View></If>
     </View>
   );
 }

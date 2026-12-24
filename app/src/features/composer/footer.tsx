@@ -110,7 +110,7 @@ export function PermissionMenu(props: { data: Composing; size: "sm" | "xs"; disa
                 <Text class="text-sm text-popover-foreground">{runtimeModes[value()].label}</Text>
                 <Text class="text-xs text-muted-foreground">{runtimeModes[value()].description}</Text>
               </View>
-              {value() === props.data.runtimeMode() ? <Icon name="check" size="sm" tone="foreground" /> : null}
+              <If when={value() === props.data.runtimeMode()}><Icon name="check" size="sm" tone="foreground" /></If>
             </Press>
           )}
         </Each>
@@ -157,22 +157,24 @@ export function UsageMeter(props: { data: Composing }) {
         trigger={
           <Button variant="ghost-muted" size="sm" accessibilityLabel={summary()} hint={summary()} testID="usage">
             <Icon name="gauge" tone={iconTone(worst())} />
-            {percent() !== null ? <Text class="text-xs text-muted-foreground">{`${percent()}%`}</Text> : null}
+            <If when={percent() !== null}><Text class="text-xs text-muted-foreground">{`${percent()}%`}</Text></If>
           </Button>
         }
       >
         <View class="gap-3">
-          {context() ? (
-            <View class="gap-1">
-              <View class="flex-row items-center justify-between gap-3">
-                <Text class="text-xs text-popover-foreground">Context</Text>
-                <Text class="text-xs text-muted-foreground">
-                  {context()!.maxTokens ? `${tokenText(context()!.usedTokens)} of ${tokenText(context()!.maxTokens!)} tokens` : `${tokenText(context()!.usedTokens)} tokens`}
-                </Text>
+          <If when={context()}>
+            {(used) => (
+              <View class="gap-1">
+                <View class="flex-row items-center justify-between gap-3">
+                  <Text class="text-xs text-popover-foreground">Context</Text>
+                  <Text class="text-xs text-muted-foreground">
+                    {used().maxTokens ? `${tokenText(used().usedTokens)} of ${tokenText(used().maxTokens!)} tokens` : `${tokenText(used().usedTokens)} tokens`}
+                  </Text>
+                </View>
+                <If when={percent() !== null}><Progress accessibilityLabel="Context" value={percent() ?? 0} tone={tone(percent() ?? 0)} /></If>
               </View>
-              {percent() !== null ? <Progress accessibilityLabel="Context" value={percent()!} tone={tone(percent()!)} /> : null}
-            </View>
-          ) : null}
+            )}
+          </If>
           <Each of={limits()} key={(limit) => limit.id}>
             {(limit) => <LimitLine limit={limit()} />}
           </Each>
@@ -206,7 +208,7 @@ export function RoundButton(props: {
         if (!props.disabled) props.onPress(event.modifiers.control || event.modifiers.platform);
       }}
     >
-      {props.busy ? <Spinner size="sm" tone="primary-foreground" /> : <Icon name={props.icon} tone="primary-foreground" />}
+      <If when={props.busy} else={<Icon name={props.icon} tone="primary-foreground" />}><Spinner size="sm" tone="primary-foreground" /></If>
     </View>
   );
 }

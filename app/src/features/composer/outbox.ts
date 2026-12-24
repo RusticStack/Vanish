@@ -1,5 +1,5 @@
 // Sending: every way a message leaves the field, and what happens when it does not arrive.
-import { batch, cleanup, effect, signal, untracked } from "nsh";
+import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
 import { toast } from "../../ui";
 import { attempt, clearContexts, draft, draftContexts, navigate, openSurface, putContext, runCommand, setDraft, type DraftContext } from "../../shell/api";
 import { clearWorkspaceChoice, workspaceChoice } from "../../shell/git";
@@ -45,7 +45,8 @@ export function outbox(options: {
   let shown = true;
   cleanup(() => (shown = false));
   const compacts = () => data.compaction() !== null && !state.keepHistory() && !state.fresh();
-  const hasContent = () => draft(key).trim() !== "" || data.attachments().length > 0 || draftContexts(key).length > 0;
+  // Asked by every shortcut: it may change only when its answer does, not with every key.
+  const hasContent = computed(() => /\S/.test(draft(key)) || data.attachments().length > 0 || draftContexts(key).length > 0);
   const uploading = () => data.attachments().some((file) => file.state === "preparing" || file.state === "uploading");
 
   const giveBack = (text: string, contexts: readonly DraftContext[], error: unknown) => {

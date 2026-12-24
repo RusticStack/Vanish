@@ -178,9 +178,9 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
           keys={shortcutFor("modelPicker.toggle")}
           testID="model"
         >
-          {instance() ? <ProviderIcon provider={instance()!.driver} size="md" /> : null}
+          <If when={instance()}>{(account) => <ProviderIcon provider={account().driver} size="md" />}</If>
           <Text class="min-w-0 truncate text-sm font-medium text-foreground/80">{name()}</Text>
-          {optionsText(providers(), selection()) ? <Text class="shrink-0 text-sm text-muted-foreground">{optionsText(providers(), selection())}</Text> : null}
+          <If when={optionsText(providers(), selection())}><Text class="shrink-0 text-sm text-muted-foreground">{optionsText(providers(), selection())}</Text></If>
         </Button>
       }
     >
@@ -230,11 +230,14 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
               }}
             />
           </View>
-          {rows().length === 0 ? (
-            <View class="flex-1 items-center justify-center p-4">
-              <Text class="text-center text-sm text-muted-foreground">{query() ? "No models found" : tab() === FAVORITES ? "No favorites yet" : "No models here"}</Text>
-            </View>
-          ) : (
+          <If
+            when={rows().length > 0}
+            else={
+              <View class="flex-1 items-center justify-center p-4">
+                <Text class="text-center text-sm text-muted-foreground">{query() ? "No models found" : tab() === FAVORITES ? "No favorites yet" : "No models here"}</Text>
+              </View>
+            }
+          >
             <List
               ref={(made: ListRef) => (list = made)}
               each={rows()}
@@ -260,11 +263,11 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
                 >
                   <ProviderIcon provider={row().instance.driver} size="md" />
                   <Text class="min-w-0 shrink truncate text-sm text-popover-foreground">{row().model.name}</Text>
-                  {row().id === current() ? <Icon name="check" size="sm" tone="foreground" /> : null}
-                  {row().model.subProvider ? <Text class="shrink truncate text-xs text-muted-foreground">{row().model.subProvider}</Text> : null}
-                  {row().model.isNew ? <Badge label="New" variant="info" size="sm" class="self-center" /> : null}
+                  <If when={row().id === current()}><Icon name="check" size="sm" tone="foreground" /></If>
+                  <If when={row().model.subProvider}><Text class="shrink truncate text-xs text-muted-foreground">{row().model.subProvider}</Text></If>
+                  <If when={row().model.isNew}><Badge label="New" variant="info" size="sm" class="self-center" /></If>
                   <View class="flex-1" />
-                  {isFavorite(row()) || index() === at() ? (
+                  <If when={isFavorite(row()) || index() === at()}>
                     <Button
                       variant="ghost-muted"
                       size="icon-micro"
@@ -274,11 +277,11 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
                     >
                       <Icon name="star" size="sm" tone={isFavorite(row()) ? "warning" : "muted"} />
                     </Button>
-                  ) : null}
+                  </If>
                 </Press>
               )}
             </List>
-          )}
+          </If>
           <If when={folded()}>
             <View class="border-t border-border p-1">
               <Button variant="ghost-muted" size="xs" icon={legacy() ? "chevron-up" : "chevron-down"} label={legacy() ? "Show less" : "Show older models"} onPress={() => legacy.update((on) => !on)} />
@@ -292,33 +295,33 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
               else={<Text class="px-2 py-1.5 text-xs text-muted-foreground">{others().length > 0 ? "Options" : "This model has no options."}</Text>}
             >
               {(levels) => (
-              <View role="radiogroup" accessibilityLabel={levels().label}>
-                <Text class="px-2 py-1.5 text-xs font-medium text-muted-foreground">{levels().label}</Text>
-                <Each of={levels().choices} key={(choice) => choice.id}>
-                  {(choice) => {
-                    const on = () => !!selection() && optionValue(levels(), selection()!) === choice().id;
-                    return (
-                      <Press
-                        class={cx("h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)}
-                        role="radio"
-                        selected={on()}
-                        accessibilityState={{ checked: on() }}
-                        accessibilityLabel={choice().label}
-                        tooltip={choice().description ? tooltip(choice().description!, undefined, "right") : undefined}
-                        onPress={() => setOption(levels(), choice().id)}
-                      >
-                        <Text class="text-sm text-popover-foreground">{choice().label}</Text>
-                        {choice().id === levels().defaultValue ? <Text class="text-xs text-muted-foreground">Default</Text> : null}
-                        <View class="flex-1" />
-                        {on() ? <Icon name="check" size="sm" tone="foreground" /> : null}
-                      </Press>
-                    );
-                  }}
-                </Each>
-              </View>
+                <View role="radiogroup" accessibilityLabel={levels().label}>
+                  <Text class="px-2 py-1.5 text-xs font-medium text-muted-foreground">{levels().label}</Text>
+                  <Each of={levels().choices} key={(choice) => choice.id}>
+                    {(choice) => {
+                      const on = () => !!selection() && optionValue(levels(), selection()!) === choice().id;
+                      return (
+                        <Press
+                          class={cx("h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)}
+                          role="radio"
+                          selected={on()}
+                          accessibilityState={{ checked: on() }}
+                          accessibilityLabel={choice().label}
+                          tooltip={choice().description ? tooltip(choice().description!, undefined, "right") : undefined}
+                          onPress={() => setOption(levels(), choice().id)}
+                        >
+                          <Text class="text-sm text-popover-foreground">{choice().label}</Text>
+                          <If when={choice().id === levels().defaultValue}><Text class="text-xs text-muted-foreground">Default</Text></If>
+                          <View class="flex-1" />
+                          <If when={on()}><Icon name="check" size="sm" tone="foreground" /></If>
+                        </Press>
+                      );
+                    }}
+                  </Each>
+                </View>
               )}
             </If>
-            {reasoning() && others().length > 0 ? <View class="mx-2 my-1 h-px bg-border" /> : null}
+            <If when={reasoning() && others().length > 0}><View class="mx-2 my-1 h-px bg-border" /></If>
             <Each of={others()} key={(option) => option.id}>
               {(option) => <OptionRow option={option()} value={selection() ? optionValue(option(), selection()!) : null} onChange={(value) => setOption(option(), value)} />}
             </Each>

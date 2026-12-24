@@ -146,13 +146,13 @@ export function QuestionCard(props: RequestCardProps) {
                               on() ? "border-primary bg-primary" : "border-input bg-input/32",
                             )}
                           >
-                            {on() ? question().multiSelect ? <Icon name="check" size="xs" tone="primary-foreground" /> : <View class="size-1.5 rounded-full bg-primary-foreground" /> : null}
+                            <If when={on()}><If when={question().multiSelect} else={<View class="size-1.5 rounded-full bg-primary-foreground" />}><Icon name="check" size="xs" tone="primary-foreground" /></If></If>
                           </View>
                           <View class="min-w-0 flex-1">
                             <Text class="text-sm font-medium text-foreground">{option().label}</Text>
-                            {option().description && option().description !== option().label ? <Text class="text-xs text-muted-foreground">{option().description}</Text> : null}
+                            <If when={option().description && option().description !== option().label}><Text class="text-xs text-muted-foreground">{option().description}</Text></If>
                           </View>
-                          {at() < 9 ? <Kbd keys={props.keyFor(at())} /> : null}
+                          <If when={at() < 9}><Kbd keys={props.keyFor(at())} /></If>
                         </Press>
                         <If when={option().preview}>{(preview) => <TextView markdown={preview()} classes={prose} selectable class="px-2 pb-1 pl-8.5 text-xs" />}</If>
                       </View>
