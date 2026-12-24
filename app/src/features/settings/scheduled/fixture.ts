@@ -15,7 +15,7 @@ const three = (): TaskRow[] => {
   const now = Date.now();
   return [
     { id: "t1", title: "Nightly dependency check", prompt: "Update outdated dependencies and open a PR if tests pass.", enabled: true, project: "harbor-api", projectTitle: "harbor-api", schedule: "Daily at 02:00", webhook: false, next: now + 5 * HOUR, run: "succeeded", error: null, chat: null, madeIn: null },
-    { id: "t2", title: "Triage new issues", prompt: "Label and summarize issues opened since yesterday.", enabled: true, project: "orchard", projectTitle: "orchard", schedule: "Weekdays at 09:30", webhook: false, next: now + 12 * HOUR, run: "failed", error: "The model is out of usage until 14:00.", chat: { thread: "triage", title: "Triage" }, madeIn: null },
+    { id: "t2", title: "Triage new issues", prompt: "Label and summarize issues opened since yesterday.", enabled: true, project: "harbor", projectTitle: "harbor-api", schedule: "Weekdays at 09:30", webhook: false, next: now + 12 * HOUR, run: "failed", error: "The model is out of usage until 14:00.", chat: { thread: "queue", title: "Refactor the event queue" }, madeIn: null },
     { id: "t3", title: "Deploy failed", prompt: "Handle this webhook:\n{{body}}", enabled: false, project: "harbor-api", projectTitle: "harbor-api", schedule: "On webhook", webhook: true, next: null, run: "never", error: null, chat: null, madeIn: null, address: "http://127.0.0.1:3773/hooks/tasks/t3/8c1f", addressNote: "Only programs on this computer reach this address." },
   ];
 };
