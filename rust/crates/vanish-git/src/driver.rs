@@ -490,6 +490,12 @@ impl GitDriver {
         }
     }
 
+    /// The process runner behind the driver, for questions it has no method for.
+    #[must_use]
+    pub fn git(&self) -> &Git {
+        &self.git
+    }
+
     /// Shares [`Status::refs_generations`](crate::status::Status::refs_generations), so that a
     /// branch list is read again when status sees refs move, and status hears of changes made
     /// here.

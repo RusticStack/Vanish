@@ -1,6 +1,8 @@
 //! Queued runs (`QueuedRunOrder.ts`), and the helpers other planners use on them. Package C.
 
 mod commands;
+
+pub(crate) use commands::disabled_for_project;
 pub(crate) mod start;
 
 use std::collections::HashMap;
