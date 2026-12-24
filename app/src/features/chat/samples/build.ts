@@ -152,7 +152,7 @@ export function chatOf(turns: readonly Turn[]): string {
       attemptOrdinal: 1,
       rootNodeId: nodeId,
       providerInstanceId: "codex",
-      providerThreadId: null,
+      providerThreadId: "sample-provider-thread",
       providerTurnId: null,
       reason: "initial",
       status,

@@ -8,13 +8,16 @@ import { expect, open, test } from "nsh/test";
 const slow = { timeout: 60_000 };
 const live = (name: string, body: () => Promise<void>) => (process.env.TERM === "vanish-invented" ? test : test.skip)(name, body, 300_000);
 
-async function settings(page: string, ready: string) {
-  const app = await open("./App.tsx", {
+const start = (firstRunPending: boolean) =>
+  open("./App.tsx", {
     platform: "windows",
     width: 1280,
     height: 1000,
-    storage: { "vanish.settings": JSON.stringify({ introSeen: true, firstRunPending: false }) },
+    storage: { "vanish.settings": JSON.stringify({ introSeen: true, firstRunPending }) },
   });
+
+async function settings(page: string, ready: string) {
+  const app = await start(false);
   await app.waitFor("role:navigation[Sidebar]", slow);
   await app.openWithUrl(`vanish://settings/${page}`);
   await app.waitFor(ready, slow);
@@ -25,6 +28,20 @@ const providers = () => settings("providers", "role:button[Add account]");
 live("no computer of whoever runs this is found", async () => {
   const app = await settings("connections", "role:button[Get Tailscale]");
   expect(app.shows("Your other computers")).toBe(false);
+});
+
+live("the first steps show what is on this computer, and are gone once they were skipped", async () => {
+  const app = await start(true);
+  await app.waitFor("role:dialog[Set up your agents]", slow);
+  await app.waitFor("Step 1 of 3", slow);
+  // Codex is signed in, so the step is done.
+  await app.waitFor("role:button[Continue]", slow);
+  await app.press("role:button[Continue]");
+  await app.waitFor("3 projects, 5 chats, 1 account and 1 server can be taken over.", slow);
+  await app.press("role:button[Skip]");
+  await app.waitFor("role:dialog[Add your first project]", slow);
+  await app.press("role:button[Skip]");
+  await app.waitUntil(() => (JSON.parse(app.storage()["vanish.settings"] ?? "{}") as { firstRunPending?: boolean }).firstRunPending === false, slow);
 });
 
 live("an account of Claude is added, signed in with a code, kept, signed out and removed", async () => {

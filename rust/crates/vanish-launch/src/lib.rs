@@ -90,7 +90,8 @@ impl Launch {
         let mut port = self.port;
         let mut child: Option<Child> = None;
         loop {
-            if let Some(running) = self.running() {
+            // After a crash the record is the old one's until the new server has written its own.
+            if let Some(running) = self.running().filter(answers) {
                 // The one started here lost to another that was started at the same moment.
                 let own = child.filter(|child| child.id() == running.pid);
                 return Ok((running, own));
@@ -123,20 +124,24 @@ impl Launch {
     }
 
     /// Ends the server in order, as Ctrl+C would, and waits until the folder is free. True when
-    /// no server runs any more; false when it does not know the request or takes too long.
+    /// no server runs any more; false when it does not know the request or takes too long. One
+    /// that is still starting is asked as soon as it says where it listens.
     #[must_use]
     pub fn stop(&self) -> bool {
         let state = self.state_dir();
         let free = || !held(&state).unwrap_or(true);
-        if let Some(running) = self.running()
-            && ask_to_stop(&running).is_err()
-        {
-            return free();
-        }
-        let deadline = Instant::now() + ENDED_WITHIN;
+        let mut deadline = Instant::now() + ENDED_WITHIN;
+        let mut asked = false;
         while !free() {
             if Instant::now() > deadline {
                 return false;
+            }
+            if !asked && let Some(running) = self.running().filter(answers) {
+                if ask_to_stop(&running).is_err() {
+                    return free();
+                }
+                asked = true;
+                deadline = Instant::now() + ENDED_WITHIN;
             }
             std::thread::sleep(LOOK_EVERY);
         }
@@ -180,6 +185,17 @@ impl Launch {
         apart(&mut command);
         command.spawn().map_err(LaunchError::Start)
     }
+}
+
+/// Whether somebody listens where the record says.
+fn answers(server: &Running) -> bool {
+    let address = server.origin.strip_prefix("http://");
+    // Windows tries a refused address of its own again for two seconds.
+    address
+        .and_then(|address| address.parse().ok())
+        .is_some_and(|address| {
+            TcpStream::connect_timeout(&address, Duration::from_millis(300)).is_ok()
+        })
 }
 
 fn ask_to_stop(server: &Running) -> io::Result<()> {
@@ -290,6 +306,41 @@ mod tests {
         };
         lock.try_lock().unwrap();
         assert_eq!(launch.running().unwrap().url(), "ws://127.0.0.1:9");
+    }
+
+    /// A server that has the folder but does not listen yet, and then ends when asked.
+    #[test]
+    fn a_server_that_is_still_starting_is_stopped_too() {
+        let (_folder, launch) = launch("none");
+        let state = launch.state_dir();
+        std::fs::create_dir_all(&state).unwrap();
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let owned = if cfg!(windows) {
+            File::create(state.join("server-owner.lock")).unwrap()
+        } else {
+            File::open(&state).unwrap()
+        };
+        owned.lock().unwrap();
+        // What a server that crashed left behind.
+        let record = |port| format!(r#"{{"pid":4,"origin":"http://127.0.0.1:{port}"}}"#);
+        std::fs::write(state.join("server-runtime.json"), record(1)).unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(500));
+                std::fs::write(state.join("server-runtime.json"), record(port)).unwrap();
+                for stream in listener.incoming() {
+                    let mut stream = stream.unwrap();
+                    let mut asked = [0; 14];
+                    if stream.read_exact(&mut asked).is_ok() && asked == *b"POST /api/shut" {
+                        stream.write_all(b"HTTP/1.1 202 Accepted\r\n\r\n").unwrap();
+                        break;
+                    }
+                }
+                drop(owned);
+            });
+            assert!(launch.stop());
+        });
     }
 
     #[test]

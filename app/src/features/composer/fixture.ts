@@ -499,7 +499,7 @@ function create(target: Target): FixtureComposing {
       for (const file of added) {
         made += 1;
         const name = "path" in file ? file.path.split(/[\\/]/).pop()! : "file" in file ? file.file.name : file.name;
-        const size = "path" in file ? 24_600 : "file" in file ? file.file.size : file.text.length;
+        const size = "path" in file ? 24_600 : "file" in file ? file.file.size : "bytes" in file ? file.bytes.length : file.text.length;
         const image = /\.(png|jpe?g|gif|webp)$/i.test(name);
         set.attachments.update((list) => [
           ...list,
