@@ -103,9 +103,11 @@ where
     })
 }
 
+type Sources<S> = Vec<Box<dyn Source<S>>>;
+
 struct Open<S, T> {
     state: S,
-    sources: Vec<Box<dyn Source<S>>>,
+    sources: Sources<S>,
     shown: T,
     listeners: Vec<(u64, Callback<T>)>,
 }
@@ -113,7 +115,7 @@ struct Open<S, T> {
 /// Lives in a `thread_local`. `S` is `()` for what the client's own state is enough for.
 pub struct Area<S: 'static, T: 'static> {
     touches: fn(&ServerChanges) -> bool,
-    open: fn(&Client, &At) -> Vec<Box<dyn Source<S>>>,
+    open: fn(&Client, &At) -> Sources<S>,
     view: fn(&Client, &At, &S) -> T,
     entries: RefCell<BTreeMap<At, Open<S, T>>>,
     hears: RefCell<Option<Listening>>,
@@ -125,7 +127,7 @@ impl<S: 'static, T: 'static> Area<S, T> {
     /// subscriptions, `view` builds what TSX sees.
     pub fn new(
         touches: fn(&ServerChanges) -> bool,
-        open: fn(&Client, &At) -> Vec<Box<dyn Source<S>>>,
+        open: fn(&Client, &At) -> Sources<S>,
         view: fn(&Client, &At, &S) -> T,
     ) -> Self {
         Self {
