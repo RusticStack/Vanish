@@ -61,12 +61,11 @@ impl Plain {
         let text = text.replace(&format!(":{}", self.port), ":PORT");
         let text = TIME.replace_all(&text, "TIME");
         let text = PREFIX.replace_all(&text, "ref=");
-        let text = UUID.replace_all(&text, "ID");
-        TAB.replace_all(&text, |found: &regex::Captures<'_>| {
+        let text = TAB.replace_all(&text, |found: &regex::Captures<'_>| {
             let next = format!("TAB{}", self.tabs.len() + 1);
             self.tabs.entry(found[0].to_owned()).or_insert(next).clone()
-        })
-        .into_owned()
+        });
+        UUID.replace_all(&text, "ID").into_owned()
     }
 
     fn value(&mut self, value: &Value) -> Value {

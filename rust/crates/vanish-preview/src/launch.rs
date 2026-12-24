@@ -15,6 +15,7 @@ use serde::Deserialize;
 use tokio::process::{Child, Command};
 use tokio::sync::{Notify, watch};
 
+use crate::browsers::remove_folder;
 use crate::cdp::{Connection, Nothing};
 
 const START_WITHIN: Duration = Duration::from_secs(180);
@@ -225,9 +226,7 @@ impl Process {
             };
             pipes.close();
             for folder in temporary {
-                if let Err(error) = tokio::fs::remove_dir_all(folder).await
-                    && error.kind() != std::io::ErrorKind::NotFound
-                {
+                if let Err(error) = remove_folder(&folder).await {
                     tracing::debug!(%error, "a folder of the preview browser stays until the next start");
                 }
             }

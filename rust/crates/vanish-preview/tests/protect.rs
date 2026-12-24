@@ -181,7 +181,10 @@ async fn tabs_are_limited() {
         .call("one", "preview_open", open.clone())
         .await
         .unwrap_err();
-    assert!(ninth.contains('8'), "{ninth}");
+    assert!(
+        ninth.starts_with("Too many server browser tabs are open."),
+        "{ninth}"
+    );
     running.call("two", "preview_open", open).await.unwrap();
     running.preview.close().await;
 }

@@ -927,7 +927,7 @@ mod tests {
             [
                 "20 older console entries",
                 "console entries text after 500 characters",
-                "visibleText after 4000 characters (use preview_evaluate for more)",
+                "visibleText after 8000 characters (use preview_evaluate for more)",
                 "39 of 40 consoleEntries",
             ]
         );

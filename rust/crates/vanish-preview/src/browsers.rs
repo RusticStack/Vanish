@@ -184,7 +184,7 @@ impl Browsers {
     /// # Errors
     /// When a folder cannot be removed.
     pub async fn clean(&self) -> io::Result<()> {
-        gone(tokio::fs::remove_dir_all(self.runs()).await)
+        remove_folder(&self.runs()).await
     }
 
     fn runs(&self) -> PathBuf {
@@ -353,7 +353,7 @@ impl Browsers {
             browser.close().await;
         }
         lock(&slot.cookies).clear();
-        gone(tokio::fs::remove_dir_all(self.profile_folder(id)).await)
+        remove_folder(&self.profile_folder(id)).await
     }
 
     /// The processes that run now, for measurements.
@@ -384,10 +384,24 @@ impl Browsers {
     }
 }
 
-fn gone(removed: io::Result<()>) -> io::Result<()> {
-    match removed {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        other => other,
+/// Removes a folder a browser had. The browser's helper processes end a moment after it and hold
+/// their files on Windows until then, which nothing tells.
+pub(crate) async fn remove_folder(path: &Path) -> io::Result<()> {
+    const TRIES: u32 = 40;
+    const PAUSE: Duration = Duration::from_millis(50);
+    // Access denied, shared by another process, folder not empty: all while a file is going.
+    let held =
+        |error: &io::Error| cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32 | 145));
+    let mut tries = 1;
+    loop {
+        match tokio::fs::remove_dir_all(path).await {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) if held(&error) && tries < TRIES => {
+                tries += 1;
+                tokio::time::sleep(PAUSE).await;
+            }
+            other => return other,
+        }
     }
 }
 

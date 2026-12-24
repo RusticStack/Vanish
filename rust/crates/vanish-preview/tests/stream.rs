@@ -33,7 +33,7 @@ async fn yard() -> Site {
         ),
         (
             "/files",
-            "<title>Files</title><style>*{position:absolute;left:0;width:200px;height:50px}</style><input type=file accept='.csv' style='top:0' onchange='this.files[0].text().then(text => document.title = this.files[0].name + \":\" + text)'><a href='/orders.csv' download style='top:100px'>Save</a><a href='/next' target=_blank style='top:200px'>Window</a><select style='top:300px'><option>One<option>Two</select>",
+            "<title>Files</title><style>*{position:absolute;left:0;width:200px;height:50px}</style><input type=file accept='.csv' style='top:0' onchange='this.files[0].text().then(text => document.title = this.files[0].name + \":\" + text)'><a href='/orders.csv' download style='top:100px'>Save</a><a href='/next' target=_blank style='top:200px'>Window</a><select style='top:300px' onchange='document.title = this.value'><option>One<option>Two</select>",
         ),
         ("/orders.csv", "a,b"),
     ])
@@ -351,9 +351,7 @@ async fn questions_files_windows_and_lists_reach_the_user() {
             index: 1,
         })
         .await;
-    viewer
-        .until(|said| matches!(said, FromServer::SelectMenuClosed { .. }).then_some(()))
-        .await;
+    becomes(&running, &tab, "Two").await;
 
     click(&mut viewer, 50.0, 220.0).await;
     let window = viewer
