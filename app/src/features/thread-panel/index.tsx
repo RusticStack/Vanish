@@ -15,12 +15,12 @@ function Server(props: { panel: Panel }) {
     <View class="min-h-8 flex-row items-center gap-2 px-2">
       <Icon name={props.panel.thisMachine ? "laptop" : "server"} size="sm" />
       <Text class="min-w-0 flex-1 truncate text-sm text-muted-foreground">{props.panel.server}</Text>
-      {props.panel.trouble ? (
+      <If when={props.panel.trouble}>
         <View class="shrink-0 flex-row items-center gap-1">
           <Icon name="unplug" size="xs" />
           <Text class="text-xs text-muted-foreground">{props.panel.trouble}</Text>
         </View>
-      ) : null}
+      </If>
     </View>
   );
 }
@@ -62,19 +62,19 @@ export function ThreadPanel(props: { chat: ChatRef }) {
           items={choices()}
           trigger={
             <View class="w-70 gap-0.5 rounded-2xl border border-border bg-card p-2" accessibilityLabel="Thread details" role="group">
-              {shows("server") ? <Server panel={panel()} /> : null}
-              {shows("editor") && panel().folder !== null ? <OpenIn chat={props.chat} panel={panel()} /> : null}
-              {shows("scripts") && panel().folder !== null ? <Scripts chat={props.chat} scripts={panel().scripts} /> : null}
-              {shows("git") && panel().folder !== null ? (
+              <If when={shows("server")}><Server panel={panel()} /></If>
+              <If when={shows("editor") && panel().folder !== null}><OpenIn chat={props.chat} panel={panel()} /></If>
+              <If when={shows("scripts") && panel().folder !== null}><Scripts chat={props.chat} scripts={panel().scripts} /></If>
+              <If when={shows("git") && panel().folder !== null}>
                 <>
                   <View class="-mx-2 my-1 h-px bg-border" />
                   <GitSection chat={props.chat} />
                 </>
-              ) : null}
-              {rule(panel()) ? <View class="-mx-2 my-1 h-px bg-border" /> : null}
-              {shows("usage") && panel().usage ? <UsageRows usage={panel().usage!} /> : null}
-              {shows("context") && panel().context ? <ContextRow context={panel().context!} /> : null}
-              {nothing() ? <Text class="px-2 py-1 text-xs text-muted-foreground">Right-click to choose what to show</Text> : null}
+              </If>
+              <If when={rule(panel())}><View class="-mx-2 my-1 h-px bg-border" /></If>
+              <If when={shows("usage") && panel().usage}><UsageRows usage={panel().usage!} /></If>
+              <If when={shows("context") && panel().context}><ContextRow context={panel().context!} /></If>
+              <If when={nothing()}><Text class="px-2 py-1 text-xs text-muted-foreground">Right-click to choose what to show</Text></If>
             </View>
           }
         />

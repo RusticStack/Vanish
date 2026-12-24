@@ -45,7 +45,7 @@ function ScriptDialog(props: { chat: ChatRef; script: Script | null; onClose: ()
       onOpenChange={(open) => !open && props.onClose()}
       footer={
         <>
-          {from ? <Button variant="ghost-destructive" label="Delete" onPress={() => void remove()} /> : null}
+          <If when={from}><Button variant="ghost-destructive" label="Delete" onPress={() => void remove()} /></If>
           <View class="flex-1" />
           <Button variant="outline" label="Cancel" onPress={() => props.onClose()} />
           <Button label="Save" loading={saving()} disabled={!ready()} onPress={() => void save()} />

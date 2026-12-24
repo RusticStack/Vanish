@@ -36,8 +36,8 @@ function Line(props: { project: ProjectEntry; chosen: boolean; onPress: () => vo
     >
       <ProjectIcon name={props.project.title} size="xs" />
       <Text class="min-w-0 flex-1 truncate text-sm text-popover-foreground">{props.project.title}</Text>
-      {props.project.pinned ? <Icon name="pin" size="xs" /> : null}
-      {props.chosen ? <Icon name="check" size="sm" tone="foreground" /> : null}
+      <If when={props.project.pinned}><Icon name="pin" size="xs" /></If>
+      <If when={props.chosen}><Icon name="check" size="sm" tone="foreground" /></If>
     </View>
   );
 }
@@ -88,7 +88,7 @@ function ProjectPicker(props: Target) {
           {(project) => <Line project={project()} chosen={holds(project(), props)} onPress={() => pick(project())} />}
         </Each>
       </Scroll>
-      {found().length === 0 ? <Text class="px-2 py-2 text-xs text-muted-foreground">No projects found</Text> : null}
+      <If when={found().length === 0}><Text class="px-2 py-2 text-xs text-muted-foreground">No projects found</Text></If>
       <View class="my-1 h-px bg-border" />
       <Choice icon="plus" label="Add project" onPress={() => { open.set(false); addProject(); }} />
       <Choice icon="message-square" label="No project" chosen={props.projectId === null} onPress={() => choose(null)} />
@@ -100,17 +100,20 @@ function ProjectPicker(props: Target) {
 export function NewThreadHero(props: Target) {
   return (
     <View class="items-center px-6 pb-6">
-      {props.projectId === null ? (
-        <View class="flex-row flex-wrap items-center justify-center">
-          <Text class="text-3xl tracking-tight text-foreground" role="header">What should we build?</Text>
-        </View>
-      ) : (
+      <If
+        when={props.projectId !== null}
+        else={
+          <View class="flex-row flex-wrap items-center justify-center">
+            <Text class="text-3xl tracking-tight text-foreground" role="header">What should we build?</Text>
+          </View>
+        }
+      >
         <View class="flex-row flex-wrap items-center justify-center" accessibilityLabel={`What should we build in ${entryOf(props)?.title ?? "it"}?`} role="header">
           <Text class="mr-2 text-3xl tracking-tight text-foreground">What should we build in</Text>
           <ProjectPicker server={props.server} projectId={props.projectId} />
           <Text class="text-3xl tracking-tight text-foreground">?</Text>
         </View>
-      )}
+      </If>
     </View>
   );
 }

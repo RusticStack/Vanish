@@ -29,10 +29,12 @@ function Group(props: { id: string; row: GroupRow }) {
           {...rowDrag(() => props.id)}
         >
           <Icon name={props.row.collapsed ? "chevron-right" : "chevron-down"} size="xs" tone="sidebar-muted" />
-          {icon()?.kind === "emoji" ? <Text class="text-sm">{icon()!.value}</Text> : <Icon name="folder" size="sm" tone="sidebar-muted" />}
+          <If when={icon()?.kind === "emoji" && icon()?.value} else={<Icon name="folder" size="sm" tone="sidebar-muted" />}>
+            {(emoji) => <Text class="text-sm">{emoji()}</Text>}
+          </If>
           <Text class="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground">{props.row.name}</Text>
-          {props.row.wakesAt != null ? <Icon name="alarm-clock" size="xs" tone="sidebar-muted" /> : null}
-          {props.row.collapsed ? <StatusMark status={props.row.status} iconOnly /> : null}
+          <If when={props.row.wakesAt != null}><Icon name="alarm-clock" size="xs" tone="sidebar-muted" /></If>
+          <If when={props.row.collapsed}><StatusMark status={props.row.status} iconOnly /></If>
           <Text class="text-xs tabular-nums text-sidebar-muted-foreground">{`${props.row.members.length}${props.row.partial ? "+" : ""}`}</Text>
           <DropLine id={props.id} />
         </View>
@@ -63,9 +65,9 @@ function Folder(props: { id: string; row: FolderRow }) {
         >
           <ProjectIcon name={props.row.title} size="xs" />
           <Text class="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground">{props.row.title}</Text>
-          {props.row.pinned ? <Icon name="pin" size="xs" tone="sidebar-muted" /> : null}
-          {props.row.dot ? <View class={cx("size-1.5 rounded-full", dots[props.row.dot])} /> : null}
-          {props.row.collapsed && props.row.hidden > 0 ? <Text class="text-xs tabular-nums text-sidebar-muted-foreground group-hover:hidden">{`${props.row.hidden}`}</Text> : null}
+          <If when={props.row.pinned}><Icon name="pin" size="xs" tone="sidebar-muted" /></If>
+          <If when={props.row.dot}>{(dot) => <View class={cx("size-1.5 rounded-full", dots[dot()])} />}</If>
+          <If when={props.row.collapsed && props.row.hidden > 0}><Text class="text-xs tabular-nums text-sidebar-muted-foreground group-hover:hidden">{`${props.row.hidden}`}</Text></If>
           <View class="hidden group-hover:flex">
             <Button size="icon-micro" variant="ghost-muted" icon="plus" hint={`New thread in ${props.row.title}`} onPress={() => project() && draftIn(project()!)} />
           </View>
@@ -137,7 +139,7 @@ function Draft(props: { row: DraftRow }) {
         >
           <View class="min-h-5 flex-row items-center gap-1.5">
             <Icon name="pencil" size="xs" tone="warning" />
-            {title() ? <ProjectIcon name={title()!} size="xs" /> : null}
+            <If when={title()}><ProjectIcon name={title()!} size="xs" /></If>
             <Text class="min-w-0 flex-1 truncate text-xs text-sidebar-muted-foreground">{title() ?? "No project"}</Text>
             <View class="hidden group-hover:flex">
               <Button size="icon-micro" variant="ghost-muted" icon="x" hint="Discard draft" onPress={discard} />

@@ -84,11 +84,15 @@ export function sampleSidebar(): SidebarData {
     branch: "refactor/queue", worktree: "event-queue", provider: "claude", model: "Opus 5.6", account: "Work", earlier: ["Codex"], problem: "limit",
     pullRequests: [pull(42, "open", "passing"), pull(40, "merged")],
   };
+  // A running thread, whose row keeps changing.
+  const subagents = signal(2);
+  setInterval(() => subagents.update((count) => 5 - count), 400);
   return {
     ...fixtureSidebar(),
     keys: () => [...rows().keys()],
     row: (key) => {
-      const row = rows().get(key) ?? { kind: "divider" };
+      const found = rows().get(key) ?? { kind: "divider" };
+      const row = key === "local/run" && found.thread ? { ...found, thread: { ...found.thread, subagents: subagents() } } : found;
       const open = options()?.open;
       return row.thread && open?.server === row.thread.server && open.thread === row.thread.thread ? { ...row, thread: { ...row.thread, open: true } } : row;
     },

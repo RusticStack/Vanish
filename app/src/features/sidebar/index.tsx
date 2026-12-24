@@ -1,5 +1,5 @@
 // The list of projects and threads.
-import { List, Text, untracked, View, type Bounds, type ListRef } from "nsh";
+import { computed, List, Text, untracked, View, type Bounds, type ListRef } from "nsh";
 import { registerRegion } from "../../shell/api";
 import { Button, Skeleton } from "../../ui";
 import { lastUndo, undo } from "./actions";
@@ -12,7 +12,7 @@ import { scoped, scopeTo, setView, useOptions } from "./state";
 
 /** Why the list is empty, and the way out. */
 function Nothing() {
-  const empty = () => sidebarData().summary().empty;
+  const empty = computed(() => sidebarData().summary().empty);
   const names = () => (scoped().length === 1 ? scoped()[0]!.title : "these projects");
   return (
     <View class="gap-2 px-2.5 py-3">
@@ -35,11 +35,11 @@ function Nothing() {
                   : "No threads yet"}
         </Text>
       )}
-      {empty() === "noProjects" ? <Button variant="outline" size="sm" class="self-start" icon="plus" label="Add project" onPress={() => addProject()} /> : null}
-      {empty() === "noneActiveInScope" || empty() === "noneInScope" ? (
+      <If when={empty() === "noProjects"}><Button variant="outline" size="sm" class="self-start" icon="plus" label="Add project" onPress={() => addProject()} /></If>
+      <If when={empty() === "noneActiveInScope" || empty() === "noneInScope"}>
         <Button variant="outline" size="sm" class="self-start" label="Show all projects" onPress={() => scopeTo(null)} />
-      ) : null}
-      {empty() === "noneOnServers" ? <Button variant="outline" size="sm" class="self-start" label="Show all servers" onPress={() => setView({ hiddenServers: [] })} /> : null}
+      </If>
+      <If when={empty() === "noneOnServers"}><Button variant="outline" size="sm" class="self-start" label="Show all servers" onPress={() => setView({ hiddenServers: [] })} /></If>
     </View>
   );
 }

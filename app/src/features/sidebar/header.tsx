@@ -39,7 +39,7 @@ function ProjectLine(props: { project: ProjectEntry; close: () => void }) {
       <View class="hidden group-hover:flex">
         <Button size="icon-micro" variant="ghost-muted" icon="settings" hint="Project settings" onPress={() => navigate({ name: "settings", page: "projects" })} />
       </View>
-      {shown() ? <Icon name="check" size="sm" tone="foreground" /> : null}
+      <If when={shown()}><Icon name="check" size="sm" tone="foreground" /></If>
     </View>
   );
 }
@@ -88,8 +88,8 @@ function ScopeMenu() {
           {(project) => <ProjectLine project={project()} close={close} />}
         </Each>
       </Scroll>
-      {found().length === 0 ? <Text class="px-2 py-2 text-xs text-muted-foreground">No projects found</Text> : null}
-      {servers().length > 1 ? (
+      <If when={found().length === 0}><Text class="px-2 py-2 text-xs text-muted-foreground">No projects found</Text></If>
+      <If when={servers().length > 1}>
         <View>
           <View class="my-1 h-px bg-border" />
           <Text class="px-2 py-1 text-xs font-medium text-muted-foreground">Servers</Text>
@@ -99,9 +99,9 @@ function ScopeMenu() {
             )}
           </Each>
         </View>
-      ) : null}
+      </If>
     </Popover>
-    {filtered() ? <View class="pointer-events-none absolute right-0.5 top-0.5 size-1.5 rounded-full bg-warning" /> : null}
+    <If when={filtered()}><View class="pointer-events-none absolute right-0.5 top-0.5 size-1.5 rounded-full bg-warning" /></If>
     </View>
   );
 }
@@ -111,6 +111,7 @@ export const focusSearch = () => field?.focus();
 
 export function Header() {
   const none = () => sidebarData().projects().length === 0;
+  const searching = computed(() => query() !== "");
   return (
     <View class="flex-row items-center gap-1 px-2 pb-2">
       <SearchInput
@@ -123,7 +124,7 @@ export function Header() {
         onChange={setQuery}
         onKeyDown={(key) => key === "Escape" && setQuery("")}
         onSubmit={recentSearches.add}
-        trailing={query() ? <Button size="icon-micro" variant="ghost-muted" icon="x" accessibilityLabel="Clear thread search" onPress={() => setQuery("")} /> : undefined}
+        trailing={searching() ? <Button size="icon-micro" variant="ghost-muted" icon="x" accessibilityLabel="Clear thread search" onPress={() => setQuery("")} /> : undefined}
       />
       <ScopeMenu />
       <Button

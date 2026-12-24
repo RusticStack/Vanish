@@ -43,7 +43,10 @@ function Title(props: { id: string; row: ThreadRow; class?: string }) {
         accessibilityLabel="Thread title"
         defaultValue={untracked(() => (text = props.row.title))}
         autoFocus
-        ref={(input: InputRef) => input.focus()}
+        ref={(input: InputRef) => {
+          input.focus();
+          input.setSelection(0, text.length);
+        }}
         onChange={(value) => (text = value)}
         onKeyDown={(key) => key === "Escape" && finish(false)}
         onSubmit={() => finish(true)}
@@ -61,7 +64,7 @@ function Time(props: { row: ThreadRow }) {
   };
   return (
     <View class="shrink-0 flex-row items-center gap-1">
-      {props.row.section === "snoozed" ? <Icon name="alarm-clock" size="xs" tone="sidebar-muted" /> : null}
+      <If when={props.row.section === "snoozed"}><Icon name="alarm-clock" size="xs" tone="sidebar-muted" /></If>
       <Text class="text-xs tabular-nums text-sidebar-muted-foreground">{text()}</Text>
     </View>
   );
@@ -72,22 +75,22 @@ function Actions(props: { row: ThreadRow }) {
   const run = (verb: "settle" | "unsettle" | "wake") => void act([chatOf(props.row)], { verb });
   return (
     <View class="shrink-0 flex-row items-center gap-0.5">
-      {props.row.section === "snoozed" ? (
+      <If when={props.row.section === "snoozed"}>
         <Button size="icon-micro" variant="ghost-muted" icon="alarm-clock-off" hint="Wake" onPress={() => run("wake")} />
-      ) : props.row.section === "settled" ? (
+      </If>
+      <If when={props.row.section === "settled"}>
         <Button size="icon-micro" variant="ghost-muted" icon="undo-2" hint="Un-settle" onPress={() => run("unsettle")} />
-      ) : (
-        <>
-          {props.row.canSnooze ? (
+      </If>
+      <If when={props.row.section !== "snoozed" && props.row.section !== "settled"}>
+          <If when={props.row.canSnooze}>
             <Menu
               align="end"
               trigger={<Button size="icon-micro" variant="ghost-muted" icon="clock" hint="Snooze" />}
               items={snoozeEntries([chatOf(props.row)], props.row.status === "woke")}
             />
-          ) : null}
+          </If>
           <Button size="icon-micro" variant="ghost-muted" icon="circle-check" hint="Settle" onPress={() => run("settle")} />
-        </>
-      )}
+      </If>
     </View>
   );
 }
@@ -98,7 +101,9 @@ function End(props: { row: ThreadRow; jump: number | null }) {
     <If when={jumpHints() && props.jump !== null} else={
       <>
         <View class="shrink-0 flex-row items-center group-hover:hidden">
-          {props.row.status === "none" ? <Time row={props.row} /> : <StatusMark status={props.row.status} since={props.row.statusSince} />}
+          <If when={props.row.status === "none"} else={<StatusMark status={props.row.status} since={props.row.statusSince} />}>
+            <Time row={props.row} />
+          </If>
         </View>
         <View class="hidden shrink-0 flex-row items-center group-hover:flex">
           <Actions row={props.row} />
@@ -125,7 +130,7 @@ function Providers(props: { row: ThreadRow }) {
       <Each of={props.row.providers.slice(1, 3)} key={(provider, index) => `${index}-${provider}`}>
         {(provider) => <ProviderIcon provider={provider()} size="xs" class="opacity-50" />}
       </Each>
-      {props.row.providers[0] ? <ProviderIcon provider={props.row.providers[0]} size="sm" /> : null}
+      <If when={props.row.providers[0]}><ProviderIcon provider={props.row.providers[0]} size="sm" /></If>
     </View>
   );
 }
@@ -136,11 +141,11 @@ function Place(props: { row: ThreadRow }) {
     <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
       <Icon name={props.row.thisMachine ? "laptop" : "server"} size="xs" tone="sidebar-muted" />
       <Text class="min-w-0 shrink truncate text-xs text-sidebar-muted-foreground">{props.row.serverLabel}</Text>
-      {props.row.inWorktree ? (
+      <If when={props.row.inWorktree}>
         <View accessible accessibilityLabel="In its own worktree">
           <Icon name="folder-git-2" size="xs" tone="sidebar-muted" />
         </View>
-      ) : null}
+      </If>
     </View>
   );
 }
@@ -151,22 +156,22 @@ function Card(props: { id: string; row: ThreadRow; jump: number | null }) {
       <View class="min-h-5 flex-row items-center gap-1.5">
         <Mark row={props.row} />
         <Text class="min-w-0 shrink truncate text-xs text-sidebar-muted-foreground">{props.row.projectTitle ?? "No project"}</Text>
-        {props.row.pinned ? <Icon name="pin" size="xs" tone="sidebar-muted" /> : null}
+        <If when={props.row.pinned}><Icon name="pin" size="xs" tone="sidebar-muted" /></If>
         <View class="flex-1" />
         <End row={props.row} jump={props.jump} />
       </View>
       <View class="min-h-5 flex-row items-center gap-1.5">
         <Title id={props.id} row={props.row} />
-        {props.row.retitling ? <Spinner size="xs" tone="sidebar-muted" label="Writing a title" /> : null}
+        <If when={props.row.retitling}><Spinner size="xs" tone="sidebar-muted" label="Writing a title" /></If>
       </View>
       <View class="min-h-4.5 flex-row items-center gap-1.5">
         <Place row={props.row} />
-        {props.row.subagents > 0 ? (
+        <If when={props.row.subagents > 0}>
           <View class="shrink-0 flex-row items-center gap-0.5" accessible accessibilityLabel={`${props.row.subagents} subagents running`}>
             <Icon name="bot" size="xs" tone="sidebar-muted" />
             <Text class="text-xs tabular-nums text-sidebar-muted-foreground">{props.row.subagents}</Text>
           </View>
-        ) : null}
+        </If>
         <PullRequests row={props.row} />
         <Providers row={props.row} />
       </View>
@@ -180,7 +185,7 @@ function PullRequests(props: { row: ThreadRow }) {
       {(pull) => (
         <View class="shrink-0 flex-row items-center gap-1">
           <PullRequestBadge pullRequest={{ number: pull().number, url: pull().url, state: pull().state ?? "open", checks: pull().checks }} />
-          {props.row.pullRequests > 1 ? <Text class="text-2xs text-sidebar-muted-foreground">{`+${props.row.pullRequests - 1}`}</Text> : null}
+          <If when={props.row.pullRequests > 1}><Text class="text-2xs text-sidebar-muted-foreground">{`+${props.row.pullRequests - 1}`}</Text></If>
         </View>
       )}
     </If>
@@ -192,18 +197,18 @@ function Line(props: { id: string; row: ThreadRow; jump: number | null }) {
   return (
     <View class="w-full gap-0.5">
       <View class="min-h-5 flex-row items-center gap-1.5">
-        {alone() ? <Mark row={props.row} class="opacity-60" /> : null}
+        <If when={alone()}><Mark row={props.row} class="opacity-60" /></If>
         <Title id={props.id} row={props.row} class={props.row.section === "settled" || props.row.section === "snoozed" ? "font-normal text-sidebar-muted-foreground" : ""} />
-        {props.row.pinned ? <Icon name="pin" size="xs" tone="sidebar-muted" /> : null}
+        <If when={props.row.pinned}><Icon name="pin" size="xs" tone="sidebar-muted" /></If>
         <End row={props.row} jump={props.jump} />
       </View>
-      {props.row.look === "folderTwoLines" || props.row.look === "member" ? (
+      <If when={props.row.look === "folderTwoLines" || props.row.look === "member"}>
         <View class="min-h-4 flex-row items-center gap-1.5">
           <Place row={props.row} />
           <PullRequests row={props.row} />
           <Providers row={props.row} />
         </View>
-      ) : null}
+      </If>
     </View>
   );
 }
@@ -251,10 +256,13 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
               }}
               {...rowDrag(() => props.id)}
             >
-              {props.row.look === "member" ? (
+              <If when={props.row.look === "member"}>
                 <View class={cx("absolute left-3 top-0 w-px bg-sidebar-border", props.row.lastInGroup ? "h-1/2" : "h-full")} />
-              ) : null}
-              {props.row.look === "card" ? <Card id={props.id} row={props.row} jump={props.jump} /> : <Line id={props.id} row={props.row} jump={props.jump} />}
+              </If>
+              {/* Not `? :`, which would make the row anew, with an open menu or a title being typed. */}
+              <If when={props.row.look === "card"} else={<Line id={props.id} row={props.row} jump={props.jump} />}>
+                <Card id={props.id} row={props.row} jump={props.jump} />
+              </If>
               <DropLine id={props.id} />
             </View>
           }

@@ -20,30 +20,30 @@ export function ThreadDetails(props: { chat: ChatRef }) {
       {(shown) => (
         <View class="w-72 gap-2">
           <Text class="text-sm font-medium text-foreground">{shown().title}</Text>
-          {shown().problem ? (
+          <If when={shown().problem}>
             <View class="flex-row items-center gap-2">
               <Icon name="circle-alert" size="sm" tone={shown().problem === "limit" ? "warning" : "destructive"} />
               <Text class={shown().problem === "limit" ? "text-xs text-warning-foreground" : "text-xs text-destructive-foreground"}>
                 {shown().problem === "limit" ? "Usage limit reached" : "Error occurred"}
               </Text>
             </View>
-          ) : null}
-          {shown().projectTitle ? (
+          </If>
+          <If when={shown().projectTitle}>
             <View class="flex-row items-center gap-2">
               <ProjectIcon name={shown().projectTitle!} size="xs" />
               <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{shown().projectTitle}</Text>
             </View>
-          ) : null}
+          </If>
           <Fact icon={shown().thisMachine ? "laptop" : "server"} text={shown().server} />
-          {shown().branch ? <Fact icon="git-branch" text={shown().branch!} /> : null}
-          {shown().worktree ? <Fact icon="folder-git-2" text={shown().worktree!} /> : null}
-          {shown().provider ? (
+          <If when={shown().branch}><Fact icon="git-branch" text={shown().branch!} /></If>
+          <If when={shown().worktree}><Fact icon="folder-git-2" text={shown().worktree!} /></If>
+          <If when={shown().provider}>
             <View class="flex-row items-center gap-2">
               <ProviderIcon provider={shown().provider!} size="sm" />
               <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{[shown().model, shown().account].filter(Boolean).join(" · ")}</Text>
             </View>
-          ) : null}
-          {shown().earlier.length > 0 ? <Fact icon="arrow-right-left" text={`Handed off from ${shown().earlier.join(", ")}`} /> : null}
+          </If>
+          <If when={shown().earlier.length > 0}><Fact icon="arrow-right-left" text={`Handed off from ${shown().earlier.join(", ")}`} /></If>
           <View class="flex-row flex-wrap gap-1">
             <Each of={shown().pullRequests} key={(pull) => pull.url}>
               {(pull) => <PullRequestBadge pullRequest={{ number: pull().number, url: pull().url, state: pull().state ?? "open", checks: pull().checks }} />}

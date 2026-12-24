@@ -2,7 +2,6 @@ import { expect, open, test, type OpenOptions } from "nsh/test";
 
 const settled = { "vanish.settings": JSON.stringify({ introSeen: true }) };
 const start = (options: OpenOptions = {}) => open("../../../App.tsx", { platform: "windows", width: 1100, height: 780, storage: settled, ...options });
-const SHOTS = "C:/Projects/Vanish-port-audit/shots/sidebar";
 
 test("the list shows pinned, active and settled threads with what they wait for", async () => {
   const app = await start();
@@ -11,7 +10,6 @@ test("the list shows pinned, active and settled threads with what they wait for"
   await app.waitFor("Input");
   await app.waitFor("Failed");
   await app.waitFor("role:button[Settled]");
-  await app.screenshot(`${SHOTS}/list.png`);
 });
 
 test("settling the open thread moves on to the next one, and undo brings it back", async () => {
@@ -30,7 +28,6 @@ test("search narrows the list to the threads whose title matches", async () => {
   await app.type("label:Search threads", "setup");
   await app.waitFor("role:button[Write the setup guide]");
   expect(app.shows("role:button[Refactor the event queue]")).toBe(false);
-  await app.screenshot(`${SHOTS}/search.png`);
 });
 
 test("a thread's details go when it is opened, and come back with the pointer", async () => {
@@ -46,4 +43,14 @@ test("a thread's details go when it is opened, and come back with the pointer", 
   await app.hover("role:button[Write the setup guide]");
   await app.hover(row);
   await app.waitFor("Error occurred");
+});
+
+test("a title being typed stays while its thread goes on changing", async () => {
+  const app = await open("./sample-app.tsx", { platform: "windows", width: 1100, height: 780, storage: settled });
+  await app.rightClick("role:button[Fix the flaky upload test]");
+  await app.press("role:menuitem[Rename…]");
+  await app.clear("label:Thread title");
+  await app.type("label:Thread title", "Upload test");
+  await app.wait(1000);
+  expect(app.value("label:Thread title")).toBe("Upload test");
 });

@@ -117,7 +117,7 @@ function Form(props: { chats: ChatRef[] }) {
           </Field>
         </View>
       )}
-      {problem() ? <Text class="text-sm text-destructive-foreground" accessibilityLiveRegion="assertive">{problem()}</Text> : null}
+      <If when={problem()}><Text class="text-sm text-destructive-foreground" accessibilityLiveRegion="assertive">{problem()}</Text></If>
     </Dialog>
   );
 }

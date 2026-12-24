@@ -48,9 +48,11 @@ function Hit(props: { hit: SearchHit }) {
       }}
     >
       <View class="min-h-5 flex-row items-center gap-1.5">
-        {props.hit.projectTitle ? <ProjectIcon name={props.hit.projectTitle} size="xs" /> : <Icon name="message-square" size="sm" tone="sidebar-muted" />}
+        <If when={props.hit.projectTitle} else={<Icon name="message-square" size="sm" tone="sidebar-muted" />}>
+          {(title) => <ProjectIcon name={title()} size="xs" />}
+        </If>
         <Text class={cx("min-w-0 flex-1 truncate text-sm", props.hit.settled ? "text-sidebar-muted-foreground" : "text-sidebar-foreground")}>{props.hit.title}</Text>
-        {props.hit.pullRequest != null ? <Text class="text-xs text-sidebar-muted-foreground">{`#${props.hit.pullRequest}`}</Text> : null}
+        <If when={props.hit.pullRequest != null}><Text class="text-xs text-sidebar-muted-foreground">{`#${props.hit.pullRequest}`}</Text></If>
         <Text class="text-xs tabular-nums text-sidebar-muted-foreground">{props.hit.time == null ? "" : ago(props.hit.time, Date.now())}</Text>
       </View>
       <If when={props.hit.excerpt.length > 0}>
@@ -88,13 +90,13 @@ export function SearchResults() {
       >
         {(hit) => <Hit hit={hit()} />}
       </List>
-      {messages() === "searching" ? (
+      <If when={messages() === "searching"}>
         <View class="flex-row items-center gap-2 px-4 py-2">
           <Spinner size="xs" tone="sidebar-muted" label="Searching" />
           <Text class="text-xs text-sidebar-muted-foreground">Searching thread messages…</Text>
         </View>
-      ) : null}
-      {messages() === "failed" ? <Text class="px-4 py-2 text-xs text-destructive-foreground">Couldn't search thread messages</Text> : null}
+      </If>
+      <If when={messages() === "failed"}><Text class="px-4 py-2 text-xs text-destructive-foreground">Couldn't search thread messages</Text></If>
     </View>
   );
 }

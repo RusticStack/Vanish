@@ -70,7 +70,7 @@ function Group(props: { group: LimitGroup; showUsed: boolean }) {
         accessibilityState={{ expanded: open() }}
         onPress={() => toggleLimits(props.group.key)}
       >
-        {props.group.provider ? <ProviderIcon provider={props.group.provider} /> : null}
+        <If when={props.group.provider}>{(provider) => <ProviderIcon provider={provider()} />}</If>
         <Text class="min-w-0 shrink truncate text-sm text-foreground">{props.group.label}</Text>
         <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">
           {props.group.account ?? (open() ? (props.group.accounts > 1 ? `${props.group.accounts} accounts` : "") : props.group.weekly ? (props.group.summary[0]?.label ?? "") : "")}
@@ -80,7 +80,7 @@ function Group(props: { group: LimitGroup; showUsed: boolean }) {
             <Each of={props.group.summary} key={(limit) => limit.id}>
               {(limit) => <Text class={cx("text-xs tabular-nums", ink(limit().tone))}>{`${limit().shown}%`}</Text>}
             </Each>
-            {props.group.more > 0 ? <Text class="text-xs text-muted-foreground">{`+${props.group.more}`}</Text> : null}
+            <If when={props.group.more > 0}><Text class="text-xs text-muted-foreground">{`+${props.group.more}`}</Text></If>
           </View>
         )}
         <Icon name={open() ? "chevron-down" : "chevron-right"} size="xs" />
@@ -102,12 +102,14 @@ export function UsageRows(props: { usage: Usage }) {
       <Each of={props.usage.groups} key={(group) => group.key}>
         {(group) => <Group group={group()} showUsed={props.usage.showUsed} />}
       </Each>
-      {props.usage.groups.length === 0 && props.usage.unavailable ? (
-        <View class="min-h-7 flex-row items-center gap-2 px-2" accessible accessibilityLabel={`Limits unavailable. ${props.usage.unavailable}`} tooltip={tooltip(props.usage.unavailable, undefined, "left")}>
-          <Text class="flex-1 text-xs text-muted-foreground">Limits</Text>
-          <Text class="text-xs text-muted-foreground">Unavailable</Text>
-        </View>
-      ) : null}
+      <If when={props.usage.groups.length === 0 ? props.usage.unavailable : null}>
+        {(reason) => (
+          <View class="min-h-7 flex-row items-center gap-2 px-2" accessible accessibilityLabel={`Limits unavailable. ${reason()}`} tooltip={tooltip(reason(), undefined, "left")}>
+            <Text class="flex-1 text-xs text-muted-foreground">Limits</Text>
+            <Text class="text-xs text-muted-foreground">Unavailable</Text>
+          </View>
+        )}
+      </If>
     </View>
   );
 }

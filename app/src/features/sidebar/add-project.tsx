@@ -125,7 +125,7 @@ function Form(props: AddProjectProps) {
     >
       <View class="flex-row items-center justify-between gap-2">
         <Tabs variant="segmented" accessibilityLabel="How to add it" value={way()} tabs={ways} onChange={(value) => { if (isWay(value)) way.set(value); problem.set(null); }} />
-        {servers().length > 1 ? (
+        <If when={servers().length > 1}>
           <Select
             size="compact"
             accessibilityLabel="Server"
@@ -133,18 +133,18 @@ function Form(props: AddProjectProps) {
             options={servers().map((item) => ({ value: item.server, label: item.label, icon: "server" as const, disabled: !item.connected }))}
             onChange={(value) => { server.set(value); go(adding().home(value)); }}
           />
-        ) : null}
+        </If>
       </View>
-      {way() === "clone" ? (
+      <If when={way() === "clone"}>
         <Field label="Repository" help="A Git address, or owner/name on GitHub.">
           <Input accessibilityLabel="Repository" autoFocus placeholder="https://github.com/owner/name" value={repository()} onChange={repository.set} onSubmit={() => void submit()} />
         </Field>
-      ) : null}
-      {way() === "new" ? (
+      </If>
+      <If when={way() === "new"}>
         <Field label="Project name" help="Starts a new Git repository.">
           <Input accessibilityLabel="Project name" autoFocus value={name()} onChange={name.set} onSubmit={() => void submit()} />
         </Field>
-      ) : null}
+      </If>
       <Field label={way() === "folder" ? "Folder" : "Goes in"} error={problem() ?? undefined}>
         <Input accessibilityLabel={way() === "folder" ? "Folder" : "Goes in"} autoFocus={way() === "folder"} value={path()} onChange={(value) => go(value, false)} onSubmit={() => void submit()} />
       </Field>
@@ -155,7 +155,7 @@ function Form(props: AddProjectProps) {
         >
           {(shown) => (
             <>
-              {shown().up !== null ? <FolderLine name=".." up onPress={() => go(shown().up!)} /> : null}
+              <If when={shown().up !== null}><FolderLine name=".." up onPress={() => go(shown().up!)} /></If>
               <List
                 each={shown().folders}
                 keyExtractor={(folder) => folder.path}

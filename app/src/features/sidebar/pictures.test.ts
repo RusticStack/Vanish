@@ -56,3 +56,16 @@ test("the picker of the new thread's project, and a time of one's own to snooze 
   await app.waitFor("role:dialog[Custom snooze]");
   await app.screenshot(`${SHOTS}/snooze.png`);
 });
+
+test("the app: list, search, and an open chat with its thread panel", async () => {
+  const app = await open("../../../App.tsx", { platform: "windows", width: 1280, height: 800, storage: settings() });
+  await app.waitFor("role:button[Refactor the event queue]");
+  await app.screenshot(`${SHOTS}/list.png`);
+  await app.press("role:button[Refactor the event queue]");
+  await app.press("role:button[Claude limits]");
+  await app.waitFor("5h");
+  await app.screenshot(`${SHOTS}/thread-panel.png`);
+  await app.type("label:Search threads", "setup");
+  await app.waitFor("role:button[Write the setup guide]");
+  await app.screenshot(`${SHOTS}/search.png`);
+});
