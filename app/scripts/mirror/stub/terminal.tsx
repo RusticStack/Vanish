@@ -122,6 +122,7 @@ export class TerminalList {
     listeners.add(hear);
     return () => void listeners.delete(hear);
   }
+  dispose() {}
 }
 
 export const Terminals = {
