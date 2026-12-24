@@ -9,6 +9,7 @@ mod files;
 mod folders;
 mod git;
 pub(crate) mod machine;
+mod orca;
 mod orchestration;
 mod projects;
 mod secrets;
@@ -219,6 +220,8 @@ pub(crate) fn call(
         }
         Method::SecretsAnswerRequest => one!(SecretsAnswerRequest, secrets::answer),
         Method::SecretsStorePasted => one!(SecretsStorePasted, secrets::store_pasted),
+        Method::OrcaScan => one!(OrcaScan, orca::scan),
+        Method::OrcaImport => many!(OrcaImport, orca::import),
         _ => Box::pin(std::future::ready(not_available(method))),
     }
 }
