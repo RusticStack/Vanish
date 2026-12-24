@@ -40,6 +40,7 @@ vanish-http = { path = "../vanish-http" }
 vanish-machine = { path = "../vanish-machine" }
 vanish-orca = { path = "../vanish-orca" }
 vanish-rpc = { path = "../vanish-rpc" }
+vanish-projects = { path = "../vanish-projects" }
 vanish-setup = { path = "../vanish-setup" }
 vanish-settings = { path = "../vanish-settings" }
 vanish-terminal = { path = "../vanish-terminal" }

@@ -13,19 +13,18 @@ use vanish_contracts::{
     ProviderInstanceId, ThreadId,
     UserInputAttachmentAnswerPayloadAttachmentsByQuestionIdValueItem as AnswerFile,
 };
-use vanish_core::model::{DispatchResult, Error};
-use vanish_core::store::{Store, reads};
-use vanish_core::threads::{ThreadError, Threads};
+use vanish_core::dispatch::{CommandSink as _, Dispatcher};
+use vanish_core::model::{DispatchResult, Error, SettingsSource as _};
+use vanish_core::store::reads;
 use vanish_workspace::attachments::id_thread_segment;
 
+use crate::host::records::{Records, instance_enabled};
 use crate::rpc::blocking;
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum IntakeError {
     #[error(transparent)]
     Core(#[from] Error),
-    #[error(transparent)]
-    Thread(#[from] ThreadError),
     #[error(transparent)]
     Files(#[from] ClaimError),
     #[error("{0}")]
@@ -34,8 +33,8 @@ pub(crate) enum IntakeError {
 
 #[derive(Clone)]
 pub(crate) struct Intake {
-    pub(crate) store: Store,
-    pub(crate) threads: Threads,
+    pub(crate) records: Records,
+    pub(crate) dispatcher: Dispatcher,
     pub(crate) assets: Assets,
 }
 
@@ -165,13 +164,14 @@ impl Intake {
                 }
                 self.with_files(Client::QueuedRunEdit(edit)).await
             }
-            other => Ok(self.threads.dispatch(other).await?),
+            other => Ok(self.dispatcher.dispatch(other.into()).await?),
         }
     }
 
     async fn has_receipt(&self, command_id: &CommandId) -> Result<bool, Error> {
         let command_id = command_id.clone();
-        self.store
+        self.records
+            .store
             .read(move |conn| Ok(reads::receipt(conn, &command_id)?.is_some()))
             .await
     }
@@ -201,6 +201,7 @@ impl Intake {
             _ => return Ok(()),
         };
         let found = self
+            .records
             .store
             .read(move |conn| {
                 let Some(thread) = reads::thread(conn, &thread_id)? else {
@@ -219,9 +220,12 @@ impl Intake {
                 Ok(Some((thread.project_id, instance)))
             })
             .await?;
-        if let Some((project_id, instance_id)) = found {
-            self.threads
-                .ensure_instance_enabled(&project_id, &instance_id)?;
+        if let Some((project_id, instance_id)) = found
+            && !instance_enabled(&self.records.settings.settings(), &project_id, &instance_id)
+        {
+            return Err(IntakeError::Refused(format!(
+                "Provider instance \"{instance_id}\" is disabled for project {project_id}."
+            )));
         }
         Ok(())
     }
@@ -261,17 +265,17 @@ impl Intake {
                 edit.attachments.get_or_insert_default(),
                 &mut edit.context,
             ),
-            _ => return Ok(self.threads.dispatch(command).await?),
+            _ => return Ok(self.dispatcher.dispatch(command.into()).await?),
         };
         if attachments.is_empty() {
-            return Ok(self.threads.dispatch(command).await?);
+            return Ok(self.dispatcher.dispatch(command.into()).await?);
         }
         let claimed = match self.assets.claim(thread_id, attachments.clone()).await {
             Ok(claimed) => claimed,
             Err(error) => {
                 // The upload may be gone when a sent message is sent again.
                 if self.has_receipt(command_id).await? {
-                    return Ok(self.threads.dispatch(command).await?);
+                    return Ok(self.dispatcher.dispatch(command.into()).await?);
                 }
                 return Err(error.into());
             }
@@ -280,7 +284,7 @@ impl Intake {
             follow(context, attachments, &claimed.attachments);
         }
         *attachments = claimed.attachments;
-        let result = self.threads.dispatch(command).await.map_err(IntakeError::from);
+        let result = self.dispatcher.dispatch(command.into()).await.map_err(IntakeError::from);
         self.settle(claimed.paths, result, |events| {
             events
                 .filter_map(|event| match event {
@@ -323,8 +327,8 @@ impl Intake {
         );
         let request_id = answer.request_id.clone();
         let result = self
-            .threads
-            .dispatch(Client::RuntimeRequestRespond(answer))
+            .dispatcher
+            .dispatch(Client::RuntimeRequestRespond(answer).into())
             .await
             .map_err(IntakeError::from);
         // Without an answered question in the result, its delivery is still open.
@@ -368,6 +372,7 @@ impl Intake {
         let mut answers = answer.answers.clone().unwrap_or_default();
         let request_id = answer.request_id.clone();
         let request = self
+            .records
             .store
             .read(move |conn| reads::runtime_request(conn, &request_id))
             .await?;

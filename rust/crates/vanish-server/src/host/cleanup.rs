@@ -13,9 +13,11 @@ use vanish_contracts::{
     OrchestrationV2AppThreadSettledOverride as Settled, OrchestrationV2CheckpointScope,
     OrchestrationV2ProviderFailureClass as FailureClass, OrchestrationV2ProviderSession,
     OrchestrationV2ShellThreadStatus as ShellStatus, OrchestrationV2ThreadShell,
+    ServerSettings,
 };
 use vanish_core::effects::checkpoint_refs_of;
-use vanish_core::model::Error;
+use vanish_core::model::{Error, SettingsSource as _};
+use vanish_core::react::held_for_limit_reset;
 use vanish_core::sessions::Sessions;
 use vanish_core::store::reads;
 use vanish_db::rusqlite::{self, Connection};
@@ -31,7 +33,7 @@ use vanish_workflows::tasks::ScheduledTasks;
 use vanish_workspace::lease::{Lease, Leases};
 use vanish_workspace::paths;
 
-use super::records::Records;
+use super::records::{Records, now};
 use super::source::GitHost;
 use super::task_folders;
 use crate::rpc::blocking;
@@ -124,12 +126,6 @@ fn thread(
         shell.and_then(|shell| shell.latest_run_completed_at.flatten()),
     ];
     let created_at = thread.created_at.epoch_millis();
-    let limited = |shell: &OrchestrationV2ThreadShell| {
-        shell.status == ShellStatus::Failed
-            && shell.last_error_class == Some(Some(FailureClass::UsageLimit))
-            && thread.archived_at.is_none()
-            && thread.settled_override != Some(Settled::Settled)
-    };
     Thread {
         id: thread.id.to_string(),
         project_id: thread.project_id.to_string(),
@@ -142,7 +138,7 @@ fn thread(
         background_tasks: shell.is_some_and(|shell| !shell.pending_background_tasks.is_empty()),
         pending_request: shell.is_some_and(|shell| shell.pending_runtime_request.is_some()),
         queued_turn: !deleted && unfinished == Some(true),
-        held_for_limit_reset: shell.is_some_and(limited),
+        held_for_limit_reset: false,
         activity_at: activity
             .into_iter()
             .flatten()
@@ -175,7 +171,16 @@ fn thread(
     }
 }
 
-fn rows(conn: &Connection) -> Result<Rows, Error> {
+/// Whether the thread may wait for a usage limit: the full answer reads its runs.
+fn limited(thread: &OrchestrationV2AppThread, shell: Option<&OrchestrationV2ThreadShell>) -> bool {
+    shell.is_some_and(|shell| {
+        shell.status == ShellStatus::Failed
+            && shell.last_error_class == Some(Some(FailureClass::UsageLimit))
+    }) && thread.archived_at.is_none()
+        && thread.deleted_at.is_none()
+}
+
+fn rows(conn: &Connection, settings: &ServerSettings) -> Result<Rows, Error> {
     let unfinished = unfinished_effects(conn)?;
     let mut scopes = scopes_of_deleted(conn)?;
     let mut statement = conn.prepare_cached(
@@ -184,18 +189,29 @@ fn rows(conn: &Connection) -> Result<Rows, Error> {
     )?;
     let mut found = statement.query([])?;
     let mut threads = Vec::new();
+    let mut limited_ids = Vec::new();
     while let Some(row) = found.next()? {
         let id = text(row, 0)?;
-        let shell = match row.get_ref(2)?.as_str_or_null().map_err(rusqlite::Error::from)? {
-            Some(body) => Some(stored(body)?),
-            None => None,
-        };
+        let shell: Option<OrchestrationV2ThreadShell> =
+            match row.get_ref(2)?.as_str_or_null().map_err(rusqlite::Error::from)? {
+                Some(body) => Some(stored(body)?),
+                None => None,
+            };
+        let app_thread: OrchestrationV2AppThread = stored(text(row, 1)?)?;
+        if limited(&app_thread, shell.as_ref()) {
+            limited_ids.push(app_thread.id.clone());
+        }
         threads.push(thread(
-            stored(text(row, 1)?)?,
+            app_thread,
             shell,
             unfinished.get(id).copied(),
             scopes.remove(id).unwrap_or_default(),
         ));
+    }
+    for id in held_for_limit_reset(conn, &limited_ids, settings, now())? {
+        if let Some(thread) = threads.iter_mut().find(|thread| thread.id == id.as_str()) {
+            thread.held_for_limit_reset = true;
+        }
     }
     let mut statement =
         conn.prepare_cached("SELECT body FROM provider_sessions WHERE status <> 'stopped'")?;
@@ -221,7 +237,15 @@ impl CleanupHost {
             projects,
             mut threads,
             sessions,
-        } = self.records.store.read(rows).await.map_err(failed)?;
+        } = self
+            .records
+            .store
+            .read({
+                let settings = self.records.settings.settings();
+                move |conn| rows(conn, &settings)
+            })
+            .await
+            .map_err(failed)?;
         let tasks = self.scheduled.list().await.map_err(failed)?.tasks;
         let scheduled: HashSet<String> = tasks
             .iter()
