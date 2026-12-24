@@ -165,9 +165,9 @@ function Action(props: { action: ActionRow; onEdit: () => void }) {
       <View class="min-w-0 flex-1 gap-0.5">
         <View class="flex-row items-center gap-1.5">
           <Text class="min-w-0 shrink text-sm font-medium text-foreground truncate">{props.action.name}</Text>
-          <If when={props.action.onWorktree}><Badge variant="outline" label="Setup" /></If>
-          <If when={props.action.onSettle}><Badge variant="outline" label="On settle" /></If>
-          <If when={props.action.preview}><Badge variant="outline" label="Preview" /></If>
+          <If when={props.action.onWorktree}><Badge class="self-center" variant="outline" label="Setup" /></If>
+          <If when={props.action.onSettle}><Badge class="self-center" variant="outline" label="On settle" /></If>
+          <If when={props.action.preview}><Badge class="self-center" variant="outline" label="Preview" /></If>
         </View>
         <Text class="font-mono text-xs text-muted-foreground truncate">{props.action.command}</Text>
       </View>
