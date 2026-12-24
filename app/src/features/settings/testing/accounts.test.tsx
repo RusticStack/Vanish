@@ -52,6 +52,13 @@ test("a project does without an account, and uses it again", async () => {
   await app.waitUntil(() => !app.shows("Not used in harbor-api."));
 });
 
+test("all programs that have a newer version are updated at once", async () => {
+  const app = await page("providers");
+  await app.press("role:button[Update all]");
+  await app.waitUntil(() => !app.shows("Update available") && !app.shows("role:button[Update all]"));
+  expect(app.shows("role:button[Codex, Signed in]")).toBe(true);
+});
+
 test("a name that is taken and a refused save keep what was typed", async () => {
   const app = await page("providers");
   const name = "role:dialog[Add account] >> label:Name";

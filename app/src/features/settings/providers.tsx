@@ -7,6 +7,7 @@ import { AccountList } from "./accounts/account-list";
 import { AddAccount } from "./accounts/add-account";
 import { Advanced } from "./accounts/advanced";
 import { attempt, Page, useNow } from "./accounts/parts";
+import { UpdateAll } from "./accounts/program";
 import { accountsData } from "./accounts/source";
 import { ago } from "./accounts/words";
 import { scope, setScope } from "./scope";
@@ -94,6 +95,7 @@ export function ProvidersPage() {
       actions={
         view() === "ready" ? (
           <View class="flex-row items-center gap-1">
+            <UpdateAll />
             <Button size="xs" variant="ghost-muted" icon="refresh-cw" loading={state().checking} label={state().checking ? "Checking…" : `Checked ${ago(state().checkedAt ?? now(), now())}`} accessibilityLabel="Check accounts now" hint="Check again" onPress={refresh} />
             <Button size="sm" variant="outline" icon="plus" label="Add account" onPress={() => adding.set(true)} />
           </View>
