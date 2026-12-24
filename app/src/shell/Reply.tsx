@@ -7,7 +7,7 @@ export function Reply(props: ChatProps) {
   const alone = aloneChat(() => props.chat);
   return (
     <If when={alone()} else={<Composer {...props} />}>
-      {(member) => <SubagentBar server={props.chat?.server ?? props.server} member={member()} />}
+      {(member) => <SubagentBar chat={props.chat!} member={member()} />}
     </If>
   );
 }

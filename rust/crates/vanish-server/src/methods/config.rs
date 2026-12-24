@@ -82,7 +82,7 @@ fn load(
         config["shellRevealInFileManager"] = true.into();
         config["shellRevealInFileManagerKind"] = json!(kind);
     }
-    if cfg!(feature = "ts-client") {
+    if vanish_contracts::LEGACY_CLIENT {
         config["auth"] = json!({
             "policy": "loopback-browser",
             "bootstrapMethods": ["one-time-token"],
