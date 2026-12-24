@@ -213,6 +213,7 @@ pub fn start(folder: Option<PathBuf>) {
                 "vanish-ssh-askpass"
             }])
         });
+    let tailscale = machines::tailscale_program();
     let started = machines::Machines::start(machines::Options {
         file: folder.join("computers.json"),
         binaries: machines::ServerBinaries {
@@ -223,8 +224,9 @@ pub fn start(folder: Option<PathBuf>) {
         ssh: machines::SshOptions::default(),
         askpass,
         home: std::env::home_dir(),
-        tailscale: machines::tailscale_program(),
-        wsl: true,
+        // A development build that must not see the owner's tailnet leaves out their distributions too.
+        wsl: tailscale.is_some(),
+        tailscale,
         on_change: Box::new(move || woken.notify_one()),
     });
     match started {
@@ -401,12 +403,18 @@ impl Standing {
     }
 }
 
-fn standing(way: &Way, connection: Option<&ConnectionStatus>) -> Standing {
-    match way {
+fn standing(machine: &machines::Machine, connection: Option<&ConnectionStatus>) -> Standing {
+    match &machine.way {
         Way::Off => Standing::plain(MachinePhase::Off),
         Way::Offline => Standing::plain(MachinePhase::Offline),
         Way::Connecting => Standing {
-            activity: Some("Connecting over SSH…".to_owned()),
+            activity: Some(
+                match machine.kind {
+                    machines::MachineKind::Wsl => "Starting Vanish there…",
+                    _ => "Connecting over SSH…",
+                }
+                .to_owned(),
+            ),
             ..Standing::plain(MachinePhase::Connecting)
         },
         Way::Reconnecting {
@@ -488,7 +496,7 @@ fn read(client: &Client) -> MachineList {
     let list = all.snapshot();
     let rows = list.machines.iter().map(|machine| {
         let key = ServerKey::new(&machine.id);
-        let standing = standing(&machine.way, client.connection(&key).as_ref());
+        let standing = standing(machine, client.connection(&key).as_ref());
         let config = client.server(&key).and_then(|server| server.config.clone());
         let icon = |of: fn(&ServerConfig) -> Option<EnvironmentMachineKind>| {
             Some(of(config.as_ref()?)?.to_string())

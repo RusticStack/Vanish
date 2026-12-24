@@ -39,7 +39,7 @@ export const ProgramInstall = missing as unknown as typeof Followed<InstallState
 // Stands in for ext/vanish-native/src/machines.rs in the same way.
 export interface MachineDiagnosis { headline: string; hops: { label: string; result: "ok" | "failed" | "unchecked" }[]; steps: string[]; facts: { label: string; value: string }[] }
 export interface Machine {
-  id: string; kind: "local" | "tailscale" | "ssh"; label: string; os: string; address: string; enabled: boolean; pinned: boolean;
+  id: string; kind: "local" | "tailscale" | "ssh" | "wsl"; label: string; os: string; address: string; enabled: boolean; pinned: boolean;
   phase: "off" | "connecting" | "connected" | "reconnecting" | "failed" | "offline"; activity?: string | null; attempt: number; retryAt?: number | null; diagnosis?: MachineDiagnosis | null;
   version?: string | null; updateAvailable: boolean; managed: boolean; hint?: string | null; weight: number; icon?: string | null; seenAs?: string | null;
 }
