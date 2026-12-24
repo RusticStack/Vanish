@@ -4009,6 +4009,7 @@ version = "0.1.0"
 dependencies = [
  "dunce",
  "encoding_rs",
+ "flate2",
  "notify",
  "regex",
  "rustix",
@@ -4025,7 +4026,6 @@ dependencies = [
  "unicode-segmentation",
  "url",
  "uuid",
- "vanish-recordings",
 ]
 
 [[package]]

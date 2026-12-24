@@ -1,4 +1,4 @@
-//! Errors as clients see them: the tags and messages match the contracts of the TypeScript server.
+//! Errors as clients see them: the tags and messages are those of the wire.
 
 use serde::Serialize;
 
@@ -131,7 +131,7 @@ pub enum VcsError {
 }
 
 impl VcsError {
-    /// The `_tag` the TypeScript contracts give this error.
+    /// The `_tag` of this error on the wire.
     #[must_use]
     pub fn tag(&self) -> &'static str {
         match self {
