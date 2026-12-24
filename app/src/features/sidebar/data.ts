@@ -89,10 +89,11 @@ export interface SidebarData {
   becomeProject(chat: SidebarChat): Promise<void>;
 }
 
-let data: SidebarData | null = null;
+// The live data is made here: made by a component or an effect, it would stop following with it.
+// The invented data reads the client, which is there only after the modules loaded.
+let data: SidebarData | null = Live.fixtures() ? null : liveSidebar();
 
-/** Made at the first use: while modules load there is no client yet. */
-export const sidebarData = () => (data ??= Live.fixtures() ? fixtureSidebar() : liveSidebar());
+export const sidebarData = () => (data ??= fixtureSidebar());
 
 /** Other data in its place, before anything is drawn: the pictures' samples. */
 export const provideSidebarData = (other: SidebarData) => void (data = other);

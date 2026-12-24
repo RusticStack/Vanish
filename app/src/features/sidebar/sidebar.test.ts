@@ -61,6 +61,18 @@ test("a thread's details go when it is opened, and come back with the pointer", 
   await app.waitFor("Error occurred");
 });
 
+test("a right click opens the menu of a thread while its details show", async () => {
+  const app = await start();
+  const row = "role:button[Write the setup guide]";
+  await app.waitFor(row);
+  const elsewhere = app.count("main");
+  await app.hover(row);
+  await app.waitUntil(() => app.count("main") > elsewhere);
+  await app.rightClick(row);
+  await app.waitFor("role:menuitem[Rename…]");
+  expect(app.count("main")).toBe(elsewhere);
+});
+
 test("a title being typed stays while its thread goes on changing", async () => {
   const app = await open("./sample-app.tsx", { platform: "windows", width: 1100, height: 780, storage: settled });
   await app.rightClick("role:button[Fix the flaky upload test]");
