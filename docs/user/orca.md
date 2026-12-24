@@ -4,6 +4,8 @@ If you used Orca on this computer, Vanish can take over your projects, chats, ac
 
 Vanish offers this on the first start. Later, go to **Settings → Import**.
 
+Without Orca on the computer, the same page offers the chats you had with Claude Code and Codex themselves. Those of the last 30 days are ticked.
+
 ## What moves
 
 - **Accounts** are used where they are, so you stay signed in. The login files are never opened. Some accounts need one new sign-in in Vanish, and the page says which.

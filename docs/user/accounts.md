@@ -6,7 +6,7 @@ Vanish works with **Claude Code**, **Codex** and **Antigravity**. Everything abo
 
 Pick an account in the list. Under **Setup**:
 
-- **Install** gets the vendor's program if it is missing. **Guide** opens the vendor's own instructions. When a new version is out, **Update** installs it. Antigravity needs its program `agy` in version 1.5.30 or newer.
+- **Install** gets the vendor's program if it is missing. **Guide** opens the vendor's own instructions. When a new version is out, **Update** installs it. With **Update programs automatically**, under **Advanced**, Vanish does this by itself when no chat uses the program. Antigravity needs its program `agy` in version 1.5.30 or newer.
 - **Sign in** starts the vendor's own sign-in. For Claude you paste the code the page shows. For Codex you use the browser, a code on another device, or an API key. For Antigravity you use a Google account or an API key.
 
 Vanish never reads or stores your login. An agent that is installed can still be off: turn it on with the switch in the list.

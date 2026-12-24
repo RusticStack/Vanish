@@ -1,10 +1,10 @@
 # Vanish
 
-Vanish is an app for working with coding agents: Claude Code, Codex and Antigravity. The agents run on Windows or Linux, and an app for Android shows their chats on the phone. Each agent is its vendor's own program and uses your own account. A small server on your computer runs them, so they can go on working when you close the app: **Settings → General → Quitting while agents work** decides.
+Vanish is an app for working with coding agents: Claude Code, Codex and Antigravity. The agents run on Windows or Linux, and an app for Android shows their chats on the phone. Each agent is its vendor's own program and uses your own account. A small server on your computer runs them, so they can go on working when you close the app: **Settings → General → Quitting while something runs** decides.
 
 ## First steps
 
-1. **Open Vanish.** On the first start it goes through three dialogs, and you can skip each one: **Set up your agents**, **Move over from Orca** (only when Orca is on this computer) and **Add your first project**. To see them again, go to **Settings → About → First steps** and press **Open**.
+1. **Open Vanish.** On the first start it goes through three dialogs, and you can skip each one: **Set up your agents**, **Move over from Orca** or **Take over your chats** (only when there is something to take over) and **Add your first project**. To see them again, go to **Settings → About → First steps** and press **Open**.
 2. **Connect an account.** In **Settings → Providers**, pick Claude, Codex or Antigravity, install its program if it is missing, and sign in. One account is enough. See [Accounts](accounts.md).
 3. **Add a project.** A project is a folder your agents work in. Open the command palette with `Ctrl+K` and choose **Add project…** for a folder on your disk or an empty new one, or **Clone repository…** for one from Git.
 4. **Start a chat.** Press `Ctrl+N`, choose the model and what the agent may do, write what you want, and press `Enter`. See [Chats](chats.md).
@@ -27,7 +27,7 @@ There is no account to make for Vanish. Your projects and chats stay on the comp
 - [Secrets and tools](secrets-and-tools.md): keys, MCP servers, skills, and what agents can do in Vanish.
 - [Other computers](other-computers.md): your other PCs over Tailscale, and servers over SSH.
 - [Phone](phone.md): the Android app, and its notifications.
-- [Moving over from Orca](orca.md): take your projects, chats and accounts with you.
+- [Moving over from Orca](orca.md): take your projects, chats and accounts with you. Also for chats of Claude Code and Codex without Orca.
 - [Command line](command-line.md): the `vanish` program and its data folder.
 - [Keyboard](keyboard.md): the shortcuts and how to change them.
 - [Troubleshooting](troubleshooting.md): logs, diagnostics, disk space, agents that do not start.

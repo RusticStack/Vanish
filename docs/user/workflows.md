@@ -2,7 +2,7 @@
 
 Both start work without you. A **scheduled task** sends one prompt to an agent at set times. A **workflow** is a file with several steps: commands, agents, questions to you, waiting.
 
-They run in Vanish's server, so the computer must be on. When you quit the app and no agent works, the server ends too, and nothing starts until you open Vanish again. To keep it running, choose **Let them work** in **Settings → General → Quitting while agents work**. A [server over SSH](other-computers.md) goes on without the app in any case.
+They run in Vanish's server, so the computer must be on. When you quit the app while tasks are planned, Vanish asks: with **Keep running and quit** they go on without the window, with **Stop and quit** nothing starts until you open Vanish again. **Settings → General → Quitting while something runs** answers that for good. A [server over SSH](other-computers.md) goes on without the app in any case.
 
 ## Scheduled tasks
 

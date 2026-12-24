@@ -92,11 +92,7 @@ fn recording() -> Vec<(String, Vec<Value>)> {
     let mut tests: Vec<(String, Vec<Value>)> = Vec::new();
     let mut index = HashMap::new();
     for line in BufReader::new(GzDecoder::new(file)).lines() {
-        // The agent of this test is no process with an exit code.
-        let line = line
-            .expect("a line")
-            .replace("process exited with code 3.", "process exited.");
-        let row: Value = serde_json::from_str(&line).expect("a JSON line");
+        let row: Value = serde_json::from_str(&line.expect("a line")).expect("a JSON line");
         let name = row["t"].as_str().unwrap_or_default().to_owned();
         let at = *index.entry(name.clone()).or_insert_with(|| {
             tests.push((name, Vec::new()));
