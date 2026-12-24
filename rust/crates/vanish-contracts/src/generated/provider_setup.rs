@@ -248,7 +248,7 @@ pub struct ProviderAuthInteractionCredentialsFieldsItem {
 string_enum! {
 pub enum ProviderAuthStateCredentialOwner {
 Provider = "provider",
-T3 = "t3",
+Vanish = "vanish",
 }
 }
 

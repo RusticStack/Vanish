@@ -1,4 +1,4 @@
-//! The wire contracts between T3 Code clients and servers, as serde types.
+//! The wire contracts between Vanish clients and servers, as serde types.
 //!
 //! The JSON is the JSON of `packages/contracts`. Deserializing applies the same
 //! trimming, defaults, limits and forward compatibility rules.

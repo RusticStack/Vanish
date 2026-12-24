@@ -349,7 +349,7 @@ mod tests {
         let contexts = [excerpt(), serde_json::from_value(note).unwrap()];
         let (sent, context) = message_text(&text, &contexts, &[linked], false);
         assert!(sent.ends_with(
-            "\n\n[Build lines 3 to 4](t3-context://v1/terminal/c1) [Too wide](t3-context://v1/preview-annotation/c2)"
+            "\n\n[Build lines 3 to 4](vanish-context://v1/terminal/c1) [Too wide](vanish-context://v1/preview-annotation/c2)"
         ));
         let context: OrchestrationMessageContext =
             serde_json::from_value(context.unwrap()).unwrap();

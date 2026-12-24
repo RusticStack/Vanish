@@ -8,7 +8,7 @@ use std::process::Stdio;
 use tokio::process::Command;
 
 /// Overrides the configured launch arguments when set.
-const LAUNCH_ARGS_ENV: &str = "T3CODE_CODEX_LAUNCH_ARGS";
+const LAUNCH_ARGS_ENV: &str = "VANISH_CODEX_LAUNCH_ARGS";
 /// Codex sends this as its originator; we are identified by `clientInfo` only.
 const ORIGINATOR_ENV: &str = "CODEX_INTERNAL_ORIGINATOR_OVERRIDE";
 /// Strict config rejects `thread_unload_delay_secs` before this version.

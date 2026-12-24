@@ -39,13 +39,13 @@ fn identity(cwd: &str) -> Option<serde_json::Value> {
 
 #[test]
 fn spellings_of_a_github_remote_give_one_identity() {
-    let project = repository(&[("origin", "git@github.com:T3Tools/t3code.git")]);
+    let project = repository(&[("origin", "git@github.com:AcmeTools/harbor.git")]);
     let found = identity(&project.path).unwrap();
-    assert_eq!(found["canonicalKey"], "github.com/t3tools/t3code");
-    assert_eq!(found["displayName"], "T3Tools/t3code");
+    assert_eq!(found["canonicalKey"], "github.com/acmetools/harbor");
+    assert_eq!(found["displayName"], "AcmeTools/harbor");
     assert_eq!(found["provider"], "github");
-    assert_eq!(found["owner"], "T3Tools");
-    assert_eq!(found["name"], "t3code");
+    assert_eq!(found["owner"], "AcmeTools");
+    assert_eq!(found["name"], "vanish");
     assert_eq!(found["locator"]["remoteName"], "origin");
     // A subfolder names the top of the checkout; the Git folder is no project.
     let inner = mkdir(&project.path, "inner");
@@ -66,23 +66,23 @@ fn a_fork_reads_as_its_upstream_and_logins_stay_out() {
     let project = repository(&[
         (
             "origin",
-            "https://me:origin-secret@github.com/me/t3code.git",
+            "https://me:origin-secret@github.com/me/harbor.git",
         ),
         (
             "upstream",
-            "https://x-access-token:upstream-secret@github.com/T3Tools/t3code.git?token=query-secret",
+            "https://x-access-token:upstream-secret@github.com/AcmeTools/harbor.git?token=query-secret",
         ),
     ]);
     let found = identity(&project.path).unwrap();
     assert_eq!(
         found["locator"]["remoteUrl"],
-        "https://github.com/T3Tools/t3code.git"
+        "https://github.com/AcmeTools/harbor.git"
     );
     assert_eq!(
         found["origin"]["remoteUrl"],
-        "https://github.com/me/t3code.git"
+        "https://github.com/me/harbor.git"
     );
-    assert_eq!(found["origin"]["canonicalKey"], "github.com/me/t3code");
+    assert_eq!(found["origin"]["canonicalKey"], "github.com/me/harbor");
     assert!(!found.to_string().contains("secret"), "{found}");
 
     // `gh repo set-default` on the fork.
@@ -91,7 +91,7 @@ fn a_fork_reads_as_its_upstream_and_logins_stay_out() {
         &["config", "remote.origin.gh-resolved", "base"],
     );
     let marked = identity(&project.path).unwrap();
-    assert_eq!(marked["canonicalKey"], "github.com/me/t3code");
+    assert_eq!(marked["canonicalKey"], "github.com/me/harbor");
 }
 
 #[test]

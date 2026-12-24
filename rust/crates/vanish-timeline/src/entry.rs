@@ -192,7 +192,7 @@ fn mcp_app(tool_name: &str, result: &Value) -> Option<Value> {
         return None;
     }
     let mut data = output::envelope(result, false).data?;
-    let app = data.remove("t3McpApp")?;
+    let app = data.remove("vanishMcpApp")?;
     bounded(app.get("attachmentId")?)?;
     let server = bounded(app.get("server")?)?;
     let tool = bounded(app.get("tool")?)?;
