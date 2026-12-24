@@ -175,6 +175,11 @@ pub fn is_t3_mcp_server(server: &str) -> bool {
         .any(|name| name.eq_ignore_ascii_case(server))
 }
 
+/// Every tool of T3's MCP server.
+pub(crate) fn t3_tools() -> impl Iterator<Item = &'static str> {
+    T3_TOOLS.iter().copied()
+}
+
 /// The T3 tool a tool name or ACP title stands for.
 #[must_use]
 pub fn t3_tool_id(tool_name: &str) -> Option<&'static str> {
@@ -434,4 +439,74 @@ pub fn mcp_result_output(content: Option<&Value>, structured: Option<&Value>) ->
         Some(structured) => Some(structured.clone()),
         None => content.cloned(),
     }
+}
+
+/// The first of `keys` that holds text, trimmed.
+pub(crate) fn text_field<'a>(input: &'a Value, keys: &[&str]) -> Option<&'a str> {
+    keys.iter()
+        .filter_map(|key| input.get(key)?.as_str())
+        .map(str::trim)
+        .find(|text| !text.is_empty())
+}
+
+/// What a search in files looks for and where (`formatSearchToolLabel`).
+#[must_use]
+pub fn search_label(input: &Value) -> Option<String> {
+    let query = text_field(
+        input,
+        &["pattern", "query", "searchTerm", "regex", "grep", "needle"],
+    );
+    let glob = text_field(
+        input,
+        &[
+            "glob",
+            "globPattern",
+            "glob_pattern",
+            "include",
+            "filePattern",
+            "file_pattern",
+        ],
+    );
+    let target = text_field(
+        input,
+        &[
+            "path",
+            "target_directory",
+            "targetDirectory",
+            "directory",
+            "cwd",
+            "root",
+        ],
+    )
+    .and_then(|path| {
+        path.split(['/', '\\'])
+            .rfind(|part| !part.is_empty() && *part != ".")
+    });
+    Some(match (query, target.or(glob), glob, target) {
+        (Some(query), Some(scope), ..) => format!("Searched {query} in {scope}"),
+        (_, _, Some(glob), Some(target)) => format!("Searched files {glob} in {target}"),
+        (_, _, Some(glob), None) => format!("Searched files {glob}"),
+        (Some(query), None, ..) => format!("Searched {query}"),
+        (None, _, None, Some(target)) => format!("Searched in {target}"),
+        (None, _, None, None) => return None,
+    })
+}
+
+const IMAGE_EXTENSIONS: [&str; 16] = [
+    ".apng", ".avif", ".bmp", ".gif", ".ico", ".heic", ".heif", ".jfif", ".jpeg", ".jpg", ".png",
+    ".svg", ".tif", ".tiff", ".webp", ".cur",
+];
+
+/// The path when it is an image clients can load.
+#[must_use]
+pub fn viewed_image(path: &str) -> Option<String> {
+    let lower = path.to_ascii_lowercase();
+    let remote = lower
+        .split_once("://")
+        .is_some_and(|(scheme, _)| scheme != "file" && scheme.len() > 1);
+    (path.len() <= 4_096
+        && !path.contains(['\r', '\n'])
+        && !remote
+        && IMAGE_EXTENSIONS.iter().any(|ext| lower.ends_with(ext)))
+    .then(|| path.to_owned())
 }

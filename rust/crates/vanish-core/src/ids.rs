@@ -90,6 +90,20 @@ fn encode_part(part: &str, out: &mut String) {
     }
 }
 
+pub(crate) fn encoded(part: &str) -> String {
+    let mut encoded = String::new();
+    encode_part(part, &mut encoded);
+    encoded
+}
+
+/// A native id of one provider instance: two accounts can know the same native session.
+pub(crate) fn instance_scoped(instance: &ProviderInstanceId, native_id: &str) -> String {
+    format!(
+        "provider-instance:{}:{native_id}",
+        encoded(instance.as_str())
+    )
+}
+
 /// `joinId`: the prefix and the encoded parts, separated by colons.
 fn join(prefix: &str, parts: &[&str]) -> String {
     let mut id = prefix.to_owned();

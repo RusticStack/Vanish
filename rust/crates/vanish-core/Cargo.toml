@@ -33,6 +33,7 @@ vanish-contracts = { path = "../vanish-contracts" }
 vanish-db = { path = "../vanish-db" }
 vanish-git = { path = "../vanish-git" }
 vanish-rpc = { path = "../vanish-rpc" }
+vanish-timeline = { path = "../vanish-timeline" }
 
 [dev-dependencies]
 # The query plan tests record the statements the reads run.
