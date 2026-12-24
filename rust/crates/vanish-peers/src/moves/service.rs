@@ -709,7 +709,7 @@ impl Moves {
                 detail: None,
                 threads: None,
             }),
-            dispatch_mode: DispatchMode::QueueAfterActive(QueueAfterActive::default()),
+            dispatch_mode: DispatchMode::QueueAfterActive(QueueAfterActive { r#type: lit::QueueAfterActive }),
             ..crate::plain_message(id.clone(), command_id, message_id, text)
         };
         let message = OrchestrationV2Command::MessageDispatch(Box::new(message));

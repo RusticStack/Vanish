@@ -521,7 +521,7 @@ fn question(
                 title: child.title.clone(),
             }]),
         }),
-        dispatch_mode: DispatchMode::QueueAfterActive(QueueAfterActive::default()),
+        dispatch_mode: DispatchMode::QueueAfterActive(QueueAfterActive { r#type: lit::QueueAfterActive }),
         ..crate::plain_message(task.thread_id.clone(), command_id, message_id, text)
     };
     Ok(OrchestrationV2Command::MessageDispatch(Box::new(message)))

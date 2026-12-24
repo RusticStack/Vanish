@@ -195,7 +195,7 @@ async fn feed(mut sender: Sender<Bytes, io::Error>, pieces: Vec<Piece>) -> io::R
                     while left > 0 {
                         let mut chunk = Vec::with_capacity(CHUNK);
                         if (&mut file).take(CHUNK as u64).read_to_end(&mut chunk).await? == 0 {
-                            return Err(io::ErrorKind::UnexpectedEof.into());
+                            return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
                         }
                         left -= chunk.len() as u64;
                         push(&mut sender, chunk.into()).await?;
@@ -203,7 +203,7 @@ async fn feed(mut sender: Sender<Bytes, io::Error>, pieces: Vec<Piece>) -> io::R
                 }
             }
         }
-        Ok(())
+        Ok::<(), io::Error>(())
     };
     match sent.await {
         Ok(()) => Ok(()),

@@ -26,6 +26,7 @@ mod mode;
 mod model;
 mod optimistic;
 pub mod panel;
+mod ports;
 mod reach;
 pub mod preview;
 mod rewind;
@@ -54,6 +55,7 @@ pub use model::{
     ChatKey, ConnectionStatus, Failure, FailureReason, Id, Phase, ServerKey, ServerTarget, Stage,
     SyncStatus, Wake,
 };
+pub use ports::ForwardedPort;
 pub use reach::{Found, Reach, Trouble, is_tailnet};
 pub use shell::{ChatList, ProjectShell, Projects, ThreadShell, Threads};
 pub use snapshot::{ChatSnapshot, PendingMessage, ServerSnapshot};

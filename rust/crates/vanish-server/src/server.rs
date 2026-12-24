@@ -189,6 +189,7 @@ pub(crate) struct Server {
     pub(crate) secrets: Arc<SecretRequests>,
     pub(crate) asked_to_end: Notify,
     pub(crate) wrong_tokens: WrongTokens,
+    pub(crate) ports: Ports,
     pub(crate) scheduled: ScheduledTasks,
     pub(crate) workflows: Workflows,
     /// Held by the import from Orca that runs.
@@ -697,6 +698,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         secrets,
         asked_to_end: Notify::new(),
         wrong_tokens: WrongTokens::default(),
+        ports: Ports::default(),
         scheduled,
         workflows,
         orca: tokio::sync::Mutex::default(),

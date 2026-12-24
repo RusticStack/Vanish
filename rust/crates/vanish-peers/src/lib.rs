@@ -18,8 +18,8 @@ use vanish_assets::Assets;
 use vanish_contracts::{
     CommandId, EnvironmentId, MessageId, OrchestrationV2Actor, OrchestrationV2CommandMessageDispatch,
     OrchestrationV2CommandMessageDispatchDispatchMode,
-    OrchestrationV2CommandMessageDispatchDispatchModeStartImmediately,
-    OrchestrationV2CreationSource, ThreadId,
+    OrchestrationV2CommandMessageDispatchDispatchModeStartImmediately as StartImmediately,
+    OrchestrationV2CreationSource, ThreadId, lit,
 };
 use vanish_core::model::Error;
 use vanish_core::threads::Threads;
@@ -173,7 +173,7 @@ fn plain_message(
         explicit_queue: None,
         delegated_completion: None,
         dispatch_mode: OrchestrationV2CommandMessageDispatchDispatchMode::StartImmediately(
-            OrchestrationV2CommandMessageDispatchDispatchModeStartImmediately::default(),
+            StartImmediately { r#type: lit::StartImmediately },
         ),
     }
 }

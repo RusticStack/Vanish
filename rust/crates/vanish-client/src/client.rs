@@ -24,6 +24,7 @@ use crate::core::{Control, Core, Server, Settings, Shared, Task};
 use crate::errors::CommandError;
 use crate::feed::{self, FeedEvent};
 use crate::mode::Mode;
+use crate::ports::{self, ForwardedPort};
 use crate::reach::{self, Found, Reach, Trouble};
 use crate::rewind;
 use crate::shell::ShellStore;
@@ -445,6 +446,16 @@ impl Client {
         })
     }
 
+    /// Opens a port of the server's computer here, as when a dev server runs there. It stays open
+    /// until [`Self::close_port`], until the server is removed or the app ends.
+    pub fn open_port(&self, server: ServerKey, port: u16) -> Pending<ForwardedPort> {
+        self.answer(move |core| ports::open(core, server, port))
+    }
+
+    pub fn close_port(&self, server: ServerKey, port: u16) {
+        self.run(move |core| ports::close(core, &server, port));
+    }
+
     /// Where a view can read a picture or file of the server.
     pub fn asset_address(
         &self,
@@ -579,6 +590,7 @@ fn add_server(core: &Rc<Core>, target: ServerTarget) {
                 list_unsaved: Default::default(),
                 attention_cursor: None,
                 notifications_error: None,
+                forwards: Vec::new(),
                 tasks: Vec::new(),
             },
         );
