@@ -9,6 +9,7 @@ use std::time::Duration;
 use http::{Request, Response, StatusCode};
 use hyper::body::Incoming;
 use serde_json::{Value, json};
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::sync::watch;
 use vanish_contracts as wire;
 use vanish_contracts::{
@@ -28,7 +29,7 @@ use vanish_core::store::{Store, reads};
 use vanish_core::testing::StepClock;
 use vanish_core::threads::ThreadHost;
 use vanish_git::GitDriver;
-use vanish_github::pull::{PullRef, PullRequest};
+use vanish_github::pull::{Detail, PullRef, PullRequest};
 use vanish_http::{Body, Run, Tailscale, empty};
 use vanish_mcp::Mcp;
 use vanish_mcp::host::{Fresh, Host, Saved, SecretError};
@@ -557,6 +558,12 @@ impl flows::Host for Double {
     }
     fn repository<'a>(&'a self, _: &'a str) -> flows::HostResult<'a, Option<flows::Repository>> {
         ready(Ok(None))
+    }
+    fn follow_pull_request(
+        &self,
+        _: PullRef,
+    ) -> UnboundedReceiver<Result<Arc<Detail>, vanish_github::Error>> {
+        unbounded_channel().1
     }
     fn thread<'a>(&'a self, id: &'a ThreadId) -> flows::HostResult<'a, Option<flows::Thread>> {
         Box::pin(async move {

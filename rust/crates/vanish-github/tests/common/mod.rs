@@ -17,7 +17,12 @@ pub struct Fake {
 }
 
 fn fake_gh() -> PathBuf {
-    let name = format!("fake_gh{}", std::env::consts::EXE_SUFFIX);
+    // vanish-core builds it under a name of its own.
+    let name = match env!("CARGO_PKG_NAME") {
+        "vanish-github" => "fake_gh",
+        _ => "core_fake_gh",
+    };
+    let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let exe = std::env::current_exe().unwrap_or_default();
     exe.ancestors()
         .map(|dir| dir.join("examples").join(&name))

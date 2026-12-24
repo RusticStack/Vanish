@@ -8,6 +8,7 @@ import { Button, cx, focusRing, Icon } from "../../ui";
 import { openAgents, type Agents, type FamilyRow } from "../subagents/data";
 import { Elapsed, Mark, openRow, RowExtras } from "../subagents/parts";
 import { Markdown } from "./markdown";
+import { ModelSwitch, NewSession } from "./prompt";
 import { once, type ChatView } from "./view";
 
 /** The script is cut to this until it is unfolded. */
@@ -115,6 +116,7 @@ export function Opening(props: { view: ChatView; script: ChatScript }) {
   }, { equals: (a, b) => a?.server === b?.server && a?.thread === b?.thread });
   return (
     <View class="w-full gap-3 px-1 py-0.5" role="group" accessibilityLabel="Workflow started">
+      <If when={props.script.fresh}><NewSession /></If>
       <If when={above()}>{(chat) => <Told chat={chat()} own={props.view.chat!.thread} />}</If>
       <View class="items-start gap-1.5">
         <View class="w-full overflow-hidden" style={{ maxHeight: cut() ? LOW : undefined }}>
@@ -137,6 +139,7 @@ export function Opening(props: { view: ChatView; script: ChatScript }) {
           />
         </If>
       </View>
+      <View class="items-end"><ModelSwitch words={props.script.modelSwitch} /></View>
     </View>
   );
 }

@@ -78,7 +78,7 @@ pub(crate) struct Hub {
     ssh: SshServers,
     file: PathBuf,
     home: Option<PathBuf>,
-    tailscale: PathBuf,
+    tailscale: Option<PathBuf>,
     app_version: String,
 }
 
@@ -637,7 +637,9 @@ pub(crate) async fn refresh(hub: Rc<Hub>) -> Result<(), MachineError> {
     if let Some(error) = &hub.state.borrow().error {
         return Err(MachineError::Read(error.clone()));
     }
-    let tailnet = tailnet::look(&hub.tailscale).await.unwrap_or(Tailnet::Off);
+    let tailnet = tailnet::look(hub.tailscale.as_deref())
+        .await
+        .unwrap_or(Tailnet::Off);
     let peers = match &tailnet {
         Tailnet::On { peers, .. } => peers.clone(),
         Tailnet::Missing | Tailnet::Off => Vec::new(),

@@ -126,7 +126,7 @@ export function RightPanel(props: { sheet?: boolean }) {
     { id: "preview.zoomOut", enabled: notBrowser, run: () => runCommand("zoom.out") },
     { id: "preview.resetZoom", enabled: notBrowser, run: () => runCommand("zoom.reset") },
   ]);
-  registerRegion("panel", () => body?.focus());
+  registerRegion("panel", () => body?.focus(), area.focused);
   const pressed = () => {
     requestAnimationFrame(() => {
       if (!untracked(area.focused)) body?.focus();

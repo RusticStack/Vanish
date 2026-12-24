@@ -1,13 +1,16 @@
 // Pictures and videos in messages.
 import { Image, Text, View } from "nsh";
 import { Button, ContextMenu, cx, Icon, tooltip } from "../../ui";
-import { loading, mediaMenu, type Asset } from "./assets";
+import { isWebPage, loading, mediaMenu, type Asset } from "./assets";
 import { openLink } from "./links";
+import { TextButton } from "./parts";
 import type { ChatView } from "./view";
+import { openWeb } from "./web";
 
 /** Opens a picture large, with those beside it. */
 export function show(view: ChatView, asset: Asset, beside: readonly Asset[] = [asset]) {
-  view.gallery.set({ images: beside, at: Math.max(0, beside.findIndex((other) => other.at === asset.at && other.index === asset.index)) });
+  const at = beside.findIndex((other) => other.at === asset.at && other.index === asset.index);
+  view.gallery.set(at < 0 ? { images: [asset], at: 0 } : { images: beside, at });
 }
 
 /** A picture of a text is at most this wide and high. */
@@ -44,6 +47,11 @@ export function Playable(props: { name: string; class: string; onPress: () => vo
   );
 }
 
+/** The way to a picture of the web that cannot be shown here. */
+export const Original = (props: { asset: Asset }) => (
+  <If when={isWebPage.test(props.asset.at)}><TextButton label="Open original" onPress={() => void openWeb(props.asset.at)} /></If>
+);
+
 export function Picture(props: { view: ChatView; asset: Asset; beside?: readonly Asset[]; class?: string; size?: { width: number; height: number } | null; /** In place of the large view. */ onPress?: () => void }) {
   const picture = loading(props.view, () => props.asset);
   const label = () => props.asset.name || "image";
@@ -51,10 +59,17 @@ export function Picture(props: { view: ChatView; asset: Asset; beside?: readonly
     <If
       when={!picture.failed()}
       else={
-        <View class="flex-row items-center gap-1.5 self-start rounded-md border border-border bg-muted px-2 py-1" tooltip={tooltip(props.asset.kind === "output" ? label() : props.asset.at.slice(0, 200))}>
-          <Icon name="triangle-alert" size="sm" />
-          <Text class="text-xs text-muted-foreground">{`Image unavailable${props.asset.name ? ` · ${props.asset.name}` : ""}`}</Text>
-        </View>
+        <ContextMenu
+          class="max-w-full self-start"
+          items={mediaMenu(props.view, props.asset)}
+          trigger={
+            <View class="max-w-full flex-row items-center gap-1.5 self-start rounded-md border border-border bg-muted px-2 py-1" tooltip={tooltip(props.asset.kind === "output" ? label() : props.asset.at.slice(0, 200))}>
+              <Icon name="triangle-alert" size="sm" />
+              <Text class="min-w-0 shrink truncate text-xs text-muted-foreground">{`Image unavailable${props.asset.name ? ` · ${props.asset.name}` : ""}`}</Text>
+              <Original asset={props.asset} />
+            </View>
+          }
+        />
       }
     >
       <ContextMenu

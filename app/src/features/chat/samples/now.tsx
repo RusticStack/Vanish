@@ -13,6 +13,7 @@ const minutes = (count: number) => Date.now() - count * 60_000;
 const base: ChatState = {
   loaded: true,
   live: true,
+  clockAhead: 0,
   deleted: false,
   hasEarlier: false,
   loadingEarlier: false,
@@ -42,7 +43,7 @@ const cases: Record<string, Partial<ChatState>> = {
       commands: false,
       startedAt: null,
       tasks: [
-        { id: "a", kind: "subagent", title: "Check the limits", awaited: true, startedAt: minutes(3), thread: "a", needs: "approval" },
+        { id: "a", kind: "subagent", title: "Check the limits", awaited: true, startedAt: minutes(3), thread: "a", needs: "approval", agent: { id: "a", title: "Check the limits", state: "waiting", detail: "Reads the proxy", startedAt: minutes(3), thread: "a" } },
         {
           id: "b",
           kind: "command",
@@ -51,6 +52,19 @@ const cases: Record<string, Partial<ChatState>> = {
           startedAt: minutes(5),
           command: { item: "b", command: "bun run dev", output: { runs: [], plain: "Listening on 3000", cut: false }, exitCode: null, running: true, loading: false },
         },
+      ],
+    },
+  },
+  watched: {
+    waiting: {
+      title: "Waiting on 1 subagent and 1 pull request",
+      yours: false,
+      detail: null,
+      commands: false,
+      startedAt: null,
+      tasks: [
+        { id: "a", kind: "subagent", title: "Read the routes", awaited: true, startedAt: minutes(3), agent: { id: "a", title: "Read the routes", state: "idle", startedAt: minutes(3), endedAt: minutes(1), thread: "a" } },
+        { id: "b", kind: "pullRequest", title: "#12", awaited: true, startedAt: minutes(5), link: "https://github.com/acme/harbor/pull/12", pull: { number: 12, repository: "acme/harbor", title: "Close idle connections", state: "open", head: "idle", base: "main", author: "ada", additions: 21, deletions: 4, checks: "failing", conflict: false, review: "changes-requested" } },
       ],
     },
   },
