@@ -453,6 +453,9 @@ impl Fake {
             let booted = changes.wait_for(|_| self.device(serial).is_none_or(|one| one.booted));
             drop(booted.await);
             (String::new(), 0)
+        } else if command.starts_with("uiautomator") {
+            // As Android does: the tree itself comes only without the shell's packets.
+            ("UI hierchary dumped to: /dev/tty\n".to_owned(), 0)
         } else if let Some(path) = command.strip_prefix("stat -c %s ") {
             match lock(&self.pushed).get(path) {
                 Some(size) => (size.to_string(), 0),
@@ -491,7 +494,9 @@ impl Fake {
                 b"Success\n".to_vec()
             }
         } else {
-            Vec::new()
+            let answers = lock(&self.answers);
+            let answer = answers.iter().find(|(begins, ..)| command.contains(begins));
+            answer.map_or(Vec::new(), |(_, output, _)| output.clone().into_bytes())
         };
         let _ = stream.write_all(&answer).await;
     }

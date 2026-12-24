@@ -22,18 +22,17 @@ pub(crate) async fn read(target: &Target) -> Result<DeviceElements, DeviceError>
     const WHAT: &str = "read the elements of the screen";
     let output = target
         .adb
-        .run(&target.serial, "uiautomator dump /dev/tty")
+        .exec(&target.serial, "uiautomator dump /dev/tty")
         .await
         .map_err(|error| failed(WHAT, &error))?;
-    let text = output.text();
+    let text = String::from_utf8_lossy(&output);
     let Some(start) = text.find("<?xml") else {
-        let said = format!("{text}{}", String::from_utf8_lossy(&output.errors));
-        let message = if said.contains("idle state") {
+        let message = if text.contains("idle state") {
             "The screen never stands still, so its elements cannot be read. Use a screenshot."
         } else {
             "The device did not tell the elements of its screen."
         };
-        return Err(with_details(problem(Reason::Failed, message), &said));
+        return Err(with_details(problem(Reason::Failed, message), &text));
     };
     // It says at the end where it wrote them.
     let end = text.rfind("</hierarchy>").map_or(text.len(), |at| at + 12);

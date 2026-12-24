@@ -151,6 +151,18 @@ impl Adb {
         self.run(serial, command).await?.success()
     }
 
+    /// Runs a command without the shell's packets: what it writes, byte for byte. `uiautomator`
+    /// writes its tree only here.
+    pub(crate) async fn exec(&self, serial: &str, command: &str) -> Result<Vec<u8>, AdbError> {
+        within(ANSWER_WITHIN, async {
+            let stream = self.open(serial, &format!("exec:{command}")).await?;
+            let mut all = Vec::new();
+            stream.take(LARGEST as u64).read_to_end(&mut all).await?;
+            Ok(all)
+        })
+        .await
+    }
+
     pub(crate) async fn push(
         &self,
         serial: &str,
@@ -224,14 +236,4 @@ async fn within<T>(
     tokio::time::timeout(time, work)
         .await
         .map_err(|_| AdbError::Late)?
-}
-
-/// Reads to the end of a service without packets, at most `LARGEST`.
-pub(crate) async fn rest(mut stream: TcpStream) -> Result<Vec<u8>, AdbError> {
-    let mut all = Vec::new();
-    (&mut stream)
-        .take(LARGEST as u64)
-        .read_to_end(&mut all)
-        .await?;
-    Ok(all)
 }

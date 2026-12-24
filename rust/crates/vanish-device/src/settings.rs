@@ -159,12 +159,14 @@ pub(crate) async fn act(target: &Target, action: &DeviceAction) -> Result<(), De
         } => permit(target, app, *permission, *decision).await,
         DeviceAction::OpenUrl { url } => {
             let command = format!("am start -a android.intent.action.VIEW -d {}", quoted(url));
-            // It ends with 0 when no app takes the address.
             match target.shell(&command).await {
-                Ok(said) if said.contains("Error:") => Err(with_details(
-                    problem(Reason::Failed, "No app on the device opens this address."),
-                    &said,
-                )),
+                // Older versions end with 0 also when no app takes the address.
+                Ok(said) | Err(AdbError::Exit { output: said, .. }) if said.contains("Error:") => {
+                    Err(with_details(
+                        problem(Reason::Failed, "No app on the device opens this address."),
+                        &said,
+                    ))
+                }
                 Ok(_) => Ok(()),
                 Err(error) => Err(failed("open the address", &error)),
             }

@@ -3,11 +3,10 @@
 use std::ops::Range;
 
 use bytes::Bytes;
-use tokio::io::AsyncReadExt as _;
 use vanish_contracts::{DeviceError, DeviceErrorReason as Reason};
 use vanish_device_wire::Size;
 
-use crate::adb::{self, AdbError};
+use crate::adb::AdbError;
 use crate::emulator::{Control, Frame};
 use crate::error::{failed, problem};
 use crate::screen::Raw;
@@ -50,11 +49,8 @@ impl Devices {
         {
             return Ok(png);
         }
-        let taken = async {
-            let stream = target.adb.open(&target.serial, "exec:screencap -p").await?;
-            adb::rest(stream).await
-        };
-        let png = taken.await.map_err(|error| failed(WHAT, &error))?;
+        let taken = target.adb.exec(&target.serial, "screencap -p").await;
+        let png = taken.map_err(|error| failed(WHAT, &error))?;
         if !png.starts_with(PNG) {
             return Err(refused(&png));
         }
@@ -104,15 +100,8 @@ fn refused(said: &[u8]) -> DeviceError {
 
 /// A picture of any device, made smaller here: phones make a PNG in a second, this in half of one.
 async fn captured(target: &Target) -> Result<Frame, DeviceError> {
-    let taken = async {
-        let mut stream = target.adb.open(&target.serial, "exec:screencap").await?;
-        let mut bytes = Vec::new();
-        stream.read_to_end(&mut bytes).await?;
-        Ok(bytes)
-    };
-    let bytes = taken
-        .await
-        .map_err(|error: AdbError| failed(WHAT, &error))?;
+    let taken = target.adb.exec(&target.serial, "screencap").await;
+    let bytes = taken.map_err(|error| failed(WHAT, &error))?;
     let small = tokio::task::spawn_blocking(move || small(&bytes).ok_or(bytes));
     match small.await {
         Ok(Ok(frame)) => Ok(frame),

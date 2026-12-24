@@ -38,6 +38,8 @@ The messages of the emulator's gRPC are the few that are used, by hand from the 
 
 - An emulator has gRPC only when it was started with `-grpc`, and its token only in the file it writes for itself.
 - Events of `streamInputEvent` arrive but texts and wheels do nothing, so a wheel is a finger that drags.
+- Whoever waits for a device to change uses `followed`: a plain receiver waits for ever when nobody looks at a list.
+
 ## Tests
 
 `cargo test -p vanish-device` needs no SDK: `tests/fake` is an adb server, an emulator with gRPC and a phone with scrcpy, as programs of their own. No test speaks to the adb server of the computer.

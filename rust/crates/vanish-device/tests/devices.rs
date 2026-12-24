@@ -592,6 +592,15 @@ async fn reads_and_changes_settings() {
         calls,
         [r"am start -a android.intent.action.VIEW -d 'https://a.b/?q='\''x'\''&y'"]
     );
+    android.answer("nothing://", "Error: Activity not started\n", 1);
+    let (done, _) = act(DeviceAction::OpenUrl {
+        url: "nothing://x".to_owned(),
+    })
+    .await;
+    assert_eq!(
+        done.unwrap_err().message,
+        "No app on the device opens this address."
+    );
     let (done, _) = act(DeviceAction::SetLocation {
         latitude: 1.0,
         longitude: 2.0,
@@ -647,6 +656,15 @@ async fn gives_agents_what_they_ask_for() {
     );
     let state = devices.subscribe().borrow().clone();
     assert!(state.sessions[0].by_agent && is(&state, "Pixel_9", DeviceState::Ready));
+
+    let tree = "<?xml version='1.0'?><hierarchy><node class=\"android.widget.FrameLayout\" bounds=\"[0,0][1080,2400]\"><node class=\"android.widget.Button\" text=\"Save\" clickable=\"true\" bounds=\"[40,100][240,200]\" /></node></hierarchy>UI hierchary dumped to: /dev/tty\n";
+    android.answer("uiautomator dump", tree, 0);
+    let (answer, text) = call("device_elements", json!({})).await;
+    assert!(!answer.is_error, "{text}");
+    assert!(
+        text.ends_with("\n70,75 Button \"Save\" clickable"),
+        "{text}"
+    );
 
     let (answer, _) = call("device_screenshot", json!({})).await;
     assert!(matches!(&answer.content[1], ToolContent::Jpeg(data) if data.starts_with("/9j/")));
