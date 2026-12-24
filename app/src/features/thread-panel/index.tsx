@@ -51,6 +51,8 @@ function OpenIn(props: { chat: ChatRef; folder: string; reachable: boolean }) {
   );
 }
 
+export { ScriptCommands } from "./scripts";
+
 const Rule = () => <View class="-mx-2 my-1 h-px bg-border" />;
 
 export function ThreadPanel(props: { chat: ChatRef }) {
