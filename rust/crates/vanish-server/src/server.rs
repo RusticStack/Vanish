@@ -22,6 +22,7 @@ use vanish_core::model::SettingsSource as _;
 use vanish_core::recovery;
 use vanish_core::settling::Settling;
 use vanish_core::store::Store;
+use vanish_core::supervise;
 use vanish_core::threads::Threads;
 use vanish_db::{Database, LockError, OwnerLock};
 use vanish_git::checkpoint::Checkpoints;
@@ -204,6 +205,15 @@ impl Server {
                 () = stop.cancelled() => {}
             }
         });
+    }
+
+    /// A loop that has to run as long as the server: started again after an error or a panic.
+    fn keep<W>(self: &Arc<Self>, what: &'static str, work: impl Fn(Arc<Self>) -> W + Send + 'static)
+    where
+        W: Future<Output = Result<(), vanish_core::model::Error>> + Send + 'static,
+    {
+        let server = Arc::clone(self);
+        self.spawn(supervise::keep(what, move || work(Arc::clone(&server))));
     }
 }
 
@@ -666,31 +676,31 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     }
     server.core.remember_limits().await?;
     let accounts = start_core(&server, replay);
-    server.spawn(vanish_workflows::run_timer(
-        server.scheduled.clone(),
-        server.workflows.clone(),
-        Arc::new(SystemClock),
-        wake,
-    ));
-    server.spawn({
-        let server = Arc::clone(&server);
+    server.keep("scheduled tasks and workflows", move |server| {
+        let wake = Arc::clone(&wake);
         async move {
-            let (records, streams) = (server.records.clone(), Arc::clone(&server.core.streams));
-            server.repositories.run(records, streams, server.projects.clone()).await;
+            let (tasks, workflows) = (server.scheduled.clone(), server.workflows.clone());
+            vanish_workflows::run_timer(tasks, workflows, Arc::new(SystemClock), wake).await;
+            Ok(())
         }
     });
-    server.spawn(awake::run(
-        server.records.clone(),
-        Arc::clone(&server.settings),
-        server.core.pulls.checks_running(),
-    ));
-    server.spawn({
-        let secrets = Arc::clone(&server.secrets);
-        async move { secrets.sweep().await }
+    server.keep("the repositories of projects", |server| async move {
+        let (records, streams) = (server.records.clone(), Arc::clone(&server.core.streams));
+        server.repositories.run(records, streams, server.projects.clone()).await;
+        Ok(())
     });
-    server.spawn({
-        let server = Arc::clone(&server);
-        async move { server.cleanup.run().await }
+    server.keep("keeping the computer awake", |server| async move {
+        let checks = server.core.pulls.checks_running();
+        awake::run(server.records.clone(), Arc::clone(&server.settings), checks).await;
+        Ok(())
+    });
+    server.keep("the clean-up of secrets", |server| async move {
+        server.secrets.sweep().await;
+        Ok(())
+    });
+    server.keep("the clean-up of worktrees", |server| async move {
+        server.cleanup.run().await;
+        Ok(())
     });
     server.spawn({
         let preview = server.preview.clone();
@@ -700,9 +710,9 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             }
         }
     });
-    server.spawn({
-        let server = Arc::clone(&server);
-        async move { server.database.run(server.stop.clone()).await }
+    server.keep("the care of the database", |server| async move {
+        server.database.run(server.stop.clone()).await;
+        Ok(())
     });
 
     let app = Arc::new(Door(Arc::clone(&server)));
@@ -826,48 +836,37 @@ fn start_core(server: &Arc<Server>, is_replay: bool) -> [JoinHandle<()>; 2] {
         },
     );
     let effects = server.effects.clone();
-    server.spawn(async move {
-        if let Err(error) = effects.run().await {
-            tracing::error!(%error, "work queued by commands does not run any more");
-        }
+    server.spawn(async move { effects.run().await });
+    server.core.reactors.use_schedule(workflows::next_run(server.scheduled.clone()));
+    server.keep("reactions to what agents do", |server| async move {
+        server.core.reactors.run().await
     });
-    let reactors = Arc::clone(&server.core.reactors);
-    reactors.use_schedule(workflows::next_run(server.scheduled.clone()));
-    server.spawn(async move {
-        if let Err(error) = reactors.run().await {
-            tracing::error!(%error, "reactions to what agents do have stopped");
-        }
-    });
-    let settling = server.settling.clone();
-    server.spawn(async move {
-        if let Err(error) = settling.run().await {
-            tracing::error!(%error, "chats do not settle by themselves any more");
-        }
-    });
+    server.keep("the settling of chats", |server| async move { server.settling.run().await });
     // A development server leaves the GitHub account of its user alone.
     if !is_replay {
-        let pulls = server.core.pulls.clone();
-        server.spawn(async move {
-            if let Err(error) = pulls.run().await {
-                tracing::error!(%error, "the pull requests of chats are not followed any more");
-            }
+        server.keep("the pull requests of chats", |server| async move {
+            server.core.pulls.run().await
         });
     }
-    let (reactors, settling) = (Arc::clone(&server.core.reactors), server.settling.clone());
-    let mut changes = server.settings.subscribe();
-    let (settings, workflows) = (Arc::clone(&server.records.settings), server.workflows.clone());
-    server.spawn(async move {
-        let mut enabled = settings.settings().workflows_enabled;
-        while !matches!(changes.recv().await, Err(RecvError::Closed)) {
-            reactors.settings_changed();
-            settling.settings_changed();
-            let now = settings.settings().workflows_enabled;
-            if std::mem::replace(&mut enabled, now) != now {
-                workflows.settings_changed();
-            }
-        }
+    server.keep("changes of the settings", |server| async move {
+        follow_settings(&server).await;
+        Ok(())
     });
     accounts
+}
+
+async fn follow_settings(server: &Server) {
+    let mut changes = server.settings.subscribe();
+    let settings = &server.records.settings;
+    let mut enabled = settings.settings().workflows_enabled;
+    while !matches!(changes.recv().await, Err(RecvError::Closed)) {
+        server.core.reactors.settings_changed();
+        server.settling.settings_changed();
+        let now = settings.settings().workflows_enabled;
+        if std::mem::replace(&mut enabled, now) != now {
+            server.workflows.settings_changed();
+        }
+    }
 }
 
 /// Settings and shortcuts may be edited by hand while the server runs.

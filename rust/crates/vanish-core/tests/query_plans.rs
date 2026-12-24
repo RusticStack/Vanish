@@ -172,6 +172,7 @@ fn every_read(conn: &Connection) -> Result<(), Error> {
         Some(EffectLane::Housekeeping),
         Some(EffectLane::Titles),
     ] {
+        reads::running_effects(conn, lane.unwrap_or(EffectLane::Turns))?;
         let options = ClaimOptions {
             lane,
             ..ClaimOptions::default()

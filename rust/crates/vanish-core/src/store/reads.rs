@@ -19,7 +19,7 @@ use vanish_db::rusqlite::{Connection, OptionalExtension as _, Row, params};
 use super::outbox;
 use super::rows::{self, many, one};
 use crate::model::{
-    ClaimOptions, CommandReceipt, Effect, Error, ImportOrigin, ImportedChat, ProjectRecord,
+    ClaimOptions, CommandReceipt, Effect, EffectLane, Error, ImportOrigin, ImportedChat, ProjectRecord,
     ReceiptStatus, SessionBinding, StoredEvent,
 };
 
@@ -856,6 +856,21 @@ pub fn next_claimable_at(
     _now: DateTimeUtc,
 ) -> Result<Option<DateTimeUtc>, Error> {
     outbox::next_available_at(conn, options)
+}
+
+/// The effects of a lane that are marked running, except those this build cannot decode.
+pub fn running_effects(conn: &Connection, lane: EffectLane) -> Result<Vec<Effect>, Error> {
+    let mut statement = conn.prepare_cached(&format!(
+        "SELECT {} FROM outbox INDEXED BY outbox_open WHERE status IN ('pending', 'running')
+           AND status = 'running' AND lane = ?1 ORDER BY rowid",
+        outbox::COLUMNS
+    ))?;
+    let mut found = statement.query([outbox::lane_name(lane)])?;
+    let mut effects = Vec::new();
+    while let Some(row) = found.next()? {
+        effects.extend(outbox::effect_from_row(row).ok());
+    }
+    Ok(effects)
 }
 
 /// The key an imported thread is stored under.
