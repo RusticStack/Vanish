@@ -107,7 +107,7 @@ fn model_selection(
 }
 
 /// The provider instance is turned off for the project (`instanceDisabledForProject`).
-fn disabled_for_project(
+pub(in crate::decide) fn disabled_for_project(
     settings: &ServerSettings,
     project_id: &ProjectId,
     instance: &ProviderInstanceId,

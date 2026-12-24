@@ -14,7 +14,7 @@ use vanish_contracts::{
 use super::{PlanBuilder, pull_requests};
 use crate::model::{Error, EventBody};
 
-pub(super) use commands::{cancel, decide};
+pub(super) use commands::{cancel, decide, disabled_for_project};
 
 /// The ordinal of the thread's next run.
 #[must_use]
