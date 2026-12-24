@@ -452,7 +452,7 @@ export interface ChatPromptContext {
 }
 export interface ChatQuote { server: string | null; thread: string; message: string; text: string; before: string; after: string; comment: string | null }
 export interface ChatCopied { text: string; html: string }
-export interface ChatCitation { environmentId: string; threadId: string; messageId: string; text: string; start: number; end: number; prefix: string; suffix: string }
+export interface ChatCitation { version: number; environmentId: string; threadId: string; messageId: string; text: string; start: number; end: number; prefix: string; suffix: string }
 export interface ChatReported { threadId: string; environmentId?: string | null; title: string }
 export interface ChatReply { id: string; label: string; itemId: string; citation: ChatCitation; subagents: (ChatReported)[] }
 export interface ChatMark {
@@ -762,7 +762,7 @@ export class ChatFeed {
   reply(message: string): ChatReply | null {
     const text = this.text(message)?.slice(0, 300);
     if (!text) return null;
-    const citation = { environmentId: "stub", threadId: "queue", messageId: message, text, start: 0, end: text.length, prefix: "", suffix: "" };
+    const citation = { version: 1, environmentId: "stub", threadId: "queue", messageId: message, text, start: 0, end: text.length, prefix: "", suffix: "" };
     return { id: `response_${message.replace(/[^a-z0-9_-]+/gi, "-")}`, label: text.replace(/\s+/g, " ").slice(0, 64), itemId: message, citation, subagents: [] };
   }
   linkedChat(_address: string): ChatLinked | null { return null; }
