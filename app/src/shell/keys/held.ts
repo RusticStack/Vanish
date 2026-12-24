@@ -1,10 +1,12 @@
-// Whether the shortcut key (Ctrl) is held by itself: lists then show their number shortcuts.
+// Whether the shortcut key (Ctrl) is held by itself, when lists show their number shortcuts, and
+// whether Shift is.
 import { effect, lifecycle, signal, type KeyEvent } from "nsh";
 
 // A shortcut is over before this; only a key that rests shows the hints.
 const REST = 200;
 
 const held = signal(false);
+const shift = signal(false);
 let timer: number | null = null;
 
 function release() {
@@ -14,22 +16,28 @@ function release() {
 }
 
 export const modHeld = () => held();
+/** For presses, which do not say which keys were down. */
+export const shiftHeld = () => shift();
 
 /** A window that loses the focus hears no release. */
 export function useHeldKeys() {
   effect(() => {
-    if (lifecycle() !== "active") release();
+    if (lifecycle() === "active") return;
+    release();
+    shift.set(false);
   });
 }
 
 /** For the window's root view, which hears the keys of everything in it. */
 export const heldKeys = {
   onKeyDown: (event: KeyEvent) => {
+    if (event.key === "Shift") shift.set(true);
     if (event.key !== "Control") return release();
     if (event.repeat || timer !== null) return;
     timer = setTimeout(() => held.set(true), REST);
   },
   onKeyUp: (event: KeyEvent) => {
+    if (event.key === "Shift") shift.set(false);
     if (event.key === "Control") release();
   },
 };

@@ -8,6 +8,7 @@ use vanish_contracts::{
 
 use super::models::{Selection, provider, provider_label, provider_problem};
 use super::turn::{active_run, root_failure, stop_request};
+use super::words::server_words;
 use crate::chat::ChatData;
 use crate::{Id, ServerConfig, SyncStatus};
 
@@ -24,7 +25,10 @@ pub enum Detail {
     None,
     Text(String),
     /// A point in time after some words, in the user's own clock: `Resets 14:00`.
-    Time { before: &'static str, at: i64 },
+    Time {
+        before: &'static str,
+        at: i64,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,13 +45,25 @@ pub struct Notice {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     /// Ends the processes of an agent that does not react to a stop.
-    ForceStop { run: Id },
+    ForceStop {
+        run: Id,
+    },
     Resume,
     /// Lets the server go on by itself when the limit resets.
-    AutoResume { run: Id, reset_at: String, on: bool },
+    AutoResume {
+        run: Id,
+        reset_at: String,
+        on: bool,
+    },
     /// Puts the chat out of sight until then.
-    Snooze { run: Id, reset_at: String, on: bool },
-    CancelHandoff { handoff: String },
+    Snooze {
+        run: Id,
+        reset_at: String,
+        on: bool,
+    },
+    CancelHandoff {
+        handoff: String,
+    },
 }
 
 impl Action {
@@ -124,7 +140,11 @@ fn usage_limit(data: &ChatData, now: i64) -> Option<(Notice, Option<i64>)> {
     let resumes = recovery.is_some_and(|recovery| recovery.auto_resume);
     let snoozed = !passed
         && recovery.is_some_and(|recovery| recovery.snooze == Some(true))
-        && thread.snoozed_until.flatten().map(|until| until.epoch_millis()) == Some(at);
+        && thread
+            .snoozed_until
+            .flatten()
+            .map(|until| until.epoch_millis())
+            == Some(at);
     notice.detail = Detail::Time {
         before: match (resumes, passed) {
             (true, false) => "Resumes",
@@ -148,7 +168,11 @@ fn usage_limit(data: &ChatData, now: i64) -> Option<(Notice, Option<i64>)> {
                     reset_at: reset_at.clone(),
                     on: !resumes,
                 },
-                if resumes { "Cancel auto-resume" } else { "Resume at reset" },
+                if resumes {
+                    "Cancel auto-resume"
+                } else {
+                    "Resume at reset"
+                },
             ));
             notice.actions.push((
                 Action::Snooze {
@@ -156,7 +180,11 @@ fn usage_limit(data: &ChatData, now: i64) -> Option<(Notice, Option<i64>)> {
                     reset_at,
                     on: !snoozed,
                 },
-                if snoozed { "Wake now" } else { "Snooze until reset" },
+                if snoozed {
+                    "Wake now"
+                } else {
+                    "Snooze until reset"
+                },
             ));
         }
     }
@@ -209,7 +237,7 @@ fn handoff(data: &ChatData) -> Option<Notice> {
             &failed.handoff_id,
             Tone::Error,
             format!("Could not move to {}", failed.label),
-            Detail::Text(failed.last_error.clone()),
+            Detail::Text(server_words(&failed.last_error)),
             Vec::new(),
             true,
         ),
@@ -221,7 +249,12 @@ fn account(config: &ServerConfig, selection: &Selection, computer: &str) -> Opti
     let provider = provider(config, &selection.instance)?;
     let problem = provider_problem(provider)?;
     let label = provider_label(provider);
-    let (title, detail) = if !provider.installed {
+    let (title, detail) = if !provider.enabled {
+        (
+            format!("{label} is turned off on {computer}"),
+            Detail::Text("Turn it on in the settings, or choose another model.".to_owned()),
+        )
+    } else if !provider.installed {
         (
             format!("{label} is not installed on {computer}"),
             Detail::Text("Install it there, or choose another model.".to_owned()),

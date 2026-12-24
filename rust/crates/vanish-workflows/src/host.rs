@@ -123,6 +123,16 @@ pub struct AgentStart {
     pub interaction_mode: Option<String>,
     /// The JSON Schema a submitted result has to fit.
     pub returns: Option<Value>,
+    /// Shown on the chat the step starts.
+    #[serde(default)]
+    pub origin: Option<AgentOrigin>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentOrigin {
+    pub run_id: String,
+    pub workflow: String,
+    pub step: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

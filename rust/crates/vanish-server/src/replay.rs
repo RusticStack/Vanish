@@ -1,8 +1,9 @@
 //! "Replay (dev)": a made-up agent inside the server, for tests and for looking at screens. It
-//! starts no program and asks nobody. Only a server started with `VANISH_REPLAY=1` offers it.
+//! starts no program and asks nobody. A server that offers it runs no other account.
 //!
 //! Its models are what it does: `reply`, `command`, `slow` and `fail`.
 
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -26,9 +27,58 @@ use vanish_core::model::{
 use vanish_core::sessions::bridge::{
     Failure, ItemPositions, TextItem, TextKind, TurnScope, provider_failure, strong_ref, terminal,
 };
+use vanish_providers::replay::Scene;
 use vanish_settings::settings::Settings;
 
-pub(crate) const ENV: &str = "VANISH_REPLAY";
+const ENV: &str = "VANISH_REPLAY";
+/// Lets a development build use the accounts of whoever runs it.
+const REAL_ACCOUNTS: &str = "VANISH_REAL_ACCOUNTS";
+
+/// Names a folder with fakes of the vendors' programs for a development build. Its `home` is the
+/// home folder of the server and its accounts, and nothing outside of it is started or read.
+const FAKE_PROGRAMS: &str = "VANISH_FAKE_PROGRAMS";
+
+/// Whose accounts this server works with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Accounts {
+    /// Nobody's: it runs the replay agent and nothing else.
+    Replay,
+    /// Those of the fake programs in this folder.
+    Fakes(PathBuf),
+    /// Those of whoever runs it.
+    Real,
+}
+
+impl Accounts {
+    /// A development build stays away from real accounts unless it is told otherwise, so that no
+    /// test and no screenshot reaches them.
+    pub(crate) fn choose(variable: impl Fn(&str) -> Option<String>) -> Self {
+        Self::decide(cfg!(debug_assertions), variable)
+    }
+
+    fn decide(development: bool, variable: impl Fn(&str) -> Option<String>) -> Self {
+        let is_set = |name| variable(name).is_some_and(|value| value == "1");
+        if is_set(ENV) {
+            return Self::Replay;
+        }
+        if !development {
+            return Self::Real;
+        }
+        match variable(FAKE_PROGRAMS).map(PathBuf::from) {
+            Some(folder) if folder.is_absolute() => Self::Fakes(folder),
+            None if is_set(REAL_ACCOUNTS) => Self::Real,
+            _ => Self::Replay,
+        }
+    }
+
+    pub(crate) fn fakes(&self) -> Option<&Path> {
+        match self {
+            Self::Fakes(folder) => Some(folder),
+            Self::Replay | Self::Real => None,
+        }
+    }
+}
+
 const NAME: &str = "Replay (dev)";
 const ID: &str = "devReplay";
 const MODELS: [(&str, &str); 4] = [
@@ -68,35 +118,13 @@ fn record<T: DeserializeOwned>(value: Value) -> ProviderResult<T> {
     serde_json::from_value(value).map_err(protocol)
 }
 
-/// As the list of accounts shows it.
-pub(crate) fn status(checked_at: &str) -> Value {
-    let models: Vec<Value> = MODELS
-        .iter()
-        .map(|(slug, name)| {
-            json!({
-                "slug": slug,
-                "name": name,
-                "isCustom": false,
-                "capabilities": { "optionDescriptors": [] },
-            })
-        })
-        .collect();
-    json!({
-        "instanceId": ID,
-        "driver": ID,
-        "displayName": NAME,
-        "continuation": { "groupKey": format!("{ID}:{ID}") },
-        "supportsTextGeneration": false,
-        "enabled": true,
-        "installed": true,
-        "version": null,
-        "status": "ready",
-        "auth": { "status": "authenticated" },
-        "checkedAt": checked_at,
-        "models": models,
-        "slashCommands": [],
-        "skills": [],
-    })
+/// What the list of models shows.
+pub(crate) fn scenes() -> Vec<Scene> {
+    let scene = |(id, name): &(&str, &str)| Scene {
+        id: (*id).to_owned(),
+        name: (*name).to_owned(),
+    };
+    MODELS.iter().map(scene).collect()
 }
 
 pub(crate) struct Replay {
@@ -564,5 +592,39 @@ impl Playing {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_development_build_keeps_away_from_real_accounts() {
+        let decide = |development, set: &[(&str, &str)]| {
+            Accounts::decide(development, |name| {
+                let (_, value) = set.iter().find(|(known, _)| *known == name)?;
+                Some((*value).to_owned())
+            })
+        };
+        let folder = if cfg!(windows) { r"C:\fakes" } else { "/fakes" };
+        let fakes = (FAKE_PROGRAMS, folder);
+        assert_eq!(decide(true, &[]), Accounts::Replay);
+        assert_eq!(decide(true, &[(REAL_ACCOUNTS, "1")]), Accounts::Real);
+        assert_eq!(decide(true, &[(ENV, "1"), (REAL_ACCOUNTS, "1")]), Accounts::Replay);
+        assert_eq!(decide(true, &[(ENV, "0"), (REAL_ACCOUNTS, "0")]), Accounts::Replay);
+        assert_eq!(decide(false, &[]), Accounts::Real);
+        assert_eq!(decide(false, &[(ENV, "1")]), Accounts::Replay);
+        assert_eq!(decide(false, &[(ENV, "0")]), Accounts::Real);
+
+        assert_eq!(decide(true, &[fakes]), Accounts::Fakes(folder.into()));
+        assert_eq!(decide(true, &[fakes, (REAL_ACCOUNTS, "1")]), Accounts::Fakes(folder.into()));
+        assert_eq!(decide(true, &[fakes, (ENV, "1")]), Accounts::Replay);
+        assert_eq!(decide(false, &[fakes]), Accounts::Real);
+        // Not a folder, but not a wish for real accounts either.
+        for value in ["", "1", "fakes"] {
+            let set = [(FAKE_PROGRAMS, value), (REAL_ACCOUNTS, "1")];
+            assert_eq!(decide(true, &set), Accounts::Replay, "{value:?}");
+        }
     }
 }

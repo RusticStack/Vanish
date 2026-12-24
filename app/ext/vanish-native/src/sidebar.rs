@@ -1,0 +1,654 @@
+//! The sidebar: `vanish_client::sidebar` decides what is listed and what an action does; this
+//! keeps the choices of this device and hands TSX rows, a summary and answers.
+
+mod shape;
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use nsh_core::prelude::*;
+use vanish_client::contracts::{
+    self, DateTimeUtc, OrchestrationThreadSearchMatch as Found, methods,
+};
+use vanish_client::sidebar::{self as side, drop, groups, search, snooze};
+use vanish_client::{Changes, ChatKey, Client, Phase, ServerKey, ServerSnapshot};
+
+use crate::live::{self, ListChange, LiveList, LiveValue, Rows};
+use crate::pictures::{self, Place};
+use crate::threads::Provider;
+pub use shape::{driver, millis};
+use shape::{
+    SidebarAction, SidebarChat, SidebarDetails, SidebarDrop, SidebarGroupVerb, SidebarHit,
+    SidebarMark, SidebarMenu, SidebarName, SidebarOptions, SidebarProject, SidebarRow, SidebarSnooze, SidebarSummary,
+    SidebarVerb, providers, whole,
+};
+
+/// How many threads a search lists.
+const HITS: usize = 50;
+/// How many places in messages each server is asked for.
+const MESSAGES: u64 = 50;
+
+/// A row with what the list itself does not know of its server.
+#[derive(Debug, Clone, PartialEq)]
+struct Line {
+    row: side::Row,
+    label: SharedString,
+    providers: Vec<Provider>,
+}
+
+/// What the servers found in the messages for a query.
+#[derive(Default)]
+struct Messages {
+    query: String,
+    found: Vec<(ServerKey, Found)>,
+}
+
+thread_local! {
+    static CHOICES: RefCell<SidebarOptions> = RefCell::new(SidebarOptions::default());
+    /// The options the list on screen was made with, and that list.
+    static SHOWN: RefCell<Option<(side::ListOptions, Rc<side::List>)>> = const { RefCell::new(None) };
+    static ROWS: LiveList<Line> = LiveList::new(moves_rows, read);
+    /// Read again by `read`, never on its own.
+    static SUMMARY: LiveValue<SidebarSummary> = LiveValue::new(|_| false, |_| {
+        let (_, list) = shown();
+        SidebarSummary::from(&*list)
+    });
+    static PROJECTS: LiveValue<Vec<SidebarProject>> = LiveValue::new(moves_rows, read_projects);
+    static MESSAGES_FOUND: RefCell<Messages> = RefCell::new(Messages::default());
+    /// Counts the searches, so that a late answer to an older one is dropped.
+    static SEARCHES: Cell<u64> = const { Cell::new(0) };
+    static UNDO: RefCell<side::Commands> = const { RefCell::new(Vec::new()) };
+}
+
+fn moves_rows(changes: &Changes) -> bool {
+    changes.server_list
+        || changes.servers.values().any(|server| {
+            server.chats_reset
+                || server.projects
+                || server.config
+                || server.connection
+                || !server.chats.is_empty()
+                || !server.chats_removed.is_empty()
+        })
+}
+
+pub fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|time| i64::try_from(time.as_millis()).ok())
+        .unwrap_or_default()
+}
+
+/// Copies no record: a snapshot is a handful of shared pointers.
+fn snapshots(client: &Client) -> Vec<ServerSnapshot> {
+    client
+        .servers()
+        .iter()
+        .map(|server| ServerSnapshot::clone(server))
+        .collect()
+}
+
+fn read(client: &Client) -> Rows<Line> {
+    let servers = snapshots(client);
+    let options = CHOICES.with_borrow(|choices| choices.list(now()));
+    let list = side::build(&servers, &options);
+    let labels: Vec<SharedString> = servers
+        .iter()
+        .map(|server| server.label.to_string().into())
+        .collect();
+    let mut rows = Rows::with_capacity(list.rows.len());
+    for row in &list.rows {
+        let mut line = Line {
+            row: row.clone(),
+            label: SharedString::default(),
+            providers: Vec::new(),
+        };
+        if let side::RowBody::Thread(thread) = &row.body
+            && let Some(at) = servers
+                .iter()
+                .position(|server| server.key == thread.chat.server)
+        {
+            line.label = labels[at].clone();
+            line.providers = providers(servers[at].config.as_deref(), &thread.accounts);
+        }
+        rows.insert(row.key.clone().into(), line);
+    }
+    SHOWN.set(Some((options, Rc::new(list))));
+    SUMMARY.with(LiveValue::refresh);
+    rows
+}
+
+/// The list as it is now, with the options it was made with.
+fn shown() -> (side::ListOptions, Rc<side::List>) {
+    // Reads it when nobody did yet, or when it changed while nobody listened.
+    ROWS.with(|rows| rows.row(""));
+    SHOWN.with_borrow(Clone::clone).unwrap_or_else(|| {
+        let options = CHOICES.with_borrow(|choices| choices.list(now()));
+        (options, Rc::default())
+    })
+}
+
+fn read_projects(client: &Client) -> Vec<SidebarProject> {
+    entries(&snapshots(client))
+        .iter()
+        .map(SidebarProject::from)
+        .collect()
+}
+
+/// The projects someone can choose.
+fn entries(servers: &[ServerSnapshot]) -> Vec<side::ProjectEntry> {
+    let (grouping, order, manual) = CHOICES.with_borrow(|choices| {
+        (
+            choices.list(0).grouping,
+            choices.order(),
+            choices.manual(),
+        )
+    });
+    let mut entries = side::projects(servers, &grouping, order, &manual);
+    entries.retain(|entry| !entry.archived && !entry.scratch);
+    entries
+}
+
+fn picture_places(project: &str) -> Option<Vec<Place>> {
+    let entries = entries(&snapshots(&*live::client()?));
+    let entry = entries.iter().find(|entry| &*entry.key == project)?;
+    Some(shape::places(entry))
+}
+
+fn connected() -> Result<Rc<Client>, String> {
+    live::client().ok_or_else(|| "Not connected to a server.".to_owned())
+}
+
+/// Sends commands: at once, so that the list shows all of them, or each after the one before.
+/// Gives the first reason one was refused.
+async fn send(commands: side::Commands, in_order: bool) -> Result<(), String> {
+    let client = connected()?;
+    if in_order {
+        for (chat, command) in commands {
+            client
+                .thread_command(chat, command)
+                .await
+                .map_err(|error| error.to_string())?;
+        }
+        return Ok(());
+    }
+    let sent: Vec<_> = commands
+        .into_iter()
+        .map(|(chat, command)| client.thread_command(chat, command))
+        .collect();
+    let mut refused = None;
+    for answer in sent {
+        if let Err(error) = answer.await {
+            refused.get_or_insert_with(|| error.to_string());
+        }
+    }
+    refused.map_or(Ok(()), Err)
+}
+
+fn missing(what: &str) -> String {
+    format!("The app asked for this without {what}.")
+}
+
+fn date(at: f64) -> Result<DateTimeUtc, String> {
+    DateTimeUtc::from_epoch_millis(whole(at)).map_err(|_| "That time is out of range.".to_owned())
+}
+
+fn plan(chats: &[SidebarChat], action: &SidebarAction) -> Result<side::Plan, String> {
+    let servers = snapshots(&*connected()?);
+    let chats: Vec<ChatKey> = chats.iter().map(ChatKey::from).collect();
+    let new_id = vanish_client::new_id();
+    let act = match action.verb {
+        SidebarVerb::Pin => side::Act::Pin,
+        SidebarVerb::Unpin => side::Act::Unpin,
+        SidebarVerb::Settle => side::Act::Settle,
+        SidebarVerb::Unsettle => side::Act::Unsettle,
+        SidebarVerb::Snooze => {
+            side::Act::Snooze(whole(action.until.ok_or_else(|| missing("a time"))?))
+        }
+        SidebarVerb::Wake => side::Act::Wake,
+        SidebarVerb::DismissWoke => side::Act::SeeWoke,
+        SidebarVerb::MarkUnread => side::Act::MarkUnread,
+        SidebarVerb::Rename => {
+            side::Act::Rename(action.title.as_deref().ok_or_else(|| missing("a title"))?)
+        }
+        SidebarVerb::Retitle => side::Act::Retitle,
+        SidebarVerb::Archive => side::Act::Archive,
+        SidebarVerb::Unarchive => side::Act::Unarchive,
+        SidebarVerb::Delete => side::Act::Delete,
+        SidebarVerb::Group => match (&action.group, &action.name) {
+            (Some(group), _) => side::Act::Join(group),
+            (None, Some(name)) => side::Act::AddTo {
+                name,
+                new_id: &new_id,
+            },
+            (None, None) => return Err(missing("a group")),
+        },
+        SidebarVerb::Ungroup => side::Act::Leave,
+    };
+    Ok(side::act(&servers, &chats, now(), act))
+}
+
+/// The heading under a row's key.
+fn heading(key: &str) -> Option<side::GroupRow> {
+    let (_, list) = shown();
+    list.rows.iter().find_map(|row| match &row.body {
+        side::RowBody::Group(group) if &*row.key == key => Some(group.clone()),
+        _ => None,
+    })
+}
+
+/// The list of projects and threads.
+#[module]
+pub struct Sidebar;
+
+#[module]
+impl Sidebar {
+    /// The key of every row, from top to bottom.
+    pub fn keys() -> Vec<SharedString> {
+        ROWS.with(LiveList::keys)
+    }
+
+    /// One row, or null when it is not in the list.
+    pub fn row(key: String) -> Option<SidebarRow> {
+        ROWS.with(|rows| rows.row(&key))
+            .map(|line| SidebarRow::new(&line.row, line.label, line.providers))
+    }
+
+    /// Hears how the list changes.
+    pub fn on_change(#[args(change)] listener: Callback<ListChange>) -> Stop {
+        ROWS.with(|rows| rows.on_change(listener))
+    }
+
+    /// The list as a whole.
+    pub fn summary() -> SidebarSummary {
+        SUMMARY.with(LiveValue::now)
+    }
+
+    /// Hears every later summary.
+    pub fn on_summary(#[args(summary)] listener: Callback<SidebarSummary>) -> Stop {
+        SUMMARY.with(|summary| summary.on_change(listener))
+    }
+
+    /// The projects someone can choose, in the order of the list.
+    pub fn projects() -> Vec<SidebarProject> {
+        PROJECTS.with(LiveValue::now)
+    }
+
+    /// Hears every later state of them.
+    pub fn on_projects(#[args(projects)] listener: Callback<Vec<SidebarProject>>) -> Stop {
+        PROJECTS.with(|projects| projects.on_change(listener))
+    }
+
+    /// Asks for the picture a project brings along, when that is open.
+    pub async fn look_for_picture(project: String) {
+        let Some(places) = picture_places(&project) else {
+            return;
+        };
+        pictures::look_for(places).await;
+        PROJECTS.with(LiveValue::refresh);
+    }
+
+    /// The picture of a project did not load.
+    pub fn picture_failed(project: String) {
+        if let Some(places) = picture_places(&project) {
+            pictures::failed(&places);
+            PROJECTS.with(LiveValue::refresh);
+        }
+    }
+
+    /// Lists by other choices from now on.
+    pub fn set_options(options: SidebarOptions) {
+        let before = CHOICES.replace(options);
+        let (rows, projects) = CHOICES.with_borrow(|now| {
+            (
+                before != *now,
+                before.grouping != now.grouping
+                    || before.project_order != now.project_order
+                    || before.manual_order != now.manual_order,
+            )
+        });
+        if rows {
+            ROWS.with(LiveList::refresh);
+        }
+        if projects {
+            PROJECTS.with(LiveValue::refresh);
+        }
+    }
+
+    /// Lists again because the time a summary named has come.
+    pub fn tick() {
+        ROWS.with(LiveList::refresh);
+    }
+
+    /// What a menu over these threads has to know; null when all of them are gone.
+    pub fn menu(chats: Vec<SidebarChat>) -> Option<SidebarMenu> {
+        let servers = snapshots(&*live::client()?);
+        let chats: Vec<ChatKey> = chats.iter().map(ChatKey::from).collect();
+        side::menu(&servers, &chats, now()).map(Into::into)
+    }
+
+    /// Moves a thread to a project of its server. The conversation goes along, files stay in their
+    /// folder.
+    pub async fn move_to_project(
+        server: String,
+        thread: String,
+        project: String,
+    ) -> Result<(), String> {
+        let input = drop::move_to(&thread.into(), &project.into())
+            .ok_or("The thread or the project is not there any more.")?;
+        live::command(|client| {
+            client.call::<methods::ThreadsMoveWorkspace>(ServerKey::new(server), &input)
+        })
+        .await
+        .map(|_| ())
+    }
+
+    /// Makes a project of the folder in which a thread without one works.
+    pub async fn become_project(server: String, thread: String) -> Result<(), String> {
+        let input = serde_json::json!({ "threadId": thread }).to_string();
+        let input: contracts::ProjectCreateFromThreadInput = contracts::json::from_str(&input)
+            .map_err(|error: serde_json::Error| error.to_string())?;
+        live::command(|client| {
+            client.call::<methods::ProjectsCreateFromThread>(ServerKey::new(server), &input)
+        })
+        .await
+        .map(|_| ())
+    }
+
+    /// The hover card of a thread; null when it is gone.
+    pub fn details(server: String, thread: String) -> Option<SidebarDetails> {
+        let servers = snapshots(&*live::client()?);
+        let grouping = CHOICES.with_borrow(|choices| choices.list(0).grouping);
+        let chat = ChatKey::new(ServerKey::new(server), thread.as_str());
+        side::details(&servers, &chat, &grouping).map(Into::into)
+    }
+
+    /// The snooze menu of a server. `utc_offset` is in minutes.
+    pub fn snoozes(server: String, utc_offset: i32, hour24: bool) -> Vec<SidebarSnooze> {
+        let settings = live::client()
+            .and_then(|client| client.server(&ServerKey::new(server)))
+            .and_then(|server| server.config.clone());
+        let Some(config) = settings else {
+            return Vec::new();
+        };
+        let zone = snooze::Zone {
+            utc_offset,
+            clock: if hour24 {
+                snooze::Clock::TwentyFourHours
+            } else {
+                snooze::Clock::TwelveHours
+            },
+        };
+        snooze::presets(now(), zone, &config.settings.snooze_presets)
+            .into_iter()
+            .map(Into::into)
+            .collect()
+    }
+
+    /// Does something with threads. The list shows it at once and takes back what is refused.
+    pub async fn run(chats: Vec<SidebarChat>, action: SidebarAction) -> Result<(), String> {
+        let plan = plan(&chats, &action)?;
+        if !plan.undo.is_empty() {
+            UNDO.set(plan.undo);
+        }
+        send(plan.commands, plan.in_order).await
+    }
+
+    /// Takes back the last action that can be, exactly as it was before.
+    pub async fn undo() -> Result<(), String> {
+        send(UNDO.take(), true).await
+    }
+
+    /// The chat to show once these left the list; null starts a new one. Ask before the action.
+    pub fn next(parked: Vec<SidebarChat>) -> Option<SidebarChat> {
+        let (options, list) = shown();
+        let parked: Vec<ChatKey> = parked.iter().map(ChatKey::from).collect();
+        side::after_parking(&list, &parked, options.open.as_ref()?)
+            .as_ref()
+            .map(Into::into)
+    }
+
+    /// Where a drop of one row on another would land; null where it would change nothing.
+    pub fn drop_target(dragged: String, over: String, lower: bool) -> Option<SidebarDrop> {
+        let servers = snapshots(&*live::client()?);
+        let (options, list) = shown();
+        let drag = drop::Drag {
+            dragged: &dragged,
+            over: &over,
+            lower,
+        };
+        drop::target(&servers, &options, &list, drag).map(Into::into)
+    }
+
+    /// Drops a row there.
+    pub async fn drop(dragged: String, over: String, lower: bool) -> Result<(), String> {
+        let servers = snapshots(&*connected()?);
+        let (options, list) = shown();
+        let drag = drop::Drag {
+            dragged: &dragged,
+            over: &over,
+            lower,
+        };
+        send(drop::commands(&servers, &options, &list, drag), true).await
+    }
+
+    /// The order of the projects after one was dropped on another, for `manualOrder`; null
+    /// where it cannot go.
+    pub fn drop_project(dragged: String, over: String, lower: bool) -> Option<Vec<SharedString>> {
+        let servers = snapshots(&*live::client()?);
+        let (options, _) = shown();
+        let drag = drop::Drag {
+            dragged: &dragged,
+            over: &over,
+            lower,
+        };
+        let order = drop::folder(&servers, &options, drag)?;
+        Some(order.into_iter().map(Into::into).collect())
+    }
+
+    /// Whether every thread under a group's heading can be snoozed now. `key` is the row's.
+    pub fn can_snooze_group(key: String) -> bool {
+        let (Some(client), Some(heading)) = (live::client(), heading(&key)) else {
+            return false;
+        };
+        groups::can_snooze(&snapshots(&client), &heading, now())
+    }
+
+    /// Does something with the threads under a group's heading. `key` is the row's.
+    pub async fn run_group(
+        key: String,
+        verb: SidebarGroupVerb,
+        until: Option<f64>,
+    ) -> Result<(), String> {
+        let servers = snapshots(&*connected()?);
+        // The group is gone: there is nothing left to do.
+        let Some(heading) = heading(&key) else {
+            return Ok(());
+        };
+        let (options, _) = shown();
+        let (commands, in_order) = match verb {
+            SidebarGroupVerb::Pin => (
+                groups::pin(&servers, &options.hidden_servers, &heading),
+                true,
+            ),
+            SidebarGroupVerb::Settle => (groups::settle(&servers, &heading), false),
+            SidebarGroupVerb::Snooze => {
+                let until = date(until.ok_or_else(|| missing("a time"))?)?;
+                (groups::snooze(&heading, until), false)
+            }
+            SidebarGroupVerb::Wake => (groups::wake(&heading), false),
+            SidebarGroupVerb::Dissolve => (groups::dissolve(&servers, &heading.group), false),
+        };
+        send(commands, in_order).await
+    }
+
+    /// Gives a group a name and an icon; without one it has none.
+    pub async fn edit_group(
+        key: String,
+        name: String,
+        icon: Option<SidebarMark>,
+    ) -> Result<(), String> {
+        let servers = snapshots(&*connected()?);
+        let Some(heading) = heading(&key) else {
+            return Ok(());
+        };
+        let icon = icon.map(|icon| icon.chosen()).transpose()?;
+        let commands = groups::edit(&servers, &heading.group, &name, icon);
+        send(commands, false).await
+    }
+
+    /// Why what was typed is no icon, in words; null when it is one.
+    pub fn icon_problem(icon: SidebarMark) -> Option<String> {
+        icon.chosen().err()
+    }
+
+    /// The threads a query finds, best first, with what `search_messages` brought for it.
+    pub fn search(query: String) -> Vec<SidebarHit> {
+        let Some(client) = live::client() else {
+            return Vec::new();
+        };
+        let (options, _) = shown();
+        MESSAGES_FOUND.with_borrow(|messages| {
+            let messages = search::Messages {
+                query: &messages.query,
+                found: &messages.found,
+            };
+            search::search(&snapshots(&client), &options, &query, messages)
+                .into_iter()
+                .take(HITS)
+                .map(Into::into)
+                .collect()
+        })
+    }
+
+    /// The threads with the latest activity, newest first.
+    pub fn recent(count: u32) -> Vec<SidebarHit> {
+        let Some(client) = live::client() else {
+            return Vec::new();
+        };
+        let (options, _) = shown();
+        search::recent(&snapshots(&client), &options, count as usize)
+            .into_iter()
+            .map(Into::into)
+            .collect()
+    }
+
+    /// The thread of a project with the latest activity; null when it has none.
+    pub fn latest(project: String) -> Option<SidebarChat> {
+        let client = live::client()?;
+        let (options, _) = shown();
+        let everywhere = side::ListOptions {
+            scope: Default::default(),
+            ..options
+        };
+        search::recent(&snapshots(&client), &everywhere, usize::MAX)
+            .iter()
+            .find(|hit| hit.project.as_deref() == Some(&*project))
+            .map(|hit| SidebarChat::from(&hit.chat))
+    }
+
+    /// Keys of the projects a query finds, best first; all of them for an empty one.
+    pub fn search_projects(query: String) -> Vec<String> {
+        let Some(client) = live::client() else {
+            return Vec::new();
+        };
+        let servers = snapshots(&client);
+        let entries = entries(&servers);
+        search::projects(&servers, &entries, &query)
+            .into_iter()
+            .map(|at| entries[at].key.to_string())
+            .collect()
+    }
+
+    /// The places of the names a query finds, best first; all of them for an empty one.
+    pub fn rank(query: String, names: Vec<SidebarName>) -> Vec<u32> {
+        let names: Vec<_> = names
+            .iter()
+            .map(|item| (item.name.as_str(), item.words.iter().collect()))
+            .collect();
+        search::names(&names, &query)
+            .into_iter()
+            .filter_map(|at| u32::try_from(at).ok())
+            .collect()
+    }
+
+    /// Whether the servers have to be asked for a query.
+    pub fn searches_messages(query: String) -> bool {
+        search::needs_messages(&query)
+    }
+
+    /// Asks every server for a query in its messages; then `search` knows them. False when a
+    /// later search took its place.
+    pub async fn search_messages(query: String) -> Result<bool, String> {
+        let client = connected()?;
+        let mine = SEARCHES.get() + 1;
+        SEARCHES.set(mine);
+        let input = contracts::OrchestrationV2SearchThreadsInput {
+            query: query.trim().to_owned(),
+            limit: Some(MESSAGES),
+            older_settled_before: None,
+            project_ids: None,
+            environment_label: None,
+            titles_only: None,
+        };
+        let asked: Vec<_> = client
+            .servers()
+            .iter()
+            .filter(|server| server.connection.phase == Phase::Connected)
+            .map(|server| {
+                let answer = client.call::<methods::SearchThreads>(server.key.clone(), &input);
+                (server.key.clone(), answer)
+            })
+            .collect();
+        let mut found = Vec::new();
+        let mut refused = None;
+        for (server, answer) in asked {
+            match answer.await {
+                Ok(result) => {
+                    found.extend(result.matches.into_iter().map(|at| (server.clone(), at)));
+                }
+                Err(error) => {
+                    refused.get_or_insert_with(|| error.to_string());
+                }
+            }
+        }
+        if SEARCHES.get() != mine {
+            return Ok(false);
+        }
+        MESSAGES_FOUND.set(Messages { query, found });
+        refused.map_or(Ok(true), Err)
+    }
+
+    /// Keeps a project at the top on every server that has it, or lets it go.
+    pub async fn set_project_pinned(key: String, pinned: bool) -> Result<(), String> {
+        let client = connected()?;
+        let servers = snapshots(&client);
+        let mut asked = Vec::new();
+        for entry in entries(&servers) {
+            if *entry.key != *key {
+                continue;
+            }
+            for member in entry.members {
+                let change = serde_json::json!({
+                    "type": "project.update",
+                    "commandId": &*vanish_client::new_id(),
+                    "projectId": &*member.project,
+                    "pinned": pinned,
+                });
+                let change: contracts::ProjectMutation =
+                    contracts::json::from_str(&change.to_string())
+                        .map_err(|error| error.to_string())?;
+                asked.push(client.call::<methods::ProjectsMutate>(member.server, &change));
+            }
+        }
+        let mut refused = None;
+        for answer in asked {
+            if let Err(error) = answer.await {
+                refused.get_or_insert_with(|| error.to_string());
+            }
+        }
+        refused.map_or(Ok(()), Err)
+    }
+}

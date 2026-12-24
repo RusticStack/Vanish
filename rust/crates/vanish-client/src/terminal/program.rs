@@ -4,7 +4,7 @@ use alacritty_terminal::event::EventListener;
 use alacritty_terminal::term::Term;
 use alacritty_terminal::vte::ansi::{
     Attr, CharsetIndex, ClearMode, CursorShape, CursorStyle, Handler, Hyperlink, LineClearMode,
-    Mode, PrivateMode, Rgb, StandardCharset, TabulationClearMode,
+    Mode, NamedPrivateMode, PrivateMode, Rgb, StandardCharset, TabulationClearMode,
 };
 
 /// Passes everything on but titles, the bell, the clipboard and kitty's keyboard modes, which
@@ -42,9 +42,26 @@ impl<T: EventListener> Handler for Program<'_, T> {
         self.term.reset_state();
     }
 
+    fn decaln(&mut self) {
+        self.term.decaln();
+        self.term.goto(0, 0);
+    }
+
+    // The columns are the view's. The emulator would keep them too, but clear the screen.
+    fn set_private_mode(&mut self, mode: PrivateMode) {
+        if mode != PrivateMode::Named(NamedPrivateMode::ColumnMode) {
+            self.term.set_private_mode(mode);
+        }
+    }
+
+    fn unset_private_mode(&mut self, mode: PrivateMode) {
+        if mode != PrivateMode::Named(NamedPrivateMode::ColumnMode) {
+            self.term.unset_private_mode(mode);
+        }
+    }
+
     pass_on! {
         input(c: char);
-        decaln();
         goto(line: i32, column: usize);
         goto_line(line: i32);
         goto_col(column: usize);
@@ -81,8 +98,6 @@ impl<T: EventListener> Handler for Program<'_, T> {
         set_mode(mode: Mode);
         unset_mode(mode: Mode);
         report_mode(mode: Mode);
-        set_private_mode(mode: PrivateMode);
-        unset_private_mode(mode: PrivateMode);
         report_private_mode(mode: PrivateMode);
         set_scrolling_region(top: usize, bottom: Option<usize>);
         set_keypad_application_mode();

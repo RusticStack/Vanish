@@ -32,7 +32,7 @@ pub struct Receipt {
 }
 
 /// A command on one thread.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ThreadCommand {
     Archive,
     Unarchive,
@@ -69,6 +69,14 @@ pub enum ThreadCommand {
     Rename {
         title: String,
     },
+    /// Moves the thread to another branch, and with a path to another worktree. `None` is the
+    /// project's own folder.
+    SetWorkspace {
+        branch: Option<String>,
+        worktree_path: Option<String>,
+    },
+    /// Asks the server to write a new title.
+    RegenerateTitle,
     SetModelSelection(ModelSelection),
     SetRuntimeMode(RuntimeMode),
     SetInteractionMode(ProviderInteractionMode),
@@ -138,6 +146,13 @@ impl ThreadCommand {
             Self::ReorderActive { order_key } => ShellEdit::ReorderActive(order_key.clone()),
             Self::MarkUnread => ShellEdit::MarkUnread,
             Self::Rename { title } => ShellEdit::Rename(title.clone()),
+            Self::SetWorkspace {
+                branch,
+                worktree_path,
+            } => ShellEdit::Workspace {
+                branch: branch.clone(),
+                worktree_path: worktree_path.clone(),
+            },
             Self::SetModelSelection(selection) => ShellEdit::ModelSelection(selection.clone()),
             Self::SetGroup(group) => ShellEdit::Group(group.clone()),
             _ => return None,
@@ -197,6 +212,17 @@ impl ThreadCommand {
             }
             Self::MarkUnread => ("thread.mark-unread", json!({})),
             Self::Rename { title } => ("thread.metadata.update", json!({ "title": title })),
+            Self::SetWorkspace {
+                branch,
+                worktree_path,
+            } => (
+                "thread.metadata.update",
+                json!({ "branch": branch, "worktreePath": worktree_path }),
+            ),
+            Self::RegenerateTitle => (
+                "thread.metadata.update",
+                json!({ "regenerateTitle": true }),
+            ),
             Self::SetModelSelection(selection) => (
                 "thread.model-selection.set",
                 json!({ "modelSelection": selection }),
@@ -821,6 +847,7 @@ mod tests {
             ThreadCommand::Rename {
                 title: "t".to_owned(),
             },
+            ThreadCommand::RegenerateTitle,
             ThreadCommand::SetModelSelection(selection.clone()),
             ThreadCommand::SetRuntimeMode(RuntimeMode::FullAccess),
             ThreadCommand::SetInteractionMode(ProviderInteractionMode::Plan),

@@ -334,6 +334,7 @@ impl CodexAccount {
             binary: env::expand_home(binary, &user).to_string_lossy().into_owned(),
             launch_args: settings.launch_args.clone(),
             env: env.clone().into_iter().collect(),
+            clear_env: true,
             ..Launch::new(folder)
         };
         layout.apply(&mut launch);
@@ -395,6 +396,13 @@ impl CodexAccount {
     #[must_use]
     pub fn continuation_key(&self) -> String {
         self.layout.continuation_key()
+    }
+
+    /// Without a shadow home, whose layout makes both folders.
+    pub(crate) fn own_folder(&self) -> Option<PathBuf> {
+        let settings = &self.settings;
+        let alone = !settings.home_path.trim().is_empty() && settings.shadow_home_path.trim().is_empty();
+        (alone && self.plan.is_none()).then(|| self.sign_in_folder())
     }
 
     /// The folder whose sign-in the account uses.

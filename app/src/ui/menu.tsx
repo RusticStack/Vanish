@@ -3,12 +3,15 @@ import { ContextMenu as BaseContext, Menu as Base, MenuItem as BaseItem, MenuSep
 import { cx, popupFrom, popupSurface, popupTransition } from "./cx";
 import { Icon, type IconName } from "./icon";
 import { Kbd } from "./kbd";
+import { tooltip } from "./tooltip";
 
 /** One line of a menu. `"separator"` draws a rule; `false` and `null` are left out. */
 export type MenuEntry =
   | {
       label: string;
       icon?: IconName;
+      /** A picture in the icon's place. */
+      mark?: () => JSX.Element;
       /** A keystroke shown at the end (`"mod+k"`), or the label as it is. */
       keys?: string;
       shortcut?: string;
@@ -17,10 +20,16 @@ export type MenuEntry =
       checked?: boolean;
       destructive?: boolean;
       disabled?: boolean;
+      /** Why it is disabled, shown beside it. */
+      reason?: string;
+      /** A second line under the label. */
+      below?: string;
       /** Makes it a submenu. */
       items?: readonly MenuEntry[];
       onSelect?: () => void;
     }
+  /** A line that says something and does nothing. */
+  | { note: string; tone?: "warning" | "destructive" }
   | "separator"
   | false
   | null
@@ -30,20 +39,30 @@ const popup = cx(popupSurface, popupTransition, "min-w-40 p-1");
 const row =
   "min-h-7 flex-row items-center gap-2 rounded-sm px-2 py-1 hover:bg-accent focus:bg-accent disabled:opacity-64 group";
 
-function Line(props: { entry: Exclude<MenuEntry, "separator" | false | null | undefined>; submenu?: boolean }) {
+type Action = Extract<MenuEntry, { label: string }>;
+
+const noteTones = { warning: "text-warning-foreground", destructive: "text-destructive-foreground" };
+
+function Line(props: { entry: Action; submenu?: boolean }) {
   return (
     <View class="min-w-0 flex-1 flex-row items-center gap-2">
-      {props.entry.icon ? <Icon name={props.entry.icon} tone={props.entry.destructive ? "destructive" : "muted"} /> : null}
-      <Text
-        class={cx("truncate", "min-w-0 flex-1 text-sm", props.entry.destructive ? "text-destructive-foreground" : "text-popover-foreground")}
-      >
-        {props.entry.label}
-      </Text>
-      {props.entry.detail ? <Text class="shrink-0 text-xs text-muted-foreground">{props.entry.detail}</Text> : null}
-      {props.entry.keys ? <Kbd keys={props.entry.keys} /> : null}
-      {props.entry.shortcut ? <Kbd label={props.entry.shortcut} /> : null}
-      {props.submenu ? <Icon name="chevron-right" size="sm" /> : null}
-      {props.entry.checked ? <Icon name="check" size="sm" tone="foreground" /> : null}
+      {props.entry.mark?.()}
+      <If when={props.entry.icon}>{(icon) => <Icon name={icon()} tone={props.entry.destructive ? "destructive" : "muted"} />}</If>
+      <View class="min-w-0 flex-1">
+        <Text class={cx("truncate", "text-sm", props.entry.destructive ? "text-destructive-foreground" : "text-popover-foreground")}>
+          {props.entry.label}
+        </Text>
+        <If when={props.entry.below}>{(below) => <Text class="truncate text-xs text-muted-foreground">{below()}</Text>}</If>
+      </View>
+      <If when={props.entry.detail}>{(detail) => <Text class="shrink-0 text-xs text-muted-foreground">{detail()}</Text>}</If>
+      <If when={props.entry.keys}>{(keys) => <Kbd keys={keys()} />}</If>
+      <If when={props.entry.shortcut}>{(shortcut) => <Kbd label={shortcut()} />}</If>
+      <If when={props.submenu}>
+        <Icon name="chevron-right" size="sm" />
+      </If>
+      <If when={props.entry.checked}>
+        <Icon name="check" size="sm" tone="foreground" />
+      </If>
     </View>
   );
 }
@@ -52,6 +71,7 @@ function entries(items: readonly MenuEntry[]): JSX.Element {
   return items.map((entry) => {
     if (!entry) return null;
     if (entry === "separator") return <BaseSeparator class="mx-2 my-1 h-px bg-border" />;
+    if ("note" in entry) return <Text class={cx("max-w-64 px-2 py-1.5 text-xs", entry.tone ? noteTones[entry.tone] : "text-muted-foreground")}>{entry.note}</Text>;
     if (entry.items) {
       return (
         <BaseSubmenu
@@ -73,7 +93,9 @@ function entries(items: readonly MenuEntry[]): JSX.Element {
         disabled={entry.disabled}
         destructive={entry.destructive}
         checked={entry.checked ?? null}
-        accessibilityLabel={entry.label}
+        accessibilityLabel={entry.below ? `${entry.label}, ${entry.below}` : entry.label}
+        accessibilityDescription={entry.disabled ? entry.reason : undefined}
+        tooltip={entry.disabled && entry.reason ? tooltip(entry.reason, undefined, "left") : undefined}
         onSelect={() => entry.onSelect?.()}
       >
         <Line entry={entry} />

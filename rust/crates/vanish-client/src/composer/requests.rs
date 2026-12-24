@@ -17,6 +17,7 @@ use vanish_contracts::{
 
 use super::turn::active_run;
 use super::visible_text::{VisibleText, visible_text};
+use super::words::server_words;
 use crate::chat::{ChatData, Plan, RuntimeRequest, TurnItem};
 use crate::{Id, Threads};
 
@@ -230,23 +231,32 @@ fn patch(data: &ChatData, request: &RuntimeRequest) -> Option<String> {
         .nodes
         .get(request.node_id.as_str())
         .and_then(|node| node.parent_node_id.as_ref())?;
-    data.turn_items.values().rev().find_map(|item| match &**item {
-        TurnItem::FileChange(change) if change.node_id.as_ref() == Some(step) => {
-            change.diff_str.clone().filter(|diff| !diff.is_empty())
-        }
-        _ => None,
-    })
+    data.turn_items
+        .values()
+        .rev()
+        .find_map(|item| match &**item {
+            TurnItem::FileChange(change) if change.node_id.as_ref() == Some(step) => {
+                change.diff_str.clone().filter(|diff| !diff.is_empty())
+            }
+            _ => None,
+        })
 }
 
 fn approval(data: &ChatData, request: &RuntimeRequest) -> Approval {
-    let item = data.turn_items.values().rev().find_map(|item| match &**item {
-        TurnItem::ApprovalRequest(item) if item.request_id == request.id => Some(&**item),
-        _ => None,
-    });
+    let item = data
+        .turn_items
+        .values()
+        .rev()
+        .find_map(|item| match &**item {
+            TurnItem::ApprovalRequest(item) if item.request_id == request.id => Some(&**item),
+            _ => None,
+        });
     let hooks = item.and_then(|item| item.push_hooks.as_ref());
     let text = match hooks {
         Some(hooks) => hooks_text(hooks),
-        None => item.and_then(|item| item.prompt.clone()).unwrap_or_default(),
+        None => item
+            .and_then(|item| item.prompt.clone())
+            .unwrap_or_default(),
     };
     let supports_feedback = matches!(
         &request.response_capability,
@@ -354,10 +364,15 @@ fn plan(data: &ChatData) -> Option<(Id, ProposedPlan)> {
         _ => None,
     })?;
     let in_item = || {
-        data.turn_items.values().rev().find_map(|item| match &**item {
-            TurnItem::ProposedPlan(item) if item.plan_id == plan.id => Some(item.markdown.clone()),
-            _ => None,
-        })
+        data.turn_items
+            .values()
+            .rev()
+            .find_map(|item| match &**item {
+                TurnItem::ProposedPlan(item) if item.plan_id == plan.id => {
+                    Some(item.markdown.clone())
+                }
+                _ => None,
+            })
     };
     let markdown = if plan.markdown.trim().is_empty() {
         in_item()?
@@ -386,7 +401,7 @@ pub fn handoff_places(options: &ThreadHandoffOptionsOutput) -> Vec<HandoffPlace>
         .map(|option| HandoffPlace {
             environment: option.environment_id.as_str().to_owned(),
             label: option.label.clone(),
-            problem: option.reason.clone(),
+            problem: option.reason.as_deref().map(server_words),
             projects: option
                 .project_choices
                 .iter()
@@ -413,10 +428,16 @@ fn runtime_requests(data: &ChatData, from: Option<&str>) -> Vec<AgentRequest> {
         let ask = if is_approval(request.kind) {
             Ask::Approval(approval(data, request))
         } else if request.kind == Kind::UserInput && from.is_none() {
-            let item = data.turn_items.values().rev().find_map(|item| match &**item {
-                TurnItem::UserInputRequest(item) if item.request_id == request.id => Some(&**item),
-                _ => None,
-            });
+            let item = data
+                .turn_items
+                .values()
+                .rev()
+                .find_map(|item| match &**item {
+                    TurnItem::UserInputRequest(item) if item.request_id == request.id => {
+                        Some(&**item)
+                    }
+                    _ => None,
+                });
             let Some(item) = item else { continue };
             Ask::Question(questions(item, by_message || item.response_mode.is_some()))
         } else {
@@ -472,6 +493,20 @@ pub fn requests(data: &ChatData, places: &HashMap<Id, Vec<HandoffPlace>>) -> Vec
     }
     found.extend(plan(data).map(|(id, plan)| own(id, Ask::Plan(plan))));
     found
+}
+
+/// Whether an item of the chat is one that asks the user something.
+#[must_use]
+pub fn is_request(data: &ChatData, item: &str) -> bool {
+    data.turn_items.get(item).is_some_and(|item| {
+        matches!(
+            &**item,
+            TurnItem::ApprovalRequest(_)
+                | TurnItem::UserInputRequest(_)
+                | TurnItem::SecretRequest(_)
+                | TurnItem::HandoffRequest(_)
+        )
+    })
 }
 
 /// The child chats that wait for an approval, with their titles.
