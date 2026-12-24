@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use nsh_core::element::{Composition, clipboard_text, os, set_clipboard_text};
+use nsh_core::element::{Composition, ImageSrc, Lifecycle, clipboard_text, os, set_clipboard_text};
 use nsh_core::keymap::{Keystroke, Modifiers as Held};
 use nsh_core::prelude::*;
 use nsh_core::{JsonValue, KeyCapture, KeyEvent, PointerType, TouchEvent, TouchPhase};

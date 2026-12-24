@@ -244,7 +244,7 @@ impl BrowserServers {
         Self(LiveFeed::new::<methods::SubscribeDiscoveredLocalServers>(
             key,
             &input,
-            move |servers, event| match event {
+            move |servers: &mut Vec<BrowserServer>, event| match event {
                 FeedEvent::Value(scan) => {
                     let found = preview::local_servers(&scan, &configured);
                     *servers = found.into_iter().map(row).collect();

@@ -5,7 +5,6 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use nsh_core::prelude::*;
 use vanish_client::contracts::{
     PreviewListResult, PreviewNavStatus, PreviewNavStatusIdle, PreviewNavStatusLoadFailed,
     PreviewNavStatusLoadFailedDownload, PreviewNavStatusLoading, PreviewNavStatusSuccess,
