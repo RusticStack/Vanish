@@ -19,7 +19,7 @@ let made = 0;
 const address = (host: string, port: string) => (port && port !== "8264" ? `${host}:${port}` : host);
 
 /** Only here: what a test has saved and shared. */
-export const handed: { save: string[]; share: string[] } = { save: [], share: [] };
+export const handed: { save: string[]; share: string[]; links: { title: string; link: string }[] } = { save: [], share: [], links: [] };
 export const OtherApps = {
   place: (name: string) => `copies/${name}`,
   takePhoto: async (): Promise<{ file: File; size: { width: number; height: number } } | null> => ({ file: new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" }), size: { width: 1, height: 1 } }),
@@ -29,6 +29,9 @@ export const OtherApps = {
   },
   async share(path: string) {
     handed.share.push(path);
+  },
+  offer(links: { title: string; link: string }[]) {
+    handed.links = links;
   },
 };
 
