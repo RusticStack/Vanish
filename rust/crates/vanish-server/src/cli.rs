@@ -140,14 +140,22 @@ fn service_action(mut args: impl Iterator<Item = OsString>) -> Result<service::A
     match action.to_str() {
         Some("install") => {
             // The same options with the same rules.
-            let words = std::iter::once("serve".into()).chain(args);
-            let Command::Serve { options, with_parent: false } = parse(words)? else {
+            let mut words = vec!["serve".into()];
+            words.extend(args);
+            let Command::Serve {
+                options,
+                with_parent: false,
+            } = parse(words)?
+            else {
                 return Err("vanish service install takes --base-dir and --port.".to_owned());
             };
             if options.socket.is_some() {
                 return Err("vanish service install takes --base-dir and --port.".to_owned());
             }
-            Ok(service::Action::Install { base_dir: options.base_dir, port: options.port })
+            Ok(service::Action::Install {
+                base_dir: options.base_dir,
+                port: options.port,
+            })
         }
         Some("status") => Ok(service::Action::Status),
         Some("remove") => Ok(service::Action::Remove),
