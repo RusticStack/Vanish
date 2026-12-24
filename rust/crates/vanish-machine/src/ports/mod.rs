@@ -813,7 +813,7 @@ mod tests {
                 "\"$0\" --ignored --exact ports::tests::listens_for_another_test & wait",
             ])
             .arg(std::env::current_exe().unwrap())
-            .env("T3CODE_THREAD_ID", "chat")
+            .env("VANISH_THREAD_ID", "chat")
             .env("VANISH_TEST_PORT_FILE", &file)
             .stdout(std::process::Stdio::null())
             .process_group(0)

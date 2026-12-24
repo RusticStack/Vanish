@@ -33,7 +33,7 @@ pub struct PeerLinkError {
 string_enum! {
 pub enum PeerLinkErrorReason {
 Unreachable = "unreachable",
-NotAt3Environment = "not_a_t3_environment",
+NotAVanishEnvironment = "not_a_vanish_environment",
 Incompatible = "incompatible",
 SelfValue = "self",
 PairingRejected = "pairing_rejected",
