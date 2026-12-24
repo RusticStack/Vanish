@@ -118,11 +118,13 @@ impl FolderReader {
     }
 }
 
+type ModesOf = dyn Fn(&ProviderInstanceId) -> Vec<RuntimeMode> + Send + Sync;
+
 /// Reads the folders again for every turn that starts.
 pub(crate) struct Policy {
     pub(crate) folders: FolderReader,
     pub(crate) runtime: Handle,
-    pub(crate) modes: Arc<dyn Fn(&ProviderInstanceId) -> Vec<RuntimeMode> + Send + Sync>,
+    pub(crate) modes: Arc<ModesOf>,
 }
 
 impl PolicyHost for Policy {

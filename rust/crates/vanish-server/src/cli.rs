@@ -195,7 +195,6 @@ fn service_action(mut args: impl Iterator<Item = OsString>) -> Result<service::A
     }
 }
 
-#[must_use]
 pub fn main() -> ExitCode {
     match parse(std::env::args_os().skip(1)) {
         Ok(Command::Version) => {

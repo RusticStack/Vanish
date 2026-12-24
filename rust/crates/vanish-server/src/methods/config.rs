@@ -1,6 +1,7 @@
 //! The server's config, settings and shortcuts, and the streams that keep a client up to date.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
@@ -18,6 +19,8 @@ use vanish_settings::ownership::iso_now;
 use crate::lifecycle;
 use crate::rpc::{End, Out, blocking};
 use crate::server::Server;
+
+const ASK_AGAIN: Duration = Duration::from_secs(10);
 
 pub(super) async fn probe(_: Arc<Server>, _: Empty) -> Result<Value, Never> {
     Ok(json!({ "serverTime": iso_now() }))
@@ -88,6 +91,11 @@ fn load(
     if let Some(failure) = settings_file_failure(server) {
         config["settingsFileFailure"] = failure;
     }
+    let folders = server.workspaces.folders();
+    config["newProjectsRoot"] = folders.named_projects_root().into();
+    if let Some(root) = folders.scratch_root() {
+        config["scratchWorkspaceRoot"] = root.into();
+    }
     if let Some(kind) = installed.reveal_kind {
         config["shellRevealInFileManager"] = true.into();
         config["shellRevealInFileManagerKind"] = json!(kind);
@@ -137,6 +145,36 @@ async fn settings_updated(server: &Arc<Server>) -> Result<Value, End<ServerGetCo
     .map_err(|error| End::Failed(ServerGetConfigError::ServerSettingsError(error)))
 }
 
+async fn snapshot(
+    server: &Arc<Server>,
+    omit_keybindings: bool,
+    providers: &[ServerProvider],
+) -> Result<Value, End<ServerGetConfigError>> {
+    let installed = server.machine.editors.installed().await;
+    let (server, providers) = (Arc::clone(server), providers.to_vec());
+    blocking(move || {
+        let config = load(&server, omit_keybindings, &installed, &providers)?;
+        Ok(json!({ "version": 1, "type": "snapshot", "config": config }))
+    })
+    .await
+    .map_err(End::Failed)
+}
+
+/// Resolves when Git, which was too slow for the snapshot, has said whether chats may live
+/// outside a project.
+async fn scratch_answered(server: &Arc<Server>) {
+    if server.workspaces.folders().is_scratch_known() {
+        return std::future::pending().await;
+    }
+    loop {
+        tokio::time::sleep(ASK_AGAIN).await;
+        let folders = Arc::clone(server.workspaces.folders());
+        if blocking(move || folders.scratch_root().is_some() || folders.is_scratch_known()).await {
+            return;
+        }
+    }
+}
+
 pub(super) async fn subscribe(
     server: Arc<Server>,
     input: SubscribeServerConfigInput,
@@ -173,9 +211,24 @@ pub(super) async fn subscribe(
     .map_err(End::Failed)?;
     out.send(&first).await?;
 
+    let mut label = server.environment.label();
+    let mut late_scratch = std::pin::pin!(scratch_answered(&server));
+    let mut is_scratch_late = true;
     loop {
         let event = tokio::select! {
-            Some(_) = newest(&mut settings_changes) => settings_updated(&server).await?,
+            Some(_) = newest(&mut settings_changes) => {
+                let now = server.environment.label();
+                // Clients read the name of the computer from snapshots.
+                if std::mem::replace(&mut label, now.clone()) == now {
+                    settings_updated(&server).await?
+                } else {
+                    snapshot(&server, omit_keybindings, statuses.first()).await?
+                }
+            }
+            () = &mut late_scratch, if is_scratch_late => {
+                is_scratch_late = false;
+                snapshot(&server, omit_keybindings, statuses.first()).await?
+            }
             Ok(()) = file_failure.changed() => settings_updated(&server).await?,
             Some(state) = newest(&mut keybindings_changes), if !omit_keybindings => json!({
                 "version": 1,
