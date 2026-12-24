@@ -28,6 +28,7 @@ const SHELL: &str = "orchestration.subscribeShell";
 const THREAD: &str = "orchestration.subscribeThread";
 const CONFIG: &str = "subscribeServerConfig";
 const ACTIVITY: &str = "server.reportClientActivity";
+const FOLDER: &str = "subscribeVcsStatus";
 
 fn fixture(text: &str) -> Value {
     serde_json::from_str(text).unwrap()
@@ -160,6 +161,7 @@ impl Service for Fake {
                 json!({ "kind": "synchronized" }),
             ],
             ATTENTION => vec![json!({ "kind": "synchronized", "sequence": 100 })],
+            FOLDER => Vec::new(),
             _ => return Exit::die("Unknown request tag"),
         };
         self.active.lock().unwrap().push(request.tag.clone());

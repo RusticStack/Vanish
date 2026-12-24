@@ -72,6 +72,8 @@ export interface FixtureOptions {
   empty?: boolean;
   /** Why the server on this computer does not start. */
   serverError?: string;
+  /** What would end with the server of this computer. */
+  quitEffects?: QuitEffects;
 }
 
 const alertListeners = new Set<(alerts: readonly Alert[]) => void>();
@@ -112,6 +114,7 @@ export function fixtureClient(options: FixtureOptions = {}): Client {
     },
     retryLocalServer: () => localServer.set({ state: "running" }),
     stopLocalServer: async () => true,
+    quitEffects: async () => options.quitEffects ?? null,
     renameThread: (chat, title) => change(chat, { title }),
     setThreadPinned: (chat, pinned) => change(chat, { pinned }),
     setThreadSettled: (chat, settled) => change(chat, { settled }),

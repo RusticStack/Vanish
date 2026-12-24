@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use nsh_core::prelude::*;
 use tokio::sync::Notify;
 use tokio::task::spawn_blocking;
+use vanish_client::contracts::{self, methods};
 use vanish_client::{Client, Phase, ServerKey, ServerTarget};
 use vanish_launch::{Launch, PORT};
 
@@ -38,6 +39,25 @@ pub struct LocalServerStatus {
     pub state: LocalServerState,
     /// Why there is none, as text for the user.
     pub error: Option<String>,
+}
+
+/// What would end with the server.
+#[derive(Debug, Clone, Copy, Default, PartialEq, JsObject)]
+pub struct QuitEffects {
+    /// It did not say, so nothing else here counts.
+    pub unknown: bool,
+    /// The system started it: it goes on whatever the app does.
+    pub service: bool,
+    /// Chats whose agent works or is about to.
+    pub agents: u32,
+    /// Scheduled tasks with a next time.
+    pub schedules: u32,
+    /// Workflow runs that have not ended.
+    pub workflows: u32,
+    /// Chats that go on by themselves later.
+    pub watches: u32,
+    /// Phones and other computers that are connected.
+    pub devices: u32,
 }
 
 thread_local! {
@@ -155,7 +175,8 @@ impl LocalServer {
             let running = spawn_blocking(move || here.running()).await.ok().flatten();
             if running.is_none() && STARTS_LEFT.get() == 0 {
                 if !STOPPED.get() {
-                    let text = format!("The server on this computer ended {STARTS} times in a row.");
+                    let text =
+                        format!("The server on this computer ended {STARTS} times in a row.");
                     say(LocalServerState::Failed, Some(text));
                 }
                 look.notified().await;
@@ -194,6 +215,36 @@ impl LocalServer {
         STOPPED.set(false);
         STARTS_LEFT.set(STARTS);
         LOOK.with(|look| look.notify_one());
+    }
+
+    /// What would end with the server. Null without a connection to it.
+    pub async fn quit_effects() -> Option<QuitEffects> {
+        let local = ServerKey::new(LOCAL);
+        let connection = live::client()?.connection(&local)?;
+        if connection.phase != Phase::Connected {
+            return None;
+        }
+        let asked = live::command(|client| {
+            client.call::<methods::ServerGetQuitEffects>(local, &contracts::Empty {})
+        });
+        Some(match asked.await {
+            Ok(ends) => QuitEffects {
+                unknown: false,
+                service: ends.service,
+                agents: ends.agents,
+                schedules: ends.schedules,
+                workflows: ends.workflows,
+                watches: ends.watches,
+                devices: ends.devices,
+            },
+            Err(error) => {
+                eprintln!("vanish: the server did not say what ends with it: {error}");
+                QuitEffects {
+                    unknown: true,
+                    ..QuitEffects::default()
+                }
+            }
+        })
     }
 
     /// Ends the server and whatever its agents are doing. False when it does not end.

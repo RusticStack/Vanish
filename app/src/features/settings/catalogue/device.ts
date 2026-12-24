@@ -79,15 +79,27 @@ export const general = page("general", [
     entries: [
       {
         id: "agents-on-quit",
-        title: "Quitting while agents work",
-        description: "Choose what happens to agents on this computer when you quit. They can go on without the window.",
-        terms: "close exit background keep running stop",
+        title: "Quitting while something runs",
+        description: "Choose what happens to agents, scheduled tasks, workflows and connected devices of this computer when you quit. They can go on without the window.",
+        terms: "close exit background keep running stop agents work schedule phone",
         kind: "choice",
         device: "agentsOnQuit",
         choices: [
           { value: "ask", label: "Ask" },
-          { value: "keep", label: "Let them work" },
+          { value: "keep", label: "Let them go on" },
           { value: "stop", label: "Stop them" },
+        ],
+      },
+      {
+        id: "quit-shortcut",
+        title: "Quit shortcut",
+        description: "Ctrl+Q can ask for a second press, so that it does not close Vanish by mistake.",
+        terms: "ctrl q hold press twice exit close",
+        kind: "choice",
+        device: "quitShortcut",
+        choices: [
+          { value: "once", label: "Press once" },
+          { value: "twice", label: "Press twice" },
         ],
       },
       {

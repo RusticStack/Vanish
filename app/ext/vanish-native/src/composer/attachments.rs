@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use vanish_client::composer::{self as logic, FileKind, Intake, NewFile, Prepared, ServerPlace, Unsent};
+use vanish_client::composer::{
+    self as logic, FileKind, Intake, NewFile, Prepared, ServerPlace, Unsent,
+};
 use vanish_client::contracts::ChatAttachment;
 use vanish_client::{ChatKey, Id, Phase};
 

@@ -15,7 +15,7 @@ const MAX_WHEN_DEPTH: usize = 64;
 
 /// `(key, command, when)`; an empty `when` always applies.
 const DEFAULTS: &[(&str, &str, &str)] = &[
-    ("mod+b", "sidebar.toggle", "!terminalFocus"),
+    ("mod+b", "sidebar.toggle", ""),
     ("f6", "workspace.focusNext", ""),
     ("shift+f6", "workspace.focusPrevious", ""),
     // Some browsers keep plain F6 for their own toolbars.

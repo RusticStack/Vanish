@@ -8,7 +8,8 @@ use std::thread::LocalKey;
 
 use vanish_client::ServerKey;
 use vanish_client::contracts::{
-    ProjectId, ThreadEnvMode, VcsListRefsInput, WorkspaceListFoldersInput, WorkspaceTaskFolderInput, methods,
+    ProjectId, ThreadEnvMode, VcsListRefsInput, WorkspaceListFoldersInput,
+    WorkspaceTaskFolderInput, methods,
 };
 use vanish_client::git::branches::{self, Ref};
 use vanish_client::git::repositories::{OwnFolder, Tracked};

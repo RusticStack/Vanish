@@ -785,7 +785,11 @@ fn workspace(place: &GitPlace) -> WorkspaceState {
         fixed_path: at.folder.filter(|_| begun).map(|folder| folder.path),
         previous: previous.map(|(branch, path)| PreviousWorktree { branch, path }),
         worktree_by_default: project.is_some_and(|project| {
-            let by_file = || at.project_id.as_deref().and_then(|id| queries::mode_of_file(&at.server, id));
+            let by_file = || {
+                at.project_id
+                    .as_deref()
+                    .and_then(|id| queries::mode_of_file(&at.server, id))
+            };
             project.worktree_by_default
                 || (project.asks_file && !begun && by_file() == Some(ThreadEnvMode::Worktree))
         }),
