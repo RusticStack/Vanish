@@ -2,7 +2,7 @@
 // does there is about that chat and not about the one in the main window.
 import { cleanup, computed, signal } from "nsh";
 import { focusedWindow } from "nsh/desktop";
-import type { ChatRef } from "./client";
+import { sameChat, type ChatRef } from "./client";
 import { currentChat } from "./navigation";
 
 const popouts = signal<ReadonlyMap<string, ChatRef>>(new Map());
@@ -21,6 +21,9 @@ export function showsChat(window: string, chat: ChatRef) {
   change((all) => all.set(window, chat));
   cleanup(() => change((all) => all.delete(window)));
 }
+
+/** Whether a chat is in a window of its own. Reactive. */
+export const hasWindow = (chat: ChatRef) => [...popouts().values()].some((shown) => sameChat(shown, chat));
 
 /** The popped-out chat in front, if one is. Reactive. */
 export const popoutInFront = computed(() => popouts().get(focusedWindow()?.id ?? "") ?? null);

@@ -1,7 +1,8 @@
 // The project's scripts: one to run at a press, the others and a new one behind the chevron.
 import { signal, Text, untracked, View } from "nsh";
 import { ActionDialog, actionIcons } from "../../shell/actions";
-import { attempt, registerCommands } from "../../shell/api";
+import { attempt, panelKey, registerCommands } from "../../shell/api";
+import { openInBrowser } from "../../shell/browser";
 import { runInTerminal } from "../../shell/terminals";
 import { cx, focusRing, Icon, phone } from "../../ui";
 import { followPanel, type Beside, type PanelScript, type ThreadPanelState } from "./data";
@@ -10,7 +11,12 @@ import { lastRun, setLastRun } from "./state";
 
 const run = (beside: Beside, script: PanelScript) => {
   setLastRun(beside.server, beside.projectId, script.id);
-  void attempt(`Could not run ${script.name}`, runInTerminal(beside.chat, script.command));
+  const here = untracked(panelKey);
+  const started = runInTerminal(beside.chat, script.command, { stopOnSettle: script.stopOnSettle }).then(() => {
+    // Not over another chat that the user went to meanwhile.
+    if (script.preview && untracked(panelKey) === here) openInBrowser(script.preview);
+  });
+  void attempt(`Could not run ${script.name}`, started);
 };
 
 /** The project's scripts as commands: in the palette, and for shortcuts to `script.<id>.run`. */

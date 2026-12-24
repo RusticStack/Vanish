@@ -10,8 +10,9 @@ use std::time::{Duration, Instant};
 use nsh_core::prelude::*;
 use tokio::sync::Notify;
 use tokio::task::spawn_blocking;
-use vanish_client::{Client, Phase, ServerKey, ServerTarget};
-use vanish_launch::{Launch, PORT, VERSION};
+use vanish_client::contracts::{self, methods};
+use vanish_client::{Client, Phase, ServerKey, ServerTarget, VERSION};
+use vanish_launch::{Launch, PORT};
 
 use crate::live::{self, LiveValue};
 
@@ -40,6 +41,25 @@ pub struct LocalServerStatus {
     pub error: Option<String>,
 }
 
+/// What would end with the server.
+#[derive(Debug, Clone, Copy, Default, PartialEq, JsObject)]
+pub struct QuitEffects {
+    /// It did not say, so nothing else here counts.
+    pub unknown: bool,
+    /// The system started it: it goes on whatever the app does.
+    pub service: bool,
+    /// Chats whose agent works or is about to.
+    pub agents: u32,
+    /// Scheduled tasks with a next time.
+    pub schedules: u32,
+    /// Workflow runs that have not ended.
+    pub workflows: u32,
+    /// Chats that go on by themselves later.
+    pub watches: u32,
+    /// Phones and other computers that are connected.
+    pub devices: u32,
+}
+
 thread_local! {
     static STATUS: RefCell<LocalServerStatus> = RefCell::default();
     static SHOWN: LiveValue<LocalServerStatus> = LiveValue::new(
@@ -51,8 +71,8 @@ thread_local! {
     /// Whether the app starts and ends this server at all.
     static KEPT: Cell<bool> = const { Cell::new(false) };
     static STARTS_LEFT: Cell<u32> = const { Cell::new(STARTS) };
-    /// It is to end and stay away, until somebody asks for another try.
-    static ENDING: Cell<bool> = const { Cell::new(false) };
+    /// The app ended it or is about to, so nobody misses it.
+    static STOPPED: Cell<bool> = const { Cell::new(false) };
     /// The connection was lost while it is to end, or it may go on.
     static ENDS: Arc<Notify> = Arc::default();
 }
@@ -173,7 +193,7 @@ impl LocalServer {
                 return;
             }
             match client.connection(&local).map(|status| status.phase) {
-                Some(Phase::Connected) if !ENDING.get() => STARTS_LEFT.set(STARTS),
+                Some(Phase::Connected) if !STOPPED.get() => STARTS_LEFT.set(STARTS),
                 Some(Phase::Reconnecting) => {
                     lost.notify_one();
                     ends.notify_one();
@@ -186,6 +206,11 @@ impl LocalServer {
             let here = launch.clone();
             let running = spawn_blocking(move || here.running()).await.ok().flatten();
             if running.is_none() && STARTS_LEFT.get() == 0 {
+                if !STOPPED.get() {
+                    let text =
+                        format!("The server on this computer ended {STARTS} times in a row.");
+                    say(LocalServerState::Failed, Some(text));
+                }
                 look.notified().await;
                 continue;
             }
@@ -225,7 +250,7 @@ impl LocalServer {
 
     /// Looks for it, and starts it, once more.
     pub fn retry() {
-        ENDING.set(false);
+        STOPPED.set(false);
         STARTS_LEFT.set(STARTS);
         LOOK.with(|look| look.notify_one());
         ENDS.with(|ends| ends.notify_one());
@@ -238,7 +263,7 @@ impl LocalServer {
         let (true, Some(launch)) = (KEPT.get(), launch()) else {
             return true;
         };
-        ENDING.set(true);
+        STOPPED.set(true);
         STARTS_LEFT.set(0);
         let here = launch.clone();
         let asked = spawn_blocking(move || !here.answers() || here.stop_when_idle());
@@ -247,7 +272,7 @@ impl LocalServer {
         }
         let ends = ENDS.with(Arc::clone);
         loop {
-            if !ENDING.get() {
+            if !STOPPED.get() {
                 return false;
             }
             let here = launch.clone();
@@ -276,13 +301,43 @@ impl LocalServer {
         true
     }
 
+    /// What would end with the server. Null without a connection to it.
+    pub async fn quit_effects() -> Option<QuitEffects> {
+        let local = ServerKey::new(LOCAL);
+        let connection = live::client()?.connection(&local)?;
+        if connection.phase != Phase::Connected {
+            return None;
+        }
+        let asked = live::command(|client| {
+            client.call::<methods::ServerGetQuitEffects>(local, &contracts::Empty {})
+        });
+        Some(match asked.await {
+            Ok(ends) => QuitEffects {
+                unknown: false,
+                service: ends.service,
+                agents: ends.agents,
+                schedules: ends.schedules,
+                workflows: ends.workflows,
+                watches: ends.watches,
+                devices: ends.devices,
+            },
+            Err(error) => {
+                eprintln!("vanish: the server did not say what ends with it: {error}");
+                QuitEffects {
+                    unknown: true,
+                    ..QuitEffects::default()
+                }
+            }
+        })
+    }
+
     /// Ends the server and whatever its agents are doing. False when it does not end.
     pub async fn stop() -> bool {
         let (true, Some(launch)) = (KEPT.get(), launch()) else {
             return true;
         };
         // Its connection is about to be lost, which is no reason to start it again.
-        ENDING.set(true);
+        STOPPED.set(true);
         STARTS_LEFT.set(0);
         spawn_blocking(move || {
             let given_up = Instant::now() + Duration::from_secs(10);

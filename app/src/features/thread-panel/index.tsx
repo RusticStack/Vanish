@@ -59,8 +59,8 @@ export { ScriptCommands } from "./scripts";
 
 const Rule = () => <View class="-mx-2 my-1 h-px bg-border" />;
 
-/** Beside a chat, or beside a new one of the project. */
-export function ThreadPanel(props: Beside) {
+/** Beside a chat, or beside a new one of the project. `floating` leaves the frame to the popup around it. */
+export function ThreadPanel(props: Beside & { floating?: boolean }) {
   const state = followPanel(props);
   const choices = () => parts.map((part) => ({ label: part.label, checked: shows(part.id), onSelect: () => togglePart(part.id) }));
   /** The project, when the chat has one and its Git part is wanted. */
@@ -75,7 +75,7 @@ export function ThreadPanel(props: Beside) {
         <ContextMenu
           items={choices()}
           trigger={
-            <View class={cx("max-h-full", onPhone() ? "w-full" : "w-70 rounded-2xl border border-border bg-card")} accessibilityLabel="Thread details" role="group">
+            <View class={cx(onPhone() ? "max-h-full w-full" : "w-70", !onPhone() && (props.floating ? "min-h-0 shrink" : "max-h-full rounded-2xl border border-border bg-card"))} accessibilityLabel="Thread details" role="group">
               <Scroll class="min-h-0 shrink" contentClass="gap-0.5 p-2">
                 <If when={shows("server")}><Server server={props.server} thisMachine={panel().thisMachine} /></If>
                 <If when={git()}>{(project) => <WorkspacePicker chat={props.chat} server={props.server} projectId={project()} layout="panel" />}</If>

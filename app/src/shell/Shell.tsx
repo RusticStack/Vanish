@@ -1,42 +1,40 @@
 // The window: sidebar, main area, right panel, and what floats over them.
 import { effect, reduceMotion, signal, untracked, View, windowSize, UrlScheme } from "nsh";
-import { Application, titleBar } from "nsh/desktop";
+import { Application } from "nsh/desktop";
 import { TurnOpening } from "../features/diff";
 import { FilesOverlays } from "../features/files";
 import { SshPrompts } from "../features/settings/connections/ssh-prompts";
 import { FirstRun } from "../features/settings/first-run/first-run";
-import { Sheet, Split, SplitPanel, Toaster } from "../ui";
+import { Split, SplitPanel, Toaster } from "../ui";
 import { Intro, QuickIntro } from "./brand/Intro";
+import { MAIN_BESIDE_PANEL, PanelSheet, usePanelPlace } from "./chat-pane";
 import { DialogHost } from "./dialogs";
 import { GitHost } from "./git";
 import { useShortcuts } from "./keys/engine";
 import { heldKeys, useHeldKeys } from "./keys/held";
+import { useKeybindingProblems } from "./keys/problems";
+import { useLaunchFolder } from "./launch-folder";
 import { parseLink } from "./links";
 import { MainColumn } from "./MainColumn";
 import { navigate } from "./navigation";
 import { focusMain, useNotifications } from "./notify";
 import { closePalette, Palette } from "./Palette";
-import { panel, setPanelOpen } from "./panels";
+import { PanelsOf } from "./panels";
+import { popOut, usePopouts } from "./popout";
 import { ThreadsHost } from "./projects";
-import { popOut } from "./popout";
 import { QuitDialog, useQuit } from "./quit";
 import { RightPanel } from "./RightPanel";
 import { useSession } from "./session";
 import { loadSettings, setSetting, setting, settingsLoaded } from "./settings";
 import { useShellCommands } from "./shell-commands";
 import { SidebarFrame } from "./SidebarFrame";
-import { Slot } from "./Slot";
+import { SIDEBAR_MIN, sidebarEdge, sidebarLeast, sidebarResized, sidebarWidth } from "./sidebar-width";
 import { useAppearance } from "./appearance";
 import { useUpdates } from "./updates";
-import { useZoom } from "./zoom";
+import { useWindowTitle } from "./window-title";
+import { useZoom, zoomOnWheel } from "./zoom";
 
-// Below this width the right panel lies over the app instead of beside it.
-const NARROW = 980;
 const MAIN_MIN = 640;
-const MAIN_BESIDE_PANEL = 360;
-const MIN_PANEL = 360;
-// The handles between the panes.
-const HANDLES = 2;
 
 function useLinks() {
   UrlScheme.on("open", ({ url }) => {
@@ -46,7 +44,6 @@ function useLinks() {
     navigate(to);
     focusMain();
   });
-  Application.on("secondInstance", () => focusMain());
   Application.on("reopen", () => focusMain());
 }
 
@@ -81,68 +78,71 @@ function StartAnimation() {
   );
 }
 
+function Panes() {
+  const place = usePanelPlace(() => (setting("sidebarOpen") ? sidebarWidth() : 0));
+  return (
+    <>
+      <Split onEdge={(index, state) => index === 0 && setting("sidebarOpen") && sidebarEdge(state)}>
+        <SplitPanel
+          size={sidebarWidth()}
+          minSize={sidebarLeast()}
+          maxSize={Math.max(SIDEBAR_MIN, windowSize().width - MAIN_MIN)}
+          fixed
+          visible={setting("sidebarOpen")}
+          onResize={(event) => sidebarResized(event.size)}
+        >
+          <SidebarFrame />
+        </SplitPanel>
+        <SplitPanel minSize={MAIN_BESIDE_PANEL} visible={!place.maximized()}>
+          <MainColumn rightmost={!place.beside()} />
+        </SplitPanel>
+        <SplitPanel
+          size={place.size()}
+          minSize={place.least}
+          maxSize={place.most()}
+          fixed={!place.maximized()}
+          visible={place.beside()}
+          onResize={(event) => place.resized(event.size)}
+        >
+          <If when={place.beside()}>
+            <RightPanel />
+          </If>
+        </SplitPanel>
+      </Split>
+      <PanelSheet open={place.over()} />
+    </>
+  );
+}
+
 export function Shell() {
   void loadSettings();
   useShellCommands();
   useShortcuts();
+  useKeybindingProblems();
   useHeldKeys();
   useZoom();
   useAppearance();
   useNotifications();
   useLinks();
+  useLaunchFolder();
   useSession();
+  useWindowTitle();
+  usePopouts();
   useQuit();
   useUpdates(popOut);
 
-  const narrow = () => windowSize().width < NARROW;
-  const beside = () => panel().open && !narrow();
-  const maximized = () => beside() && panel().maximized;
-  const sidebar = () => (setting("sidebarOpen") ? setting("sidebarWidth") : 0);
-  // The panel gives way first, so that it never reaches past the window.
-  const panelWidth = () => Math.max(MIN_PANEL, Math.min(setting("rightPanelWidth"), windowSize().width - sidebar() - MAIN_BESIDE_PANEL - HANDLES));
   return (
-    <View class="flex-1 bg-background text-foreground" onKeyDown={heldKeys.onKeyDown} onKeyUp={heldKeys.onKeyUp}>
-      <Split>
-        <SplitPanel
-          size={setting("sidebarWidth")}
-          minSize={208}
-          maxSize={Math.max(208, windowSize().width - MAIN_MIN)}
-          fixed
-          visible={setting("sidebarOpen")}
-          onResize={(event) => setSetting("sidebarWidth", event.size)}
-        >
-          <SidebarFrame />
-        </SplitPanel>
-        <SplitPanel minSize={MAIN_BESIDE_PANEL} visible={!maximized()}>
-          <MainColumn rightmost={!beside()} />
-        </SplitPanel>
-        <SplitPanel
-          size={panelWidth()}
-          minSize={MIN_PANEL}
-          maxSize={maximized() ? null : Math.max(MIN_PANEL, windowSize().width - sidebar() - MAIN_BESIDE_PANEL - HANDLES)}
-          fixed={!maximized()}
-          visible={beside()}
-          onResize={(event) => setSetting("rightPanelWidth", event.size)}
-        >
-          <If when={beside()}>
-            <RightPanel />
-          </If>
-        </SplitPanel>
-      </Split>
-      <Sheet open={panel().open && narrow()} onOpenChange={setPanelOpen} title="Right panel" bare>
-        <View class="min-h-0 flex-1 bg-background" style={{ paddingTop: titleBar().height }}>
-          <Slot name="Right panel">
-            <RightPanel sheet />
-          </Slot>
-        </View>
-      </Sheet>
+    <View class="flex-1 bg-background text-foreground" onKeyDown={heldKeys.onKeyDown} onKeyUp={heldKeys.onKeyUp} onWheel={zoomOnWheel}>
+      <PanelsOf value="main">
+        <Panes />
+        <TurnOpening />
+      </PanelsOf>
       <Palette />
       <GitHost />
       <ThreadsHost />
       <DialogHost />
       <QuitDialog />
       <FilesOverlays />
-      <TurnOpening />
       <Toaster />
       <StartAnimation />
       <SshPrompts />

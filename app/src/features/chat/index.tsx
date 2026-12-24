@@ -79,8 +79,8 @@ function readWhileSeen(chat: ChatRef) {
 function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
   const chat = once(() => props.chat);
   const feed = Live.fixtures() ? ChatFeed.sample(sampleOf(chat)) : new ChatFeed(chat.server, chat.thread);
-  cleanup(() => feed.dispose());
   const view = openView(chat, feed, once(() => props.embedded));
+  cleanup(view.end);
   // Find also counts what is said between tool calls, which Zen hides.
   const calls = () => (view.finding() && setting("toolCallVisibility") === "zen" ? "hideAll" : setting("toolCallVisibility"));
   effect(() => feed.configure(clocks[setting("timestampFormat")]!, calls()));
@@ -168,7 +168,7 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
       <If when={position()}>
         {(at) => (
           <>
-            <Minimap view={view} turns={turns} room={(width() - chatColumn()) / 2} />
+            <Minimap view={view} turns={turns} room={Math.max(0, (width() - chatColumn()) / 2)} />
             {finding() ? null : <ToEnd view={view} position={at()} />}
           </>
         )}
