@@ -53,6 +53,8 @@ pub enum Event {
     /// The result that follows ends a turn something else began; a sent prompt is still to be
     /// answered.
     OtherTurn,
+    /// The process's first init message, after its `SessionStart` hooks.
+    Started,
     PromptState {
         uuid: String,
         read: bool,

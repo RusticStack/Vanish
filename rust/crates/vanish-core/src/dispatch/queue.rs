@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use serde_json::{Map, Value, json};
 use vanish_contracts::{
     DateTimeUtc, OrchestrationV2ConversationMessage as Message,
-    OrchestrationV2ConversationMessageRole as Role, OrchestrationV2CreationSource,
+    OrchestrationV2CreationSource, OrchestrationV2LatestVisibleMessageSummaryRole as Role,
     OrchestrationV2NotificationSource, OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus,
     OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus as ItemStatus,
     OrchestrationV2TurnItemSystemNotice, RunId, ThreadId, lit,
@@ -20,7 +20,7 @@ use crate::decide::{Decision, View};
 use crate::ids;
 use crate::model::{
     BoxFuture, Command, DecideContext, DispatchOptions, DomainEvent, EffectRequest, Error,
-    EventBody, EventExt, EventMeta, Facts, IdRequest, Plan, Write,
+    EventBody, EventMeta, IdRequest, Plan, Write,
 };
 use crate::store::{Tx, reads};
 
@@ -486,7 +486,7 @@ fn follow_up(view: &View<'_>, thread_id: &ThreadId, unread: Unread) -> Result<Fo
             Some(OrchestrationV2NotificationSource::System(source))
                 if source.launched_thread_id.is_some()
         );
-    let model_selection = if message.follows_thread_selection == Some(true) || launch {
+    let model_selection = if message.follows_thread_selection.is_some() || launch {
         None
     } else {
         let selection = steer

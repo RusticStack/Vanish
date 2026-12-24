@@ -7,13 +7,14 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use indexmap::IndexMap;
 use tokio::sync::{OwnedRwLockReadGuard, RwLock, watch};
 use vanish_contracts::{
-    ProviderDriverKind, ProviderInstanceId, RuntimeMode, ServerProvider, ServerProviderAuth,
+    ProviderConsumeResetCreditOutcome, ProviderConsumeResetCreditResult, ProviderInstanceId, ProviderSetupError, RuntimeMode, ServerProvider, ServerProviderAuth,
     ServerProviderAuthStatus as Auth, ServerProviderContinuation, ServerProviderSkill,
     ServerProviderState as State, ServerProviderUpdateState, ServerProviderUpdateStatus,
     ServerProviderUsageLimits, ServerProviderUsageWindow, ServerProviderVersionAdvisoryStatus,
@@ -21,15 +22,17 @@ use vanish_contracts::{
 };
 
 use crate::antigravity::AntigravityAccount;
+use crate::auth::{self, Flow, setup_error};
 use crate::claude::ClaudeAccount;
 use crate::codex::CodexAccount;
 use crate::env::Env;
+use crate::install::Installs;
 use crate::instances::{self, Driver, DriverSettings, Instance};
 use crate::maintenance::Maintenance;
 use crate::replay::ReplayAccount;
 use crate::snapshot::{self, blank, now};
 use crate::usage::Live;
-use crate::{compat, view};
+use crate::compat;
 
 /// How long the commands and skills of a folder are good for.
 const FOLDER_KEPT_MILLIS: i64 = 5 * 60 * 1000;
@@ -48,6 +51,8 @@ pub struct Options {
     pub cache: PathBuf,
     /// Where the folders of Antigravity accounts are.
     pub profiles: PathBuf,
+    /// Where sign-ins with ChatGPT are kept.
+    pub plans: PathBuf,
     /// Offers the replay provider.
     pub development: bool,
 }
@@ -65,6 +70,7 @@ pub(crate) enum Kind {
 pub struct Account {
     instance: Instance,
     pub(crate) kind: Kind,
+    pub(crate) sign_in: Flow,
     check: Flight,
     live: Mutex<Live>,
 }
@@ -93,7 +99,7 @@ impl Account {
         let folder = options.folder.as_path();
         let kind = match &instance.settings {
             DriverSettings::Codex(settings) => Kind::Codex(
-                CodexAccount::new(&instance, settings, env, folder).map_err(|error| error.to_string())?,
+                CodexAccount::new(&instance, settings, env, folder, &options.plans).map_err(|error| error.to_string())?,
             ),
             DriverSettings::Claude(settings) => {
                 Kind::Claude(ClaudeAccount::new(&instance, settings, env, options.claude.clone(), folder))
@@ -104,9 +110,10 @@ impl Account {
             DriverSettings::Replay(_) if !options.development => {
                 return Err("The replay agent runs on development servers only.".to_owned());
             }
-            DriverSettings::Replay(_) => Kind::Replay(ReplayAccount::new(&instance)),
+            DriverSettings::Replay(_) => Kind::Replay(ReplayAccount::default()),
         };
-        Ok(Self { instance, kind, check: Flight::default(), live: Mutex::default() })
+        let sign_in = Flow::new(&instance.id, auth::methods(&kind));
+        Ok(Self { instance, kind, sign_in, check: Flight::default(), live: Mutex::default() })
     }
 
     #[must_use]
@@ -143,6 +150,53 @@ impl Account {
     #[must_use]
     pub fn antigravity(&self) -> Option<&AntigravityAccount> {
         if let Kind::Antigravity(account) = &self.kind { Some(account) } else { None }
+    }
+
+    #[must_use]
+    pub fn replay(&self) -> Option<&ReplayAccount> {
+        if let Kind::Replay(account) = &self.kind { Some(account) } else { None }
+    }
+
+    /// The environment the account's program is started with.
+    #[must_use]
+    pub fn environment(&self) -> &Env {
+        static NONE: Env = Env::new();
+        match &self.kind {
+            Kind::Codex(account) => account.environment(),
+            Kind::Claude(account) => account.environment(),
+            Kind::Antigravity(account) => account.environment(),
+            Kind::Replay(_) => &NONE,
+        }
+    }
+
+    /// The program as the settings name it.
+    pub(crate) fn program_name(&self) -> String {
+        match &self.kind {
+            Kind::Codex(account) => account.program_name().to_owned(),
+            Kind::Claude(account) => account.program_name().to_owned(),
+            Kind::Antigravity(account) => account.program_name().to_owned(),
+            Kind::Replay(_) => String::new(),
+        }
+    }
+
+    /// The program to start, looked up now.
+    pub(crate) fn executable(&self) -> PathBuf {
+        match &self.kind {
+            Kind::Claude(account) => account.executable(),
+            _ => crate::process::find(&self.program_name(), self.environment()),
+        }
+    }
+
+    /// Whether the vendor's installer would provide the program this account starts.
+    pub(crate) fn can_install(&self) -> bool {
+        self.enabled() && self.driver() != Driver::Replay && {
+            let default = match self.driver() {
+                Driver::Codex => "codex",
+                Driver::Claude => "claude",
+                Driver::Antigravity | Driver::Replay => "agy",
+            };
+            self.program_name() == default
+        }
     }
 
     /// Accounts with the same key can continue each other's chats.
@@ -193,7 +247,9 @@ impl Account {
             Kind::Claude(account) => account.disabled(provider),
             Kind::Antigravity(account) if enabled => account.pending(provider),
             Kind::Antigravity(account) => account.disabled(provider),
-            Kind::Replay(account) => account.pending(provider, enabled),
+            Kind::Replay(account) => {
+                account.describe(provider, if enabled { State::Warning } else { State::Disabled })
+            }
         })
     }
 
@@ -206,7 +262,7 @@ impl Account {
             Kind::Codex(account) => account.check(provider).await,
             Kind::Claude(account) => account.check(provider, fresh).await,
             Kind::Antigravity(account) => account.check(provider).await,
-            Kind::Replay(account) => account.check(provider).await,
+            Kind::Replay(account) => account.describe(provider, State::Ready),
         })
     }
 
@@ -295,19 +351,23 @@ pub(crate) struct Inner {
     all: Flight,
     programs: [Arc<RwLock<()>>; 3],
     pub(crate) maintenance: Maintenance,
-    pub(crate) sessions: std::sync::OnceLock<Arc<dyn OpenSessions>>,
+    sessions: OnceLock<Arc<dyn OpenSessions>>,
     redemptions: Mutex<HashMap<String, Arc<tokio::sync::Mutex<Option<String>>>>>,
-    pub(crate) setup: crate::auth::Flows,
-    pub(crate) installs: crate::install::Installs,
+    /// Held while a sign-in starts or ends, so that two accounts of one sign-in never both do.
+    pub(crate) signing_in: Mutex<()>,
+    pub(crate) installs: Installs,
 }
 
 /// The open chats of accounts, which the program's files may not change under.
 pub trait OpenSessions: Send + Sync {
+    /// Whether one of them works on something right now.
+    fn working<'a>(&'a self, instances: &'a [ProviderInstanceId]) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>>;
+
     fn close<'a>(
         &'a self,
         instances: &'a [ProviderInstanceId],
         detail: &'a str,
-    ) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
 }
 
 /// The provider accounts of the server. Clones are the same accounts.
@@ -342,10 +402,10 @@ impl Providers {
             all: Flight::default(),
             programs: Default::default(),
             maintenance: Maintenance::default(),
-            sessions: std::sync::OnceLock::new(),
+            sessions: OnceLock::new(),
             redemptions: Mutex::default(),
-            setup: crate::auth::Flows::default(),
-            installs: crate::install::Installs::default(),
+            signing_in: Mutex::default(),
+            installs: Installs::default(),
             options,
         }));
         providers.reconcile(settings, true);
@@ -418,7 +478,7 @@ impl Providers {
     }
 
     /// Changes what is shown and tells everyone. `change` says which accounts to keep on disk.
-    fn update(&self, change: impl FnOnce(&mut Shown) -> Vec<ProviderInstanceId>) {
+    fn change(&self, change: impl FnOnce(&mut Shown) -> Vec<ProviderInstanceId>) {
         let mut shown = self.shown();
         let kept = change(&mut shown);
         shown.providers.sort_by(snapshot::order);
@@ -454,7 +514,7 @@ impl Providers {
 
     /// Shows a new answer about an account, unless the account was replaced meanwhile.
     fn put(&self, account: &Arc<Account>, next: ServerProvider) {
-        self.update(|shown| {
+        self.change(|shown| {
             if !shown.is_current(account) {
                 return Vec::new();
             }
@@ -511,7 +571,7 @@ impl Providers {
         let env = lock(&self.0.env).clone();
         let options = &self.0.options;
         let mut changes = Changes::default();
-        self.update(|shown| {
+        self.change(|shown| {
             shown.checks_for_updates = settings.enable_provider_update_checks;
             let mut before = std::mem::take(&mut shown.accounts);
             let mut unavailable = Vec::new();
@@ -572,6 +632,7 @@ impl Providers {
         let checked = self.shown().checks_for_updates;
         let changes = self.reconcile(settings, false);
         for account in before.iter().filter(|account| !self.shown().is_current(account)) {
+            account.sign_in.close();
             let account = account.clone();
             tokio::spawn(async move { account.release().await });
         }
@@ -606,7 +667,7 @@ impl Providers {
 
     /// Follows the settings for as long as the returned task runs.
     #[must_use]
-    pub fn follow(&self, settings: &vanish_settings::Settings) -> tokio::task::JoinHandle<()> {
+    pub fn follow(&self, settings: &vanish_settings::settings::Settings) -> tokio::task::JoinHandle<()> {
         let providers = self.clone();
         let mut changes = settings.subscribe();
         tokio::spawn(async move {
@@ -624,12 +685,36 @@ impl Providers {
         })
     }
 
-    async fn close_changed(&self, closed: &[ProviderInstanceId]) {
-        if let Some(sessions) = self.0.sessions.get() {
-            for id in closed {
-                sessions.close(std::slice::from_ref(id), &format!("Provider instance {id} was reconfigured.")).await;
-            }
+    /// Tells where the open chats are. The first call counts.
+    pub fn use_sessions(&self, sessions: Arc<dyn OpenSessions>) {
+        if self.0.sessions.set(sessions).is_err() {
+            tracing::warn!("the open sessions were set twice");
         }
+    }
+
+    async fn close_changed(&self, closed: &[ProviderInstanceId]) {
+        for id in closed {
+            self.close_sessions(std::slice::from_ref(id), &format!("Provider instance {id} was reconfigured.")).await;
+        }
+    }
+
+    pub(crate) async fn close_sessions(&self, ids: &[ProviderInstanceId], detail: &str) {
+        if let Some(sessions) = self.0.sessions.get() {
+            sessions.close(ids, detail).await;
+        }
+    }
+
+    /// Whether chats still work after waiting a moment for them to end.
+    pub(crate) async fn has_working_sessions(&self, ids: &[ProviderInstanceId], wait: Duration) -> bool {
+        let Some(sessions) = self.0.sessions.get() else { return false };
+        let end = tokio::time::Instant::now() + wait;
+        while sessions.working(ids).await {
+            if tokio::time::Instant::now() >= end {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        false
     }
 
     /// Uses another environment for programs started from now on, such as a `PATH` read again.
@@ -638,7 +723,7 @@ impl Providers {
         *lock(&self.0.env) = env.clone();
         let options = &self.0.options;
         let mut replaced = Vec::new();
-        self.update(|shown| {
+        self.change(|shown| {
             let missing: Vec<Arc<Account>> = shown
                 .accounts
                 .values()
@@ -661,7 +746,7 @@ impl Providers {
         }
     }
 
-    async fn check(&self, account: &Arc<Account>, fresh: bool) {
+    pub(crate) async fn check(&self, account: &Arc<Account>, fresh: bool) {
         account
             .check
             .run(async {
@@ -680,7 +765,7 @@ impl Providers {
         let allowed = self.shown().checks_for_updates;
         let work = self.0.maintenance.advise(account, &provider, allowed, fresh);
         let Ok(advisory) = tokio::time::timeout(ADVISORY_LIMIT, work).await else { return };
-        self.update(|shown| {
+        self.change(|shown| {
             if !shown.is_current(account) {
                 return Vec::new();
             }
@@ -764,7 +849,7 @@ impl Providers {
     }
 
     fn put_usage(&self, account: &Arc<Account>, limits: ServerProviderUsageLimits, who: Option<ServerProviderAuth>) {
-        self.update(|shown| {
+        self.change(|shown| {
             if !shown.is_current(account) {
                 return Vec::new();
             }
@@ -798,7 +883,7 @@ impl Providers {
     /// Takes over what a running session reports about the account's limits.
     pub fn report_usage(&self, id: &ProviderInstanceId, windows: Vec<ServerProviderUsageWindow>) {
         let Some(account) = self.account(id) else { return };
-        self.update(|shown| {
+        self.change(|shown| {
             let Some(provider) = shown.providers.iter_mut().find(|known| known.instance_id == *id) else {
                 return Vec::new();
             };
@@ -829,10 +914,14 @@ impl Providers {
     pub async fn consume_reset_credit(
         &self,
         id: &ProviderInstanceId,
-    ) -> Result<(String, Option<String>), String> {
+    ) -> Result<ProviderConsumeResetCreditResult, ProviderSetupError> {
+        self.redeem(id).await.map_err(|detail| setup_error(id, "consume-reset-credit", detail))
+    }
+
+    async fn redeem(&self, id: &ProviderInstanceId) -> Result<ProviderConsumeResetCreditResult, String> {
         let unsupported = || "This provider has no reset credits to use from Vanish.".to_owned();
         let account = self.account(id).filter(|account| account.enabled()).ok_or_else(unsupported)?;
-        let codex = account.codex().ok_or_else(unsupported)?;
+        let codex = account.codex().filter(|codex| codex.plan().is_none()).ok_or_else(unsupported)?;
         let failed = "Codex could not redeem the reset credit.";
         let turn = lock(&self.0.redemptions).entry(account.sign_in_key()).or_default().clone();
         let mut key = turn.lock().await;
@@ -859,10 +948,17 @@ impl Providers {
         let before = self.snapshot(id).and_then(|provider| provider.usage_limits).map(|limits| limits.checked_at);
         self.read_usage(&account).await;
         let limits = self.snapshot(id).and_then(|provider| provider.usage_limits);
-        let confirmed = outcome != "reset"
+        let outcome = match outcome.as_str() {
+            "reset" => ProviderConsumeResetCreditOutcome::Reset,
+            "nothingToReset" => ProviderConsumeResetCreditOutcome::NothingToReset,
+            "noCredit" => ProviderConsumeResetCreditOutcome::NoCredit,
+            "alreadyRedeemed" => ProviderConsumeResetCreditOutcome::AlreadyRedeemed,
+            _ => return Err(failed.to_owned()),
+        };
+        let confirmed = outcome != ProviderConsumeResetCreditOutcome::Reset
             || limits.is_some_and(|limits| limits.unavailable.is_none() && Some(limits.checked_at) != before);
         let warning = "The reset was applied, but Codex could not confirm the new limits. Refresh to check.";
-        Ok((outcome, (!confirmed).then(|| warning.to_owned())))
+        Ok(ProviderConsumeResetCreditResult { outcome, warning: (!confirmed).then(|| warning.to_owned()) })
     }
 
     /// Reads the models again where only a session lists them.
@@ -883,7 +979,7 @@ impl Providers {
     }
 
     pub(crate) fn set_update(&self, ids: &[ProviderInstanceId], update: Option<&Update>) {
-        self.update(|shown| {
+        self.change(|shown| {
             for id in ids {
                 match update {
                     Some(update) => drop(shown.updates.insert(id.clone(), update.clone())),
@@ -895,15 +991,21 @@ impl Providers {
         });
     }
 
-    /// Shows that an account could not be checked after its program was replaced.
-    pub(crate) fn fail_after_update(&self, id: &ProviderInstanceId) {
-        self.update(|shown| {
-            if let Some(provider) = shown.providers.iter_mut().find(|known| known.instance_id == *id) {
-                provider.status = State::Error;
-                provider.message = Some("Provider refresh failed after update.".to_owned());
+    /// Checks the accounts of a program that was replaced.
+    pub(crate) async fn refresh_driver(&self, driver: Driver) {
+        let mut checks = tokio::task::JoinSet::new();
+        for account in self.accounts().into_iter().filter(|account| account.driver() == driver) {
+            let providers = self.clone();
+            checks.spawn(async move {
+                account.release().await;
+                providers.check(&account, true).await;
+            });
+        }
+        while let Some(done) = checks.join_next().await {
+            if let Err(error) = done {
+                tracing::error!(%error, "a provider check failed after an update");
             }
-            Vec::new()
-        });
+        }
     }
 
     /// Reads the commands and skills of a folder for an account, unless they are known and new.
@@ -930,7 +1032,7 @@ impl Providers {
         let scan_cwd = request.scan_cwd.as_deref().unwrap_or(cwd);
         let fallback = (scan_cwd != cwd).then(|| scan_cwd.to_owned());
         if request.fresh {
-            self.update(|shown| {
+            self.change(|shown| {
                 for provider in shown.providers.iter_mut().filter(|provider| provider.instance_id != *id) {
                     if let Some(folders) = &mut provider.workspace_snapshots {
                         folders.retain(|folder| folder.cwd != cwd);
@@ -980,7 +1082,7 @@ impl Providers {
                 return;
             }
         };
-        self.update(|shown| {
+        self.change(|shown| {
             if !shown.is_current(&account) {
                 return Vec::new();
             }
@@ -1120,9 +1222,4 @@ impl Account {
         }
         snapshot::hydrate(pending, last)
     }
-}
-
-/// A driver of the settings by its name on the wire.
-pub(crate) fn driver_of(kind: &ProviderDriverKind) -> Option<Driver> {
-    Driver::parse(kind.as_str())
 }

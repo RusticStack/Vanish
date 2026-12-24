@@ -2,6 +2,7 @@
 import { computed, effect, signal, untracked } from "nsh";
 import { ServerSettings, type Setting, type SettingsScope } from "vanish-native";
 import { client, findProject } from "../../shell/api";
+import { serverSettings } from "./source";
 
 const chosen = signal<SettingsScope>({});
 
@@ -21,7 +22,7 @@ export const serverName = (server: string) =>
 
 /** Follows one server setting for the scope the page shows; null while no server told it. */
 export function serverSetting(path: string) {
-  const state = signal<Setting | null>(ServerSettings.now(untracked(scope), path));
+  const state = signal<Setting | null>(serverSettings().now(untracked(scope), path));
   effect(() => {
     // The listener goes with this run of the effect, when the scope changes.
     ServerSettings.onChange(scope(), path, state.set);

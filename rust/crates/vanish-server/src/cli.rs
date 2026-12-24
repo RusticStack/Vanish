@@ -128,7 +128,10 @@ fn serve(options: Options, with_parent: bool) -> ExitCode {
             "Vanish {VERSION} is ready on {}",
             running.address()
         );
-        let why = stop.requested().await;
+        let why = tokio::select! {
+            why = stop.requested() => why,
+            () = running.asked_to_end() => "the app asked for it",
+        };
         tracing::info!(why, "stopping");
         running.shutdown().await;
         stop.finished();

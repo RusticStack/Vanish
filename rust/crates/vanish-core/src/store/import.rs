@@ -21,6 +21,9 @@ fn invalid(error: impl std::fmt::Display) -> Error {
 /// Removes the history an earlier import wrote; the new one replaces it.
 fn clear_history(conn: &Connection, thread_id: &ThreadId) -> Result<(), Error> {
     for sql in [
+        // The search index is keyed by message rows, which new messages can take over.
+        rows::UNINDEX[0],
+        rows::UNINDEX[1],
         "DELETE FROM runs WHERE thread_id = ?1",
         "DELETE FROM items WHERE thread_id = ?1",
         "DELETE FROM positions WHERE thread_id = ?1",

@@ -17,31 +17,11 @@ export interface OpenFileOptions extends FilePlace {
   preview?: boolean;
 }
 
-/** Which changes the diff panel shows. */
-export type DiffScope =
-  | { kind: "changes" }
-  | { kind: "uncommitted" }
-  | { kind: "latest-turn" }
-  | { kind: "turn"; turn: number }
-  | { kind: "commit"; sha: string }
-  | { kind: "tool-call"; item: string };
-
-export interface OpenDiffOptions {
-  /** Left out: what this chat showed last, else the default of this device. */
-  scope?: DiffScope;
-  /** The file to unfold and scroll to. */
-  path?: string;
-}
-
 const fileName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
 /** `path` is relative to the chat's checkout, or absolute. A folder opens in the tree. */
 export function openFile(_chat: ChatRef | null, path: string, _options: OpenFileOptions = {}) {
   openSurface("file", { resource: path, title: fileName(path) });
-}
-
-export function openDiff(_chat: ChatRef | null, _options: OpenDiffOptions = {}) {
-  openSurface("diff");
 }
 
 const folderOf = (chat: ChatRef | null) => {

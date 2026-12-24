@@ -1,7 +1,7 @@
 //! The turn item of a tool call (`buildToolCallArtifacts`): what kind it is, what it is called
 //! and what of its input and output it keeps. vanish-claude has classified the call already.
 
-use serde_json::{Value, json};
+use serde_json::json;
 use vanish_claude::event::{FileOperation, Status, ToolCall, ToolDetail, ToolSource};
 use vanish_contracts::{
     OrchestrationV2FileOperation, OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus,
@@ -9,13 +9,12 @@ use vanish_contracts::{
 };
 
 use crate::sessions::bridge::{ItemBase, grapheme_prefix, turn_item};
-use crate::sessions::presentation::{McpTool, Presentation, dynamic_tool_title, mcp_presentation};
+use crate::sessions::presentation::{
+    McpTool, Presentation, dynamic_tool_title, mcp_presentation, search_label, text_field,
+    viewed_image,
+};
 
 const WEB_FETCH_SNIPPET_MAX: usize = 8_000;
-const IMAGE_EXTENSIONS: [&str; 16] = [
-    ".apng", ".avif", ".bmp", ".gif", ".ico", ".heic", ".heif", ".jfif", ".jpeg", ".jpg", ".png",
-    ".svg", ".tif", ".tiff", ".webp", ".cur",
-];
 
 pub(super) fn item_status(status: Status) -> OrchestrationV2TurnItemStatus {
     match status {
@@ -25,55 +24,6 @@ pub(super) fn item_status(status: Status) -> OrchestrationV2TurnItemStatus {
         Status::Interrupted => OrchestrationV2TurnItemStatus::Interrupted,
         Status::Cancelled => OrchestrationV2TurnItemStatus::Cancelled,
     }
-}
-
-fn text_field<'a>(input: &'a Value, keys: &[&str]) -> Option<&'a str> {
-    keys.iter()
-        .filter_map(|key| input.get(key)?.as_str())
-        .map(str::trim)
-        .find(|text| !text.is_empty())
-}
-
-/// `formatSearchToolLabel`
-fn search_label(input: &Value) -> Option<String> {
-    let query = text_field(
-        input,
-        &["pattern", "query", "searchTerm", "regex", "grep", "needle"],
-    );
-    let glob = text_field(
-        input,
-        &[
-            "glob",
-            "globPattern",
-            "glob_pattern",
-            "include",
-            "filePattern",
-            "file_pattern",
-        ],
-    );
-    let target = text_field(
-        input,
-        &[
-            "path",
-            "target_directory",
-            "targetDirectory",
-            "directory",
-            "cwd",
-            "root",
-        ],
-    )
-    .and_then(|path| {
-        path.split(['/', '\\'])
-            .rfind(|part| !part.is_empty() && *part != ".")
-    });
-    Some(match (query, target.or(glob), glob, target) {
-        (Some(query), Some(scope), ..) => format!("Searched {query} in {scope}"),
-        (_, _, Some(glob), Some(target)) => format!("Searched files {glob} in {target}"),
-        (_, _, Some(glob), None) => format!("Searched files {glob}"),
-        (Some(query), None, ..) => format!("Searched {query}"),
-        (None, _, None, Some(target)) => format!("Searched in {target}"),
-        (None, _, None, None) => return None,
-    })
 }
 
 fn title(call: &ToolCall) -> Option<String> {
@@ -91,24 +41,15 @@ fn title(call: &ToolCall) -> Option<String> {
     dynamic_tool_title(&call.name, &call.input, None).or_else(|| call.title.clone())
 }
 
-/// The image a read tool showed, when clients can load it.
-fn viewed_image(call: &ToolCall) -> Option<String> {
+/// The image a read tool showed.
+fn image_of(call: &ToolCall) -> Option<String> {
     if !matches!(
         call.name.to_ascii_lowercase().as_str(),
         "read" | "read file"
     ) {
         return None;
     }
-    let path = text_field(&call.input, &["file_path", "path"])?;
-    let lower = path.to_ascii_lowercase();
-    let remote = lower
-        .split_once("://")
-        .is_some_and(|(scheme, _)| scheme != "file" && scheme.len() > 1);
-    (path.len() <= 4_096
-        && !path.contains(['\r', '\n'])
-        && !remote
-        && IMAGE_EXTENSIONS.iter().any(|ext| lower.ends_with(ext)))
-    .then(|| path.to_owned())
+    viewed_image(text_field(&call.input, &["file_path", "path"])?)
 }
 
 /// The icon and source of a tool of someone else's MCP server.
@@ -199,7 +140,7 @@ pub(super) fn item(call: &ToolCall, mut base: ItemBase) -> OrchestrationV2TurnIt
             }
             turn_item!(base, DynamicTool(OrchestrationV2TurnItemDynamicTool) {
                 tool_name: Some(call.name.clone()),
-                viewed_image_path: viewed_image(call),
+                viewed_image_path: image_of(call),
                 viewed_image_dimensions: None,
                 input: if call.input.is_null() { json!({}) } else { call.input.clone() },
                 output: output.clone(),

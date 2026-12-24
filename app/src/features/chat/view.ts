@@ -1,6 +1,6 @@
 // One open chat on screen: its rows, how it stands, and what is open in it.
-import { signal, untracked, type Accessor, type Signal } from "nsh";
-import { ChatFeed, type ChatFoldKind, type ChatRow, type ChatRowBody, type ChatState } from "vanish-native";
+import { computed, signal, untracked, type Accessor, type Signal } from "nsh";
+import { ChatFeed, type ChatFoldKind, type ChatMark, type ChatRow, type ChatRowBody, type ChatState } from "vanish-native";
 import { chatKey, liveList, liveValue, type ChatRef, type LiveList } from "../../shell/api";
 
 /** What a row of one kind holds. */
@@ -28,6 +28,12 @@ export interface ChatView {
   goTo: (key: string) => void;
   /** State of one row that lasts while its cell shows other rows. */
   kept<T>(name: string, first: T): Signal<T>;
+  /** The user's messages, for the strip at the edge and the step from turn to turn. */
+  marks: Accessor<readonly ChatMark[]>;
+  /** What find looks for, and the match it is on. */
+  found: Signal<{ query: string; item: string; occurrence: number } | null>;
+  /** Counts how often find was asked for while it is open. */
+  refind: Signal<number>;
   gallery: Signal<Gallery | null>;
   /** The turn the user wants to go back before, while the question stands. */
   rewinding: Signal<{ turn: number; text: string } | null>;
@@ -43,10 +49,11 @@ export function openView(chat: ChatRef | null, feed: ChatFeed, embedded: boolean
   let held = keptByChat.get(id);
   if (!held || !chat) keptByChat.set(id, (held = new Map()));
   const states = held;
+  const rows = liveList(feed);
   const view: ChatView = {
     chat,
     feed,
-    rows: liveList(feed),
+    rows,
     embedded,
     state: liveValue({ now: () => feed.state(), onChange: (listener) => feed.onState(listener) }),
     toggle(kind, id) {
@@ -60,6 +67,10 @@ export function openView(chat: ChatRef | null, feed: ChatFeed, embedded: boolean
       if (!state) states.set(name, (state = signal<unknown>(first)));
       return state as Signal<T>;
     },
+    // Which messages there are only changes with the rows.
+    marks: computed(() => (rows.keys(), feed.marks())),
+    found: signal<{ query: string; item: string; occurrence: number } | null>(null),
+    refind: signal(0),
     gallery: signal<Gallery | null>(null),
     rewinding: signal<{ turn: number; text: string } | null>(null),
     error: signal<string | null>(null),

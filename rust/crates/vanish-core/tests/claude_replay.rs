@@ -161,6 +161,8 @@ fn adapter(
         executable: "claude".into(),
         settings: Map::new(),
         attachments_dir: crate_dir(),
+        additional_directories: Vec::new(),
+        permission_mode: None,
         extra_args: Vec::new(),
         plugins: Vec::new(),
         append_system_prompt: None,
