@@ -1007,5 +1007,15 @@ async fn chats_run_on_the_accounts_of_the_settings() {
             .has_working_sessions(&[id("codex_other")], LONG)
             .await
     );
+
+    // Off, Antigravity has no folder to start in; turned on, chats run on it without a restart.
+    assert!(sessions.adapter(&id("antigravity")).is_none());
+    providers.apply_settings(&settings(&json!({ "antigravity": antigravity() })));
+    let turned_on = async {
+        while sessions.adapter(&id("antigravity")).is_none() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(LONG, turned_on).await.unwrap();
     task.abort();
 }
