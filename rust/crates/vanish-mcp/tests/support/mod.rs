@@ -29,7 +29,7 @@ use vanish_core::model::{DomainEvent, ProjectRecord, Records, Write};
 use vanish_core::sessions::Sessions;
 use vanish_core::store::Store;
 use vanish_core::streams::Live;
-use vanish_core::testing::{StepClock, decode, renamed, time};
+use vanish_core::testing::{StepClock, decode, time};
 use vanish_core::threads::Threads;
 use vanish_db::Database;
 use vanish_git::{DriverPaths, Git, GitDriver, GitOptions};
@@ -309,7 +309,7 @@ pub fn recorded(scenario: &str) -> Vec<Value> {
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/calls");
     let text = std::fs::read_to_string(file.join(format!("{scenario}.jsonl"))).unwrap();
     text.lines()
-        .map(|line| serde_json::from_str(&renamed(line)).unwrap())
+        .map(|line| serde_json::from_str(line).unwrap())
         .collect()
 }
 

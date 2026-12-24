@@ -48,7 +48,6 @@ tempfile = "3"
 tokio = { version = "1.55.0", features = ["process", "rt-multi-thread"] }
 vanish-core = { path = "../vanish-core", features = ["testing"] }
 vanish-rpc = { path = "../vanish-rpc" }
-vanish-recordings = { path = "../vanish-recordings" }
 
 [lints]
 workspace = true
