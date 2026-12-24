@@ -1119,7 +1119,8 @@ impl ChatFeed {
         let thread = &*chat.thread;
         let resource = match kind {
             ChatAssetKind::Attachment => {
-                serde_json::json!({ "_tag": "attachment", "attachmentId": at })
+                // Without this a page the agent made is a download.
+                serde_json::json!({ "_tag": "attachment", "attachmentId": at, "disposition": "inline" })
             }
             ChatAssetKind::File => {
                 serde_json::json!({ "_tag": "media-file", "threadId": thread, "path": at })
