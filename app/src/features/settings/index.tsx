@@ -18,11 +18,16 @@ import { ProjectsPage } from "./projects";
 import { SourceControlPage } from "./source-control";
 import { WorktreesPage } from "./worktrees";
 import { ConnectionsPage } from "./connections";
+import { OrcaPage } from "./orca";
 import { SecretsPage } from "./secrets";
 import { MaintenancePage } from "./maintenance";
 import { LabsPage } from "./labs";
 import { AboutPage } from "./about";
 import { ArchivePage } from "./archive";
+import { DiagnosticsPage } from "./diagnostics";
+import { LicensesPage } from "./licenses";
+
+export { SettingsActions } from "./Actions";
 
 const pages: Record<SettingsPage, () => JSX.Element> = {
   general: GeneralPage,
@@ -41,11 +46,14 @@ const pages: Record<SettingsPage, () => JSX.Element> = {
   "source-control": SourceControlPage,
   worktrees: WorktreesPage,
   connections: ConnectionsPage,
+  orca: OrcaPage,
   secrets: SecretsPage,
   maintenance: MaintenancePage,
   labs: LabsPage,
   about: AboutPage,
   archive: ArchivePage,
+  diagnostics: DiagnosticsPage,
+  licenses: LicensesPage,
 };
 
 export function SettingsContent(props: { page: SettingsPage }) {

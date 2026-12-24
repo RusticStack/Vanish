@@ -35,6 +35,7 @@ enum Script {
     LostThread,
     Refuse,
     Crash,
+    CrashWithCommand,
 }
 
 struct Fake {
@@ -116,7 +117,7 @@ impl ProviderSession for FakeSession {
                     ProviderErrorKind::TurnStart,
                     "The model is not available.",
                 )),
-                Script::Answer | Script::Crash => {
+                Script::Answer | Script::Crash | Script::CrashWithCommand => {
                     let running: Update = serde_json::from_value(self.running.clone())
                         .map_err(|error| {
                             ProviderError::new(ProviderErrorKind::Protocol, error.to_string())
@@ -169,6 +170,10 @@ impl ProviderSession for FakeSession {
     fn idle_timeout(&self) -> Option<Duration> {
         Some(self.idle)
     }
+
+    fn background_tasks_end_with_process(&self) -> bool {
+        true
+    }
 }
 
 /// The turn starts, says one thing and completes, or the provider dies after starting.
@@ -182,7 +187,37 @@ async fn answer(script: Script, turn: TurnInput, mut running: Update, updates: S
     if updates.send(Ok(running)).await.is_err() {
         return;
     }
-    if matches!(script, Script::Crash) {
+    if matches!(script, Script::CrashWithCommand) {
+        let command = json!({
+            "type": "command_execution",
+            "id": "turn-item:fake:command",
+            "threadId": turn.app_thread.id,
+            "runId": turn.run_id,
+            "nodeId": node_id,
+            "providerThreadId": turn.provider_thread.id,
+            "providerTurnId": turn_id,
+            "nativeItemRef": null,
+            "parentItemId": null,
+            "ordinal": turn.provider_turn_ordinal * 100 + 1,
+            "status": "running",
+            "title": null,
+            "startedAt": "1970-01-01T00:00:00.001Z",
+            "completedAt": null,
+            "updatedAt": "1970-01-01T00:00:00.001Z",
+            "input": "npm run dev",
+        });
+        if let Ok(command) = serde_json::from_value(command) {
+            let started = Update::TurnItemUpdated {
+                driver: driver.clone(),
+                turn_item: Box::new(command),
+                rate_limited: None,
+                retry_model: None,
+                session_scoped: None,
+            };
+            let _ = updates.send(Ok(started)).await;
+        }
+    }
+    if matches!(script, Script::Crash | Script::CrashWithCommand) {
         let lost = ProviderError::new(ProviderErrorKind::EventStream, "The program exited.");
         let _ = updates.send(Err(lost)).await;
         return;
@@ -550,6 +585,42 @@ async fn a_dead_provider_fails_its_run_and_records_the_session_error() -> Outcom
             .is_ok_and(|session| session["status"] == "error")
     })
     .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_exit_records_the_lost_command_on_its_run_and_queues_a_continuation() -> Outcome {
+    let setup = setup(Script::CrashWithCommand, Duration::from_secs(600)).await?;
+    setup.open().await?;
+    setup.start().await?;
+    let run_id = setup.turn.run_id.clone();
+    let lost = async || {
+        let run_id = run_id.clone();
+        setup
+            .store
+            .read(move |conn| reads::run(conn, &run_id))
+            .await
+            .ok()
+            .flatten()
+            .and_then(|run| run.restart_cancelled_background_work)
+            .unwrap_or_default()
+    };
+    until(async || !lost().await.is_empty()).await?;
+    let lost = serde_json::to_value(lost().await)?;
+    assert_eq!(lost[0]["label"], "npm run dev", "{lost}");
+    assert_eq!(lost[0]["kind"], "shell");
+    let effect = format!("effect:restart-continuation:{}", setup.turn.run_id);
+    let queued: i64 = setup
+        .store
+        .read(move |conn| {
+            Ok::<_, vanish_core::model::Error>(conn.query_row(
+                "SELECT count(*) FROM outbox WHERE id = ?1",
+                [effect],
+                |row| row.get(0),
+            )?)
+        })
+        .await?;
+    assert_eq!(queued, 1);
     Ok(())
 }
 

@@ -1,10 +1,13 @@
 //! Between `vanish-rpc`, which knows no types, and the methods, which know no JSON.
 
+use std::fmt::Display;
 use std::future::Future;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
 use serde::Serialize;
+use serde::de::DeserializeOwned;
+use tokio::task::JoinHandle;
 use vanish_contracts::{Method, Rpc, json};
 use vanish_rpc::{Exit, Pacing, Request, SendError, Service, Sink};
 
@@ -16,6 +19,12 @@ pub(crate) struct Connection {
     pub(crate) server: Arc<Server>,
     /// Tells the windows that look at one terminal apart.
     pub(crate) id: String,
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        self.server.background.forget(&self.id);
+    }
 }
 
 impl Service for Connection {
@@ -52,14 +61,15 @@ fn input<M: Rpc>(request: &Request) -> Result<M::Input, Exit> {
     })
 }
 
-/// Answers a method that returns once. The output is not bound to `M::Output`, because a few types
-/// share one JSON.
-pub(crate) async fn unary<M, T, F, Fut>(request: Request, work: F) -> Exit
+/// Answers a method that returns once. The answers are not bound to `M::Output` and `M::Error`,
+/// because the crates have types of their own with the same JSON.
+pub(crate) async fn unary<M, T, E, F, Fut>(request: Request, work: F) -> Exit
 where
     M: Rpc,
     T: Serialize,
+    E: Serialize + Display,
     F: FnOnce(M::Input) -> Fut,
-    Fut: Future<Output = Result<T, M::Error>>,
+    Fut: Future<Output = Result<T, E>>,
 {
     let input = match input::<M>(&request) {
         Ok(input) => input,
@@ -80,44 +90,53 @@ pub(crate) struct Out<M> {
     method: PhantomData<fn(M)>,
 }
 
+/// Nobody listens any more, or a value could not be written.
+pub(crate) struct Lost(SendError);
+
 /// Why a stream stopped early.
 pub(crate) enum End<E> {
-    /// Nobody listens any more, or a value could not be written.
-    Lost(SendError),
+    Lost(Lost),
     Failed(E),
+}
+
+impl<E> From<Lost> for End<E> {
+    fn from(lost: Lost) -> Self {
+        Self::Lost(lost)
+    }
 }
 
 impl<M: Rpc> Out<M> {
     pub(crate) async fn send<T: Serialize + ?Sized>(
         &mut self,
         value: &T,
-    ) -> Result<(), End<M::Error>> {
-        self.sink.send_item(value).await.map_err(End::Lost)
+    ) -> Result<(), Lost> {
+        self.sink.send_item(value).await.map_err(Lost)
     }
 
     /// Sends several values as one chunk.
     pub(crate) async fn send_all<T: Serialize>(
         &mut self,
         values: &[T],
-    ) -> Result<(), End<M::Error>> {
+    ) -> Result<(), Lost> {
         let values = values
             .iter()
             .map(serde_json::value::to_raw_value)
             .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| End::Lost(error.into()))?;
+            .map_err(|error| Lost(error.into()))?;
         self.sink
             .send(&values)
             .await
-            .map_err(|error| End::Lost(error.into()))
+            .map_err(|error| Lost(error.into()))
     }
 }
 
 /// Answers a method that streams.
-pub(crate) async fn stream<M, F, Fut>(request: Request, sink: Sink, work: F) -> Exit
+pub(crate) async fn stream<M, E, F, Fut>(request: Request, sink: Sink, work: F) -> Exit
 where
     M: Rpc,
+    E: Serialize + Display,
     F: FnOnce(M::Input, Out<M>) -> Fut,
-    Fut: Future<Output = Result<(), End<M::Error>>>,
+    Fut: Future<Output = Result<(), End<E>>>,
 {
     let input = match input::<M>(&request) {
         Ok(input) => input,
@@ -133,8 +152,13 @@ where
             tracing::debug!(method = M::METHOD.name(), %error, "a stream failed");
             Exit::fail(&error)
         }
-        Err(End::Lost(error)) => Exit::die(error.to_string()),
+        Err(End::Lost(Lost(error))) => Exit::die(error.to_string()),
     }
+}
+
+/// Reads a checked input as a crate's own type with the same JSON.
+pub(crate) fn same<T: DeserializeOwned>(input: &impl Serialize) -> Result<T, serde_json::Error> {
+    serde_json::from_value(serde_json::to_value(input)?)
 }
 
 /// Runs work that waits for disks or programs off the async threads.
@@ -143,7 +167,11 @@ where
     F: FnOnce() -> T + Send + 'static,
     T: Send + 'static,
 {
-    match tokio::task::spawn_blocking(work).await {
+    joined(tokio::task::spawn_blocking(work)).await
+}
+
+pub(crate) async fn joined<T>(task: JoinHandle<T>) -> T {
+    match task.await {
         Ok(value) => value,
         Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
         // Only when the server stops; the request ends with it.

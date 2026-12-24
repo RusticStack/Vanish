@@ -179,6 +179,15 @@ pub(super) fn dispatch(
     delegation::record_followup(plan, command)
 }
 
+/// The message alone, for a command that checked the thread itself and does more than send.
+pub(super) fn send(
+    plan: &mut PlanBuilder<'_>,
+    command: &MessageDispatch,
+    preserve_queue_hold: bool,
+) -> Result<(), Error> {
+    send::send(plan, command, preserve_queue_hold)
+}
+
 /// Providers own native subagent conversations, and a moved thread goes on elsewhere.
 fn refuse_read_only(plan: &PlanBuilder<'_>, command: &MessageDispatch) -> Result<(), Error> {
     let Some(thread) = plan.thread(&command.thread_id)? else {
@@ -278,12 +287,12 @@ fn is_maintenance_command(text: &str, attachments: &[ChatAttachment]) -> bool {
         && (text.eq_ignore_ascii_case("/compact") || text.eq_ignore_ascii_case("/logout"))
 }
 
-pub(super) fn is_maintenance(message: &Message) -> bool {
+pub(crate) fn is_maintenance(message: &Message) -> bool {
     is_maintenance_command(&message.text, &message.attachments)
 }
 
 /// A wake the provider's own buffered output is drained by.
-pub(super) fn is_buffered_provider_notification(
+pub(crate) fn is_buffered_provider_notification(
     created_by: OrchestrationV2Actor,
     source: OrchestrationV2CreationSource,
     notification: Option<&OrchestrationV2Notification>,

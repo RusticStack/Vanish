@@ -161,6 +161,65 @@ async fn recorded_reads() {
                         found.push(("thread window", difference));
                     }
                 }
+                for (id, thread) in reads["threads"].as_object().unwrap() {
+                    let id = vanish_contracts::ThreadId::new(id.clone()).unwrap();
+                    for recorded in thread["history"].as_array().into_iter().flatten() {
+                        let expected = &recorded["page"];
+                        if expected.is_null() || expected.get("failed").is_some() {
+                            continue;
+                        }
+                        checked.push("history page");
+                        let cursor = recorded["cursor"].as_str().unwrap();
+                        let actual = read::history_page(conn, &id, cursor)?;
+                        if let Some(difference) = compare(expected, Some(&actual)) {
+                            found.push(("history page", difference));
+                        }
+                    }
+                    let expected = &thread["timeline"];
+                    if expected.is_null() || expected.get("failed").is_some() {
+                        continue;
+                    }
+                    checked.push("timeline");
+                    let query = read::TimelineQuery {
+                        limit: 5,
+                        ..read::TimelineQuery::default()
+                    };
+                    let page = read::timeline_page(conn, &id, &query)?;
+                    let actual = serde_json::json!({
+                        "items": page.items,
+                        "totalItems": page.total_items,
+                        "hasMore": page.has_more,
+                        "hasEarlier": page.has_earlier,
+                    });
+                    let mut expected = expected.clone();
+                    // Items are compared as values of their type, so that an absent field and a
+                    // null one that reads the same do not differ.
+                    for row in expected["items"].as_array_mut().into_iter().flatten() {
+                        let typed: vanish_contracts::OrchestrationV2ProjectedTurnItem =
+                            decode(row, "row").unwrap();
+                        *row = serde_json::to_value(typed).unwrap();
+                    }
+                    if let Some(difference) = diff(&expected, &actual, &[]) {
+                        found.push(("timeline", difference));
+                    }
+                }
+                for (id, thread) in reads["threads"].as_object().unwrap() {
+                    let expected = &thread["find"];
+                    if expected.is_null() || expected["result"].get("failed").is_some() {
+                        continue;
+                    }
+                    checked.push("find");
+                    let input: vanish_contracts::OrchestrationV2SearchThreadInput =
+                        serde_json::from_value(serde_json::json!({
+                            "threadId": id,
+                            "query": expected["query"],
+                        }))
+                        .unwrap();
+                    let actual = read::search_thread(conn, &input)?;
+                    if let Some(difference) = compare(&expected["result"], Some(&actual)) {
+                        found.push(("find", difference));
+                    }
+                }
                 checked.push("snapshot list");
                 let mut actual = read::shell_snapshot(conn)?;
                 // Accepted: our cursor counts project changes too, TypeScript's only thread

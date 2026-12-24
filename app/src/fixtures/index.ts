@@ -1,16 +1,17 @@
-// Invented projects, chats and settings behind the client's interface, so screens can be
-// built and tested before the client is wired in.
+// Invented projects, chats and settings behind the client's interface, for tests, pictures and
+// `VANISH_FIXTURES=1`.
 import { signal, type Signal } from "nsh";
 import { chatKey, type ChatRef, type Client, type Connection, type KeyRule, type Project, type PullRequestState, type Row, type Thread } from "../shell/client";
+import { fixtureList } from "./list";
 
 const SERVER = "local";
 const NOW = Date.UTC(2026, 11, 23, 12, 0, 0);
 const hours = (n: number) => NOW - n * 3_600_000;
 
 const projects: Project[] = [
-  { server: SERVER, id: "harbor", title: "harbor-api", path: "C:/work/harbor-api", pinned: true },
-  { server: SERVER, id: "lantern", title: "paper-lantern", path: "C:/work/paper-lantern", pinned: false },
-  { server: SERVER, id: "orchard", title: "orchard", path: "C:/work/orchard", pinned: false },
+  { server: SERVER, id: "harbor", title: "harbor-api", path: "C:/work/harbor-api" },
+  { server: SERVER, id: "lantern", title: "paper-lantern", path: "C:/work/paper-lantern" },
+  { server: SERVER, id: "orchard", title: "orchard", path: "C:/work/orchard" },
 ];
 
 const thread = (id: string, projectId: string | null, title: string, rest: Partial<Thread> = {}): Thread => ({
@@ -71,7 +72,7 @@ export interface FixtureOptions {
 }
 
 export function fixtureClient(options: FixtureOptions = {}): Client {
-  const threadList = signal<readonly Thread[]>(options.empty ? [] : threads);
+  const threadList = fixtureList<Thread>(options.empty ? [] : threads, (thread) => chatKey({ server: thread.server, thread: thread.id }));
   const projectList = signal<readonly Project[]>(options.empty ? [] : projects);
   const connections = signal<readonly Connection[]>([
     { server: SERVER, label: "This computer", connected: true, text: "Connected" },
@@ -83,7 +84,7 @@ export function fixtureClient(options: FixtureOptions = {}): Client {
     if (!list) rows.set(key, (list = signal<readonly Row[]>(chat.thread === "queue" ? showcase() : [])));
     return list;
   };
-  const change = (chat: ChatRef, patch: Partial<Thread>) =>
+  const change = async (chat: ChatRef, patch: Partial<Thread>) =>
     threadList.update((list) =>
       list.map((item) => (item.server === chat.server && item.id === chat.thread ? { ...item, ...patch } : item)),
     );
@@ -92,19 +93,20 @@ export function fixtureClient(options: FixtureOptions = {}): Client {
     connections,
     projects: projectList,
     threads: threadList,
+    waiting: () => threadList.all().filter((item) => item.attention || item.unread).length,
     rows: (chat) => chatRows(chat)(),
     keybindings: () => options.keybindings ?? null,
     renameThread: (chat, title) => change(chat, { title }),
     setThreadPinned: (chat, pinned) => change(chat, { pinned }),
     setThreadSettled: (chat, settled) => change(chat, { settled }),
     markRead: (chat) => {
-      if (threadList().some((item) => item.id === chat.thread && item.unread)) change(chat, { unread: false });
+      if (threadList.find(chatKey(chat))?.unread) void change(chat, { unread: false });
     },
-    deleteThread: (chat) => threadList.update((list) => list.filter((item) => item.id !== chat.thread || item.server !== chat.server)),
-    sendMessage: (chat, text) => {
+    deleteThread: async (chat) => threadList.update((list) => list.filter((item) => item.id !== chat.thread || item.server !== chat.server)),
+    sendMessage: async (chat, text) => {
       sent += 1;
       chatRows(chat).update((list) => [...list, { key: `sent-${sent}`, kind: "message", role: "user", text, time: "12:00", streaming: false }]);
-      change(chat, { updatedAt: NOW });
+      await change(chat, { updatedAt: NOW });
     },
     startFromPullRequest: async (server, projectId, reference) => {
       const number = Number(/(\d+)\/?$/.exec(reference)![1]);
@@ -115,7 +117,7 @@ export function fixtureClient(options: FixtureOptions = {}): Client {
     },
     cloneRepository: async (server, url) => {
       const title = url.replace(/\/+$/, "").replace(/\.git$/, "").split(/[\/:]/).pop()!;
-      const made: Project = { server, id: `clone-${title}`, title, path: `C:/work/${title}`, pinned: false };
+      const made: Project = { server, id: `clone-${title}`, title, path: `C:/work/${title}` };
       projectList.update((list) => [...list.filter((item) => item.id !== made.id), made]);
       return made;
     },

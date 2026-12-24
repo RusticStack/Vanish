@@ -1,6 +1,3 @@
-// The "threads" settings page. A placeholder: whoever builds the page owns this file.
-import { Placeholder } from "../../shell/api";
+import { CataloguePage } from "./page";
 
-export function ThreadsPage() {
-  return <Placeholder name="Settings: threads" icon="settings" />;
-}
+export const ThreadsPage = () => <CataloguePage page="threads" scoped="projects" />;

@@ -20,8 +20,9 @@ A feature may add files, tests and data of its own inside its folder, and never 
 
 | For | Use |
 | --- | --- |
-| Server data | `client()`: `projects()`, `threads()`, `rows(chat)`, `connections()` and its commands. Keep no copy of what it returns |
-| Data `Client` does not have yet | a small interface and invented data in your folder (`data.ts`); list it in your report so it moves into `Client` when the Rust client is wired in |
+| Server data | `client()`: `projects()`, `connections()`, `threads.keys()`, `threads.row(key)`, `findThread(chat)` and its commands. Keep no copy of what it returns |
+| A command | `await attempt("Could not rename the thread", client().renameThread(chat, title))`: false when it failed, and a notice said why |
+| Data only your area needs | a module of your own in `ext/vanish-native` (its README has one example of each kind), turned into signals by `liveValue`, `liveList` and `liveText`; invented data for tests in your folder |
 | Where the app is | `route()`, `currentChat()`, `navigate()`, `goBack()` |
 | Right panel and drawer | `openSurface(kind, { resource, title })`, `closeSurface`, `setTerminalOpen` |
 | A named action (palette, menu, shortcut) | `registerCommands([{ id, title, icon, run, enabled }])` in your component; it lasts while the component does. Use the ids of the original's shortcuts and the key works by itself; `shortcutFor(id)` gives its text |
@@ -80,6 +81,7 @@ Import from `../../ui`. Screens use these and add no styled controls of their ow
 | `Switch` | On or off, at once | `<Switch accessibilityLabel="Wrap lines" checked={wrap()} onChange={wrap.set} />` |
 | `Checkbox` | A choice that applies later, or several | `<Checkbox label="Include untracked" checked={all()} onChange={all.set} />` |
 | `RadioGroup` | One of a few, all visible | `<RadioGroup accessibilityLabel="Mode" options={[{value:"a",label:"Ask"}]} value={m()} onChange={m.set} />` |
+| `ChoiceCards` | One of two to four, each with a mark and a line | `<ChoiceCards accessibilityLabel="Provider" options={[{value:"codex",label:"Codex"}]} value={v()} onChange={v.set} />` |
 | `Slider` | A number on a range | `<Slider accessibilityLabel="Size" min={1} max={10} value={n()} onChange={n.set} />` |
 | `Badge` | A short state or count; with `onPress` it is a small button | `<Badge label="Failed" variant="error" />` |
 | `Kbd` | Key caps | `<Kbd keys="mod+k" />` |
@@ -96,6 +98,7 @@ Import from `../../ui`. Screens use these and add no styled controls of their ow
 | `Table` | Virtualized rows with columns | `<Table accessibilityLabel="Branches" columns={cols} rows={rows()} rowKey={(r) => r.name} />` |
 | `Calendar` | A day or a range | `<Calendar value={day()} onChange={day.set} />` |
 | `Avatar` | A person or account | `<Avatar name="Ada Lovelace" size="lg" />` |
+| `ProviderIcon` | A provider's own mark (`providerLabels` has the names) | `<ProviderIcon provider="claude" size="sm" />` |
 | `ProjectIcon` | A project's mark | `<ProjectIcon name={project.title} />` |
 | `SettingsGroup`, `SettingsRow` | A settings page | `<SettingsGroup title="General"><SettingsRow title="Wrap"><Switch … /></SettingsRow></SettingsGroup>` |
 | `CodeBlock` | Highlighted code with copy | `<CodeBlock language="rust" code={source} />` |

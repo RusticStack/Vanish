@@ -56,6 +56,7 @@ pub trait TurnItemExt {
         item_ordinal: u64,
         item_status: &OrchestrationV2TurnItemStatus,
         item_title: Option<&str>,
+        item_started_at: Option<DateTimeUtc>,
         item_updated_at: DateTimeUtc,
         item_type: &'static str,
     }
@@ -106,6 +107,10 @@ impl TurnItemExt for OrchestrationV2TurnItem {
 
     fn item_title(&self) -> Option<&str> {
         each!(self, item => item.title.as_deref())
+    }
+
+    fn item_started_at(&self) -> Option<DateTimeUtc> {
+        each!(self, item => item.started_at)
     }
 
     fn item_updated_at(&self) -> DateTimeUtc {

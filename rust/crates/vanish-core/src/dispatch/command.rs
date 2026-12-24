@@ -11,7 +11,7 @@ use vanish_contracts::{
 use super::context::{self, Transient};
 use super::locks::KeyedGuard;
 use super::{Dispatcher, StartQueued};
-use crate::decide::{self, Decision, View, items::TurnItemExt, policy};
+use crate::decide::{self, Decision, View, items::TurnItemExt, metadata, policy};
 use crate::model::{
     Command, Commit, CommandReceipt, DispatchOptions, DispatchResult, DomainEvent, Error,
     ReceiptStatus, Rejection, ServerCommand,
@@ -171,7 +171,7 @@ impl Dispatcher {
             let ids = self
                 .env
                 .store
-                .read(move |conn| context::cascade_ids(&View::new(conn), &command))
+                .read(move |conn| metadata::cascade(&View::new(conn), &command))
                 .await?;
             for id in ids {
                 locked.keys.push(self.state.threads.lock(id.as_str()).await);

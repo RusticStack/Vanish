@@ -1,6 +1,7 @@
 //! Speed and memory on a chat of 2,000 messages made from recorded ones:
 //! `cargo run --release -p vanish-timeline --example bench`.
 
+#![allow(clippy::unwrap_used, clippy::panic)]
 #![allow(unsafe_code)]
 
 #[path = "../tests/common/mod.rs"]

@@ -4,6 +4,7 @@
 
 pub(crate) mod bounded;
 mod cursor;
+mod find;
 mod items;
 pub(crate) mod projection;
 mod rows;
@@ -11,13 +12,16 @@ pub(crate) mod search;
 pub(crate) mod shell;
 pub(crate) mod snapshot;
 pub(crate) mod text;
+pub(crate) mod timeline;
 pub(crate) mod tool;
 pub(crate) mod window;
 pub(crate) mod wire;
 
 use indexmap::IndexSet;
 use vanish_contracts::{
-    DateTimeUtc, OrchestrationV2ThreadProjection, OrchestrationV2ThreadShell,
+    DateTimeUtc, OrchestrationV2SearchThreadInput, OrchestrationV2SearchThreadResult,
+    OrchestrationV2ThreadHistoryPage, OrchestrationV2ThreadProjection,
+    OrchestrationV2ThreadShell,
     OrchestrationV2ThreadShellSnapshot, OrchestrationV2ThreadStreamItemSnapshot, ProjectId,
     ThreadId, lit,
 };
@@ -25,6 +29,7 @@ use vanish_db::rusqlite::Connection;
 
 use crate::model::{DomainEvent, Error, EventExt as _, StoredEvent};
 pub use snapshot::RepositoryIdentities;
+pub use timeline::{TimelinePage, TimelineQuery};
 
 use crate::store::{one, reads};
 
@@ -141,6 +146,44 @@ pub fn bounded_snapshot_of(
         snapshot_hash: None,
         id_table: None,
     }))
+}
+
+/// The rows older than a cursor's, as `GET /api/orchestration/threads/{id}/history` answers.
+///
+/// # Errors
+///
+/// A cursor that is not one, a thread that is not there, or a stored record that cannot be read.
+pub fn history_page(
+    conn: &Connection,
+    thread_id: &ThreadId,
+    cursor: &str,
+) -> Result<OrchestrationV2ThreadHistoryPage, Error> {
+    timeline::history_page(conn, thread_id, cursor)
+}
+
+/// A page of a thread's rows by position, for tools that read a thread.
+///
+/// # Errors
+///
+/// A thread that is not there, or a stored record that cannot be read.
+pub fn timeline_page(
+    conn: &Connection,
+    thread_id: &ThreadId,
+    query: &TimelineQuery,
+) -> Result<TimelinePage, Error> {
+    timeline::timeline_page(conn, thread_id, query)
+}
+
+/// Find in one thread: `orchestration.searchThread`.
+///
+/// # Errors
+///
+/// A thread that is not there, or a stored record that cannot be read.
+pub fn search_thread(
+    conn: &Connection,
+    input: &OrchestrationV2SearchThreadInput,
+) -> Result<OrchestrationV2SearchThreadResult, Error> {
+    find::search_thread(conn, input)
 }
 
 /// The shell row of one thread.
