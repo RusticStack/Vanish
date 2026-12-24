@@ -27,7 +27,7 @@ const livePanel: FollowPanel = (beside) => {
   const state = linkedSignal<ThreadPanelState | null>(() => feed().now());
   effect(() => {
     const followed = feed();
-    const stop = followed.onChange(state.set);
+    const stop = followed.onChange(() => state.set(followed.now()));
     const timer = setInterval(() => followed.refresh(), MINUTE);
     cleanup(() => {
       clearInterval(timer);
@@ -45,7 +45,7 @@ export function followServers(chat: ChatRef): Accessor<DevServer[]> {
   if (Live.fixtures()) return fixtureServers(chat);
   const feed = new DevServers(chat.server, chat.thread);
   const servers = signal(feed.now());
-  const stop = feed.onChange(servers.set);
+  const stop = feed.onChange(() => servers.set(feed.now()));
   cleanup(() => {
     stop();
     feed.dispose();
@@ -62,7 +62,7 @@ export function followLoad(server: string): Accessor<LoadRow[]> {
   if (Live.fixtures()) return fixtureLoad();
   const load = new MachineLoad(server);
   const rows = signal(load.now());
-  const stop = load.onChange(rows.set);
+  const stop = load.onChange(() => rows.set(load.now()));
   effect(() => {
     if (lifecycle() === "background") return;
     load.measure();

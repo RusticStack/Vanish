@@ -16,10 +16,11 @@ export interface LiveList<R> {
   find(key: string): R | undefined;
 }
 
-/** A value kept in Rust. */
+/** A value kept in Rust. It is asked for and not taken from the listener: what two calls of one turn post can
+ * arrive in the other order, and the old value would come last. */
 export function liveValue<T>(source: { now(): T; onChange: Listen<T> }): Accessor<T> {
   const value = signal(source.now());
-  source.onChange(value.set);
+  source.onChange(() => value.set(source.now()));
   return value;
 }
 

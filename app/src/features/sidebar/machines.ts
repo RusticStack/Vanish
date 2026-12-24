@@ -1,7 +1,7 @@
 // The computers that are short of memory, disk or processors. Rust says which and why; the
 // choice to hide it is kept on this device.
-import { signal, Storage } from "nsh";
-import { Live, MachineWarnings, type ForcedStop, type HeavyThread, type HiddenWarning, type MachineWarning } from "vanish-native";
+import { computed, Storage } from "nsh";
+import { Live, MachineWarnings, type ForcedStop, type HiddenWarning, type MachineWarning } from "vanish-native";
 import { chatKey, liveValue, type ChatRef } from "../../shell/api";
 
 export type { MachineWarning } from "vanish-native";
@@ -23,9 +23,8 @@ const isHidden = (item: unknown): item is HiddenWarning => typeof item === "obje
 
 function live(): Machines {
   const warning = liveValue({ now: MachineWarnings.now, onChange: MachineWarnings.onChange });
-  const index = (threads: HeavyThread[]) => new Map(threads.map((heavy) => [chatKey(heavy), heavy.note]));
-  const notes = signal(index(MachineWarnings.heavy()));
-  MachineWarnings.onHeavy((threads) => notes.set(index(threads)));
+  const heavy = liveValue({ now: MachineWarnings.heavy, onChange: MachineWarnings.onHeavy });
+  const notes = computed(() => new Map(heavy().map((thread) => [chatKey(thread), thread.note])));
 
   // A warning that was hidden for a while comes back without any news.
   let waiting: number | null = null;

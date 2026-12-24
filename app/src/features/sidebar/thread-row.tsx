@@ -256,7 +256,7 @@ const insets = { card: "px-2.5 py-2", slim: "min-h-9 px-2.5 py-1", folder: "min-
 
 export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | null }): JSX.Element {
   const chat = () => chatOf(props.row);
-  // Actions are made for the row under the pointer only: made for every row, they cost a third of the list.
+  // Actions are made for the row under the pointer only, which leaves less to build for each row while scrolling.
   const pointed = signal(false);
   const press = (modifiers: { control: boolean; shift: boolean }, clicks: number) => {
     if (untracked(renaming) === props.id) return;

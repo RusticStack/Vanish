@@ -146,6 +146,8 @@ test("the project filter goes by keyboard: arrows, Enter, and the pin shortcut f
   await app.keyboard.press("enter");
   await app.waitFor("role:button[Refactor the event queue]", { state: "gone" });
   await app.waitFor("role:button[Write the setup guide]");
+  // Opened again before it is gone, it goes on with the same text.
+  await app.waitFor("label:Search projects", { state: "gone" });
   await app.press("role:button[Shown: paper-lantern]");
   expect(app.value("label:Search projects")).toBe("");
   await app.keyboard.press("up");
