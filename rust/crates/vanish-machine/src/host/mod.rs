@@ -406,7 +406,8 @@ mod tests {
 
     #[tokio::test]
     async fn this_computer_can_be_read() {
-        let folder = std::env::temp_dir();
+        // Not the temporary folder, which can be a disk in memory. Those are not listed.
+        let folder = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let host = HostResources::new([folder.clone(), folder], || None);
         let snapshot = host.read().await;
         assert!(
@@ -417,9 +418,7 @@ mod tests {
         assert!(snapshot.cpu_count >= 1);
         assert!(snapshot.available_memory_bytes > 0);
         assert!(snapshot.available_memory_bytes < snapshot.total_memory_bytes);
-        // An empty disk in memory has all of its space.
-        assert!(snapshot.disk_total_bytes.flatten() >= snapshot.disk_free_bytes.flatten());
-        assert!(snapshot.disk_total_bytes.flatten() > Some(0));
+        assert!(snapshot.disk_total_bytes.flatten() > snapshot.disk_free_bytes.flatten());
         let ours: Vec<_> = snapshot
             .disks
             .iter()

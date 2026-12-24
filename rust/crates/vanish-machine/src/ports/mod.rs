@@ -805,10 +805,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("port");
         // The shell stands for the agent. With -m, its command gets a process group of its own.
-        // A session without a terminal: in the background of one, the shell would be stopped.
+        // A session without a terminal: in the background of one, the shell would be stopped. Other
+        // shells than bash refuse -m there.
         let mut agent = std::process::Command::new("setsid")
             .args([
-                "sh",
+                "bash",
                 "-mc",
                 "\"$0\" --ignored --exact ports::tests::listens_for_another_test & wait",
             ])

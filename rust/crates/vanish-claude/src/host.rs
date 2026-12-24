@@ -53,7 +53,13 @@ impl WorkerConfig {
         let mut runtime = folder.join(format!("node{}", std::env::consts::EXE_SUFFIX));
         if cfg!(debug_assertions) && !runtime.is_file() {
             folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("worker");
-            runtime = "node".into();
+            // This program's `PATH`: that of an account need not have it.
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            let name = format!("node{}", std::env::consts::EXE_SUFFIX);
+            runtime = std::env::split_paths(&path)
+                .map(|folder| folder.join(&name))
+                .find(|node| node.is_file())
+                .unwrap_or_else(|| name.clone().into());
         }
         Ok(Self {
             runtime,
