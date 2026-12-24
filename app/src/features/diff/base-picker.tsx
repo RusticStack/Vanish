@@ -2,7 +2,7 @@
 import { computed, effect, signal, Text, untracked, View } from "nsh";
 import { Button as Row } from "nsh/base";
 import { Diffs, type RefRow } from "vanish-native";
-import { Button, cx, focusKeys, focusRing, Icon, Popover, ScrollArea, SearchInput, Switch, tooltip } from "../../ui";
+import { Button, cx, focusKeys, focusRing, Icon, phone, Popover, ScrollArea, SearchInput, Switch, tooltip } from "../../ui";
 
 type Line = { name: string | null; label: string; row: RefRow | null };
 
@@ -89,7 +89,7 @@ function Refs(props: { server: string; folder: string; chosen: string | null; on
           {(line, index) => (
             <View class={cx("min-h-7 flex-row items-center gap-2 rounded-md pr-2 hover:bg-accent", at() === index() && "bg-accent")}>
               <Row
-                class={cx("min-h-7 min-w-0 flex-1 flex-row items-center gap-2 rounded-md px-2", focusRing)}
+                class={cx("min-h-7 min-w-0 flex-1 flex-row items-center gap-2 rounded-md px-2", phone("min-h-12"), focusRing)}
                 selected={isChosen(line())}
                 accessibilityLabel={line().label}
                 onPress={() => props.onChoose(line().name, true)}

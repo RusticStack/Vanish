@@ -361,6 +361,13 @@ pub trait ProviderSession: Send + Sync {
         Box::pin(async {})
     }
 
+    /// Whether the running turn would decline this message as a steer, because the agent takes it
+    /// only as a turn of its own.
+    fn needs_own_turn(&self, text: String) -> BoxFuture<'_, bool> {
+        let _ = text;
+        Box::pin(async { false })
+    }
+
     fn has_pending_background_work(&self) -> BoxFuture<'_, bool> {
         Box::pin(async { false })
     }

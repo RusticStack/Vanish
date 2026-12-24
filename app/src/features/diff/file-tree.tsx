@@ -2,7 +2,7 @@
 import { computed, signal, Text, untracked, View } from "nsh";
 import { Tree } from "nsh/base";
 import type { DiffHeader, PathItem } from "vanish-native";
-import { Button, cx, Icon } from "../../ui";
+import { Button, cx, Icon, onPhone } from "../../ui";
 import { diffColors } from "../../shell/api";
 import type { Shown } from "./comparison";
 
@@ -59,7 +59,7 @@ export function FileTree(props: { shown: Shown; onOpen: (path: string) => void }
         items={items() as never}
         expanded={expanded()}
         selected={selected()}
-        itemClass="group min-h-6 w-full flex-row items-center rounded-md px-1.5 hover:bg-accent selected:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+        itemClass={cx("group w-full flex-row items-center rounded-md px-1.5 hover:bg-accent selected:bg-accent focus-visible:ring-2 focus-visible:ring-ring", onPhone() ? "min-h-12" : "min-h-6")}
         renderItem={(entry) => {
           const status = entry.folder ? null : (header(entry.id)?.status ?? "modified");
           return (
