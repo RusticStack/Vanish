@@ -2,10 +2,10 @@
 import { computed, effect, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Command, type CommandRef } from "nsh/base";
 import { Files, type FolderEntry } from "vanish-native";
-import { Button, cx, fileIcon, focusKeys, Icon, Menu, Popover, Spinner, type MenuEntry } from "../../ui";
+import { Button, cx, fileIcon, focusKeys, Icon, Menu, onPhone, Popover, Spinner, type MenuEntry } from "../../ui";
 import { shortcutFor, type ChatFolderState } from "../../shell/api";
 import type { Document } from "./documents";
-import { copyText, editorsOf, openFileIn, preferredEditor, saveCopy, type Workspace } from "./open";
+import { copyEntries, copyText, editorsOf, openFileIn, preferredEditor, saveCopy, type Workspace } from "./open";
 import { errorText, fileName, isAbsolute, parentOf, wholePath } from "./paths";
 import { chooseEditor } from "./state";
 
@@ -87,7 +87,15 @@ export function FileHeader(props: {
           />
         </If>
         <If when={state() !== null && state()!.phase !== "failed" && state()!.phase !== "loading"}>
-          <Button variant="ghost" size="icon-sm" icon="download" accessibilityLabel="Save file" hint="Save a copy" onPress={() => void saveCopy(props.at.server, props.place.path ?? "", props.path)} />
+          {onPhone() ? (
+            <Menu
+              align="end"
+              items={copyEntries(props.at.server, props.place.path ?? "", props.path)}
+              trigger={<Button variant="ghost" size="icon-sm" icon="share-2" accessibilityLabel="Save or share" />}
+            />
+          ) : (
+            <Button variant="ghost" size="icon-sm" icon="download" accessibilityLabel="Save file" hint="Save a copy" onPress={() => void saveCopy(props.at.server, props.place.path ?? "", props.path)} />
+          )}
         </If>
         <If when={props.explorer !== undefined}>
           <Button

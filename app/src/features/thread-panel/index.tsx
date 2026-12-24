@@ -98,7 +98,7 @@ export function ThreadPanel(props: Beside) {
                 <If when={shows("usage") ? panel().limits : null}>{(limits) => <UsageRows limits={limits()} />}</If>
                 <If when={shows("context") ? panel().context : null}>{(context) => <ContextRow context={context()} />}</If>
                 <If when={shows("machineLoad") ? props.server : null}>{(server) => <MachineLoadRows server={server()} />}</If>
-                <If when={nothing()}><Text class="px-2 py-1 text-xs text-muted-foreground">Right-click to choose what to show</Text></If>
+                <If when={nothing()}><Text class="px-2 py-1 text-xs text-muted-foreground">{onPhone() ? "Touch and hold to choose what to show" : "Right-click to choose what to show"}</Text></If>
               </Scroll>
             </View>
           }

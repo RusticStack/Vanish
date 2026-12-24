@@ -9,6 +9,7 @@ export { draft, moveDraft, setDraft, unsentChats, type UnsentChat } from "./draf
 export { PullRequestBadge } from "./PullRequestBadge";
 export { chatFolder, type ChatFolderState } from "./folder";
 export { copyReference } from "./copy";
+export { saveAs, shareAs } from "./copies";
 export { remembered } from "./stored";
 export { focusWithin, keyContext, provideKeyContext, type KeyContext } from "./keys/context";
 export { shortcutFor } from "./keys/engine";

@@ -186,6 +186,13 @@ export function selectTo(key: string) {
   selected.set(new Set(a < 0 ? [key] : threads.slice(Math.min(a, b), Math.max(a, b) + 1)));
 }
 
+/** One row of the selection: the menu of it is the menu of all. */
+export const firstSelected = () => {
+  const data = sidebarData();
+  const key = data.keys().find((item) => selected().has(item));
+  return key ? data.row(key).thread : null;
+};
+
 /** The chats an action on `chat` means: the selection when it is part of it. */
 export function chosen(chat: ChatRef): ChatRef[] {
   const keys = untracked(selected);

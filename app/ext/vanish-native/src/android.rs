@@ -6,6 +6,7 @@
 //! only tells Java classes, and shows the notifications this module words.
 
 mod jni;
+pub mod other_apps;
 mod tailnet;
 
 use std::sync::mpsc::{Receiver, channel};

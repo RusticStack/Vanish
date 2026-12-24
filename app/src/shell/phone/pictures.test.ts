@@ -69,6 +69,25 @@ test("what the composer opens", async () => {
   await shot(app, "chat-model");
 }, SLOW);
 
+test("what waits for a chat or a computer", async () => {
+  const app = await start("./chat-app.tsx", { host: {} });
+  await app.waitFor("role:button[Refactor the event queue]");
+  await app.host.send("shared", { paths: ["/cache/shared/holiday.jpg"] });
+  await app.waitFor("Choose a chat");
+  await shot(app, "chats-shared");
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("holiday.jpg");
+  await app.press("label:Attach");
+  await app.waitFor("Camera");
+  await shot(app, "chat-attach");
+  await app.press("Camera");
+  await app.host.send("composer", { thread: "queue", set: { connected: false } });
+  await app.type("id:message", "Look at this");
+  await app.press("Send");
+  await app.waitFor("Sent once your computer is back");
+  await shot(app, "chat-later");
+}, SLOW);
+
 test("the surfaces of a chat", async () => {
   const app = await start("./chat-app.tsx");
   await app.press("role:button[Refactor the event queue]");
@@ -81,11 +100,27 @@ test("the surfaces of a chat", async () => {
   await app.press("label:Terminal");
   await app.waitFor("role:header[Terminal]");
   await shot(app, "terminal");
+  await app.press("label:Go back");
+  await app.press("label:Refactor the event queue. Actions");
+  await app.press("Browser");
+  await app.wait(1000);
+  await shot(app, "browser");
 }, SLOW);
 
 test("the tabs", async () => {
   const app = await start();
   await app.waitFor("role:button[Refactor the event queue]");
+  await app.press("role:tab[Workflows]");
+  await app.wait(500);
+  await shot(app, "workflows");
+  await app.press("Folders open faster in the file tree");
+  await app.wait(500);
+  await shot(app, "workflow-run");
+  await app.press("label:Back to the list");
+  await app.press("Release 0.26.0");
+  await app.wait(500);
+  await shot(app, "workflow-question");
+  await app.press("label:Back to the list");
   await app.press("role:tab[Usage]");
   await shot(app, "usage");
   await app.press("role:tab[Settings]");

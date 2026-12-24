@@ -1,9 +1,8 @@
 // The way every part of the app opens a file, shows it in the file manager or hands it to an editor.
 import { Clipboard, openUrl, signal, untracked, type Signal } from "nsh";
-import { FileDialog } from "nsh/desktop";
 import { ChatFolder, Editors, Files, type ChatFolderState, type EditorChoice } from "vanish-native";
-import { attempt, findThread, openSurface, route, setting, type ChatRef } from "../../shell/api";
-import { toast, type MenuEntry } from "../../ui";
+import { attempt, findThread, openSurface, route, saveAs, setting, shareAs, type ChatRef } from "../../shell/api";
+import { onPhone, toast, type MenuEntry } from "../../ui";
 import { fileName, insideOf, isAbsolute, wholePath } from "./paths";
 import { chooseEditor, chosenEditor } from "./state";
 
@@ -103,10 +102,19 @@ export async function copyText(text: string, what: string) {
 }
 
 /** Saves a copy on this computer. */
-export async function saveCopy(server: string, folder: string, path: string) {
-  const target = await FileDialog.saveFile({ fileName: fileName(path) });
-  if (target) await attempt("Could not save the file", Files.save(server, folder, path, target));
+export function saveCopy(server: string, folder: string, path: string) {
+  return attempt("Could not save the file", saveAs(fileName(path), (target) => Files.save(server, folder, path, target)));
 }
+
+/** What to do with a copy of a file. */
+export const copyEntries = (server: string, folder: string, path: string): MenuEntry[] => [
+  { label: "Save a copy…", icon: "download", onSelect: () => void saveCopy(server, folder, path) },
+  onPhone() && {
+    label: "Share…",
+    icon: "share-2",
+    onSelect: () => void attempt("Could not share the file", shareAs(fileName(path), (target) => Files.save(server, folder, path, target))),
+  },
+];
 
 /** The same for a file of a chat. */
 export function saveCopyOf(chat: ChatRef | null, path: string) {
@@ -208,7 +216,7 @@ export function fileMenu(chat: ChatRef | null, path: string, place: FilePlace = 
     { label: "Open in side panel", icon: "panel-right-open", onSelect: () => void openFile(chat, path, { ...place, in: "panel" }) },
     editors.length > 0 && { label: "Open with", icon: "square-arrow-out-up-right", items: editors },
     folder.local && { label: revealLabel(folder.windows), icon: "folder-open", onSelect: () => void reveal(at.server, whole) },
-    { label: "Save a copy…", icon: "download", onSelect: () => void saveCopy(at.server, folder.path ?? "", path) },
+    ...copyEntries(at.server, folder.path ?? "", path),
     !isAbsolute(relative) && { label: "Copy relative path", icon: "copy", onSelect: () => void copyText(place.line ? `${relative}:${place.line}` : relative, "relative path") },
     { label: "Copy full path", icon: "copy", onSelect: () => void copyText(whole, "full path") },
   ];

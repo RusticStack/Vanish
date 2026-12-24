@@ -4,7 +4,7 @@ import { Tree, type TreeRef } from "nsh/base";
 import { Button, ContextMenu, cx, fileIcon, focusKeys, Icon, Input, type MenuEntry, onPhone, Skeleton, Spinner } from "../../ui";
 import { attempt, putContext, contextId, draftKey, focusRegion, type ChatFolderState } from "../../shell/api";
 import type { Folder } from "./documents";
-import { copyText, editorEntries, reveal, revealLabel, saveCopy, wantedFolder, type Workspace } from "./open";
+import { copyEntries, copyText, editorEntries, reveal, revealLabel, wantedFolder, type Workspace } from "./open";
 import { fileName, wholePath } from "./paths";
 import { setRendered } from "./state";
 
@@ -100,7 +100,7 @@ export function FileExplorer(props: {
         },
       local && { label: revealLabel(props.place.windows), icon: "folder-open", onSelect: () => void reveal(props.at.server, whole) },
       editorEntries(props.at.server, whole).length > 0 && { label: "Open with", icon: "square-arrow-out-up-right", items: editorEntries(props.at.server, whole) },
-      !folder && { label: "Save a copy…", icon: "download", onSelect: () => void saveCopy(props.at.server, props.place.path ?? "", path) },
+      ...(folder ? [] : copyEntries(props.at.server, props.place.path ?? "", path)),
       { label: "Copy path", icon: "copy", onSelect: () => void copyText(whole, "path") },
       { label: "Copy mention", icon: "copy", onSelect: () => void copyText(mention, "mention") },
       {

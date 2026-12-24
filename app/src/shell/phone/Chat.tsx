@@ -5,12 +5,14 @@ import { Button as Press } from "nsh/base";
 import { Chat } from "../../features/chat";
 import { rowKey, sidebarData } from "../../features/sidebar/data";
 import { threadEntries } from "../../features/sidebar/menus";
+import { BrowserHost } from "../../features/preview";
 import { ScriptCommands, ThreadPanel } from "../../features/thread-panel";
 import { BottomSheet, Button, cx, focusRing, Menu, type MenuEntry } from "../../ui";
 import { client, findProject, findThread, type ChatRef } from "../client";
+import { runCommand } from "../commands";
 import { commandEntry } from "../menu";
 import type { Route } from "../navigation";
-import { openSurface } from "../panels";
+import { openSurface, panel } from "../panels";
 import { NewThreadHero } from "../projects";
 import { Reply } from "../Reply";
 import { Slot } from "../Slot";
@@ -30,7 +32,7 @@ function AboveKeyboard(props: { children: JSX.Element }) {
 /** What a thread's row offers; one that is folded away in the list still has the usual. */
 function entriesOf(chat: ChatRef): readonly MenuEntry[] {
   const row = sidebarData().keys().includes(rowKey(chat)) ? sidebarData().row(rowKey(chat)).thread : null;
-  const rest: MenuEntry[] = [commandEntry("chat.find"), commandEntry("thread.openPullRequest"), "separator"];
+  const rest: MenuEntry[] = [commandEntry("preview.toggle", "Browser"), commandEntry("chat.find"), commandEntry("thread.openPullRequest"), "separator"];
   if (row) return [...rest, ...threadEntries(row)];
   return [...rest, commandEntry("thread.rename"), commandEntry("thread.pin"), commandEntry("thread.settle"), "separator", commandEntry("thread.delete")];
 }
@@ -72,6 +74,9 @@ export function ChatPage(props: { chat: ChatRef }) {
       )}
       actions={
         <View class="flex-row">
+          <If when={panel().surfaces.some((surface) => surface.kind === "preview")}>
+            <Button variant="ghost" size="icon-sm" icon="globe" accessibilityLabel="Browser" onPress={() => void runCommand("preview.toggle")} />
+          </If>
           <Button variant="ghost" size="icon-sm" icon="files" accessibilityLabel="Files" onPress={() => openSurface("files")} />
           <About chat={props.chat} server={props.chat.server} projectId={projectId()} />
           <Button variant="ghost" size="icon-sm" icon="square-terminal" accessibilityLabel="Terminal" onPress={() => openSurface("terminal")} />
@@ -83,6 +88,7 @@ export function ChatPage(props: { chat: ChatRef }) {
         <Slot name="Composer"><Reply chat={props.chat} server={props.chat.server} projectId={projectId()} /></Slot>
       </AboveKeyboard>
       <ScriptCommands chat={props.chat} server={props.chat.server} projectId={projectId()} />
+      <Slot name="Browser"><BrowserHost chat={props.chat} server={props.chat.server} projectId={projectId()} /></Slot>
     </Page>
   );
 }
@@ -103,6 +109,7 @@ export function DraftPage(props: { route: Extract<Route, { name: "draft" }> }) {
         <Slot name="Composer"><Reply chat={null} server={props.route.server} projectId={props.route.projectId} /></Slot>
       </AboveKeyboard>
       <ScriptCommands chat={null} server={props.route.server} projectId={props.route.projectId} />
+      <Slot name="Browser"><BrowserHost chat={null} server={props.route.server} projectId={props.route.projectId} /></Slot>
     </Page>
   );
 }

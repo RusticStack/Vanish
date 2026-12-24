@@ -18,6 +18,20 @@ const change = (patch: Partial<ComputerList>) => {
 let made = 0;
 const address = (host: string, port: string) => (port && port !== "8264" ? `${host}:${port}` : host);
 
+/** Only here: what a test has saved and shared. */
+export const handed: { save: string[]; share: string[] } = { save: [], share: [] };
+export const OtherApps = {
+  place: (name: string) => `copies/${name}`,
+  takePhoto: async (): Promise<{ file: File; size: { width: number; height: number } } | null> => ({ file: new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" }), size: { width: 1, height: 1 } }),
+  async save(path: string) {
+    handed.save.push(path);
+    return true;
+  },
+  async share(path: string) {
+    handed.share.push(path);
+  },
+};
+
 export const Computers = {
   onPhone: () => true,
   usualPort: () => 8264,
