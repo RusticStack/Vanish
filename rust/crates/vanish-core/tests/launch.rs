@@ -312,11 +312,14 @@ async fn world(library: bool) -> Outcome<World> {
     std::fs::create_dir(&plain)?;
     let plain = plain.to_string_lossy().into_owned();
     let clock = Arc::new(FixedClock("2026-12-24T10:00:00.000Z".parse()?));
+    let settings: ServerSettings = serde_json::from_value(json!({
+        "providerInstances": { "replay": { "driver": "replay", "enabled": true } },
+    }))?;
     let env = Env {
         store: empty_store(folder.path(), "core").await?,
         ids: Arc::new(RandomIds::new(clock.clone())),
         clock,
-        settings: Arc::new(FixedSettings(Arc::new(ServerSettings::default()))),
+        settings: Arc::new(FixedSettings(Arc::new(settings))),
     };
     // Only asked whether the instances exist: no worker starts a turn here.
     let mut agents: Vec<Arc<dyn ProviderAdapter>> = Vec::new();
