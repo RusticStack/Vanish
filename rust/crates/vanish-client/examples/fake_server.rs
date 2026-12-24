@@ -237,6 +237,13 @@ impl Service for Fake {
             "subscribeServerConfig" => {
                 vec![json!({ "version": 1, "type": "snapshot", "config": self.config })]
             }
+            // No project has a picture.
+            "assets.createUrl" => {
+                return Exit::success(&json!({
+                    "relativeUrl": "/api/assets/none/project-favicon-missing",
+                    "expiresAt": NOW + 86_400_000,
+                }));
+            }
             "orchestration.subscribeShell" => vec![self.snapshot(), synchronized],
             "orchestration.subscribeThread" => {
                 vec![
