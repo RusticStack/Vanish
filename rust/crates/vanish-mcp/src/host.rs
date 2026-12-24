@@ -1,5 +1,6 @@
 //! What the tools need of the server besides its services: accounts, Git, GitHub and secrets.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -29,6 +30,25 @@ pub enum Fresh<'a> {
 pub struct Bridge {
     pub program: String,
     pub socket: String,
+}
+
+/// How a program writes its configuration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConfigFormat {
+    /// `mcpServers` of Antigravity.
+    Json,
+    /// `[mcp_servers.*]` of Codex.
+    Toml,
+}
+
+/// A configuration file of an agent's program that can name MCP servers. Never one that holds a
+/// sign-in.
+#[derive(Debug, Clone)]
+pub struct AgentConfig {
+    pub agent: &'static str,
+    pub driver: ProviderDriverKind,
+    pub path: PathBuf,
+    pub format: ConfigFormat,
 }
 
 /// Where a secret the user gave was put.
@@ -98,6 +118,17 @@ pub trait Host: Send + Sync + 'static {
 
     /// An environment variable of the user: of this process, else of their login shell.
     fn variable(&self, name: &str) -> Option<String>;
+
+    /// The configuration files of the accounts that are on, each once, and the user's home folder.
+    fn agent_configs(&self) -> (Vec<AgentConfig>, PathBuf) {
+        (Vec::new(), PathBuf::new())
+    }
+
+    /// The user signed in to one of their MCP servers: what was reported of its failed starts is
+    /// out of date.
+    fn mcp_server_signed_in(&self, server: &str) {
+        let _ = server;
+    }
 
     /// This server's id, name, version and platform.
     fn environment(&self) -> BoxFuture<'_, ExecutionEnvironmentDescriptor>;

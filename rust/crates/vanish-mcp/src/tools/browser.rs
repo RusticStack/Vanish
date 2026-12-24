@@ -26,9 +26,10 @@ impl Call<'_> {
         &self,
         input: Map<String, Value>,
     ) -> Result<BrowserAnswer, ToolError> {
-        let shell = self.reads().await?;
+        let shell = self.chat().await?;
         let settings = self.env().settings.settings();
-        let Some(browser) = browser_for(&*self.mcp.host, &settings, &shell.project_id) else {
+        let browser = browser_for(&*self.mcp.host, &settings, &shell.project_id);
+        let (Some(browser), Some(origin)) = (browser, self.caller.asker.chat()) else {
             let error = PreviewAutomationUnavailableError {
                 tag: lit::PreviewAutomationUnavailableError,
                 capability: lit::Preview,
@@ -40,8 +41,6 @@ impl Call<'_> {
             return Err(ToolError::Text(error.to_string()));
         };
         let input = Value::Object(input);
-        Ok(browser
-            .call(&self.caller.origin, &self.tool.name, input)
-            .await)
+        Ok(browser.call(origin, &self.tool.name, input).await)
     }
 }

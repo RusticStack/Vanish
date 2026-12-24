@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use vanish_contracts::{
     OrchestrationV2Actor, OrchestrationV2CreationSource, OrchestrationV2ThreadLaunchError,
-    OrchestrationV2ThreadLaunchInput, OrchestrationV2ThreadLaunchInputWorkspaceStrategy as Strategy,
+    OrchestrationV2ThreadLaunchInput,
+    OrchestrationV2ThreadLaunchInputWorkspaceStrategy as Strategy,
     OrchestrationV2ThreadLaunchResult, lit,
 };
 use vanish_core::dispatch::launch::{InitialMessage, LaunchError, LaunchInput};
@@ -29,51 +30,56 @@ async fn start(
     server: &Server,
     input: OrchestrationV2ThreadLaunchInput,
 ) -> Result<OrchestrationV2ThreadLaunchResult, IntakeError> {
-    let checks = matches!(&input.workspace_strategy, Strategy::Worktree(new) if new.base_ref.is_none());
+    let checks =
+        matches!(&input.workspace_strategy, Strategy::Worktree(new) if new.base_ref.is_none());
     let project_check_started_at = checks.then(iso_now);
     let launches = &server.intake.launches;
     let workspace_strategy = launches.resolve_client_workspace_strategy(&input).await?;
     launches
-        .check_worktree_base(&input.project_id, &workspace_strategy, Some(&input.command_id))
+        .check_worktree_base(
+            &input.project_id,
+            &workspace_strategy,
+            Some(&input.command_id),
+        )
         .await?;
     let launched = server
         .intake
         .launch(LaunchInput {
-                command_id: input.command_id,
-                thread_id: input.thread_id,
-                reuse_existing_thread: input.reuse_existing_thread == Some(true),
-                project_check_started_at,
-                project_id: input.project_id,
-                title: input.title,
-                review_pull_request: None,
-                generate_title: input.generate_title == Some(true),
-                title_renamed: false,
-                model_selection: input.model_selection,
-                runtime_mode: input.runtime_mode,
-                interaction_mode: input.interaction_mode,
-                tool_overrides: None,
-                group: input.group,
-                workspace_strategy,
-                initial_message: input.initial_message.map(|message| InitialMessage {
-                    message_id: message.message_id,
-                    scheduled_task_id: None,
-                    sender_thread_id: None,
-                    linked_sender: None,
-                    text: message.text,
-                    attachments: message.attachments,
-                    context: message.context,
-                    output_schema: None,
-                }),
-                imported_native_thread: None,
-                created_by: OrchestrationV2Actor::User,
-                creation_source: input
-                    .creation_source
-                    .unwrap_or(OrchestrationV2CreationSource::Web),
-                link_origin: None,
-                delegated_from: None,
-                launched_from: None,
-                workflow_run: None,
-            })
+            command_id: input.command_id,
+            thread_id: input.thread_id,
+            reuse_existing_thread: input.reuse_existing_thread == Some(true),
+            project_check_started_at,
+            project_id: input.project_id,
+            title: input.title,
+            review_pull_request: None,
+            generate_title: input.generate_title == Some(true),
+            title_renamed: false,
+            model_selection: input.model_selection,
+            runtime_mode: input.runtime_mode,
+            interaction_mode: input.interaction_mode,
+            tool_overrides: None,
+            group: input.group,
+            workspace_strategy,
+            initial_message: input.initial_message.map(|message| InitialMessage {
+                message_id: message.message_id,
+                scheduled_task_id: None,
+                sender_thread_id: None,
+                linked_sender: None,
+                text: message.text,
+                attachments: message.attachments,
+                context: message.context,
+                output_schema: None,
+            }),
+            imported_native_thread: None,
+            created_by: OrchestrationV2Actor::User,
+            creation_source: input
+                .creation_source
+                .unwrap_or(OrchestrationV2CreationSource::Web),
+            link_origin: None,
+            delegated_from: None,
+            launched_from: None,
+            workflow_run: None,
+        })
         .await?;
     let id = launched.thread_id.clone();
     let projection = server

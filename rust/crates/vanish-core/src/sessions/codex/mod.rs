@@ -158,50 +158,6 @@ impl CodexAdapter {
         }
     }
 
-    /// Signs an MCP server of a thread in through Codex: the page to open, or `None` when it is
-    /// connected already. Codex takes the browser's answer itself and then reconnects the server.
-    ///
-    /// # Errors
-    ///
-    /// Fails when no app-server runs or Codex refuses the sign-in.
-    pub async fn mcp_sign_in(
-        &self,
-        native_thread_id: &str,
-        server: &str,
-    ) -> Result<Option<String>, vanish_codex::Error> {
-        let process = self.shared.process.lock().await.clone();
-        let codex = process
-            .and_then(|process| process.codex().ok())
-            .ok_or(vanish_codex::Error::InputEnded)?;
-        // A notice can outlive its problem, as when another client signed the server in.
-        let status = codex
-            .request(
-                "mcpServerStatus/list",
-                serde_json::json!({
-                    "serverName": server,
-                    "threadId": native_thread_id,
-                    "detail": "toolsAndAuthOnly",
-                }),
-            )
-            .await
-            .unwrap_or_default();
-        let connected = status["data"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .any(|entry| entry["runtimeStatus"] == "connected");
-        if connected {
-            return Ok(None);
-        }
-        let login = codex
-            .request(
-                "mcpServer/oauth/login",
-                serde_json::json!({ "name": server, "threadId": native_thread_id }),
-            )
-            .await?;
-        Ok(login["authorizationUrl"].as_str().map(str::to_owned))
-    }
-
     /// The host saw the user stop the command of this item, outside a turn's interrupt.
     pub async fn command_stopped(&self, item_id: String) {
         let process = self.shared.process.lock().await.clone();

@@ -9,6 +9,14 @@ const MOST_SIDE: u32 = 16_384;
 /// Memory for one picture: 32 megapixels of eight bytes.
 const MOST_MEMORY: u64 = 256 * 1024 * 1024;
 
+/// What an image is by its bytes, when the clipboard takes it.
+#[must_use]
+pub fn clipboard_kind(bytes: &[u8]) -> Option<&'static str> {
+    use ImageFormat::{Gif, Jpeg, Png, WebP};
+    let format = image::guess_format(bytes).ok()?;
+    matches!(format, Png | Jpeg | Gif | WebP).then(|| format.to_mime_type())
+}
+
 /// A TIFF as PNG, turned the way it says. The error is the text for the user.
 pub fn from_tiff(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let read = || {

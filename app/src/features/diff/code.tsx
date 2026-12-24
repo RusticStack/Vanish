@@ -39,7 +39,8 @@ export function Code(props: {
   const state = props.shown.state;
   const drawing = computed(() => state().drawing);
   const text = computed(() => (drawing(), rust.text()));
-  const lines = signal<DiffLineRange | null>(null);
+  /** The lines selected on their numbers. */
+  let picked: DiffLineRange | null = null;
   const writing = signal<Quote | null>(null);
   // What is written stays while its lines are out of view.
   const written = signal("");
@@ -98,7 +99,7 @@ export function Code(props: {
     writing.set(quote);
     written.set("");
     view?.setSelectedLines(null);
-    lines.set(null);
+    picked = null;
   };
   const add = (comment: string) => {
     const quote = untracked(draft);
@@ -339,8 +340,12 @@ export function Code(props: {
     };
   };
 
+  // One line waits for the button beside it: a press on a number can also be meant to copy the line.
+  const released = () => {
+    if (picked && picked.end > picked.start) write(picked);
+  };
   return (
-    <View class="min-h-0 min-w-0 flex-1">
+    <View class="min-h-0 min-w-0 flex-1" onTouchEnd={released}>
       <DiffView
         ref={(ref: DiffViewRef) => {
           view = ref;
@@ -371,7 +376,7 @@ export function Code(props: {
             <CommentForm text={written} range={untracked(draft)?.label ?? ""} onCancel={() => writing.set(null)} onQuote={() => add("")} onSubmit={add} />
           </If>
         )}
-        onLineSelectionChange={(event) => lines.set(event.range)}
+        onLineSelectionChange={(event) => (picked = event.range)}
         onScroll={(event) => {
           props.shown.offset = event.offset.y;
         }}

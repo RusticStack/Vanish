@@ -22,7 +22,7 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order", "raw_value"] }
 sha2 = "0.11.0"
 thiserror = "2.0.24"
-tokio = { version = "1.55.0", features = ["fs", "io-util", "macros", "rt", "sync", "time"] }
+tokio = { version = "1.55.0", features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"] }
 tokio-util = "0.7.20"
 tracing = "0.1.45"
 unicode-normalization = "0.1.26"

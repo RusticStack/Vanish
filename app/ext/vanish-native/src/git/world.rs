@@ -126,6 +126,19 @@ pub fn previous(
     })
 }
 
+/// The folder of every project of a server.
+pub fn project_folders(server: &ServerKey) -> Vec<String> {
+    match live::client() {
+        Some(client) => client.server(server).map_or_else(Vec::new, |server| {
+            let projects = server.chats.projects.values();
+            projects
+                .map(|project| project.workspace_root.clone())
+                .collect()
+        }),
+        None => invented::project_folders(server),
+    }
+}
+
 /// The worktree nobody uses once this chat is gone.
 pub fn left(server: &ServerKey, thread: &str) -> Option<String> {
     let id = chat(server, thread)?.project;
@@ -137,15 +150,7 @@ pub fn left(server: &ServerKey, thread: &str) -> Option<String> {
     if project(server, &id)?.scratch || cleans_up() == Some(true) {
         return None;
     }
-    let folders: Vec<String> = match live::client() {
-        Some(client) => client.server(server).map_or_else(Vec::new, |server| {
-            let projects = server.chats.projects.values();
-            projects
-                .map(|project| project.workspace_root.clone())
-                .collect()
-        }),
-        None => invented::project_folders(server),
-    };
+    let folders = project_folders(server);
     let folders: Vec<&str> = folders.iter().map(String::as_str).collect();
     with_used(server, |chats| {
         worktree::left(chats, &folders, thread).map(Into::into)

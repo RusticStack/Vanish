@@ -54,6 +54,8 @@ pub enum ProviderErrorKind {
     InterruptTimeout,
     RuntimeRequestResponse,
     EventStream,
+    /// A sign-in to one of the program's MCP servers. The text is for the user.
+    McpSignIn,
     Protocol,
     SessionStopped,
 }
@@ -82,6 +84,7 @@ impl ProviderErrorKind {
             Self::InterruptTimeout => "ProviderAdapterInterruptTimeoutError",
             Self::RuntimeRequestResponse => "ProviderAdapterRuntimeRequestResponseError",
             Self::EventStream => "ProviderAdapterEventStreamError",
+            Self::McpSignIn => "ProviderMcpSignInError",
             Self::Protocol => "ProviderAdapterProtocolError",
             Self::SessionStopped => "ProviderAdapterSessionStoppedError",
         }
@@ -377,6 +380,29 @@ pub trait ProviderSession: Send + Sync {
         Box::pin(async { None })
     }
 
+    /// Starts the program's own sign-in to one of its MCP servers: the page to approve it on, or
+    /// `None` when the server needs none any more.
+    fn start_mcp_sign_in(&self, server: String) -> BoxFuture<'_, ProviderResult<Option<String>>> {
+        let _ = server;
+        no_mcp_sign_in()
+    }
+
+    /// Gives the program the address that page sent the browser to.
+    fn complete_mcp_sign_in(
+        &self,
+        server: String,
+        callback_url: String,
+    ) -> BoxFuture<'_, ProviderResult<()>> {
+        let _ = (server, callback_url);
+        no_mcp_sign_in()
+    }
+
+    /// Lets the program connect again to a server that refused it before.
+    fn reconnect_mcp_server(&self, server: String) -> BoxFuture<'_, ProviderResult<()>> {
+        let _ = server;
+        no_mcp_sign_in()
+    }
+
     fn background_tasks_end_with_process(&self) -> bool {
         false
     }
@@ -416,6 +442,15 @@ pub trait ProviderSession: Send + Sync {
 
 fn done<'a, T: Send + 'a>(value: T) -> BoxFuture<'a, ProviderResult<T>> {
     Box::pin(async { Ok(value) })
+}
+
+fn no_mcp_sign_in<'a, T: Send + 'a>() -> BoxFuture<'a, ProviderResult<T>> {
+    Box::pin(async {
+        Err(ProviderError::new(
+            ProviderErrorKind::McpSignIn,
+            "This agent can't sign MCP servers in from Vanish.",
+        ))
+    })
 }
 
 fn unsupported<'a, T: Send + 'a>(

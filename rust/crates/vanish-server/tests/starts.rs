@@ -36,14 +36,26 @@ fn wait<T>(what: &str, look: impl Fn() -> Option<T>) -> T {
 }
 
 fn runs(peer: &Peer, thread: &str) -> Value {
-    let chat = peer.call::<m::GetThreadProjection>(json!({ "threadId": thread })).unwrap();
+    let chat = peer
+        .call::<m::GetThreadProjection>(json!({ "threadId": thread }))
+        .unwrap();
     chat["runs"].clone()
 }
 
 fn git(folder: &Path, arguments: &[&str]) {
-    let who = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"];
+    let who = [
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+    ];
     let mut git = std::process::Command::new("git");
-    let done = git.current_dir(folder).args(who).args(arguments).output().unwrap();
+    let done = git
+        .current_dir(folder)
+        .args(who)
+        .args(arguments)
+        .output()
+        .unwrap();
     assert!(done.status.success(), "{done:?}");
 }
 
@@ -97,7 +109,10 @@ fn a_worktree_runs_its_setup_script_before_the_agent_and_its_settle_script_at_th
     let input = json!({ "threadId": "thread-one" });
     let chat = peer.call::<m::GetThreadProjection>(input).unwrap();
     let worktree = Path::new(chat["thread"]["worktreePath"].as_str().unwrap());
-    assert!(worktree.join("prepared.txt").exists(), "the agent did not wait");
+    assert!(
+        worktree.join("prepared.txt").exists(),
+        "the agent did not wait"
+    );
     assert!(!project.join("prepared.txt").exists());
 
     assert!(!worktree.join("settled.txt").exists());
@@ -107,7 +122,9 @@ fn a_worktree_runs_its_setup_script_before_the_agent_and_its_settle_script_at_th
         "threadId": "thread-one",
     }))
     .unwrap();
-    wait("the settle script does not run", || worktree.join("settled.txt").exists().then_some(()));
+    wait("the settle script does not run", || {
+        worktree.join("settled.txt").exists().then_some(())
+    });
     program.end();
 }
 
@@ -132,7 +149,8 @@ fn a_scheduled_task_starts_a_chat() {
         .unwrap();
     let id = &made["task"]["id"];
     assert!(id.is_string(), "{made}");
-    peer.call::<m::ScheduledTasksRunNow>(json!({ "id": id })).unwrap();
+    peer.call::<m::ScheduledTasksRunNow>(json!({ "id": id }))
+        .unwrap();
     let chat = wait("the task starts no chat", || {
         let server = peer.client.server(&peer.key)?;
         Some(server.chats.threads.keys().next()?.to_string())
@@ -170,7 +188,10 @@ fn a_webhook_starts_a_chat_for_a_caller_who_only_knows_its_address() {
     let (hook, _) = path.rsplit_once('/').unwrap();
     let wrong = error(program.http("POST", &format!("{hook}/wrong"), ""));
     assert_eq!(wrong.0, 404);
-    assert_eq!(wrong, error(program.http("POST", "/api/hooks/nothing/wrong", "")));
+    assert_eq!(
+        wrong,
+        error(program.http("POST", "/api/hooks/nothing/wrong", ""))
+    );
     let large = error(program.http("POST", path, "Content-Length: 99000000\r\n"));
     assert_eq!(large.0, 413, "{large:?}");
     assert_eq!(program.http("GET", path, "").0, 403);
@@ -214,7 +235,10 @@ fn the_app_learns_what_stops_when_it_quits() {
     {
         command["threadId"] = json!("thread-one");
         command["commandId"] = json!(format!("command:pull-{number}"));
-        command.as_object_mut().unwrap().extend(pull.as_object().unwrap().clone());
+        command
+            .as_object_mut()
+            .unwrap()
+            .extend(pull.as_object().unwrap().clone());
         peer.call::<m::DispatchCommand>(command).unwrap();
     }
     peer.call::<m::ScheduledTasksUpsert>(json!({
@@ -236,7 +260,9 @@ fn the_app_learns_what_stops_when_it_quits() {
     }
     assert_eq!(effects(&peer), expected);
     phone.client.remove_server(phone.key.clone());
-    wait("the phone stays connected", || (effects(&peer)["devices"] == 0).then_some(()));
+    wait("the phone stays connected", || {
+        (effects(&peer)["devices"] == 0).then_some(())
+    });
     program.end();
 }
 
@@ -253,7 +279,9 @@ fn a_server_that_ends_in_a_turn_leaves_no_turn_that_runs() {
         let input = json!({ "threadId": "thread-one" });
         let chat = peer.call::<m::GetThreadProjection>(input).unwrap();
         let mut items = chat["turnItems"].as_array().unwrap().iter();
-        items.any(|item| item["type"] == "assistant_message").then_some(())
+        items
+            .any(|item| item["type"] == "assistant_message")
+            .then_some(())
     });
     let ended = program.end();
     assert!(ended < Duration::from_secs(8), "took {ended:?} to end");
