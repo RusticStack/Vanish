@@ -93,6 +93,8 @@ export default {
     ],
     fileParallelism: false,
     testTimeout: 60_000,
+    // It would not see a change of scenarios.ts, and it lies in the other checkout.
+    fsModuleCache: false,
     server: { fs: { allow: [repo, here] } },
   },
 };

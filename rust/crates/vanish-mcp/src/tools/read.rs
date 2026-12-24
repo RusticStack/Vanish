@@ -128,7 +128,8 @@ fn pull_requests(links: Option<&Vec<ThreadPullRequestLink>>) -> PullRequests {
         let at = link
             .snapshot
             .as_ref()
-            .map_or(&link.linked_at, |known| &known.updated_at);
+            .and_then(|known| known.updated_at.as_ref())
+            .unwrap_or(&link.linked_at);
         at.parse::<DateTimeUtc>().ok()
     };
     open.sort_by_key(|link| std::cmp::Reverse((link.watch.is_some(), updated(link))));
@@ -552,14 +553,14 @@ fn records(
     let runs: Vec<Run> = view.bodies(
         "runs",
         "SELECT body FROM runs WHERE thread_id = ?1 ORDER BY ordinal DESC LIMIT ?2",
-        (id.as_str(), limit),
+        (id.as_str(), i64::try_from(limit).unwrap_or(i64::MAX)),
     )?;
     let turns = if runs.is_empty() {
         Vec::new()
     } else {
         view.provider_turns(id)?.to_vec()
     };
-    let run_count = conn.query_row(
+    let run_count: i64 = conn.query_row(
         "SELECT count(*) FROM runs WHERE thread_id = ?1",
         [id.as_str()],
         |row| row.get(0),
@@ -573,7 +574,7 @@ fn records(
             _ => None,
         };
         let message = match message {
-            Some(message) => view.message(&row.source_thread_id, message)?,
+            Some(message) => view.message(message)?,
             None => None,
         };
         rows.push(Entry {
@@ -597,7 +598,7 @@ fn records(
             })
             .collect(),
         runs,
-        run_count,
+        run_count: run_count.unsigned_abs(),
         waiting_run: view
             .live_runs(id)?
             .into_iter()

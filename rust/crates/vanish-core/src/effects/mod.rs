@@ -21,6 +21,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use vanish_git::Git;
+use vanish_contracts::{ModelSelection, OrchestrationV2AppThread};
 use vanish_git::checkpoint::Checkpoints;
 
 pub use checkpoint::nested_paths as nested_checkpoint_paths;
@@ -34,7 +35,8 @@ pub use worker::{Failure, LaunchSlot};
 use crate::Env;
 use crate::dispatch::CommandSink;
 use crate::model::{
-    BoxFuture, Command, Effect, EffectLane, EffectRequest, Error, ResolveRuntimePolicy,
+    BoxFuture, Command, Effect, EffectLane, EffectRequest, Error, PolicyInput, ProjectRecord,
+    ResolveRuntimePolicy, RuntimePolicy,
 };
 use crate::sessions::Sessions;
 
@@ -124,6 +126,31 @@ impl Effects {
         }
         .run(lane_limits)
         .await
+    }
+
+    /// The runtime policy of a thread. It looks at folders and may run git or read the store
+    /// itself, so it runs on a thread of its own and never inside a read of the store.
+    async fn runtime_policy(
+        &self,
+        thread: OrchestrationV2AppThread,
+        model_selection: ModelSelection,
+        project: Option<ProjectRecord>,
+    ) -> Result<RuntimePolicy, Error> {
+        let policy = Arc::clone(&self.inner.policy);
+        let thread_id = thread.id.clone();
+        tokio::task::spawn_blocking(move || {
+            policy.resolve(PolicyInput {
+                thread: &thread,
+                model_selection: &model_selection,
+                project: project.as_ref(),
+                include_workspace: true,
+            })
+        })
+        .await
+        .map_err(|error| Error::Projection {
+            thread_id,
+            cause: Some(error.to_string()),
+        })?
     }
 
     /// How often a lane looked for work: unchanged while the server is idle.

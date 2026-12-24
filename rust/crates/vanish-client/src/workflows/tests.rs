@@ -342,7 +342,7 @@ fn a_question_keeps_what_it_can_read() {
         ],
         "data": { "body": "# Hello" },
     });
-    let of = asked("r", "merge-it", 0, &json!({ "request": request, "thread": { "threadId": "t" } }));
+    let of = asked("r", "merge-it", 0, &json!({ "request": request, "thread": { "threadId": "t", "environmentId": null } }));
     let board = board(&[run("r", &json!({}))], &[of]);
     let question = board.questions("r").next().unwrap();
     assert_eq!(question.title, "merge-it");

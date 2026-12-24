@@ -8,10 +8,10 @@ use vanish_contracts::{
     OrchestratorMcpCapabilitiesResultFeatures, OrchestratorMcpFailureCode as Code,
     OrchestratorMcpModelOption, OrchestratorMcpProviderCapability,
     OrchestratorMcpProviderCapabilityModelsItem, OrchestratorMcpTarget, ProviderInstanceId,
-    ProviderModelPreferences, ProviderOptionDescriptor, ProviderOptionSelection,
-    ProviderOptionSelectionValue as OptionValue, ProviderOptionSelections, RuntimeMode,
-    ServerProvider, ServerProviderAuthStatus as AuthStatus, ServerProviderAvailability,
-    ServerProviderModel, ServerProviderState, ServerSettings, lit,
+    ProviderOptionDescriptor, ProviderOptionSelection, ProviderOptionSelectionValue as OptionValue,
+    ProviderOptionSelections, RuntimeMode, ServerProvider, ServerProviderAuthStatus as AuthStatus,
+    ServerProviderAvailability, ServerProviderModel, ServerProviderState, ServerSettings,
+    ServerSettingsFullWireProviderModelPreferencesValue as ProviderModelPreferences, lit,
 };
 use vanish_core::threads::instance_enabled;
 
@@ -58,7 +58,7 @@ pub(crate) fn all_descriptors(provider: &ServerProvider) -> Vec<ProviderOptionDe
         .collect()
 }
 
-fn selections(selection: &ModelSelection) -> &[ProviderOptionSelection] {
+pub(crate) fn selections(selection: &ModelSelection) -> &[ProviderOptionSelection] {
     selection.options.as_ref().map_or(&[], |options| &options.0)
 }
 

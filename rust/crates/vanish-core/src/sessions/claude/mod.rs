@@ -165,9 +165,9 @@ impl ClaudeAdapter {
         };
         let recorded = request.provider_thread.as_deref().and_then(native_of);
         let mut persisted = false;
-        if let (true, Some(native_id), Some(cwd)) =
-            (request.resume_from_session.is_some(), &recorded, &cwd)
-        {
+        // An imported chat brings the program's conversation without a session record of ours.
+        let resumes = request.resume_from_session.is_some() || request.imported_native_session;
+        if let (true, Some(native_id), Some(cwd)) = (resumes, &recorded, &cwd) {
             persisted = self
                 .has_conversation(native_id, cwd, request.imported_native_session)
                 .await?;

@@ -87,7 +87,7 @@ fn from_answer(file: &AnswerFile) -> ChatAttachment {
 fn to_answer(attachment: ChatAttachment) -> Option<AnswerFile> {
     match attachment {
         ChatAttachment::Image(image) => Some(AnswerFile::Image(image)),
-        ChatAttachment::File(file) => Some(AnswerFile::File(*file)),
+        ChatAttachment::File(file) => Some(AnswerFile::File(file)),
         ChatAttachment::Unknown(_) => None,
     }
 }
