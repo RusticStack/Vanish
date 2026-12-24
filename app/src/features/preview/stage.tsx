@@ -30,7 +30,7 @@ export function usePage(): Page {
 export function ControlBar(props: { page: Page }) {
   const state = () => props.page.state();
   const text = () => {
-    if (state().link !== "live") return "Connecting…";
+    if (state().link !== "live" || !state().controller) return "Connecting…";
     if (!state().canOperate) return "Read-only";
     switch (state().controller) {
       case "you":

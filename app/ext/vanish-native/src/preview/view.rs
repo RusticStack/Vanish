@@ -1157,6 +1157,7 @@ pub fn BrowserPageView(
         .on_wheel(move |event: &WheelEvent| wheel.wheel(event));
 
     // The keyboard goes to a small view at the last click, where input methods show their window.
+    // It lies under the page: to one the pointer can never reach, Windows gives no keyboard.
     let (down, up, typed, blur) = (on(), on(), on(), on());
     let caret = view.caret;
     let keys = nsh_core::prelude::view()
@@ -1166,7 +1167,6 @@ pub fn BrowserPageView(
         .top(move || Length::from(Points(caret.get().1)))
         .w(Points(1.0))
         .h(Points(16.0))
-        .pointer_events(PointerEvents::None)
         .focusable(true)
         .capture_keys(page_keys())
         .label("Browser page")
@@ -1179,8 +1179,8 @@ pub fn BrowserPageView(
 
     nsh_core::prelude::view()
         .overflow_hidden()
-        .child(screen)
         .child(keys)
+        .child(screen)
 }
 
 #[cfg(test)]
