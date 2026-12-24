@@ -1,4 +1,6 @@
 // What ext/vanish-native/src/settings*.rs gives TSX. Keep it in step with the Rust side.
+import type { SidebarGrouping, SidebarGroupingRule } from "./sidebar";
+
 export interface SettingsScope { server?: string | null; project?: string | null }
 export type ValueSource = "builtIn" | "server" | "projectFile" | "project";
 export type SaveStage = "saved" | "saving" | "waiting" | "failed";
@@ -190,6 +192,10 @@ export interface ServerInfoModule {
 export type MarkKind = "lucide" | "emoji" | "monogram";
 export interface ChosenMark { kind: MarkKind; value: string; color?: string | null }
 export interface ProjectInfo { title: string; path: string; mark?: ChosenMark | null; /** A picture file in the project, when one was chosen. */ file?: string | null; /** The address of the picture that shows. */ picture?: string | null; pinned: boolean; archived: boolean; threads: number }
+/** One of the folders a project is in. The same repository can be a project on several servers. */
+export interface ProjectCheckout { server: string; project: string; path: string; /** What a grouping rule names it by. */ checkout: string; threads: number }
+/** A project as the sidebar shows it: one entry for all its checkouts. */
+export interface ProjectGroup { title: string; pinned: boolean; archived: boolean; /** The one that stands for them comes first. */ checkouts: ProjectCheckout[] }
 export interface ProjectFolder { path: string; /** Short, below the project's own folder. */ shown: string; name: string; state: "git" | "plain" | "missing"; /** Found inside the project: there as long as it is on the disk. */ fixed: boolean; /** Named in the project's workspace file, not added yet. */ offered: boolean }
 export interface LayoutCommand { kind: "create" | "remove"; title: string; about: string; command: string; approved: boolean }
 export interface PictureFile { path: string; name: string }
@@ -197,6 +203,8 @@ export interface FolderChoices { folders: { name: string; path: string }[]; up?:
 export interface ProjectDetailsModule {
   now(server: string, project: string): ProjectInfo | null;
   onChange(server: string, project: string, listener: (details: ProjectInfo | null) => void): () => void;
+  /** The project with all its checkouts, by the grouping of the sidebar. */
+  group(server: string, project: string, all: SidebarGrouping, rules: SidebarGroupingRule[]): ProjectGroup | null;
   rename(server: string, project: string, title: string): Promise<void>;
   /** Null: the picture the project brings along, or its letters. */
   setMark(server: string, project: string, mark: ChosenMark | null): Promise<void>;

@@ -17,6 +17,10 @@ test("the search finds a setting by its other words, opens its page and points i
   await app.waitFor("role:switch[Keep awake while agents work]");
   await app.type("label:Search settings", "no such thing");
   await app.waitFor("No settings found");
+  await app.clear("label:Search settings");
+  await app.type("label:Search settings", "diff toggle");
+  await app.press("role:button[Shortcuts for “diff toggle”, Keybindings]");
+  await app.waitUntil(() => app.value("label:Search keybindings") === "diff toggle");
   await app.press("label:Clear settings search");
   await app.waitFor("role:button[Appearance]");
 });
@@ -95,6 +99,8 @@ test("a damaged settings file is named where its settings are", async () => {
   await app.waitFor("C:\\Users\\sam\\.vanish\\userdata\\settings.json: expected value at line 3 column 5");
   await app.openWithUrl("vanish://settings/providers");
   await app.waitFor("role:button[Open file]");
+  await app.press("role:button[Back]");
+  await app.waitFor("text:/ is damaged$/");
 });
 
 test("GitHub: not installed, not signed in, then signed in", async () => {

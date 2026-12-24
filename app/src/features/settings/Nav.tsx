@@ -3,6 +3,7 @@ import { computed, effect, keymap, Scroll, signal, Text, untracked, View, cleanu
 import { navigate, route, settingsDetails, settingsLabel, settingsNav, type SettingsPage } from "../../shell/api";
 import { Button, editableFocus, Icon, Kbd, ListRow, SearchInput, SectionHeader } from "../../ui";
 import type { Place } from "./catalogue/pages";
+import { keybindingSearch } from "./keybindings/search";
 import { reveal } from "./reveal";
 import { searchSettings } from "./search";
 
@@ -75,6 +76,7 @@ export function SettingsNav() {
     active.set(0);
   };
   const open = (place: Place) => {
+    if (place.search) keybindingSearch.set(place.search);
     if (place.id) reveal(place.page, place.id);
     else navigate({ name: "settings", page: place.page });
   };
@@ -135,7 +137,7 @@ export function SettingsNav() {
               No settings found
             </Text>
           </If>
-          <Each of={results()} key={(place) => `${place.page}/${place.id ?? ""}`}>
+          <Each of={results()} key={(place) => `${place.page}/${place.title}`}>
             {(place, index) => <Result place={place()} active={index() === at()} onPress={() => open(place())} />}
           </Each>
         </If>

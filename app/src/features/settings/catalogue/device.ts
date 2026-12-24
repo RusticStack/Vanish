@@ -52,6 +52,14 @@ export const general = page("general", [
         device: "sidebarProjectGroupingMode",
       },
       {
+        id: "navigation-entries",
+        title: "Usage in the sidebar",
+        description: "Show the button at the bottom of the sidebar that opens Usage. The command palette opens it too.",
+        terms: "navigation entries links hide show limits",
+        kind: "switch",
+        device: "usageInSidebar",
+      },
+      {
         id: "project-order",
         title: "Project order",
         description: "Choose how projects are ordered in the sidebar's project picker and the command palette.",

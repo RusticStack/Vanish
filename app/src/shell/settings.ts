@@ -1,7 +1,7 @@
 // Settings of this device, kept in the app's own storage. Server settings are not here.
 import { signal, Storage, untracked } from "nsh";
 import { onPhone } from "../ui/form";
-import type { BrowserAppearance, BrowserProfileRow, BrowserSearch, BrowserSize } from "vanish-native";
+import type { BrowserAppearance, BrowserProfileRow, BrowserSearch, BrowserSize, SidebarGroupingRule } from "vanish-native";
 
 export interface DeviceSettings {
   sidebarOpen: boolean;
@@ -26,7 +26,10 @@ export interface DeviceSettings {
   noticeSound: boolean;
   inAppNotificationsEnabled: boolean;
   sidebarProjectGroupingMode: "repository" | "repository_path" | "separate";
+  /** For single checkouts, in place of the mode. */
+  sidebarProjectGroupingRules: readonly SidebarGroupingRule[];
   sidebarProjectSortOrder: "updated_at" | "created_at" | "manual";
+  usageInSidebar: boolean;
   sidebarWorkingShelfEnabled: boolean;
   confirmThreadUnpin: boolean;
   confirmThreadArchive: boolean;
@@ -107,7 +110,9 @@ export const deviceDefaults: DeviceSettings = {
   noticeSound: true,
   inAppNotificationsEnabled: false,
   sidebarProjectGroupingMode: "repository",
+  sidebarProjectGroupingRules: [],
   sidebarProjectSortOrder: "updated_at",
+  usageInSidebar: true,
   sidebarWorkingShelfEnabled: true,
   confirmThreadUnpin: false,
   confirmThreadArchive: false,
