@@ -16,6 +16,7 @@ pub mod message;
 mod modes;
 mod options;
 mod session;
+pub mod status;
 mod tools;
 pub mod transcripts;
 mod translate;

@@ -14,6 +14,7 @@ use vanish_contracts::{
 
 use super::Decision;
 use super::items::TurnItemExt;
+use crate::store::apply::touch_thread;
 use crate::model::{
     DomainEvent, EffectCancellation, EffectRequest, Error, EventBody, EventExt, EventMeta, IdRequest,
     PendingEffect, Plan,
@@ -196,19 +197,27 @@ impl<'a> PlanBuilder<'a> {
         &self,
         thread_id: &ThreadId,
     ) -> Result<Option<Rc<OrchestrationV2AppThread>>, Error> {
-        let planned = self.plan.events.iter().rev().find_map(|event| match event {
+        let events = &self.plan.events;
+        let planned = events.iter().enumerate().rev().find_map(|(at, event)| match event {
             DomainEvent::ThreadCreated(event) if event.payload.id == *thread_id => {
-                Some(&event.payload)
+                Some((at + 1, &event.payload))
             }
             DomainEvent::ThreadArchived(event) if event.payload.id == *thread_id => {
-                Some(&event.payload)
+                Some((at + 1, &event.payload))
             }
             _ => None,
         });
-        match planned {
-            Some(thread) => Ok(Some(Rc::new(thread.clone()))),
-            None => self.decision.view.thread(thread_id),
+        let (from, thread) = match planned {
+            Some((from, thread)) => (from, Some(Rc::new(thread.clone()))),
+            None => (0, self.decision.view.thread(thread_id)?),
+        };
+        let Some(mut thread) = thread else {
+            return Ok(None);
+        };
+        for event in events.iter().skip(from).filter(|event| event.event_thread_id() == thread_id) {
+            touch_thread(Rc::make_mut(&mut thread), event);
         }
+        Ok(Some(thread))
     }
 
     planned!(runs: OrchestrationV2Run, runs, RunCreated | RunUpdated);
@@ -225,8 +234,22 @@ impl<'a> PlanBuilder<'a> {
         keep: &[&RunId],
     ) -> Result<Vec<OrchestrationV2Run>, Error> {
         let stored = self.decision.view.run_window(thread_id, keep)?;
-        Ok(overlay(
-            &stored,
+        Ok(self.with_planned_runs(thread_id, &stored))
+    }
+
+    /// [`View::live_runs`](super::View::live_runs) with the planned runs.
+    pub fn live_runs(&self, thread_id: &ThreadId) -> Result<Vec<OrchestrationV2Run>, Error> {
+        let stored = self.decision.view.live_runs(thread_id)?;
+        Ok(self.with_planned_runs(thread_id, &stored))
+    }
+
+    fn with_planned_runs(
+        &self,
+        thread_id: &ThreadId,
+        stored: &[OrchestrationV2Run],
+    ) -> Vec<OrchestrationV2Run> {
+        overlay(
+            stored,
             self.plan.events.iter().filter_map(|event| match event {
                 DomainEvent::RunCreated(event) if event.thread_id == *thread_id => {
                     Some(event.payload.clone())
@@ -237,7 +260,7 @@ impl<'a> PlanBuilder<'a> {
                 _ => None,
             }),
             |a, b| a.id == b.id,
-        ))
+        )
     }
 
     /// A message as the planned events leave it.

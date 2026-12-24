@@ -1,0 +1,32 @@
+// The state of a thread's pull request, wherever the thread is shown. It opens GitHub.
+import { openUrl } from "nsh";
+import { Badge, toast, type BadgeVariant } from "../ui";
+import type { PullRequestState } from "./client";
+
+function shown(pullRequest: PullRequestState): { variant: BadgeVariant; words: string } {
+  if (pullRequest.state === "merged") return { variant: "info", words: "merged" };
+  if (pullRequest.state === "closed") return { variant: "outline", words: "closed" };
+  const open = pullRequest.state === "draft" ? "draft" : "open";
+  if (pullRequest.checks === "failing") return { variant: "error", words: `${open}, checks failing` };
+  if (pullRequest.checks === "pending") return { variant: "warning", words: `${open}, checks running` };
+  if (pullRequest.state === "draft") return { variant: "secondary", words: "draft" };
+  return { variant: "success", words: pullRequest.checks === "passing" ? "open, checks passed" : "open" };
+}
+
+export async function openPullRequest(pullRequest: PullRequestState) {
+  // The address comes from the server: only a web page is opened.
+  const opened = /^https:\/\/[^\s]+$/.test(pullRequest.url) && (await openUrl(pullRequest.url).catch(() => ({ opened: false }))).opened;
+  if (!opened) toast({ type: "error", title: "Could not open the pull request" });
+}
+
+export function PullRequestBadge(props: { pullRequest: PullRequestState }) {
+  return (
+    <Badge
+      icon="git-pull-request"
+      label={`#${props.pullRequest.number}`}
+      variant={shown(props.pullRequest).variant}
+      hint={`Pull request #${props.pullRequest.number}, ${shown(props.pullRequest).words}: open on GitHub`}
+      onPress={() => void openPullRequest(props.pullRequest)}
+    />
+  );
+}

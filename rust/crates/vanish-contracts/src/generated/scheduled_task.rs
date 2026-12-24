@@ -57,7 +57,7 @@ Webhook(ScheduledTaskScheduleWebhook) = Some("webhook"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskScheduleInterval {
     pub r#type: lit::Interval,
@@ -65,7 +65,7 @@ pub struct ScheduledTaskScheduleInterval {
     pub every_ms: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskScheduleFixedTime {
     pub r#type: lit::FixedTime,
@@ -79,7 +79,7 @@ pub struct ScheduledTaskScheduleFixedTime {
     pub weekdays: Option<Vec<u64>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskScheduleOnce {
     pub r#type: lit::Once,
@@ -87,7 +87,7 @@ pub struct ScheduledTaskScheduleOnce {
     pub run_at: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskScheduleWebhook {
     pub r#type: lit::Webhook,
@@ -103,7 +103,7 @@ pub struct ScheduledTaskScheduleWebhook {
     pub filters: Option<Vec<ScheduledTaskWebhookFilter>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskWebhookSignature {
     #[serde(deserialize_with = "de_string_3")]
@@ -119,7 +119,7 @@ Base64 = "base64",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskScheduleWebhookDedupe {
     #[serde(
@@ -150,7 +150,7 @@ Exists(ScheduledTaskWebhookFilterExists) = Some("exists"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskWebhookFilterEquals {
     #[serde(deserialize_with = "de_string_4")]
@@ -167,7 +167,7 @@ StartsWith = "startsWith",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskWebhookFilterIn {
     #[serde(deserialize_with = "de_string_4")]
@@ -177,7 +177,7 @@ pub struct ScheduledTaskWebhookFilterIn {
     pub value: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskWebhookFilterExists {
     #[serde(deserialize_with = "de_string_4")]
@@ -194,7 +194,7 @@ Webhook(Box<ScheduledTaskUpsertScheduleWebhook>) = Some("webhook"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskUpsertScheduleInterval {
     pub r#type: lit::Interval,
@@ -202,7 +202,7 @@ pub struct ScheduledTaskUpsertScheduleInterval {
     pub every_ms: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskUpsertScheduleWebhook {
     pub r#type: lit::Webhook,
@@ -222,7 +222,7 @@ pub struct ScheduledTaskUpsertScheduleWebhook {
     pub filters: Option<Vec<ScheduledTaskUpsertWebhookFilter>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskUpsertScheduleWebhookSignature {
     #[serde(deserialize_with = "de_string_3")]
@@ -247,7 +247,7 @@ Exists(ScheduledTaskUpsertWebhookFilterExists) = Some("exists"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskUpsertWebhookFilterEquals {
     #[serde(deserialize_with = "de_string_5")]
@@ -256,7 +256,7 @@ pub struct ScheduledTaskUpsertWebhookFilterEquals {
     pub value: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskUpsertWebhookFilterIn {
     #[serde(deserialize_with = "de_string_5")]
@@ -266,7 +266,7 @@ pub struct ScheduledTaskUpsertWebhookFilterIn {
     pub value: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskUpsertWebhookFilterExists {
     #[serde(deserialize_with = "de_string_5")]
@@ -274,7 +274,7 @@ pub struct ScheduledTaskUpsertWebhookFilterExists {
     pub op: lit::Exists,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTask {
     pub id: ScheduledTaskId,
@@ -333,7 +333,7 @@ pub struct ScheduledTask {
     pub blocked_by_policy: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskWebhookEndpoint {
     #[serde(deserialize_with = "de_string_3")]
@@ -341,19 +341,15 @@ pub struct ScheduledTaskWebhookEndpoint {
     pub has_secret: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskDeleteInput {
     pub id: ScheduledTaskId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ScheduledTaskDeleteResult {
-    pub id: ScheduledTaskId,
-}
+pub type ScheduledTaskDeleteResult = ScheduledTaskDeleteInput;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskError {
     #[serde(rename = "_tag")]
@@ -369,7 +365,7 @@ pub struct ScheduledTaskError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskGetWebhookDeliveryInput {
     pub id: ScheduledTaskId,
@@ -383,13 +379,13 @@ text_newtype!(
     &[Rule::Trim, Rule::NonBlank]
 );
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskGetWebhookDeliveryResult {
     pub delivery: ScheduledTaskWebhookDelivery,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskWebhookDelivery {
     pub id: ScheduledTaskWebhookDeliveryId,
@@ -416,10 +412,9 @@ pub struct ScheduledTaskWebhookDelivery {
     pub rendered_prompt: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub struct ScheduledTaskListInput {}
+pub type ScheduledTaskListInput = AgentSessionScanInput;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskListResult {
     #[serde(deserialize_with = "de_plain_vec_scheduled_task")]
@@ -432,7 +427,7 @@ pub struct ScheduledTaskListResult {
     pub time_zone: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskListWebhookDeliveriesInput {
     pub id: ScheduledTaskId,
@@ -440,13 +435,13 @@ pub struct ScheduledTaskListWebhookDeliveriesInput {
     pub accept_any_outcome: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskListWebhookDeliveriesResult {
     pub deliveries: Vec<ScheduledTaskWebhookDeliverySummary>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskWebhookDeliverySummary {
     pub id: ScheduledTaskWebhookDeliveryId,
@@ -467,38 +462,26 @@ pub struct ScheduledTaskWebhookDeliverySummary {
     pub error: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskMutationResult {
     pub task: ScheduledTask,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ScheduledTaskRotateWebhookTokenInput {
-    pub id: ScheduledTaskId,
-}
+pub type ScheduledTaskRotateWebhookTokenInput = ScheduledTaskDeleteInput;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ScheduledTaskRunNowInput {
-    pub id: ScheduledTaskId,
-}
+pub type ScheduledTaskRunNowInput = ScheduledTaskDeleteInput;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ScheduledTaskRunNowResult {
-    pub task: ScheduledTask,
-}
+pub type ScheduledTaskRunNowResult = ScheduledTaskMutationResult;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskSetEnabledInput {
     pub id: ScheduledTaskId,
     pub enabled: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduledTaskUpsertInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]

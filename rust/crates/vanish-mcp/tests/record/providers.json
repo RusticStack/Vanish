@@ -1,0 +1,162 @@
+[
+ {
+  "instanceId": "codex",
+  "driver": "codex",
+  "enabled": true,
+  "installed": true,
+  "version": "test",
+  "status": "ready",
+  "auth": {
+   "status": "authenticated"
+  },
+  "checkedAt": "2026-06-17T00:00:00.000Z",
+  "models": [
+   {
+    "slug": "gpt-5.4",
+    "name": "GPT-5.4",
+    "isCustom": false,
+    "capabilities": {
+     "optionDescriptors": [
+      {
+       "id": "reasoningEffort",
+       "label": "Reasoning",
+       "type": "select",
+       "options": [
+        {
+         "id": "low",
+         "label": "Low"
+        },
+        {
+         "id": "medium",
+         "label": "Medium",
+         "isDefault": true
+        },
+        {
+         "id": "high",
+         "label": "High"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "slug": "gpt-5.4-mini",
+    "name": "GPT-5.4 Mini",
+    "isCustom": false,
+    "capabilities": null
+   }
+  ],
+  "slashCommands": [],
+  "skills": []
+ },
+ {
+  "instanceId": "claudeAgent",
+  "driver": "claudeAgent",
+  "displayName": "Claude",
+  "enabled": true,
+  "installed": true,
+  "version": "test",
+  "status": "ready",
+  "auth": {
+   "status": "authenticated"
+  },
+  "checkedAt": "2026-06-17T00:00:00.000Z",
+  "models": [
+   {
+    "slug": "claude-model-0",
+    "name": "Claude Model 0",
+    "isCustom": false,
+    "capabilities": null
+   },
+   {
+    "slug": "claude-model-1",
+    "name": "Claude Model 1",
+    "isCustom": false,
+    "capabilities": null
+   },
+   {
+    "slug": "claude-model-2",
+    "name": "Claude Model 2",
+    "isCustom": false,
+    "capabilities": null
+   },
+   {
+    "slug": "claude-model-3",
+    "name": "Claude Model 3",
+    "isCustom": false,
+    "capabilities": null
+   },
+   {
+    "slug": "claude-model-4",
+    "name": "Claude Model 4",
+    "isCustom": false,
+    "capabilities": null
+   },
+   {
+    "slug": "claude-model-5",
+    "name": "Claude Model 5",
+    "isCustom": false,
+    "capabilities": null
+   },
+   {
+    "slug": "claude-model-6",
+    "name": "Claude Model 6",
+    "isCustom": false,
+    "capabilities": null
+   },
+   {
+    "slug": "claude-model-7",
+    "name": "Claude Model 7",
+    "isCustom": false,
+    "capabilities": null
+   },
+   {
+    "slug": "claude-model-8",
+    "name": "Claude Model 8",
+    "isCustom": false,
+    "capabilities": null
+   },
+   {
+    "slug": "claude-model-9",
+    "name": "Claude Model 9",
+    "isCustom": false,
+    "capabilities": null
+   }
+  ],
+  "slashCommands": [],
+  "skills": []
+ },
+ {
+  "instanceId": "claude_off",
+  "driver": "claudeAgent",
+  "displayName": "Claude off",
+  "enabled": false,
+  "installed": true,
+  "version": "test",
+  "status": "disabled",
+  "auth": {
+   "status": "unknown"
+  },
+  "checkedAt": "2026-06-17T00:00:00.000Z",
+  "models": [],
+  "slashCommands": [],
+  "skills": []
+ },
+ {
+  "instanceId": "antigravity",
+  "driver": "antigravity",
+  "enabled": true,
+  "installed": false,
+  "version": null,
+  "status": "error",
+  "auth": {
+   "status": "unknown"
+  },
+  "message": "agy is not installed.",
+  "checkedAt": "2026-06-17T00:00:00.000Z",
+  "models": [],
+  "slashCommands": [],
+  "skills": []
+ }
+]

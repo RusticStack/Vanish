@@ -1,0 +1,585 @@
+//! The sidebar's rows (`Sidebar.tsx`, `SidebarThreadGroup.tsx`).
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use crate::contracts::{
+    OrchestrationV2PendingBackgroundTask as BackgroundTask, ProjectIconOverride,
+};
+use crate::{Id, ServerSnapshot, SyncStatus};
+
+use super::model::{
+    DraftRow, Empty, FolderRow, Folders, GroupRow, List, ListOptions, Look, Millis, MoreRow, Row,
+    RowBody, RowStatus, Section, ShelfRow, ThreadRow,
+};
+use super::projects::Directory;
+use super::sections::{Sections, soonest};
+use super::thread::Thread;
+use super::world::{Index, World};
+use super::{pull_requests, status};
+
+/// How many threads of a folder show before "Show more".
+const FOLDER_PREVIEW: usize = 6;
+const EARLIER_ACCOUNTS: usize = 2;
+
+/// The rows of the sidebar, from top to bottom.
+///
+/// Runs on every change: it reads the records in place and builds only the rows that show.
+#[must_use]
+pub fn build(servers: &[ServerSnapshot], options: &ListOptions) -> List {
+    let world = World::new(servers);
+    let directory = Directory::new(servers, &options.hidden_servers, &options.grouping);
+    let scope = directory.scope(&options.scope, &options.grouping);
+    let sections = Sections::new(&world, &directory, scope.as_ref(), options);
+    let mut builder = Builder {
+        world: &world,
+        directory: &directory,
+        options,
+        open: options.open.as_ref().and_then(|open| world.row_of(open)),
+        labels: server_labels(servers),
+        icons: None,
+        rows: Vec::new(),
+        jumps: 0,
+        changes_at: sections.changes_at,
+    };
+    let has_drafts = builder.drafts(scope.as_ref());
+    let folders = options
+        .folders
+        .as_ref()
+        .map(|folders| builder.folders(folders, scope.as_ref(), &sections.active));
+
+    let in_sight = sections.pinned.len()
+        + sections.active.len()
+        + sections.working.len()
+        + sections.snoozed.len();
+    let has_folders = folders.as_ref().is_some_and(|folders| !folders.is_empty());
+    if has_folders || in_sight + sections.settled.len() > 0 {
+        builder.section(Section::Pinned, &sections.pinned, true, &[]);
+        match folders {
+            Some(folders) => folders
+                .into_iter()
+                .for_each(|folder| builder.folder(folder)),
+            None => builder.section(Section::Active, &sections.active, true, &[]),
+        }
+        builder.shelves(&sections);
+    }
+
+    let empty = (!has_drafts
+        && !has_folders
+        && in_sight == 0
+        && (sections.settled.is_empty() || scope.is_some()))
+    .then(|| {
+        if servers.iter().all(is_waiting) {
+            Empty::Loading
+        } else if directory.groups.is_empty() && options.hidden_servers.is_empty() {
+            Empty::NoProjects
+        } else if scope.is_some() {
+            Empty::NoneInScope {
+                settled: !sections.settled.is_empty(),
+            }
+        } else if !options.hidden_servers.is_empty() {
+            Empty::NoneOnServers
+        } else {
+            Empty::NoThreads
+        }
+    });
+    List {
+        rows: builder.rows,
+        empty,
+        changes_at: builder.changes_at,
+    }
+}
+
+/// The name of each server, while there is more than one to tell apart.
+pub(crate) fn server_labels(servers: &[ServerSnapshot]) -> Vec<Option<Arc<str>>> {
+    let label = |server: &ServerSnapshot| server.label.as_str().into();
+    servers
+        .iter()
+        .map(|server| (servers.len() > 1).then(|| label(server)))
+        .collect()
+}
+
+/// Whether a server has not delivered its list, not even one from the last run.
+fn is_waiting(server: &ServerSnapshot) -> bool {
+    matches!(
+        server.chats.status,
+        SyncStatus::Empty | SyncStatus::Synchronizing
+    ) && server.chats.threads.is_empty()
+        && server.chats.projects.is_empty()
+}
+
+struct Builder<'a> {
+    world: &'a World<'a>,
+    directory: &'a Directory<'a>,
+    options: &'a ListOptions,
+    /// The row that stands for the open chat.
+    open: Option<Index>,
+    /// Per server, while there is more than one.
+    labels: Vec<Option<Arc<str>>>,
+    /// The icon of each group. Its threads carry it, and the first that has one speaks for all,
+    /// also from a closed section.
+    icons: Option<HashMap<&'a str, &'a ProjectIconOverride>>,
+    rows: Vec<Row>,
+    jumps: u8,
+    changes_at: Option<Millis>,
+}
+
+/// A project's threads, and which of them show.
+struct Folder {
+    group: usize,
+    collapsed: bool,
+    shown: Vec<Index>,
+    hidden: Vec<Index>,
+    can_show_less: bool,
+}
+
+impl<'a> Builder<'a> {
+    fn push(&mut self, key: impl Into<Arc<str>>, body: RowBody) {
+        const LAST_JUMP: u8 = 9;
+        let has_jump = matches!(body, RowBody::Draft(_) | RowBody::Thread(_));
+        let jump = (has_jump && self.jumps < LAST_JUMP).then(|| {
+            self.jumps += 1;
+            self.jumps
+        });
+        self.rows.push(Row {
+            key: key.into(),
+            jump,
+            body,
+        });
+    }
+
+    fn drafts(&mut self, scope: Option<&HashSet<usize>>) -> bool {
+        let mut drafts: Vec<(&super::Draft, Option<usize>)> = self
+            .options
+            .drafts
+            .iter()
+            .filter(|draft| !self.options.hidden_servers.contains(&draft.server))
+            .map(|draft| {
+                let servers = self.world.servers;
+                let group = draft.project.as_ref().and_then(|project| {
+                    let server = servers
+                        .iter()
+                        .position(|server| server.key == draft.server)?;
+                    let place = servers[server].chats.projects.get_index_of(project)?;
+                    self.directory.group_at((server, place))
+                });
+                (draft, group)
+            })
+            .filter(|(_, group)| {
+                scope.is_none_or(|scope| group.is_some_and(|group| scope.contains(&group)))
+            })
+            .collect();
+        drafts.sort_by_key(|(draft, _)| std::cmp::Reverse(draft.created_at));
+        for (draft, group) in &drafts {
+            let project = group.map(|group| &self.directory.groups[group]);
+            self.push(
+                format!("draft:{}", draft.key),
+                RowBody::Draft(DraftRow {
+                    draft: draft.key.clone(),
+                    server: draft.server.clone(),
+                    project: project
+                        .filter(|project| !project.scratch)
+                        .map(|project| project.key.clone()),
+                    project_id: draft.project.clone(),
+                    preview: draft.preview.clone(),
+                    open: self.options.open_draft.as_ref() == Some(&draft.key),
+                }),
+            );
+        }
+        if !drafts.is_empty() {
+            self.push("divider", RowBody::Divider);
+        }
+        !drafts.is_empty()
+    }
+
+    fn folders(
+        &self,
+        folders: &Folders,
+        scope: Option<&HashSet<usize>>,
+        active: &[Index],
+    ) -> Vec<Folder> {
+        let order = self
+            .directory
+            .ordered(self.world, folders.order, &folders.manual);
+        let mut groups = self.directory.pickable(&order);
+        match scope {
+            Some(scope) => groups.retain(|group| scope.contains(group)),
+            // An archived project keeps a folder for its active threads, below the rest.
+            None => groups.extend(
+                order
+                    .iter()
+                    .filter(|group| self.directory.groups[**group].archived),
+            ),
+        }
+        let mut threads: Vec<Vec<Index>> = vec![Vec::new(); self.directory.groups.len()];
+        for &index in active {
+            if let Some(group) = self.directory.group_of(&self.world.threads[index]) {
+                threads[group].push(index);
+            }
+        }
+        groups
+            .into_iter()
+            .filter_map(|at| {
+                let group = &self.directory.groups[at];
+                let threads = std::mem::take(&mut threads[at]);
+                // One the user pinned or filtered to can start a thread while it has none.
+                let is_kept = scope.is_some() || (group.pinned && !group.archived);
+                if threads.is_empty() && !is_kept {
+                    return None;
+                }
+                let collapsed = folders.collapsed.contains(&group.key);
+                let show_all = !collapsed && folders.shown_all.contains(&group.key);
+                let preview = if collapsed { 0 } else { FOLDER_PREVIEW };
+                let hides =
+                    |(at, index): (usize, &Index)| at >= preview && Some(*index) != self.open;
+                let has_hidden = threads.iter().enumerate().any(hides);
+                let (shown, hidden) = if show_all || !has_hidden {
+                    (threads, Vec::new())
+                } else {
+                    let (hidden, shown): (Vec<_>, Vec<_>) = threads
+                        .iter()
+                        .enumerate()
+                        .partition(|(at, index)| hides((*at, *index)));
+                    let plain = |list: Vec<(usize, &Index)>| {
+                        list.into_iter().map(|(_, index)| *index).collect()
+                    };
+                    (plain(shown), plain(hidden))
+                };
+                Some(Folder {
+                    group: at,
+                    collapsed,
+                    shown,
+                    hidden,
+                    can_show_less: show_all && has_hidden,
+                })
+            })
+            .collect()
+    }
+
+    fn folder(&mut self, folder: Folder) {
+        let group = &self.directory.groups[folder.group];
+        let two_lines = (self.options.folders.as_ref()).is_some_and(|folders| folders.two_lines);
+        let hidden = count(folder.hidden.len());
+        let threads = folder
+            .hidden
+            .iter()
+            .map(|&index| &self.world.threads[index]);
+        self.push(
+            format!("folder:{}", group.key),
+            RowBody::Folder(FolderRow {
+                project: group.key.clone(),
+                title: group.title.clone(),
+                pinned: group.pinned,
+                collapsed: folder.collapsed,
+                hidden,
+                dot: status::dot(threads),
+            }),
+        );
+        let look = if two_lines {
+            Look::FolderTwoLines
+        } else {
+            Look::Folder
+        };
+        for &index in &folder.shown {
+            self.thread(index, Section::Active, look, None);
+        }
+        if folder.can_show_less || (!folder.collapsed && hidden > 0) {
+            self.push(
+                format!("folder:{}:more", group.key),
+                RowBody::More(MoreRow {
+                    project: Some(group.key.clone()),
+                    count: hidden,
+                    less: folder.can_show_less,
+                }),
+            );
+        }
+    }
+
+    fn shelves(&mut self, sections: &Sections) {
+        let options = self.options;
+        let mut first = true;
+        for (section, threads, open) in [
+            (Section::Working, &sections.working, options.working_open),
+            (Section::Snoozed, &sections.snoozed, options.snoozed_open),
+            (Section::Settled, &sections.settled, options.settled_open),
+        ] {
+            // Settled is where a thread is dropped to settle it, so its header always shows.
+            if threads.is_empty() && section != Section::Settled {
+                continue;
+            }
+            let name = name(section);
+            self.push(
+                format!("shelf:{name}"),
+                RowBody::Shelf(ShelfRow {
+                    section,
+                    count: count(threads.len()),
+                    open,
+                    first: std::mem::take(&mut first),
+                }),
+            );
+            if !open {
+                // The open chat stays in sight, so the user can see where they are.
+                let open: Vec<Index> = self
+                    .open
+                    .filter(|open| threads.contains(open))
+                    .into_iter()
+                    .collect();
+                self.section(section, &open, false, &[]);
+            } else if section == Section::Settled {
+                let page = sections.settled_page(self.world, options.settled_shown, self.open);
+                self.section(section, &page, true, threads);
+                let hidden = count(threads.len() - page.len());
+                if hidden > 0 {
+                    self.push(
+                        "shelf:settled:more",
+                        RowBody::More(MoreRow {
+                            project: None,
+                            count: hidden,
+                            less: false,
+                        }),
+                    );
+                }
+            } else {
+                self.section(section, threads, true, &[]);
+            }
+        }
+    }
+
+    /// The rows of one section. `list` has the threads of a group side by side. `all` is the
+    /// whole section when `list` is only a page of it.
+    fn section(&mut self, section: Section, list: &[Index], with_groups: bool, all: &[Index]) {
+        let look = match section {
+            Section::Snoozed | Section::Settled => Look::Slim,
+            _ => Look::Card,
+        };
+        let world = self.world;
+        let group_of = |index: Index| world.threads[index].group.filter(|_| with_groups);
+        for run in list.chunk_by(|left, right| {
+            matches!(
+                (group_of(*left), group_of(*right)),
+                (Some(left), Some(right)) if left.id == right.id
+            )
+        }) {
+            match group_of(run[0]) {
+                Some(group) => {
+                    let is_partial = all.len() > list.len()
+                        && all
+                            .iter()
+                            .filter_map(|&index| world.threads[index].group)
+                            .filter(|other| other.id == group.id)
+                            .count()
+                            > run.len();
+                    self.group(section, group, run, is_partial);
+                }
+                None => self.thread(run[0], section, look, None),
+            }
+        }
+    }
+
+    fn group(
+        &mut self,
+        section: Section,
+        group: &'a crate::contracts::ThreadGroup,
+        members: &[Index],
+        partial: bool,
+    ) {
+        let world = self.world;
+        let threads = || members.iter().map(|&index| &world.threads[index]);
+        // Snoozed and Settled hold threads set aside, so their groups start closed. Pinned,
+        // Active and Working never list the same group together: they share its fold.
+        let starts_collapsed = matches!(section, Section::Snoozed | Section::Settled);
+        let id: Arc<str> = group.id.as_str().into();
+        let collapse_key: Arc<str> = if starts_collapsed {
+            format!("{}:{id}", name(section)).into()
+        } else {
+            id.clone()
+        };
+        let collapsed = self.options.toggled_groups.contains(&collapse_key) != starts_collapsed;
+        let wake = world.threads[members[0]].snoozed_until();
+        let wakes_at = wake.filter(|_| {
+            section == Section::Snoozed && threads().all(|thread| thread.snoozed_until() == wake)
+        });
+        let mut keys = HashSet::new();
+        for thread in threads() {
+            pull_requests::collect(thread.shell, &mut keys);
+        }
+        self.push(
+            format!("group:{}:{id}", name(section)),
+            RowBody::Group(GroupRow {
+                group: id.clone(),
+                collapse_key,
+                section,
+                name: group.name.clone(),
+                icon: self.icon(&group.id).cloned().or_else(|| group.icon.clone()),
+                members: members.iter().map(|&index| world.key(index)).collect(),
+                partial,
+                collapsed,
+                active: self.open.is_some_and(|open| members.contains(&open)),
+                status: if collapsed {
+                    status::of_group(threads())
+                } else {
+                    RowStatus::None
+                },
+                pull_requests: count(keys.len()),
+                wakes_at,
+            }),
+        );
+        for (at, &index) in members.iter().enumerate() {
+            if collapsed && Some(index) != self.open {
+                continue;
+            }
+            let place = Member {
+                group: id.clone(),
+                is_last: collapsed || at + 1 == members.len(),
+                shares_wake: wakes_at.is_some(),
+            };
+            self.thread(index, section, Look::Member, Some(place));
+        }
+    }
+
+    fn icon(&mut self, group: &str) -> Option<&'a ProjectIconOverride> {
+        let (world, options) = (self.world, self.options);
+        let icons = self.icons.get_or_insert_with(|| {
+            let mut icons = HashMap::new();
+            for (_, thread) in world.listed() {
+                if let Some(group) = thread.group
+                    && let Some(icon) = &group.icon
+                    && !options
+                        .hidden_servers
+                        .contains(&world.servers[thread.server].key)
+                {
+                    icons.entry(group.id.as_str()).or_insert(icon);
+                }
+            }
+            icons
+        });
+        icons.get(group).copied()
+    }
+
+    fn thread(&mut self, index: Index, section: Section, look: Look, member: Option<Member>) {
+        let world = self.world;
+        let thread = &world.threads[index];
+        let shell = thread.shell;
+        let now = self.options.now;
+        let open = self.open == Some(index);
+        let display = status::display(thread, now, open);
+        let place = self.directory.place(thread);
+        let project = place
+            .and_then(|place| self.directory.group_at(place))
+            .map(|group| &self.directory.groups[group])
+            .filter(|project| !project.scratch);
+        let (can_snooze, snooze_from) = thread.can_snooze(now);
+        self.changes_at = soonest(self.changes_at, snooze_from);
+        let chat = world.key(index);
+        let shares_wake = member.as_ref().is_some_and(|member| member.shares_wake);
+        let last_in_group = member.as_ref().is_some_and(|member| member.is_last);
+        self.push(
+            row_key(&chat),
+            RowBody::Thread(Arc::new(ThreadRow {
+                look,
+                section,
+                title: shell.title.clone(),
+                retitling: shell
+                    .title_regeneration
+                    .as_ref()
+                    .is_some_and(Option::is_some),
+                project: project.map(|project| project.key.clone()),
+                project_title: project
+                    .and(place)
+                    .and_then(|place| self.directory.title_at(place))
+                    .cloned(),
+                server_label: self.labels[thread.server].clone(),
+                this_machine: world.servers[thread.server].this_machine,
+                branch: shell.branch.clone(),
+                in_worktree: shell.worktree_path.is_some(),
+                accounts: accounts(thread),
+                status: display.status,
+                status_since: display.since,
+                recedes: display.recedes,
+                unread: display.unread,
+                time: Some(if section == Section::Settled {
+                    thread.settled_time()
+                } else {
+                    thread.activity()
+                }),
+                wakes_at: thread
+                    .snoozed_until()
+                    .filter(|_| section == Section::Snoozed && !shares_wake),
+                pinned: thread.is_pinned(),
+                pull_requests: pull_requests::of_thread(shell),
+                subagents: subagents(thread),
+                open,
+                can_snooze,
+                group: member.map(|member| member.group),
+                last_in_group,
+                chat,
+            })),
+        );
+    }
+}
+
+/// A row's place under its group's heading.
+struct Member {
+    group: Arc<str>,
+    is_last: bool,
+    shares_wake: bool,
+}
+
+/// The key of a thread's row.
+pub(crate) fn row_key(chat: &crate::ChatKey) -> String {
+    format!("{}:{}", chat.server, chat.thread)
+}
+
+pub(crate) fn name(section: Section) -> &'static str {
+    match section {
+        Section::Pinned => "pinned",
+        Section::Active => "active",
+        Section::Working => "working",
+        Section::Snoozed => "snoozed",
+        Section::Settled => "settled",
+    }
+}
+
+fn count(items: usize) -> u32 {
+    u32::try_from(items).unwrap_or(u32::MAX)
+}
+
+/// The account a thread runs on.
+pub(crate) fn account<'a>(thread: &Thread<'a>) -> &'a str {
+    if thread.runtime.is_some() {
+        thread.shell.provider_instance_id.as_str()
+    } else {
+        thread.shell.model_selection.instance_id.as_str()
+    }
+}
+
+/// The account, then those the thread was handed off from, newest first.
+pub(crate) fn accounts(thread: &Thread) -> Vec<Id> {
+    let current = account(thread);
+    let earlier = thread
+        .shell
+        .provider_instance_history
+        .iter()
+        .rev()
+        .map(|account| account.as_str())
+        .filter(|account| *account != current)
+        .take(EARLIER_ACCOUNTS);
+    std::iter::once(current)
+        .chain(earlier)
+        .map(Id::from)
+        .collect()
+}
+
+fn subagents(thread: &Thread) -> u32 {
+    match thread.shell.running_subagent_count {
+        Some(count) => u32::try_from(count).unwrap_or(u32::MAX),
+        None => count(
+            thread
+                .shell
+                .pending_background_tasks
+                .iter()
+                .filter(|task| matches!(task, BackgroundTask::Subagent(_)))
+                .count(),
+        ),
+    }
+}

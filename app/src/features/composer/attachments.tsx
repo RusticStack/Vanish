@@ -1,0 +1,121 @@
+// What travels with the message: files, pictures, comments on code and terminal excerpts.
+import { Image, Text, View } from "nsh";
+import { Button as Press } from "nsh/base";
+import { Button, cx, focusRing, Icon, Popover, Progress, ScrollArea, tooltip, type IconName } from "../../ui";
+import type { DraftContext } from "../../shell/api";
+import type { Attachment } from "./data";
+import { sizeText } from "./logic";
+
+function Tile(props: { attachment: Attachment; onRemove: () => void; onRetry: () => void }) {
+  const file = () => props.attachment;
+  const failed = () => file().state === "failed";
+  const note = () =>
+    failed()
+      ? (file().problem ?? "Upload failed")
+      : file().state === "preparing"
+        ? "Preparing"
+        : file().state === "uploading"
+          ? `${file().progress ?? 0}%`
+          : sizeText(file().sizeBytes);
+  return (
+    <View
+      class={cx("h-12 max-w-56 flex-row items-center gap-2 rounded-lg border bg-background pr-1", failed() ? "border-destructive/64" : "border-border")}
+      accessible={false}
+      role="group"
+      accessibilityLabel={`${file().name}, ${note()}`}
+    >
+      {file().preview ? (
+        <Popover
+          placement="top"
+          align="start"
+          padding="none"
+          trigger={
+            <Press class={cx("size-11.5 overflow-hidden rounded-l-lg", focusRing)} accessibilityLabel={`Preview ${file().name}`}>
+              <Image src={file().preview!} class="size-11.5" />
+            </Press>
+          }
+        >
+          <Image src={file().preview!} class="h-96 w-128 rounded-lg object-contain" />
+        </Popover>
+      ) : (
+        <View class="pl-2.5">
+          <Icon name={file().kind === "image" ? "image" : "file-text"} />
+        </View>
+      )}
+      <View class="min-w-0 shrink">
+        <Text class="truncate text-xs font-medium text-foreground">{file().name}</Text>
+        <Text class={cx("truncate text-xs", failed() ? "text-destructive-foreground" : "text-muted-foreground")}>{note()}</Text>
+        {file().state === "uploading" ? <Progress accessibilityLabel={`Uploading ${file().name}`} value={file().progress ?? 0} class="h-0.5" /> : null}
+      </View>
+      {failed() ? <Button variant="ghost-muted" size="icon-xs" icon="refresh-cw" accessibilityLabel={`Retry ${file().name}`} hint="Try again" onPress={props.onRetry} /> : null}
+      <Button variant="ghost-muted" size="icon-xs" icon="x" accessibilityLabel={`Remove ${file().name}`} hint="Remove" onPress={props.onRemove} />
+    </View>
+  );
+}
+
+const contextIcons: Record<DraftContext["kind"], IconName> = { "review-comment": "message-square-text", terminal: "square-terminal", mention: "file" };
+
+function ContextDetails(props: { context: DraftContext }) {
+  const context = props.context;
+  if (context.kind === "mention") return <Text class="text-xs text-popover-foreground">{context.path}</Text>;
+  const comment = context.kind === "review-comment";
+  return (
+    <View class="gap-2">
+      <Text class="text-xs font-medium text-popover-foreground">{comment ? context.filePath : context.terminalLabel}</Text>
+      <Text class="text-xs text-muted-foreground">{comment ? `${context.sectionTitle} · ${context.rangeLabel}` : `Lines ${context.lineStart} to ${context.lineEnd}`}</Text>
+      {comment && context.text ? <Text class="text-sm text-popover-foreground">{context.text}</Text> : null}
+      <View class="max-h-64 rounded-lg border border-border bg-code">
+        <ScrollArea class="shrink" contentClass="p-2">
+          <View selectable>
+            <Text class="font-mono text-xs text-foreground">{comment ? context.diff : context.text}</Text>
+          </View>
+        </ScrollArea>
+      </View>
+    </View>
+  );
+}
+
+function ContextChip(props: { context: DraftContext; onRemove: () => void }) {
+  return (
+    <View class="h-7 max-w-64 flex-row items-center rounded-lg border border-border bg-background pr-0.5">
+      <Popover
+        placement="top"
+        align="start"
+        width="lg"
+        padding="compact"
+        trigger={
+          <Press class={cx("h-6 min-w-0 shrink flex-row items-center gap-1.5 rounded-md pl-2 pr-1", focusRing)} accessibilityLabel={props.context.label} tooltip={tooltip(props.context.label)}>
+            <Icon name={contextIcons[props.context.kind]} size="sm" tone="info" />
+            <Text class="truncate text-xs font-medium text-foreground">{props.context.label}</Text>
+          </Press>
+        }
+      >
+        <ContextDetails context={props.context} />
+      </Popover>
+      <Button variant="ghost-muted" size="icon-micro" icon="x" accessibilityLabel={`Remove ${props.context.label}`} hint="Remove" onPress={props.onRemove} />
+    </View>
+  );
+}
+
+export function AttachmentStrip(props: {
+  attachments: readonly Attachment[];
+  contexts: readonly DraftContext[];
+  onRemove: (id: string) => void;
+  onRetry: (id: string) => void;
+  onRemoveContext: (id: string) => void;
+}) {
+  return (
+    <If when={props.attachments.length + props.contexts.length > 0}>
+      <View style={{ maxHeight: 128 }}>
+        <ScrollArea class="shrink" contentClass="flex-row flex-wrap items-center gap-2 px-3 pt-3">
+          <Each of={props.attachments} key={(attachment) => attachment.id}>
+            {(attachment) => <Tile attachment={attachment()} onRemove={() => props.onRemove(attachment().id)} onRetry={() => props.onRetry(attachment().id)} />}
+          </Each>
+          <Each of={props.contexts} key={(context) => context.id}>
+            {(context) => <ContextChip context={context()} onRemove={() => props.onRemoveContext(context().id)} />}
+          </Each>
+        </ScrollArea>
+      </View>
+    </If>
+  );
+}

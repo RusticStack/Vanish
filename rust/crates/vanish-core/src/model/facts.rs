@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use vanish_contracts::{
     CheckpointScopeId, CommandId, DateTimeUtc, ModelSelection, OrchestrationV2AppThread,
-    OrchestrationV2ProviderCapabilities, OrchestrationV2ProviderSession, ProjectId,
+    OrchestrationV2ProviderCapabilities, OrchestrationV2ProviderSession, OrchestrationV2Subagent,
+    ProjectId,
     ProviderDriverKind, ProviderInstanceId, ProviderInteractionMode, ProviderSessionId,
     ProviderTurnId, RunId, RuntimeMode, ServerSettings, ThreadId,
 };
@@ -203,4 +204,16 @@ pub struct DecideContext {
     pub worktree_setup_held: bool,
     /// The queued run that starts once a rewind of the thread is done. New sends queue behind it.
     pub deferred_start: Option<RunId>,
+    /// For `queued-message.promote-to-steer`: the agent of the target turn takes this message only
+    /// as a turn of its own (a skill, on Claude Code).
+    pub needs_own_turn: bool,
+    /// For `checkpoint.rollback` with files: something else works in the thread's checkout.
+    pub restore_shares_workspace: bool,
+    /// For `checkpoint.rollback` with files: the thread works in a task folder whose project folder
+    /// is no worktree, so tracked repositories can restore without a snapshot of it.
+    pub restores_task_repositories: bool,
+    /// For `prepared-run.retry`: Stop reached the retry before it could start.
+    pub workspace_retry_stopped: bool,
+    /// [`crate::model::DispatchOptions::cancelled_task`], the last event of the plan.
+    pub cancelled_task: Option<Box<OrchestrationV2Subagent>>,
 }

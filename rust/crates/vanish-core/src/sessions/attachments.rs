@@ -344,8 +344,9 @@ mod tests {
                     "imageSize": { "width": 10, "height": 10 }, "truncated": false,
                     "root": { "role": "window", "name": "a.rs",
                         "bounds": { "x": 0, "y": 0, "width": 10, "height": 10 },
-                        "children": [{ "role": "group", "children": [
-                            { "role": "button", "name": "Save", "actions": ["press"], "children": [] }
+                        "children": [{ "role": "group", "bounds": null, "children": [
+                            { "role": "button", "name": "Save", "bounds": null, "actions": ["press"],
+                              "children": [] }
                         ] }] },
                 },
             },
