@@ -100,9 +100,12 @@ describe("scenarios", () => {
         if (scenario.act !== undefined) {
           yield* scenario.act(agy, turn);
         } else {
+          // Answering emits no event, so an answered request still looks open.
+          const answered = new Set<string>();
           for (const answer of scenario.answers ?? []) {
             yield* TestClock.adjust("1 second");
-            const request = yield* turn.awaitRequest();
+            const request = yield* turn.awaitRequest((asked) => !answered.has(asked.id));
+            answered.add(request.id);
             yield* turn.respond({ requestId: request.id, ...answer } as any);
           }
           yield* TestClock.adjust("10 seconds");
@@ -477,7 +480,10 @@ describe("scenarios", () => {
     ],
     act: Effect.fn("stop")(function* (agy: any, turn: any) {
       yield* turn.awaitRequest();
-      yield* turn.interrupt();
+      yield* TestClock.adjust("1 second");
+      const stopping = yield* turn.interrupt().pipe(Effect.forkScoped);
+      yield* TestClock.adjust("1 second");
+      yield* Fiber.join(stopping);
       yield* turn.awaitTerminal();
       yield* agy.thread.turn("Next");
     }),
@@ -584,7 +590,7 @@ describe("scenarios", () => {
   }
 
   run("the agent cancels by itself", {
-    prompts: [[command("c1", "sleep 9"), text("Hm.")]],
+    prompts: [[call("r1", "Run view_file", "read"), text("Hm.")]],
     ends: [{ stopReason: "cancelled" }],
   });
 
@@ -722,6 +728,7 @@ describe("scenarios", () => {
       [
         command("c1", "rm a.txt"),
         permission({ toolCallId: "c1", title: "Run command", kind: "execute" }),
+        done("c1", { rawOutput: { output: "", exit_code: 0 } }),
         text("Done."),
         AGY_USAGE,
       ],
