@@ -4121,7 +4121,6 @@ dependencies = [
  "vanish-db",
  "vanish-git",
  "vanish-github",
- "vanish-recordings",
  "vanish-rpc",
  "vanish-setup",
  "vanish-timeline",
