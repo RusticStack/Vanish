@@ -369,7 +369,10 @@ fn answers_say_who_and_a_question_taken_back_says_so() {
         step("open", "ask", 80, None, &json!({})),
     ];
     let of = run("r", &json!({}));
-    let board = board(&[of.clone()], &[asked("r", "open", 80, &json!({}))]);
+    let board = board(
+        std::slice::from_ref(&of),
+        &[asked("r", "open", 80, &json!({}))],
+    );
     let story = story(of, &steps, &[], &board);
     let notes: Vec<_> = story
         .lines()
