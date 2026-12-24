@@ -47,6 +47,7 @@ const account = (id: string, provider: Provider, name: string, rest: Partial<Acc
   id, provider, name,
   color: null,
   enabled: true,
+  offIn: [],
   defaultModel: null,
   builtIn: false,
   changed: false,
@@ -235,6 +236,10 @@ export function fixtureAccounts(scenario: AccountsScenario = "content"): Account
         case "remove":
           patch(id, { models: models.filter((item) => item.slug !== change.slug) });
       }
+    },
+    useInProject: async (_server, id, project, used) => {
+      const others = find(id).offIn.filter((item) => item !== project);
+      patch(id, { offIn: used ? others : [...others, project] });
     },
     setDefault: async (_server, id) => {
       const next = id === null ? undefined : find(id);

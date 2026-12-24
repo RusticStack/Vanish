@@ -61,6 +61,49 @@ test("an older server is updated", async () => {
   await app.waitUntil(() => !app.shows("role:button[Update Vanish on build]"));
 });
 
+test("a computer is shown as what its owner chose", async () => {
+  const app = await page("connections");
+  await app.press("role:button[More for build]");
+  await app.press("role:menuitem[Icon]");
+  await app.waitFor("detected");
+  await app.press("role:menuitemcheckbox[Workstation]");
+  const closed = () => app.waitUntil(() => !app.shows("role:menuitem[Icon]"));
+  await closed();
+  await app.press("role:button[More for build]");
+  await app.press("role:menuitem[Icon]");
+  const ticked = (name: string) => app.accessibility("role:menuitemcheckbox[" + name + "]")?.checked;
+  expect([ticked("Workstation"), ticked("Cloud VM")]).toEqual(["true", "false"]);
+  await app.press("role:menuitemcheckbox[Cloud VM]");
+  await closed();
+  await app.press("role:button[More for gpu-box]");
+  await app.press("role:menuitem[Icon]");
+  await app.waitFor("Connect to this computer to change its icon.");
+});
+
+test("this computer gets a name, and its own back", async () => {
+  const app = await page("connections");
+  await app.press("role:button[More for this computer]");
+  await app.press("role:menuitem[Rename…]");
+  await app.clear("label:Name");
+  await app.type("label:Name", "Workshop");
+  await app.submit("label:Name");
+  await app.waitFor("Workshop");
+  await app.waitUntil(() => !app.shows("role:menuitem[Rename…]"));
+  await app.press("role:button[More for this computer]");
+  await app.press("role:menuitem[Rename…]");
+  await app.clear("label:Name");
+  await app.press("role:button[Rename]");
+  await app.waitFor("DESK");
+});
+
+test("an agent of one's own gets the address and a ready command", async () => {
+  const app = await page("connections");
+  await app.press("role:button[Copy the address for agents]");
+  await app.waitUntil(() => app.clipboard() === "http://127.0.0.1:4711/mcp");
+  await app.press("role:button[Copy the command for Claude Code]");
+  await app.waitUntil(() => app.clipboard() === 'claude mcp add --transport http vanish http://127.0.0.1:4711/mcp --header "x-vanish-app: 1"');
+});
+
 test("removing a server asks first and says what stays", async () => {
   const app = await page("connections");
   await app.press("role:button[More for build]");

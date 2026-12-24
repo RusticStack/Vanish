@@ -46,7 +46,7 @@ const columns: readonly Column<ArchiveRow>[] = [
       </View>
     ),
   },
-  { key: "size", header: "Size", width: 80, align: "end", text: (row) => sizeText(row.bytes) },
+  { key: "size", header: "Size", width: 96, align: "end", text: (row) => sizeText(row.bytes) },
   { key: "changed", header: "Modified", width: 112, align: "end", text: (row) => row.changed ?? "-" },
 ];
 

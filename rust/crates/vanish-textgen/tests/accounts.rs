@@ -66,8 +66,8 @@ async fn an_account_opens_as_its_own_program() {
         cache: path("cache"),
         profiles: path("profiles"),
         plans: path("plans"),
-        replay: None,
         only_in: None,
+        replay: None,
     };
     let accounts = ServerAccounts {
         providers: Providers::new(options, &settings.get().unwrap()),

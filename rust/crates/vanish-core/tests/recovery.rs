@@ -268,59 +268,67 @@ async fn two_thousand_threads_of_which_twenty_are_unfinished() {
     let dir = tempfile::tempdir().unwrap();
     let server = Server::open(dir.path(), &empty).await;
     let now = server.clock.now();
-    for index in 0..THREADS {
-        let source = if index % 100 == 0 { cut } else { finished };
-        let mut events = renamed(source, &format!("t{index}"));
-        // Older turns: copies of the ended run and its rows under other ids.
-        let old: Vec<Value> = renamed(finished, &format!("t{index}"))
-            .into_iter()
-            .filter(|event| {
-                let kind = event["type"].as_str().unwrap();
-                !kind.starts_with("thread.")
-                    && !kind.starts_with("provider-session")
-                    && !kind.starts_with("provider-thread")
-            })
-            .collect();
-        for turn in 2..TURNS + 2 {
-            let text = Value::Array(old.clone())
-                .to_string()
-                .replace(&format!("run:t{index}:1"), &format!("run:t{index}:{turn}"))
-                .replace(
-                    &format!("item:t{index}:"),
-                    &format!("item:t{index}:{turn}."),
-                )
-                .replace(
-                    &format!("setup:t{index}:"),
-                    &format!("setup:t{index}:{turn}."),
-                )
-                .replace("\"ordinal\":1", &format!("\"ordinal\":{turn}"));
-            let mut copies: Vec<Value> = serde_json::from_str(&text).unwrap();
-            // The cut turn is the latest.
-            copies.append(&mut events);
-            events = copies;
+    // A planned stop with 20 turns at work, then a crash with 20 others.
+    let rounds: [(std::ops::Range<usize>, &[&str]); 2] = [
+        (0..THREADS, &["prepare", "shutdown", "startup"]),
+        (THREADS..THREADS + 20, &["startup", "startup"]),
+    ];
+    for (threads, steps) in rounds {
+        for index in threads {
+            let is_cut = index % 100 == 0 || index >= THREADS;
+            let source = if is_cut { cut } else { finished };
+            let mut events = renamed(source, &format!("t{index}"));
+            // Older turns: copies of the ended run and its rows under other ids.
+            let old: Vec<Value> = renamed(finished, &format!("t{index}"))
+                .into_iter()
+                .filter(|event| {
+                    let kind = event["type"].as_str().unwrap();
+                    !kind.starts_with("thread.")
+                        && !kind.starts_with("provider-session")
+                        && !kind.starts_with("provider-thread")
+                })
+                .collect();
+            for turn in 2..TURNS + 2 {
+                let text = Value::Array(old.clone())
+                    .to_string()
+                    .replace(&format!("run:t{index}:1"), &format!("run:t{index}:{turn}"))
+                    .replace(
+                        &format!("item:t{index}:"),
+                        &format!("item:t{index}:{turn}."),
+                    )
+                    .replace(
+                        &format!("setup:t{index}:"),
+                        &format!("setup:t{index}:{turn}."),
+                    )
+                    .replace("\"ordinal\":1", &format!("\"ordinal\":{turn}"));
+                let mut copies: Vec<Value> = serde_json::from_str(&text).unwrap();
+                // The cut turn is the latest.
+                copies.append(&mut events);
+                events = copies;
+            }
+            // The thread itself comes first.
+            events.sort_by_key(|event| event["type"] != "thread.created");
+            let events: Vec<DomainEvent> = decode(&Value::Array(events), "events").unwrap();
+            let write = Write {
+                events,
+                now: Some(now),
+                ..Write::default()
+            };
+            server
+                .env
+                .store
+                .transact(move |tx| tx.write(write))
+                .await
+                .unwrap();
         }
-        // The thread itself comes first.
-        events.sort_by_key(|event| event["type"] != "thread.created");
-        let events: Vec<DomainEvent> = decode(&Value::Array(events), "events").unwrap();
-        let write = Write {
-            events,
-            now: Some(now),
-            ..Write::default()
-        };
-        server
-            .env
-            .store
-            .transact(move |tx| tx.write(write))
-            .await
-            .unwrap();
+        for name in steps {
+            let started = std::time::Instant::now();
+            let result = server.step(name, 1000).await;
+            println!("{name}: {:?} {result}", started.elapsed());
+        }
     }
     let size = std::fs::metadata(dir.path().join("store.sqlite"))
         .unwrap()
         .len();
-    for name in ["prepare", "shutdown", "startup", "startup"] {
-        let started = std::time::Instant::now();
-        let result = server.step(name, 1000).await;
-        println!("{name}: {:?} {result}", started.elapsed());
-    }
     println!("database {} MB", size / 1_000_000);
 }
