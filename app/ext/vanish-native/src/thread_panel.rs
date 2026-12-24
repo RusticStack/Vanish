@@ -237,10 +237,9 @@ fn read(client: &Client, beside: &Beside) -> ThreadPanelState {
         _ => &[],
     };
     let account = config.and_then(|config| {
-        config
-            .providers
-            .iter()
-            .find(|account| thread.is_some_and(|thread| account.instance_id == thread.provider_instance_id))
+        config.providers.iter().find(|account| {
+            thread.is_some_and(|thread| account.instance_id == thread.provider_instance_id)
+        })
     });
     ThreadPanelState {
         this_machine: server.this_machine,

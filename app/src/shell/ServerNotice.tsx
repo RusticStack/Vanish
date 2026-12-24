@@ -1,22 +1,55 @@
-// Said over the main area while this computer's server cannot be started.
-import { Text, View } from "nsh";
+// Said over the main area: this computer's server cannot be started, or a server runs another version.
+import { signal, Text, View, type JSX } from "nsh";
 import { Diagnostics } from "vanish-native";
 import { Button, Icon } from "../ui";
 import { client } from "./client";
 
+const LOCAL = "local";
+
+function Notice(props: { title: string; text: string; urgent?: boolean; children?: JSX.Element }) {
+  return (
+    <View class="mx-5 mb-2 flex-row items-center gap-3 rounded-lg border border-border bg-card px-3 py-2" role={props.urgent ? "alert" : "status"}>
+      <Icon name="triangle-alert" tone={props.urgent ? "destructive" : "warning"} />
+      <View class="min-w-0 flex-1">
+        <Text class="text-sm font-medium text-foreground">{props.title}</Text>
+        <Text class="text-sm text-muted-foreground">{props.text}</Text>
+      </View>
+      {props.children}
+    </View>
+  );
+}
+
+/** The versions the user has read about, by server. They are told again after the next start. */
+const read = signal<ReadonlySet<string>>(new Set());
+
 export function ServerNotice() {
   const failed = () => client().localServer().state === "failed";
+  const others = () =>
+    client()
+      .connections()
+      .filter((one) => one.connected && one.otherVersion && !read().has(`${one.server}/${one.otherVersion}`));
   return (
-    <If when={failed()}>
-      <View class="mx-5 mb-2 flex-row items-center gap-3 rounded-lg border border-border bg-card px-3 py-2" role="alert">
-        <Icon name="triangle-alert" tone="destructive" />
-        <View class="min-w-0 flex-1">
-          <Text class="text-sm font-medium text-foreground">Vanish could not start on this computer</Text>
-          <Text class="text-sm text-muted-foreground">{client().localServer().error ?? ""}</Text>
-        </View>
-        <Button variant="outline" size="compact" label="Open log" onPress={() => Diagnostics.openLog()} />
-        <Button size="compact" label="Try again" onPress={() => client().retryLocalServer()} />
-      </View>
-    </If>
+    <>
+      <If when={failed()}>
+        <Notice urgent title="Vanish could not start on this computer" text={client().localServer().error ?? ""}>
+          <Button variant="outline" size="compact" label="Open log" onPress={() => Diagnostics.openLog()} />
+          <Button size="compact" label="Try again" onPress={() => client().retryLocalServer()} />
+        </Notice>
+      </If>
+      <Each of={others()} key={(one) => one.server}>
+        {(one) => (
+          <Notice
+            title={one().server === LOCAL ? "Vanish was updated" : `${one().label} runs another version of Vanish`}
+            text={
+              one().server === LOCAL
+                ? `The server on this computer still runs version ${one().otherVersion}. Quit Vanish and choose "Stop and quit" to renew it.`
+                : `Version ${one().otherVersion} is there. Something may not work until both have the same version.`
+            }
+          >
+            <Button variant="outline" size="compact" label="Dismiss" onPress={() => read.set(new Set(read()).add(`${one().server}/${one().otherVersion}`))} />
+          </Notice>
+        )}
+      </Each>
+    </>
   );
 }
