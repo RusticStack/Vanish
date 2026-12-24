@@ -137,7 +137,10 @@ mod tests {
         );
         assert_eq!(file_link("Makefile"), "[Makefile](./Makefile)");
         assert_eq!(file_link("docs/"), "[docs](docs/)");
-        assert_eq!(file_link("src/[id].tsx"), "[&#91;id&#93;.tsx](src/%5Bid%5D.tsx)");
+        assert_eq!(
+            file_link("src/[id].tsx"),
+            "[&#91;id&#93;.tsx](src/%5Bid%5D.tsx)"
+        );
     }
 
     #[test]
