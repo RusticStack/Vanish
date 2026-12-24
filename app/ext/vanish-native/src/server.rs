@@ -124,9 +124,16 @@ pub fn add(client: &Client, url: Option<String>) {
     KEPT.set(url.is_none());
     let running = || launch()?.running().map(|running| running.url());
     let url = url.or_else(running).unwrap_or_default();
-    let mut target = ServerTarget::new(ServerKey::new(LOCAL), "This computer", url);
+    // Whoever names servers may name more than one, to see the app with several computers.
+    let mut urls = url.split(',').map(str::trim);
+    let first = urls.next().unwrap_or_default();
+    let mut target = ServerTarget::new(ServerKey::new(LOCAL), "This computer", first);
     target.this_machine = true;
     client.add_server(target);
+    for (url, number) in urls.zip(2..) {
+        let key = ServerKey::new(format!("computer-{number}"));
+        client.add_server(ServerTarget::new(key, format!("Computer {number}"), url));
+    }
 }
 
 /// The server on this computer.

@@ -1,10 +1,10 @@
-// Where the floating player is in the chat and how large, without its drawing.
-import type { Box } from "../../shell/api";
+// Where what floats is in the chat and how large, without its drawing.
+import type { Box } from "./browser-sizes";
 
 export const GAP = 12;
-/** The bar over the page and the one under it. */
+/** The bar over the picture and the one under it. */
 export const BARS = 32 + 28;
-/** Room for the buttons of the bar, and a page that can still be read. */
+/** Room for the buttons of the bar, and a picture that can still be read. */
 const LEAST = { width: 160, height: 150 };
 const START = 320;
 
@@ -17,7 +17,7 @@ export type Edge = "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "nw";
 
 const clamp = (value: number, least: number, most: number) => Math.max(least, Math.min(value, most));
 
-/** The player's size for a width: the page keeps its shape, and all of it stays in the chat. */
+/** The size for a width: the picture keeps its shape, and all of it stays in the chat. */
 export function sized(width: number, ratio: number, room: Box): Box {
   const highest = Math.max(1, room.height - 2 * GAP - BARS);
   const widest = Math.max(1, Math.min(room.width - 2 * GAP, highest * ratio));
@@ -45,7 +45,7 @@ export function resized(start: Frame, edge: Edge, by: { x: number; y: number }, 
   const bottom = start.y + start.height;
   const wide = start.width + (east ? by.x : west ? -by.x : 0);
   const high = start.height + (south ? by.y : north ? -by.y : 0) - BARS;
-  // On a corner, the nearest point where the page keeps its shape.
+  // On a corner, the nearest point where the picture keeps its shape.
   const wanted = (east || west) && (north || south) ? (wide + high / ratio) / (1 + 1 / ratio ** 2) : east || west ? wide : high * ratio;
   const least = { x: west ? GAP : start.x, y: north ? GAP : start.y };
   const most = { x: west ? right : room.width - GAP, y: north ? bottom : room.height - GAP };

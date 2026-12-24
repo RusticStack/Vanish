@@ -35,7 +35,8 @@ use vanish_http::{Body, Run, Tailscale, empty};
 use vanish_mcp::Mcp;
 use vanish_mcp::elsewhere::Others;
 use vanish_mcp::host::{
-    Browser, BrowserAnswer, Fresh, Host, PagePicture, PageShot, PictureError, Saved, SecretError,
+    Browser, Devices, Fresh, Host, HostAnswer, PagePicture, PageShot, PictureError, Saved,
+    SecretError,
 };
 use vanish_mcp::token::Origin;
 use vanish_projects::Enrichment;
@@ -124,7 +125,7 @@ pub struct Double {
     pub secrets: Mutex<Vec<(TurnItemId, String)>>,
     /// The checkouts whose state was asked for again.
     pub looked_at: Mutex<Vec<String>>,
-    /// Whether there is a browser.
+    /// Whether there is a browser, and devices.
     pub browses: AtomicBool,
     /// The pages it drew.
     pub drawn: Mutex<Vec<PageShot>>,
@@ -654,9 +655,9 @@ impl Browser for Double {
         origin: &'a Origin,
         tool: &'a str,
         input: Value,
-    ) -> BoxFuture<'a, BrowserAnswer> {
+    ) -> BoxFuture<'a, HostAnswer> {
         let asked = json!({ "thread": origin.thread_id, "tool": tool, "input": input });
-        ready(BrowserAnswer {
+        ready(HostAnswer {
             content: vec![
                 json!({ "type": "text", "text": asked.to_string() }),
                 json!({ "type": "image", "data": "AAAA", "mimeType": "image/png" }),
@@ -667,8 +668,23 @@ impl Browser for Double {
     }
 }
 
+impl Devices for Double {
+    fn call<'a>(
+        &'a self,
+        origin: &'a Origin,
+        tool: &'a str,
+        input: Value,
+    ) -> BoxFuture<'a, HostAnswer> {
+        Browser::call(self, origin, tool, input)
+    }
+}
+
 impl Host for Double {
     fn browser(&self) -> Option<&dyn Browser> {
+        self.browses.load(Ordering::Relaxed).then_some(self)
+    }
+
+    fn devices(&self) -> Option<&dyn Devices> {
         self.browses.load(Ordering::Relaxed).then_some(self)
     }
 

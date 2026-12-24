@@ -2,6 +2,7 @@
 import { cleanup, computed } from "nsh";
 import { Composer, ComposerFiles, Connections, Machines, type ComposerFile, type ComposerMessage, type ComposerQueuedEdit } from "vanish-native";
 import { liveValue, setting, type DraftContext } from "../../shell/api";
+import { projectNotReady } from "../../shell/projects";
 import type { Composing, NewFile, Outgoing, SlotFiles, Target } from "./data";
 
 /** Generated types leave out what can be null; Rust always sends it. */
@@ -58,7 +59,7 @@ export function nativeComposing(target: Target): Composing {
     server: computed(() => ({ label: status().server, givenUp: status().givenUp, reason: status().reason, remote: target.server !== "local" })),
     reconnect: () => Connections.retry(target.server),
     disconnect: () => Machines.setEnabled(target.server, false),
-    blocked: computed(() => status().blocked),
+    blocked: computed(() => status().blocked ?? projectNotReady(target.server, target.projectId)),
     started: computed(() => status().started),
     startLike: (like) => rust.startLike(like.thread),
     turn: live(() => rust.turn(), (listener) => rust.onTurn(listener)),

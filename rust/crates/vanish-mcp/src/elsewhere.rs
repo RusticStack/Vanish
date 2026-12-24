@@ -83,7 +83,7 @@ impl From<Result<Answer, ToolError>> for Reply {
         match result {
             Ok(Answer::Value(value)) => Self::Value(value),
             // Its tools need a chat here, so none is ever asked for from elsewhere.
-            Ok(Answer::Browser(_)) => Self::from(Err(Failure::unavailable().into())),
+            Ok(Answer::Host(_)) => Self::from(Err(Failure::unavailable().into())),
             Err(ToolError::Failure(Failure { code, message })) => Self::Failure { code, message },
             Err(ToolError::Arguments(text)) => Self::Arguments(text),
             Err(ToolError::Text(text)) => Self::Text(text),

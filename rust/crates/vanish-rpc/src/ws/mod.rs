@@ -4,6 +4,7 @@
 mod deflate;
 mod frame;
 mod handshake;
+mod pictures;
 
 use bytes::{Buf, BytesMut};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadHalf, WriteHalf};
@@ -11,6 +12,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadHalf, Wr
 use deflate::{Compressor, Decompressor, InflateError, Params};
 
 pub use handshake::{HandshakeError, Upgrade, UpgradeRequest, accept, connect};
+pub use pictures::PictureWindow;
 
 /// The largest message a server accepts, the default of the `ws` package.
 pub const MAX_MESSAGE_BYTES: usize = 100 * 1024 * 1024;
