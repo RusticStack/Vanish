@@ -99,7 +99,7 @@ export function FileExplorer(props: {
           },
         },
       local && { label: revealLabel(props.place.windows), icon: "folder-open", onSelect: () => void reveal(props.at.server, whole) },
-      local && editorEntries(props.at.server, whole).length > 0 && { label: "Open with", icon: "square-arrow-out-up-right", items: editorEntries(props.at.server, whole) },
+      editorEntries(props.at.server, whole).length > 0 && { label: "Open with", icon: "square-arrow-out-up-right", items: editorEntries(props.at.server, whole) },
       !folder && { label: "Save a copy…", icon: "download", onSelect: () => void saveCopy(props.at.server, props.place.path ?? "", path) },
       { label: "Copy path", icon: "copy", onSelect: () => void copyText(whole, "path") },
       { label: "Copy mention", icon: "copy", onSelect: () => void copyText(mention, "mention") },
@@ -193,8 +193,6 @@ export function FileExplorer(props: {
         itemClass="group min-h-6 w-full flex-row items-center rounded-md px-1.5 hover:bg-accent selected:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
         renderItem={(entry) => {
           const row = computed(() => (listing(), rust.row(entry.id)));
-          const folder = computed(() => row().folder);
-          const loading = computed(() => row().loading);
           return (
            <View
              class="min-w-0 flex-1 flex-row items-center gap-1.5"
@@ -202,7 +200,11 @@ export function FileExplorer(props: {
              dragValue={{ mention: entry.id }}
              onMouseEnter={() => target.set(entry.id)}
            >
-             {folder() ? loading() ? <Spinner size="xs" tone="muted" /> : <Icon name="chevron-right" size="xs" class="group-aria-expanded:rotate-90" /> : <View class="size-3" />}
+             <If when={row().folder} else={<View class="size-3" />}>
+               <If when={row().loading} else={<Icon name="chevron-right" size="xs" class="group-aria-expanded:rotate-90" />}>
+                 <Spinner size="xs" tone="muted" />
+               </If>
+             </If>
              <Icon name={row().folder ? "folder" : fileIcon(entry.id)} size="sm" class={cx(row().ignored && "opacity-64")} />
              <Text class={cx("min-w-0 flex-1 truncate text-xs", row().ignored ? "text-muted-foreground" : row().changed ? "text-warning-foreground" : "text-foreground")}>{entry.label}</Text>
              <If when={row().failure}>

@@ -50,7 +50,7 @@ export function Tabs(props: {
             )}
             onPress={() => props.onChange(tab().value)}
           >
-            {tab().icon ? <Icon name={tab().icon!} size="sm" tone={props.value === tab().value ? "foreground" : "muted"} /> : null}
+            <If when={tab().icon}>{(icon) => <Icon name={icon()} size="sm" tone={props.value === tab().value ? "foreground" : "muted"} />}</If>
             <Text class="font-medium truncate">
               {tab().label}
             </Text>
