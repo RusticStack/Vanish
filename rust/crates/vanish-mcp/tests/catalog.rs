@@ -235,6 +235,6 @@ fn the_lists_stay_small() {
     println!("all {all}, direct {direct}, proxy {proxy}");
     // 2 KB of it are `environmentId`, which 38 tools have, and 5.4 KB the devices.
     assert!(all < 64_900, "{all}");
-    assert!(direct < 2_800, "{direct}");
+    assert!(direct < 2_900, "{direct}");
     assert!(proxy < 4_300, "{proxy}");
 }

@@ -131,16 +131,16 @@ impl Source {
         Ok(())
     }
 
-    fn resting(&self) -> Option<Instant> {
+    fn scrolling(&self) -> Option<Instant> {
         match &self.hand {
-            Hand::Emulator(_, input) => input.resting(),
+            Hand::Emulator(_, input) => input.scrolling(),
             Hand::Phone(..) => None,
         }
     }
 
-    async fn rest(&mut self) -> Result<(), Broken> {
+    async fn scroll_on(&mut self) -> Result<(), Broken> {
         if let Hand::Emulator(control, input) = &mut self.hand {
-            input.rest(control).await?;
+            input.scroll_on(control).await?;
         }
         Ok(())
     }
@@ -258,7 +258,7 @@ pub(super) async fn show(
         }
     };
     loop {
-        let resting = source.resting();
+        let scrolling = source.scrolling();
         tokio::select! {
             order = acts.recv() => {
                 let Some(mut order) = order else { return Ok(()) };
@@ -277,8 +277,8 @@ pub(super) async fn show(
                     }
                 }
             }
-            () = tokio::time::sleep_until(resting.unwrap_or_else(Instant::now)), if resting.is_some() => {
-                source.rest().await?;
+            () = tokio::time::sleep_until(scrolling.unwrap_or_else(Instant::now)), if scrolling.is_some() => {
+                source.scroll_on().await?;
             }
             changed = wanted.changed() => {
                 if changed.is_err() {

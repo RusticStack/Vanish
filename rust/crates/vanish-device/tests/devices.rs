@@ -426,7 +426,7 @@ async fn shows_and_touches_an_emulator() {
             .map(|line| (*line).to_owned())
             .collect::<Vec<_>>()
     );
-    // One step of the wheel: the list needs a second movement before it scrolls.
+    // One step of the wheel is a way of several movements.
     let wheel = FromViewer::Scroll {
         x: 0.5,
         y: 0.5,
@@ -435,10 +435,13 @@ async fn shows_and_touches_an_emulator() {
     };
     viewer.send(&wheel).await;
     assert_eq!(
-        told(&android, 4).await,
+        told(&android, 7).await,
         [
             "touch 10 539,1199 1",
             "touch 10 539,1170 1",
+            "touch 10 539,1098 1",
+            "touch 10 539,1062 1",
+            "touch 10 539,1044 1",
             "touch 10 539,1026 1",
             "touch 10 539,1026 0",
         ]

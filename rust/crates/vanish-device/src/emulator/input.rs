@@ -25,9 +25,9 @@ const SCROLLER: i32 = 10;
 const LINE: f64 = 0.02;
 /// It has to move this far before an app takes it for scrolling and not for a tap.
 const SLOP: f64 = 0.012;
-/// A list only starts to scroll with the first movement it sees and moves with the next. It sees what
-/// comes within one of its frames as one.
-const SEEN: Duration = Duration::from_millis(40);
+/// A list only starts to scroll with the first movement it sees and moves with the next. A busy app
+/// sees what came meanwhile as one, so the way is gone in steps.
+const STEP: Duration = Duration::from_millis(24);
 /// It rests before it leaves, so that the list does not go on by itself.
 const REST: Duration = Duration::from_millis(120);
 /// Near the edge a finger means the system's gestures.
@@ -75,8 +75,9 @@ pub(crate) struct Input {
 }
 
 struct Scrolling {
-    x: f64,
-    y: f64,
+    at: (f64, f64),
+    to: (f64, f64),
+    /// When it moves on, or leaves once it is there.
     until: Instant,
 }
 
@@ -110,15 +111,38 @@ impl Input {
         self.turns = turns;
     }
 
-    /// When [`Input::rest`] is due.
-    pub(crate) fn resting(&self) -> Option<Instant> {
+    /// When [`Input::scroll_on`] is due.
+    pub(crate) fn scrolling(&self) -> Option<Instant> {
         self.scrolling.as_ref().map(|scrolling| scrolling.until)
     }
 
-    /// Lifts the finger that scrolled.
-    pub(crate) async fn rest(&mut self, control: &Control) -> Result<(), ControlError> {
+    /// Moves the finger that scrolls on, or lifts it when it is where it should be.
+    pub(crate) async fn scroll_on(&mut self, control: &Control) -> Result<(), ControlError> {
+        let Some(Scrolling { at, to, .. }) = self.scrolling else {
+            return Ok(());
+        };
+        if at == to {
+            return self.lift(control).await;
+        }
+        let near = |at: f64, to: f64| (to - at).abs() <= SLOP;
+        let next = if near(at.0, to.0) && near(at.1, to.1) {
+            to
+        } else {
+            (f64::midpoint(at.0, to.0), f64::midpoint(at.1, to.1))
+        };
+        self.touch(control, SCROLLER, next.0, next.1, 1).await?;
+        let pause = if next == to { REST } else { STEP };
+        self.scrolling = Some(Scrolling {
+            at: next,
+            to,
+            until: Instant::now() + pause,
+        });
+        Ok(())
+    }
+
+    async fn lift(&mut self, control: &Control) -> Result<(), ControlError> {
         match self.scrolling.take() {
-            Some(at) => self.touch(control, SCROLLER, at.x, at.y, 0).await,
+            Some(Scrolling { at: (x, y), .. }) => self.touch(control, SCROLLER, x, y, 0).await,
             None => Ok(()),
         }
     }
@@ -132,7 +156,7 @@ impl Input {
                 finger,
             } => {
                 if phase == TouchPhase::Down {
-                    self.rest(control).await?;
+                    self.lift(control).await?;
                 }
                 let pressure = match phase {
                     TouchPhase::Down | TouchPhase::Move => 1,
@@ -192,22 +216,30 @@ impl Input {
             down * LINE * longer / f64::from(height.max(1)),
         );
         let inside = |part: f64| part.clamp(EDGE, 1.0 - EDGE);
-        let edge = |at: &Scrolling| {
-            let (x, y) = (at.x - right, at.y - down);
+        let beyond = |(x, y): (f64, f64)| {
+            let (x, y) = (x - right, y - down);
             x != inside(x) || y != inside(y)
         };
-        if self.scrolling.as_ref().is_some_and(edge) {
-            self.rest(control).await?;
+        if let Some(Scrolling { to, .. }) = self.scrolling
+            && beyond(to)
+        {
+            self.touch(control, SCROLLER, to.0, to.1, 1).await?;
+            self.lift(control).await?;
         }
-        let mut at = match self.scrolling.take() {
-            Some(at) => at,
+        let now = Instant::now();
+        let from = match &self.scrolling {
+            Some(scrolling) => Scrolling {
+                // It rested, or goes on as it would have.
+                until: if scrolling.at == scrolling.to {
+                    now
+                } else {
+                    scrolling.until
+                },
+                ..*scrolling
+            },
             None => {
-                let at = Scrolling {
-                    x: inside(x),
-                    y: inside(y),
-                    until: Instant::now(),
-                };
-                self.touch(control, SCROLLER, at.x, at.y, 1).await?;
+                let (x, y) = (inside(x), inside(y));
+                self.touch(control, SCROLLER, x, y, 1).await?;
                 let slop = |delta: f64| {
                     if delta == 0.0 {
                         0.0
@@ -215,21 +247,19 @@ impl Input {
                         SLOP.copysign(delta)
                     }
                 };
-                let at = Scrolling {
-                    x: at.x - slop(right),
-                    y: at.y - slop(down),
-                    ..at
-                };
-                self.touch(control, SCROLLER, at.x, at.y, 1).await?;
-                tokio::time::sleep(SEEN).await;
-                at
+                let at = (x - slop(right), y - slop(down));
+                self.touch(control, SCROLLER, at.0, at.1, 1).await?;
+                Scrolling {
+                    at,
+                    to: at,
+                    until: now + STEP,
+                }
             }
         };
-        at.x = inside(at.x - right);
-        at.y = inside(at.y - down);
-        at.until = Instant::now() + REST;
-        self.touch(control, SCROLLER, at.x, at.y, 1).await?;
-        self.scrolling = Some(at);
+        self.scrolling = Some(Scrolling {
+            to: (inside(from.to.0 - right), inside(from.to.1 - down)),
+            ..from
+        });
         Ok(())
     }
 

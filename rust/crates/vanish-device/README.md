@@ -37,7 +37,8 @@ The messages of the emulator's gRPC are the few that are used, by hand from the 
 ## Traps
 
 - An emulator has gRPC only when it was started with `-grpc`, and its token only in the file it writes for itself.
-- Events of `streamInputEvent` arrive but texts and wheels do nothing, so a wheel is a finger that drags.
+- Events of `streamInputEvent` arrive but texts and wheels do nothing, so a wheel is a finger that drags. A list only starts to scroll with the finger's first movement and moves with the next one, so one step of a wheel is two.
+- Both sources send a picture whenever an app draws, also the same again: those are not passed on.
 - Whoever waits for a device to change uses `followed`: a plain receiver waits for ever when nobody looks at a list.
 
 ## Tests
