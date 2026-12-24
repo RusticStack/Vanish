@@ -21,6 +21,7 @@ mod http;
 mod mode;
 mod model;
 mod optimistic;
+pub mod panel;
 pub mod settings;
 mod shell;
 mod shell_sync;
