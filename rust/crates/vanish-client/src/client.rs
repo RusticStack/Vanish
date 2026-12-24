@@ -5,12 +5,13 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::rc::Rc;
-use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -383,12 +384,35 @@ impl Client {
     where
         M::Output: DeserializeOwned + Send + 'static,
     {
+        self.feed(server, input, feed::run::<M>)
+    }
+
+    /// A stream of the protocol that changes something, such as a Git action. It is sent once:
+    /// after a lost connection it fails and is never asked for again. Dropping it stops it.
+    pub fn perform<M: Rpc + 'static>(&self, server: ServerKey, input: &M::Input) -> Feed<M::Output>
+    where
+        M::Output: DeserializeOwned + Send + 'static,
+    {
+        self.feed(server, input, feed::once::<M>)
+    }
+
+    fn feed<I: Serialize, T, F>(
+        &self,
+        server: ServerKey,
+        input: &I,
+        work: impl FnOnce(Rc<Core>, ServerKey, u64, Value, mpsc::Sender<FeedEvent<T>>) -> F
+        + Send
+        + 'static,
+    ) -> Feed<T>
+    where
+        T: Send + 'static,
+        F: Future<Output = ()> + 'static,
+    {
         let id = self.feeds.fetch_add(1, Ordering::Relaxed) + 1;
         let (out, values) = mpsc::channel(feed::BUFFER);
         match serde_json::to_value(input) {
             Ok(input) => self.run(move |core| {
-                let task =
-                    Task::spawn(feed::run::<M>(core.clone(), server.clone(), id, input, out));
+                let task = Task::spawn(work(core.clone(), server.clone(), id, input, out));
                 core.with(|state| state.feeds.insert(id, (server, task)));
             }),
             Err(error) => {

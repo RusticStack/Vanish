@@ -50,16 +50,15 @@ const start: GitSample = {
       branch: "refactor/queue",
       branches,
       files: [
-        file("src/queue/worker.ts", 48, 12),
-        file("src/queue/index.ts", 9, 3),
-        file("src/queue/retry.ts", 31, 0),
-        file("src/queue/worker.test.ts", 64, 8),
-        file("docs/queue.md", 12, 4),
-        file("package-lock.json", 220, 118),
+        // The same files the invented tree and diff have.
+        file("docs/notes.md", 2, 1),
+        file("src/routes/berths.ts", 5, 0),
+        file("src/routes/vessels.ts", 3, 0),
       ],
     }),
     repository("C:/work/paper-lantern", { ahead: 1, branches: [local("main"), local("fix/sidebar"), remote("main"), remote("next")] }),
     repository("C:/work/orchard", { origin: false, upstream: false, files: [file("seed/orchards.sql", 140, 0), file("src/seed.ts", 22, 5)] }),
+    repository("C:/work/scratch", { repository: false, branch: null, origin: false, upstream: false }),
   ],
   chats: [
     chat("queue", "harbor", { worktree: QUEUE, branch: "refactor/queue" }),
@@ -68,11 +67,14 @@ const start: GitSample = {
     chat("theme", "lantern"),
     chat("docs", "lantern", { updatedAt: NOW - 3 }),
     chat("seed", "orchard"),
+    chat("notes", "scratch", { branch: null }),
   ],
   projects: [
     { server: SERVER, project: "harbor", folder: HARBOR, repositories: [], worktreeByDefault: false, fromOriginByDefault: true, commands: [] },
     { server: SERVER, project: "lantern", folder: "C:/work/paper-lantern", repositories: [], worktreeByDefault: false, fromOriginByDefault: true, commands: [] },
     { server: SERVER, project: "orchard", folder: "C:/work/orchard", repositories: [], worktreeByDefault: false, fromOriginByDefault: true, commands: [] },
+    // Where a chat without a project works.
+    { server: SERVER, project: "scratch", folder: "C:/work/scratch", repositories: [], worktreeByDefault: false, fromOriginByDefault: true, scratch: true, commands: [] },
   ],
 };
 

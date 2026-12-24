@@ -101,4 +101,6 @@ ones have been taken.
 - `call::<M>(server, &input)` sends any request of `vanish_contracts::methods`.
 - `watch::<M>(server, &input)` returns a `Feed<M::Output>`; when `changes.feeds` has its `id`,
   drain it with `try_next()`. `Restarted` means the values start over. Dropping it unsubscribes.
+- `perform::<M>(server, &input)` is for a stream that changes something (a Git action): sent once,
+  goes on while the window is minimised, and fails instead of starting again on a lost connection.
 - `retry(server)`, `wake(Wake::..)` (app to front, resume, network), `remove_server(server)`.

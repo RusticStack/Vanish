@@ -39,9 +39,9 @@ export function changes(s: Status | null): GitChanges | null {
   const sum = (key: "insertions" | "deletions") => s.files.reduce((n, f) => n + f[key], 0);
   const tree = { insertions: sum("insertions"), deletions: sum("deletions") };
   const b = s.branchChanges;
-  if (b && (b.insertions || b.deletions || !(tree.insertions || tree.deletions))) return { label: "vs " + b.base, insertions: b.insertions, deletions: b.deletions, breakdown: [] };
+  if (b && (b.insertions || b.deletions || !(tree.insertions || tree.deletions))) return { label: "vs " + b.base, insertions: b.insertions, deletions: b.deletions, byKind: false, breakdown: [] };
   const breakdown = ["Code", "Tests", "Mocks", "Generated", "Docs"].map((label) => { const files = s.files.filter((f) => kindOf(f.path) === label); return { label, insertions: files.reduce((n, f) => n + f.insertions, 0), deletions: files.reduce((n, f) => n + f.deletions, 0) }; }).filter((l) => l.insertions || l.deletions);
-  return { label: "Uncommitted", ...tree, breakdown };
+  return { label: "Uncommitted", ...tree, byKind: breakdown.length > 0, breakdown };
 }
 export function question(s: Status | null, action: GitActionKind): GitQuestion | null {
   if (!s || !s.isDefault || s.branch === null || (action !== "push" && action !== "commitPush")) return null;

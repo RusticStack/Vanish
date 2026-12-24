@@ -36,6 +36,7 @@ fn native(registry: &mut Registry) {
         .module::<threads::Threads>();
     chat::register(registry);
     files::register(registry);
+    git::register(registry);
 }
 
 /// The client behind the app: starting it, running it, ending it.

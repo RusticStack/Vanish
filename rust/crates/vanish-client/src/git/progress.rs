@@ -117,17 +117,20 @@ pub fn pulled(changed: bool, branch: &str, upstream: Option<&str>) -> Done {
     }
 }
 
-/// A Git failure in a line or two: what it is about, and the reason the server found.
+/// A failure without the words about the call that only a log needs: the server names the
+/// operation and the folder in front of what Git said.
 #[must_use]
-pub fn failure(detail: &str, reason: Option<&str>) -> String {
-    let detail = if detail.trim().is_empty() {
-        "An error occurred."
+pub fn said(text: &str) -> &str {
+    let rest = if text.starts_with("Git command failed in ") {
+        text.split_once("): ")
+    } else if text.starts_with("Git manager failed in ") {
+        text.split_once(": ")
     } else {
-        detail.trim()
+        None
     };
-    match reason {
-        Some(reason) => format!("{detail} ({reason})"),
-        None => detail.into(),
+    match rest {
+        Some((_, rest)) if !rest.trim().is_empty() => said(rest.trim()),
+        _ => text,
     }
 }
 
@@ -192,15 +195,17 @@ mod tests {
     }
 
     #[test]
-    fn failures_name_their_reason() {
-        assert_eq!(
-            failure("git push failed", Some("remote_unreachable")),
-            "git push failed (remote_unreachable)"
-        );
-        assert_eq!(failure(" ", None), "An error occurred.");
-        assert_eq!(
-            pulled(true, "main", None).description.unwrap(),
-            "Updated main from upstream"
-        );
+    fn a_failure_is_said_without_the_call() {
+        let git = "Git command failed in GitVcsDriver.push (C:/work (old)/api): git push failed (remote_unreachable)";
+        assert_eq!(said(git), "git push failed (remote_unreachable)");
+        let manager = "Git manager failed in runStackedAction: Nothing to commit: all is clean";
+        assert_eq!(said(manager), "Nothing to commit: all is clean");
+        assert_eq!(said("Branch main is gone."), "Branch main is gone.");
+    }
+
+    #[test]
+    fn a_pull_without_a_known_upstream_says_so() {
+        let done = pulled(true, "main", None);
+        assert_eq!(done.description.unwrap(), "Updated main from upstream");
     }
 }
