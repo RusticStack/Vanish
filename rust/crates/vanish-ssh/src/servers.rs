@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::askpass::Secrets;
 use crate::error::SshError;
-use crate::remote::{Host, Probe, ServerInstall, Stopped};
+use crate::remote::{ClaudeFiles, Host, Probe, ServerInstall, Stopped};
 use crate::ssh::{Ssh, SshOptions};
 use crate::target::SshTarget;
 use crate::tunnel::{Connection, Link};
@@ -101,6 +101,26 @@ impl SshServers {
     /// The local port to try first for `target`, as saved from an earlier run of the app.
     pub async fn prefer_port(&self, target: &SshTarget, port: u16) {
         self.slot(target).lock().await.port = Some(port);
+    }
+
+    /// Sends what Claude needs to the server this app runs on `target`, unless it is there: some
+    /// thirty megabytes, so only for a host where Claude is used. Other operations do not wait for
+    /// it. `sending` is called once it turns out to be needed.
+    ///
+    /// # Errors
+    /// If the host cannot be reached or does not take it.
+    pub async fn ensure_claude(
+        &self,
+        target: &SshTarget,
+        sending: impl FnOnce(),
+    ) -> Result<ClaudeFiles, SshError> {
+        let secrets = self.slot(target).lock().await.secrets.clone();
+        let host = Host {
+            ssh: &self.ssh,
+            target,
+            secrets: &secrets,
+        };
+        host.ensure_claude(&self.install, sending).await
     }
 
     /// Closes the tunnel. The server on the host keeps running.
