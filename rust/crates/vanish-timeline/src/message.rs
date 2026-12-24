@@ -182,13 +182,16 @@ re!(
     PROVIDER_MARKER,
     r"\[([A-Z][^\[\]:;\n]*): ((?:&lt;|[^\[\];\n])*); ref=([^\[\]\s]+)\]"
 );
-re!(ESCAPED_TAG, r"(?i)&lt;(/?(?:t3_context|context)(?-u:\b))");
+re!(
+    ESCAPED_TAG,
+    r"(?i)&lt;(/?(?:vanish_context|context)(?-u:\b))"
+);
 
 /// Removes the context envelope a chip in an answer was sent with, leaving
 /// `[label: preview]`.
 fn provider_text_for_display(text: &str) -> String {
-    const CLOSE: &str = "</t3_context>";
-    const PREFIX: &str = "\n\n<t3_context version=\"1\">\n<context kind=\"";
+    const CLOSE: &str = "</vanish_context>";
+    const PREFIX: &str = "\n\n<vanish_context version=\"1\">\n<context kind=\"";
     let Some(marker) = PROVIDER_MARKER.as_ref() else {
         return text.to_owned();
     };

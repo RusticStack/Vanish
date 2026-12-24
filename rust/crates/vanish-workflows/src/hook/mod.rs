@@ -31,7 +31,7 @@ const REDACTED: &str = "[redacted]";
 
 static CREDENTIAL_NAME: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
-        "(?i)^(authorization|proxy-authorization|cookie|set-cookie|x-t3-relay-.*)$",
+        "(?i)^(authorization|proxy-authorization|cookie|set-cookie|x-vanish-relay-.*)$",
         "|token|secret|signature|key|password|auth|credential|hmac|jwt|assertion"
     ))
     .ok()

@@ -23,7 +23,7 @@ pub enum ManagedError {
     #[error("Threads without a project are not available on this environment.")]
     Unavailable,
     #[error(
-        "Threads without a project are off because the T3 home {base_dir} is inside the Git repository {repository}. If that repository was created by mistake, move {repository}/.git out of the way; otherwise point T3CODE_HOME (or --base-dir) at a folder outside it. Then restart T3 Code."
+        "Threads without a project are off because the Vanish home {base_dir} is inside the Git repository {repository}. If that repository was created by mistake, move {repository}/.git out of the way; otherwise point VANISH_HOME (or --base-dir) at a folder outside it. Then restart Vanish."
     )]
     InRepository {
         base_dir: String,
@@ -216,7 +216,7 @@ fn icon_svg(name: &str) -> String {
 
 fn readme(name: &str) -> String {
     format!(
-        "<img src=\"assets/icon.svg\" width=\"64\" height=\"64\" alt=\"\">\n\n# {name}\n\nCreated in [T3 Code](https://t3.codes).\n"
+        "<img src=\"assets/icon.svg\" width=\"64\" height=\"64\" alt=\"\">\n\n# {name}\n\nCreated in Vanish.\n"
     )
 }
 

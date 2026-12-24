@@ -17,7 +17,6 @@ use vanish_contracts::{
 
 use super::turn::active_run;
 use super::visible_text::{VisibleText, visible_text};
-use super::words::server_words;
 use crate::chat::{ChatData, Plan, RuntimeRequest, TurnItem};
 use crate::{Id, Threads};
 
@@ -401,7 +400,7 @@ pub fn handoff_places(options: &ThreadHandoffOptionsOutput) -> Vec<HandoffPlace>
         .map(|option| HandoffPlace {
             environment: option.environment_id.as_str().to_owned(),
             label: option.label.clone(),
-            problem: option.reason.as_deref().map(server_words),
+            problem: option.reason.clone(),
             projects: option
                 .project_choices
                 .iter()

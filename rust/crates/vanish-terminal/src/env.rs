@@ -19,7 +19,7 @@ const BLOCKLIST: [&str; 10] = [
     "ZELLIJ_PANE_ID",
 ];
 /// Tells port discovery which thread a process belongs to.
-pub const THREAD_ENV: &str = "T3CODE_THREAD_ID";
+pub const THREAD_ENV: &str = "VANISH_THREAD_ID";
 /// PowerShell decodes native output with the console code page (often OEM 437), mangling UTF-8.
 const POWERSHELL_UTF8_SETUP: &str =
     "[Console]::OutputEncoding = $OutputEncoding = [System.Text.UTF8Encoding]::new()";
@@ -218,7 +218,7 @@ pub fn spawn_env(input: &SpawnEnv<'_>) -> Env {
         .iter()
         .filter(|(key, _)| {
             let upper = key.to_uppercase();
-            !(upper.starts_with("T3CODE_")
+            !(upper.starts_with("VANISH_")
                 || upper.starts_with("VITE_")
                 || BLOCKLIST.contains(&upper.as_str())
                 || unset.contains(&fold(key))
@@ -227,7 +227,7 @@ pub fn spawn_env(input: &SpawnEnv<'_>) -> Env {
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     // Tools inside the integrated terminal see this app, not what launched the server.
-    env.insert("TERM_PROGRAM".into(), "t3code".into());
+    env.insert("TERM_PROGRAM".into(), "vanish".into());
     env.insert("TERM_PROGRAM_VERSION".into(), input.version.into());
     for (key, value) in input.runtime.into_iter().flatten() {
         let name = fold(key);

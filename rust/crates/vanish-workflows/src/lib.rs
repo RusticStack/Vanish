@@ -154,7 +154,7 @@ pub async fn handle_hook(
             outcome,
         }) => {
             let mut response = respond(202, json!({ "deliveryId": delivery_id }));
-            response.headers.push(("x-t3-hook-outcome", outcome));
+            response.headers.push(("x-vanish-hook-outcome", outcome));
             response
         }
         Ok(Delivered::NotFound) => not_found(),

@@ -138,8 +138,8 @@ pub(crate) fn of_head(mut found: Vec<PullRequest>, head: &Head) -> Option<PullRe
 
 fn pull_request_worktree_branch(branch: &str) -> bool {
     let rest = branch
-        .strip_prefix("t3code/pr-")
-        .or_else(|| branch.strip_prefix("t3code-pr-"));
+        .strip_prefix("vanish/pr-")
+        .or_else(|| branch.strip_prefix("vanish-pr-"));
     rest.is_some_and(|rest| {
         let digits = rest.chars().take_while(char::is_ascii_digit).count();
         digits > 0 && rest[digits..].starts_with(['/', '-'])

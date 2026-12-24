@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 /// Present on the address of an HTML page shown over the whole window.
-pub(crate) const FULLSCREEN_PARAM: &str = "t3-fullscreen";
+pub(crate) const FULLSCREEN_PARAM: &str = "vanish-fullscreen";
 
 /// Hands Escape to the app, so that a page over the whole window can be closed.
 pub(crate) const ESCAPE: &str = concat!("<script>", include_str!("scripts/escape.js"), "</script>");
