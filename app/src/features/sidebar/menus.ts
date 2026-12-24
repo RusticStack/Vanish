@@ -6,7 +6,7 @@ import { popOut } from "../../shell/popout";
 import { openProjectSettings } from "../../shell/project-settings";
 import { toast, type MenuEntry } from "../../ui";
 import { act } from "./actions";
-import { rowKey, sidebarData, type FolderRow, type GroupRow, type GroupVerb, type ProjectEntry, type ThreadRow } from "./data";
+import { rowKey, sidebarData, type DraftRow, type FolderRow, type GroupRow, type GroupVerb, type ProjectEntry, type ThreadRow } from "./data";
 import { askGroup } from "./group-dialog";
 import { rowsWillMove } from "./motion";
 import { askMove } from "./move-dialog";
@@ -157,6 +157,18 @@ export function projectSettings(project: ProjectEntry) {
 
 export const pinProject = (key: string, pinned: boolean) =>
   attempt(pinned ? "Failed to pin project" : "Failed to unpin project", sidebarData().setProjectPinned(key, pinned));
+
+/** What the menu of an unsent chat has for its project. */
+export function projectEntries(row: DraftRow): MenuEntry[] {
+  const project = untracked(() => findEntry(row.project));
+  const member = project?.members.find((member) => member.server === row.server && member.id === row.projectId);
+  if (!member) return [];
+  return [
+    { label: "Project settings", icon: "settings", onSelect: () => openProjectSettings(member.server, member.id) },
+    { label: "Copy path", icon: "copy", onSelect: () => void copy(member.path, "Path") },
+    "separator",
+  ];
+}
 
 export function folderEntries(row: FolderRow): MenuEntry[] {
   const project = untracked(() => findEntry(row.project));

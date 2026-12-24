@@ -46,6 +46,21 @@ test("the filter, and the dialogs", async () => {
   await app.screenshot(`${SHOTS}/move.png`);
 }, SLOW);
 
+test("a group's dialog, and a new thread in it", async () => {
+  const app = await start({ height: 780 });
+  await app.rightClick("role:button[Release 2.0]");
+  await app.press("role:menuitem[Edit group…]");
+  await app.waitFor("role:dialog[Edit group]");
+  await app.wait(400);
+  await app.screenshot(`${SHOTS}/group.png`);
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("role:dialog[Edit group]"));
+  await app.rightClick("role:button[Release 2.0]");
+  await app.press("role:menuitem[New thread in group]");
+  await app.waitFor("In the group Release 2.0");
+  await app.screenshot(`${SHOTS}/new-in-group.png`);
+}, SLOW);
+
 test("the palette's search, and a chat on a pull request", async () => {
   const app = await open("../../../App.tsx", { platform: "windows", width: 1100, height: 780, storage: settings() });
   await app.waitFor("role:button[Refactor the event queue]");

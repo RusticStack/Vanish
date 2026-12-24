@@ -1,10 +1,11 @@
 // The lines between threads: drafts, group and project headings, shelves, "show more".
 import { signal, Text, View } from "nsh";
 import { clearContexts, navigate, setDraft, setting } from "../../shell/api";
+import { setDraftGroup } from "../../shell/draft-group";
 import { Button, ContextMenu, cx, focusRing, Icon, markBackground, ProjectIcon } from "../../ui";
 import { sidebarData, type DraftRow, type FolderRow, type GroupRow, type MoreRow, type ShelfRow } from "./data";
 import { DropLine, folderDrag, rowDrag, takes } from "./drag";
-import { draftIn, findEntry, folderEntries, groupEntries } from "./menus";
+import { draftIn, findEntry, folderEntries, groupEntries, projectEntries } from "./menus";
 import { ProjectBadge } from "./project-badge";
 import { showMoreSettled, toggleGroup, toggleProjectFolder, toggleProjectRest, toggleShelf } from "./state";
 import { StatusMark, statusWords } from "./status";
@@ -123,11 +124,12 @@ function Draft(props: { row: DraftRow }) {
   const discard = () => {
     setDraft(props.row.draft, "");
     clearContexts(props.row.draft);
+    setDraftGroup(props.row.draft, null);
   };
   const open = () => navigate({ name: "draft", server: props.row.server, projectId: props.row.projectId ?? null });
   return (
     <ContextMenu
-      items={[{ label: "Discard draft", icon: "trash-2", destructive: true, onSelect: discard }]}
+      items={[...projectEntries(props.row), { label: "Discard draft", icon: "trash-2", destructive: true, onSelect: discard }]}
       trigger={
         <View
           class={cx("group my-0.5 min-h-15 justify-center gap-0.5 rounded-md px-2.5 py-2", props.row.open ? "bg-sidebar-active" : "bg-warning/4 hover:bg-sidebar-hover", focusRing)}

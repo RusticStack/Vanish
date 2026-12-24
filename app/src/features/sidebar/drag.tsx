@@ -4,6 +4,7 @@
 import { computed, signal, Text, untracked, View } from "nsh";
 import { attempt, setting, type ChatRef } from "../../shell/api";
 import { cx } from "../../ui";
+import { act } from "./actions";
 import { sidebarData, type DropTarget } from "./data";
 import { rowsWillMove } from "./motion";
 import { askMove } from "./move-dialog";
@@ -34,8 +35,55 @@ function carry(key: string | null, wait = 0) {
   if (wait === 0) carried.set(key);
 }
 
+// The button of a row held down and drawn over others does it to all of them.
+type SweepVerb = "settle" | "unsettle" | "wake";
+interface Sweep {
+  verb: SweepVerb;
+  from: string;
+}
+const sweep = signal<(Sweep & { to: string }) | null>(null);
+const isSweep = (value: unknown): value is Sweep => typeof value === "object" && value !== null && "verb" in value;
+
+/** The threads between the two rows that are in the same part of the list. */
+const swept = computed(() => {
+  const at = sweep();
+  if (!at) return new Set<string>();
+  return untracked(() => {
+    const { keys, row } = sidebarData();
+    const all = keys();
+    const ends = [all.indexOf(at.from), all.indexOf(at.to)].sort((a, b) => a - b);
+    const section = row(at.from).thread?.section;
+    return new Set(ends[0]! < 0 ? [] : all.slice(ends[0], ends[1]! + 1).filter((key) => row(key).thread?.section === section));
+  });
+});
+/** What letting go now does to a row. */
+export const sweptBy = (key: string) => (swept().has(key) ? sweep()!.verb : null);
+
+let ending: number | null = null;
+function sweepTo(value: Sweep, to: string) {
+  if (ending !== null) clearTimeout(ending);
+  ending = null;
+  const now = untracked(sweep);
+  if (now?.to !== to || now.from !== value.from) sweep.set({ ...value, to });
+}
+
+function endSweep() {
+  const at = untracked(sweep);
+  const chats = untracked(() => [...swept()].flatMap((key) => sidebarData().row(key).thread ?? [])).map(({ server, thread }) => ({ server, thread }));
+  sweep.set(null);
+  if (at) void act(chats, { verb: at.verb });
+}
+
+/** The drag props of a button that can be drawn over other rows. */
+export const sweepDrag = (key: () => string, verb: SweepVerb) => ({
+  get dragValue() {
+    return { verb, from: key() };
+  },
+  dragPreview: <View class="size-0" />,
+});
+
 /** Something is held over the list. */
-export const dragging = () => hover() !== null || into() !== null;
+export const dragging = () => hover() !== null || into() !== null || sweep() !== null;
 
 /** Where the line is drawn on a row, if on this one. */
 function edge(key: string): "before" | "after" | null {
@@ -76,8 +124,9 @@ function drag(key: () => string, folder: boolean, way: Way) {
     get dragValue() {
       return key();
     },
-    canDrop: (value: unknown) => isKey(value) && value !== key() && isFolder(value) === folder,
+    canDrop: (value: unknown) => (isSweep(value) ? !folder : isKey(value) && value !== key() && isFolder(value) === folder),
     onDragOver: (event: { value: unknown; y: number; height: number }) => {
+      if (isSweep(event.value)) return sweepTo(event.value, key());
       if (!isKey(event.value)) return;
       const lower = event.y > event.height / 2;
       const now = untracked(hover);
@@ -89,8 +138,11 @@ function drag(key: () => string, folder: boolean, way: Way) {
     onDragLeave: () => {
       if (untracked(hover)?.over === key()) hover.set(null);
       if (!folder) carry(null, GAP);
+      // Outside the list letting go does nothing.
+      if (untracked(sweep)?.to === key()) ending = setTimeout(() => sweep.set(null), GAP);
     },
     onDrop: () => {
+      if (untracked(sweep)) return endSweep();
       const at = untracked(hover);
       hover.set(null);
       if (at) way.drop(at);

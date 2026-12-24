@@ -11,6 +11,8 @@ export interface PaletteItem {
   /** Quiet text after the label. */
   detail?: string;
   icon?: IconName;
+  /** Drawn in the place of the icon. */
+  mark?: () => JSX.Element;
   group?: string;
   /** Other words that lead to it. The caller searches: the palette shows what it is given. */
   keywords?: string[];
@@ -150,6 +152,7 @@ export function CommandPalette(props: {
         return (
           <View class="min-w-0 flex-1 py-1">
             <View class="min-w-0 flex-row items-center gap-2">
+              <If when={item()?.mark}>{(mark) => mark()()}</If>
               <If when={item()?.icon}>{(icon) => <Icon name={icon()} />}</If>
               <Text class="min-w-0 shrink truncate text-sm text-popover-foreground">{item()?.label ?? ""}</Text>
               <Text class="min-w-20 flex-1 truncate text-xs text-muted-foreground">{item()?.detail ?? ""}</Text>

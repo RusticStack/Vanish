@@ -6,6 +6,7 @@ import { openThread } from "./actions";
 import { ago } from "./clock";
 import { sidebarData, type SearchHit } from "./data";
 import { draftIn, findEntry } from "./menus";
+import { markOf } from "./project-badge";
 import { query as listQuery } from "./search";
 
 const RECENT = 12;
@@ -29,7 +30,7 @@ export const recentThreads = () => sidebarData().recent(RECENT).map(threadItem("
 export const foundProjects = (query: string, group: string, kind: "project" | "draft" = "project"): PaletteItem[] =>
   sidebarData().searchProjects(query).flatMap((key) => {
     const entry = findEntry(key);
-    return entry ? [{ id: `${kind}:${key}`, label: entry.title, detail: entry.members.map((member) => member.path).join(" · "), icon: "folder" as const, group }] : [];
+    return entry ? [{ id: `${kind}:${key}`, label: entry.title, detail: entry.members.map((member) => member.path).join(" · "), mark: markOf(entry), group }] : [];
   });
 
 /** The lines a query finds, best first. */

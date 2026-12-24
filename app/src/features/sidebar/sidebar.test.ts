@@ -35,6 +35,17 @@ test("search narrows the list to the threads whose title matches", async () => {
   await app.waitFor("role:header[Fix the flaky upload test]");
 });
 
+test("the settle button drawn over other rows settles them all", async () => {
+  const app = await start();
+  await app.hover("role:button[Add rate limits to the public routes]");
+  await app.drag("role:button[Settle]", { x: 0, y: 160 });
+  await app.waitFor("Settled 3,");
+  await app.waitUntil(() => !app.shows("Input"));
+  expect(app.shows("Failed")).toBe(true);
+  await app.press("undo");
+  await app.waitFor("Input");
+});
+
 test("a thread's details go when it is opened, and come back with the pointer", async () => {
   const app = await start();
   const row = "role:button[Seed the database with sample orchards]";

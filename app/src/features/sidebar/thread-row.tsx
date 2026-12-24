@@ -7,7 +7,7 @@ import { act, openThread } from "./actions";
 import { ago, MINUTE, until, useClock } from "./clock";
 import { sidebarData, type ThreadRow } from "./data";
 import { ThreadDetails } from "./details";
-import { DropLine, dragging, rowDrag } from "./drag";
+import { DropLine, dragging, rowDrag, sweepDrag, sweptBy } from "./drag";
 import { jumpHints } from "./keys";
 import { snoozeEntries, threadEntries } from "./menus";
 import { ProjectBadge } from "./project-badge";
@@ -80,10 +80,10 @@ function Actions(props: { id: string; row: ThreadRow }) {
   return (
     <View class="shrink-0 flex-row items-center gap-0.5">
       <If when={props.row.section === "snoozed"}>
-        <Button size="icon-micro" variant="ghost-muted" icon="alarm-clock-off" hint="Wake" onPress={() => run("wake")} />
+        <View {...sweepDrag(() => props.id, "wake")}><Button size="icon-micro" variant="ghost-muted" icon="alarm-clock-off" hint="Wake" onPress={() => run("wake")} /></View>
       </If>
       <If when={props.row.section === "settled"}>
-        <Button size="icon-micro" variant="ghost-muted" icon="undo-2" hint="Un-settle" onPress={() => run("unsettle")} />
+        <View {...sweepDrag(() => props.id, "unsettle")}><Button size="icon-micro" variant="ghost-muted" icon="undo-2" hint="Un-settle" onPress={() => run("unsettle")} /></View>
       </If>
       <If when={props.row.section !== "snoozed" && props.row.section !== "settled"}>
         <If when={props.row.canSnooze}>
@@ -95,11 +95,13 @@ function Actions(props: { id: string; row: ThreadRow }) {
             items={snoozeEntries([chatOf(props.row)], props.row.status === "woke")}
           />
         </If>
-        <Button size="icon-micro" variant="ghost-muted" icon="circle-check" hint="Settle" onPress={() => run("settle")} />
+        <View {...sweepDrag(() => props.id, "settle")}><Button size="icon-micro" variant="ghost-muted" icon="circle-check" hint="Settle" onPress={() => run("settle")} /></View>
       </If>
     </View>
   );
 }
+
+const sweepIcons = { settle: "circle-check", unsettle: "undo-2", wake: "alarm-clock-off" } as const;
 
 /** The end of a row's first line: the shortcut while its key is held, the actions under the pointer, else state or time. */
 function End(props: { id: string; row: ThreadRow; jump: number | null }) {
@@ -108,8 +110,12 @@ function End(props: { id: string; row: ThreadRow; jump: number | null }) {
     <If when={jumpHints() && props.jump !== null} else={
       <>
         <View class={cx("shrink-0 flex-row items-center group-hover:hidden", held() && "hidden")}>
-          <If when={props.row.status === "none"} else={<StatusMark status={props.row.status} since={props.row.statusSince} />}>
-            <Time row={props.row} />
+          <If when={sweptBy(props.id)} else={
+            <If when={props.row.status === "none"} else={<StatusMark status={props.row.status} since={props.row.statusSince} />}>
+              <Time row={props.row} />
+            </If>
+          }>
+            {(verb) => <Icon name={sweepIcons[verb()]} size="sm" tone="foreground" />}
           </If>
         </View>
         <View class={cx("shrink-0 flex-row items-center group-hover:flex", held() ? "flex" : "hidden")}>
@@ -249,7 +255,7 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
               class={cx(
                 "group my-0.5 justify-center rounded-md data-dragging:opacity-50",
                 insets[props.row.look],
-                props.row.open ? "bg-sidebar-active" : isSelected(props.id) ? "bg-sidebar-selected" : cx(groupTint(props.row), "hover:bg-sidebar-hover"),
+                props.row.open ? "bg-sidebar-active" : isSelected(props.id) || sweptBy(props.id) ? "bg-sidebar-selected" : cx(groupTint(props.row), "hover:bg-sidebar-hover"),
                 props.row.recedes && !props.row.open && props.row.status !== "none" && "opacity-70",
                 focusRing,
               )}
