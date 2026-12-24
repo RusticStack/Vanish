@@ -191,7 +191,7 @@ fn disk(sample: &HostResourcesSnapshot, pressure: Option<&HostPressure>) -> Opti
     }
     if only.is_none() {
         hint.extend(disks.iter().map(|(disk, space)| {
-            let ours = if disk.is_t3_storage == Some(true) {
+            let ours = if disk.is_vanish_storage == Some(true) {
                 " (Vanish)"
             } else {
                 ""
@@ -612,7 +612,7 @@ mod tests {
             "availableMemoryBytes": 8 * GIB, "totalMemoryBytes": 32 * GIB,
             "diskFreeBytes": 4 * GIB, "diskTotalBytes": 400 * GIB,
             "disks": [
-                { "mount": "C:\\", "label": "Windows", "freeBytes": 4 * GIB, "totalBytes": 400 * GIB, "isT3Storage": true },
+                { "mount": "C:\\", "label": "Windows", "freeBytes": 4 * GIB, "totalBytes": 400 * GIB, "isVanishStorage": true },
                 { "mount": "D:\\", "freeBytes": 96 * GIB, "totalBytes": 100 * GIB },
             ],
         }))
