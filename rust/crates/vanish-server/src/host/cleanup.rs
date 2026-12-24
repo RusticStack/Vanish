@@ -13,12 +13,13 @@ use vanish_contracts::{
     OrchestrationV2AppThreadSettledOverride as Settled, OrchestrationV2CheckpointScope,
     OrchestrationV2ProviderFailureClass as FailureClass, OrchestrationV2ProviderSession,
     OrchestrationV2ShellThreadStatus as ShellStatus, OrchestrationV2ThreadShell,
-    ServerSettings,
+    ServerSettings, ThreadId,
 };
 use vanish_core::effects::checkpoint_refs_of;
 use vanish_core::model::{Error, SettingsSource as _};
 use vanish_core::react::held_for_limit_reset;
 use vanish_core::sessions::Sessions;
+use vanish_core::settling::Settling;
 use vanish_core::store::reads;
 use vanish_db::rusqlite::{self, Connection};
 use vanish_git::status::ChangeRequestLookup;
@@ -44,6 +45,7 @@ pub(crate) struct CleanupHost {
     pub(crate) source: Arc<GitHost>,
     pub(crate) terminals: TerminalManager,
     pub(crate) scheduled: ScheduledTasks,
+    pub(crate) settling: Settling,
     pub(crate) leases: Leases,
 }
 
@@ -254,6 +256,8 @@ impl CleanupHost {
             .collect();
         for thread in &mut threads {
             thread.scheduled_task = scheduled.contains(&thread.id);
+            thread.settle_script_queued = ThreadId::new(thread.id.clone())
+                .is_ok_and(|id| self.settling.script_waits(&id));
         }
         let task_folders = task_folders::all(&self.records).await.map_err(failed)?;
         Ok(Snapshot {
