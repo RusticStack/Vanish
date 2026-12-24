@@ -3,6 +3,7 @@
 pub mod cli;
 mod awake;
 mod background;
+mod clock;
 mod core;
 mod database;
 mod diffs;

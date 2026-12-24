@@ -34,6 +34,7 @@ use vanish_mcp::{Mcp, Services};
 use vanish_http::{Body, Limits, ListenError, ServerOptions};
 use vanish_machine::{Editors, HostResources, LocalServers, Processes};
 use vanish_preview::Preview;
+use vanish_providers::autoupdate::AutoUpdates;
 use vanish_providers::registry::Providers;
 use vanish_projects::{Projects, Workspaces};
 use vanish_settings::cleanup::StorageCleanup;
@@ -70,6 +71,7 @@ use crate::host::task_folders;
 use crate::host::settling::SettleHost;
 use crate::host::terminals::TerminalHost;
 use crate::host::texts::Texts;
+use crate::host::upkeep::{NobodyWorks, Upkeep};
 use crate::host::usage::UsageHost;
 use crate::host::workflows::{self, WorkflowHost};
 use crate::intake::Intake;
@@ -80,7 +82,7 @@ use crate::replay::{self, Accounts};
 use crate::repositories::Repositories;
 use crate::rpc::{Connection, blocking};
 use crate::stopping::Stopping;
-use crate::{VERSION, awake, logs};
+use crate::{VERSION, awake, clock, logs};
 
 /// How long background work may take to end.
 const TASKS_END_WITHIN: Duration = Duration::from_secs(2);
@@ -683,6 +685,25 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         server.records.clone(),
         Arc::clone(&server.settings),
         server.core.pulls.checks_running(),
+        server.whose == Accounts::Real,
+    ));
+    let upkeep = Upkeep::new(
+        server.records.clone(),
+        Arc::clone(&server.background),
+        Arc::clone(&server.source),
+        server.providers.clone(),
+        (server.whose == Accounts::Real).then(|| {
+            AutoUpdates::new(
+                server.providers.clone(),
+                server.paths.state_dir.join("providers/waiting-updates.json"),
+                Arc::new(NobodyWorks(server.records.clone())),
+            )
+        }),
+    );
+    server.spawn(clock::run(
+        Arc::new(upkeep),
+        Arc::clone(&server.background),
+        server.settings.subscribe(),
     ));
     server.spawn({
         let secrets = Arc::clone(&server.secrets);
