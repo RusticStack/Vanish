@@ -38,10 +38,17 @@ struct Recorded {
 }
 
 /// Where the two engines differ on purpose or by taste, with the reason.
-const DIFFERENT: &[(&str, &str)] = &[(
-    "zerowidth",
-    "the web app's copy leaves out accents on a blank",
-)];
+const DIFFERENT: &[(&str, &str)] = &[
+    ("cursor_alt", "whether two rows count as one wrapped line"),
+    ("saved_cursor_alt", "the same, and '_' is a blank among the line drawing characters"),
+    ("erase_in_line", "whether erasing takes a character in the last column, as in alacritty and xterm"),
+    ("selective_erasure", "protected characters are not supported"),
+    ("vim_simple_edit", "which rows stay when a full-screen program's screen shrinks; it draws anew"),
+    ("vttest_cursor_movement_1", "a program cannot set 80 or 132 columns"),
+    ("vttest_insert", "the same"),
+    ("vttest_origin_mode_1", "the same"),
+    ("zerowidth", "the web app's copy leaves out accents on a blank"),
+];
 
 #[test]
 fn recordings_show_what_the_web_app_shows() {

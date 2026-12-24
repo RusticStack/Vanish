@@ -85,7 +85,6 @@ export interface PanelData {
   panel(chat: ChatRef): Panel | null;
   /** Each rejects with what the server said. */
   openIn(chat: ChatRef, editor: string): Promise<void>;
-  runScript(chat: ChatRef, script: string): Promise<void>;
   saveScript(chat: ChatRef, script: { id: string | null; name: string; command: string; onWorktree: boolean }): Promise<void>;
   deleteScript(chat: ChatRef, script: string): Promise<void>;
 }

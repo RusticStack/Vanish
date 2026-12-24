@@ -41,7 +41,7 @@ export function FileTree(props: { shown: Shown; onOpen: (path: string) => void }
       <View class="h-7 flex-row items-center gap-2 px-2">
         <Text class="text-xs font-medium text-foreground">Files</Text>
         <Text class="flex-1 text-xs text-muted-foreground">{props.shown.state().files}</Text>
-        {folders().length > 0 ? (
+        <If when={folders().length > 0}>
           <Button
             variant="ghost"
             size="icon-xs"
@@ -50,7 +50,7 @@ export function FileTree(props: { shown: Shown; onOpen: (path: string) => void }
             hint={expanded().length > 0 ? "Collapse all folders" : "Expand all folders"}
             onPress={() => closed.set(untracked(expanded).length > 0 ? new Set(folders()) : new Set())}
           />
-        ) : null}
+        </If>
       </View>
       <Tree
         class="min-h-0 flex-1"
@@ -64,20 +64,18 @@ export function FileTree(props: { shown: Shown; onOpen: (path: string) => void }
           const status = entry.folder ? null : (header(entry.id)?.status ?? "modified");
           return (
             <View class="min-w-0 flex-1 flex-row items-center gap-1.5" style={{ paddingLeft: entry.depth * 12 }}>
-              {entry.folder ? (
-                <>
-                  <Icon name="chevron-right" size="xs" class="group-aria-expanded:rotate-90" />
-                  <Icon name="folder" size="sm" />
-                </>
-              ) : (
-                <View class="size-3" />
-              )}
+              <If when={entry.folder} else={<View class="size-3" />}>
+                <Icon name="chevron-right" size="xs" class="group-aria-expanded:rotate-90" />
+                <Icon name="folder" size="sm" />
+              </If>
               <Text class={cx("min-w-0 flex-1 truncate text-xs", status === "deleted" ? "text-muted-foreground line-through" : "text-foreground")}>{entry.label}</Text>
-              {status ? (
-                <Text class={cx("font-mono text-2xs", color(status))} accessibilityLabel={marks[status].label}>
-                  {marks[status].letter}
-                </Text>
-              ) : null}
+              <If when={status}>
+                {(now) => (
+                  <Text class={cx("font-mono text-2xs", color(now()))} accessibilityLabel={marks[now()].label}>
+                    {marks[now()].letter}
+                  </Text>
+                )}
+              </If>
             </View>
           );
         }}

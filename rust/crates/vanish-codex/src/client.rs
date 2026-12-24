@@ -1197,7 +1197,8 @@ impl Codex {
     ///
     /// Fails like every request.
     pub async fn reload_skills(&self, cwd: &str) -> Result<Vec<p::SkillMetadata>, Error> {
-        self.list_skills(cwd, json!({ "cwds": [cwd], "forceReload": true })).await
+        self.list_skills(cwd, json!({ "cwds": [cwd], "forceReload": true }))
+            .await
     }
 
     async fn list_skills(&self, cwd: &str, params: Value) -> Result<Vec<p::SkillMetadata>, Error> {

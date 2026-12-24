@@ -82,7 +82,10 @@ impl Claude {
     pub async fn probe(&self, options: &ProbeOptions) -> Result<Probe, HostError> {
         let open = json!({ "op": "open", "options": options.to_sdk() });
         let link = self.attach(open).await?;
-        Ok(Probe { claude: self.clone(), link: Some(link) })
+        Ok(Probe {
+            claude: self.clone(),
+            link: Some(link),
+        })
     }
 }
 

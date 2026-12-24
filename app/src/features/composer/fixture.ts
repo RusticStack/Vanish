@@ -533,7 +533,7 @@ function create(target: Target): FixtureComposing {
           found.push({ id: name, kind: "skill", label: name, detail, badge: scope, insert: `$${name}`, action: null, disabled: null });
       } else {
         for (const [name, detail, action] of commands.filter(([name, , action]) => has(name) && (atStart || action === "model" || action === "secret")))
-          found.push({ id: name, kind: action ? "app" : "command", label: name, detail, badge: null, insert: name, action, disabled: null });
+          found.push({ id: name, kind: action ? "app" : "command", label: name, detail, badge: null, insert: action && action !== "side" ? "" : name, action, disabled: null });
       }
       return found;
     },

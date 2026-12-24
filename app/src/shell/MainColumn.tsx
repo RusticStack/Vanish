@@ -205,7 +205,8 @@ function Body() {
 }
 
 export function MainColumn(props: { rightmost: boolean }) {
-  const terminal = () => panel().terminal && chatTarget() !== null;
+  // Computed: other changes of the panels must not make the drawer anew.
+  const terminal = computed(() => panel().terminal && chatTarget() !== null);
   return (
     <View class="h-full min-w-0 flex-1 bg-background">
       <TopBar rightmost={props.rightmost} />

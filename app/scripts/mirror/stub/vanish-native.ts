@@ -3,6 +3,7 @@ export * from "./chat";
 export * from "./files";
 export * from "./native";
 export * from "./settings";
+export * from "./terminal";
 export * from "./types";
 import type { DiagnosticsModule } from "./types";
 

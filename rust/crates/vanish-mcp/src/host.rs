@@ -1,12 +1,14 @@
-//! What the tools need of the server besides the core: accounts, Git, launches and files.
+//! What the tools need of the server besides its services: accounts, Git, GitHub and secrets.
 
 use std::sync::Arc;
 
 use vanish_contracts::{
-    CommandId, EnvironmentId, OrchestrationV2ThreadLaunchWorkspaceStrategy as Workspace, ProjectId,
-    ProviderDriverKind, ProviderInstanceId, RunId, ServerProvider, ThreadId, TurnItemId,
+    EnvironmentId, ExecutionEnvironmentDescriptor, HostPressure, HostResourcesSnapshot, ProjectId,
+    ProviderDriverKind, ProviderInstanceId, ServerProvider, ThreadId, TurnItemId,
 };
+use vanish_core::dispatch::launch::LaunchHost;
 use vanish_core::model::BoxFuture;
+use vanish_github::pull::{PullRef, PullRequest};
 
 /// How new the accounts' states must be.
 #[derive(Debug, Clone, Copy)]
@@ -32,13 +34,6 @@ pub enum Saved {
 #[error("{0}")]
 pub struct SecretError(pub String);
 
-/// The repositories a task's own copy of a chat's folder needs.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Repositories {
-    /// Folders below the project's.
-    pub folders: Vec<String>,
-}
-
 /// The server's side. Every method reads or does what the user could by hand.
 pub trait Host: Send + Sync + 'static {
     /// The id of this computer in links.
@@ -54,45 +49,29 @@ pub trait Host: Send + Sync + 'static {
     /// The program behind an account; `None` when no chat can run on it.
     fn driver(&self, instance: &ProviderInstanceId) -> Option<ProviderDriverKind>;
 
-    /// The commit `revision` names in the repository at `folder`.
-    fn commit<'a>(&'a self, folder: &'a str, revision: &'a str) -> BoxFuture<'a, Option<String>>;
+    /// What a new worktree needs: Git, the task folders and the project's setup script.
+    fn worktrees(&self) -> Arc<dyn LaunchHost>;
 
-    /// The name of the main remote of the repository at `folder`.
-    fn remote<'a>(&'a self, folder: &'a str) -> BoxFuture<'a, Option<String>>;
+    /// The files of the checkout at `path` changed: its state is read again.
+    fn checkout_changed(&self, path: &str);
 
-    /// The default branch `remote` had when it was last asked.
-    fn default_branch<'a>(
+    /// How this server is reached from the computer it runs on, such as `http://127.0.0.1:3773`.
+    fn origin(&self) -> Option<String>;
+
+    /// This server's id, name, version and platform.
+    fn environment(&self) -> BoxFuture<'_, ExecutionEnvironmentDescriptor>;
+
+    /// The load of this computer, read now.
+    fn machine(&self) -> BoxFuture<'_, (HostResourcesSnapshot, HostPressure)>;
+
+    /// A pull request as GitHub has it now, not from memory.
+    fn pull_request<'a>(
         &'a self,
-        folder: &'a str,
-        remote: &'a str,
-    ) -> BoxFuture<'a, Option<String>>;
+        pull: &'a PullRef,
+    ) -> BoxFuture<'a, Result<PullRequest, vanish_github::Error>>;
 
-    /// Whether the project's folder is no Git repository itself.
-    fn is_plain_folder<'a>(&'a self, project: &'a ProjectId) -> BoxFuture<'a, bool>;
-
-    /// The repositories in the folder of a chat, for a task that gets its own copy: `None` when
-    /// there is only the one of the project. The error is for the agent.
-    fn repositories<'a>(
-        &'a self,
-        project: &'a ProjectId,
-        worktree: Option<&'a str>,
-    ) -> BoxFuture<'a, Result<Option<Repositories>, String>>;
-
-    /// Makes the folder of a run that a command left waiting for it, and starts the run. The
-    /// command's id keeps a second call from doing it twice.
-    fn prepare_run<'a>(
-        &'a self,
-        command: CommandId,
-        thread: &'a ThreadId,
-        run: &'a RunId,
-    ) -> BoxFuture<'a, ()>;
-
-    /// Checks that a new worktree can start where `workspace` says. The error is for the agent.
-    fn check_worktree_base<'a>(
-        &'a self,
-        project: &'a ProjectId,
-        workspace: &'a Workspace,
-    ) -> BoxFuture<'a, Result<(), String>>;
+    /// Reads these pull requests again soon and stores what changed in the chats that link them.
+    fn refresh_pull_requests(&self, pulls: Vec<PullRef>);
 
     /// The name an answered secret request was saved under.
     fn saved_secret<'a>(
@@ -100,6 +79,14 @@ pub trait Host: Send + Sync + 'static {
         thread: &'a ThreadId,
         item: &'a TurnItemId,
     ) -> BoxFuture<'a, Option<String>>;
+
+    /// Takes a saved secret by the name [`saved_secret`](Self::saved_secret) gave. It is good for
+    /// one use, by a chat of the project it was asked for in.
+    fn take_secret<'a>(
+        &'a self,
+        project: &'a ProjectId,
+        name: &'a str,
+    ) -> BoxFuture<'a, Result<String, SecretError>>;
 
     /// Writes an answered secret request to files only the user can read.
     fn secret_to_file<'a>(

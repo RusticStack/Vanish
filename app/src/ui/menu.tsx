@@ -118,9 +118,10 @@ export function Menu(props: MenuProps) {
 }
 
 /** The same actions on a right click (or the menu key) of what it wraps. */
-export function ContextMenu(props: { trigger: JSX.Element; items: readonly MenuEntry[]; disabled?: boolean }) {
+export function ContextMenu(props: { trigger: JSX.Element; items: readonly MenuEntry[]; disabled?: boolean; class?: string }) {
   return (
     <BaseContext
+      class={props.class}
       trigger={props.trigger}
       disabled={props.disabled}
       popupClass={popup}

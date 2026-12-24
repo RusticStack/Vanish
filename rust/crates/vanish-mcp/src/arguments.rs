@@ -7,6 +7,16 @@ use serde_json::{Map, Value};
 use crate::catalog::Tool;
 use crate::error::ToolError;
 
+/// Where `null` sets a value back, which the short schema does not say.
+const RESETS: [(&str, &[&str]); 1] = [(
+    "vanish_project_update",
+    &[
+        "defaultModelSelection",
+        "projectIcon",
+        "faviconPath",
+        "defaultThreadEnvMode",
+    ],
+)];
 const MAX_NAMED: usize = 5;
 const MAX_NAME_CHARS: usize = 64;
 
@@ -75,6 +85,13 @@ pub fn check(
             *value = Value::Object(parsed);
         }
     }
+    let resets: Vec<String> = RESETS
+        .iter()
+        .filter(|(name, _)| *name == tool.name)
+        .flat_map(|(_, fields)| *fields)
+        .filter(|field| arguments.get(**field).is_some_and(Value::is_null))
+        .map(|field| (*field).to_owned())
+        .collect();
     let mut value = Value::Object(arguments);
     let mut path = Vec::new();
     if let Err(why) = fit(&tool.input_schema, &mut value, &mut path) {
@@ -87,7 +104,10 @@ pub fn check(
         return Err(invalid(tool, &why));
     }
     match value {
-        Value::Object(arguments) => Ok(arguments),
+        Value::Object(mut arguments) => {
+            arguments.extend(resets.into_iter().map(|field| (field, Value::Null)));
+            Ok(arguments)
+        }
         _ => Ok(Map::new()),
     }
 }
@@ -331,6 +351,15 @@ mod tests {
                 json!({"task": "a", "target": {"model": null, "driverKind": "codex"}})
             ),
             Ok(json!({"task": "a", "target": {"driverKind": "codex"}}))
+        );
+    }
+
+    #[test]
+    fn null_sets_a_project_value_back() {
+        let update = json!({"projectId": "a", "title": null, "projectIcon": null});
+        assert_eq!(
+            read("vanish_project_update", update),
+            Ok(json!({"projectId": "a", "projectIcon": null}))
         );
     }
 

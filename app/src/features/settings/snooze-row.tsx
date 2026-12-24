@@ -27,7 +27,22 @@ function Line(props: { preset: SnoozePreset; index: number; problem: string | nu
           props.onChange({ kind: "at", day: when as (typeof days)[number]["id"], time: props.preset.kind === "at" ? props.preset.time : "09:00" });
         }}
       />
-      {length() ? (
+      <If
+        when={length()}
+        else={
+          <View class="flex-row items-center gap-2">
+            <Text class="text-sm text-muted-foreground">at</Text>
+            <TimeInput
+              label={`${name()}: time`}
+              disabled={props.disabled}
+              value={props.preset.kind === "at" ? props.preset.time : ""}
+              onChange={(time) => {
+                if (props.preset.kind === "at") props.onChange({ ...props.preset, time });
+              }}
+            />
+          </View>
+        }
+      >
         <View class="flex-row items-center gap-1">
           <NumberControl
             label={name()}
@@ -48,19 +63,7 @@ function Line(props: { preset: SnoozePreset; index: number; problem: string | nu
             onChange={(unit) => props.onChange({ kind: "after", minutes: Math.min(MONTH, length()!.amount * units[unit as Unit]) })}
           />
         </View>
-      ) : (
-        <View class="flex-row items-center gap-2">
-          <Text class="text-sm text-muted-foreground">at</Text>
-          <TimeInput
-            label={`${name()}: time`}
-            disabled={props.disabled}
-            value={props.preset.kind === "at" ? props.preset.time : ""}
-            onChange={(time) => {
-              if (props.preset.kind === "at") props.onChange({ ...props.preset, time });
-            }}
-          />
-        </View>
-      )}
+      </If>
       <Text class="min-w-0 flex-1 text-xs text-muted-foreground truncate">{props.problem ?? ""}</Text>
       <Button variant="ghost-muted" size="icon-sm" icon="x" accessibilityLabel={`Remove ${name().toLowerCase()}`} disabled={props.disabled} onPress={props.onRemove} />
     </View>
@@ -89,7 +92,7 @@ export function SnoozeRow(props: { entry: Entry }) {
               />
             )}
           </Each>
-          {presets().length === 0 && !bound.locked() ? <Text class="text-sm text-muted-foreground">Snooze menus offer only a time of your choice.</Text> : null}
+          <If when={presets().length === 0 && !bound.locked()}><Text class="text-sm text-muted-foreground">Snooze menus offer only a time of your choice.</Text></If>
         </View>
       }
     >

@@ -4,13 +4,16 @@
 
 pub mod acp;
 pub mod attachments;
+mod batch;
 pub mod bridge;
 pub mod claude;
 pub mod codex;
-pub mod instructions;
-mod batch;
 mod ingest;
+pub mod instructions;
+pub mod mcp;
+pub mod notification;
 pub(crate) mod orphans;
+pub mod presentation;
 mod pump;
 mod release;
 mod run;
@@ -20,6 +23,7 @@ mod trim;
 pub mod mcp;
 pub mod notification;
 pub mod presentation;
+pub mod replay;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -46,6 +50,7 @@ use self::release::Reason;
 use self::run::{Deps, Run};
 use self::shared::{Entry, Key, Shared};
 use crate::Env;
+use crate::effects::Launches;
 #[cfg(doc)]
 use crate::model::ProviderErrorKind;
 use crate::model::{
@@ -94,7 +99,8 @@ pub struct Sessions {
     shared: Arc<Shared>,
     adapters: RwLock<Adapters>,
     runtime_modes: OnceLock<RuntimeModes>,
-    continuations: Mutex<Option<mpsc::UnboundedReceiver<(ProviderDriverKind, ContinuationRequest)>>>,
+    continuations:
+        Mutex<Option<mpsc::UnboundedReceiver<(ProviderDriverKind, ContinuationRequest)>>>,
 }
 
 fn key(session_id: &ProviderSessionId, thread_id: &ThreadId) -> Key {
@@ -121,6 +127,7 @@ impl Sessions {
             batcher: Batcher::new(env.store.clone(), ingest.clone()),
             ingest,
             git: Arc::default(),
+            launches: Arc::default(),
         };
         let (continuations, requests) = mpsc::unbounded_channel();
         Arc::new(Self {
@@ -134,6 +141,11 @@ impl Sessions {
     /// Lets ingestion see that git renamed a branch while a child thread was being created.
     pub fn use_git(&self, git: GitDriver) {
         let _ = self.shared.deps.git.set(git);
+    }
+
+    /// Where runs report how delegated starts went and which errors their accounts answered with.
+    pub fn use_launches(&self, launches: Arc<Launches>) {
+        let _ = self.shared.deps.launches.set(launches);
     }
 
     /// Tells which threads a client has open: their updates are written first, and their token
@@ -155,7 +167,10 @@ impl Sessions {
     /// open keep the adapter they were opened with: [`Self::close_instances`] ends those of a
     /// changed or removed instance.
     pub fn use_adapters(&self, adapters: Vec<Arc<dyn ProviderAdapter>>) {
-        let mut held = self.adapters.write().unwrap_or_else(PoisonError::into_inner);
+        let mut held = self
+            .adapters
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
         *held = by_instance(adapters);
     }
 
@@ -190,6 +205,41 @@ impl Sessions {
         } else {
             Vec::new()
         }
+    }
+
+    /// Whether one of these instances has a session that is opening, has a turn running, or
+    /// still has background work or a running command.
+    pub async fn are_working(&self, instance_ids: &[ProviderInstanceId]) -> bool {
+        let open: Vec<(Arc<dyn ProviderSession>, mpsc::UnboundedSender<Command>)> = {
+            let registry = self.shared.registry();
+            if registry
+                .opening
+                .values()
+                .any(|id| instance_ids.contains(id))
+            {
+                return true;
+            }
+            registry
+                .sessions
+                .values()
+                .filter(|entry| instance_ids.contains(&entry.instance_id))
+                .map(|entry| (Arc::clone(&entry.session), entry.commands.clone()))
+                .collect()
+        };
+        for (session, commands) in open {
+            let (reply, turn) = oneshot::channel();
+            // A session that is closing does not answer and has no turn left.
+            if commands.send(Command::Working(reply)).is_ok() && turn.await == Ok(true) {
+                return true;
+            }
+            let work = tokio::time::timeout(PROBE, session.has_pending_background_work()).await;
+            let server = tokio::time::timeout(PROBE, session.has_running_detached_command()).await;
+            // A probe that does not answer counts as work.
+            if !matches!(work, Ok(false)) || !matches!(server, Ok(None)) {
+                return true;
+            }
+        }
+        false
     }
 
     /// Releases every open session of these instances, as a sign-in change does.
@@ -237,20 +287,25 @@ impl Sessions {
                 (id.clone(), facts)
             })
             .collect();
-        let open: Vec<(ProviderSessionId, ProviderDriverKind, Box<_>, Arc<dyn ProviderSession>)> =
-            self.shared
-                .registry()
-                .sessions
-                .iter()
-                .map(|(key, entry)| {
-                    (
-                        key.0.clone(),
-                        entry.driver.clone(),
-                        entry.record.clone(),
-                        Arc::clone(&entry.session),
-                    )
-                })
-                .collect();
+        let open: Vec<(
+            ProviderSessionId,
+            ProviderDriverKind,
+            Box<_>,
+            Arc<dyn ProviderSession>,
+        )> = self
+            .shared
+            .registry()
+            .sessions
+            .iter()
+            .map(|(key, entry)| {
+                (
+                    key.0.clone(),
+                    entry.driver.clone(),
+                    entry.record.clone(),
+                    Arc::clone(&entry.session),
+                )
+            })
+            .collect();
         let mut sessions: BTreeMap<ProviderSessionId, SessionFacts> = BTreeMap::new();
         for (session_id, driver, record, session) in open {
             // A probe that does not answer counts as work.
@@ -261,16 +316,14 @@ impl Sessions {
                 .await
                 .ok()
                 .flatten();
-            let facts = sessions
-                .entry(session_id)
-                .or_insert_with(|| SessionFacts {
-                    provider_session: record,
-                    background_tasks_end_with_process: session.background_tasks_end_with_process(),
-                    idle_timeout: session.idle_timeout(),
-                    running_detached_command: None,
-                    has_background_work: false,
-                    reports_steer_acceptance: matches!(driver.as_str(), "claudeAgent" | "codex"),
-                });
+            let facts = sessions.entry(session_id).or_insert_with(|| SessionFacts {
+                provider_session: record,
+                background_tasks_end_with_process: session.background_tasks_end_with_process(),
+                idle_timeout: session.idle_timeout(),
+                running_detached_command: None,
+                has_background_work: false,
+                reports_steer_acceptance: matches!(driver.as_str(), "claudeAgent" | "codex"),
+            });
             facts.has_background_work |= working;
             facts.running_detached_command = facts.running_detached_command.max(detached);
         }
@@ -303,7 +356,11 @@ impl Sessions {
         }
         let key = key(&request.provider_session_id, &request.thread_id);
         let _lock = self.shared.lock(key.clone()).await;
-        if let Some(open) = self.reusable(&key, instance_id, adapter.driver(), &request).await? {
+        let _opening = self.shared.opening(key.clone(), instance_id.clone());
+        if let Some(open) = self
+            .reusable(&key, instance_id, adapter.driver(), &request)
+            .await?
+        {
             return Ok(open);
         }
         let thread_id = request.thread_id.clone();
@@ -335,7 +392,13 @@ impl Sessions {
             // The first turn opened a copy of the imported session: later turns resume it.
             let driver = adapter.driver().clone();
             if let Err(error) = self
-                .record_fork(&session_id, instance_id, &thread_id, driver, &provider_thread)
+                .record_fork(
+                    &session_id,
+                    instance_id,
+                    &thread_id,
+                    driver,
+                    &provider_thread,
+                )
                 .await
             {
                 let _ = session.close().await;
@@ -356,6 +419,7 @@ impl Sessions {
                 holds: Arc::new(()),
             },
         );
+        self.shared.attach(&key);
         let pump = Pump::new(
             Arc::clone(&self.shared),
             key,
@@ -575,6 +639,7 @@ impl Sessions {
             return Ok(());
         };
         let run_id = turn.run_id.clone();
+        let attempt_id = turn.attempt_id.clone();
         let (reply, registered) = oneshot::channel();
         commands
             .send(Command::Start(Box::new(run), reply))
@@ -587,9 +652,16 @@ impl Sessions {
         } else {
             session.start_turn(turn).await
         };
+        let launches = self.shared.deps.launches.get();
         let Err(error) = started else {
+            if let Some(launches) = launches {
+                launches.accepted(&attempt_id);
+            }
             return Ok(());
         };
+        if let Some(launches) = launches {
+            launches.finish(&attempt_id, false);
+        }
         let run = take(&commands, run_id).await;
         match error.kind {
             Kind::ResumeThread | Kind::SessionStopped => Err(error.into()),
@@ -660,7 +732,9 @@ impl Sessions {
             .map(|(_, entry)| Arc::clone(&entry.session))
             .collect();
         for session in asking {
-            session.release_continuation(provider_thread_id.clone()).await;
+            session
+                .release_continuation(provider_thread_id.clone())
+                .await;
         }
     }
 

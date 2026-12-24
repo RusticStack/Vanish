@@ -25,7 +25,7 @@ const PLAN_MODE: &str = "## T3 Code interaction mode: Plan
 
 Investigate with read-only actions and do not edit files or otherwise execute the implementation. Resolve discoverable facts before asking questions. When the requirements are decision complete, return a concrete implementation plan and do not start implementing it. Treat this mode as active until T3 Code supplies a different interaction-mode instruction.";
 /// agy names every declared tool in each request, so most tools are only found by a search.
-const DEFERRED_TOOLS: &str = "Deferred T3 tools: only core orchestration tools, `tool_search`, and `tool_call` are declared directly. For any T3 tool not declared directly (including `delegate_task` if omitted, or optional tools like `preview_*`, `device_*`, `html_preview`, `html_render`, `t3_thread_*`, `t3_project_*`, `t3_worktree_*`, pull requests, `schedule_task`, `request_secret`, etc.), call `tool_search` to get its schema and `tool_call({ name, arguments })` to run it.";
+const DEFERRED_TOOLS: &str = "Deferred T3 tools: only core orchestration tools, `tool_search`, and `tool_call` are declared directly. For any T3 tool not declared directly (including `delegate_task` if omitted, or optional tools like `preview_*`, `device_*`, `html_preview`, `html_render`, `vanish_thread_*`, `vanish_project_*`, `vanish_worktree_*`, pull requests, `schedule_task`, `request_secret`, etc.), call `tool_search` to get its schema and `tool_call({ name, arguments })` to run it.";
 
 static SLASH_COMMAND: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"^/[^\s/]+(?:\s|$)").ok());
@@ -214,7 +214,7 @@ impl Memory {
         let mut blocks: Vec<Value> = notes_blocks(&notes).collect();
         blocks.push(match &instructions {
             Some(instructions) => text_block(&format!(
-                "<t3_code_instructions>\n{instructions}\n</t3_code_instructions>\n\n\
+                "<vanish_instructions>\n{instructions}\n</vanish_instructions>\n\n\
                  <user_request>\n{}\n</user_request>",
                 message.text
             )),
