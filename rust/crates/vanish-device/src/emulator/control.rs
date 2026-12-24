@@ -77,9 +77,48 @@ pub(super) struct ClipData {
 pub(crate) struct Frame {
     pub(crate) width: u32,
     pub(crate) height: u32,
-    /// Quarter turns of the device to the left.
+    /// Quarter turns to the left, as the emulator is held.
     pub(crate) turns: u8,
     pub(crate) pixels: Bytes,
+}
+
+impl Frame {
+    /// The picture for a screen that is turned so.
+    pub(crate) fn turned(self, turns: u8) -> Self {
+        let more = (turns + 4 - self.turns) % 4;
+        if more == 0 {
+            return self;
+        }
+        let (width, height) = (self.width as usize, self.height as usize);
+        let (across, down) = if more == 2 {
+            (width, height)
+        } else {
+            (height, width)
+        };
+        let mut pixels = BytesMut::with_capacity(self.pixels.len());
+        for y in 0..down {
+            for x in 0..across {
+                let (from_x, from_y) = match more {
+                    1 => (width - 1 - y, x),
+                    2 => (width - 1 - x, height - 1 - y),
+                    _ => (y, height - 1 - x),
+                };
+                let at = (from_y * width + from_x) * 3;
+                pixels.extend_from_slice(&self.pixels[at..at + 3]);
+            }
+        }
+        let (width, height) = if more == 2 {
+            (self.width, self.height)
+        } else {
+            (self.height, self.width)
+        };
+        Self {
+            width,
+            height,
+            turns,
+            pixels: pixels.freeze(),
+        }
+    }
 }
 
 /// A connection to one emulator.
@@ -192,8 +231,8 @@ impl Control {
         .await
     }
 
-    /// The screen at its full size as a PNG picture.
-    pub(crate) async fn still(&self) -> Result<Bytes, ControlError> {
+    /// The screen at its full size as a PNG picture, and how it is turned.
+    pub(crate) async fn still(&self) -> Result<(Bytes, u8), ControlError> {
         let format = ImageFormat {
             format: PNG,
             ..ImageFormat::default()
@@ -202,7 +241,8 @@ impl Control {
         if image.image.is_empty() {
             return Err(ControlError::Protocol);
         }
-        Ok(image.image)
+        let turns = image.format.as_ref().map_or(0, turns);
+        Ok((image.image, turns))
     }
 
     /// The screen now, never larger than `size`.
@@ -260,6 +300,11 @@ impl Pictures {
     }
 }
 
+fn turns(format: &ImageFormat) -> u8 {
+    let rotation = format.rotation.as_ref();
+    rotation.map_or(0, |rotation| (rotation.rotation & 3) as u8)
+}
+
 fn frame(image: Image) -> Option<Frame> {
     let format = image.format?;
     let bytes = format.width as usize * format.height as usize * 3;
@@ -269,9 +314,7 @@ fn frame(image: Image) -> Option<Frame> {
     Some(Frame {
         width: format.width,
         height: format.height,
-        turns: format
-            .rotation
-            .map_or(0, |rotation| (rotation.rotation & 3) as u8),
+        turns: turns(&format),
         pixels: image.image.slice(..bytes),
     })
 }

@@ -1,11 +1,14 @@
 //! What the tools panel shows and changes on a device.
 
+use std::time::Duration;
+
 use tokio::join;
 use vanish_contracts::{
     DeviceAction, DeviceActionInput, DeviceAppearance, DeviceDetail, DeviceError,
     DeviceErrorReason as Reason, DeviceKind, DeviceOrientation, DevicePermission,
     DevicePermissionDecision, DeviceTextSize,
 };
+use vanish_device_wire::Size;
 
 use crate::adb::{AdbError, quoted};
 use crate::error::{failed, problem, with_details};
@@ -40,7 +43,7 @@ async fn detail(target: &Target) -> DeviceDetail {
         read("settings get system font_scale"),
         read("settings get global animator_duration_scale"),
         read("settings get global wifi_on"),
-        read("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'"),
+        in_front(target),
     );
     let number = |text: &str| text.trim().parse::<f64>().ok();
     DeviceDetail {
@@ -56,8 +59,13 @@ async fn detail(target: &Target) -> DeviceDetail {
         text_size: scale.map(|text| text_size(number(&text).unwrap_or(1.0))),
         reduce_motion: motion.map(|text| number(&text) == Some(0.0)),
         network: wifi.map(|text| text.trim() != "0"),
-        foreground_app: focus.as_deref().and_then(foreground_app),
+        foreground_app: focus,
     }
+}
+
+async fn in_front(target: &Target) -> Option<String> {
+    let command = "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'";
+    foreground_app(&target.shell(command).await.ok()?)
 }
 
 fn text_size(scale: f64) -> DeviceTextSize {
@@ -180,11 +188,12 @@ pub(crate) async fn act(target: &Target, action: &DeviceAction) -> Result<(), De
 }
 
 pub(crate) async fn launch(target: &Target, app: &str) -> Result<(), DeviceError> {
+    let before = in_front(target).await;
     let command = format!(
         "monkey -p {} -c android.intent.category.LAUNCHER 1",
         quoted(app)
     );
-    target.shell(&command).await.map(drop).map_err(|error| {
+    target.shell(&command).await.map_err(|error| {
         let AdbError::Exit { output, .. } = &error else {
             return failed("start the app", &error);
         };
@@ -195,7 +204,19 @@ pub(crate) async fn launch(target: &Target, app: &str) -> Result<(), DeviceError
             ),
             output,
         )
-    })
+    })?;
+    // Whoever started it looks at the screen next, and a slow device needs a moment. Another app
+    // comes first when this one asks for a permission.
+    if before.is_some() && before.as_deref() != Some(app) {
+        for _ in 0..20 {
+            let now = in_front(target).await;
+            if now.is_some() && now != before {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    }
+    Ok(())
 }
 
 async fn permit(
@@ -277,7 +298,27 @@ fn is_wide(text: &str) -> bool {
     screen_size(text).is_some_and(|(width, height)| width > height)
 }
 
-pub(crate) fn screen_size(text: &str) -> Option<(u32, u32)> {
+/// The size of the screen in pixels, as it is turned now.
+pub(crate) async fn screen(target: &Target) -> Result<Size, DeviceError> {
+    let said = target
+        // Others than the screen itself are listed too, one of scrcpy even before it.
+        .shell("dumpsys window displays | grep -A3 'mDisplayId=0 ' | grep -m1 -o 'cur=[0-9]*x[0-9]*'; wm size")
+        .await
+        .map_err(|error| failed("read the size of the screen", &error))?;
+    let now = said.lines().find_map(|line| {
+        let (width, height) = line.strip_prefix("cur=")?.split_once('x')?;
+        Some((width.parse().ok()?, height.trim().parse().ok()?))
+    });
+    let (width, height) = now.or_else(|| screen_size(&said)).ok_or_else(|| {
+        problem(
+            Reason::Failed,
+            "The device does not tell the size of its screen.",
+        )
+    })?;
+    Ok(Size { width, height })
+}
+
+fn screen_size(text: &str) -> Option<(u32, u32)> {
     text.lines().rev().find_map(|line| {
         let (width, height) = line.split_once("size:")?.1.trim().split_once('x')?;
         Some((width.parse().ok()?, height.parse().ok()?))

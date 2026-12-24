@@ -595,6 +595,7 @@ pub fn DeviceScreenView(
         .on_wheel(move |event: &WheelEvent| wheel.wheel(event));
 
     // The keyboard goes to a small view at the last click, where input methods show their window.
+    // It lies under the screen: to one the pointer can never reach, Windows gives no keyboard.
     let (down, typed) = (on(), on());
     let caret = view.caret;
     let keys = nsh_core::prelude::view()
@@ -604,7 +605,6 @@ pub fn DeviceScreenView(
         .top(move || Length::from(Points(caret.get().1)))
         .w(Points(1.0))
         .h(Points(16.0))
-        .pointer_events(PointerEvents::None)
         .focusable(true)
         .capture_keys(device_keys())
         .label(move || SharedString::from(format!("Keyboard of {}", props.name.get())))
@@ -615,6 +615,6 @@ pub fn DeviceScreenView(
 
     nsh_core::prelude::view()
         .overflow_hidden()
-        .child(screen)
         .child(keys)
+        .child(screen)
 }

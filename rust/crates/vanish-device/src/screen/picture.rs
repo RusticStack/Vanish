@@ -13,7 +13,8 @@ const QUALITY: u8 = 80;
 /// What a screen shows, as its source has it.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Raw {
-    Rgb(Frame),
+    /// With how Android has turned the screen.
+    Rgb(Frame, u8),
     Yuv(Arc<YuvFrame>),
 }
 
@@ -24,12 +25,15 @@ impl Raw {
         encoder.set_sampling_factor(SamplingFactor::R_4_2_0);
         let side = |length: usize| u16::try_from(length).unwrap_or(u16::MAX);
         match self {
-            Self::Rgb(frame) => encoder.encode(
-                &frame.pixels,
-                side(frame.width as usize),
-                side(frame.height as usize),
-                ColorType::Rgb,
-            )?,
+            Self::Rgb(frame, turns) => {
+                let frame = frame.clone().turned(*turns);
+                encoder.encode(
+                    &frame.pixels,
+                    side(frame.width as usize),
+                    side(frame.height as usize),
+                    ColorType::Rgb,
+                )?;
+            }
             Self::Yuv(frame) => encoder.encode_image(Planes(frame))?,
         }
         Ok(jpeg)
@@ -124,12 +128,13 @@ mod tests {
             u: vec![128; 16 * 8],
             v: vec![128; 16 * 8],
         }));
-        let red = Raw::Rgb(Frame {
+        let red = Frame {
             width: 32,
             height: 16,
             turns: 0,
             pixels: [200, 0, 0].repeat(32 * 16).into(),
-        });
+        };
+        let red = Raw::Rgb(red, 0);
         for (raw, expected) in [(gray, [128, 128, 128]), (red, [200, 0, 0])] {
             let jpeg = raw.jpeg().unwrap();
             let mut decoder = zune_jpeg::JpegDecoder::new(std::io::Cursor::new(&jpeg));
