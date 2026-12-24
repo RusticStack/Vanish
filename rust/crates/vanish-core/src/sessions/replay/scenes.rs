@@ -74,11 +74,7 @@ pub const SCENES: &[Scene] = &[
         "Background command",
         include_str!("scenes/background.ndjson"),
     ),
-    recorded(
-        "failure",
-        "Failure",
-        include_str!("scenes/failure.ndjson"),
-    ),
+    recorded("failure", "Failure", include_str!("scenes/failure.ndjson")),
     recorded(
         "bench-heavy",
         "Heavy turn",
@@ -313,7 +309,10 @@ mod tests {
             };
             let turns = scene.turns();
             let ends = lines(text)
-                - turns.iter().map(|t| t.steps.len() + t.after.len()).sum::<usize>()
+                - turns
+                    .iter()
+                    .map(|t| t.steps.len() + t.after.len())
+                    .sum::<usize>()
                 - turns.len();
             assert_eq!(ends, turns.len(), "{}", scene.id);
         }
@@ -326,7 +325,12 @@ mod tests {
         let mut parts = Vec::new();
         loop {
             let (now, rest) = first_chunk(update);
-            parts.push(now["content"]["text"].as_str().unwrap_or_default().to_owned());
+            parts.push(
+                now["content"]["text"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+            );
             match rest.map(|step| step.line) {
                 Some(Line::Update(next)) => update = next,
                 _ => break,

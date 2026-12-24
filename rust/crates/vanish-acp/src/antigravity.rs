@@ -8,10 +8,11 @@ use std::ffi::OsString;
 use std::fmt::{self, Write as _};
 use std::path::{Path, PathBuf};
 
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+use crate::ask::{ApprovalOption, Decision, Question, QuestionOption};
 use crate::error::Error;
-use crate::event::{ApprovalOption, Decision, Question, QuestionOption, StepStatus, TodoStep};
 use crate::policy::{ApprovalPolicy, Disposition, RuntimeMode, RuntimePolicy};
 use crate::process::Launch;
 
@@ -507,6 +508,22 @@ pub fn approval_options(params: &Value) -> Vec<ApprovalOption> {
     }
     options.push(button(Decision::Cancel, "Cancel", None));
     options
+}
+
+/// One step of an agent's to-do list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TodoStep {
+    pub text: String,
+    pub status: StepStatus,
+}
+
+/// Progress of a [`TodoStep`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepStatus {
+    Pending,
+    Running,
+    Completed,
 }
 
 /// `agy` reports its checklist only as `update_steps` tool calls, never as ACP plans.
