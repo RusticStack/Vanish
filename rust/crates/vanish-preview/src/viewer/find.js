@@ -87,7 +87,8 @@ function find(query, limit) {
     for (const child of Array.from(children).reverse()) waiting.push(child);
   }
 
-  const words = fold(query).split(/ +/);
+  // Letter by letter like the text: the end of a word can change how a whole one is folded.
+  const words = Array.from(query, fold).join("").split(/ +/);
   if (words.every((word) => word === "")) return nothing;
   const pattern = new RegExp(words.map((word) => word.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&")).join(" +"), "g");
   let piece = 0;

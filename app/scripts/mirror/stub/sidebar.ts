@@ -376,6 +376,8 @@ export interface SidebarMenu {
   autoSettles: boolean;
   /** A single thread can move to another project. */
   canMove: boolean;
+  /** A single thread can go on on another computer. */
+  canMoveAway: boolean;
   /** The folder of a single chat without a project can become one. */
   canBecomeProject: boolean;
 }
@@ -727,6 +729,10 @@ export interface SidebarModule {
   menu(chats: (SidebarChat)[]): SidebarMenu | null;
   /** Moves a thread to a project of its server. The conversation goes along, files stay in their folder. */
   moveToProject(server: string, thread: string, project: string): Promise<void>;
+  /** The computers a thread could go on on, and why not on some of them. */
+  places(server: string, thread: string): Promise<(import("./composer").ComposerHandoffPlace)[]>;
+  /** Starts to move a thread to another computer, with its conversation and its files. */
+  moveAway(server: string, thread: string, environment: string, project: string | null): Promise<void>;
   /** Makes a project of the folder in which a thread without one works. */
   becomeProject(server: string, thread: string): Promise<void>;
   /** The hover card of a thread; null when it is gone. */
@@ -798,6 +804,71 @@ export interface NewProjectsModule {
   removeClone(server: string, project: string): Promise<void>;
 }
 
+/** One of the ways to reach a repository. */
+export interface ElsewhereAddress {
+  /** "SSH" or "HTTPS". */
+  label: string;
+  /** The address Git clones from. */
+  address: string;
+}
+
+/** What adding a project to another server begins with. */
+export interface ElsewhereStart {
+  /** The name of the project. */
+  name: string;
+  /** The server it is on. */
+  server: string;
+  /** Its folder there. */
+  folder: string;
+  /** The address its folder was cloned from, without a login. */
+  address: string;
+  /** The ways to choose from; empty if only `address` is known. */
+  ways: (ElsewhereAddress)[];
+  /** The folder it gets on the other server. */
+  into: string;
+}
+
+/** A file that Git ignores. */
+export interface ElsewhereFile {
+  /** Its path in the project. */
+  path: string;
+  /** How large it is. */
+  size: string;
+  /** It is too large to go along. */
+  tooLarge: boolean;
+  /** Nearly everyone wants it on the other computer. */
+  wanted: boolean;
+}
+
+/** The files that Git ignores one by one. */
+export interface ElsewhereFiles {
+  files: (ElsewhereFile)[];
+  /** There are more: a search finds them. */
+  more: boolean;
+}
+
+/** How a project goes to another server. */
+export interface ElsewhereChoice {
+  /** The address to clone from. */
+  address: string;
+  /** The folder on the other server. */
+  folder: string;
+  /** The paths of the files that go along. */
+  files: string[];
+}
+
+/** Adds a project of one server to another. */
+export interface ElsewhereModule {
+  /** What the dialog begins with. Null for a project without a Git remote. */
+  start(server: string, project: string, to: string): ElsewhereStart | null;
+  /** The files of a project that Git ignores one by one, or those whose path has `query` in it. Folders it ignores as a whole are left out. */
+  files(server: string, project: string, query: string): Promise<ElsewhereFiles>;
+  /** Reads the files, starts the clone and gives the id of its project. `bringFiles` then writes the files. */
+  cloneTo(server: string, project: string, to: string, choice: ElsewhereChoice): Promise<string>;
+  /** Writes the files of `cloneTo` as soon as the clone is done, and gives those that are not there with the reason. */
+  bringFiles(server: string, project: string): Promise<string[]>;
+}
+
 /** Starts chats on pull requests. */
 export interface PullRequestChatsModule {
   /** The pull request in what was typed or pasted: a number, its page on GitHub, or the command that checks it out. Null for anything else. */
@@ -864,12 +935,13 @@ export const NewProjects: NewProjectsModule = {
   here: () => null, folders: () => [],
   home: () => "~/", newProjectsFolder: () => null, browse: no, addFolder: no, cloneRepository: no, create: no, cancelClone: no, retryClone: no, removeClone: no,
 };
+export const Elsewhere: ElsewhereModule = { start: () => null, files: no, cloneTo: no, bringFiles: async () => [] };
 export const PullRequestChats: PullRequestChatsModule = { reference: () => null, find: no, checkOut: no };
 export const Sidebar: SidebarModule = {
   keys: () => [], row: () => null, onChange: none, summary: () => ({ empty: "loading" }), onSummary: none, projects: () => [], onProjects: none,
   setOptions() {}, tick() {}, menu: () => null, details: () => null, snoozes: () => [], run: done, undo: done, next: () => null,
   dropTarget: () => null, drop: done, dropProject: () => null, canSnoozeGroup: () => false, runGroup: done, editGroup: done, iconProblem: () => null, lookForPicture: done, pictureFailed() {},
-  search: () => [], recent: () => [], latest: () => null, searchProjects: () => [], rank: () => [], moveToProject: done, becomeProject: done, searchesMessages: () => false, searchMessages: async () => true, setProjectPinned: done,
+  search: () => [], recent: () => [], latest: () => null, searchProjects: () => [], rank: () => [], moveToProject: done, places: async () => [], moveAway: done, becomeProject: done, searchesMessages: () => false, searchMessages: async () => true, setProjectPinned: done,
 };
 
 // The chats, agents and servers beside a chat.
@@ -898,6 +970,10 @@ export interface FamilyRow {
   kind: FamilyKind;
   /** The chat a press opens; null when there is none. */
   thread?: string | null;
+  /** The server of that chat, when it is not the one of the chat it belongs to. */
+  server?: string | null;
+  /** The name of the other computer on which an agent works. */
+  computer?: string | null;
   title: string;
   /** Whose agent it is. */
   provider?: Provider | null;

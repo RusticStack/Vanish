@@ -21,7 +21,10 @@ const tester = row("agent-tester", "Write tests for retries", {
 });
 const asks = row("agent-asks", "Check the migration", { status: "Running", tone: "busy", attention: "Needs approval", started: start - 2 * MINUTE, depth: 1, stops: "agent", model: "Haiku 5.5" });
 const review = row("agent-review", "Review the public API", { ...done(3, 12), model: "Opus 5.6", detail: "Three names could be shorter; nothing breaks." });
-const broken = row("agent-broken", "Measure the old queue", { ...done(1, 25), status: "Failed", tone: "failed", detail: "The benchmark needs a database." });
+const broken = row("agent-broken", "Measure the old queue", {
+  ...done(1, 25), status: "Failed", tone: "failed", detail: "The benchmark needs a database.",
+  server: "tower", computer: "Tower", places: [{ label: "Computer", value: "Tower" }],
+});
 
 const whyRing = row("why-ring", "Why a ring buffer?", { kind: "sideChat", provider: null, status: "Done" });
 

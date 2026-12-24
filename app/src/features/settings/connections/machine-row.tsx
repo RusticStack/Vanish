@@ -1,7 +1,8 @@
 // One computer: where it is, how the connection is doing, and what can be done about it.
-import { cleanup, computed, signal, Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 import { Button as Press } from "nsh/base";
 import { confirm, prompt } from "../../../shell/api";
+import { useClock } from "../../../shell/time";
 import { Button, Checkbox, cx, Dialog, focusRing, Icon, Menu, Spinner, Switch } from "../../../ui";
 import { attempt, useCopy } from "../accounts/parts";
 import { versionLabel } from "../accounts/words";
@@ -30,9 +31,7 @@ export function phaseLabel(machine: Machine) {
 
 /** Counts down once a second, and only while a retry is planned. */
 function Retry(props: { at: number }) {
-  const now = signal(Date.now());
-  const timer = setInterval(() => now.set(Date.now()), 1000);
-  cleanup(() => clearInterval(timer));
+  const now = useClock(1000);
   const seconds = () => Math.ceil((props.at - now()) / 1000);
   return <Text class="text-xs text-muted-foreground">{seconds() > 0 ? `Trying again in ${seconds()}s` : "Trying again"}</Text>;
 }

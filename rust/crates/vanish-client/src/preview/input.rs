@@ -260,6 +260,32 @@ impl Hand {
         key_message(KeyAction::Down, press, text)
     }
 
+    /// A character came whose key was not heard going down, as Windows has it for keys that type;
+    /// the key is heard coming up. Pages listen for keys, and Space presses their buttons. What an
+    /// input method writes stays text.
+    pub fn typed(&mut self, text: String) -> FromViewer {
+        let mut letters = text.chars();
+        let code = match (letters.next(), letters.next()) {
+            (Some(' '), None) => "Space".to_owned(),
+            // Where these keys are on most keyboards.
+            (Some(letter @ ('a'..='z' | 'A'..='Z')), None) => {
+                format!("Key{}", letter.to_ascii_uppercase())
+            }
+            (Some(digit @ '0'..='9'), None) => format!("Digit{digit}"),
+            (Some(letter), None) if letter.is_ascii_graphic() => String::new(),
+            _ => return FromViewer::Text { text },
+        };
+        let modifiers = Modifiers {
+            shift: self.keys.iter().any(|held| held.key == "Shift"),
+            ..Modifiers::default()
+        };
+        self.key_down(KeyPress {
+            key: text,
+            code,
+            modifiers,
+        })
+    }
+
     /// A key came up.
     pub fn key_up(&mut self, press: KeyPress) -> FromViewer {
         let id = if press.code.is_empty() {
@@ -267,7 +293,9 @@ impl Hand {
         } else {
             &press.code
         };
-        self.keys.retain(|key| key.id() != id);
+        // Shift may have come up before the letter, and a typed one has another key's place.
+        self.keys
+            .retain(|held| held.id() != id && !held.key.eq_ignore_ascii_case(&press.key));
         key_message(KeyAction::Up, press, None)
     }
 
@@ -514,6 +542,38 @@ mod tests {
         assert_eq!(press("F5", "F5", PLAIN)["keyCode"], 116);
         // On a French keyboard the key at Q types an A.
         assert_eq!(press("a", "KeyQ", PLAIN)["keyCode"], 65);
+    }
+
+    #[test]
+    fn a_character_without_its_key_becomes_one() {
+        let mut hand = Hand::default();
+        let key = |key: &str, code: &str| KeyPress {
+            key: key.to_owned(),
+            code: code.to_owned(),
+            modifiers: PLAIN,
+        };
+        hand.key_down(key("Shift", "ShiftLeft"));
+        assert_eq!(
+            sent(&hand.typed("W".to_owned())),
+            json!({
+                "type": "key", "action": "down", "key": "W", "code": "KeyW",
+                "text": "W", "modifiers": 8, "keyCode": 87
+            })
+        );
+        hand.key_up(key("Shift", "ShiftLeft"));
+        // On a French keyboard it is another key that comes up.
+        hand.key_up(key("w", "KeyZ"));
+        let space = sent(&hand.typed(" ".to_owned()));
+        assert_eq!(
+            (&space["code"], &space["keyCode"], &space["modifiers"]),
+            (&json!("Space"), &json!(32), &json!(0))
+        );
+        assert_eq!(hand.release_keys().len(), 1);
+        for text in ["é", "世", "grain"] {
+            let written = json!({ "type": "text", "text": text });
+            assert_eq!(sent(&hand.typed(text.to_owned())), written);
+        }
+        assert!(hand.release_keys().is_empty());
     }
 
     #[test]

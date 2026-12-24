@@ -20,7 +20,7 @@ import { focusMain, useNotifications } from "./notify";
 import { closePalette, Palette } from "./Palette";
 import { openVanishLink } from "./prompt-links";
 import { PanelsOf } from "./panels";
-import { usePopouts } from "./popout";
+import { popOut, usePopouts } from "./popout";
 import { ThreadsHost } from "./projects";
 import { QuitDialog, useQuit } from "./quit";
 import { RightPanel } from "./RightPanel";
@@ -29,7 +29,9 @@ import { loadSettings, setSetting, setting, settingsLoaded } from "./settings";
 import { useShellCommands } from "./shell-commands";
 import { SidebarFrame } from "./SidebarFrame";
 import { SIDEBAR_MIN, sidebarEdge, sidebarLeast, sidebarResized, sidebarWidth } from "./sidebar-width";
+import { useSnapShots } from "./snapshots";
 import { useAppearance } from "./appearance";
+import { useUpdates } from "./updates";
 import { useWindowTitle } from "./window-title";
 import { useZoom, zoomOnWheel } from "./zoom";
 
@@ -126,7 +128,9 @@ export function Shell() {
   useSession();
   useWindowTitle();
   usePopouts();
+  useSnapShots();
   useQuit();
+  useUpdates(popOut);
 
   return (
     <View class="flex-1 bg-background text-foreground" onKeyDown={heldKeys.onKeyDown} onKeyUp={heldKeys.onKeyUp} onWheel={zoomOnWheel}>

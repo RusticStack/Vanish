@@ -28,7 +28,6 @@ vanish-core = { path = "../vanish-core" }
 vanish-db = { path = "../vanish-db" }
 vanish-git = { path = "../vanish-git" }
 vanish-http = { path = "../vanish-http" }
-vanish-projects = { path = "../vanish-projects" }
 vanish-tailnet = { path = "../vanish-tailnet" }
 vanish-workspace = { path = "../vanish-workspace" }
 

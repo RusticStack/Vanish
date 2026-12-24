@@ -1,5 +1,4 @@
-//! The recorded reads of `ProjectionStore.ts`: the same events, applied to the store, read back as
-//! the same values.
+//! The recorded reads: the same events, applied to the store, read back as the same values.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeMap;
@@ -161,8 +160,8 @@ async fn recorded_reads() {
                 }
                 checked.push("snapshot list");
                 let mut actual = read::shell_snapshot(conn)?;
-                // Accepted: our cursor counts project changes too, TypeScript's only thread
-                // ones. A client resumes from it either way.
+                // Accepted: our cursor counts project changes too, the recorded one only thread
+                // changes. A client resumes from it either way.
                 let expected = reads["shell"]["snapshotSequence"].as_u64().unwrap_or(0);
                 if actual.snapshot_sequence >= expected {
                     actual.snapshot_sequence = expected;

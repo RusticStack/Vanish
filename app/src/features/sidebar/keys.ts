@@ -2,6 +2,7 @@
 // and the title's menu.
 import { untracked } from "nsh";
 import { chatInFront, type ChatRef, client, type Command, findThread, modHeld, registerCommands, setSetting, setting } from "../../shell/api";
+import { askPlace } from "../../shell/moved";
 import { openProjectSettings } from "../../shell/project-settings";
 import { act, newThreadIn, openDraft, openThread } from "./actions";
 import { sidebarData, type Action, type MenuState, type Row } from "./data";
@@ -59,6 +60,7 @@ function menuCommands(): Command[] {
   return [
     { id: "thread.ungroup", title: "Remove from group", icon: "ungroup", enabled: () => (offered()?.grouped ?? 0) > 0, run: () => void act([chat()], { verb: "ungroup" }) },
     { id: "thread.move", title: "Move to project…", icon: "folder-input", enabled: () => offered()?.canMove === true && offered()!.running === 0, run: () => askMove(chat()) },
+    { id: "thread.moveAway", title: "Continue on another machine…", icon: "monitor-up", enabled: () => offered()?.canMoveAway === true && offered()!.running === 0, run: () => askPlace(chat()) },
     { id: "thread.becomeProject", title: "Turn into project", icon: "folder-plus", enabled: () => offered()?.canBecomeProject === true && offered()!.running === 0, run: () => void becomeProject(chat()) },
     { id: "thread.wake", title: "Wake thread", icon: "alarm-clock-off", enabled: () => (offered()?.snoozed ?? 0) > 0, run: () => void act([chat()], { verb: "wake" }) },
     {

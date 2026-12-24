@@ -1,4 +1,4 @@
-//! `message.dispatch` (`dispatchMessage`) and notification acceptance. Package C.
+//! `message.dispatch` and notification acceptance.
 //!
 //! A message steers or restarts the running turn ([`steer`]), waits in the queue ([`queued`]) or
 //! starts a run ([`start`]). This file decides which.

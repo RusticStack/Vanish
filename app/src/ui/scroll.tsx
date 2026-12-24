@@ -24,6 +24,8 @@ export function ScrollArea(props: {
     <Scroll
       ref={props.ref}
       horizontal={props.horizontal}
+      // Without it the first tap beside a text field only closes a phone's keyboard.
+      keyboardShouldPersistTaps="handled"
       class={cx("min-h-0 min-w-0", props.class ?? "flex-1")}
       contentClass={props.contentClass}
       testID={props.testID}

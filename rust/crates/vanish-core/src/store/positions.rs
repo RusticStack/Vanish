@@ -1,5 +1,5 @@
-//! Where a turn item sits in its thread (`TurnItemPositionStore.ts`). Each run owns a range of a
-//! million positions. A position is kept in `items`, or in `positions` until the item is written.
+//! Where a turn item sits in its thread. Each run owns a range of a million positions. A position
+//! is kept in `items`, or in `positions` until the item is written.
 
 use vanish_contracts::{RunId, ThreadId, TurnItemId};
 use vanish_db::rusqlite::{Connection, OptionalExtension as _, params};

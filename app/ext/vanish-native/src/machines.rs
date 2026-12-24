@@ -218,7 +218,7 @@ pub fn start(folder: Option<PathBuf>) {
     let started = machines::Machines::start(machines::Options {
         file: folder.join("computers.json"),
         binaries: machines::ServerBinaries {
-            version: env!("CARGO_PKG_VERSION").to_owned(),
+            version: vanish_client::VERSION.to_owned(),
             linux_x64: beside(&["linux-x64", "vanish"]),
             linux_arm64: beside(&["linux-arm64", "vanish"]),
         },
@@ -326,6 +326,20 @@ pub fn shares() -> Option<HashMap<String, u8>> {
     let share = |machine: &machines::Machine| (machine.id.clone(), machine.weight);
     list.load_balancing
         .then(|| list.machines.iter().map(share).collect())
+}
+
+/// The distributions of this computer that are connected to a server which this app can end, as id
+/// and name.
+pub fn distributions() -> Vec<(String, String)> {
+    let Some(all) = all() else {
+        return Vec::new();
+    };
+    let list = all.snapshot();
+    let ours = |machine: &&machines::Machine| {
+        machine.kind == machines::MachineKind::Wsl && machine.managed && machine.way == Way::Open
+    };
+    let named = |machine: &machines::Machine| (machine.id.clone(), machine.label.clone());
+    list.machines.iter().filter(ours).map(named).collect()
 }
 
 /// Makes the client's servers those that there is a way to.
@@ -510,7 +524,7 @@ fn read(client: &Client) -> MachineList {
         let icon = |of: fn(&ServerConfig) -> Option<EnvironmentMachineKind>| {
             Some(of(config.as_ref()?)?.to_string())
         };
-        let current = env!("CARGO_PKG_VERSION");
+        let current = vanish_client::VERSION;
         Machine {
             id: machine.id.clone(),
             kind: match machine.kind {
@@ -749,6 +763,12 @@ impl Machines {
     /// Stops the server there, and the agents it runs.
     pub async fn stop(id: String) -> Result<(), String> {
         ask(|all| all.stop(id)).await
+    }
+
+    /// Stops the server there, and the agents it runs, before the app quits. The next start of the
+    /// app starts it again.
+    pub async fn end(id: String) -> Result<(), String> {
+        ask(|all| all.end(id)).await
     }
 
     /// Takes it from the list, with `uninstall` also Vanish from the computer. Projects and

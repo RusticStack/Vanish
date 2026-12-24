@@ -1,6 +1,5 @@
-//! Embeds for the images a turn generated, appended to its answer (`generatedImageMarkdown.ts`).
-//! It reads only as much Markdown as that needs: fences and raw blocks left open, and images
-//! the answer already shows.
+//! Embeds for the images a turn generated, appended to its answer. It reads only as much Markdown
+//! as that needs: fences and raw blocks left open, and images the answer already shows.
 
 use std::sync::LazyLock;
 

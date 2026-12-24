@@ -120,7 +120,6 @@ impl Effects {
             .retry_handoff(&start, &loaded_thread, opened.fell_back)
             .await?;
         let handed_off = self.unanswered_attachments(&start).await?;
-        let side_chat = handoffs.side_chat_for(&start.loaded, &start.handoffs, &loaded_thread);
         let notes = self.turn_notes(&start).await?;
         let scheduled = self.scheduled_context(&start, &request).await?;
         let turn_context = [notes.text, scheduled]
@@ -128,19 +127,6 @@ impl Effects {
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
             .join("\n\n");
-        let carries_pending = !start.handoffs.is_empty()
-            || retry.handoff.is_some()
-            || !pending_attachments(&retry, &handed_off).is_empty()
-            || side_chat.is_some()
-            || !turn_context.is_empty()
-            || notes.restart_note_continuation;
-        // Antigravity has no native resume; pending context turns the resume into a prompted
-        // turn, which needs none.
-        let can_resume = start.loaded.provider_thread.driver.as_str() != "antigravity";
-        if request.manual_resume && request.unsent.is_none() && !can_resume && !carries_pending {
-            self.refuse_resume(&start).await?;
-            return Ok(());
-        }
         if admission.is_some_and(|admission| !admission.valid()) {
             return Err(Failure::NotAdmitted);
         }
@@ -463,23 +449,6 @@ impl Effects {
                 Ok(steers)
             })
             .await
-    }
-
-    async fn refuse_resume(&self, start: &Start) -> Result<(), Error> {
-        self.refuse(
-            &start.loaded,
-            super::Refusal {
-                signal: "resume-unsupported",
-                title: "Native resume is unavailable",
-                class: "provider_error",
-                message: format!(
-                    "Provider {} cannot resume this turn natively.",
-                    start.loaded.provider_thread.driver
-                ),
-                code: None,
-            },
-        )
-        .await
     }
 
     /// Stores the run, its attempt, root node and provider thread as running. `None`: the run
@@ -881,8 +850,13 @@ impl Effects {
                 .filter(|missed| !prompt.attachments.iter().any(|current| current == missed))
                 .collect()
         };
-        // Like pending history, pending images need a prompt; a native resume carries none.
-        let prompted = !context.is_empty() || !missed.is_empty();
+        // Like pending history, pending images need a prompt; a native resume carries none, and an
+        // agent without one is asked to go on.
+        let resumes = matches!(
+            loaded.provider_thread.driver.as_str(),
+            "codex" | "claudeAgent"
+        );
+        let prompted = !resumes || !context.is_empty() || !missed.is_empty();
         let user_text = prompt.user_text.as_str();
         let request = if prompt.resume && prompted && user_text.is_empty() {
             RESUME_PROMPT
@@ -1020,6 +994,8 @@ impl Effects {
             Error::Provider(error) => error,
             other => ProviderError::new(ProviderErrorKind::TurnStart, other.to_string()),
         };
+        let cause = error.cause.as_deref().unwrap_or_default();
+        tracing::warn!(run_id = %start.loaded.run.id, %error, cause, "a turn did not start");
         self.inner
             .sessions
             .fail_turn(&start.session_id, &parcel.turn, &error)

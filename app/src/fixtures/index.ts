@@ -1,6 +1,6 @@
 // Invented projects, chats and settings behind the client's interface, for tests, pictures and
 // `VANISH_FIXTURES=1`.
-import { signal, type Signal } from "nsh";
+import { signal, Storage, type Signal } from "nsh";
 import type { Alert, LocalServerStatus, QuitEffects } from "vanish-native";
 import { chatKey, type ChatRef, type Client, type Connection, type KeyRule, type Project, type PullRequestState, type Row, type Thread } from "../shell/client";
 import { fixtureList } from "./list";
@@ -29,6 +29,7 @@ const thread = (id: string, projectId: string | null, title: string, rest: Parti
   unread: false,
   attention: null,
   pullRequest: null,
+  movedTo: null,
   ...rest,
 });
 
@@ -70,10 +71,12 @@ export interface FixtureOptions {
   keybindings?: KeyRule[];
   /** No projects and no threads: the first start against an empty server. */
   empty?: boolean;
+  /** Other servers beside the one of this computer. */
+  servers?: Connection[];
   /** Why the server on this computer does not start. */
   serverError?: string;
-  /** What would end with the server of this computer. */
-  quitEffects?: QuitEffects;
+  /** What would end with the servers that quitting can end. */
+  quitEffects?: readonly QuitEffects[];
 }
 
 const alertListeners = new Set<(alerts: readonly Alert[]) => void>();
@@ -85,6 +88,7 @@ export function fixtureClient(options: FixtureOptions = {}): Client {
   const projectList = () => (options.empty ? [] : projects);
   const connections = signal<readonly Connection[]>([
     { server: SERVER, label: "This computer", connected: true, text: "Connected" },
+    ...(options.servers ?? []),
   ]);
   const rows = new Map<string, Signal<readonly Row[]>>();
   const chatRows = (chat: ChatRef) => {
@@ -113,8 +117,8 @@ export function fixtureClient(options: FixtureOptions = {}): Client {
       return () => void alertListeners.delete(listener);
     },
     retryLocalServer: () => localServer.set({ state: "running" }),
-    stopLocalServer: async () => true,
-    quitEffects: async () => options.quitEffects ?? null,
+    endServer: async (server) => Storage.setItem(`fixture.ended.${server}`, "yes"),
+    quitEffects: async () => options.quitEffects ?? [],
     renameThread: (chat, title) => change(chat, { title }),
     setThreadPinned: (chat, pinned) => change(chat, { pinned }),
     setThreadSettled: (chat, settled) => change(chat, { settled }),

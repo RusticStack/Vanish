@@ -17,9 +17,8 @@ use super::types::{ComposerAttachment, ComposerAttachmentKind, ComposerAttachmen
 use crate::live::{self, Kept};
 
 thread_local! {
-    /// What all composers hold unsent, as it is on disk, and how often it changed. None until it
-    /// was read.
-    static KEPT: RefCell<Option<(logic::Kept, u64)>> = const { RefCell::new(None) };
+    /// What all composers hold unsent, as it is on disk. None until it was read.
+    static KEPT: RefCell<Option<logic::Kept>> = const { RefCell::new(None) };
 }
 
 /// The server deletes an upload that no message used after a day.
@@ -119,6 +118,7 @@ impl Item {
                     image || file.mime.starts_with("video/") || file.mime.starts_with("audio/")
                 })
                 .map(|file| address(&file.path)),
+            text: prepared.is_some_and(Prepared::may_be_text),
             state,
             progress,
             problem,
@@ -158,7 +158,7 @@ fn address(path: &Path) -> String {
 
 /// Gives the composers what an earlier run kept for them.
 pub fn restore(kept: logic::Kept) {
-    KEPT.set(Some((kept, 0)));
+    KEPT.set(Some(kept));
     for shared in Shared::all() {
         shared.take_kept();
         // What was attached or chosen before that was read.
@@ -211,7 +211,7 @@ impl Shared {
     /// Takes over what an earlier run kept for this composer.
     pub fn take_kept(self: &Rc<Self>) {
         let name = self.name();
-        let kept = KEPT.with_borrow(|kept| kept.as_ref()?.0.get(&name).cloned());
+        let kept = KEPT.with_borrow(|kept| kept.as_ref()?.get(&name).cloned());
         let Some(unsent) = kept else { return };
         self.local.borrow_mut().choose_again(&unsent);
         if !unsent.files.is_empty() {
@@ -237,7 +237,7 @@ impl Shared {
         };
         let name = self.name();
         let changed = KEPT.with_borrow_mut(|kept| {
-            let (all, number) = kept.as_mut()?;
+            let all = kept.as_mut()?;
             if all.get(&name).unwrap_or(&Unsent::default()) == &unsent {
                 return None;
             }
@@ -246,14 +246,12 @@ impl Shared {
             } else {
                 all.insert(name, unsent);
             }
-            *number += 1;
-            Some((all.clone(), *number))
+            Some(all.clone())
         });
-        let (Some((all, number)), Some(client), Ok(folder)) = (changed, live::client(), folder())
-        else {
+        let (Some(all), Some(client), Ok(folder)) = (changed, live::client(), folder()) else {
             return;
         };
-        let written = logic::write_kept(&client, folder, number, all);
+        let written = logic::write_kept(&client, folder, all);
         keep_running(async move {
             if let Err(error) = written.await {
                 eprintln!("vanish: {error}");
@@ -514,6 +512,17 @@ impl Shared {
             self.upload(&id);
             self.show_attachments();
         }
+    }
+
+    /// Reads a file to look at.
+    pub fn file_text(&self, id: &str) -> Result<logic::Reply<logic::FileText>, String> {
+        let client = live::client().ok_or("Not connected to a server.")?;
+        let local = self.local.borrow();
+        let mut items = local.items.iter();
+        let item = items.find(|item| *item.id == *id);
+        let file = item.and_then(|item| item.prepared.as_ref());
+        let path = file.ok_or("The file is no longer here.")?.path.clone();
+        Ok(logic::file_text(&client, path))
     }
 
     /// Ends what still runs for a file and removes the copies nobody needs.

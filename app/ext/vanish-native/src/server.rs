@@ -11,10 +11,11 @@ use nsh_core::prelude::*;
 use tokio::sync::Notify;
 use tokio::task::spawn_blocking;
 use vanish_client::contracts::{self, methods};
-use vanish_client::{Client, Phase, ServerKey, ServerTarget};
+use vanish_client::{Client, Phase, ServerKey, ServerTarget, VERSION};
 use vanish_launch::{Launch, PORT};
 
 use crate::live::{self, LiveValue};
+use crate::machines;
 
 /// The key of the server on this computer.
 pub const LOCAL: &str = "local";
@@ -22,6 +23,8 @@ pub const LOCAL: &str = "local";
 const STARTS: u32 = 3;
 /// Held while a server is being started: it can be ended only once it is there.
 static STARTING: Mutex<()> = Mutex::new(());
+/// Quitting waits no longer for a server to say what would end with it.
+const ANSWER: Duration = Duration::from_secs(1);
 
 /// How the server on this computer stands.
 #[derive(Debug, Clone, Copy, Default, PartialEq, PropEnum)]
@@ -41,9 +44,13 @@ pub struct LocalServerStatus {
     pub error: Option<String>,
 }
 
-/// What would end with the server.
-#[derive(Debug, Clone, Copy, Default, PartialEq, JsObject)]
+/// What would end with a server.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct QuitEffects {
+    /// Its key.
+    pub server: String,
+    /// The name of the WSL distribution it runs in; none for the server of this computer.
+    pub distribution: Option<String>,
     /// It did not say, so nothing else here counts.
     pub unknown: bool,
     /// The system started it: it goes on whatever the app does.
@@ -71,8 +78,10 @@ thread_local! {
     /// Whether the app starts and ends this server at all.
     static KEPT: Cell<bool> = const { Cell::new(false) };
     static STARTS_LEFT: Cell<u32> = const { Cell::new(STARTS) };
-    /// The app ended it, so nobody misses it.
+    /// The app ended it or is about to, so nobody misses it.
     static STOPPED: Cell<bool> = const { Cell::new(false) };
+    /// The connection was lost while it is to end, or it may go on.
+    static ENDS: Arc<Notify> = Arc::default();
 }
 
 fn say(state: LocalServerState, error: Option<String>) {
@@ -90,13 +99,43 @@ fn program() -> Option<PathBuf> {
         "vanish"
     };
     // In a folder of its own: beside the app its name would be the app's on Windows.
-    Some(
-        std::env::current_exe()
-            .ok()?
-            .parent()?
-            .join("server")
-            .join(name),
-    )
+    let folder = std::env::current_exe().ok()?.parent()?.join("server");
+    // The package for Linux has the servers for other computers, and this one's is among them.
+    let shared = match std::env::consts::ARCH {
+        "x86_64" => "linux-x64",
+        _ => "linux-arm64",
+    };
+    [folder.join(name), folder.join(shared).join(name)]
+        .into_iter()
+        .find(|program| program.is_file())
+        .or_else(|| Some(folder.join(name)))
+}
+
+/// Whether `version` is one from before `than`.
+fn is_older(version: &str, than: &str) -> bool {
+    let numbers = |version: &str| -> Vec<u64> {
+        let version = version.split(['-', '+']).next().unwrap_or_default();
+        version
+            .split('.')
+            .map(|part| part.parse().unwrap_or(0))
+            .collect()
+    };
+    numbers(version) < numbers(than)
+}
+
+/// Whether the programs beside the server can be replaced. Windows refuses that while one of them
+/// runs, and for a moment after it ended.
+#[cfg(windows)]
+fn is_replaceable(program: &std::path::Path) -> bool {
+    let folder = program.parent().unwrap_or(program);
+    let programs = |folder: PathBuf| {
+        let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+        entries
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|extension| extension == "exe"))
+    };
+    let mut all = programs(folder.to_owned()).chain(programs(folder.join("claude")));
+    all.all(|path| std::fs::OpenOptions::new().write(true).open(path).is_ok())
 }
 
 fn launch() -> Option<Launch> {
@@ -117,9 +156,16 @@ pub fn add(client: &Client, url: Option<String>) {
     KEPT.set(url.is_none());
     let running = || launch()?.running().map(|running| running.url());
     let url = url.or_else(running).unwrap_or_default();
-    let mut target = ServerTarget::new(ServerKey::new(LOCAL), "This computer", url);
+    // Whoever names servers may name more than one, to see the app with several computers.
+    let mut urls = url.split(',').map(str::trim);
+    let first = urls.next().unwrap_or_default();
+    let mut target = ServerTarget::new(ServerKey::new(LOCAL), "This computer", first);
     target.this_machine = true;
     client.add_server(target);
+    for (url, number) in urls.zip(2..) {
+        let key = ServerKey::new(format!("computer-{number}"));
+        client.add_server(ServerTarget::new(key, format!("Computer {number}"), url));
+    }
 }
 
 /// The server on this computer.
@@ -153,7 +199,7 @@ impl LocalServer {
             return;
         };
         let look = LOOK.with(Arc::clone);
-        let lost = look.clone();
+        let (lost, ends) = (look.clone(), ENDS.with(Arc::clone));
         let _listening = live::listen(move |client, changes| {
             let local = ServerKey::new(LOCAL);
             if changes
@@ -164,8 +210,11 @@ impl LocalServer {
                 return;
             }
             match client.connection(&local).map(|status| status.phase) {
-                Some(Phase::Connected) => STARTS_LEFT.set(STARTS),
-                Some(Phase::Reconnecting) => lost.notify_one(),
+                Some(Phase::Connected) if !STOPPED.get() => STARTS_LEFT.set(STARTS),
+                Some(Phase::Reconnecting) => {
+                    lost.notify_one();
+                    ends.notify_one();
+                }
                 _ => {}
             }
         });
@@ -197,6 +246,12 @@ impl LocalServer {
             child = None;
             match ensured {
                 Ok(Ok((running, started))) => {
+                    let version = running.server_version.as_deref().unwrap_or("0");
+                    // It went on while the app was updated. The new one starts once it is gone.
+                    if started.is_none() && is_older(version, VERSION) {
+                        let here = launch.clone();
+                        drop(spawn_blocking(move || here.stop_when_idle()));
+                    }
                     child = started;
                     if let Some(client) = live::client() {
                         client.move_server(ServerKey::new(LOCAL), running.url());
@@ -215,36 +270,119 @@ impl LocalServer {
         STOPPED.set(false);
         STARTS_LEFT.set(STARTS);
         LOOK.with(|look| look.notify_one());
+        ENDS.with(|ends| ends.notify_one());
     }
 
-    /// What would end with the server. Null without a connection to it.
-    pub async fn quit_effects() -> Option<QuitEffects> {
-        let local = ServerKey::new(LOCAL);
-        let connection = live::client()?.connection(&local)?;
-        if connection.phase != Phase::Connected {
-            return None;
+    /// Ends the server as soon as no agent works, which may be hours later, and waits until an
+    /// update can replace it. False when `retry` was called meanwhile, or it does not end; then
+    /// `retry` brings it back.
+    pub async fn make_way() -> bool {
+        let (true, Some(launch)) = (KEPT.get(), launch()) else {
+            return true;
+        };
+        STOPPED.set(true);
+        STARTS_LEFT.set(0);
+        let here = launch.clone();
+        let asked = spawn_blocking(move || !here.answers() || here.stop_when_idle());
+        if !asked.await.unwrap_or(false) {
+            return false;
         }
-        let asked = live::command(|client| {
-            client.call::<methods::ServerGetQuitEffects>(local, &contracts::Empty {})
-        });
-        Some(match asked.await {
-            Ok(ends) => QuitEffects {
-                unknown: false,
-                service: ends.service,
-                agents: ends.agents,
-                schedules: ends.schedules,
-                workflows: ends.workflows,
-                watches: ends.watches,
-                devices: ends.devices,
-            },
-            Err(error) => {
-                eprintln!("vanish: the server did not say what ends with it: {error}");
-                QuitEffects {
-                    unknown: true,
-                    ..QuitEffects::default()
-                }
+        let ends = ENDS.with(Arc::clone);
+        loop {
+            if !STOPPED.get() {
+                return false;
             }
+            let here = launch.clone();
+            if !spawn_blocking(move || here.answers())
+                .await
+                .unwrap_or(false)
+            {
+                break;
+            }
+            ends.notified().await;
+        }
+        if !Self::stop().await {
+            return false;
+        }
+        #[cfg(windows)]
+        return spawn_blocking(move || {
+            let given_up = Instant::now() + Duration::from_secs(20);
+            while !is_replaceable(&launch.program) {
+                if Instant::now() > given_up {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            true
         })
+        .await
+        .unwrap_or(false);
+        #[cfg(not(windows))]
+        true
+    }
+
+    /// What would end with each server that quitting can end: the one of this computer and those in
+    /// its WSL distributions. Leaves out those without a connection.
+    pub async fn quit_effects() -> Vec<QuitEffects> {
+        let Some(client) = live::client() else {
+            return Vec::new();
+        };
+        let inside = machines::distributions().into_iter();
+        let servers = std::iter::once((LOCAL.to_owned(), None))
+            .chain(inside.map(|(server, name)| (server, Some(name))));
+        let mut asked = Vec::new();
+        for (server, distribution) in servers {
+            let key = ServerKey::new(&server);
+            let connection = client.connection(&key);
+            if connection.is_some_and(|status| status.phase == Phase::Connected) {
+                let answer =
+                    client.call::<methods::ServerGetQuitEffects>(key, &contracts::Empty {});
+                asked.push((server, distribution, answer));
+            }
+        }
+        let mut late = std::pin::pin!(timer(ANSWER));
+        let mut is_late = false;
+        let mut all = Vec::new();
+        for (server, distribution, mut answer) in asked {
+            let answer = if is_late {
+                answer.try_take()
+            } else {
+                tokio::select! {
+                    biased;
+                    answer = &mut answer => Some(answer),
+                    () = &mut late => {
+                        is_late = true;
+                        None
+                    }
+                }
+            };
+            let of = QuitEffects {
+                server,
+                distribution,
+                ..QuitEffects::default()
+            };
+            all.push(match answer {
+                Some(Ok(ends)) => QuitEffects {
+                    service: ends.service,
+                    agents: ends.agents,
+                    schedules: ends.schedules,
+                    workflows: ends.workflows,
+                    watches: ends.watches,
+                    devices: ends.devices,
+                    ..of
+                },
+                failed => {
+                    let why = failed.and_then(Result::err).map(|error| error.to_string());
+                    let why = why.as_deref().unwrap_or("no answer in time");
+                    eprintln!("vanish: a server did not say what ends with it: {why}");
+                    QuitEffects {
+                        unknown: true,
+                        ..of
+                    }
+                }
+            });
+        }
+        all
     }
 
     /// Ends the server and whatever its agents are doing. False when it does not end.
@@ -266,5 +404,18 @@ impl LocalServer {
         })
         .await
         .unwrap_or(false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions_are_compared_by_their_numbers() {
+        assert!(is_older("1.9.0", "1.10.0"));
+        assert!(is_older("0", VERSION));
+        assert!(!is_older("1.10.0", "1.10.0"));
+        assert!(!is_older("2.0.0", "1.10.0"));
     }
 }

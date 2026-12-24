@@ -384,6 +384,34 @@ fn a_secret_request_opens_only_web_pages() {
 }
 
 #[test]
+fn a_computer_whose_project_is_still_to_be_chosen_can_be_chosen_itself() {
+    let project = json!({ "id": "p1", "title": "Harbor", "workspaceRoot": "D:/harbor" });
+    let options = json!({ "options": [
+        {
+            "environmentId": "tower",
+            "label": "Tower",
+            "projectId": null,
+            "reason": "Choose one of the matching projects.",
+            "projectSelectionRequired": true,
+            "projectChoices": [project],
+        },
+        { "environmentId": "laptop", "label": "Laptop", "projectId": null, "reason": "Offline" },
+    ] });
+    let places = handoff_places(&serde_json::from_value(options).unwrap());
+    let shown: Vec<_> = places
+        .iter()
+        .map(|place| {
+            (
+                &*place.label,
+                place.problem.as_deref(),
+                place.projects.len(),
+            )
+        })
+        .collect();
+    assert_eq!(shown, [("Tower", None, 1), ("Laptop", Some("Offline"), 0)]);
+}
+
+#[test]
 fn a_usage_limit_offers_to_wait_and_reads_differently_after_the_reset() {
     let mut chat = projection();
     chat["runs"][LAST]["status"] = "failed".into();
@@ -468,6 +496,7 @@ fn a_reached_limit_never_moves_a_new_chat_to_another_account() {
 #[test]
 fn a_new_chat_goes_on_with_the_model_of_the_open_one_unless_a_default_is_set() {
     let mut settings = config();
+    claude(&mut settings);
     let open = chosen("claudeAgent", "claude-opus-5-6");
     let taken = |settings: &Value| {
         let config = server(settings.clone());
@@ -475,8 +504,8 @@ fn a_new_chat_goes_on_with_the_model_of_the_open_one_unless_a_default_is_set() {
     };
     assert_eq!(taken(&settings), open);
     settings["settings"]["defaultModelSelection"] =
-        json!({ "instanceId": "codex", "model": "gpt-5.6-sol" });
-    assert_eq!(taken(&settings).instance, "codex");
+        json!({ "instanceId": "devReplay", "model": "showcase" });
+    assert_eq!(taken(&settings), chosen("devReplay", "showcase"));
 }
 
 #[test]

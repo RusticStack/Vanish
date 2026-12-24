@@ -1,6 +1,6 @@
-//! A delegated task's question to its parent (`DelegatedTaskQuestionReactor.ts`): the parent is
-//! told once, and the wake is withdrawn when the question is no longer open. The ids come from
-//! the question, so a repeated reaction writes nothing twice.
+//! A delegated task's question to its parent: the parent is told once, and the wake is withdrawn
+//! when the question is no longer open. The ids come from the question, so a repeated reaction
+//! writes nothing twice.
 
 use std::collections::BTreeSet;
 

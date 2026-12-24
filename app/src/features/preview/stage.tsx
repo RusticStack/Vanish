@@ -303,6 +303,11 @@ export function Stage(props: {
   };
   cleanup(() => clearTimeout(rests));
   const place = signal<BrowserPlace | null>(null);
+  const changed = (now: BrowserPageState) => {
+    props.page.hear(now);
+    // What was under the pointer is another matter once somebody else had the page.
+    if (!props.page.ours()) place.set(null);
+  };
   const downloaded = (file: BrowserDownload) =>
     toast({ title: `Downloaded ${file.name}`, actions: [{ label: "Save", onPress: () => saveDownload(props.home, props.tab.id, file) }] });
   return (
@@ -314,7 +319,7 @@ export function Stage(props: {
         thread={props.home.thread}
         tab={props.tab.id}
         followSize={props.followSize}
-        onState={props.page.hear}
+        onState={changed}
         onPointer={pointed}
         onPopup={(event) => props.onPopup(event.tab)}
         onDownload={downloaded}

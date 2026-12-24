@@ -24,7 +24,7 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
 };
 use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject,
     SetInformationJobObject, TerminateJobObject,
@@ -33,7 +33,8 @@ use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
     CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DeleteProcThreadAttributeList,
     EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess, INFINITE, InitializeProcThreadAttributeList,
-    OpenThread, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, PROCESS_INFORMATION, ResumeThread,
+    OpenProcess, OpenThread, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, PROCESS_INFORMATION,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE, ResumeThread,
     STARTF_USESTDHANDLES, STARTUPINFOEXW, THREAD_SUSPEND_RESUME, TerminateProcess,
     UpdateProcThreadAttribute, WaitForSingleObject,
 };
@@ -94,6 +95,24 @@ impl Job {
     pub(crate) fn terminate(&self) -> io::Result<()> {
         // SAFETY: see the module comment.
         check(unsafe { TerminateJobObject(raw(&self.0), 1) })
+    }
+
+    /// A job inside this one, for a process of this one and what it starts from now on.
+    pub(crate) fn part(&self, pid: u32) -> io::Result<Self> {
+        let access = PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION;
+        // SAFETY: plain call.
+        let process = owned(unsafe { OpenProcess(access, 0, pid) })?;
+        let mut inside = 0;
+        // SAFETY: see the module comment.
+        check(unsafe { IsProcessInJob(raw(&process), raw(&self.0), &mut inside) })?;
+        // The id may belong to a stranger by now.
+        if inside == 0 {
+            return Err(io::Error::other("the process is not in the job"));
+        }
+        let part = Self::new()?;
+        part.kill_on_close(true)?;
+        part.assign(process.as_raw_handle())?;
+        Ok(part)
     }
 
     /// The processes in the job now.

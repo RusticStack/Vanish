@@ -149,8 +149,16 @@ export function moveContexts(from: string, to: string) {
   void reads.get(from)!.then(move);
 }
 
+/** The window of another program that a picture shows. The agent is told it. */
+export interface CapturedWindow {
+  app: string;
+  title: string;
+  /** ISO time. */
+  takenAt: string;
+}
+
 /** A file made in the app, such as the picture of a page note, or one another app of the phone shared. */
-export type DraftFile = { name: string; bytes: Uint8Array } | { path: string };
+export type DraftFile = { name: string; bytes: Uint8Array; window?: CapturedWindow } | { path: string };
 
 interface Offer {
   files: readonly DraftFile[];
@@ -158,22 +166,22 @@ interface Offer {
   send: boolean;
 }
 
-const offered = signal<ReadonlyMap<string, Offer>>(new Map());
+const offers = new Map<string, Offer>();
+/** Counts them. Whoever takes one writes no signal, so that an effect may do it. */
+const offered = signal(0);
 
 /** Attaches files to a draft as soon as its composer is there, which then sends it if asked to. */
 export function offerFiles(key: string, files: readonly DraftFile[], send = false) {
-  const now = untracked(offered);
-  const before = now.get(key);
-  offered.set(new Map(now).set(key, { files: [...(before?.files ?? []), ...files], send: send || before?.send === true }));
+  const before = offers.get(key);
+  offers.set(key, { files: [...(before?.files ?? []), ...files], send: send || before?.send === true });
+  offered.update((count) => count + 1);
 }
 
 /** For the composer: what was offered to its draft, once. Reactive. */
 export function takeOfferedFiles(key: string): Offer | null {
-  const offer = offered().get(key);
-  if (!offer) return null;
-  const rest = new Map(untracked(offered));
-  rest.delete(key);
-  offered.set(rest);
+  offered();
+  const offer = offers.get(key) ?? null;
+  offers.delete(key);
   return offer;
 }
 

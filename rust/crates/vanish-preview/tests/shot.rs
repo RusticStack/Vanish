@@ -3,10 +3,11 @@
 
 mod support;
 
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use support::{Site, preview_with};
-use vanish_preview::{PageShot, PictureError};
+use vanish_preview::{PageMessage, PageShot, PictureError};
 
 fn shot(html: &str) -> PageShot {
     PageShot {
@@ -122,6 +123,47 @@ async fn a_page_reaches_nothing_of_this_computer() {
             "rejected,rejected,rejected,rejected,rejected false"
         );
     }
+    assert_eq!(*site.asked.lock().unwrap(), Vec::<String>::new());
+    running.preview.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the pinned browser"]
+async fn a_page_stays_and_is_given_once() {
+    let site = Site::pages(&[("/", "secret")]).await;
+    let running = preview_with(None, None);
+    let page = r#"<!doctype html><style>html, body { margin: 0 } iframe { display: block; height: 100px; border: 0 }</style>
+        <script>
+          addEventListener("message", ({ data }) => console.info(data));
+          const asked = Array.from({ length: 5 }, () => fetch("page.html"));
+          Promise.allSettled(asked).then((all) => console.info("given again: " + all.filter((one) => one.status === "fulfilled").length));
+        </script>
+        <iframe src="page.html"></iframe>
+        <iframe sandbox="allow-scripts" srcdoc="<script>parent.postMessage('sandboxed: ' + typeof RTCPeerConnection, '*')</script>"></iframe>
+        <iframe src="data:text/html,<script>parent.postMessage('data: ' + typeof RTCPeerConnection, '*')</script>"></iframe>"#;
+    let mut heard = BTreeSet::new();
+    // A picture does not wait for what frames and scripts say after they were loaded. Few requests:
+    // each refused one is a message too, and only the first 20 are kept.
+    for _ in 0..20 {
+        let picture = running.preview.picture(&shot(page)).await.unwrap();
+        assert_eq!(picture.content_height, 300);
+        let said = picture.console.into_iter();
+        heard.extend(said.filter(|it| it.level == "info").map(|it| it.text));
+        if heard.len() == 3 {
+            break;
+        }
+    }
+    let good = ["data: undefined", "given again: 0", "sandboxed: undefined"];
+    assert!(heard.iter().eq(good), "{heard:?}");
+
+    let away = site.url("/");
+    let leaving = format!(
+        r#"{page}<script>setTimeout(() => location.reload(), 0); setTimeout(() => location.href = "{away}", 0);</script>"#
+    );
+    let picture = running.preview.picture(&shot(&leaving)).await.unwrap();
+    assert_eq!(picture.content_height, 300);
+    let stays = |it: &PageMessage| it.level == "warning" && it.text.ends_with(&away);
+    assert!(picture.console.iter().any(stays), "{:?}", picture.console);
     assert_eq!(*site.asked.lock().unwrap(), Vec::<String>::new());
     running.preview.close().await;
 }

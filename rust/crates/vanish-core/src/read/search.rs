@@ -1,4 +1,4 @@
-//! The message search index (`messageSearchIndex.ts`).
+//! The message search index.
 
 use vanish_contracts::{OrchestrationV2AppThread, OrchestrationV2ConversationMessage, ThreadId};
 use vanish_db::rusqlite::{Connection, params};

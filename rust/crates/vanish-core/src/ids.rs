@@ -1,5 +1,5 @@
-//! Ids (`IdAllocator.ts`): the random source behind [`IdSource`], and the ids derived from
-//! other ids, which are the same every time. Pure: no clock, no global random source. Package A.
+//! Ids: the random source behind [`IdSource`], and the ids derived from other ids, which are the
+//! same every time. Pure: no clock, no global random source.
 
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -524,9 +524,9 @@ pub fn approval_turn_item(request_id: &RuntimeRequestId) -> TurnItemId {
 mod tests {
     use super::*;
 
-    // Expected values from the TypeScript `derive`.
+    // Expected values from the original.
     #[test]
-    fn derived_ids_match_the_typescript() {
+    fn derived_ids_match_the_original() {
         let driver = ProviderDriverKind::new("codex").unwrap();
         let instance = ProviderInstanceId::new("codex").unwrap();
         let thread = ThreadId::new("thread:a b/ç").unwrap();

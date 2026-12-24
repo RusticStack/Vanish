@@ -17,6 +17,7 @@ use common::{Folders, Program};
 use peer::Peer;
 use serde_json::{Value, json};
 use vanish_client::ChatKey;
+use vanish_client::chat::TurnItem;
 use vanish_client::contracts::methods as m;
 
 fn model(id: &str) -> Value {
@@ -189,6 +190,75 @@ fn a_server_told_to_end_when_idle_lets_the_turn_finish() {
 }
 
 #[test]
+fn a_stopped_turn_goes_on_when_the_user_resumes_it() {
+    let folders = Folders::new();
+    let program = folders.start_with(|command| {
+        command.env("VANISH_REPLAY_PAUSE", "20");
+    });
+    let peer = Peer::connect(&program);
+    peer.create_project(&folders.path("project"));
+    let key = peer.create_chat("bench-stream");
+    peer.client.open_chat(key.clone());
+    peer.say("Go");
+    wait("nothing is said", || {
+        let chat = peer.client.chat(&key)?;
+        let said = |item: &std::sync::Arc<TurnItem>| match &**item {
+            TurnItem::AssistantMessage(answer) => answer.text.contains("Step 1"),
+            _ => false,
+        };
+        chat.data
+            .as_ref()?
+            .turn_items
+            .values()
+            .any(said)
+            .then_some(())
+    });
+    let first = runs(&peer, "thread-one")[0]["id"].clone();
+    peer.call::<m::DispatchCommand>(json!({
+        "type": "run.interrupt",
+        "commandId": "command:stop",
+        "threadId": "thread-one",
+        "runId": first,
+        "holdQueue": true,
+    }))
+    .unwrap();
+    wait("the turn does not stop", || {
+        (runs(&peer, "thread-one")[0]["status"] == "interrupted").then_some(())
+    });
+    peer.call::<m::DispatchCommand>(json!({
+        "type": "message.dispatch",
+        "commandId": "command:resume",
+        "createdBy": "user",
+        "creationSource": "web",
+        "threadId": "thread-one",
+        "messageId": "message-two",
+        "text": "Continue where you left off.",
+        "attachments": [],
+        "manualContinuationOfRunId": first,
+        "dispatchMode": { "type": "start_immediately" },
+    }))
+    .unwrap();
+    peer.call::<m::DispatchCommand>(json!({
+        "type": "queue.resume",
+        "commandId": "command:queue",
+        "threadId": "thread-one",
+    }))
+    .unwrap();
+    let second = wait("the turn does not go on", || {
+        let run = runs(&peer, "thread-one")[1].clone();
+        let status = run["status"].as_str()?.to_owned();
+        (!["queued", "starting", "preparing"].contains(&status.as_str())).then_some(status)
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    let run = runs(&peer, "thread-one")[1].clone();
+    assert!(
+        ["running", "completed"].contains(&run["status"].as_str().unwrap()),
+        "{second} {run:#}"
+    );
+    program.end();
+}
+
+#[test]
 fn a_webhook_starts_a_chat_for_a_caller_who_only_knows_its_address() {
     let folders = Folders::new();
     let program = folders.start();
@@ -300,6 +370,24 @@ fn the_app_learns_what_stops_when_it_quits() {
         "service": false, "agents": 0, "schedules": 0, "workflows": 0, "watches": 0, "devices": 0,
     });
     assert_eq!(effects(&peer), nothing);
+
+    #[cfg(windows)]
+    {
+        let service = |enabled: Option<bool>| match enabled {
+            None => peer.call::<m::ServerGetBackgroundService>(json!({})),
+            Some(on) => peer.call::<m::ServerSetBackgroundService>(json!({ "enabled": on })),
+        };
+        assert_eq!(service(None).unwrap(), json!({ "state": "off" }));
+        // Chosen, but its task is gone. No test may make a real one.
+        let chosen = folders.path("data").join("userdata").join("service.xml");
+        std::fs::write(&chosen, "").unwrap();
+        assert_eq!(effects(&peer)["service"], true);
+        let broken = service(None).unwrap();
+        assert_eq!(broken["state"], "broken", "{broken}");
+        assert_eq!(service(Some(false)).unwrap(), json!({ "state": "off" }));
+        assert!(!chosen.exists());
+        assert_eq!(effects(&peer), nothing);
+    }
 
     peer.create_project(&folders.path("project"));
     peer.create_chat("bench-stream");

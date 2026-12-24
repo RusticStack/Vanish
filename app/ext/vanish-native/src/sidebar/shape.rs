@@ -953,6 +953,8 @@ pub struct SidebarMenu {
     pub auto_settles: bool,
     /// A single thread can move to another project.
     pub can_move: bool,
+    /// A single thread can go on on another computer.
+    pub can_move_away: bool,
     /// The folder of a single chat without a project can become one.
     pub can_become_project: bool,
 }
@@ -980,6 +982,7 @@ impl From<side::Menu> for SidebarMenu {
                     .collect()
             }),
             can_move: single.as_ref().is_some_and(|single| single.can_move),
+            can_move_away: single.as_ref().is_some_and(|single| single.can_move_away),
             can_become_project: single
                 .as_ref()
                 .is_some_and(|single| single.can_become_project),

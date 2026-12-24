@@ -151,6 +151,7 @@ export function fixtureSidebar(): SidebarData {
         path: null,
         worktree: threads[0] ? folder(threads[0]) : null,
         canMove: true,
+        canMoveAway: true,
         canBecomeProject: false,
         autoSettles: !excepted().has(keyOf(threads[0]!)),
       };
@@ -212,6 +213,11 @@ export function fixtureSidebar(): SidebarData {
     searchProjects: (query) => projects().filter((project) => has(project.title, query)).map((project) => project.key),
     rank: (query, names) => names.flatMap((item, at) => ([item.name, ...item.words].some((text) => has(text, query)) ? [at] : [])),
     moveToProject: async () => {},
+    places: async () => [
+      { environmentId: "laptop", label: "Laptop", problem: null, projects: [] },
+      { environmentId: "tower", label: "Tower", problem: "No project there has this repository (example/harbor-api). Add it there first.", projects: [] },
+    ],
+    moveAway: async () => {},
     becomeProject: async () => {},
     setProjectPinned: async (key, on) => {
       const id = key.slice(key.indexOf("/") + 1);

@@ -8,6 +8,9 @@
   "schemes": [
     "vanish"
   ],
+  "updater": {
+    "github": "RusticStack/Vanish"
+  },
   "singleInstance": true,
   "window": {
     "title": "Vanish",

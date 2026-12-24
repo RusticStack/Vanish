@@ -13,7 +13,7 @@ use vanish_contracts::{
 
 use super::Effect;
 
-/// A project as `ProjectStore.ts` returns it.
+/// A project as the store returns it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectRecord {

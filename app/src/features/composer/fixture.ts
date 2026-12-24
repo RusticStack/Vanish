@@ -473,12 +473,14 @@ function create(target: Target): FixtureComposing {
         const name = "path" in file ? file.path.split(/[\\/]/).pop()! : "file" in file ? file.file.name : file.name;
         const size = "path" in file ? 24_600 : "file" in file ? file.file.size : "bytes" in file ? file.bytes.length : file.text.length;
         const image = /\.(png|jpe?g|gif|webp)$/i.test(name);
-        list.update((all) => [...all, { id: `file-${made}`, name, kind: image ? "image" : "file", sizeBytes: size, preview: image && "path" in file ? `file:///${file.path.replaceAll("\\", "/")}` : null, state: "ready", progress: null, problem: null }]);
+        if ("text" in file) texts.set(`file-${made}`, file.text);
+        list.update((all) => [...all, { id: `file-${made}`, name, kind: image ? "image" : "file", sizeBytes: size, preview: image && "path" in file ? `file:///${file.path.replaceAll("\\", "/")}` : null, text: "text" in file, state: "ready", progress: null, problem: null }]);
       }
       return folders.map((path) => `[${path.split(/[\\/]/).pop()}](${path})`).join(" ");
     },
     detach: (id) => list.update((all) => all.filter((item) => item.id !== id)),
     retryAttachment: (id) => list.update((all) => all.map((item) => (item.id === id ? { ...item, state: "ready", problem: null } : item))),
+    fileText: async (id) => ({ text: texts.get(id) ?? "", cut: false }),
   });
   const ownFiles = filesIn(set.attachments);
   const slots = new Map<string, Signal<readonly Attachment[]>>();

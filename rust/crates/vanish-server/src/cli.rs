@@ -1,18 +1,18 @@
-//! The command line: `vanish serve`, `vanish service`, `vanish browser setup` and
-//! `vanish --version`.
+//! The command line: what runs or prepares a server is here, what asks a running one is in
+//! [`commands`].
 
 use std::ffi::OsString;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use vanish_db::LockError;
+use vanish_launch::service::FOLDER_TAKEN;
 use vanish_preview::{host, setup};
 use vanish_settings::paths;
 
-use crate::server::{self, Options};
-#[cfg(target_os = "linux")]
-use crate::service;
-use crate::{VERSION, signals};
+use crate::server::{self, Options, StartError};
+use crate::{VERSION, commands, signals};
 
 /// Where clients look for a server when no port is named.
 pub const DEFAULT_PORT: u16 = 8264;
@@ -21,13 +21,8 @@ const HELP: &str = "\
 Vanish runs coding agents on this computer.
 
 Usage:
-  vanish serve [options]   Run the server until it is told to stop
-  vanish service install [options]
-                           Keep the server of this Linux account running in the background
-  vanish service status    Show whether it runs
-  vanish service remove    Stop it and no longer start it
-  vanish browser setup     Let this Linux computer run Vanish's browser
-  vanish --version         Print the version
+{commands}
+vanish COMMAND --help says more about a command.
 
 Options of serve:
   --base-dir FOLDER    Where Vanish keeps its data (default: VANISH_HOME or ~/.vanish)
@@ -35,8 +30,6 @@ Options of serve:
   --socket PATH        Listen on this socket file only (Linux)
   --stop-with-parent   Also stop when standard input closes
   --service            A service of this computer runs it: it goes on when the app quits
-
-Options of service install: --base-dir and --port, as above
 
 Options of browser setup:
   --base-dir FOLDER    The data folder of the server that the browser is for
@@ -51,8 +44,6 @@ enum Command {
     BrowserSetup {
         base_dir: Option<PathBuf>,
     },
-    #[cfg(target_os = "linux")]
-    Service(service::Action),
     /// Connects one agent to a server behind a socket file.
     #[cfg(unix)]
     McpBridge,
@@ -72,10 +63,30 @@ enum Command {
     InstallClaude(String),
     Version,
     Help,
+    /// For [`commands`], or a folder.
+    Other {
+        first: String,
+        rest: Vec<String>,
+    },
+}
+
+fn help() -> String {
+    let commands = commands::overview(
+        &[("FOLDER", "Open a folder in the app")],
+        &[
+            ("serve", "Run the server until it is told to stop"),
+            (
+                "browser setup",
+                "Let this Linux computer run Vanish's browser",
+            ),
+            ("--version", "Print the version"),
+        ],
+    );
+    HELP.replace("{commands}", &commands)
 }
 
 fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
-    let mut args = args.into_iter();
+    let mut args = args.into_iter().peekable();
     let Some(command) = args.next() else {
         return Ok(Command::Help);
     };
@@ -107,9 +118,7 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
                 .ok_or("relay needs the path of a socket or a port.".to_owned());
         }
         Some("serve") => {}
-        #[cfg(target_os = "linux")]
-        Some("service") => return service_action(args).map(Command::Service),
-        Some("browser") if args.next().is_some_and(|word| word == "setup") => {
+        Some("browser") if args.next_if(|word| word == "setup").is_some() => {
             let base_dir = match args.next() {
                 None => None,
                 Some(name) if name == "--base-dir" => {
@@ -121,7 +130,14 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
             };
             return Ok(Command::BrowserSetup { base_dir });
         }
-        _ => return Err(format!("Unknown command: {}", command.to_string_lossy())),
+        _ => {
+            return Ok(Command::Other {
+                first: command.to_string_lossy().into_owned(),
+                rest: args
+                    .map(|word| word.to_string_lossy().into_owned())
+                    .collect(),
+            });
+        }
     }
     let mut options = Options::new(DEFAULT_PORT);
     let mut with_parent = false;
@@ -163,39 +179,6 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
     })
 }
 
-#[cfg(target_os = "linux")]
-fn service_action(mut args: impl Iterator<Item = OsString>) -> Result<service::Action, String> {
-    let action = args.next().unwrap_or_default();
-    match action.to_str() {
-        Some("install") => {
-            // The same options with the same rules.
-            let mut words = vec!["serve".into()];
-            words.extend(args);
-            let Command::Serve {
-                options,
-                with_parent: false,
-            } = parse(words)?
-            else {
-                return Err("vanish service install takes --base-dir and --port.".to_owned());
-            };
-            if options.socket.is_some() {
-                return Err("vanish service install takes --base-dir and --port.".to_owned());
-            }
-            Ok(service::Action::Install {
-                base_dir: options.base_dir,
-                port: options.port,
-            })
-        }
-        Some("status") => Ok(service::Action::Status),
-        Some("remove") => Ok(service::Action::Remove),
-        _ => Err(format!(
-            "Unknown command: service {}",
-            action.to_string_lossy()
-        )),
-    }
-}
-
-#[must_use]
 pub fn main() -> ExitCode {
     match parse(std::env::args_os().skip(1)) {
         Ok(Command::Version) => {
@@ -203,7 +186,7 @@ pub fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Command::Help) => {
-            print!("{HELP}");
+            let _ = write!(std::io::stdout(), "{}", help());
             ExitCode::SUCCESS
         }
         #[cfg(unix)]
@@ -233,35 +216,39 @@ pub fn main() -> ExitCode {
             serve(options, with_parent)
         }
         Ok(Command::BrowserSetup { base_dir }) => set_browser_up(base_dir),
-        #[cfg(target_os = "linux")]
-        Ok(Command::Service(action)) => match service::run(&action) {
-            Ok(told) => {
-                println!("{told}");
-                ExitCode::SUCCESS
-            }
-            Err(error) => {
-                eprintln!("{error}");
-                ExitCode::FAILURE
-            }
-        },
-        Err(message) => {
-            eprintln!("{message}\n\n{HELP}");
-            ExitCode::from(2)
-        }
+        Ok(Command::Other { first, rest }) => other(&first, rest),
+        Err(message) => wrong(&message),
+    }
+}
+
+fn wrong(message: &str) -> ExitCode {
+    let _ = write!(std::io::stderr(), "{message}\n\n{}", help());
+    ExitCode::from(2)
+}
+
+fn other(first: &str, mut rest: Vec<String>) -> ExitCode {
+    let found = commands::run(first, rest.clone()).or_else(|| {
+        rest.insert(0, first.to_owned());
+        commands::is_folder(first)
+            .then(|| commands::run("app", rest))
+            .flatten()
+    });
+    found.unwrap_or_else(|| wrong(&format!("Unknown command: {first}")))
+}
+
+/// A path as a shell reads it back.
+pub(crate) fn quoted(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+".contains(c);
+    if text.chars().all(plain) {
+        text.into_owned()
+    } else {
+        format!("'{}'", text.replace('\'', r"'\''"))
     }
 }
 
 /// The command that sets this computer up for the browser of the server with this data folder.
 pub(crate) fn browser_setup(base: &Path) -> String {
-    let quoted = |path: &Path| {
-        let text = path.to_string_lossy();
-        let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+".contains(c);
-        if text.chars().all(plain) {
-            text.into_owned()
-        } else {
-            format!("'{}'", text.replace('\'', r"'\''"))
-        }
-    };
     let program = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("vanish"));
     let mut command = format!("sudo {} {}", quoted(&program), host::SETUP_SUBCOMMAND);
     // sudo resets the environment, so a chosen folder has to be on the command line.
@@ -413,8 +400,11 @@ fn serve(options: Options, with_parent: bool) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             tracing::error!(%error, "could not start");
-            eprintln!("Vanish could not start: {error}");
-            ExitCode::FAILURE
+            let _ = writeln!(std::io::stderr(), "Vanish could not start: {error}");
+            match error {
+                StartError::Owner(LockError::Owned { .. }) => ExitCode::from(FOLDER_TAKEN),
+                _ => ExitCode::FAILURE,
+            }
         }
     }
 }
@@ -457,12 +447,21 @@ mod tests {
             parsed(&["serve", "--port", "x"]),
             Err("x is not a port.".into())
         );
-        assert_eq!(parsed(&["up"]), Err("Unknown command: up".into()));
-        assert_eq!(parsed(&["--version"]), Ok(Command::Version));
+        let other = |first: &str, rest: &[&str]| {
+            let rest = rest.iter().map(|&word| word.to_owned()).collect();
+            Ok(Command::Other {
+                first: first.to_owned(),
+                rest,
+            })
+        };
+        assert_eq!(parsed(&["thread", "list"]), other("thread", &["list"]));
         assert_eq!(
-            parsed(&["browser", "x"]),
-            Err("Unknown command: browser".into())
+            parsed(&["browser", "open", "x"]),
+            other("browser", &["open", "x"])
         );
+        assert_eq!(parsed(&["browser"]), other("browser", &[]));
+        assert!(help().contains("vanish thread"), "{}", help());
+        assert_eq!(parsed(&["--version"]), Ok(Command::Version));
     }
 
     #[test]

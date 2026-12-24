@@ -154,3 +154,13 @@ test("the title's menu, a message left behind, the way back from settling, and t
   await app.screenshot(`${SHOTS}/recent.png`);
   await app.keyboard.up("ctrl");
 }, SLOW);
+
+test("a project on its way to another computer", async () => {
+  const app = await open("../../fixtures/two-servers.tsx", { platform: "windows", width: 1100, height: 900, storage: settings() });
+  await app.press("role:button[Run on: This computer]");
+  await app.press("role:menuitemcheckbox[Workshop (project not there)]");
+  await app.press("role:button[Add it there]");
+  await app.waitFor("+ 3 files");
+  await app.wait(400);
+  await app.screenshot(`${SHOTS}/elsewhere.png`);
+}, SLOW);

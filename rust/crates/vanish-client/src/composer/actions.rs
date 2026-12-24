@@ -6,7 +6,7 @@ use vanish_contracts::{
     ThreadHandoffOptionsOutput, methods,
 };
 
-use super::notices::Action;
+use super::notices::{Action, MOVE_NOTICE};
 use super::send::{base, resume};
 use super::wire::{Reply, call, dispatch, run, send_command};
 use crate::{ChatKey, Client, CommandError, Id, ServerKey};
@@ -32,7 +32,9 @@ pub fn act(
     };
     let thread = chat.thread.clone();
     let (run_id, reset_at, field, on) = match action {
-        Action::SetUp | Action::CheckAgain { .. } => return Reply::ready(Ok(())),
+        Action::SetUp | Action::CheckAgain { .. } | Action::OpenMoved | Action::MoveAgain => {
+            return Reply::ready(Ok(()));
+        }
         Action::Resume => return resume(client, chat, None),
         Action::CancelHandoff { handoff } => {
             let input = json!({ "threadId": &*thread, "handoffId": handoff });
@@ -72,6 +74,20 @@ pub fn change_goal(client: &Client, chat: ChatKey, step: GoalStep) -> Reply<()> 
         });
         dispatch(&core, &chat.server, &message).await
     })
+}
+
+/// Puts a notice away. A move that failed is forgotten by the server, and so on every device.
+pub fn dismiss(
+    client: &Client,
+    server: &ServerKey,
+    chat: Option<ChatKey>,
+    notice: &str,
+) -> Reply<()> {
+    let Some(handoff) = notice.strip_prefix(MOVE_NOTICE) else {
+        return Reply::ready(Ok(()));
+    };
+    let handoff = handoff.to_owned();
+    act(client, server, chat, Action::CancelHandoff { handoff })
 }
 
 /// Where the chat can go on when the agent asks to move.

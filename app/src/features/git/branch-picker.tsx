@@ -97,6 +97,7 @@ export function BranchPopup(props: BranchPopupProps) {
       </View>
       <If when={lines().length > 0}>
         <List
+          keyboardShouldPersistTaps="handled"
           ref={(made: ListRef) => (list = made)}
           each={lines()}
           keyExtractor={(key) => key}

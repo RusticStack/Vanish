@@ -139,6 +139,74 @@ impl Drop for ProcessTree {
     }
 }
 
+/// A program that never outlives its owner: dropping this ends everything the program started,
+/// also what is left when the program itself is gone already. On Windows that happens as well when
+/// this process is killed.
+#[derive(Debug)]
+pub struct OwnedChild {
+    pub child: Child,
+    tree: Option<ProcessTree>,
+}
+
+impl OwnedChild {
+    pub fn spawn(command: &mut Command) -> io::Result<Self> {
+        let TreeChild { child, tree } = ProcessTree::spawn(command)?;
+        Ok(Self {
+            child,
+            tree: Some(tree),
+        })
+    }
+
+    /// Takes a process that a process of this tree has started, and what it starts from now on, as
+    /// a tree of its own that can end before this one. `None` where the system cannot do that, and
+    /// for a process that is not, or no longer, part of this tree.
+    pub fn branch(&self, pid: u32) -> Option<Branch> {
+        #[cfg(windows)]
+        {
+            let part = self.tree.as_ref()?.job.part(pid);
+            part.inspect_err(|error| tracing::debug!(%error, pid, "no part of the process tree"))
+                .ok()
+                .map(|job| Branch(ProcessTree { job }))
+        }
+        #[cfg(unix)]
+        {
+            let _ = pid;
+            None
+        }
+    }
+
+    /// Ends every process of the tree at once and waits for the program.
+    pub async fn kill(&mut self) {
+        if let Some(tree) = &self.tree {
+            tree.kill();
+        }
+        let _ = tokio::time::timeout(RELEASE_AFTER, self.child.wait()).await;
+    }
+
+    /// The program did what it was for; what it opened for the user, such as a browser, stays.
+    pub fn let_go(&mut self) {
+        self.tree = None;
+    }
+}
+
+impl Drop for OwnedChild {
+    fn drop(&mut self) {
+        if let Some(tree) = &self.tree {
+            tree.kill();
+        }
+    }
+}
+
+/// See [`OwnedChild::branch`]. Dropping it ends its processes.
+#[derive(Debug)]
+pub struct Branch(ProcessTree);
+
+impl Drop for Branch {
+    fn drop(&mut self) {
+        self.0.kill();
+    }
+}
+
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;

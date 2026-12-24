@@ -1,4 +1,4 @@
-//! Notification rows of delegated completions (`notification.ts`). Package C.
+//! Notification rows of delegated completions.
 
 use vanish_contracts::{
     DelegatedTaskNotificationSource, MonitorNotificationSourcePullRequestSectionOutcome as Outcome,

@@ -415,6 +415,9 @@ impl Bundle<'_> {
         if let Some(staged) = &self.snapshot.staged {
             refs.push((&self.refs.index, staged.clone()));
         }
+        if let Some(exact) = &self.snapshot.exact {
+            refs.push((&self.refs.exact, exact.clone()));
+        }
         let tips: BTreeSet<&str> = extras
             .iter()
             .filter_map(|extra| extra.commit.as_deref())

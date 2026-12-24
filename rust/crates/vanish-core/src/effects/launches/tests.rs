@@ -1,6 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::time::Duration;
 
 use serde_json::json;
 use tokio::task::JoinHandle;
@@ -256,7 +258,7 @@ impl Case {
     }
 }
 
-/// `tests/recovery_record/launches.test.ts` recorded what the original did in each case.
+/// The recording is what the original did in each case.
 #[tokio::test(start_paused = true)]
 async fn starts_go_when_they_did() {
     let cases = Fixture::load("launches").unwrap().cases;
@@ -303,12 +305,14 @@ async fn starts_go_when_they_did() {
 }
 
 /// Follows tokio's clock, which a paused test moves.
-struct TokioClock(Instant);
+/// Tokio's time, and what the clock went on while no timer ran.
+struct TokioClock(Instant, AtomicI64);
 
 impl Clock for TokioClock {
     fn now(&self) -> DateTimeUtc {
         let passed = i64::try_from(self.0.elapsed().as_millis()).unwrap();
-        DateTimeUtc::from_epoch_millis(1_767_607_200_000 + passed).unwrap()
+        let slept = self.1.load(Ordering::Relaxed);
+        DateTimeUtc::from_epoch_millis(1_767_607_200_000 + passed + slept).unwrap()
     }
 }
 
@@ -324,7 +328,7 @@ struct World {
 impl World {
     fn new(facts: Vec<AccountFacts>) -> Self {
         let list = List::new(facts);
-        let clock = Arc::new(TokioClock(Instant::now()));
+        let clock = Arc::new(TokioClock(Instant::now(), AtomicI64::new(0)));
         Self {
             launches: Launches::new(list.clone(), clock.clone()),
             list,
@@ -392,7 +396,7 @@ impl World {
     }
 }
 
-/// `EffectWorker.test.ts`: "a 429 delays only that provider and retries rotate parents".
+/// A 429 delays only that provider, and retries rotate the parents.
 #[tokio::test(start_paused = true)]
 async fn a_refusal_delays_only_its_account_and_parents_take_turns() {
     let world = World::new(vec![instance("codex", true), instance("other", true)]);
@@ -464,4 +468,23 @@ async fn the_worker_hears_when_a_limit_ends() {
     let asked = Instant::now();
     world.launches.quota_changed().await;
     assert_eq!(asked.elapsed(), Duration::ZERO);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_limit_that_ended_while_the_computer_slept_ends_soon_after() {
+    const DAY: i64 = 86_400_000;
+    let world = World::new(vec![instance("codex", true)]);
+    let reset = DateTimeUtc::from_epoch_millis(world.clock.now().epoch_millis() + DAY).unwrap();
+    let failure = json!({
+        "class": "usage_limit", "message": "Limit", "code": null, "retryable": null,
+        "resetAt": reset,
+    });
+    world.limited("codex", failure, Value::Null);
+    assert_eq!(world.launches.quota_blocks().len(), 1);
+    let sleeps = async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        world.clock.1.store(DAY, Ordering::Relaxed);
+    };
+    tokio::join!(world.launches.quota_changed(), sleeps);
+    assert!(world.begin.elapsed() <= Duration::from_secs(5 * 60));
 }

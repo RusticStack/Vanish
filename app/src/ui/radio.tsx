@@ -46,7 +46,7 @@ export function RadioGroup(props: {
             >
               <View class={cx(onPhone() ? "size-2" : "size-1.5", "rounded-full", props.value === option().value && "bg-primary-foreground")} />
             </View>
-            <View>
+            <View class="min-w-0 shrink">
               <Text class={cx("text-foreground", onPhone() ? "text-base" : "text-sm")}>{option().label}</Text>
               <If when={option().description}>{(description) => <Text class="text-xs text-muted-foreground">{description()}</Text>}</If>
             </View>

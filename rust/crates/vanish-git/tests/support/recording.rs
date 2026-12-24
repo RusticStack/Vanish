@@ -15,6 +15,14 @@ use serde_json::Value;
 
 type Steps = Vec<(String, Value)>;
 
+/// The name of a step with its input. The keys are in one order, also when another crate of the
+/// build turns on `preserve_order` of serde_json.
+pub fn step_name(op: &str, input: &Value) -> String {
+    let mut input = input.clone();
+    input.sort_all_objects();
+    format!("{op} {input}")
+}
+
 pub struct Recording {
     path: PathBuf,
     scenarios: BTreeMap<String, Steps>,

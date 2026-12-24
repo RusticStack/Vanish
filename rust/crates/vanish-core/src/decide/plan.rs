@@ -1,6 +1,5 @@
-//! The plan under construction: events in the order their ids are handed out, the effects and
-//! what to cancel. Later steps of one decision read the stored state with the planned events
-//! applied (`getProjectionWithPendingEvents`). Package C.
+//! The plan under construction: events in the order their ids are handed out, the effects and what
+//! to cancel. Later steps of one decision read the stored state with the planned events applied.
 
 use std::rc::Rc;
 

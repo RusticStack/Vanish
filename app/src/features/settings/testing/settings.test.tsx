@@ -101,7 +101,7 @@ test("a damaged settings file is named where its settings are", async () => {
   await app.waitFor("C:\\Users\\sam\\.vanish\\userdata\\settings.json: expected value at line 3 column 5");
   await app.openWithUrl("vanish://settings/providers");
   await app.waitFor("role:button[Open file]");
-  expect(app.texts().filter((text) => text.endsWith(" is damaged")).length).toBe(1);
+  await app.waitUntil(() => app.texts().filter((text) => text.endsWith(" is damaged")).length === 1);
 });
 
 test("GitHub: not installed, not signed in, then signed in", async () => {
@@ -128,6 +128,18 @@ test("background activity: a profile, rules of one's own, and back", async () =>
   await app.waitFor("Your own rules, based on Balanced.");
   await app.press("label:Reset Background activity");
   await app.waitUntil(() => !app.shows("Your own rules, based on Balanced."));
+});
+
+test("a server starts with its computer, says why it cannot, and is chosen for each of several", async () => {
+  const one = await page("maintenance", { settings: { serviceFails: "Windows refused the task." } });
+  await one.press("role:switch[Start the server with its computer]");
+  await one.waitFor("Windows refused the task.");
+  const none = await page("maintenance", { settings: { service: { state: "unavailable", problem: "The app starts this server over SSH when it needs it." } } });
+  await none.waitFor("The app starts this server over SSH when it needs it.");
+  const two = await page("maintenance", { settings: { servers: [server({}), server({}, { server: "Workshop" })] } });
+  await two.press("role:switch[Start the server with its computer: Workshop]");
+  await two.waitUntil(() => two.accessibility("role:switch[Start the server with its computer: Workshop]")?.checked === "true");
+  expect(two.accessibility("role:switch[Start the server with its computer: This computer]")?.checked).toBe("false");
 });
 
 test("cleaning up shows what the last run did, and needs a rule", async () => {

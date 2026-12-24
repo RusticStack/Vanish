@@ -1,5 +1,4 @@
-//! The history rows a handoff reads (today's `ProjectionStore.getHandoffItems` and friends):
-//! only what a handoff can use, and only as much of each row.
+//! The history rows a handoff reads: only what a handoff can use, and only as much of each row.
 
 use std::collections::{BTreeMap, BTreeSet};
 
