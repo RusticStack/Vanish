@@ -33,6 +33,8 @@ pub const ORIGINAL_BRANCH_PREFIX: &str = "t3";
 /// Text of the TypeScript server, plain or as JSON, with the names Vanish has.
 #[must_use]
 pub fn renamed(recorded: &str) -> String {
+    // Beside a `t2`, `t3` is a number.
+    let counted = ["\"t2\"", ":t2:"].iter().any(|id| recorded.contains(id));
     let mut out = String::with_capacity(recorded.len());
     let mut done = 0;
     let bytes = recorded.as_bytes();
@@ -43,7 +45,10 @@ pub fn renamed(recorded: &str) -> String {
     {
         at += found;
         let (before, name) = (&recorded[..at], &recorded[at..]);
-        let Some((old, new)) = translated(before, name) else {
+        let number =
+            counted && !name[2..].starts_with(['-', '_', '/', '.']) && name.starts_with('t');
+        let Some((old, new)) = translated(before, name).filter(|(old, _)| !(number && *old == 2))
+        else {
             at += 2;
             continue;
         };
@@ -137,6 +142,7 @@ mod tests {
         for text in [
             "urn:t3:x",
             "@t3tools/shared",
+            r#"["t2","t3","run:t3:1"]"#,
             "JVoT386mp",
             "Int32",
             "next3 T3Blbk",

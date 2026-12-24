@@ -67,7 +67,7 @@ fn server_config_digest_matches() {
         // A digest covers the names. The original's stay where they are the user's own text; its
         // way of installing is a name we do not know, so that digest cannot be compared.
         let installed = &case["input"]["environment"]["capabilities"]["serverInstallation"];
-        let config: ServerConfig = if installed["kind"] == "t3-launcher" {
+        let config: ServerConfig = if with_our_names(installed) != *installed {
             read(&with_our_names(&case["input"]))
         } else {
             let config: ServerConfig = read(&case["input"]);
