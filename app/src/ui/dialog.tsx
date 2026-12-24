@@ -56,6 +56,31 @@ export function Dialog(props: DialogProps) {
   );
 }
 
+/** One thing to look at closely, over most of the window. It draws its own content up to the edges. */
+export function LargeDialog(props: { open: boolean; onClose: () => void; title: string; actions?: JSX.Element; children: JSX.Element }) {
+  return (
+    <Base
+      open={props.open}
+      onOpenChange={(event) => {
+        if (!event.open) props.onClose();
+      }}
+      animation="fade"
+      accessibilityLabel={props.title}
+      backdropClass="bg-backdrop"
+      class="m-auto h-[85%] max-h-224 w-256 max-w-[92%] overflow-hidden rounded-2xl border border-border bg-background text-foreground shadow-dialog"
+    >
+      <View class="flex-row items-center gap-1 px-3 py-2">
+        <Text class="min-w-0 flex-1 truncate text-sm font-medium text-foreground" role="header">
+          {props.title}
+        </Text>
+        {props.actions}
+        <Button variant="ghost" size="icon-xs" icon="x" accessibilityLabel="Close" onPress={() => props.onClose()} />
+      </View>
+      {props.children}
+    </Base>
+  );
+}
+
 export interface AlertDialogProps {
   open: boolean;
   title: string;

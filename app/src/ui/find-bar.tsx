@@ -20,6 +20,9 @@ const toggles: { key: "matchCase" | "word" | "regex"; icon: IconName; label: str
   { key: "regex", icon: "regex", label: "Regular expression" },
 ];
 
+// How long after a press the focus may still leave because of it.
+const PRESS = 300;
+
 /** Looks for text in what one area shows. It floats at the area's top right. */
 export function FindBar(props: {
   query: FindQuery;
@@ -40,6 +43,9 @@ export function FindBar(props: {
 }) {
   // Not the text itself: the field would be made anew with every letter.
   const replacing = computed(() => props.replacement !== undefined);
+  let field: InputRef | undefined;
+  // A press on a button takes the focus out of the bar, and Escape and Enter with it: the field gets it back.
+  let pressed = -PRESS;
   const keys = focusKeys(
     {
       enter: () => props.onNext(),
@@ -51,10 +57,20 @@ export function FindBar(props: {
     { repeat: true },
   );
   return (
-    <View class={`absolute right-4 top-2 z-10 w-90 max-w-full gap-1 p-1 ${popupSurface}`} role="search" accessibilityLabel="Find in this panel" {...keys}>
+    <View class={`absolute right-4 top-2 z-10 w-90 max-w-full gap-1 p-1 ${popupSurface}`} role="search" accessibilityLabel="Find in this panel"
+      onTouchStart={() => (pressed = performance.now())}
+      onFocusIn={keys.onFocusIn}
+      onFocusOut={() => {
+        keys.onFocusOut();
+        if (performance.now() - pressed < PRESS) requestAnimationFrame(() => field?.focus());
+      }}
+    >
       <View class="flex-row items-center gap-1">
         <Input
-          ref={props.ref}
+          ref={(input: InputRef) => {
+            field = input;
+            props.ref?.(input);
+          }}
           size="compact"
           class="min-w-0 flex-1 pr-0.5"
           autoFocus
