@@ -36,6 +36,7 @@ pub fn register(registry: &mut Registry) {
         .module::<actions::ProjectActions>()
         .module::<archive::Archive>()
         .module::<diagnostics::ServerDiagnostics>()
+        .module::<diagnostics::ServerInfo>()
         .module::<fonts::Fonts>()
         .module::<github::GitHub>()
         .module::<keybindings::Keybindings>()

@@ -1,10 +1,9 @@
-//! What a server does now, what it used, what its logs tell, and where it sends its telemetry. The
-//! words and rules are in `vanish_client::settings::diagnostics`.
+//! What a server does now, what it used, which version it is and where its log is. The words and
+//! rules are in `vanish_client::settings::diagnostics`.
 
 use nsh_core::prelude::*;
 use vanish_client::contracts::{
-    Empty, ObservabilitySettings, OtlpEndpointCheckInput, OtlpSignal, ResourceTelemetryHistory,
-    ResourceTelemetrySnapshot, ServerTraceDiagnosticsResult, ServerUpdateSettingsInput, methods,
+    Empty, ResourceTelemetryHistory, ResourceTelemetrySnapshot, methods,
 };
 use vanish_client::settings::diagnostics;
 use vanish_client::{FeedEvent, ServerKey};
@@ -192,232 +191,37 @@ impl From<&ResourceTelemetryHistory> for UseHistory {
     }
 }
 
-/// A step of the server that failed.
+/// What a server is, for a report about a fault, and where its log is.
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
-pub struct FailedSpan {
-    /// The step.
-    pub name: String,
-    /// Why it failed.
-    pub cause: String,
-    /// How long it took, in milliseconds.
-    pub ms: f64,
-    /// When it ended, in epoch milliseconds.
-    pub at: f64,
-}
-
-/// A failure that happened more than once.
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
-pub struct CommonFailure {
-    /// The step.
-    pub name: String,
-    /// Why it failed.
-    pub cause: String,
-    /// How often.
-    pub count: f64,
-    /// When it last happened, in epoch milliseconds.
-    pub at: f64,
-}
-
-/// A step that took long.
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
-pub struct SlowSpan {
-    /// The step.
-    pub name: String,
-    /// How long it took, in milliseconds.
-    pub ms: f64,
-    /// When it ended, in epoch milliseconds.
-    pub at: f64,
-    /// Finds everything that belongs to it in the log files.
-    pub trace: String,
-}
-
-/// A warning or an error the server wrote down.
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
-pub struct LogLine {
-    /// "Warning", "Error" or "Fatal".
-    pub level: String,
-    /// The step it was written in.
-    pub span: String,
-    /// What it says.
-    pub text: String,
-    /// When, in epoch milliseconds.
-    pub at: f64,
-    /// Finds everything that belongs to it in the log files.
-    pub trace: String,
-}
-
-/// How often a step was taken and how long it took.
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
-pub struct SpanCount {
-    /// The step.
-    pub name: String,
-    /// How often it was taken.
-    pub count: f64,
-    /// How often it failed.
-    pub failures: f64,
-    /// Milliseconds on average.
-    pub average: f64,
-    /// Milliseconds the longest time.
-    pub longest: f64,
-}
-
-/// What the logs of a server tell.
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
-pub struct LogReport {
-    /// When they were read, in epoch milliseconds.
-    pub at: f64,
-    /// Steps in the logs.
-    pub spans: f64,
-    /// Steps that failed.
-    pub failed: f64,
-    /// Steps that took longer than `slow_from`.
-    pub slow: f64,
-    /// What counts as slow, in milliseconds.
-    pub slow_from: f64,
-    /// Lines that make no sense.
-    pub unreadable: f64,
-    /// Why the report is not complete.
-    pub note: Option<String>,
-    /// The newest failures.
-    pub failures: Vec<FailedSpan>,
-    /// The failures that happened more than once, the most frequent first.
-    pub common: Vec<CommonFailure>,
-    /// The steps that took longest.
-    pub slowest: Vec<SlowSpan>,
-    /// The newest warnings and errors.
-    pub lines: Vec<LogLine>,
-    /// The most frequent steps.
-    pub names: Vec<SpanCount>,
-}
-
-impl From<ServerTraceDiagnosticsResult> for LogReport {
-    fn from(report: ServerTraceDiagnosticsResult) -> Self {
-        let note = diagnostics::log_note(&report);
-        let failures = report
-            .latest_failures
-            .into_iter()
-            .map(|failure| FailedSpan {
-                name: failure.name,
-                cause: failure.cause,
-                ms: failure.duration_ms,
-                at: failure.ended_at.epoch_millis() as f64,
-            });
-        let common = report
-            .common_failures
-            .into_iter()
-            .filter(|failure| failure.count > 1)
-            .map(|failure| CommonFailure {
-                name: failure.name,
-                cause: failure.cause,
-                count: failure.count as f64,
-                at: failure.last_seen_at.epoch_millis() as f64,
-            });
-        let slowest = report.slowest_spans.into_iter().map(|span| SlowSpan {
-            name: span.name,
-            ms: span.duration_ms,
-            at: span.ended_at.epoch_millis() as f64,
-            trace: span.trace_id,
-        });
-        let lines = report
-            .latest_warning_and_error_logs
-            .into_iter()
-            .map(|line| LogLine {
-                level: diagnostics::level(&line.level),
-                span: line.span_name,
-                text: line.message,
-                at: line.seen_at.epoch_millis() as f64,
-                trace: line.trace_id,
-            });
-        let names = report.top_spans_by_count.into_iter().map(|span| SpanCount {
-            name: span.name,
-            count: span.count as f64,
-            failures: span.failure_count as f64,
-            average: span.average_duration_ms,
-            longest: span.max_duration_ms,
-        });
-        Self {
-            at: report.read_at.epoch_millis() as f64,
-            spans: report.record_count as f64,
-            failed: report.failure_count as f64,
-            slow: report.slow_span_count as f64,
-            slow_from: report.slow_span_threshold_ms as f64,
-            unreadable: report.parse_error_count as f64,
-            note,
-            failures: failures.collect(),
-            common: common.collect(),
-            slowest: slowest.collect(),
-            lines: lines.collect(),
-            names: names.collect(),
-        }
-    }
-}
-
-/// A kind of telemetry.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
-pub enum ExportSignal {
-    /// The steps the server takes.
-    #[default]
-    Traces,
-    /// Its numbers.
-    Metrics,
-    /// What it writes down.
-    Logs,
-}
-
-impl From<OtlpSignal> for ExportSignal {
-    fn from(signal: OtlpSignal) -> Self {
-        match signal {
-            OtlpSignal::Traces => Self::Traces,
-            OtlpSignal::Metrics => Self::Metrics,
-            OtlpSignal::Logs => Self::Logs,
-        }
-    }
-}
-
-impl From<ExportSignal> for OtlpSignal {
-    fn from(signal: ExportSignal) -> Self {
-        match signal {
-            ExportSignal::Traces => Self::Traces,
-            ExportSignal::Metrics => Self::Metrics,
-            ExportSignal::Logs => Self::Logs,
-        }
-    }
-}
-
-/// Where a server sends one kind of telemetry. An empty address sends nothing.
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
-pub struct ExportAddress {
-    /// Which kind.
-    pub signal: ExportSignal,
-    /// The address in the settings.
-    pub saved: String,
-    /// The address the server runs with.
-    pub running: String,
-    /// What the running address comes from when it goes before the saved one.
-    pub fixed_by: Option<String>,
-}
-
-/// The addresses to save. An empty one sends nothing.
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
-pub struct ExportAddresses {
-    /// For the traces.
-    pub traces: String,
-    /// For the metrics.
-    pub metrics: String,
-    /// For the logs.
+pub struct ServerFacts {
+    /// The version of Vanish it runs.
+    pub version: String,
+    /// Such as "Windows x64".
+    pub system: String,
+    /// The folder of its log, on that server.
     pub logs: String,
 }
 
-/// What a test of an address came to.
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
-pub struct ExportCheck {
-    /// The collector took what was sent.
-    pub ok: bool,
-    /// What happened, in a few words.
-    pub text: String,
+impl From<diagnostics::Facts> for ServerFacts {
+    fn from(facts: diagnostics::Facts) -> Self {
+        Self {
+            version: facts.version,
+            system: facts.system,
+            logs: facts.logs,
+        }
+    }
 }
 
 thread_local! {
+    static FACTS: Area<(), Option<ServerFacts>> = Area::new(
+        |changes| changes.config,
+        |_, _| Vec::new(),
+        |client, at, ()| {
+            let server = client.server(&at.server)?;
+            diagnostics::facts(&server).map(ServerFacts::from)
+        },
+    );
+
     static PROCESSES: Area<Option<ProcessView>, Option<ProcessView>> = Area::new(
         |_| false,
         |client, at| {
@@ -443,17 +247,7 @@ fn take(view: &mut Option<ProcessView>, event: FeedEvent<ResourceTelemetrySnapsh
     }
 }
 
-/// The saved addresses, asked from the server: right after they are saved, the client's own
-/// settings may still be the old ones.
-async fn saved(server: &ServerKey) -> Result<ObservabilitySettings, String> {
-    let settings = live::command(|client| {
-        client.call::<methods::ServerGetSettings>(server.clone(), &Empty {})
-    })
-    .await?;
-    Ok(settings.observability)
-}
-
-/// What a server does, what it used, what went wrong, and where it reports to.
+/// What a server does and what it used.
 #[module]
 pub struct ServerDiagnostics;
 
@@ -495,17 +289,6 @@ impl ServerDiagnostics {
         Ok(UseHistory::from(&history))
     }
 
-    /// Reads the logs of the server and sums them up.
-    pub async fn logs(server: String) -> Result<LogReport, String> {
-        let report = live::command(|client| {
-            client.call::<methods::ServerGetTraceDiagnostics>(ServerKey::new(server), &Empty {})
-        })
-        .await;
-        report
-            .map(LogReport::from)
-            .map_err(diagnostics::logs_refusal)
-    }
-
     /// Shows the folder of the logs in the file manager.
     pub async fn open_logs(server: String) -> Result<(), String> {
         let server = ServerKey::new(server);
@@ -513,63 +296,24 @@ impl ServerDiagnostics {
         let input = diagnostics::open_logs_input(&known)?;
         live::command(|client| client.call::<methods::ShellOpenInEditor>(server, &input)).await
     }
+}
 
-    /// Where the server sends its telemetry: what is saved and what it runs with.
-    pub async fn exports(server: String) -> Result<Vec<ExportAddress>, String> {
-        let server = ServerKey::new(server);
-        let saved = saved(&server).await?;
-        let config = area::config(&server)?;
-        let exports = diagnostics::exports(&saved, &config.observability);
-        Ok(exports
-            .into_iter()
-            .map(|export| ExportAddress {
-                signal: export.signal.into(),
-                saved: export.saved,
-                running: export.running,
-                fixed_by: export.fixed_by,
-            })
-            .collect())
+/// Which version a server is and where its log is.
+#[module]
+pub struct ServerInfo;
+
+#[module]
+impl ServerInfo {
+    /// Null until the server has told it.
+    pub fn now(server: String) -> Option<ServerFacts> {
+        area::now(&FACTS, &At::server(server))
     }
 
-    /// Lets the server send something empty to an address to see whether it is taken.
-    pub async fn check_export(
+    /// Hears every later state.
+    pub fn on_change(
         server: String,
-        signal: ExportSignal,
-        address: String,
-    ) -> Result<ExportCheck, String> {
-        let server = ServerKey::new(server);
-        let address = address.trim();
-        diagnostics::can_check(&area::config(&server)?, address)?;
-        let input = OtlpEndpointCheckInput {
-            signal: signal.into(),
-            url: address.to_owned(),
-        };
-        let result =
-            live::command(|client| client.call::<methods::ServerCheckOtlpEndpoint>(server, &input))
-                .await?;
-        let (ok, text) = diagnostics::checked(&result);
-        Ok(ExportCheck { ok, text })
-    }
-
-    /// Saves the addresses. The server uses them after its next start.
-    pub async fn save_exports(server: String, addresses: ExportAddresses) -> Result<(), String> {
-        let server = ServerKey::new(server);
-        let wanted = ObservabilitySettings {
-            otlp_traces_url: addresses.traces,
-            otlp_metrics_url: addresses.metrics,
-            otlp_logs_url: addresses.logs,
-        };
-        let Some(patch) = diagnostics::save_exports(&saved(&server).await?, &wanted)? else {
-            return Ok(());
-        };
-        let input = ServerUpdateSettingsInput {
-            patch,
-            provider_instance_mutation: None,
-            sparse_result: None,
-            settings_defaults_digest: None,
-        };
-        live::command(|client| client.call::<methods::ServerUpdateSettings>(server, &input))
-            .await?;
-        Ok(())
+        #[args(facts)] listener: Callback<Option<ServerFacts>>,
+    ) -> Stop {
+        area::on_change(&FACTS, At::server(server), listener)
     }
 }

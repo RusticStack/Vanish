@@ -128,6 +128,7 @@ export function fixtureSettings(scenario: SettingsScenario = {}): SettingsData {
       },
     },
     ServerDiagnostics: fixtureDiagnostics(scenario.diagnostics),
+    ServerInfo: { now: () => ({ version: "0.1.0", system: "Windows x64", logs: "C:\\Users\\sam\\.vanish\\userdata\\logs" }), onChange: () => () => {} },
     ...fixtureProjects(scenario.projects),
     Archive: fixtureArchive(scenario.archive),
     Licenses: fixtureLicenses(),

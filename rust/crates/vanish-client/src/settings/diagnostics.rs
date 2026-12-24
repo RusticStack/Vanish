@@ -1,18 +1,15 @@
-//! What the diagnostics page says about a server: its processes and what each of them is, what
-//! its logs tell, and where it sends its telemetry. Nothing here asks the server; the binding
-//! does.
+//! What the diagnostics page says about a server: its processes and what each of them is, its
+//! version, and where its log is. Nothing here asks the server; the binding does.
 
 use std::collections::{HashMap, HashSet};
 
 use vanish_contracts::{
-    ClientServerSettingsPatch, ClientServerSettingsPatchObservability, EditorId, LaunchEditorInput,
-    ObservabilitySettings, OtlpEndpointCheckResult, OtlpEndpointSource, OtlpSignal,
-    ResourceTelemetryHealth, ResourceTelemetryHistory, ResourceTelemetryHistoryBucket,
-    ResourceTelemetryHistoryInput, ResourceTelemetryProcessCategory as Category,
-    ResourceTelemetryProcessIdentity, ResourceTelemetrySnapshot,
-    ResourceTelemetrySourceStatus as Health, ServerConfig, ServerObservability,
-    ServerProcessSignal, ServerSignalProcessInput, ServerSignalProcessResult,
-    ServerTraceDiagnosticsErrorKind, ServerTraceDiagnosticsResult,
+    EditorId, ExecutionEnvironmentPlatform, ExecutionEnvironmentPlatformArch as Arch,
+    ExecutionEnvironmentPlatformOs as Os, LaunchEditorInput, ResourceTelemetryHealth,
+    ResourceTelemetryHistory, ResourceTelemetryHistoryBucket, ResourceTelemetryHistoryInput,
+    ResourceTelemetryProcessCategory as Category, ResourceTelemetryProcessIdentity,
+    ResourceTelemetrySnapshot, ResourceTelemetrySourceStatus as Health, ServerProcessSignal,
+    ServerSignalProcessInput, ServerSignalProcessResult,
 };
 
 use crate::ServerSnapshot;
@@ -42,9 +39,6 @@ const PERIODS: [(u32, u32); 4] = [(5, 15), (15, 30), (30, 60), (60, 120)];
 
 /// How a server says that the process is not there any more.
 const GONE: [&str; 2] = ["no longer matches", "not a live descendant"];
-
-const BAD_ADDRESS: &str =
-    "Enter an http:// or https:// address, or leave it empty to send nothing.";
 
 /// A process in words.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -337,44 +331,37 @@ pub fn stopped(answer: ServerSignalProcessResult) -> Result<Option<String>, Stri
     }
 }
 
-/// The level of a log line as a word.
-#[must_use]
-pub fn level(said: &str) -> String {
-    match said.to_lowercase().as_str() {
-        "warn" | "warning" => "Warning".to_owned(),
-        "error" => "Error".to_owned(),
-        "fatal" => "Fatal".to_owned(),
-        _ => said.to_owned(),
-    }
+/// What a server is, as a report about a fault needs it, and where its log is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Facts {
+    pub version: String,
+    /// Such as "Windows x64".
+    pub system: String,
+    /// The folder on that server.
+    pub logs: String,
 }
 
-/// What keeps the report about the logs from being complete.
+/// None until the server has told how it is set up.
 #[must_use]
-pub fn log_note(report: &ServerTraceDiagnosticsResult) -> Option<String> {
-    let error = report.error.0.as_ref()?;
-    Some(match error.kind {
-        ServerTraceDiagnosticsErrorKind::TraceFileNotFound => {
-            "The server has not written down any steps yet.".to_owned()
-        }
-        ServerTraceDiagnosticsErrorKind::TraceFileReadFailed
-            if report.partial_failure.0 == Some(true) =>
-        {
-            format!(
-                "Some log files could not be read, so this may not be complete. {}",
-                error.message
-            )
-        }
-        ServerTraceDiagnosticsErrorKind::TraceFileReadFailed => error.message.clone(),
+pub fn facts(server: &ServerSnapshot) -> Option<Facts> {
+    let config = server.config.as_deref()?;
+    Some(Facts {
+        version: config.environment.server_version.clone(),
+        system: system(&config.environment.platform),
+        logs: config.observability.logs_directory_path.clone(),
     })
 }
 
-/// Why there is no report about the logs. A server without one names only its method.
-#[must_use]
-pub fn logs_refusal(error: String) -> String {
-    if error.contains("is not available yet") {
-        "This server cannot sum up its logs yet. Open the logs folder to read them.".to_owned()
-    } else {
-        error
+fn system(platform: &ExecutionEnvironmentPlatform) -> String {
+    let os = match platform.os {
+        Os::Darwin => "macOS",
+        Os::Linux => "Linux",
+        Os::Windows => "Windows",
+        Os::Unknown => "Unknown system",
+    };
+    match platform.arch {
+        Arch::Other => os.to_owned(),
+        arch => format!("{os} {arch}"),
     }
 }
 
@@ -405,139 +392,9 @@ pub fn open_logs_input(server: &ServerSnapshot) -> Result<LaunchEditorInput, Str
     })
 }
 
-/// Where a server sends one kind of its telemetry. An empty address sends nothing.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Export {
-    pub signal: OtlpSignal,
-    pub saved: String,
-    pub running: String,
-    /// What the running address comes from when it goes before the saved one.
-    pub fixed_by: Option<String>,
-}
-
-/// The addresses that are saved and those the server runs with.
-#[must_use]
-pub fn exports(saved: &ObservabilitySettings, now: &ServerObservability) -> Vec<Export> {
-    let export = |signal: OtlpSignal,
-                  saved: &str,
-                  running: Option<&str>,
-                  source: Option<OtlpEndpointSource>,
-                  variable: Option<&str>| {
-        let origin = match source {
-            Some(OtlpEndpointSource::Environment) => Some("an environment variable of the server"),
-            Some(OtlpEndpointSource::Bootstrap) => Some("the program that started the server"),
-            Some(OtlpEndpointSource::Settings) | None => None,
-        };
-        Export {
-            signal,
-            saved: saved.to_owned(),
-            running: running.unwrap_or_default().to_owned(),
-            fixed_by: running
-                .and(origin)
-                .map(|origin| variable.unwrap_or(origin).to_owned()),
-        }
-    };
-    vec![
-        export(
-            OtlpSignal::Traces,
-            &saved.otlp_traces_url,
-            now.otlp_traces_url.as_deref(),
-            now.otlp_traces_source,
-            now.otlp_traces_variable.as_deref(),
-        ),
-        export(
-            OtlpSignal::Metrics,
-            &saved.otlp_metrics_url,
-            now.otlp_metrics_url.as_deref(),
-            now.otlp_metrics_source,
-            now.otlp_metrics_variable.as_deref(),
-        ),
-        export(
-            OtlpSignal::Logs,
-            &saved.otlp_logs_url,
-            now.otlp_logs_url.as_deref(),
-            now.otlp_logs_source,
-            now.otlp_logs_variable.as_deref(),
-        ),
-    ]
-}
-
-fn is_address(text: &str) -> bool {
-    let text = text.to_lowercase();
-    ["http://", "https://"].into_iter().any(|scheme| {
-        text.strip_prefix(scheme)
-            .is_some_and(|rest| !rest.is_empty())
-    })
-}
-
-/// The patch that saves these addresses; `None` when they are saved already. It names only what
-/// differs, so that it does not undo what another window saved.
-///
-/// # Errors
-/// Says what is wrong with an address.
-pub fn save_exports(
-    saved: &ObservabilitySettings,
-    wanted: &ObservabilitySettings,
-) -> Result<Option<ClientServerSettingsPatch>, String> {
-    let changed = |saved: &str, wanted: &str| {
-        let wanted = wanted.trim();
-        if wanted == saved {
-            Ok(None)
-        } else if wanted.is_empty() || is_address(wanted) {
-            Ok(Some(wanted.to_owned()))
-        } else {
-            Err(BAD_ADDRESS.to_owned())
-        }
-    };
-    let patch = ClientServerSettingsPatchObservability {
-        otlp_traces_url: changed(&saved.otlp_traces_url, &wanted.otlp_traces_url)?,
-        otlp_metrics_url: changed(&saved.otlp_metrics_url, &wanted.otlp_metrics_url)?,
-        otlp_logs_url: changed(&saved.otlp_logs_url, &wanted.otlp_logs_url)?,
-    };
-    if patch == ClientServerSettingsPatchObservability::default() {
-        return Ok(None);
-    }
-    Ok(Some(ClientServerSettingsPatch {
-        observability: Some(patch),
-        ..ClientServerSettingsPatch::default()
-    }))
-}
-
-/// Whether this address can be tested by this server.
-///
-/// # Errors
-/// Says why it cannot.
-pub fn can_check(config: &ServerConfig, address: &str) -> Result<(), String> {
-    if !is_address(address) {
-        return Err(BAD_ADDRESS.to_owned());
-    }
-    if config.environment.capabilities.otlp_endpoint_check != Some(true) {
-        return Err("This server cannot test an address yet".to_owned());
-    }
-    Ok(())
-}
-
-/// Whether the collector took what was sent to test it, and what happened.
-#[must_use]
-pub fn checked(result: &OtlpEndpointCheckResult) -> (bool, String) {
-    match result {
-        OtlpEndpointCheckResult::Accepted(answer) => {
-            (true, format!("Connected in {} ms", answer.latency_ms.round()))
-        }
-        OtlpEndpointCheckResult::Rejected(answer) => {
-            (false, format!("Refused with HTTP {}", answer.status))
-        }
-        OtlpEndpointCheckResult::Unreachable(answer) if answer.timed_out => {
-            (false, "Timed out".to_owned())
-        }
-        OtlpEndpointCheckResult::Unreachable(_) => (false, "Unreachable".to_owned()),
-    }
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use serde_json::json;
     use vanish_contracts::EffectOption;
 
     use super::*;
@@ -608,44 +465,5 @@ mod tests {
         assert!(answer(false, gone).unwrap().is_some());
         let refused = "Refusing to signal the Vanish server process.";
         assert_eq!(answer(false, refused), Err(refused.to_owned()));
-    }
-
-    #[test]
-    fn only_changed_addresses_are_saved_and_wrong_ones_are_refused() {
-        let saved = ObservabilitySettings {
-            otlp_traces_url: "http://a/v1/traces".to_owned(),
-            otlp_logs_url: "http://a/v1/logs".to_owned(),
-            ..ObservabilitySettings::default()
-        };
-        assert_eq!(save_exports(&saved, &saved), Ok(None));
-        let mut wanted = saved.clone();
-        wanted.otlp_logs_url = " ".to_owned();
-        let patch = save_exports(&saved, &wanted).unwrap().unwrap();
-        assert_eq!(
-            serde_json::to_value(patch).unwrap(),
-            json!({ "observability": { "otlpLogsUrl": "" } })
-        );
-        wanted.otlp_metrics_url = "localhost:4318".to_owned();
-        assert!(save_exports(&saved, &wanted).is_err());
-    }
-
-    #[test]
-    fn an_address_set_from_outside_goes_before_the_saved_one() {
-        let now: ServerObservability = serde_json::from_value(json!({
-            "logsDirectoryPath": "/logs",
-            "localTracingEnabled": true,
-            "otlpTracesUrl": "http://b/v1/traces",
-            "otlpTracesSource": "environment",
-            "otlpTracesVariable": "OTEL_EXPORTER_OTLP_ENDPOINT",
-            "otlpTracesEnabled": true,
-            "otlpMetricsUrl": "http://a/v1/metrics",
-            "otlpMetricsSource": "settings",
-            "otlpMetricsEnabled": true,
-        }))
-        .unwrap();
-        let shown = exports(&ObservabilitySettings::default(), &now);
-        assert_eq!(shown[0].running, "http://b/v1/traces");
-        let fixed: Vec<_> = shown.iter().map(|one| one.fixed_by.as_deref()).collect();
-        assert_eq!(fixed, [Some("OTEL_EXPORTER_OTLP_ENDPOINT"), None, None]);
     }
 }

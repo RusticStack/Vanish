@@ -166,22 +166,12 @@ export interface SecretStoresModule {
   remove(server: string, id: string): Promise<void>;
 }
 
-// What a server's processes use, what it wrote into its logs, and where it sends them.
+// What a server's processes use, which version it is and where its log is.
 export interface ProcessRow { key: string; pid: number; depth: number; name: string; command: string; kind: string; cpu: number; memory: number; read: number; write: number; cpuSeconds: number; children: boolean; canStop: boolean }
 export interface ProcessView { cpu: number; memory: number; read: number; write: number; serverPid: number; at: number; error?: string | null; rows: ProcessRow[] }
 export interface UseBucket { at: number; cpu: number; peak: number; memory: number; read: number; write: number }
 export interface UseRow { key: string; pid: number; name: string; command: string; kind: string; cpuSeconds: number; peakCpu: number; peakMemory: number; read: number; write: number }
 export interface UseHistory { at: number; error?: string | null; buckets: UseBucket[]; rows: UseRow[] }
-export interface FailedSpan { name: string; cause: string; ms: number; at: number }
-export interface CommonFailure { name: string; cause: string; count: number; at: number }
-export interface SlowSpan { name: string; ms: number; at: number; trace: string }
-export interface LogLine { level: string; span: string; text: string; at: number; trace: string }
-export interface SpanCount { name: string; count: number; failures: number; average: number; longest: number }
-export interface LogReport { at: number; spans: number; failed: number; slow: number; slowFrom: number; unreadable: number; note?: string | null; failures: FailedSpan[]; common: CommonFailure[]; slowest: SlowSpan[]; lines: LogLine[]; names: SpanCount[] }
-export type ExportSignal = "traces" | "metrics" | "logs";
-export interface ExportAddress { signal: ExportSignal; saved: string; running: string; /** What fixes it instead of the setting. */ fixedBy?: string | null }
-export interface ExportAddresses { traces: string; metrics: string; logs: string }
-export interface ExportCheck { ok: boolean; text: string }
 export interface ServerDiagnosticsModule {
   /** Measured only while somebody listens. */
   now(server: string): ProcessView | null;
@@ -189,11 +179,12 @@ export interface ServerDiagnosticsModule {
   /** Resolves to a text when the process had ended before. */
   stop(server: string, key: string, force: boolean): Promise<string | null>;
   history(server: string, minutes: number): Promise<UseHistory>;
-  logs(server: string): Promise<LogReport>;
   openLogs(server: string): Promise<void>;
-  exports(server: string): Promise<ExportAddress[]>;
-  checkExport(server: string, signal: ExportSignal, address: string): Promise<ExportCheck>;
-  saveExports(server: string, addresses: ExportAddresses): Promise<void>;
+}
+export interface ServerFacts { version: string; /** Such as "Windows x64". */ system: string; /** The folder of its log, on that server. */ logs: string }
+export interface ServerInfoModule {
+  now(server: string): ServerFacts | null;
+  onChange(server: string, listener: (facts: ServerFacts | null) => void): () => void;
 }
 
 // A project's name and mark, the folders that belong to it, and its actions.
