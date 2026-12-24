@@ -830,7 +830,7 @@ impl Providers {
         if !checked && self.shown().checks_for_updates {
             for account in self.accounts() {
                 let providers = self.clone();
-                tokio::spawn(async move { providers.advise(&account, Want::ToShow).await });
+                tokio::spawn(async move { providers.advise(&account, Want::Show).await });
             }
         }
         changes
@@ -1003,7 +1003,7 @@ impl Providers {
             }
             tokio::time::sleep(REPEAT_AFTER).await;
         }
-        self.advise(account, Want::ToShow).await;
+        self.advise(account, Want::Show).await;
     }
 
     pub(crate) async fn check(&self, account: &Arc<Account>, fresh: bool) {
@@ -1016,7 +1016,7 @@ impl Providers {
             })
             .await;
         // A fresh check is one that somebody asked for.
-        let want = if fresh { Want::ToCompare } else { Want::ToShow };
+        let want = if fresh { Want::Compare } else { Want::Show };
         self.advise(account, want).await;
     }
 

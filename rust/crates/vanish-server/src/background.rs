@@ -88,8 +88,7 @@ impl Activity {
             Selection::Custom => chosen.base_profile.unwrap_or(Profile::Balanced),
         };
         let preset = preset(profile);
-        let overrides =
-            (chosen.profile == Selection::Custom).then_some(&chosen.overrides);
+        let overrides = (chosen.profile == Selection::Custom).then_some(&chosen.overrides);
         Self {
             always_when_open: profile == Profile::Performance,
             git_fetch_interval: overrides
@@ -132,7 +131,10 @@ impl Background {
 
     pub(crate) fn report(&self, connection: &str, input: ClientActivityReportInput) {
         let now = Instant::now();
-        let millis = input.ttl_ms.unwrap_or(DEFAULT_LEASE).clamp(1_000.0, 120_000.0);
+        let millis = input
+            .ttl_ms
+            .unwrap_or(DEFAULT_LEASE)
+            .clamp(1_000.0, 120_000.0);
         let lease = Lease {
             foreground: input.visible && (input.focused || input.recently_interacted),
             low_power: input.low_power_mode == Some(BackgroundBooleanState::True),
@@ -147,7 +149,8 @@ impl Background {
             let (foreground, awake) = (lease.foreground, !lease.low_power);
             [true, foreground, awake, foreground && awake]
         };
-        let is_new = |way: usize| ways(&lease)[way] && !leases.values().any(|known| ways(known)[way]);
+        let is_new =
+            |way: usize| ways(&lease)[way] && !leases.values().any(|known| ways(known)[way]);
         if (0..4).any(is_new) {
             self.arrived.notify_one();
         }
@@ -240,7 +243,9 @@ mod tests {
         let settings = ServerSettings::default();
         let told = async || {
             let wait = Duration::from_millis(1);
-            tokio::time::timeout(wait, background.somebody_arrives()).await.is_ok()
+            tokio::time::timeout(wait, background.somebody_arrives())
+                .await
+                .is_ok()
         };
         background.report("one", report("/a", true));
         assert!(told().await && background.somebody_is_here(&settings));
@@ -251,7 +256,10 @@ mod tests {
         background.report("one", report("/b", true));
         assert!(told().await);
         tokio::time::advance(Duration::from_secs(60)).await;
-        assert!(!background.somebody_is_here(&settings), "it stopped to report");
+        assert!(
+            !background.somebody_is_here(&settings),
+            "it stopped to report"
+        );
         background.report("one", report("/b", true));
         assert!(told().await);
     }

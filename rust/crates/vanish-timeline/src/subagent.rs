@@ -1,6 +1,5 @@
-//! Subagent rows: which are live, how they are counted and named, and which
-//! wake notifications belong to the turn that launched them
-//! (`state/subagentRuntime`).
+//! Subagent rows: which are live, how they are counted and named, and which wake notifications
+//! belong to the turn that launched them.
 
 use std::collections::{HashMap, HashSet};
 

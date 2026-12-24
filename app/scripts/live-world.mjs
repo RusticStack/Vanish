@@ -7,8 +7,8 @@ import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const APP = "live-test";
-/** What would lead the server or the app to a person's own accounts. */
-const PERSONAL = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "VANISH_HOME", "ORCA_HOME", "GIT_CONFIG_GLOBAL", "VANISH_REAL_ACCOUNTS", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"];
+/** What would lead the server, the app or a shell in it to a person's own accounts. */
+const PERSONAL = /^((claude|anthropic|openai|codex|gemini|google|aws|gh|github|orca)(_.*|code)?|vanish_(home|real_accounts|tailnet)|git_config_global)$/i;
 
 /** An empty folder with a home, data and room for repositories. */
 export function world(folder) {
@@ -25,9 +25,9 @@ export function world(folder) {
   const home = at("home");
   // Windows reads these names in any case, and Git Bash writes some of them its own way.
   const programs = /^(path|program(files|w6432|files\(x86\)))$/i;
-  const others = Object.fromEntries(Object.entries(process.env).filter(([name]) => !programs.test(name) && !PERSONAL.includes(name.toUpperCase())));
+  const others = Object.fromEntries(Object.entries(process.env).filter(([name]) => !programs.test(name) && !PERSONAL.test(name)));
   const empty = at("programs").replaceAll("/", "\\");
-  const env = { ...others, PATH, ProgramFiles: empty, "ProgramFiles(x86)": empty, ProgramW6432: empty, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, XDG_CONFIG_HOME: home, VANISH_REPLAY: "1", VANISH_REPLAY_PAUSE: "8", GIT_TERMINAL_PROMPT: "0" };
+  const env = { ...others, PATH, ProgramFiles: empty, "ProgramFiles(x86)": empty, ProgramW6432: empty, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, HOMEDRIVE: home.slice(0, 2), HOMEPATH: home.slice(2).replaceAll("/", "\\"), XDG_CONFIG_HOME: home, VANISH_REPLAY: "1", VANISH_REPLAY_PAUSE: "8", GIT_TERMINAL_PROMPT: "0" };
 
   const git = (cwd, ...args) => execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   const put = (dir, files) => {

@@ -366,11 +366,11 @@ struct Known {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Want {
     /// It is shown when it is known.
-    ToShow,
+    Show,
     /// A person looks at the accounts, or updates run by themselves.
-    ToCompare,
+    Compare,
     /// An update is about to start.
-    ToInstall,
+    Install,
 }
 
 /// What is known about newer versions, and the updates that run.
@@ -411,7 +411,7 @@ impl Maintenance {
                 } else {
                     MISSING_KEPT
                 };
-                want != Want::ToInstall && known.asked.elapsed() < kept
+                want != Want::Install && known.asked.elapsed() < kept
             });
             if let Some(known) = known {
                 return Some(known.clone());
@@ -424,7 +424,7 @@ impl Maintenance {
         let tag = plan.channel?;
         let key = PathBuf::from(format!("{package}@{tag}"));
         let known = latest.get(&key).cloned();
-        if want == Want::ToShow
+        if want == Want::Show
             || known
                 .as_ref()
                 .is_some_and(|known| known.asked.elapsed() < OWN_KEPT)
@@ -764,7 +764,7 @@ impl Providers {
         }
         let environment = account.environment();
         let known = maintenance
-            .latest(account.driver(), plan, environment, Want::ToInstall)
+            .latest(account.driver(), plan, environment, Want::Install)
             .await;
         if let Some(quietly) = quietly
             && !known.as_ref().is_some_and(|known| {

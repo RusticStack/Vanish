@@ -1,7 +1,6 @@
-//! Fuzzy ranking of names. The query grammar is fff's own parser and the matcher its
-//! own, and the bonuses follow fff 0.11.0's scoring, so results rank as they did:
-//! changed files and files of the last commits are boosted, ties go to the newest.
-//! The original kept no record of opened files, so there is no frecency to add.
+//! Fuzzy ranking of names. The query grammar is fff's own parser, the matcher its own, and the
+//! bonuses follow the scoring of fff 0.11.0: changed files and files of the last commits are
+//! boosted, ties go to the newest. Opened files are not recorded, so there is no frecency to add.
 
 use fff_query_parser::{
     Constraint, DirSearchConfig, FFFQuery, FileSearchConfig, FuzzyQuery, GitStatusFilter,

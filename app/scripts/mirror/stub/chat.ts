@@ -729,7 +729,7 @@ export class ChatFeed {
   async workLocally(): Promise<string | null> { return "queue"; }
   async retry(_run: string) { throw new Error("The server is not connected."); }
   async saveText(_item: string, to: string, _inFolder: boolean): Promise<string> { return to; }
-  rewindsFiles(_turn: number) { return true; }
+  rewindsFiles(_turn: number): ChatRewindFiles | null { return "files"; }
   handoffTo(_instance: string, _model: string): ChatHandoff | null { return null; }
   marked(text: string): string | null {
     const hidden = (part: string) => part.replace(/[ -/:-@[-`{-~]/g, (c) => String.fromCharCode(0xe100 + c.charCodeAt(0)));
@@ -752,14 +752,7 @@ export class ChatFeed {
   turnOf(_path: string): number | null { return null; }
   skill(_name: string): ChatNamed | null { return null; }
   model(_mention: string): ChatNamed | null { return null; }
-  async rewind(message: string, turn: number, _files: boolean): Promise<ChatTakenBack> {
-    const text = this.text(message) ?? "";
-    const gone = new Set(this.runs.filter((run) => run.ordinal > turn).map((run) => run.id));
-    this.runs = this.runs.filter((run) => !gone.has(run.id));
-    this.items = this.items.filter((item) => !gone.has(item.runId));
-    this.build();
-    return { text, parts: [], kept: [] };
-  }
+  async rewind(_message: string, _turn: number, _files: boolean): Promise<ChatTakenBack> { throw new Error("Not connected to a server."); }
   async fork(_run: string | null, _aside: boolean, _from: string | null) { return "queue"; }
   append(item: string, text: string) {
     const held = this.items.find((one) => one.id === item);
@@ -800,6 +793,31 @@ export class ChatAlone {
   dispose() {}
 }
 
+export type ChatRewindFiles = "files" | "repositories";
+export interface PullRequestName { host: string; repository: string; number: number }
+export interface ChatPullLink { watched: boolean; now?: ChatWatched | null }
+export interface ChatPullsModule {
+  address(server: string, thread: string, text: string): string | null;
+  linked(server: string, thread: string, address: string): ChatPullLink | null;
+  name(address: string): PullRequestName | null;
+  commit(server: string, thread: string, address: string): Promise<string | null>;
+  link(server: string, thread: string, address: string): Promise<void>;
+  unlink(server: string, thread: string, pull: PullRequestName): Promise<void>;
+  watch(server: string, thread: string, pull: PullRequestName, watching: boolean): Promise<void>;
+}
+const pull = /^https:\/\/([^/]+)\/([^/]+\/[^/]+)\/pull\/(\d+)/;
+export const ChatPulls: ChatPullsModule = {
+  address: (_server, _thread, text) => pull.exec(text)?.[0] ?? null,
+  linked: () => null,
+  name(address) {
+    const found = pull.exec(address);
+    return found ? { host: found[1]!, repository: found[2]!, number: Number(found[3]) } : null;
+  },
+  commit: async () => null,
+  link: async () => {},
+  unlink: async () => {},
+  watch: async () => {},
+};
 export const ChatLinks: ChatLinksModule = {
   fileLink(url) {
     const found = /^([^:]+?)(?::(\d+))?$/.exec(url);
@@ -846,7 +864,7 @@ function events(): ChatRow[] {
       agent("a1", "Read the old parser", { detail: "Reading src/parser.rs" }),
       agent("a2", "Port the tests", { needs: "Needs approval" }),
       agent("a3", "Measure the start", { provider: "codex", state: "completed", detail: "412 ms before, 38 ms after", endedAt: Date.now() }),
-      agent("a4", "Update the docs", { state: "failed", detail: "The page does not exist" }),
+      agent("a4", "Update the docs", { state: "failed", detail: "The page does not exist." }),
     ] } },
     { kind: "images", data: { images: [{ path: "C:/work/harbor-api/shots/before.png", pending: false, width: 800, height: 600 }, { path: "C:/work/harbor-api/shots/after.png", pending: false, width: 800, height: 600 }] } },
     marker("minimize-2", "Context compacted", { detail: "182k → 24k tokens" }),
@@ -855,7 +873,6 @@ function events(): ChatRow[] {
     marker("circle-stop", "Run interrupted", { detail: "Stopped to free the port.", chat: { thread: "docs", title: "Write the setup guide" }, action: "Open thread", named: true }),
     marker("message-square", "Created thread", { card: true, chat: { thread: "docs", title: "Write the setup guide" } }),
     { kind: "attemptFold", data: { fold: "attempt", label: "Worked for 12s", open: false, agents: 0 } },
-    { kind: "failure", data: { label: "Usage limit reached", message: "Your plan resets at 14:00.", limit: true, time: at, verifyUrl: null, retryRun: null } },
     { kind: "failure", data: { label: "The workspace could not be prepared", message: "git worktree add failed: the branch is checked out elsewhere.", limit: false, time: at, verifyUrl: null, retryRun: "run-1" } },
     { kind: "plan", data: { id: "plan-1", title: "Move the queue into its own crate", text: "## Goal\n\nThe queue is used by two programs.\n\n1. Make the crate\n2. Move `queue.rs`\n3. Change both callers\n\n## Not part of this\n\n- The worker\n- The settings", streaming: false, foldable: false } },
     { kind: "setup", data: { phase: "running", embedded: false, checking: false, canGoLocal: true, scriptStarted: true, scriptFailed: true, error: null, branch: "vanish/queue-crate", base: "main", path: "C:/work/harbor-api-queue", script: "bun install", terminal: "setup", startedAt: Date.now() - 21_000, endedAt: null, stages: [
@@ -865,6 +882,7 @@ function events(): ChatRow[] {
       { label: "Install packages", status: "failed", detail: "exit 1", percent: null, startedAt: 0, endedAt: 9000, output: ["$ bun install", "error: package \"left\" not found", "error: install failed"] },
       { label: "Start agent", status: "pending", detail: null, percent: null, startedAt: null, endedAt: null, output: [] },
     ] } },
+    { kind: "failure", data: { label: "Usage limit reached.", message: "Your plan resets at 14:00.", limit: true, time: at, verifyUrl: null, retryRun: null } },
   ];
   return bodies.map((body, index) => ({ key: `event-${index}`, gap: 12, body }));
 }

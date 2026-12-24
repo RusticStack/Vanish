@@ -3821,7 +3821,6 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
- "vanish-recordings",
 ]
 
 [[package]]
@@ -3856,6 +3855,7 @@ dependencies = [
  "uuid",
  "vanish-contracts",
  "vanish-http",
+ "vanish-office",
  "vanish-workspace",
 ]
 
@@ -4043,7 +4043,6 @@ dependencies = [
  "tracing",
  "url",
  "vanish-git",
- "vanish-recordings",
 ]
 
 [[package]]
@@ -4162,6 +4161,16 @@ dependencies = [
  "vanish-setup",
  "vanish-workflows",
  "vanish-workspace",
+]
+
+[[package]]
+name = "vanish-office"
+version = "0.1.0"
+dependencies = [
+ "quick-xml",
+ "tempfile",
+ "thiserror 2.0.24",
+ "zip",
 ]
 
 [[package]]
@@ -4354,7 +4363,6 @@ dependencies = [
  "vanish-db",
  "vanish-git",
  "vanish-http",
- "vanish-recordings",
  "vanish-workspace",
  "winapi-util",
 ]
@@ -4455,7 +4463,6 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.24",
  "vanish-contracts",
- "vanish-recordings",
 ]
 
 [[package]]

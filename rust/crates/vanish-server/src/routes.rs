@@ -17,7 +17,8 @@ use crate::server::Server;
 
 /// The tools of agents.
 const MCP: &str = "/mcp";
-/// Ends the server as Ctrl+C does. For the app on this PC, which decides when it quits.
+/// Ends the server as Ctrl+C does, with `?when=idle` as soon as no agent works. For the app on
+/// this PC, which decides when it quits, and starts the new server after an update.
 const SHUTDOWN: &str = "/api/shutdown";
 const UPLOADS: &str = "/api/attachments/upload/";
 const THREADS: &str = "/api/orchestration/threads/";
@@ -48,7 +49,11 @@ pub(crate) async fn answer(server: Arc<Server>, request: Request<Incoming>) -> R
         if request.extensions().get::<FromThisPc>().is_none() {
             return empty(StatusCode::FORBIDDEN);
         }
-        server.asked_to_end.notify_one();
+        if query(request.uri().query().unwrap_or_default(), "when").as_deref() == Some("idle") {
+            server.end_at_rest();
+        } else {
+            server.asked_to_end.notify_one();
+        }
         return empty(StatusCode::ACCEPTED);
     }
     if path == MCP || path.starts_with(vanish_mcp::RELAY) {
@@ -85,7 +90,10 @@ fn query(query: &str, name: &str) -> Option<String> {
 /// The rows of a chat before the ones a client has.
 async fn history(server: &Server, id: Option<ThreadId>, cursor: String) -> Response<Body> {
     let refused = |status, tag: &str, code: &str, reason: &str| {
-        json_response(status, &json!({ "_tag": tag, "code": code, "reason": reason }))
+        json_response(
+            status,
+            &json!({ "_tag": tag, "code": code, "reason": reason }),
+        )
     };
     let missing = || {
         let tag = "EnvironmentResourceNotFoundError";
@@ -93,14 +101,21 @@ async fn history(server: &Server, id: Option<ThreadId>, cursor: String) -> Respo
     };
     let Some(id) = id else { return missing() };
     let store = &server.records.store;
-    let page = store.read(move |conn| vanish_core::read::history_page(conn, &id, &cursor)).await;
+    let page = store
+        .read(move |conn| vanish_core::read::history_page(conn, &id, &cursor))
+        .await;
     let error = match page.map(serde_json::to_value) {
         Ok(Ok(page)) => return json_response(StatusCode::OK, &page),
         Ok(Err(error)) => error.to_string(),
         Err(Error::ThreadNotFound { .. }) => return missing(),
         Err(Error::InvalidHistoryCursor) => {
             let tag = "EnvironmentRequestInvalidError";
-            return refused(StatusCode::BAD_REQUEST, tag, "invalid_request", "invalid_history_cursor");
+            return refused(
+                StatusCode::BAD_REQUEST,
+                tag,
+                "invalid_request",
+                "invalid_history_cursor",
+            );
         }
         Err(error) => error.to_string(),
     };
@@ -139,7 +154,13 @@ async fn hook(
         let status = StatusCode::TOO_MANY_REQUESTS;
         return json_response(status, &json!({ "error": "rate_limited" }));
     }
-    let known = [Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::HEAD];
+    let known = [
+        Method::GET,
+        Method::POST,
+        Method::PUT,
+        Method::PATCH,
+        Method::HEAD,
+    ];
     if !known.contains(&head.method) {
         return empty(StatusCode::NOT_FOUND);
     }

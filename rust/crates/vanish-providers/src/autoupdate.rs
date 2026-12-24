@@ -98,7 +98,7 @@ impl AutoUpdates {
             if !account.enabled() {
                 continue;
             }
-            self.providers.advise(&account, Want::ToCompare).await;
+            self.providers.advise(&account, Want::Compare).await;
             let latest = self
                 .providers
                 .snapshot(account.id())

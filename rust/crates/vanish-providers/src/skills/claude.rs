@@ -791,7 +791,7 @@ pub(crate) fn release_channel(env: &Env) -> &'static str {
         "latest" => Some("latest"),
         _ => None,
     };
-    let chosen = own.iter().chain(&managed).filter_map(channel).last();
+    let chosen = own.iter().chain(&managed).filter_map(channel).next_back();
     chosen.unwrap_or("latest")
 }
 

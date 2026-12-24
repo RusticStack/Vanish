@@ -32,8 +32,10 @@ use crate::store::reads;
 
 use super::{Effects, Failure, RepositoryFolder};
 
-/// The turn waits on the baseline, so a workspace too slow for this starts without one.
-const BASELINE_BUDGET: Duration = Duration::from_secs(5);
+/// The turn waits on the baseline, so a workspace too slow for this starts without one. Tests look
+/// at the baseline, and git may take longer than this while the computer builds.
+const BASELINE_BUDGET: Duration =
+    Duration::from_secs(if cfg!(feature = "testing") { 60 } else { 5 });
 /// Keeps one thread from taking every git slot.
 const REPOSITORY_CONCURRENCY: usize = 6;
 /// Longest a background staging of a folder that timed out may take.

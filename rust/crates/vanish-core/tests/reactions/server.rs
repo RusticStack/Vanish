@@ -390,8 +390,8 @@ impl ProviderSession for Conversation {
                 .lock()
                 .expect("asked")
                 .iter()
-                .cloned()
-                .find(|request| request["id"] == answer.request_id.as_str());
+                .find(|request| request["id"] == answer.request_id.as_str())
+                .cloned();
             if let Some(mut request) = asked {
                 request["status"] = json!("resolved");
                 request["resolvedAt"] = json!("2026-01-01T00:00:01.000Z");
@@ -791,7 +791,7 @@ impl Disk {
         );
         recovery::at_start(&env).await?;
         let mut running = JoinSet::new();
-        let executing = running.spawn(async move { effects.run().await.expect("effects") });
+        let executing = running.spawn(async move { effects.run().await });
         let run = Arc::clone(&reactors);
         let reacting = running.spawn(async move { run.run().await.expect("reactions") });
         Ok(Server {
