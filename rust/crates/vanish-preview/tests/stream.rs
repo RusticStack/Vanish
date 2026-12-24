@@ -59,11 +59,11 @@ async fn yard() -> Site {
         ("/menus", MENUS),
         (
             "/talks",
-            "<title>Talks</title><script src='/talks.js'></script><img src='/lost.png'>",
+            "<title>Talks</title><script src='/talks.js'></script>",
         ),
         (
             "/talks.js",
-            "console.log('Ships', 3);\nconsole.warn({ free: 2 });\nonclick = () => { console.info('Later'); throw new Error('Sunk'); };",
+            "console.log('Ships', 3);\nconsole.warn({ free: 2 }); new Image().src = '/lost.png';\nonclick = () => { console.info('Later'); throw new Error('Sunk'); };",
         ),
     ])
     .await

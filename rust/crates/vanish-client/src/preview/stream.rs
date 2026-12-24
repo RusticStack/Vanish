@@ -64,6 +64,8 @@ impl Viewed for Shared {
         };
         let (reader, writer) = socket.max_message_bytes(MAX_MESSAGE).split();
         self.change(|inner| inner.state.link = Link::Live);
+        // Not in the expression below: the lock would be held as long as the connection lives.
+        let console = self.lock().console;
         Viewer {
             shared: self,
             writer,
@@ -76,7 +78,7 @@ impl Viewed for Shared {
             unavailable: None,
             resize_at: None,
             cap_at: None,
-            input_waits: self.lock().console,
+            input_waits: console,
             input_at: Instant::now(),
             console: false,
             picture_by: None,

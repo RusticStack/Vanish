@@ -130,6 +130,41 @@ async fn a_page_reaches_no_file_and_no_page_of_the_browser() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs VANISH_TEST_BROWSER"]
+async fn only_a_page_of_this_computer_reaches_its_servers() {
+    let server =
+        Site::new(|_| Reply::html("Orders").header("access-control-allow-origin", "*")).await;
+    let site = Site::new(|asked| {
+        let page = Reply::html("<title>Page</title>");
+        match &*asked.path {
+            // The browser takes this one for a page of the internet.
+            "/public" => page.header("content-security-policy", "treat-as-public-address"),
+            _ => page,
+        }
+    })
+    .await;
+    let running = preview();
+    let ask = format!(
+        "Promise.all(['{}', '{}'].map(url => fetch(url).then(() => 'read', () => 'refused')))",
+        server.url("/orders"),
+        server.other("/orders")
+    );
+    for (path, answer, reached) in [("/public", "refused", 0), ("/", "read", 2)] {
+        running
+            .call("one", "preview_open", json!({ "url": site.url(path) }))
+            .await
+            .unwrap();
+        assert_eq!(
+            running.value("one", &ask).await,
+            json!([answer, answer]),
+            "{path}"
+        );
+        assert_eq!(server.asked.lock().unwrap().len(), reached, "{path}");
+    }
+    running.preview.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VANISH_TEST_BROWSER"]
 async fn an_agent_acts_only_in_its_own_tabs() {
     let site = Site::new(|_| Reply::html("<title>Page</title><button>Go</button>")).await;
     let running = preview();
