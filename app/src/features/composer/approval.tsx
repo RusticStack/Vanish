@@ -19,6 +19,7 @@ export function ApprovalCard(props: RequestCardProps) {
   const rest = () => approval().options.filter((option) => option.decision === "cancel");
   const long = computed(() => isLong(approval().text, approval().patch, TEXT_ROWS));
   useNumberKeys(
+    props.data,
     () => (props.disabled ? 0 : visible().length),
     (index) => decide(visible()[index]!.decision),
   );
@@ -90,8 +91,8 @@ export function ApprovalCard(props: RequestCardProps) {
         />
       </If>
       <If when={approval().patch}>{(patch) => <RequestPatch patch={patch()} expanded={props.state.expanded()} />}</If>
-      {long() ? <Text class="text-xs text-muted-foreground">There is more than fits here. Scroll to read all of it.</Text> : null}
-      {approval().reason ? <Text class="text-xs text-muted-foreground">{approval().reason}</Text> : null}
+      <If when={long()}><Text class="text-xs text-muted-foreground">There is more than fits here. Scroll to read all of it.</Text></If>
+      <If when={approval().reason}><Text class="text-xs text-muted-foreground">{approval().reason}</Text></If>
     </RequestFrame>
   );
 }

@@ -27,7 +27,7 @@ function Detail(props: { server: string; task: string; delivery: Delivery }) {
       {(shown) => (
         <View class="gap-4">
           <View class="flex-row flex-wrap items-center gap-2">
-            <Badge variant={shown().tone} label={shown().label} />
+            <Badge class="self-center" variant={shown().tone} label={shown().label} />
             <Text class="text-xs text-muted-foreground">{`${shown().method} · ${ago(shown().at, now())}`}</Text>
             <If when={shown().verified}><Text class="text-xs text-success-foreground">Signature verified</Text></If>
           </View>
@@ -80,7 +80,7 @@ export function Deliveries(props: { server: string; task: TaskRow; onClose: () =
                         accessibilityLabel={`${delivery().label}, ${delivery().method}, ${ago(delivery().at, now())}`}
                         onPress={() => chosen.set(delivery())}
                       >
-                        <Badge variant={delivery().tone} label={delivery().label} />
+                        <Badge class="self-center" variant={delivery().tone} label={delivery().label} />
                         <Text class="text-sm text-foreground">{delivery().method}</Text>
                         <Text class="text-xs text-muted-foreground">{ago(delivery().at, now())}</Text>
                         <Text class="min-w-0 flex-1 text-right text-xs text-muted-foreground truncate">{delivery().note ?? ""}</Text>

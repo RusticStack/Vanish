@@ -39,7 +39,10 @@ impl Stall {
 
     /// The turn to interrupt, when its retry has stalled.
     pub fn fire(&mut self, now: Instant) -> Option<ProviderTurnId> {
-        let watch = self.watch.as_mut().filter(|watch| !watch.fired && watch.due <= now)?;
+        let watch = self
+            .watch
+            .as_mut()
+            .filter(|watch| !watch.fired && watch.due <= now)?;
         watch.fired = true;
         Some(watch.turn_id.clone())
     }
