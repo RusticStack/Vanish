@@ -247,17 +247,19 @@ test("a new chat chooses where it works", async () => {
   await app.waitFor(`role:button[${queue}]`, SLOW);
   await app.keyboard.press("mod+n");
   await app.waitFor("role:button[Workspace: Current checkout]", SLOW);
-  await app.press("role:button[Workspace: Current checkout]");
+  // The card beside the new chat has the same choices: these are the composer's.
+  await app.waitFor("id:workspace", SLOW);
+  await app.press("id:workspace");
   await app.press("label:New worktree");
   await app.waitFor("role:button[Branch: From main (remote)]");
-  await app.press("role:button[Branch: From main (remote)]");
+  await app.press("id:branch");
   await app.press("label:release/2.4");
   await app.waitFor("role:button[Branch: From release/2.4 (remote)]");
-  await app.press("role:button[Branch: From release/2.4 (remote)]");
+  await app.press("id:branch");
   await app.press("label:Start worktree from remote");
   await app.keyboard.press("escape");
   await app.waitFor("role:button[Branch: From release/2.4]");
-  await app.press("role:button[Workspace: New worktree]");
+  await app.press("id:workspace");
   await app.press("label:Previous worktree, refactor/queue");
   await app.waitFor("role:button[Workspace: Current worktree]");
   await app.waitFor("role:button[Branch: refactor/queue]");
