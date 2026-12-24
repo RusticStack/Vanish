@@ -237,8 +237,8 @@ impl State {
         }
         // The saved setting still names our server as older settings files do.
         let server = match tool.server.as_str() {
-            "vanish" => "t3-code",
-            "vanish-direct" => "t3-code-direct",
+            "vanish" => "vanish",
+            "vanish-direct" => "vanish-direct",
             _ => return None,
         };
         read(json!({
