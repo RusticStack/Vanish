@@ -8,7 +8,7 @@ import { confirm, prompt } from "./dialogs";
 import { provideKeyContext } from "./keys/context";
 import { attempt } from "./live";
 import { canGoBack, canGoForward, currentChat, goBack, goForward, navigate, replace, route } from "./navigation";
-import { canReopen, closeSurface, openSurface, panel, panelKey, reopenSurface, setPanelOpen, showSurfaceList, toggleMaximized, togglePanel, toggleTerminal, type SurfaceKind } from "./panels";
+import { canReopen, closeSurfaces, openSurface, panel, panelKey, reopenSurface, setPanelOpen, showSurfaceList, toggleMaximized, togglePanel, toggleTerminal, type SurfaceKind } from "./panels";
 import { openPalette, togglePalette } from "./Palette";
 import { popOut } from "./popout";
 import { focusNextRegion } from "./regions";
@@ -98,7 +98,7 @@ export function useShellCommands() {
       enabled: () => panel().open,
       run: () => {
         const active = panel().active;
-        if (active) closeSurface(active);
+        if (active) closeSurfaces([active]);
         else setPanelOpen(false);
       },
     },

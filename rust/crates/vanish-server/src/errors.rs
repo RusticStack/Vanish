@@ -25,7 +25,7 @@ pub(crate) fn readable(error: &Error) -> String {
             vanish_db::Error::Sqlite(source) | vanish_db::Error::Open { source, .. },
         ) => {
             let code = match source {
-                rusqlite::Error::SqliteFailure(failure, _) => failure.extended_code,
+                rusqlite::Error::SqliteFailure(failure, _) => failure.extended_code.get(),
                 _ => 0,
             };
             advice(code).to_owned()

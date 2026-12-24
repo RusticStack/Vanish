@@ -573,7 +573,7 @@ fn records(
             _ => None,
         };
         let message = match message {
-            Some(message) => view.message(&row.source_thread_id, message)?,
+            Some(message) => view.message(message)?,
             None => None,
         };
         rows.push(Entry {

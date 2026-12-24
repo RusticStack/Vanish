@@ -2,7 +2,7 @@
 // made, so a key costs the same in a short text and in one of 100,000 characters.
 import { cleanup, computed, effect, keymap, signal, untracked, View, type PasteEvent } from "nsh";
 import { Editor, type EditorDecoration, type EditorPosition, type EditorRef } from "nsh/base";
-import { trackEditable } from "../../ui";
+import { editableFocus, trackEditable } from "../../ui";
 import { draft, setDraft } from "../../shell/api";
 import type { Suggestion } from "./data";
 import { CHIP_BEFORE, chipsOf, continueList, isListItem, lineOf, triggerAt, type Trigger } from "./logic";
@@ -103,6 +103,8 @@ export function Field(props: FieldProps) {
     edited = false;
     editor?.setValue(value);
     editor?.run("moveDocumentEnd");
+    // A quote of an answer, a message taken back: it is there to be gone on with.
+    if (value && !untracked(editableFocus)) editor?.focus();
     readChips();
   });
 

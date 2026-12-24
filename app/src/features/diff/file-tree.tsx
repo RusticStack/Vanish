@@ -41,7 +41,7 @@ export function FileTree(props: { shown: Shown; onOpen: (path: string) => void }
       <View class="h-7 flex-row items-center gap-2 px-2">
         <Text class="text-xs font-medium text-foreground">Files</Text>
         <Text class="flex-1 text-xs text-muted-foreground">{props.shown.state().files}</Text>
-        {folders().length > 0 ? (
+        <If when={folders().length > 0}>
           <Button
             variant="ghost"
             size="icon-xs"
@@ -50,7 +50,7 @@ export function FileTree(props: { shown: Shown; onOpen: (path: string) => void }
             hint={expanded().length > 0 ? "Collapse all folders" : "Expand all folders"}
             onPress={() => closed.set(untracked(expanded).length > 0 ? new Set(folders()) : new Set())}
           />
-        ) : null}
+        </If>
       </View>
       <Tree
         class="min-h-0 flex-1"
