@@ -45,7 +45,7 @@ const items = computed<PaletteItem[]>(() => {
   const at = page();
   const words = query();
   if (at === null) return [];
-  if (at === "new-thread") return foundProjects(words, "New thread in");
+  if (at === "new-thread") return foundProjects(words, "New thread in", "draft");
   // ">" asks for things to do alone.
   if (words.startsWith(">")) return foundItems(words.slice(1), actions());
   if (words.trim() === "") return [...actions(), ...recentThreads()];

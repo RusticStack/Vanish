@@ -2,6 +2,7 @@
 import { batch, computed, effect, signal, Storage, untracked } from "nsh";
 import { client, currentChat, draftKey, route, setting, unsentChats, type ChatRef } from "../../shell/api";
 import { rowKey, sidebarData, type Options, type ProjectEntry } from "./data";
+import { rowsWillMove } from "./motion";
 
 /** Kept between starts. */
 interface View {
@@ -59,8 +60,16 @@ export function setView(patch: Partial<View>) {
 const toggled = (list: readonly string[], item: string) =>
   list.includes(item) ? list.filter((other) => other !== item) : [...list, item];
 
-export const toggleGroup = (key: string) => setView({ toggledGroups: toggled(untracked(view).toggledGroups, key) });
-export const toggleProjectFolder = (key: string) => setView({ collapsedProjects: toggled(untracked(view).collapsedProjects, key) });
+export function toggleGroup(key: string) {
+  rowsWillMove();
+  setView({ toggledGroups: toggled(untracked(view).toggledGroups, key) });
+}
+
+export function toggleProjectFolder(key: string) {
+  rowsWillMove();
+  setView({ collapsedProjects: toggled(untracked(view).collapsedProjects, key) });
+}
+
 export const toggleServer = (key: string) => setView({ hiddenServers: toggled(untracked(view).hiddenServers, key) });
 
 /** Shows one project, or with `add` takes it into or out of those shown. */
@@ -84,6 +93,7 @@ const expandedProjects = signal<readonly string[]>([]);
 export const toggleProjectRest = (key: string) => expandedProjects.update((list) => toggled(list, key));
 
 export function toggleShelf(section: "working" | "snoozed" | "settled") {
+  rowsWillMove();
   const now = untracked(view);
   if (section === "working") return setView({ workingOpen: !now.workingOpen });
   if (section === "snoozed") return setView({ snoozedOpen: !now.snoozedOpen });

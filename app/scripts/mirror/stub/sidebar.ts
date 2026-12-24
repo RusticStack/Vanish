@@ -680,12 +680,14 @@ export interface SidebarModule {
   canSnoozeGroup(key: string): boolean;
   /** Does something with the threads under a group's heading. `key` is the row's. */
   runGroup(key: string, verb: SidebarGroupVerb, until?: number | null): Promise<void>;
-  /** Gives a group a new name. Its icon stays. */
-  renameGroup(key: string, name: string): Promise<void>;
+  /** Gives a group a name and an icon; without one it has none. */
+  editGroup(key: string, name: string, icon?: SidebarMark | null): Promise<void>;
   /** The threads a query finds, best first, with what `search_messages` brought for it. */
   search(query: string): (SidebarHit)[];
   /** The threads with the latest activity, newest first. */
   recent(count: number): (SidebarHit)[];
+  /** The thread of a project with the latest activity; null when it has none. */
+  latest(project: string): SidebarChat | null;
   /** Keys of the projects a query finds, best first; all of them for an empty one. */
   searchProjects(query: string): (string)[];
   /** The places of the names a query finds, best first; all of them for an empty one. */
@@ -762,6 +764,6 @@ export const PullRequestChats: PullRequestChatsModule = { reference: () => null,
 export const Sidebar: SidebarModule = {
   keys: () => [], row: () => null, onChange: none, summary: () => ({ empty: "loading" }), onSummary: none, projects: () => [], onProjects: none,
   setOptions() {}, tick() {}, menu: () => null, details: () => null, snoozes: () => [], run: done, undo: done, next: () => null,
-  dropTarget: () => null, drop: done, dropProject: () => null, canSnoozeGroup: () => false, runGroup: done, renameGroup: done,
-  search: () => [], recent: () => [], searchProjects: () => [], rank: () => [], moveToProject: done, becomeProject: done, searchesMessages: () => false, searchMessages: async () => true, setProjectPinned: done,
+  dropTarget: () => null, drop: done, dropProject: () => null, canSnoozeGroup: () => false, runGroup: done, editGroup: done,
+  search: () => [], recent: () => [], latest: () => null, searchProjects: () => [], rank: () => [], moveToProject: done, becomeProject: done, searchesMessages: () => false, searchMessages: async () => true, setProjectPinned: done,
 };

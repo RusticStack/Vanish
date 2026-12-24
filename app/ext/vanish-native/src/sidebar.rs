@@ -19,7 +19,7 @@ use crate::threads::Provider;
 pub use shape::{driver, millis};
 use shape::{
     SidebarAction, SidebarChat, SidebarDetails, SidebarDrop, SidebarGroupVerb, SidebarHit,
-    SidebarMenu, SidebarName, SidebarOptions, SidebarProject, SidebarRow, SidebarSnooze, SidebarSummary,
+    SidebarMark, SidebarMenu, SidebarName, SidebarOptions, SidebarProject, SidebarRow, SidebarSnooze, SidebarSummary,
     SidebarVerb, providers, whole,
 };
 
@@ -460,13 +460,18 @@ impl Sidebar {
         send(commands, in_order).await
     }
 
-    /// Gives a group a new name. Its icon stays.
-    pub async fn rename_group(key: String, name: String) -> Result<(), String> {
+    /// Gives a group a name and an icon; without one it has none.
+    pub async fn edit_group(
+        key: String,
+        name: String,
+        icon: Option<SidebarMark>,
+    ) -> Result<(), String> {
         let servers = snapshots(&*connected()?);
         let Some(heading) = heading(&key) else {
             return Ok(());
         };
-        let commands = groups::edit(&servers, &heading.group, &name, heading.icon.clone());
+        let icon = icon.map(|icon| icon.chosen()).transpose()?;
+        let commands = groups::edit(&servers, &heading.group, &name, icon);
         send(commands, false).await
     }
 
@@ -499,6 +504,20 @@ impl Sidebar {
             .into_iter()
             .map(Into::into)
             .collect()
+    }
+
+    /// The thread of a project with the latest activity; null when it has none.
+    pub fn latest(project: String) -> Option<SidebarChat> {
+        let client = live::client()?;
+        let (options, _) = shown();
+        let everywhere = side::ListOptions {
+            scope: Default::default(),
+            ..options
+        };
+        search::recent(&snapshots(&client), &everywhere, usize::MAX)
+            .iter()
+            .find(|hit| hit.project.as_deref() == Some(&*project))
+            .map(|hit| SidebarChat::from(&hit.chat))
     }
 
     /// Keys of the projects a query finds, best first; all of them for an empty one.

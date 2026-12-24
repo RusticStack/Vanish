@@ -1,14 +1,14 @@
 // Above the list: search, which projects and servers it shows, and a new thread.
 import { computed, Scroll, signal, Text, untracked, View, type InputRef } from "nsh";
-import { client, navigate, shiftHeld, shortcutFor } from "../../shell/api";
-import { Button, cx, focusRing, Icon, Input, Popover, ProjectIcon, SearchInput } from "../../ui";
+import { client, shiftHeld, shortcutFor } from "../../shell/api";
+import { Button, cx, focusKeys, focusRing, Icon, Input, Popover, ProjectIcon, SearchInput } from "../../ui";
 import { newThread, newThreadIn } from "./actions";
 import { Choice } from "./choice";
 import { sidebarData, type ProjectEntry } from "./data";
 import { addProjectAfter } from "./add-project";
-import { pinProject } from "./menus";
+import { pinProject, projectSettings } from "./menus";
 import { findProjects } from "./move-dialog";
-import { query, recentSearches, searchFocus, setQuery } from "./search";
+import { openPicked, pickBy, query, searchFocus, setQuery } from "./search";
 import { scoped, scopeTo, toggleServer, viewed } from "./state";
 
 function ProjectLine(props: { project: ProjectEntry; close: () => void }) {
@@ -38,7 +38,7 @@ function ProjectLine(props: { project: ProjectEntry; close: () => void }) {
         />
       </View>
       <View class="hidden group-hover:flex">
-        <Button size="icon-micro" variant="ghost-muted" icon="settings" hint="Project settings" onPress={() => navigate({ name: "settings", page: "projects" })} />
+        <Button size="icon-micro" variant="ghost-muted" icon="settings" hint="Project settings" onPress={() => { props.close(); projectSettings(props.project); }} />
       </View>
       <If when={shown()}><Icon name="check" size="sm" tone="foreground" /></If>
     </View>
@@ -113,9 +113,10 @@ export const focusSearch = () => field?.focus();
 export function Header() {
   const none = () => sidebarData().projects().length === 0;
   const searching = computed(() => query() !== "");
+  const keys = focusKeys({ up: () => pickBy(-1), down: () => pickBy(1) }, { repeat: true });
   return (
     <View class="flex-row items-center gap-1 px-2 pb-2">
-      <View class="min-w-0 flex-1" {...searchFocus}>
+      <View class="min-w-0 flex-1" onFocusIn={() => { searchFocus.onFocusIn(); keys.onFocusIn(); }} onFocusOut={() => { searchFocus.onFocusOut(); keys.onFocusOut(); }}>
       <SearchInput
         bare
         class="hover:bg-sidebar-hover focus-within:border-ring/70 focus-within:bg-sidebar-hover"
@@ -125,7 +126,7 @@ export function Header() {
         value={query()}
         onChange={setQuery}
         onKeyDown={(key) => key === "Escape" && setQuery("")}
-        onSubmit={recentSearches.add}
+        onSubmit={openPicked}
         trailing={searching() ? <Button size="icon-micro" variant="ghost-muted" icon="x" accessibilityLabel="Clear thread search" onPress={() => setQuery("")} /> : undefined}
       />
       </View>

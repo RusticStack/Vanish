@@ -179,7 +179,7 @@ export function fixtureSidebar(): SidebarData {
     dropProject: () => null,
     canSnoozeGroup: () => false,
     runGroup: async () => {},
-    renameGroup: async () => {},
+    editGroup: async () => {},
     undo: async () => {
       const last = back;
       back = null;
@@ -189,6 +189,10 @@ export function fixtureSidebar(): SidebarData {
     messages: () => "idle",
     search: (query) => present().filter((thread) => has(thread.title, query)).map(hit),
     recent: (count) => [...present()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, count).map(hit),
+    latest: (project) => {
+      const thread = [...present()].filter((item) => projectKey(item) === project).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+      return thread ? { server: thread.server, thread: thread.id } : null;
+    },
     searchProjects: (query) => projects().filter((project) => has(project.title, query)).map((project) => project.key),
     rank: (query, names) => names.flatMap((item, at) => ([item.name, ...item.words].some((text) => has(text, query)) ? [at] : [])),
     moveToProject: async () => {},

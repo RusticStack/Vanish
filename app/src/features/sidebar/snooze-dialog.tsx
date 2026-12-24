@@ -90,6 +90,7 @@ function Form(props: { chats: ChatRef[] }) {
             >
               <Calendar
                 value={day()}
+                from={dayOf(new Date())}
                 onChange={(value) => {
                   if (typeof value === "string") day.set(value);
                   choosing.set(false);

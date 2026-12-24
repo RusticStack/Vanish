@@ -65,13 +65,14 @@ export function liveSidebar(): SidebarData {
     dropProject: Sidebar.dropProject,
     canSnoozeGroup: Sidebar.canSnoozeGroup,
     runGroup: Sidebar.runGroup,
-    renameGroup: Sidebar.renameGroup,
+    editGroup: Sidebar.editGroup,
     search: (query) => {
       answers();
       list.keys();
       return Sidebar.search(query);
     },
     recent: Sidebar.recent,
+    latest: Sidebar.latest,
     searchProjects: Sidebar.searchProjects,
     rank: Sidebar.rank,
     lookUp: (query) => {

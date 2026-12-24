@@ -1,7 +1,7 @@
 // What the sidebar reads and asks for. Rust groups, sorts and searches (vanish-client's
 // `sidebar`), and its types come from there; this file only names them. Tests and pictures
 // bring their own.
-import { Live, type SidebarAction, type SidebarChat, type SidebarDetails, type SidebarDrop, type SidebarGroupVerb, type SidebarHit, type SidebarMenu, type SidebarName, type SidebarOptions, type SidebarProject, type SidebarRow, type SidebarSnooze, type SidebarSummary } from "vanish-native";
+import { Live, type SidebarAction, type SidebarChat, type SidebarDetails, type SidebarDrop, type SidebarGroupVerb, type SidebarHit, type SidebarMark, type SidebarMenu, type SidebarName, type SidebarOptions, type SidebarProject, type SidebarRow, type SidebarSnooze, type SidebarSummary } from "vanish-native";
 import { fixtureSidebar } from "./fixture";
 import { liveSidebar } from "./live-data";
 
@@ -59,11 +59,14 @@ export interface SidebarData {
   /** `key` is the key of the group's row. */
   canSnoozeGroup(key: string): boolean;
   runGroup(key: string, verb: SidebarGroupVerb, until?: number): Promise<void>;
-  renameGroup(key: string, name: string): Promise<void>;
+  /** Without an icon the group has none. */
+  editGroup(key: string, name: string, icon: SidebarMark | null): Promise<void>;
   /** The threads a query finds, with the messages found for it so far. */
   search(query: string): SidebarHit[];
   /** The threads with the latest activity, newest first. */
   recent(count: number): SidebarHit[];
+  /** The thread of a project with the latest activity. */
+  latest(project: string): SidebarChat | null;
   /** Keys of the projects a query finds, best first; all for an empty one. */
   searchProjects(query: string): string[];
   /** The places of the names a query finds, best first; all for an empty one. */

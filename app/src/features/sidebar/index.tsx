@@ -5,7 +5,9 @@ import { Button, Skeleton } from "../../ui";
 import { lastUndo, undo } from "./actions";
 import { addProject } from "./add-project";
 import { sidebarData } from "./data";
+import { EmptyPlaces } from "./drag";
 import { focusSearch, Header } from "./header";
+import { useRowMotion } from "./motion";
 import { RowView, shelfPush } from "./rows";
 import { query, RecentSearches, SearchResults } from "./search";
 import { scoped, scopeTo, setView, useOptions } from "./state";
@@ -79,12 +81,14 @@ export function Sidebar() {
   let list: ListRef | null = null;
   const push = useShelfPush();
   useOptions();
+  useRowMotion();
   registerRegion("sidebar", () => (list ? list.focus() : focusSearch()));
   return (
     <View class="min-h-0 flex-1">
       <Header />
       <RecentSearches />
       <If when={query().trim() === ""} else={<SearchResults />}>
+        <View class="min-h-0 flex-1">
         <List
           ref={(ref) => (list = ref)}
           each={sidebarData().keys()}
@@ -99,6 +103,8 @@ export function Sidebar() {
         >
           {(key) => <RowView id={key()} />}
         </List>
+        <EmptyPlaces />
+        </View>
       </If>
       <UndoNotice />
     </View>

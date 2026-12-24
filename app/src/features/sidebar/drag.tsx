@@ -1,9 +1,11 @@
 // Dragging a thread or a group: to another place, another section, or into a group; and a
 // project to another place. Rust says what a drop there means; a row draws the line where it
 // would land.
-import { signal, untracked, View } from "nsh";
+import { computed, signal, Text, untracked, View } from "nsh";
 import { attempt, setting, type ChatRef } from "../../shell/api";
+import { cx } from "../../ui";
 import { sidebarData, type DropTarget } from "./data";
+import { rowsWillMove } from "./motion";
 import { askMove } from "./move-dialog";
 import { setView } from "./state";
 
@@ -20,6 +22,17 @@ const hover = signal<Hover | null>(null);
 /** The folder a dragged thread would move to. */
 const into = signal<string | null>(null);
 export const takes = (key: string) => into() === key;
+
+// The dragged thread or group, a moment longer than it is over a row: between two rows it is over none.
+const carried = signal<string | null>(null);
+const GAP = 250;
+let leaving: number | null = null;
+
+function carry(key: string | null, wait = 0) {
+  if (leaving !== null) clearTimeout(leaving);
+  leaving = wait > 0 ? setTimeout(() => carried.set(key), wait) : null;
+  if (wait === 0) carried.set(key);
+}
 
 /** Something is held over the list. */
 export const dragging = () => hover() !== null || into() !== null;
@@ -75,6 +88,7 @@ function drag(key: () => string, folder: boolean, way: Way) {
     },
     onDragLeave: () => {
       if (untracked(hover)?.over === key()) hover.set(null);
+      if (!folder) carry(null, GAP);
     },
     onDrop: () => {
       const at = untracked(hover);
@@ -86,10 +100,15 @@ function drag(key: () => string, folder: boolean, way: Way) {
 
 const threads: Way = {
   land(dragged, over, lower) {
+    carry(dragged);
     const target = sidebarData().dropTarget(dragged, over, lower);
     return target && { before: target.before ?? null, verb: target.verb };
   },
-  drop: (at) => void attempt(failures[at.verb], sidebarData().drop(at.dragged, at.over, at.lower)),
+  drop: (at) => {
+    carry(null);
+    rowsWillMove();
+    void attempt(failures[at.verb], sidebarData().drop(at.dragged, at.over, at.lower));
+  },
 };
 
 const projects: Way = {
@@ -102,6 +121,48 @@ const projects: Way = {
 
 /** The drag props of a thread or a group. */
 export const rowDrag = (key: () => string) => drag(key, false, threads);
+
+const places = [
+  { key: "label:pinned", section: "pinned", label: "Pinned" },
+  { key: "label:active", section: "active", label: "Active" },
+] as const;
+
+function Place(props: { id: string; label: string }) {
+  const { dragValue: _, ...takes } = drag(() => props.id, false, threads);
+  return (
+    <View
+      class={cx("min-h-9 flex-row items-center rounded-md border border-dashed px-2.5", hover()?.over === props.id ? "border-primary bg-sidebar-active" : "border-sidebar-border bg-sidebar")}
+      accessible
+      accessibilityLabel={`Move to ${props.label}`}
+      {...takes}
+    >
+      <Text class="text-xs font-medium text-sidebar-foreground">{props.label}</Text>
+    </View>
+  );
+}
+
+/** Where a dragged thread goes into a part of the list that has no rows yet. */
+export function EmptyPlaces() {
+  const shown = computed(() => {
+    const dragged = carried();
+    if (dragged === null) return [];
+    return untracked(() => {
+      const data = sidebarData();
+      const taken = new Set(data.keys().map((key) => {
+        const row = data.row(key);
+        return row.thread?.section ?? row.group?.section;
+      }));
+      return places.filter((place) => !taken.has(place.section) && data.dropTarget(dragged, place.key, true));
+    });
+  });
+  return (
+    <If when={shown().length > 0}>
+      <View class="absolute left-2 right-2 top-0 z-10 gap-1">
+        <Each of={shown()} key={(place) => place.key}>{(place) => <Place id={place().key} label={place().label} />}</Each>
+      </View>
+    </If>
+  );
+}
 
 /** The thread of a dragged row, if the project of `folder` can take it. */
 function movable(dragged: unknown, folder: string): ChatRef | null {

@@ -28,6 +28,11 @@ test("search narrows the list to the threads whose title matches", async () => {
   await app.type("label:Search threads", "setup");
   await app.waitFor("role:button[Write the setup guide]");
   expect(app.shows("role:button[Refactor the event queue]")).toBe(false);
+  await app.clear("label:Search threads");
+  await app.type("label:Search threads", "the");
+  await app.keyboard.press("down");
+  await app.keyboard.press("enter");
+  await app.waitFor("role:header[Fix the flaky upload test]");
 });
 
 test("a thread's details go when it is opened, and come back with the pointer", async () => {

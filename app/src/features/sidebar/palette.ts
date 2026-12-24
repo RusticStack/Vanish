@@ -25,11 +25,11 @@ const threadItem = (group: string) => (hit: SearchHit): PaletteItem => ({
 
 export const recentThreads = () => sidebarData().recent(RECENT).map(threadItem("Recent threads"));
 
-/** The projects a query finds. `label` words what choosing one does. */
-export const foundProjects = (query: string, group: string, label = (title: string) => title): PaletteItem[] =>
+/** The projects a query finds. Choosing one opens its latest thread, or with `draft` a new one in it. */
+export const foundProjects = (query: string, group: string, kind: "project" | "draft" = "project"): PaletteItem[] =>
   sidebarData().searchProjects(query).flatMap((key) => {
     const entry = findEntry(key);
-    return entry ? [{ id: `project:${key}`, label: label(entry.title), detail: entry.members.map((member) => member.path).join(" · "), icon: "folder" as const, group }] : [];
+    return entry ? [{ id: `${kind}:${key}`, label: entry.title, detail: entry.members.map((member) => member.path).join(" · "), icon: "folder" as const, group }] : [];
   });
 
 /** The lines a query finds, best first. */
@@ -68,10 +68,13 @@ export function searchMessages(query: Accessor<string | null>): Accessor<boolean
 export function openFound(id: string) {
   const colon = id.indexOf(":");
   const key = id.slice(colon + 1);
-  if (id.slice(0, colon) === "thread") {
+  const kind = id.slice(0, colon);
+  if (kind === "thread") {
     const slash = key.indexOf("/");
     return openThread({ server: key.slice(0, slash), thread: key.slice(slash + 1) });
   }
+  const latest = kind === "project" ? sidebarData().latest(key) : null;
+  if (latest) return openThread(latest);
   const entry = findEntry(key);
   if (entry) draftIn(entry);
 }

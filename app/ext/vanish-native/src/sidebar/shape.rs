@@ -1,7 +1,7 @@
 //! The sidebar as TSX sees it. Small copies of what `vanish_client::sidebar` decided.
 
 use nsh_core::prelude::*;
-use vanish_client::contracts::{ProjectIconOverride, ServerConfig};
+use vanish_client::contracts::{ProjectIconOverride, ServerConfig, json};
 use vanish_client::sidebar::{self as side, drop, search, snooze};
 use vanish_client::{ChatKey, Id, ServerKey};
 
@@ -246,6 +246,24 @@ pub struct SidebarMark {
     pub value: String,
     /// The name of its color.
     pub color: Option<String>,
+}
+
+impl SidebarMark {
+    /// As the servers keep it. They would refuse what is not an icon, so that is said here.
+    pub fn chosen(&self) -> Result<ProjectIconOverride, String> {
+        let (value, color) = (self.value.trim(), self.color.as_deref().unwrap_or("gray"));
+        let icon = match self.kind {
+            SidebarMarkKind::Lucide => {
+                serde_json::json!({ "kind": "lucide", "name": value, "color": color })
+            }
+            SidebarMarkKind::Emoji => serde_json::json!({ "kind": "emoji", "emoji": value }),
+            SidebarMarkKind::Monogram => {
+                serde_json::json!({ "kind": "monogram", "text": value, "color": color })
+            }
+        };
+        json::from_str(&icon.to_string())
+            .map_err(|_: serde_json::Error| "That is not an icon.".to_owned())
+    }
 }
 
 /// What an icon is drawn from.

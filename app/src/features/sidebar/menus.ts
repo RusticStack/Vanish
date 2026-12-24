@@ -2,9 +2,11 @@
 import { Clipboard, untracked } from "nsh";
 import { attempt, chatKey, navigate, prompt, setting, shortcutFor, type ChatRef } from "../../shell/api";
 import { popOut } from "../../shell/popout";
+import { openProjectSettings } from "../../shell/project-settings";
 import { toast, type MenuEntry } from "../../ui";
 import { act } from "./actions";
 import { rowKey, sidebarData, type FolderRow, type GroupRow, type GroupVerb, type ProjectEntry, type ThreadRow } from "./data";
+import { rowsWillMove } from "./motion";
 import { askMove } from "./move-dialog";
 import { askSnooze } from "./snooze-dialog";
 import { chosen, renaming, toggleGroup } from "./state";
@@ -35,7 +37,10 @@ export function snoozeEntries(chats: ChatRef[], woke = false): MenuEntry[] {
 
 async function newGroup(chats: ChatRef[]) {
   const name = await prompt({ title: "New group", label: "Name", confirmLabel: "Create" });
-  if (name) await act(chats, { verb: "group", name });
+  if (!name) return;
+  // A name that is there already means that group.
+  const same = untracked(() => sidebarData().menu(chats)?.groups)?.find((group) => group.name.toLowerCase() === name.trim().toLowerCase());
+  await act(chats, same ? { verb: "group", group: same.id } : { verb: "group", name });
 }
 
 export function threadEntries(row: ThreadRow): MenuEntry[] {
@@ -88,7 +93,10 @@ const groupFailures: Record<GroupVerb, string> = {
   dissolve: "Failed to ungroup threads",
 };
 
-const actGroup = (key: string, verb: GroupVerb, until?: number) => attempt(groupFailures[verb], sidebarData().runGroup(key, verb, until));
+function actGroup(key: string, verb: GroupVerb, until?: number) {
+  rowsWillMove();
+  return attempt(groupFailures[verb], sidebarData().runGroup(key, verb, until));
+}
 
 /** `key` is the key of the heading's row. */
 export function groupEntries(key: string, row: GroupRow): MenuEntry[] {
@@ -110,7 +118,7 @@ export function groupEntries(key: string, row: GroupRow): MenuEntry[] {
 
 async function renameGroup(key: string, row: GroupRow) {
   const name = await prompt({ title: "Rename group", label: "Name", value: row.name, confirmLabel: "Rename" });
-  if (name && name !== row.name) await attempt("Failed to update the thread group", sidebarData().renameGroup(key, name));
+  if (name && name !== row.name) await attempt("Failed to update the thread group", sidebarData().editGroup(key, name, row.icon ?? null));
 }
 
 export const findEntry = (key: string | null | undefined): ProjectEntry | undefined =>
@@ -119,6 +127,11 @@ export const findEntry = (key: string | null | undefined): ProjectEntry | undefi
 export function draftIn(project: ProjectEntry) {
   const member = project.members[0];
   if (member) navigate({ name: "draft", server: member.server, projectId: member.id });
+}
+
+export function projectSettings(project: ProjectEntry) {
+  const member = project.members[0];
+  if (member) openProjectSettings(member.server, member.id);
 }
 
 export const pinProject = (key: string, pinned: boolean) =>
@@ -132,6 +145,6 @@ export function folderEntries(row: FolderRow): MenuEntry[] {
     { label: "New thread", icon: "square-pen", onSelect: () => draftIn(project) },
     path !== undefined && { label: "Copy path", icon: "copy", onSelect: () => void copy(path, "Path") },
     { label: row.pinned ? "Unpin project" : "Pin project", icon: row.pinned ? "pin-off" : "pin", onSelect: () => void pinProject(row.project, !row.pinned) },
-    { label: "Project settings", icon: "settings", onSelect: () => navigate({ name: "settings", page: "projects" }) },
+    { label: "Project settings", icon: "settings", onSelect: () => projectSettings(project) },
   ];
 }

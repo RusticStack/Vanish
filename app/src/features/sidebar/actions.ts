@@ -5,6 +5,7 @@ import { chatKey, client, confirm, currentChat, findThread, navigate, setting, t
 import { openPalette } from "../../shell/Palette";
 import { toast } from "../../ui";
 import { sidebarData, type Action, type Verb } from "./data";
+import { rowsWillMove } from "./motion";
 import { clearSelection, scoped } from "./state";
 
 const failures: Partial<Record<Verb, string>> = {
@@ -67,6 +68,7 @@ export async function act(chats: ChatRef[], action: Action) {
   const open = untracked(currentChat);
   const leaves = parks.has(action.verb) && open !== null && chats.some((chat) => chatKey(chat) === chatKey(open));
   const next = leaves ? untracked(() => sidebarData().next(chats)) : null;
+  rowsWillMove();
   const done = sidebarData().run(chats, action);
   clearSelection();
   if (leaves) {
@@ -86,6 +88,7 @@ export async function act(chats: ChatRef[], action: Action) {
 export async function undo() {
   if (untracked(lastUndo) === null) return;
   offerUndo(null);
+  rowsWillMove();
   try {
     await sidebarData().undo();
   } catch (error) {
