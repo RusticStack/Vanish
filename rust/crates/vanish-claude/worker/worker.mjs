@@ -3,6 +3,9 @@
 // traffic through; every decision is made by the Rust side, which also sets the limits.
 import * as sdk from "@anthropic-ai/claude-agent-sdk";
 import { once } from "node:events";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 const sessions = new Map();
@@ -75,6 +78,22 @@ function drop(session) {
   sessions.delete(session.id);
   session.input.end();
   session.query?.close();
+  if (session.folder) {
+    try {
+      rmSync(session.folder, { recursive: true, force: true, maxRetries: 3 });
+    } catch (error) {
+      report(error);
+    }
+  }
+}
+
+// The SDK puts a settings object on claude's command line, which other programs can read, and the
+// user's own settings can hold keys. A file of this user's alone keeps them out.
+function settingsFile(session, settings) {
+  session.folder = mkdtempSync(join(tmpdir(), "vanish-claude-"));
+  const file = join(session.folder, "settings.json");
+  writeFileSync(file, JSON.stringify(settings), { mode: 0o600 });
+  return file;
 }
 
 function inbox() {
@@ -173,6 +192,9 @@ function open({ session: id, options, hooks, elicitation, userDialog, sdkMcpServ
 async function run(session, options) {
   let error;
   try {
+    if (typeof options.settings === "object") {
+      options.settings = settingsFile(session, options.settings);
+    }
     session.query = sdk.query({ prompt: session.input, options });
     for await (const message of session.query) {
       await forward(session, { ev: "message", session: session.id, message });
