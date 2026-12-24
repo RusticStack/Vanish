@@ -259,6 +259,47 @@ const WRITERS: [&str; 9] = [
     include_str!("../src/store/rows.rs"),
 ];
 
+/// The files whose decisions have statements of their own.
+const DECISIONS: [&str; 14] = [
+    include_str!("../src/decide/delegation.rs"),
+    include_str!("../src/decide/delegation/finalize.rs"),
+    include_str!("../src/decide/fork.rs"),
+    include_str!("../src/decide/handoff/reads.rs"),
+    include_str!("../src/decide/limit_recovery.rs"),
+    include_str!("../src/decide/metadata/archive.rs"),
+    include_str!("../src/decide/metadata/cascade.rs"),
+    include_str!("../src/decide/metadata/group.rs"),
+    include_str!("../src/decide/requests.rs"),
+    include_str!("../src/decide/runs/rollback.rs"),
+    include_str!("../src/decide/settlement.rs"),
+    include_str!("../src/decide/stop/hold.rs"),
+    include_str!("../src/decide/thread_change.rs"),
+    include_str!("../src/decide/view.rs"),
+];
+
+#[tokio::test]
+async fn decisions_use_indexes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.sqlite");
+    drop(Store::open(Database::open(&path).unwrap()).await.unwrap());
+    let conn = Connection::open(&path).unwrap();
+    let statements: BTreeSet<String> = DECISIONS
+        .iter()
+        .flat_map(|source| statements_in(source))
+        .collect();
+    let (walks, unprepared) = walks(&conn, &statements);
+    println!(
+        "{} statements, not prepared: {unprepared:#?}",
+        statements.len()
+    );
+    assert!(statements.len() > 30);
+    assert!(
+        walks.is_empty(),
+        "statements that walk a table:\n{}",
+        walks.join("\n")
+    );
+}
+
 #[tokio::test]
 async fn writes_use_indexes() {
     let dir = tempfile::tempdir().unwrap();
