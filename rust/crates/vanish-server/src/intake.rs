@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use indexmap::IndexMap;
 use serde_json::Value;
-use vanish_assets::{Assets, ClaimError};
+use vanish_assets::{Assets, ClaimError, extracted_text_path};
 use vanish_contracts::{
     ChatAttachment, CommandId, ComposerContextRecord, OrchestrationMessageContext,
     OrchestrationV2Actor, OrchestrationV2Command as Client, OrchestrationV2DomainEvent,
@@ -161,7 +161,9 @@ impl Intake {
             {
                 self.answer_with_files(answer).await
             }
-            Client::MessageDispatch(message) => self.with_files(Client::MessageDispatch(message)).await,
+            Client::MessageDispatch(message) => {
+                self.with_files(Client::MessageDispatch(message)).await
+            }
             Client::QueuedRunEdit(edit) if edit.attachments.is_some() => {
                 // A retry of an accepted edit finds its receipt even after its files are gone.
                 if !self.has_receipt(&edit.command_id).await? {
@@ -171,9 +173,11 @@ impl Intake {
                 self.with_files(Client::QueuedRunEdit(edit)).await
             }
             Client::PreparedRunRetry(retry) => {
-                let retried = self
-                    .launches
-                    .retry_preparation(retry.command_id, retry.thread_id, retry.run_id);
+                let retried = self.launches.retry_preparation(
+                    retry.command_id,
+                    retry.thread_id,
+                    retry.run_id,
+                );
                 Ok(retried.await?)
             }
             other => Ok(self.dispatcher.dispatch(other.into()).await?),
@@ -190,7 +194,11 @@ impl Intake {
 
     /// The instance a command makes work must be one the project's settings allow.
     async fn ensure_instance_enabled(&self, command: &Client) -> Result<(), IntakeError> {
-        type Asked = (ThreadId, Option<ProviderInstanceId>, Option<vanish_contracts::RunId>);
+        type Asked = (
+            ThreadId,
+            Option<ProviderInstanceId>,
+            Option<vanish_contracts::RunId>,
+        );
         let (thread_id, instance, run_id): Asked = match command {
             Client::ThreadMetadataUpdate(update) if update.continuation.is_some() => {
                 (update.thread_id.clone(), None, None)
@@ -233,7 +241,11 @@ impl Intake {
             })
             .await?;
         if let Some((project_id, instance_id)) = found
-            && !instance_enabled(&self.records.settings.settings(), Some(&project_id), &instance_id)
+            && !instance_enabled(
+                &self.records.settings.settings(),
+                Some(&project_id),
+                &instance_id,
+            )
         {
             return Err(IntakeError::Refused(format!(
                 "Provider instance \"{instance_id}\" is disabled for project {project_id}."
@@ -296,13 +308,22 @@ impl Intake {
             follow(context, attachments, &claimed.attachments);
         }
         *attachments = claimed.attachments;
-        let result = self.dispatcher.dispatch(command.into()).await.map_err(IntakeError::from);
+        let result = self
+            .dispatcher
+            .dispatch(command.into())
+            .await
+            .map_err(IntakeError::from);
         self.settle(claimed.paths, result, |events| {
             events
                 .filter_map(|event| match event {
-                    OrchestrationV2DomainEvent::MessageUpdated(message) => {
-                        Some(message.payload.attachments.iter().map(id_of).map(str::to_owned))
-                    }
+                    OrchestrationV2DomainEvent::MessageUpdated(message) => Some(
+                        message
+                            .payload
+                            .attachments
+                            .iter()
+                            .map(id_of)
+                            .map(str::to_owned),
+                    ),
                     _ => None,
                 })
                 .flatten()
@@ -334,7 +355,9 @@ impl Intake {
         answer.attachments_by_question_id = Some(
             by_question
                 .into_iter()
-                .map(|(question, files)| (question, files.into_iter().filter_map(to_answer).collect()))
+                .map(|(question, files)| {
+                    (question, files.into_iter().filter_map(to_answer).collect())
+                })
                 .collect(),
         );
         let request_id = answer.request_id.clone();
@@ -388,9 +411,9 @@ impl Intake {
             .store
             .read(move |conn| reads::runtime_request(conn, &request_id))
             .await?;
-        if request.is_some_and(|request| {
-            matches!(request.response_capability, Capability::Message(_))
-        }) {
+        if request
+            .is_some_and(|request| matches!(request.response_capability, Capability::Message(_)))
+        {
             return Ok(answers);
         }
         for (question, files) in by_question {
@@ -407,10 +430,17 @@ impl Intake {
                 } else {
                     "file"
                 };
+                let text = extracted_text_path(&path)
+                    .filter(|text| text.exists())
+                    .map(|text| {
+                        let text = quoted(&text.to_string_lossy());
+                        format!(" (text extracted to: {text})")
+                    });
                 references.push(format!(
-                    "Attached {kind} {}: {}",
+                    "Attached {kind} {}: {}{}",
                     quoted(name_of(file)),
-                    quoted(&path)
+                    quoted(&path),
+                    text.unwrap_or_default()
                 ));
             }
             if references.is_empty() {
@@ -447,7 +477,10 @@ impl Intake {
             let why = "Uploaded attachments need a thread id at launch.";
             return Err(IntakeError::Refused(why.to_owned()));
         };
-        let claimed = self.assets.claim(thread_id, message.attachments.clone()).await?;
+        let claimed = self
+            .assets
+            .claim(thread_id, message.attachments.clone())
+            .await?;
         if let Some(context) = &mut message.context {
             follow(context, &message.attachments, &claimed.attachments);
         }
@@ -462,13 +495,19 @@ impl Intake {
                     .store
                     .read(move |conn| reads::messages(conn, &thread_id))
                     .await;
-                let Ok(messages) = messages else { return result };
+                let Ok(messages) = messages else {
+                    return result;
+                };
                 let kept: HashSet<String> = messages
                     .iter()
                     .flat_map(|message| &message.attachments)
                     .filter_map(|file| self.assets.attachment_path(id_of(file)))
                     .collect();
-                claimed.paths.into_iter().filter(|copy| !kept.contains(copy)).collect()
+                claimed
+                    .paths
+                    .into_iter()
+                    .filter(|copy| !kept.contains(copy))
+                    .collect()
             }
             Err(error) if was_not_accepted(error) => claimed.paths,
             _ => Vec::new(),
@@ -483,9 +522,7 @@ impl Intake {
         &self,
         copies: Vec<String>,
         result: Result<DispatchResult, IntakeError>,
-        kept: impl FnOnce(
-            &mut dyn Iterator<Item = &OrchestrationV2DomainEvent>,
-        ) -> HashSet<String>,
+        kept: impl FnOnce(&mut dyn Iterator<Item = &OrchestrationV2DomainEvent>) -> HashSet<String>,
     ) -> Result<DispatchResult, IntakeError> {
         let unused = match &result {
             Ok(result) => {

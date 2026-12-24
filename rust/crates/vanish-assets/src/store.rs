@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 use std::fs;
 use std::io;
+use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
 use serde_json::Value;
@@ -11,6 +12,7 @@ use vanish_contracts::{
     ChatAttachment, ChatImageAttachment, PersistChatAttachmentsError, PersistChatAttachmentsInput,
     UploadChatImageAttachment,
 };
+use vanish_office::Format;
 use vanish_workspace::attachments::{
     Attachments, chat_stable_key, deterministic_attachment_id, file_extension, id_extension,
     id_thread_segment, image_extension, parse_base64_data_url,
@@ -196,7 +198,31 @@ fn claim_one(
             let _ = fs::remove_file(&to);
         }
     }
+    extract_text(&claim.final_path);
     Ok(claimed)
+}
+
+/// Writes the text of an Office document beside it, where the prompt looks for it.
+fn extract_text(path: &str) {
+    let Some(target) = extracted_text_path(path).filter(|target| !target.exists()) else {
+        return;
+    };
+    let document = Path::new(path);
+    if let Some(format) = Format::of(document)
+        && let Err(error) = vanish_office::write_text(document, format, &target)
+    {
+        tracing::warn!(%error, ?format, "an attachment has no text for the agent");
+    }
+}
+
+/// Where the text of a document is once it was extracted.
+#[must_use]
+pub fn extracted_text_path(path: &str) -> Option<PathBuf> {
+    Format::of(Path::new(path))?;
+    Attachments::storage_paths(path)
+        .into_iter()
+        .nth(1)
+        .map(PathBuf::from)
 }
 
 /// Copies each pending upload into the thread. The upload stays, for a retry, until it is swept.

@@ -49,18 +49,17 @@ export const configFields: Record<Provider, readonly ConfigField[]> = {
     {
       key: "authMethod",
       label: "Sign-in method",
-      description: "A Google account and Gemini Enterprise use your plan. An API key and Agent Platform are paid by use.",
+      description: "A Google account uses your plan. An API key and Agent Platform are paid by use.",
       control: "select",
       options: [
         { value: "oauth-personal", label: "Google account" },
-        { value: "oauth-business", label: "Gemini Enterprise" },
         { value: "gemini-api-key", label: "Gemini API key" },
         { value: "agent-platform", label: "Agent Platform (Vertex AI)" },
       ],
     },
     { key: "apiKey", label: "API key", description: "A Gemini or Vertex AI express key. Kept in the server's secret store.", placeholder: "Optional", control: "secret", visibleWhen: { key: "authMethod", values: ["gemini-api-key", "agent-platform"] } },
-    { key: "gcpProject", label: "GCP project", description: "Needed for Gemini Enterprise, and for Agent Platform without a key.", placeholder: "my-project-id", control: "text", visibleWhen: { key: "authMethod", values: ["oauth-business", "agent-platform"] } },
-    { key: "gcpLocation", label: "GCP location", description: "Region for Gemini Enterprise or Agent Platform.", placeholder: "us-central1", control: "text", visibleWhen: { key: "authMethod", values: ["oauth-business", "agent-platform"] } },
+    { key: "gcpProject", label: "GCP project", description: "Needed for Agent Platform without a key.", placeholder: "my-project-id", control: "text", visibleWhen: { key: "authMethod", values: ["agent-platform"] } },
+    { key: "gcpLocation", label: "GCP location", description: "Region for Agent Platform.", placeholder: "us-central1", control: "text", visibleWhen: { key: "authMethod", values: ["agent-platform"] } },
     { key: "binaryPath", label: "Program path", description: "Leave empty to find it automatically.", placeholder: "Automatic", control: "text" },
   ],
 };

@@ -676,3 +676,56 @@ fn pull_request_rows_link_to_github() {
         "{links:?}"
     );
 }
+
+/// The server restores files only in a worktree of the chat's own, from a snapshot it has.
+#[test]
+fn files_go_back_only_where_the_server_restores_them() {
+    const AT: &str = "2026-01-01T00:00:00.000Z";
+    let scope = |id: &str, repository: Option<&str>| {
+        json!({
+            "id": id, "threadId": "t", "runId": null, "nodeId": "n", "parentScopeId": null,
+            "providerThreadId": null, "kind": "root_run", "ordinalWithinParent": 0,
+            "advancesAppRunCount": true, "cwd": "/work", "repositoryPath": repository,
+            "createdAt": AT,
+        })
+    };
+    let snapshot = |scope: &str, turn: u64, run: Option<&str>, status: &str| {
+        json!({
+            "id": format!("{scope}-{turn}"), "threadId": "t", "scopeId": scope, "runId": run,
+            "nodeId": "n", "parentCheckpointId": null, "ordinalWithinScope": turn,
+            "appRunOrdinal": (scope == "root").then_some(turn), "ref": "r", "status": status,
+            "files": [], "capturedAt": AT,
+        })
+    };
+    let base = common::cases().0.swap_remove(0).projection;
+    let back = |worktree: Option<&str>, own: &str, repository: &[(u64, Option<&str>, &str)]| {
+        let mut projection = base.clone();
+        projection["thread"]["worktreePath"] = worktree.into();
+        projection["checkpointScopes"] = json!([scope("root", None), scope("repo", Some("/r"))]);
+        let more = repository.iter();
+        let more = more.map(|(turn, run, status)| snapshot("repo", *turn, *run, status));
+        let all = std::iter::once(snapshot("root", 1, Some("one"), own)).chain(more);
+        projection["checkpoints"] = all.collect();
+        let mut timeline = Timeline::new(Settings::default()).unwrap();
+        timeline.load_projection(&serde_json::from_value(projection).unwrap());
+        timeline.rewind_target(1).unwrap().files
+    };
+    let folder = Some("/work");
+    assert_eq!(back(folder, "ready", &[]), Some(RewindFiles::All));
+    assert_eq!(back(None, "ready", &[]), None);
+    assert_eq!(back(folder, "error", &[]), None);
+    assert_eq!(back(folder, "missing", &[]), None);
+
+    // The first snapshot from the target on: its own, or one from before a later run.
+    let repositories = Some(RewindFiles::Repositories);
+    let own = (1, Some("one"), "ready");
+    assert_eq!(back(folder, "missing", &[own]), repositories);
+    assert_eq!(back(None, "missing", &[own]), None);
+    assert_eq!(back(folder, "missing", &[(3, None, "ready")]), repositories);
+    assert_eq!(
+        back(folder, "missing", &[(3, Some("three"), "ready")]),
+        None
+    );
+    let lost = (2, Some("two"), "error");
+    assert_eq!(back(folder, "missing", &[lost, (3, None, "ready")]), None);
+}

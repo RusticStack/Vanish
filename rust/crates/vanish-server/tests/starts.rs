@@ -184,7 +184,10 @@ fn a_webhook_starts_a_chat_for_a_caller_who_only_knows_its_address() {
     let (hook, _) = path.rsplit_once('/').unwrap();
     let wrong = error(program.http("POST", &format!("{hook}/wrong"), ""));
     assert_eq!(wrong.0, 404);
-    assert_eq!(wrong, error(program.http("POST", "/api/hooks/nothing/wrong", "")));
+    assert_eq!(
+        wrong,
+        error(program.http("POST", "/api/hooks/nothing/wrong", ""))
+    );
     let large = error(program.http("POST", path, "Content-Length: 99000000\r\n"));
     assert_eq!(large.0, 413, "{large:?}");
     assert_eq!(program.http("GET", path, "").0, 403);
@@ -228,7 +231,10 @@ fn the_app_learns_what_stops_when_it_quits() {
     {
         command["threadId"] = json!("thread-one");
         command["commandId"] = json!(format!("command:pull-{number}"));
-        command.as_object_mut().unwrap().extend(pull.as_object().unwrap().clone());
+        command
+            .as_object_mut()
+            .unwrap()
+            .extend(pull.as_object().unwrap().clone());
         peer.call::<m::DispatchCommand>(command).unwrap();
     }
     peer.call::<m::ScheduledTasksUpsert>(json!({
@@ -250,7 +256,9 @@ fn the_app_learns_what_stops_when_it_quits() {
     }
     assert_eq!(effects(&peer), expected);
     phone.client.remove_server(phone.key.clone());
-    wait("the phone stays connected", || (effects(&peer)["devices"] == 0).then_some(()));
+    wait("the phone stays connected", || {
+        (effects(&peer)["devices"] == 0).then_some(())
+    });
     program.end();
 }
 

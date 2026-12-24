@@ -113,7 +113,11 @@ impl Program {
     /// One HTTP request; the status and everything after it.
     pub fn http(&self, method: &str, path: &str, headers: &str) -> (u16, String) {
         let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
-        let length = if headers.contains("Content-Length") { "" } else { "Content-Length: 0\r\n" };
+        let length = if headers.contains("Content-Length") {
+            ""
+        } else {
+            "Content-Length: 0\r\n"
+        };
         let request = format!(
             "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n{length}\
              Connection: close\r\n{headers}\r\n",
