@@ -38,6 +38,8 @@ enum Script {
     Refuse,
     Crash,
     CrashWithCommand,
+    /// Starts the turn and says nothing more.
+    Hang,
     /// Ends the turn as a recorded run ended.
     End(TerminalStatus),
 }
@@ -126,7 +128,11 @@ impl ProviderSession for FakeSession {
                     ProviderErrorKind::TurnStart,
                     "The model is not available.",
                 )),
-                Script::Answer | Script::Crash | Script::CrashWithCommand | Script::End(_) => {
+                Script::Answer
+                | Script::Crash
+                | Script::CrashWithCommand
+                | Script::Hang
+                | Script::End(_) => {
                     let running: Update = serde_json::from_value(self.running.clone())
                         .map_err(|error| {
                             ProviderError::new(ProviderErrorKind::Protocol, error.to_string())
@@ -222,6 +228,10 @@ async fn answer(
     let node_id = provider_turn.node_id.clone();
     let driver = turn.provider_thread.driver.clone();
     if updates.send(Ok(running)).await.is_err() {
+        return;
+    }
+    if matches!(script, Script::Hang) {
+        // The sender stays with the session; the stream stays open.
         return;
     }
     if let Script::End(status) = script {
@@ -685,6 +695,24 @@ async fn an_exit_records_the_lost_command_on_its_run_and_queues_a_continuation()
 }
 
 #[tokio::test]
+async fn an_instance_is_working_while_one_of_its_turns_runs() -> Outcome {
+    let setup = setup(Script::Hang, Duration::from_secs(600)).await?;
+    let instance = std::slice::from_ref(&setup.instance_id);
+    setup.open().await?;
+    assert!(!setup.sessions.are_working(instance).await);
+    setup.start().await?;
+    assert!(setup.sessions.are_working(instance).await);
+    assert!(!setup.sessions.are_working(&[]).await);
+    setup
+        .sessions
+        .close_instances(instance, "Provider sign-in changed.")
+        .await;
+    assert!(!setup.sessions.are_working(instance).await);
+    assert_eq!(setup.run_status().await?, OrchestrationV2RunStatus::Failed);
+    Ok(())
+}
+
+#[tokio::test]
 async fn detaching_and_shutting_down_close_the_session() -> Outcome {
     let setup = setup(Script::Answer, Duration::from_secs(600)).await?;
     setup.open().await?;
@@ -794,9 +822,9 @@ async fn recorded_run_endings_are_written_as_today() -> Outcome {
                 let events: Vec<Value> = publication
                     .events
                     .iter()
-                    .map(|stored| serde_json::to_value(stored).map(|mut value| {
-                        value.get_mut("event").map_or_else(|| value.clone(), Value::take)
-                    }))
+                    .map(|stored| {
+                        serde_json::to_value(stored).map(|mut value| value["event"].take())
+                    })
                     .collect::<Result<_, _>>()?;
                 seen.extend(events.iter().map(|event| event["type"].to_string()));
                 if events.iter().any(|event| {
