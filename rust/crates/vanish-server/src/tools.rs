@@ -12,7 +12,7 @@ use vanish_contracts::{
     ServerSettings, ThreadId,
 };
 use vanish_core::model::{BoxFuture, Error, SettingsSource as _};
-use vanish_core::sessions::mcp::{McpServer, McpSession, McpSessions};
+use vanish_core::sessions::mcp::{McpServer, McpSession, McpSessions, Reach};
 use vanish_core::store::reads;
 use vanish_db::rusqlite::Connection;
 use vanish_mcp::Mcp;
@@ -77,7 +77,7 @@ impl Tools {
             }
         }
         Some(McpSession {
-            endpoint: offer.endpoint.clone(),
+            reach: Reach::Http(offer.endpoint.clone()),
             authorization: Redacted::new(format!("Bearer {}", offer.mcp.tokens().issue(&origin))),
             // The door asks this of everybody but signed files.
             headers: vec![(vanish_http::APP_HEADER.to_owned(), "agent".to_owned())],

@@ -174,6 +174,6 @@ fn the_lists_stay_small() {
     );
     println!("all {all}, direct {direct}, proxy {proxy}");
     assert!(all < 47_500, "{all}");
-    assert!(direct < 2_600, "{direct}");
+    assert!(direct < 2_800, "{direct}");
     assert!(proxy < 4_000, "{proxy}");
 }

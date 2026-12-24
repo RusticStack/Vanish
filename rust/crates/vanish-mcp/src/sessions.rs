@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, OnceLock};
 
-use tokio::sync::watch;
+use tokio::sync::SetOnce;
 use vanish_contracts::{
     McpServerTransport, OrchestrationV2AppThread,
     OrchestrationV2DelegatedCompletionCohortDisposition as Disposition,
@@ -27,18 +27,10 @@ pub type StartupReport =
 /// The sessions' side of [`Mcp`]. The accounts need it before the tools exist, which need the
 /// accounts; so it starts empty and [`connect`](Self::connect) fills it. Sessions that open
 /// before, as those of turns that go on after a restart, wait for it.
+#[derive(Default)]
 pub struct ChatSessions {
-    mcp: watch::Sender<Option<Option<Arc<Mcp>>>>,
+    mcp: SetOnce<Option<Arc<Mcp>>>,
     report: OnceLock<Box<StartupReport>>,
-}
-
-impl Default for ChatSessions {
-    fn default() -> Self {
-        Self {
-            mcp: watch::Sender::new(None),
-            report: OnceLock::new(),
-        }
-    }
 }
 
 /// Whether a task the chat gave away still wakes it with its result.
@@ -114,15 +106,9 @@ fn user_tools(
 }
 
 impl ChatSessions {
-    /// Connects the sessions to the tools; with `None` they go without. Must be called once.
+    /// Connects the sessions to the tools; with `None` they go without. Only the first call counts.
     pub fn connect(&self, mcp: Option<Arc<Mcp>>) {
-        self.mcp.send_replace(Some(mcp));
-    }
-
-    async fn mcp(&self) -> Option<Arc<Mcp>> {
-        let mut connected = self.mcp.subscribe();
-        let mcp = connected.wait_for(Option::is_some).await.ok()?;
-        mcp.clone().flatten()
+        let _ = self.mcp.set(mcp);
     }
 
     /// Where starts of the user's servers are told. Only the first call counts.
@@ -131,7 +117,7 @@ impl ChatSessions {
     }
 
     async fn session(&self, thread_id: &ThreadId) -> Option<McpSession> {
-        let mcp = self.mcp().await?;
+        let mcp = self.mcp.wait().await.as_ref()?;
         let id = thread_id.clone();
         let thread = mcp
             .threads
@@ -153,7 +139,7 @@ impl ChatSessions {
             )
             .ok();
         let tools = match &settings {
-            Some(settings) => user_tools(&mcp, settings, &thread),
+            Some(settings) => user_tools(mcp, settings, &thread),
             None => UserTools {
                 // What the chat itself switched off stays off.
                 disabled_skills: UserTools::of(
@@ -207,7 +193,7 @@ impl McpSessions for ChatSessions {
     fn has_pending_wake<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, bool> {
         let id = thread_id.clone();
         Box::pin(async move {
-            let Some(mcp) = self.mcp().await else {
+            let Some(mcp) = self.mcp.wait().await else {
                 return false;
             };
             let waits = mcp

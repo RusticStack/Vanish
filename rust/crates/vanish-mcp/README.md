@@ -9,7 +9,10 @@ The tools Vanish gives to the agents of Claude Code, Codex and Antigravity, as o
   front of it must check the header `x-vanish-app` and refuse a browser's `Origin`.
 - Implement `host::Host`: what the tools need besides the other crates.
 - Make one `sessions::ChatSessions` before the provider accounts, give it to their bridges, and
-  `connect` it once the `Mcp` exists. `report_to` tells which of the user's servers did not start.
+  `connect` it once the `Mcp` exists; until then sessions wait. `report_to` tells which of the
+  user's servers did not start.
+- A server that listens on a Unix socket only (a computer reached over SSH) answers `Host::bridge`;
+  its programs then start `vanish mcp-bridge`, which is `bridge::run`.
 - `user_tools::list` answers the RPC method `tools.list`.
 
 ## How it works
@@ -28,6 +31,10 @@ The tools Vanish gives to the agents of Claude Code, Codex and Antigravity, as o
   `vanish_thread_wait` directly by a second registration (`x-vanish-direct-tools: 1`). Antigravity
   puts every tool it lists into the prompt, so it lists five and reaches the rest with
   `tool_search` and `tool_call` (`x-vanish-tool-exposure: deferred-proxy`).
+
+- The bridge passes each message on stdin to the socket and each answer to stdout. It keeps no
+  state, reads the chat's token from its environment, where other users cannot see it, and ends
+  with its input; calls that still wait are cancelled then.
 
 ## Later
 
@@ -50,7 +57,8 @@ agents (the gateway). `user_tools` hands these servers to the programs as they a
 `tests/calls.rs` makes every call again that `tests/record` made with the TypeScript server, over
 HTTP on a real database and repository, and compares answers and commands; then once more with every
 named request sent twice. `tests/catalog.rs` holds the texts to the originals and to a size.
-`tests/sessions.rs` checks what a program is told to connect to, and has a client of the official
-SDK, by hand:
+`tests/work.rs` covers secrets and the queue, which the recordings could not reach.
+`tests/sessions.rs` checks what a program is told to connect to and the bridge, and has a client of
+the official SDK, by hand:
 
     VANISH_MCP_SDK=<folder of @modelcontextprotocol/sdk> cargo test -p vanish-mcp --test sessions -- --ignored

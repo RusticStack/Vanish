@@ -117,8 +117,10 @@ async fn a_secret_reaches_the_agent_as_a_name() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_queued_message_can_be_read_changed_and_steered() {
     let world = World::of("threads", &json!({})).await;
+    let start = json!({ "threadId": "thread:a", "message": "Start", "clientRequestId": "start" });
+    call(&world, "vanish_thread_send", start).await;
     let queue = |action: &str, more: Value| {
-        let mut arguments = json!({ "action": action, "threadId": "thread:busy" });
+        let mut arguments = json!({ "action": action, "threadId": "thread:a" });
         for (key, value) in more.as_object().unwrap() {
             arguments[key] = value.clone();
         }
@@ -127,7 +129,7 @@ async fn a_queued_message_can_be_read_changed_and_steered() {
     let mut queued = Vec::new();
     for text in ["First", "Second"] {
         let sent = json!({
-            "threadId": "thread:busy", "message": text, "mode": "queue", "clientRequestId": text,
+            "threadId": "thread:a", "message": text, "mode": "queue", "clientRequestId": text,
         });
         let sent = call(&world, "vanish_thread_send", sent).await;
         queued.push(sent["runId"].as_str().unwrap().to_owned());
@@ -157,7 +159,7 @@ async fn a_queued_message_can_be_read_changed_and_steered() {
     .await;
 
     // As a scheduled task does.
-    let busy = ThreadId::new("thread:busy").unwrap();
+    let busy = ThreadId::new("thread:a").unwrap();
     let steer = CommandId::new("command:test:steer").unwrap();
     let run = RunId::new(queued[0].as_str()).unwrap();
     let steered = world.threads.steer_queued(&busy, steer, &run).await;

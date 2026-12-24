@@ -186,6 +186,12 @@ impl Call<'_> {
     }
 
     pub(super) async fn search_threads(&self, input: SearchInput) -> Answer {
+        if input.query.trim().encode_utf16().count() < 2 {
+            return Err(ToolError::Arguments(format!(
+                "Invalid parameters for tool '{}': Expected a value with a length of at least 2\n  at [\"query\"]",
+                self.tool.name
+            )));
+        }
         let caller = self.reads().await?;
         let project = self.project(&caller, input.project_id.as_ref());
         let limit = input.limit.unwrap_or(MATCHES);

@@ -40,6 +40,7 @@ use vanish_mcp::token::{Origin, Tokens};
 use vanish_mcp::{Mcp, Services};
 use vanish_projects::{Projects, Workspaces};
 use vanish_settings::settings::Settings;
+use vanish_setup::WorktreeSetups;
 use vanish_workflows::tasks::ScheduledTasks;
 use vanish_workflows::workflow::{self, Workflows};
 
@@ -171,7 +172,7 @@ impl World {
         });
         let services = Services {
             threads: threads.clone(),
-            launches: Launches::new(dispatcher, double.clone()),
+            launches: Launches::new(dispatcher, double.clone(), WorktreeSetups::default()),
             tasks: tasks.await.unwrap(),
             workflows: workflows.await.unwrap(),
             projects: projects.clone(),
@@ -281,10 +282,13 @@ impl World {
         })
     }
 
-    /// Every command that was handled, by id, with its type.
+    /// Every command that was accepted, in order, by id, with its type.
     pub async fn commands(&self) -> Vec<(String, String)> {
         let read = self.env.store.read(|conn| {
-            let mut statement = conn.prepare("SELECT command_id, type FROM receipts")?;
+            let mut statement = conn.prepare(
+                "SELECT command_id, type FROM receipts WHERE status = 'accepted'
+                 ORDER BY accepted_at, result_seq",
+            )?;
             let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
             Ok(rows.collect::<Result<Vec<_>, _>>()?)
         });

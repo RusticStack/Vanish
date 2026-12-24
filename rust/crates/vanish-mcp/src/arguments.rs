@@ -3,6 +3,7 @@
 
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
+use serde_path_to_error::Segment;
 
 use crate::catalog::Tool;
 use crate::error::ToolError;
@@ -120,8 +121,27 @@ pub fn decode<T: DeserializeOwned>(
     tool: &Tool,
     arguments: Map<String, Value>,
 ) -> Result<T, ToolError> {
-    serde_json::from_value(Value::Object(arguments))
-        .map_err(|error| invalid(tool, &error.to_string()))
+    let read = serde_path_to_error::deserialize(Value::Object(arguments));
+    read.map_err(|error| {
+        let steps: String = error
+            .path()
+            .iter()
+            .filter_map(|step| match step {
+                Segment::Seq { index } => Some(format!("[{index}]")),
+                Segment::Map { key } => Some(format!("[{}]", quoted(key))),
+                Segment::Enum { .. } | Segment::Unknown => None,
+            })
+            .collect();
+        let why = error.into_inner().to_string();
+        let mut letters = why.chars();
+        let first = letters.next().map(|letter| letter.to_ascii_uppercase());
+        let why: String = first.into_iter().chain(letters).collect();
+        if steps.is_empty() {
+            invalid(tool, &why)
+        } else {
+            invalid(tool, &format!("{why}\n  at {steps}"))
+        }
+    })
 }
 
 fn takes_null(schema: &Value) -> bool {

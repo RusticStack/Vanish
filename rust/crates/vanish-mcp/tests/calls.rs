@@ -17,8 +17,79 @@ use support::{World, each_text, placed, recorded};
 use vanish_core::testing::differences;
 use vanish_mcp::catalog::Catalog;
 
-/// Where this server answers differently on purpose: scenario, step, reason. The step still runs.
-const DIFFERENT: &[(&str, usize, &str)] = &[];
+/// Where this server answers differently on purpose: scenario, step, the differences by the start
+/// of their line, and the reason. Everything else of the step still has to be the same.
+const DIFFERENT: &[(&str, &[usize], &str, &str)] = &[
+    (
+        "protocol",
+        &[11],
+        "$",
+        "vanish-http refuses web pages itself",
+    ),
+    ("protocol", &[15], "$", "a call needs no session"),
+    (
+        "tasks",
+        &[25],
+        "$.answer.body.resultContextTransferId",
+        "vanish-core's reactions to commits do not run in this test",
+    ),
+    (
+        "read",
+        &[47, 48],
+        "$.answer.body.projects[0].",
+        "nor does the search for a project's other repositories",
+    ),
+    (
+        "read",
+        &[31],
+        "$.answer.body.message",
+        "a link of this chat's own computer is named as such",
+    ),
+    (
+        "requests",
+        &[16],
+        "$.answer.body.file",
+        "the test's own store",
+    ),
+    (
+        "launch",
+        &[14],
+        "$.answer.body.",
+        "a signed address with its time",
+    ),
+    (
+        "launch",
+        &[17, 18, 19],
+        "$",
+        "the recording had no Git worktrees",
+    ),
+    (
+        "claude",
+        &[12, 13, 14],
+        "$",
+        "a tool that is not listed says why instead of being unknown",
+    ),
+    ("limited", &[17], "$", "the same"),
+    ("read", &[68], "$", "the same"),
+];
+
+/// Said by a server that is linked to others or has clients with rights of their own.
+const LEFT_OUT: [&str; 4] = [
+    " Thread ids belong to one environment: for a thread on a linked one, find it with `vanish_environment_links` and pass its `environmentId` to a tool that takes one.",
+    " For linked calls, this limit is also capped by the link's approved access.",
+    " or a full-access client",
+    "Accepted arguments: environmentId, ",
+];
+
+/// The found differences that are not on purpose.
+fn unexpected(scenario: &str, step: usize, found: Vec<String>) -> Vec<String> {
+    let on_purpose = |line: &String| {
+        DIFFERENT.iter().any(|(of, steps, start, _)| {
+            *of == scenario && steps.contains(&step) && line.starts_with(start)
+        })
+    };
+    found.into_iter().filter(|line| !on_purpose(line)).collect()
+}
 
 /// What a call may wait at most, instead of the recorded time, which was not real.
 const SHORT_WAIT: u64 = 300;
@@ -26,6 +97,7 @@ const SHORT_WAIT: u64 = 300;
 /// Takes out what is random, and the times of calls whose recording had its own clock.
 struct Plain {
     root: String,
+    port: Regex,
     uuid: Regex,
     id: Regex,
     time: Regex,
@@ -35,6 +107,7 @@ impl Plain {
     fn new(world: &World) -> Self {
         Self {
             root: world.root.to_string_lossy().into_owned(),
+            port: Regex::new(r"127\.0\.0\.1:\d+").unwrap(),
             uuid: Regex::new("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
                 .unwrap(),
             id: Regex::new(r":[0-9A-Za-z]{22}\b").unwrap(),
@@ -50,6 +123,11 @@ impl Plain {
         if text.contains("<root>") {
             text = text.replace('\\', "/");
         }
+        for left_out in LEFT_OUT {
+            let kept = left_out.strip_suffix("environmentId, ").unwrap_or_default();
+            text = text.replace(left_out, kept);
+        }
+        let text = self.port.replace_all(&text, "127.0.0.1:<port>");
         let text = self.uuid.replace_all(&text, "<uuid>");
         let text = self.id.replace_all(&text, ":<id>");
         if times {
@@ -80,6 +158,16 @@ impl Plain {
     }
 }
 
+/// What the command that made this event is called here.
+fn project_command(event: &str) -> Option<&'static str> {
+    match event {
+        "project.created" => Some("project.create"),
+        "project.meta-updated" => Some("project.meta.update"),
+        "project.deleted" => Some("project.delete"),
+        _ => None,
+    }
+}
+
 /// The commands of a step in their order, each once, as id and type.
 fn commands(did: &Value, plain: &Plain, seen: &mut HashSet<String>) -> Vec<String> {
     let mut found = Vec::new();
@@ -91,6 +179,14 @@ fn commands(did: &Value, plain: &Plain, seen: &mut HashSet<String>) -> Vec<Strin
         {
             let kind = command["type"].as_str().unwrap_or("?");
             found.push(format!("{} {kind}", plain.text(id, true)));
+        }
+        for event in entry["events"].as_array().into_iter().flatten() {
+            let kind = project_command(event["type"].as_str().unwrap_or_default());
+            if let (Some(kind), Some(id)) = (kind, event["commandId"].as_str())
+                && seen.insert(id.to_owned())
+            {
+                found.push(format!("{} {kind}", plain.text(id, true)));
+            }
         }
         found.extend(commands(&entry["inner"], plain, seen));
     }
@@ -112,6 +208,7 @@ async fn replay(scenario: &str, twice: bool) {
     let plain = Plain::new(&world);
     let catalog = Catalog::load().unwrap();
     let mut callers: HashMap<String, String> = HashMap::new();
+    let mut projects: HashMap<String, String> = HashMap::new();
     let (mut seen, mut known) = (HashSet::new(), HashSet::new());
     let mut wrong: Vec<String> = Vec::new();
     for (at, step) in steps.iter().enumerate() {
@@ -173,11 +270,8 @@ async fn replay(scenario: &str, twice: bool) {
                     "instructions",
                 ];
                 let found = differences(&expected, &actual, &ignored);
-                if !found.is_empty()
-                    && !DIFFERENT
-                        .iter()
-                        .any(|(of, n, _)| *of == scenario && *n == at)
-                {
+                let found = unexpected(scenario, at, found);
+                if !found.is_empty() {
                     wrong.push(format!("{at} {}:\n  {}", step["note"], found.join("\n  ")));
                 }
             }
@@ -203,8 +297,13 @@ async fn replay(scenario: &str, twice: bool) {
                     names(&step["names"], ""),
                     names(&message["result"]["tools"], "name"),
                 );
+                let only = |these: &[String], others: &[String]| -> Vec<String> {
+                    let new = |name: &&String| !others.contains(name);
+                    these.iter().filter(new).cloned().collect()
+                };
                 if expected != actual {
-                    wrong.push(format!("{at} list {own:?}:\n  {expected:?}\n  {actual:?}"));
+                    let (gone, new) = (only(&expected, &actual), only(&actual, &expected));
+                    wrong.push(format!("{at} list {own:?}: gone {gone:?}, new {new:?}"));
                 }
             }
             "call" => {
@@ -215,8 +314,16 @@ async fn replay(scenario: &str, twice: bool) {
                     "vanish_thread_wait" | "delegate_task" | "request_secret"
                 );
                 if waits > 0 && can_wait {
-                    arguments["timeoutMs"] = json!(SHORT_WAIT);
+                    let least = if tool == "request_secret" { 1000 } else { 0 };
+                    arguments["timeoutMs"] = json!(SHORT_WAIT.max(least));
                 }
+                // The ids of new projects are random.
+                each_text(&mut arguments, &|text| {
+                    projects
+                        .get(text)
+                        .cloned()
+                        .unwrap_or_else(|| text.to_owned())
+                });
                 let token = token(step["as"].as_str().unwrap());
                 let reply = world.client.call(&token, &headers, tool, &arguments).await;
                 let message = reply.message();
@@ -238,11 +345,38 @@ async fn replay(scenario: &str, twice: bool) {
                     "answer": plain.answer(result, failed, waits == 0),
                     "commands": new(&mut known, world.commands().await),
                 });
-                let found = differences(&expected, &actual, &["machine"]);
-                let on_purpose = DIFFERENT
-                    .iter()
-                    .any(|(of, n, _)| *of == scenario && *n == at);
-                if !found.is_empty() && !on_purpose {
+                if tool == "tool_search" {
+                    // The tools that are gone made room for others; the texts are compared in
+                    // `tests/catalog.rs`.
+                    let names = |answer: &Value| -> Vec<String> {
+                        let tools = answer["answer"]["body"]["tools"].as_array();
+                        let name = |one: &Value| one["name"].as_str().map(str::to_owned);
+                        let mut names: Vec<String> =
+                            tools.into_iter().flatten().filter_map(name).collect();
+                        names.retain(|name| catalog.get(name).is_some());
+                        names
+                    };
+                    let (recorded, mut found) = (names(&expected), names(&actual));
+                    found.truncate(recorded.len());
+                    if recorded != found {
+                        wrong.push(format!("{at} {arguments}:\n  {recorded:?}\n  {found:?}"));
+                    }
+                    continue;
+                }
+                if tool == "vanish_project_create" {
+                    let id = |reply: &Value| {
+                        reply["structuredContent"]["id"].as_str().map(str::to_owned)
+                    };
+                    projects.extend(id(&step["reply"]).zip(id(result)));
+                }
+                let mut found = differences(&expected, &actual, &["machine"]);
+                if found.iter().any(|line| line.starts_with("$.commands")) {
+                    let lists = [&expected["commands"], &actual["commands"]];
+                    found.retain(|line| !line.starts_with("$.commands"));
+                    found.push(format!("$.commands: {}\n    {}", lists[0], lists[1]));
+                }
+                let found = unexpected(scenario, at, found);
+                if !found.is_empty() {
                     wrong.push(format!(
                         "{at} {tool} {arguments}:\n  {}",
                         found.join("\n  ")
