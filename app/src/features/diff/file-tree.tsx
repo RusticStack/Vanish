@@ -3,7 +3,7 @@ import { computed, signal, Text, untracked, View } from "nsh";
 import { Tree } from "nsh/base";
 import type { DiffHeader, PathItem } from "vanish-native";
 import { Button, cx, Icon, onPhone } from "../../ui";
-import { diffColors } from "../../shell/api";
+import { diffColors, DiffStat } from "../../shell/api";
 import type { Shown } from "./comparison";
 
 const marks: Record<DiffHeader["status"], { letter: string; label: string }> = {
@@ -38,9 +38,9 @@ export function FileTree(props: { shown: Shown; onOpen: (path: string) => void }
   };
   return (
     <View class="min-h-0 flex-1" role="region" accessibilityLabel="Changed files">
-      <View class="h-7 flex-row items-center gap-2 px-2">
-        <Text class="text-xs font-medium text-foreground">Files</Text>
-        <Text class="flex-1 text-xs text-muted-foreground">{props.shown.state().files}</Text>
+      <View class={cx("flex-row items-center gap-2", onPhone() ? "h-12 pl-4 pr-2" : "h-7 px-2")}>
+        <Text class={cx("font-medium text-foreground", onPhone() ? "text-sm" : "text-xs")}>Files</Text>
+        <Text class={cx("flex-1 text-muted-foreground", onPhone() ? "text-sm" : "text-xs")}>{props.shown.state().files}</Text>
         <If when={folders().length > 0}>
           <Button
             variant="ghost"
@@ -61,14 +61,16 @@ export function FileTree(props: { shown: Shown; onOpen: (path: string) => void }
         selected={selected()}
         itemClass={cx("group w-full flex-row items-center rounded-md px-1.5 hover:bg-accent selected:bg-accent focus-visible:ring-2 focus-visible:ring-ring", onPhone() ? "min-h-12" : "min-h-6")}
         renderItem={(entry) => {
-          const status = entry.folder ? null : (header(entry.id)?.status ?? "modified");
+          const file = entry.folder ? null : header(entry.id);
+          const status = entry.folder ? null : (file?.status ?? "modified");
           return (
-            <View class="min-w-0 flex-1 flex-row items-center gap-1.5" style={{ paddingLeft: entry.depth * 12 }}>
+            <View class={cx("min-w-0 flex-1 flex-row items-center", onPhone() ? "gap-3" : "gap-1.5")} style={{ paddingLeft: entry.depth * (onPhone() ? 20 : 12) }}>
               <If when={entry.folder} else={<View class="size-3" />}>
                 <Icon name="chevron-right" size="xs" class="group-aria-expanded:rotate-90" />
-                <Icon name="folder" size="sm" />
+                <Icon name="folder" size={onPhone() ? "md" : "sm"} />
               </If>
-              <Text class={cx("min-w-0 flex-1 truncate text-xs", status === "deleted" ? "text-muted-foreground line-through" : "text-foreground")}>{entry.label}</Text>
+              <Text class={cx("min-w-0 flex-1 truncate", onPhone() ? "text-base" : "text-xs", status === "deleted" ? "text-muted-foreground line-through" : "text-foreground")}>{entry.label}</Text>
+              {onPhone() && file ? <DiffStat added={file.added} deleted={file.deleted} size="xs" /> : null}
               <If when={status}>
                 {(now) => (
                   <Text class={cx("font-mono text-2xs", color(now()))} accessibilityLabel={marks[now()].label}>
