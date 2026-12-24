@@ -390,17 +390,6 @@ pub struct SubscribeDiscoveredLocalServersInput {
     pub configured_urls: Option<Vec<String>>,
 }
 
-tagged_union! {
-pub enum DeviceConfigureError: "_tag" {
-DeviceHostUnavailableError(DeviceHostUnavailableError) = Some("DeviceHostUnavailableError"),
-DevicePlatformUnavailableError(DevicePlatformUnavailableError) = Some("DevicePlatformUnavailableError"),
-DeviceNotFoundError(DeviceNotFoundError) = Some("DeviceNotFoundError"),
-DeviceBootError(DeviceBootError) = Some("DeviceBootError"),
-DeviceOperationError(DeviceOperationError) = Some("DeviceOperationError"),
-DeviceActionUnavailableError(DeviceActionUnavailableError) = Some("DeviceActionUnavailableError"),
-}
-}
-
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SubscribeServerConfigInput {

@@ -23,6 +23,7 @@ mod composer;
 mod computers;
 mod connections;
 mod dev_servers;
+mod device;
 mod editors;
 mod elsewhere;
 mod family;
@@ -101,6 +102,7 @@ fn native(registry: &mut Registry) {
     orca::register(registry);
     chat::register(registry);
     composer::register(registry);
+    device::register(registry);
     files::register(registry);
     git::register(registry);
     preview::register(registry);
