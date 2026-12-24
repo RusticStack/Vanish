@@ -13,10 +13,10 @@ use vanish_core::react::Reactors;
 use vanish_core::sessions::Sessions;
 use vanish_core::streams::{CoreStreams, Live};
 use vanish_git::checkpoint::Checkpoints;
-use vanish_workspace::identity::RepositoryIdentities;
 
 use crate::disk::Disk;
 use crate::host::records::{Clock, Records};
+use crate::repositories::Repositories;
 
 /// Wakes a parent with its finished tasks.
 struct Offers(Arc<Reactors>);
@@ -41,7 +41,7 @@ impl Core {
     pub(crate) fn new(
         records: &Records,
         disk: &Disk,
-        identities: Arc<RepositoryIdentities>,
+        repositories: Arc<Repositories>,
     ) -> Self {
         let clock = Arc::new(Clock);
         let env = Env {
@@ -68,7 +68,7 @@ impl Core {
             _offers: offers,
             streams: Arc::new(
                 CoreStreams::new(env.clone(), live).with_repository_identities(move |folder| {
-                    identities.resolve(folder, false).ok().flatten()
+                    repositories.known(folder)
                 }),
             ),
             sessions,

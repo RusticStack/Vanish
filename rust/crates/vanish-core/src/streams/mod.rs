@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use tokio::sync::watch;
 use vanish_contracts::lit;
 use vanish_contracts::{
     OrchestrationSearchThreadsError as SearchThreadsError,
@@ -54,6 +55,7 @@ pub struct CoreStreams {
     env: Env,
     live: Arc<Live>,
     identities: Arc<Identities>,
+    named: watch::Sender<()>,
 }
 
 /// What a request cannot be answered with.
@@ -96,10 +98,12 @@ impl CoreStreams {
             env,
             live,
             identities: Arc::new(|_: &str| None),
+            named: watch::Sender::new(()),
         }
     }
 
-    /// How project rows learn which repository a folder belongs to.
+    /// How project rows learn which repository a folder belongs to. Called while the database is
+    /// read, so it answers from memory.
     #[must_use]
     pub fn with_repository_identities(
         mut self,
@@ -110,6 +114,11 @@ impl CoreStreams {
     ) -> Self {
         self.identities = Arc::new(identities);
         self
+    }
+
+    /// Other repositories are known now: open shells get their projects again.
+    pub fn identities_changed(&self) {
+        self.named.send_replace(());
     }
 
     fn projection_exit(&self, thread_id: &ThreadId, message: String, error: &Error) -> Exit {
@@ -146,7 +155,7 @@ impl CoreStreams {
     async fn shell<O: Outlet>(&self, payload: &str, out: &mut O) -> Result<Exit, Failure> {
         let input = decoded(payload)?;
         let identities = Arc::clone(&self.identities);
-        match shell::subscribe(&self.env.store, identities, input, out).await {
+        match shell::subscribe(&self.env.store, identities, self.named.subscribe(), input, out).await {
             Ok(()) | Err(Stop::Gone) => Ok(Exit::void()),
             Err(stop) => {
                 let error = match stop {
