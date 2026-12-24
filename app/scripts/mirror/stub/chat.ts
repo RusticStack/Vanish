@@ -445,6 +445,10 @@ export interface ChatPromptContext {
   quote?: ChatQuote | null;
 }
 export interface ChatQuote { server: string | null; thread: string; message: string; text: string; before: string; after: string; comment: string | null }
+export interface ChatCopied { text: string; html: string }
+export interface ChatCitation { environmentId: string; threadId: string; messageId: string; text: string; start: number; end: number; prefix: string; suffix: string }
+export interface ChatReported { threadId: string; environmentId?: string | null; title: string }
+export interface ChatReply { id: string; label: string; itemId: string; citation: ChatCitation; subagents: (ChatReported)[] }
 export interface ChatMark {
   key: string;
   text: string;
@@ -744,6 +748,17 @@ export class ChatFeed {
     return marked === text ? null : marked;
   }
   quote(_address: string): ChatQuote | null { return null; }
+  /** Null: copied as it is shown. */
+  copied(_text: string, _selected: string, _near: number | null, _math: boolean): ChatCopied | null { return null; }
+  cite(message: string, _text: string, selected: string, _near: number | null): string | null {
+    return `[Assistant quote](vanish-citation://v1/stub/queue/${encodeURIComponent(message)}?${["text=" + encodeURIComponent(selected), "start=0", "end=" + selected.length, "prefix=", "suffix="].join("&")})`;
+  }
+  reply(message: string): ChatReply | null {
+    const text = this.text(message)?.slice(0, 300);
+    if (!text) return null;
+    const citation = { environmentId: "stub", threadId: "queue", messageId: message, text, start: 0, end: text.length, prefix: "", suffix: "" };
+    return { id: `response_${message.replace(/[^a-z0-9_-]+/gi, "-")}`, label: text.replace(/\s+/g, " ").slice(0, 64), itemId: message, citation, subagents: [] };
+  }
   linkedChat(_address: string): ChatLinked | null { return null; }
   async signIn(_name: string, _place: string): Promise<string | null> { return "https://example.com/approve"; }
   async finishSignIn(_name: string, _place: string, _address: string) {}
@@ -838,6 +853,7 @@ const agent = (id: string, title: string, rest: Partial<ChatAgent>): ChatAgent =
 function events(): ChatRow[] {
   const long = Array.from({ length: 30 }, (_, line) => `Line ${line + 1} of a long message that somebody pasted from a log file.`).join("\n");
   const bodies: ChatRowBody[] = [
+    { kind: "agents", data: { group: "failed", hidden: 0, open: true, agents: [agent("a5", "Update the docs", { state: "failed", detail: "The page does not exist." })] } },
     prompt("p-long", long),
     prompt("p-files", "Look at these.", { files: [{ id: "f1", name: "screenshot.png", mime: "image/png", kind: "image", size: "PNG · 1.2 MB" }, { id: "f2", name: "error-report-of-last-night.pdf", mime: "application/pdf", kind: "file", size: "PDF · 340 KB" }], modelSwitch: "Switched to Claude Opus 5.5" }),
     prompt("p-contexts", "Why does [Terminal 1 lines 3 to 5](vanish-context://v1/terminal/c1) fail since [queue.rs](vanish-context://v1/mention/c2)? See [Seed the database](vanish-context://v1/thread/c4) and [an old excerpt](vanish-context://v1/terminal/gone).", {
@@ -864,7 +880,6 @@ function events(): ChatRow[] {
       agent("a1", "Read the old parser", { detail: "Reading src/parser.rs" }),
       agent("a2", "Port the tests", { needs: "Needs approval" }),
       agent("a3", "Measure the start", { provider: "codex", state: "completed", detail: "412 ms before, 38 ms after", endedAt: Date.now() }),
-      agent("a4", "Update the docs", { state: "failed", detail: "The page does not exist." }),
     ] } },
     { kind: "images", data: { images: [{ path: "C:/work/harbor-api/shots/before.png", pending: false, width: 800, height: 600 }, { path: "C:/work/harbor-api/shots/after.png", pending: false, width: 800, height: 600 }] } },
     marker("minimize-2", "Context compacted", { detail: "182k → 24k tokens" }),

@@ -95,8 +95,8 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
   const width = signal(0);
   const height = signal(0);
   let area: ViewRef | null = null;
-  const selected = selection(view, () => area);
   const inside = focusWithin();
+  const selected = selection(view, () => area, inside.focused);
   if (!view.embedded) registerRegion("chat", () => area?.focus(), inside.focused);
   readWhileSeen(chat);
   const scrollKeys = { pageup: () => position()?.page(-1), pagedown: () => position()?.page(1), home: () => position()?.toStart(), end: () => position()?.toEnd() };

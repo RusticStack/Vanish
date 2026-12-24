@@ -56,7 +56,7 @@ test("a command shows its output and its exit code", async () => {
   // The stand-in shows each line of work by itself.
   const group = "role:button[/^Changed 1 file and ran 1 command/]";
   if (app.shows(group)) await app.press(group);
-  await app.press("role:button[/^bun test/]");
+  await app.press("role:button[/^(Ran )?bun test/]");
   await app.waitFor("exit 1");
   await app.waitFor("text:/expected 100, got 101/");
 });
@@ -141,6 +141,7 @@ test("a chat opens at the last message when the settings say so", async () => {
 test("files and what was attached are chips in the text", async () => {
   const app = await chat("Add rate limits to the public routes");
   await app.wheel("label:Conversation", { y: -6000 });
+  await app.wheel("label:Conversation", { y: 300 });
   await app.press("role:button[Terminal excerpt, Terminal 1 lines 3 to 5. Show details]");
   await app.waitFor("Lines 3–5");
   await app.keyboard.press("escape");
