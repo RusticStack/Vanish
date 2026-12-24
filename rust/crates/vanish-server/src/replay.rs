@@ -26,6 +26,7 @@ use vanish_core::model::{
 use vanish_core::sessions::bridge::{
     Failure, ItemPositions, TextItem, TextKind, TurnScope, provider_failure, strong_ref, terminal,
 };
+use vanish_providers::replay::Scene;
 use vanish_settings::settings::Settings;
 
 pub(crate) const ENV: &str = "VANISH_REPLAY";
@@ -68,35 +69,13 @@ fn record<T: DeserializeOwned>(value: Value) -> ProviderResult<T> {
     serde_json::from_value(value).map_err(protocol)
 }
 
-/// As the list of accounts shows it.
-pub(crate) fn status(checked_at: &str) -> Value {
-    let models: Vec<Value> = MODELS
-        .iter()
-        .map(|(slug, name)| {
-            json!({
-                "slug": slug,
-                "name": name,
-                "isCustom": false,
-                "capabilities": { "optionDescriptors": [] },
-            })
-        })
-        .collect();
-    json!({
-        "instanceId": ID,
-        "driver": ID,
-        "displayName": NAME,
-        "continuation": { "groupKey": format!("{ID}:{ID}") },
-        "supportsTextGeneration": false,
-        "enabled": true,
-        "installed": true,
-        "version": null,
-        "status": "ready",
-        "auth": { "status": "authenticated" },
-        "checkedAt": checked_at,
-        "models": models,
-        "slashCommands": [],
-        "skills": [],
-    })
+/// What the list of models shows.
+pub(crate) fn scenes() -> Vec<Scene> {
+    let scene = |(id, name): &(&str, &str)| Scene {
+        id: (*id).to_owned(),
+        name: (*name).to_owned(),
+    };
+    MODELS.iter().map(scene).collect()
 }
 
 pub(crate) struct Replay {

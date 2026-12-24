@@ -4,22 +4,22 @@
 
 pub mod acp;
 pub mod attachments;
+mod batch;
 pub mod bridge;
 pub mod claude;
 pub mod codex;
-pub mod instructions;
-mod batch;
 mod ingest;
+pub mod instructions;
+pub mod mcp;
+pub mod notification;
 pub(crate) mod orphans;
+pub mod presentation;
 mod pump;
 mod release;
 mod run;
 mod shared;
 mod stall;
 mod trim;
-pub mod mcp;
-pub mod notification;
-pub mod presentation;
 pub mod replay;
 
 use std::collections::BTreeMap;
@@ -96,7 +96,8 @@ pub struct Sessions {
     shared: Arc<Shared>,
     adapters: RwLock<Adapters>,
     runtime_modes: OnceLock<RuntimeModes>,
-    continuations: Mutex<Option<mpsc::UnboundedReceiver<(ProviderDriverKind, ContinuationRequest)>>>,
+    continuations:
+        Mutex<Option<mpsc::UnboundedReceiver<(ProviderDriverKind, ContinuationRequest)>>>,
 }
 
 fn key(session_id: &ProviderSessionId, thread_id: &ThreadId) -> Key {
@@ -163,7 +164,10 @@ impl Sessions {
     /// open keep the adapter they were opened with: [`Self::close_instances`] ends those of a
     /// changed or removed instance.
     pub fn use_adapters(&self, adapters: Vec<Arc<dyn ProviderAdapter>>) {
-        let mut held = self.adapters.write().unwrap_or_else(PoisonError::into_inner);
+        let mut held = self
+            .adapters
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
         *held = by_instance(adapters);
     }
 
@@ -205,7 +209,11 @@ impl Sessions {
     pub async fn are_working(&self, instance_ids: &[ProviderInstanceId]) -> bool {
         let open: Vec<(Arc<dyn ProviderSession>, mpsc::UnboundedSender<Command>)> = {
             let registry = self.shared.registry();
-            if registry.opening.values().any(|id| instance_ids.contains(id)) {
+            if registry
+                .opening
+                .values()
+                .any(|id| instance_ids.contains(id))
+            {
                 return true;
             }
             registry
@@ -276,20 +284,25 @@ impl Sessions {
                 (id.clone(), facts)
             })
             .collect();
-        let open: Vec<(ProviderSessionId, ProviderDriverKind, Box<_>, Arc<dyn ProviderSession>)> =
-            self.shared
-                .registry()
-                .sessions
-                .iter()
-                .map(|(key, entry)| {
-                    (
-                        key.0.clone(),
-                        entry.driver.clone(),
-                        entry.record.clone(),
-                        Arc::clone(&entry.session),
-                    )
-                })
-                .collect();
+        let open: Vec<(
+            ProviderSessionId,
+            ProviderDriverKind,
+            Box<_>,
+            Arc<dyn ProviderSession>,
+        )> = self
+            .shared
+            .registry()
+            .sessions
+            .iter()
+            .map(|(key, entry)| {
+                (
+                    key.0.clone(),
+                    entry.driver.clone(),
+                    entry.record.clone(),
+                    Arc::clone(&entry.session),
+                )
+            })
+            .collect();
         let mut sessions: BTreeMap<ProviderSessionId, SessionFacts> = BTreeMap::new();
         for (session_id, driver, record, session) in open {
             // A probe that does not answer counts as work.
@@ -300,16 +313,14 @@ impl Sessions {
                 .await
                 .ok()
                 .flatten();
-            let facts = sessions
-                .entry(session_id)
-                .or_insert_with(|| SessionFacts {
-                    provider_session: record,
-                    background_tasks_end_with_process: session.background_tasks_end_with_process(),
-                    idle_timeout: session.idle_timeout(),
-                    running_detached_command: None,
-                    has_background_work: false,
-                    reports_steer_acceptance: matches!(driver.as_str(), "claudeAgent" | "codex"),
-                });
+            let facts = sessions.entry(session_id).or_insert_with(|| SessionFacts {
+                provider_session: record,
+                background_tasks_end_with_process: session.background_tasks_end_with_process(),
+                idle_timeout: session.idle_timeout(),
+                running_detached_command: None,
+                has_background_work: false,
+                reports_steer_acceptance: matches!(driver.as_str(), "claudeAgent" | "codex"),
+            });
             facts.has_background_work |= working;
             facts.running_detached_command = facts.running_detached_command.max(detached);
         }
@@ -343,7 +354,10 @@ impl Sessions {
         let key = key(&request.provider_session_id, &request.thread_id);
         let _lock = self.shared.lock(key.clone()).await;
         let _opening = self.shared.opening(key.clone(), instance_id.clone());
-        if let Some(open) = self.reusable(&key, instance_id, adapter.driver(), &request).await? {
+        if let Some(open) = self
+            .reusable(&key, instance_id, adapter.driver(), &request)
+            .await?
+        {
             return Ok(open);
         }
         let native = (request.provider_thread.as_deref())
@@ -385,7 +399,13 @@ impl Sessions {
             // The first turn opened a copy of the imported session: later turns resume it.
             let driver = adapter.driver().clone();
             if let Err(error) = self
-                .record_fork(&session_id, instance_id, &thread_id, driver, &provider_thread)
+                .record_fork(
+                    &session_id,
+                    instance_id,
+                    &thread_id,
+                    driver,
+                    &provider_thread,
+                )
                 .await
             {
                 let _ = session.close().await;
@@ -406,6 +426,7 @@ impl Sessions {
                 holds: Arc::new(()),
             },
         );
+        self.shared.attach(&key);
         let pump = Pump::new(
             Arc::clone(&self.shared),
             key,
@@ -718,7 +739,9 @@ impl Sessions {
             .map(|(_, entry)| Arc::clone(&entry.session))
             .collect();
         for session in asking {
-            session.release_continuation(provider_thread_id.clone()).await;
+            session
+                .release_continuation(provider_thread_id.clone())
+                .await;
         }
     }
 

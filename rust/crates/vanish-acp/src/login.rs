@@ -225,7 +225,10 @@ pub async fn logout(launch: &Launch) -> Result<(), Error> {
     let (mut writer, mut incoming) = rpc::connect(spawned.stdout, spawned.stdin);
     let failed = || Error::Transport("Antigravity sign-out failed. Try again.".into());
     let work = async {
-        let mut id = writer.request("initialize", initialize_params(&ClientInfo::default(), true))?;
+        let mut id = writer.request(
+            "initialize",
+            initialize_params(&ClientInfo::default(), true),
+        )?;
         let mut initialized = false;
         loop {
             match incoming.recv().await {
