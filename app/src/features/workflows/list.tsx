@@ -214,7 +214,7 @@ export function ListPane(props: {
           testID="workflow-list"
           empty={<Text class="px-3 py-8 text-center text-xs text-muted-foreground">{nothing()}</Text>}
         >
-          {(key) => <Row row={props.list.rows.row(key())} now={now()} current={props.current === key()} onPick={() => props.onPick(untracked(key))} />}
+          {(key) => <If when={props.list.rows.row(key())}>{(row) => <Row row={row()} now={now()} current={props.current === key()} onPick={() => props.onPick(untracked(key))} />}</If>}
         </List>
       </If>
       <View class="shrink-0 flex-row items-center gap-3 border-t border-border px-3 py-1.5">

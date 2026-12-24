@@ -156,16 +156,20 @@ export function Timeline(props: {
       }
     >
       {(key, index) => (
-        <Line
-          server={props.server}
-          line={props.story.lines.row(key())}
-          now={props.now}
-          first={index() === 0}
-          last={props.ended && index() === keys().length - 1}
-          picked={props.picked === key()}
-          current={props.current === key()}
-          onPick={() => props.onPick(key())}
-        />
+        <If when={props.story.lines.row(key())}>
+          {(line) => (
+            <Line
+              server={props.server}
+              line={line()}
+              now={props.now}
+              first={index() === 0}
+              last={props.ended && index() === keys().length - 1}
+              picked={props.picked === key()}
+              current={props.current === key()}
+              onPick={() => props.onPick(key())}
+            />
+          )}
+        </If>
       )}
     </List>
   );

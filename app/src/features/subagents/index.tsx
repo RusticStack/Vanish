@@ -176,14 +176,15 @@ function Tab(props: { chat: ChatRef }) {
     <View class="min-h-0 flex-1">
       <If when={agents.rows.keys().length > 0} else={<Nothing agents={agents} />}>
         <List each={agents.rows.keys()} keyExtractor={(key) => key} estimatedItemSize={48} class="min-h-0 flex-1" contentClass="p-1.5" accessibilityLabel="Subagents">
-          {(key) => {
-            const row = () => agents.rows.row(key());
-            return (
-              <If when={row().kind === "phase"} else={<Agent server={chat.server} row={row()} agents={agents} />}>
-                <Phase row={row()} agents={agents} />
-              </If>
-            );
-          }}
+          {(key) => (
+            <If when={agents.rows.row(key())}>
+              {(row) => (
+                <If when={row().kind === "phase"} else={<Agent server={chat.server} row={row()} agents={agents} />}>
+                  <Phase row={row()} agents={agents} />
+                </If>
+              )}
+            </If>
+          )}
         </List>
         <If when={agents.failed()}>
           <View class="flex-row items-center gap-2 border-t border-border px-3 py-1.5">

@@ -38,6 +38,8 @@ const steps = {
     for (const key of [...names.keys()]) if (key !== "k0" && key !== "k1") names.delete(key);
     post({ splices: [{ at: 0, removed: 2001, keys: ["k0", "k1"] }] });
   },
+  "Lose the last": () => names.delete("k1999"),
+  "Tell it": () => post({ splices: [{ at: 1999, removed: 1, keys: [] }] }),
   Clear: () => {
     names.clear();
     post({ splices: [{ at: 0, removed: 2, keys: [] }] });
@@ -58,7 +60,7 @@ mount(() => (
     </View>
     <Text class="text-foreground">{`${reads()} reads`}</Text>
     <List each={list.keys()} class="flex-1">
-      {(key) => <Text class="h-6 text-foreground">{list.row(key()).name}</Text>}
+      {(key) => <If when={list.row(key())}>{(row) => <Text class="h-6 text-foreground">{row().name}</Text>}</If>}
     </List>
   </View>
 ));

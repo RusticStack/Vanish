@@ -16,6 +16,16 @@ test("only the rows on screen are read, and then only the one that changed", asy
   expect(await reads(app)).toBe(before + 1);
 });
 
+test("a row that left before it was ever drawn shows nothing until its key goes too", async () => {
+  const app = await open("../fixtures/live-list.tsx", { platform: "windows", width: 900, height: 500 });
+  await app.press("role:button[Lose the last]");
+  await app.wheel("Row 5", { y: 100_000 });
+  await app.waitFor("Row 1998");
+  expect(app.shows("Row 1999")).toBe(false);
+  await app.press("role:button[Tell it]");
+  expect(app.shows("Row 1998")).toBe(true);
+});
+
 test("rows that come, move and go are drawn where they belong", async () => {
   const app = await open("../fixtures/live-list.tsx", { platform: "windows", width: 900, height: 500 });
   await app.press("role:button[Insert]");

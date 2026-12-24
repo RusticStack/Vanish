@@ -10,8 +10,11 @@ type Listen<T> = (listener: (value: T) => void) => () => void;
 export interface LiveList<R> {
   /** Every key in order: give it to `List`, which moves the cells of rows that move. */
   keys(): readonly string[];
-  /** The row of a key taken from `keys()`. Changes redraw only what reads this row. */
-  row(key: string): R;
+  /**
+   * The row of a key taken from `keys()`. Changes redraw only what reads this row. None when the row left before it was
+   * ever read: the change that takes its key away is on its way.
+   */
+  row(key: string): R | undefined;
   /** The row under any key, or undefined when the list has none. */
   find(key: string): R | undefined;
 }
@@ -100,7 +103,7 @@ export function liveList<R>(source: { keys(): string[]; row(key: string): R | nu
 
   return {
     keys,
-    row: (key) => read(key).row as R,
+    row: (key) => read(key).row,
     find: (key) => {
       const entry = read(key);
       return entry.gone ? undefined : entry.row;
