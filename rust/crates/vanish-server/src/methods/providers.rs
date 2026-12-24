@@ -63,6 +63,9 @@ pub(crate) fn open(paths: &DataPaths, home: &Path, settings: &Settings, replay: 
         Arc::default()
     });
     let mut env = vanish_providers::env::inherited();
+    if let Some(options) = vanish_orca::ScanOptions::for_this_user() {
+        env = vanish_orca::clean_environment(env, &options.orca_data);
+    }
     vanish_providers::env::add_vendor_folders(&mut env);
     let folder = paths.state_dir.join("providers");
     let options = Options {

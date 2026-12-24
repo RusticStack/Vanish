@@ -157,6 +157,8 @@ pub(crate) struct Server {
     pub(crate) asked_to_end: Notify,
     pub(crate) scheduled: ScheduledTasks,
     pub(crate) workflows: Workflows,
+    /// Held by the import from Orca that runs.
+    pub(crate) orca: tokio::sync::Mutex<()>,
     /// Work that belongs to no request. It ends when `stop` says so.
     pub(crate) tasks: TaskTracker,
     pub(crate) stop: CancellationToken,
@@ -519,6 +521,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         asked_to_end: Notify::new(),
         scheduled,
         workflows,
+        orca: tokio::sync::Mutex::default(),
         tasks: TaskTracker::new(),
         stop,
         effects,
