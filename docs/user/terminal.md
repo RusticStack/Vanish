@@ -1,42 +1,34 @@
 # Terminal
 
-T3 Code includes integrated terminals running on the environment's host machine, with persistent scrollback across reconnects.
+`Ctrl+J` opens a terminal below the chat, in the folder the chat works in. You can also open terminals in the panel on the right.
 
-## Choose a shell
+| Keys, while a terminal has the focus | |
+| --- | --- |
+| `Ctrl+N` | New terminal |
+| `Ctrl+D` | Split to the right |
+| `Ctrl+Shift+D` | Split downwards |
+| `Ctrl+Alt+[` and `Ctrl+Alt+]` | Previous and next terminal |
+| `Ctrl+W` | Close |
 
-Set `T3CODE_TERMINAL_SHELL` in the T3 server's environment to an executable name or full path (no quotes or arguments) to override the platform default shell for new terminals. This does not affect agent commands or project setup/settle scripts.
+Closing a terminal stops what runs in it. To give the agent something from a terminal, select it, right-click and choose **Add to chat**. A command in an answer can be run with **Run in terminal**.
 
-Example for Git Bash on Windows (PowerShell, then fully quit and reopen T3 Code):
+On Windows, Vanish uses PowerShell 7 when it is installed, otherwise Windows PowerShell. On Linux it uses the shell in your `SHELL` variable. To use another program, set the environment variable `VANISH_TERMINAL_SHELL` to its path. See [Command line](command-line.md).
 
-```powershell
-[Environment]::SetEnvironmentVariable('T3CODE_TERMINAL_SHELL', 'C:\Program Files\Git\bin\bash.exe', 'User')
-```
+## Project actions
 
-> Note: Use `bin\bash.exe`, not `git-bash.exe`. Remove with `$null` to restore the default.
+An action is a command you run often in a project, such as starting the dev server or the tests. Add one with **Add project script** in the chat's panel, or in **Settings → Projects** under **Actions**. Run it from the chat's panel or the command palette, or give it a [shortcut](keyboard.md).
 
-## Links that open a browser
+An action can also run without you:
 
-When a command in a terminal on a Linux host opens a web page, such as `gh auth login --web` or a dev server's `--open`:
+- **Run by itself when a worktree is created** is for things like installing packages. With **Wait for it to finish before the agent starts**, the agent begins only after it.
+- **Run in the thread's worktree when the thread settles** is for cleaning up.
 
-- **Desktop app on that host**: the page follows **Open links in** (**Settings → Browser**), which picks your default browser (the default) or a new tab in the thread's built-in browser.
-- **Other hosts**, such as a server started with `t3` on a headless or remote machine: the page opens as a new tab in the thread's built-in browser, so you see it on web.
+Only one action of a project can do each of these.
 
-Pages that aren't `http` or `https`, such as local files, open in the host's default browser. T3 Code also prints the URL in the terminal, unless the command hides that output, so you can open it yourself if no page appears.
+**Default actions** apply to every project that has no list of its own. A project can also bring actions in its [project file](project-file.md).
 
-A `BROWSER` you set is kept, even an empty one. You can set it in your shell profile, in the environment that launches T3 Code, or in a provider instance's environment. If a provider instance removes `BROWSER`, it stays removed. Not available on Windows or macOS, or when the T3 Code data folder path has spaces or quotes. There, commands open pages as before.
+Actions get two environment variables: `VANISH_PROJECT_ROOT` is the project's folder, and `VANISH_WORKTREE_PATH` is the chat's worktree when it has one.
 
-## Scrollback and navigation
+## Dev servers
 
-Each terminal retains up to **5,000 lines** and **8 MiB** of scrollback on the server.
-
-| Action                     | macOS                              | Windows / Linux                              |
-| -------------------------- | ---------------------------------- | -------------------------------------------- |
-| Scroll page up/down        | `Shift+PageUp` / `Shift+PageDown`  | `Shift+PageUp` / `Shift+PageDown`            |
-| Jump to start / latest     | `Cmd+Shift+Home` / `Cmd+Shift+End` | `Ctrl+Shift+Home` / `Ctrl+Shift+End`         |
-| Select all retained output | `Cmd+A`                            | `Ctrl+Shift+A` (`Ctrl+A` stays shell home)   |
-| Paste                      | `Cmd+V`                            | `Ctrl+V` on Windows, `Ctrl+Shift+V` on Linux |
-| Next / previous terminal   | `Cmd+Shift+]` / `Cmd+Shift+[`      | `Ctrl+Alt+]` / `Ctrl+Alt+[`                  |
-
-## fish shell
-
-T3 Code launches `fish` with `no-query-term` to avoid startup delays, which overrides universal `fish_features`. To keep custom flags or re-enable `query-term`, export `fish_features` in the environment that launches T3 Code.
+When a terminal of the chat starts a server, **Servers** in the chat's panel lists it, such as `localhost:5173`. Click it to open the page in the [built-in browser](browser.md), or choose **Open in browser** or **Stop**. On Windows, servers that the agent started itself are not listed.

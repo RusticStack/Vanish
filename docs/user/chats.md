@@ -1,0 +1,66 @@
+# Chats
+
+## Start a chat
+
+Press `Ctrl+N`. A new chat takes the project of the one you were in. Before the first message, choose:
+
+- **Model** and how much it thinks.
+- **Permissions**: see below.
+- **Build** or **Plan**. In Plan the agent writes a plan and waits for your word before it does the work.
+- **Workspace**: **Current checkout** works in the project's folder. **New worktree** gives the chat its own copy on its own branch, so that chats do not disturb each other. **Previous worktree** goes on in one you used before. The workspace is fixed once the chat has begun.
+- **Branch**: where a new worktree starts. **Start from remote** takes the newest commit from the remote.
+- **Repositories**: in a project with several repositories, those the new worktree gets.
+- **Run on**: the computer, when you use more than one.
+
+`Ctrl+Enter` starts the chat in the background, so that you can write the next one.
+
+## Permissions
+
+| Mode | What the agent may do |
+| --- | --- |
+| **Supervised** | Asks before commands and file changes. |
+| **Auto-accept edits** | Changes files, asks before other actions. |
+| **Auto** | The agent approves routine actions and asks about others. |
+| **Full access** | Runs commands and changes files without asking. |
+
+Set the mode for new chats in **Settings → Threads → Permissions**. It starts as Supervised.
+
+## Write a message
+
+- `@` names a file, a folder or another chat.
+- `$` names a skill of the agent.
+- `/` lists commands: those of the agent, such as `/compact`, and those of Vanish.
+- Paste, drop or attach files up to 50 MB each. A long text you paste becomes an attachment.
+- `Ctrl+S` puts a message you have not sent aside. You can take it back in any chat.
+
+| Command | What it does |
+| --- | --- |
+| `/model` | Change the model. |
+| `/side` or `/btw` | Ask something in a side chat. |
+| `/fork` | Continue in a new chat from the last answer. |
+| `/clear` | Start the agent afresh. The earlier messages stay visible to you. |
+| `/secret` | Give the agent a key without writing it in the chat. See [Secrets and tools](secrets-and-tools.md). |
+
+## While the agent works
+
+A message you send now either waits for the turn to end (**Queue**) or goes into the running turn (**Steer**). Choose the usual way in **Settings → Chat → Follow-up behavior**. `Ctrl+Enter` sends the other way. You can move, edit, remove or send a waiting message now. `Esc` stops the agent when the message field is empty.
+
+When the agent needs an approval, press the number of your answer, or write what it should do instead. Questions work the same way: choose an answer or write your own.
+
+When a plan is ready, press **Implement** or **Implement in a new chat**, or write what to change in it.
+
+## Go back
+
+**Edit from here** on one of your messages goes back to before it, and your text returns to the message field. **Revert and keep changes** leaves the files alone. **Revert files too** puts them back as they were, which also undoes your own edits.
+
+**Fork from this response** starts a new chat from that point and leaves this one as it is.
+
+## Side chats and subagents
+
+A side chat knows what the chat is about but does not disturb it. Select text in an answer and choose **Ask in side chat**, or type `/side`. **Add to chat** brings the result back.
+
+Agents can start helpers of their own. The **Subagents** panel shows what each one does.
+
+## Another model or account
+
+Change the model in the message field at any time. The next message uses it. This also works between Claude, Codex and Antigravity: the new agent gets what was said so far, shortened when it is long.

@@ -5,7 +5,7 @@ import { Live } from "vanish-native";
 
 const LONG = { timeout: 30_000 };
 const SITE = "localhost:47632";
-const SHOTS = "C:/Projects/Vanish-port-audit/shots/preview";
+const SHOTS = ".nsh/test";
 const live = (name: string, body: () => Promise<void>) => (Live.fixtures() ? test.skip : test)(name, body, 240_000);
 
 const start = async () => {

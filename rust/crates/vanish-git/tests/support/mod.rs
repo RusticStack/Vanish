@@ -231,10 +231,10 @@ fn immutable(root: &Path, args: &[&str]) -> String {
 
 /// A commit without what differs between two runs: its ids and dates.
 fn describe_commit(root: &Path, commit: &str, depth: usize) -> String {
-    let info = renamed(&immutable(
+    let info = immutable(
         root,
         &["log", "-1", "--format=%T%x00%P%x00%an%x00%cn%x00%B", commit],
-    ));
+    );
     let fields: Vec<&str> = info.splitn(5, '\0').collect();
     if fields.len() < 5 {
         return "missing object".to_owned();
@@ -250,7 +250,7 @@ fn describe_commit(root: &Path, commit: &str, depth: usize) -> String {
         &["ls-tree", "-r", "--full-tree", fields[0]],
     ));
     for (index, parent) in fields[1].split_whitespace().enumerate() {
-        let author = renamed(&immutable(root, &["log", "-1", "--format=%an", parent]));
+        let author = immutable(root, &["log", "-1", "--format=%an", parent]);
         if author.trim() == "Vanish" && depth < 2 {
             let described = describe_commit(root, parent, depth + 1);
             writeln!(out, "parent {index}: {{\n{described}}}").unwrap();
@@ -324,15 +324,10 @@ fn repository_state(root: &Path, out: &mut String) {
         }
     }
     let config = std::fs::read_to_string(git_dir.join("config")).unwrap_or_default();
-    writeln!(
-        out,
-        "config:\n{}",
-        sorted_within_sections(&renamed(&config))
-    )
-    .unwrap();
+    writeln!(out, "config:\n{}", sorted_within_sections(&config)).unwrap();
     let mut names: Vec<String> = std::fs::read_dir(&git_dir)
         .unwrap()
-        .map(|e| renamed(&e.unwrap().file_name().to_string_lossy()))
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .filter(|name| name != "index")
         // A split index's name hashes the file times inside it.
         .map(|name| match name.strip_prefix("sharedindex.") {

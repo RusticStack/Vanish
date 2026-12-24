@@ -245,8 +245,7 @@ impl Fake {
         std::fs::write(workspace.with_file_name("secret.txt"), "secret").unwrap();
         let copy = folder.path().join(script);
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-        let recorded = std::fs::read_to_string(fixtures.join(script)).unwrap();
-        std::fs::write(&copy, vanish_recordings::renamed(&recorded)).unwrap();
+        std::fs::copy(fixtures.join(script), &copy).unwrap();
         Self {
             folder,
             script: copy,

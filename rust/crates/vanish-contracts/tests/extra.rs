@@ -9,14 +9,9 @@ use vanish_contracts::{
     Method, ServerConfig, ServerSettings, ServerSettingsWirePatch, canonical_json_digest,
     server_settings_defaults_digest,
 };
-use vanish_recordings::{ORIGINAL_BRANCH_PREFIX, renamed};
 
 fn fixtures() -> Value {
     serde_json::from_str(include_str!("fixtures/extra.json")).expect("fixtures are JSON")
-}
-
-fn with_our_names(value: &Value) -> Value {
-    serde_json::from_str(&renamed(&value.to_string())).expect("only names change")
 }
 
 fn read<T: serde::de::DeserializeOwned>(value: &Value) -> T {
@@ -42,48 +37,29 @@ fn settings_defaults_match() {
         read::<ServerSettings>(&json!({})),
         ServerSettings::default()
     );
-    let digest = |defaults: &Value| {
-        canonical_json_digest(&json!({
-            "defaults": defaults,
-            "nested": ["observability", "sourceControlWritingStyle", "storageCleanup"],
-            "legacy": [
-                "projectAgentBrowserAccessOverrides",
-                "projectAutoPullOverrides",
-                "projectScriptOverrides",
-            ],
-        }))
-    };
-    let mut defaults = json!(ServerSettings::default());
-    assert_eq!(server_settings_defaults_digest(), digest(&defaults));
-    defaults["branchNamePrefix"] = json!(ORIGINAL_BRANCH_PREFIX);
-    assert_eq!(digest(&defaults), fixtures()["settingsDefaultsDigest"]);
+    assert_eq!(
+        server_settings_defaults_digest(),
+        fixtures()["settingsDefaultsDigest"]
+    );
 }
 
 #[test]
 fn server_config_digest_matches() {
     let fixtures = fixtures();
-    let mut digests = 0;
     for case in cases(&fixtures, "configs") {
-        // A digest covers the names, so only a config without the original's can be compared.
-        let config = if let Ok(config) = ServerConfig::deserialize(&case["input"]) {
-            let digest = config.snapshot_digest().expect("a config is JSON");
-            assert_eq!(digest, case["digest"], "{}", case["input"]);
-            digests += 1;
-            config
-        } else {
-            read(&with_our_names(&case["input"]))
-        };
+        let config: ServerConfig = read(&case["input"]);
+        let digest = config.snapshot_digest().expect("a config is JSON");
+        assert_eq!(digest, case["digest"], "{}", case["input"]);
         let unchanged =
             serde_json::to_value(config.snapshot_unchanged()).expect("an event is JSON");
         assert_eq!(unchanged, case["unchanged"], "{}", case["input"]);
     }
-    assert!(digests >= 18, "{digests}");
 }
 
 #[test]
 fn sparse_settings_match() {
     let fixtures = fixtures();
-    for case in cases(&with_our_names(&fixtures), "settings") {
+    for case in cases(&fixtures, "settings") {
         let settings: ServerSettings = read(&case["input"]);
         let sparse = settings.to_sparse().expect("settings are JSON");
         assert_eq!(json!(sparse), case["sparse"], "{}", case["input"]);

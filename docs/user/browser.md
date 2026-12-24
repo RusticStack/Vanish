@@ -1,32 +1,34 @@
-# Built-in browser
+# Browser
 
-T3 Code includes a built-in preview browser beside your conversation so you and your agents can inspect local dev servers, annotate UI issues, record flows, and test web apps without leaving the thread.
+The built-in browser shows a page next to the chat, such as the app you are building. `Ctrl+Shift+J` opens and closes it.
 
-## Open and navigate
+The browser runs on the computer where the project is. With a project on a server, `localhost` is therefore the server's own, and a dev server there opens without any setup.
 
-- Open the right panel in a thread and choose **Browser** (or click a running dev server in the thread's **Servers** list).
-- **Local vs. remote**: On the desktop app, tabs for your local environment run natively. On web or remote environments, tabs stream from the host's headless Chromium (~120 MB one-time download; see [Browser host setup](./remote-access.md#browser-host-setup)). On desktop, tabs you open for a remote environment can also load locally over the [preview tunnel](./remote-access.md#browser-on-a-remote-environment).
-- **Find on page**: Press `mod+f` inside a desktop browser tab (or use its **⋮** menu if the page intercepts `mod+f`).
-- **Default browser (macOS)**: You can set the desktop app as your [default web browser](./default-browser.md).
-- **From the terminal**: On Linux hosts, pages that commands in a thread's terminal open, like sign-in links, can open as tabs here. On the desktop app this follows **Open links in** ([details](./terminal.md#links-that-open-a-browser)).
+## Start
 
-## Profiles, viewports, and settings
+The first time, Vanish downloads the browser. Type an address or a search, or pick one of the **Local servers** that run on that computer.
 
-Configure defaults in **Settings → Browser**:
+On a Linux computer the browser can miss libraries or the right to use its sandbox. Vanish then shows the command to run once: `vanish browser setup`. See [Command line](command-line.md).
 
-- **Browser profiles**: Maintain separate cookie/storage profiles and set a **Default browser profile**. Desktop users can copy signed-in cookies from Chrome, Safari, Firefox, Zen, or Helium ([Import browser sessions](./browser-import.md)).
-- **Viewport, zoom & appearance**: Set **Default browser viewport** (fill, freeform, or phone/tablet presets with portrait/landscape rotation), **Default browser zoom**, and **Default browser appearance** (system/light/dark).
-- **Links & search**: Configure **Open links in** and **Search engine**.
+## Tell the agent about a page
 
-## Pick elements, annotate, and record
+Press **Mark something on the page for the agent**. Select elements, mark a region or draw. Under **Styles** you can try other colors and sizes on what you marked. Write what should change and press **Add to message**. The note goes into the message field with a picture of the page.
 
-- **Element picker & annotations**: Pick elements or annotate regions on the page to attach them directly into the composer as inline context chips.
-- **Screen recordings**: Record browser interactions directly from the tab toolbar. Configure **Browser recording frame rate**, **Show key presses in recordings**, and **Show mouse presses in recordings** in **Settings → Browser**.
+## Sizes and looks
 
-## Agent browser access
+**Show device toolbar** gives the page the size of a phone, a tablet or any other width and height. The menu also has zoom, light or dark appearance, and **Hard reload**.
 
-Agents can open tabs, navigate, click, type, inspect accessibility snapshots, and take screenshots using T3 Code's `preview_*` tools.
+**Float preview over chat** keeps the page in sight while the panel is closed or shows something else.
 
-- Toggle **Settings → Browser → Agent browser access** (per environment or project override; takes effect when the next agent session starts). When it is off, T3 Code also stops turning on [Claude in Chrome](./providers-claude.md#claude-in-chrome) automatically. Your own Claude in Chrome settings, such as `--chrome`, still apply.
-- **Floating preview**: By default, agent-opened tabs float over chat, and closing the right panel floats its browser tab (**Settings → Browser → Auto-show floating preview**). Turn this off to open agent tabs in the right panel instead and to close the panel without a float.
-- **Take control**: Click **Take control** before interacting with an agent's tab, and release control when you want the agent to resume.
+## Profiles
+
+A profile keeps its own cookies and sign-ins, so you can be signed in to a site as two people. Add profiles in **Settings → Browser → Browser profiles**, and choose one when you open a tab. An incognito tab keeps nothing.
+
+The built-in browser does not know the sign-ins of your own browser. Sign in again where you need it.
+
+## Good to know
+
+- Links from chats and terminals open in your own browser or in Vanish. Choose with **Settings → Browser → Open links in**.
+- The search engine, the size, the zoom and the appearance of new tabs are on the same settings page.
+- Only pages with `http` and `https` addresses open. A PDF is downloaded.
+- Tabs are not opened again after Vanish restarts.

@@ -49,12 +49,7 @@ Pages are untrusted. Each line names its test.
 VANISH_TEST_BROWSER=<that program> cargo test -p vanish-preview -- --include-ignored
 ```
 
-`tests/fixtures/tools.json` is what the TypeScript server answered to `tests/record/scenarios.json`. Recorded again with, from `apps/server` of that server:
-
-```
-VANISH_REPO=<its folder> VANISH_TEST_BROWSER=<that program> VANISH_OUT=<answers.json> \
-  ../../node_modules/.bin/vp test run -c <this folder>/tests/record/vite.config.mts
-```
+`tests/fixtures/tools.json` is what the original answered to `tests/fixtures/scenarios.json`.
 
 ## Missing
 

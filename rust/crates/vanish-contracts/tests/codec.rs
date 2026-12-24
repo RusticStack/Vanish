@@ -108,7 +108,6 @@ fn run() {
     let mut cases = 0_usize;
     for line in BufReader::new(GzDecoder::new(file)).lines() {
         let line = line.expect("fixtures are readable");
-        let line = vanish_recordings::renamed(&line);
         let case: Value = vanish_contracts::json::from_str(&line).expect("fixtures are JSON");
         let name = case["t"].as_str().expect("a case names its type");
         let codec = codec(name).unwrap_or_else(|| panic!("{name} is not in the registry"));

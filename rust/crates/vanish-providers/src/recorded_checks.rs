@@ -101,7 +101,7 @@ pub(crate) fn differences(driver: &str, answers: Vec<(ServerProvider, String)>) 
     let recorded =
         std::fs::read_to_string(tests_folder().join(format!("fixtures/{driver}-checks.jsonl")))
             .unwrap();
-    let recorded: Vec<Value> = vanish_recordings::renamed(&recorded)
+    let recorded: Vec<Value> = recorded
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();

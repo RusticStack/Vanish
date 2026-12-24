@@ -21,7 +21,7 @@ struct Fixtures {
 }
 
 fn fixtures() -> Fixtures {
-    let read = |text: &str| serde_json::from_str(&vanish_recordings::renamed(text)).unwrap();
+    let read = |text: &str| serde_json::from_str(text).unwrap();
     Fixtures {
         cases: read(include_str!("../tests/fixtures/cases.json")),
         expected: read(include_str!("../tests/fixtures/expected.json")),

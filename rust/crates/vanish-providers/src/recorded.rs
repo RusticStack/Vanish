@@ -155,7 +155,7 @@ fn without_nulls(value: &mut Value) {
 
 #[test]
 fn answers_are_those_of_the_typescript() {
-    let recorded = vanish_recordings::renamed(include_str!("../tests/fixtures/pure.jsonl"));
+    let recorded = include_str!("../tests/fixtures/pure.jsonl");
     let mut wrong = Vec::new();
     let mut count = 0;
     for line in recorded.lines() {

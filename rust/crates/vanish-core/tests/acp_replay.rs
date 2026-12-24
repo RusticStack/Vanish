@@ -40,12 +40,6 @@ const STEP: Duration = Duration::from_secs(3_600);
 
 // Recording
 
-/// The recording with the names of our MCP server and its tools as they are now.
-fn renamed(line: &str) -> String {
-    // The agent of this test is no process with an exit code.
-    vanish_core::testing::renamed(line).replace("process exited with code 3.", "process exited.")
-}
-
 /// Puts the folders of a test that reads files into `dir`, with the files it read.
 fn with_files(rows: Vec<Value>, dir: &Path) -> Vec<Value> {
     static ROOT: LazyLock<Regex> =
@@ -98,7 +92,10 @@ fn recording() -> Vec<(String, Vec<Value>)> {
     let mut tests: Vec<(String, Vec<Value>)> = Vec::new();
     let mut index = HashMap::new();
     for line in BufReader::new(GzDecoder::new(file)).lines() {
-        let line = renamed(&line.expect("a line"));
+        // The agent of this test is no process with an exit code.
+        let line = line
+            .expect("a line")
+            .replace("process exited with code 3.", "process exited.");
         let row: Value = serde_json::from_str(&line).expect("a JSON line");
         let name = row["t"].as_str().unwrap_or_default().to_owned();
         let at = *index.entry(name.clone()).or_insert_with(|| {

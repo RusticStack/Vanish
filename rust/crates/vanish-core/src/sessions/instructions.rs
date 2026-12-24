@@ -275,8 +275,8 @@ mod tests {
     /// The texts as the TypeScript functions gave them, without the features that are gone.
     #[test]
     fn matches_the_typescript_text() -> Result<(), serde_json::Error> {
-        let recorded = include_str!("../../tests/fixtures/instructions.json");
-        let recorded: Value = serde_json::from_str(&crate::testing::renamed(recorded))?;
+        let recorded: Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/instructions.json"))?;
         let text = |key: &str| recorded[key].as_str().unwrap_or_default().to_owned();
         assert_eq!(PULL_REQUEST_LINKING_INSTRUCTIONS, text("linking"));
         assert_eq!(BROWSER_TOOL_INSTRUCTIONS, text("browser"));

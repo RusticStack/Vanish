@@ -1,0 +1,44 @@
+# Other computers
+
+Vanish can show the projects and chats of several computers in one window. The agents run on the computer where the project is. Everything about this is in **Settings → Environments**.
+
+With more than one computer, the chat list shows all of them, and **Run on** in a new chat says where it works. Under **New chats**, **Choose the computer automatically** lets Vanish pick, and you say for each computer whether it is preferred, used less often, or only used when you choose it.
+
+## Your other PCs
+
+Vanish uses [Tailscale](https://tailscale.com) to reach your other PCs. There is no sign-in to Vanish and nothing to open in your router.
+
+1. Install Tailscale on both computers and sign in with the same user.
+2. Start Vanish on the other computer.
+3. It shows under **Your other computers**. Turn its switch on.
+
+The other computer is reachable for as long as Vanish's server runs there. After quitting the app it stays on only with **Let them work** in **Settings → General → Quitting while agents work**, or while agents still work.
+
+Only devices that are signed in to Tailscale as you can connect. Computers with a Tailscale tag are not shown.
+
+**Run agents on this computer** controls the server of the PC you sit at. Turning it off stops its agents and terminals, and hides it from your other devices.
+
+## Servers over SSH
+
+A rented machine or a computer at work can run your agents too. They keep working when you close the app.
+
+**What it needs:** Linux on x64 or arm64, an SSH access you already use, and in the server's SSH settings permission for `AllowStreamLocalForwarding`, which is usually on.
+
+1. Connect to it once with `ssh` in a terminal, so that its key is known.
+2. In **Settings → Environments**, press **Add server**. Enter a name from your SSH config, or an address with user name and port.
+3. Vanish says what it found and what it will do. If Vanish is not there, it copies its program into `~/.vanish` of your user and changes nothing else.
+4. Give it a name and press **Connect**.
+
+Vanish uses the `ssh` program of your computer, with its config, keys and agent. When `ssh` asks for a password, a passphrase or a code, a dialog shows the question. The answer goes to `ssh` and is not saved.
+
+The agents need their own programs and sign-ins on the server. Choose the server in **Settings → Providers** and set them up as on your own PC. Use Codex or Antigravity there; Claude Code does not work on a server yet.
+
+The menu of a server has **Try now**, **Stop Vanish there…** and **Remove…**. Its projects and chats stay on the server and are back when you add it again. **Update** shows when the server runs an older version than the app.
+
+## When it does not connect
+
+Press **Details** at the computer. It says what went wrong and what to try. **Copy details** copies the text. The usual reasons are:
+
+- Vanish does not run on the other PC, or the PC sleeps.
+- Tailscale is off on one of the two, or they use different users.
+- The key of the SSH server is not known yet: connect once in a terminal.

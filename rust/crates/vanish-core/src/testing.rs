@@ -41,48 +41,6 @@ pub fn time(value: &Value) -> Result<DateTimeUtc, LoadError> {
     }
 }
 
-/// What the texts for models said about features that are gone.
-const GONE: [&str; 9] = [
-    r#" When pull_request_* tools are listed, use them, ci_logs and ci_rerun for PRs and checks, not forge CLIs, unless the user asks. pull_request_create links for you.
-If available, call link_issue for each issue you take on or file, even via CLI; skip issues you only read."#,
-    r#"- Another machine: `vanish_environment_links` lists linked ones. Pass its `environmentId` and that machine's `threadId` to Vanish tools. Continuing this thread there: `vanish_thread_handoff`, not a delegate.
-- Unlinked ("delegate this to my vps"): `vanish_environment_link` with a `hint` from the user's words, never a pairing code in chat.
-"#,
-    r#"- A widget for the user's own phone Home Screen: `vanish_widget_set`, never widget code. Code only for a widget their project's app ships.
-"#,
-    r#"- A user who asks by name to restyle Vanish itself means the app they run: `vanish_theme_read`, then `vanish_theme_set`. One who says they are working on Vanish's source, or on a project's own styles, wants a file edit.
-"#,
-    r#"- Asked by name to change what Vanish's own sidebar thread rows show: `vanish_theme_set` does that too"#,
-    r#"- `vanish_theme_set` also arranges Vanish's own sidebar thread rows. Asked by name to change what they show: use it"#,
-    r#", never settings.json, and Vanish's source only when asked to edit it. Any other sidebar is the project's: edit its files.
-"#,
-    r#"
-
-### Visuals and preview
-
-- Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to `html_preview`, then `html_render`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a `.png` file path, never `html_render`.
-- Never use `preview_*` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it."#,
-    "`preview_*`, `device_*`, `html_preview`, `html_render`, ",
-];
-
-/// Recorded JSON text with the names the product, its MCP server and its tools have now, and
-/// without what [`GONE`] lists.
-#[must_use]
-pub fn renamed(recorded: &str) -> String {
-    let mut out = vanish_recordings::renamed(recorded);
-    for gone in GONE {
-        let written = Value::from(gone).to_string();
-        let written = &written[1..written.len() - 1];
-        // Codex got the last section as an entry of its own.
-        if let Some(section) = written.strip_prefix("\\n\\n###") {
-            let entry = "\"vanish_orchestration_03\":{\"kind\":\"application\",\"value\":\"###";
-            out = out.replace(&format!(",{entry}{section}\"}}"), "");
-        }
-        out = out.replace(written, "");
-    }
-    out
-}
-
 /// One fixture file: its cases, and the rows they refer to by number.
 pub struct Fixture {
     pub cases: Vec<Value>,
@@ -119,7 +77,7 @@ impl Fixture {
         for line in BufReader::new(GzDecoder::new(file)).lines() {
             let line = line.map_err(|error| fail(&error))?;
             let mut value: Value =
-                serde_json::from_str(&renamed(&line)).map_err(|error| fail(&error))?;
+                serde_json::from_str(&line).map_err(|error| fail(&error))?;
             match value["k"].as_str() {
                 Some("row") => {
                     drop_issue_links(&mut value);

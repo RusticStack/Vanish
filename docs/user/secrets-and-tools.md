@@ -1,0 +1,45 @@
+# Secrets and tools
+
+## Give an agent a key
+
+Do not write a key into a message: the whole chat goes to the agent's vendor.
+
+- Type `/secret` in the message field, enter a name and the value, and press **Add to message**. The value goes into a private file on the computer where the agent works. The agent's commands can read it for 24 hours. The value stays out of the chat.
+- When you paste a key of a known kind, Vanish does this by itself.
+- An agent can ask for a key. A card with a field then shows above the message field. Press **Save securely** or **Decline**.
+
+A key that an agent's program always needs belongs to the account: add it in **Settings → Providers** under the account's environment variables and mark it as sensitive. It is saved and never shown again.
+
+## MCP servers
+
+An MCP server gives agents more tools, such as your issue tracker. A server you add in Vanish goes to every agent: Claude Code, Codex and Antigravity.
+
+1. Open **Settings → Tools** and press **Add server**.
+2. Give it a **Name**.
+3. Choose how Vanish reaches it. **Command** starts a program on the computer where the agents run, with one argument on each line. **URL** is for a server on the network.
+4. Add environment variables or headers if it needs them. Mark a key as **Secret** and it is not shown again.
+
+Instead of a value you can write `${NAME}`. Vanish then reads the variable `NAME` of its server's own environment. `${NAME:-text}` uses the text when there is no such variable. If a variable is missing and has no text, agents do not get this MCP server.
+
+To change or remove a server, ask an agent in a chat with **Full access**.
+
+Servers you set up in Claude Code, Codex or Antigravity itself keep working in Vanish. If one needs a sign-in, do it in that program, for example with `/mcp` in Claude Code in a terminal.
+
+## Skills
+
+A skill is a set of instructions that the agent's own program finds in your project or your home folder. Type `$` in the message field to see those of the account you chose. To have them in the `/` list too, turn on **Show skills in slash menu** in **Settings → Chat**, under **Advanced**.
+
+## What agents can do in Vanish
+
+Agents in Vanish have tools for Vanish itself. You ask in plain words. For example, an agent can:
+
+- start helpers and new chats, read other chats and send them messages,
+- give part of the work to another model or another vendor's agent,
+- set up [scheduled tasks and workflows](workflows.md),
+- link and watch [pull requests](files-and-git.md),
+- move its work into a worktree,
+- add projects and change settings.
+
+An agent can never do more than its chat may. Projects, settings and workflows need a chat with **Full access**, and an agent cannot give another chat more rights than its own.
+
+Codex can ask before it uses one of these tools. Those you chose to always allow are in **Settings → Tools** under **Always allowed tools**, where **Revoke** takes one back.

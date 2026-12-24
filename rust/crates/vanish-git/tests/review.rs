@@ -64,8 +64,8 @@ impl<'a> Session<'a> {
             request["completionToken"] = token.clone();
         }
         let input: PreviewInput = self.input(request);
-        let preview = self.reviewer.preview(&input, &CancellationToken::new());
-        let mut preview = answer(preview.await);
+        let cancel = CancellationToken::new();
+        let mut preview = answer(self.reviewer.preview(&input, &cancel).await);
         let mut token = Value::Null;
         if let Some(result) = preview.get_mut("ok").and_then(Value::as_object_mut) {
             assert!(result.remove("generatedAt").is_some(), "{context}");
