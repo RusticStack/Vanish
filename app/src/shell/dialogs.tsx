@@ -1,8 +1,13 @@
 // Questions any part of the app can ask: `await confirm(...)`, `await prompt(...)`.
 import { signal, untracked } from "nsh";
-import { AlertDialog, Button, Dialog, Input } from "../ui";
+import { AlertDialog, Button, Dialog, Input, useOwnWindow, windowInFront } from "../ui";
 
-interface Confirm {
+/** The window it was asked in. */
+interface Asked {
+  window: string;
+}
+
+interface Confirm extends Asked {
   kind: "confirm";
   title: string;
   description?: string;
@@ -13,7 +18,7 @@ interface Confirm {
   done: (answer: boolean) => void;
 }
 
-interface Prompt {
+interface Prompt extends Asked {
   kind: "prompt";
   title: string;
   description?: string;
@@ -29,13 +34,13 @@ const queue = signal<readonly (Confirm | Prompt)[]>([]);
 const push = (question: Confirm | Prompt) => queue.set([...untracked(queue), question]);
 const drop = (question: Confirm | Prompt) => queue.set(untracked(queue).filter((item) => item !== question));
 
-export function confirm(options: Omit<Confirm, "kind" | "done">): Promise<boolean> {
-  return new Promise((done) => push({ ...options, kind: "confirm", done }));
+export function confirm(options: Omit<Confirm, "kind" | "done" | "window">): Promise<boolean> {
+  return new Promise((done) => push({ ...options, kind: "confirm", window: windowInFront(), done }));
 }
 
 /** Resolves with the text, or null when the user backed out. */
-export function prompt(options: Omit<Prompt, "kind" | "done">): Promise<string | null> {
-  return new Promise((done) => push({ ...options, kind: "prompt", done }));
+export function prompt(options: Omit<Prompt, "kind" | "done" | "window">): Promise<string | null> {
+  return new Promise((done) => push({ ...options, kind: "prompt", window: windowInFront(), done }));
 }
 
 function answer<Q extends Confirm | Prompt>(question: Q, value: Parameters<Q["done"]>[0]) {
@@ -70,10 +75,11 @@ function PromptDialog(props: { question: Prompt }) {
   );
 }
 
-/** Shows the oldest open question. Mounted once, in the main window. */
+/** Shows the oldest open question of its window. Mounted once in each. */
 export function DialogHost() {
+  const own = useOwnWindow();
   return (
-    <Each of={queue().slice(0, 1)} key={(question) => question}>
+    <Each of={queue().filter((question) => own(question.window)).slice(0, 1)} key={(question) => question}>
       {(question) =>
         question().kind === "confirm" ? (
           <AlertDialog

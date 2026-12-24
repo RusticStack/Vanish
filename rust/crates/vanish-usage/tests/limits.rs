@@ -1,5 +1,5 @@
-//! Limits against what the TypeScript code made of the same messages, the user's quota
-//! sources against a local server, and recorded samples.
+//! Limits against what is recorded for the same messages, the user's quota sources against a local
+//! server, and recorded samples.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 

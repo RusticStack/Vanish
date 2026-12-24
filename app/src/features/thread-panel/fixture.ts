@@ -1,12 +1,27 @@
 // The thread panel over invented scripts and limits.
 import { computed, signal, type Accessor } from "nsh";
-import type { DevServer, FollowPanel, LoadRow, PanelLimit } from "./data";
+import type { DevServer, FollowPanel, LoadRow, PanelLimit, PanelPullRequest, PanelTask } from "./data";
 import { findProject, findThread, type ChatRef } from "../../shell/api";
 
 const HOUR = 3_600_000;
 const limit = (id: string, label: string, left: number, rest: Partial<PanelLimit> = {}): PanelLimit => ({
   id, label, left, tone: left <= 10 ? "error" : left <= 20 ? "warning" : null, ...rest,
 });
+
+const pull = (number: number, title: string, rest: Partial<PanelPullRequest> = {}): PanelPullRequest => ({
+  number, title, url: `https://github.com/harbor/harbor/pull/${number}`, state: "open", watched: false, host: "github.com", repository: "harbor/harbor", ...rest,
+});
+const pullRequests = [
+  pull(42, "Refactor the event queue", { checks: "passing", watched: true }),
+  pull(40, "Split the queue from the scheduler", { state: "merged" }),
+  pull(44, "Measure the queue under load", { state: "draft", checks: "pending" }),
+];
+const tasks: PanelTask[] = [
+  { id: "read", text: "Read the callers of the queue", progress: "done", took: 74_000 },
+  { id: "ring", text: "Replace the array with a ring buffer", progress: "done", took: 312_000 },
+  { id: "drop", text: "Drop the oldest entry when the buffer is full, and count what was dropped", progress: "running" },
+  { id: "tests", text: "Test wrap-around and overflow", progress: "pending" },
+];
 
 export const fixturePanel: FollowPanel = (beside) => {
   const from = Date.now();
@@ -39,6 +54,8 @@ export const fixturePanel: FollowPanel = (beside) => {
         weekly: true,
         notice: null,
       },
+      pullRequests: beside.chat?.thread === "queue" ? pullRequests : [],
+      tasks: beside.chat?.thread === "queue" ? tasks : [],
       context: thread && { used: 84_200, max: 200_000, percent: 42, compactAt: 167_000, input: 82_900, cached: 79_400, output: 1_300 },
     };
   });

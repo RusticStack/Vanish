@@ -6,7 +6,7 @@ import { Button, cx, Dialog, firstMark, focusRing, Icon, MarkPicker, SearchInput
 import { errorText } from "../asked";
 import { FailedRow, LoadingRows } from "../servers";
 import { settingsData } from "../source";
-import type { At } from "./use";
+import { forAll, type At } from "./use";
 
 function Pictures(props: { at: At; value: string | null; onChange: (path: string) => void }) {
   const query = signal("");
@@ -58,7 +58,7 @@ function Pictures(props: { at: At; value: string | null; onChange: (path: string
   );
 }
 
-export function IconDialog(props: { at: At; details: ProjectInfo; onClose: () => void }) {
+export function IconDialog(props: { at: At; checkouts: readonly At[]; name: string; details: ProjectInfo; onClose: () => void }) {
   const data = settingsData().ProjectDetails;
   const now = props.details.mark ?? null;
   const picture = signal(props.details.file ?? "");
@@ -85,9 +85,11 @@ export function IconDialog(props: { at: At; details: ProjectInfo; onClose: () =>
   };
   const save = () => {
     const next = mark();
-    const { server, project } = props.at;
-    return run(() => (next ? data.setMark(server, project, { ...next, value: next.value.trim() }) : data.setPicture(server, project, picture())));
+    return run(() =>
+      forAll(props.checkouts, ({ server, project }) => (next ? data.setMark(server, project, { ...next, value: next.value.trim() }) : data.setPicture(server, project, picture()))),
+    );
   };
+  const automatic = () => run(() => forAll(props.checkouts, ({ server, project }) => data.setMark(server, project, null)));
   return (
     <Dialog
       open
@@ -96,10 +98,10 @@ export function IconDialog(props: { at: At; details: ProjectInfo; onClose: () =>
         if (!open) props.onClose();
       }}
       title="Project icon"
-      description={`What ${props.details.title} shows in the sidebar and in lists.`}
+      description={`What ${props.name} shows in the sidebar and in lists.`}
       footer={
         <>
-          <Button variant="outline" label="Automatic" hint="The picture the project brings along, or its letters" disabled={saving() || (now === null && !props.details.file)} onPress={() => void run(() => data.setMark(props.at.server, props.at.project, null))} />
+          <Button variant="outline" label="Automatic" hint="The picture the project brings along, or its letters" disabled={saving() || (now === null && !props.details.file)} onPress={() => void automatic()} />
           <View class="flex-1" />
           <Button variant="outline" label="Cancel" onPress={props.onClose} />
           <Button label="Save" loading={saving()} disabled={!ready()} onPress={() => void save()} />
@@ -107,7 +109,7 @@ export function IconDialog(props: { at: At; details: ProjectInfo; onClose: () =>
       }
     >
       <View class="gap-4">
-        <MarkPicker name={props.details.title} value={mark()} problem={problem()} onChange={mark.set} more={{ label: "Picture", content: () => <Pictures at={props.at} value={picture()} onChange={picture.set} /> }} />
+        <MarkPicker name={props.name} value={mark()} problem={problem()} onChange={mark.set} more={{ label: "Picture", content: () => <Pictures at={props.at} value={picture()} onChange={picture.set} /> }} />
         <If when={failure()}><Text class="text-sm text-destructive-foreground" accessibilityLiveRegion="polite">{`Not saved: ${failure()}`}</Text></If>
       </View>
     </Dialog>

@@ -28,8 +28,8 @@ use wire::WorkflowRunStatus as Status;
 
 pub use files::FileWatch;
 pub use hooks::{HookRequest, PREFIX as HOOK_PREFIX, Started};
-pub use store::SCHEMA;
 pub use signals::{Address, Signal, SignalResult};
+pub use store::SCHEMA;
 pub use view::{Filter, Watcher};
 
 use crate::host::{Host, RunEvent, RunEventKind};

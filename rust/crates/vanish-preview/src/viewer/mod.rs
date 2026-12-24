@@ -1,9 +1,12 @@
 //! Who looks at a tab: the pictures and messages they are sent, and what they do in it.
 
+mod find;
 mod input;
+mod keep;
 mod note;
 mod outbox;
 mod picture;
+mod place;
 mod select;
 mod socket;
 
@@ -193,6 +196,9 @@ impl Viewer {
         });
         tab.tell_control();
         tab.tell_chooser();
+        if tab.is_recorded() {
+            viewer.push(FromServer::Recording { on: true });
+        }
         if !look.paused {
             viewer.start(tab);
         }

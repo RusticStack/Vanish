@@ -1,5 +1,4 @@
-//! What viewers receive: events pushed into a bounded queue per viewer and handed on in
-//! batches. Mirrors the attach streams and `terminal/OutputProtocol.ts`.
+//! What viewers receive: events pushed into a bounded queue per viewer and handed on in batches.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};

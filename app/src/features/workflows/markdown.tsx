@@ -20,13 +20,13 @@ const parts: TextViewClasses = {
   tableHeaderCell: "text-sm font-semibold text-foreground",
 };
 
-export function Markdown(props: { text: string; class?: string }) {
+export function Markdown(props: { text: string; server: string; class?: string }) {
   return (
     <TextView
       markdown={props.text}
       class={cx("w-full gap-2 text-sm leading-relaxed text-foreground", props.class)}
       classes={parts}
-      onLinkPress={(event) => openWeb(event.url)}
+      onLinkPress={(event) => openWeb(event.url, props.server)}
     />
   );
 }

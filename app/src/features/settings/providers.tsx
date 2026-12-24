@@ -1,7 +1,7 @@
 // Accounts of Claude Code, Codex and Antigravity, on each connected computer.
 import { computed, signal, Text, View } from "nsh";
 import { client } from "../../shell/api";
-import { Button, EmptyState, Select, Skeleton, Tabs } from "../../ui";
+import { Button, EmptyState, onPhone, Select, Skeleton, Tabs } from "../../ui";
 import { AccountDetails } from "./accounts/account-details";
 import { AccountList } from "./accounts/account-list";
 import { AddAccount } from "./accounts/add-account";
@@ -10,6 +10,7 @@ import { attempt, Page, useNow } from "./accounts/parts";
 import { UpdateAll } from "./accounts/program";
 import { accountsData } from "./accounts/source";
 import { ago } from "./accounts/words";
+import { DamagedFile } from "./damaged-file";
 import { scope, setScope } from "./scope";
 
 /** Below this width the list stands above the details. */
@@ -97,12 +98,14 @@ export function ProvidersPage() {
           <View class="flex-row items-center gap-1">
             <UpdateAll />
             <Button size="xs" variant="ghost-muted" icon="refresh-cw" loading={state().checking} label={state().checking ? "Checking…" : `Checked ${ago(state().checkedAt ?? now(), now())}`} accessibilityLabel="Check accounts now" hint="Check again" onPress={refresh} />
-            <Button size="sm" variant="outline" icon="plus" label="Add account" onPress={() => adding.set(true)} />
+            {/* A phone has no room for it beside the title; the list of accounts ends with the same. */}
+            {onPhone() ? null : <Button size="sm" variant="outline" icon="plus" label="Add account" onPress={() => adding.set(true)} />}
           </View>
         ) : undefined
       }
     >
       <If when={several()}><Tabs variant="segmented" accessibilityLabel="Computer" tabs={servers().map((item) => ({ value: item.server, label: item.connected ? item.label : `${item.label} (offline)` }))} value={id()} onChange={chosen.set} /></If>
+      <If when={server()?.connected}><DamagedFile server={id()} /></If>
       {view() === "none" ? (
         <EmptyState class="min-h-80" icon="server" title="No computer connected" description="Accounts belong to the computer their programs run on." />
       ) : view() === "offline" ? (

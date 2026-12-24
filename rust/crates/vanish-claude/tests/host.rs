@@ -437,6 +437,25 @@ async fn a_failed_query_ends_the_turn_with_its_error() {
 }
 
 #[tokio::test]
+async fn a_refusal_to_run_as_root_says_why() {
+    let claude = common::fake_worker(Duration::from_secs(60));
+    let mut session = open(&claude, common::account(&[]), |_| {}).await;
+    send(&mut session, "as-root").await;
+    let Some(Event::TurnEnd {
+        failure: Some(failure),
+        ..
+    }) = common::next(&mut session).await
+    else {
+        panic!("a failed turn");
+    };
+    assert!(
+        failure.message.contains("cannot be used with root/sudo"),
+        "{}",
+        failure.message
+    );
+}
+
+#[tokio::test]
 async fn questions_plans_controls_and_mcp_pass_through() {
     let claude = common::fake_worker(Duration::from_secs(60));
     let mut session = open(&claude, common::account(&[]), |o| {

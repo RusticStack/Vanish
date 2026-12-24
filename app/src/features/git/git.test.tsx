@@ -246,6 +246,8 @@ test("a new chat chooses where it works", async () => {
   const app = await start();
   await app.waitFor(`role:button[${queue}]`, SLOW);
   await app.keyboard.press("mod+n");
+  await app.waitFor("New thread in");
+  await app.keyboard.press("enter");
   await app.waitFor("role:button[Workspace: Current checkout]", SLOW);
   // The card beside the new chat has the same choices: these are the composer's.
   await app.waitFor("id:workspace", SLOW);
@@ -273,6 +275,8 @@ test("a project with several repositories chooses which get a worktree", async (
   repositories.push({ name: "ui", path: `${HARBOR}/libs/ui` });
   await sample(app, { projects: [{ server: "local", project: "harbor", folder: HARBOR, repositories, worktreeByDefault: true, fromOriginByDefault: true, commands: [] }] });
   await app.keyboard.press("mod+n");
+  await app.waitFor("New thread in");
+  await app.keyboard.press("enter");
   await app.waitFor("role:button[Repositories in the new worktree: All repositories]", SLOW);
   await app.press("role:button[Repositories in the new worktree: All repositories]");
   // Only the one whose name does not say where it lies.

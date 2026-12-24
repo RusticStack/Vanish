@@ -405,6 +405,40 @@ fn a_chat_starts_in_a_worktree_of_its_own() {
     program.end();
 }
 
+/// Nobody has its status open, so this is the work of the server's clock.
+#[test]
+fn projects_are_pulled_when_the_user_wants_it() {
+    let folders = Folders::new();
+    let (origin, project) = (folders.path("origin"), folders.path("project"));
+    std::fs::create_dir(&origin).unwrap();
+    git(&origin, &["init", "-q", "-b", "main"]);
+    git(&origin, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    git(folders.root.path(), &["clone", "-q", "origin", "project"]);
+    git(&origin, &["commit", "-q", "--allow-empty", "-m", "second"]);
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    peer.create_project(&project);
+    let set = |patch: Value| {
+        peer.call::<m::ServerUpdateSettings>(json!({ "patch": patch }))
+            .unwrap();
+    };
+    let subject = || git(&project, &["log", "-1", "--format=%s"]);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(subject(), "first", "nobody asked for it");
+    set(json!({ "defaultAutoPull": true }));
+    let began = Instant::now();
+    while subject() != "second" {
+        let log = || std::fs::read_to_string(folders.path("data/userdata/logs/server.log"));
+        assert!(
+            began.elapsed() < Duration::from_secs(60),
+            "not pulled: {:?}",
+            log()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    program.end();
+}
+
 /// The user's own program writes the title, the branch name and the commit message, each with one
 /// start.
 #[cfg(debug_assertions)]
@@ -553,6 +587,37 @@ fn a_started_server_finds_the_repository_of_a_project() {
 }
 
 #[test]
+fn a_damaged_settings_file_is_told_until_it_is_repaired() {
+    let folders = Folders::new();
+    let state = folders.path("data").join("userdata");
+    std::fs::create_dir_all(&state).unwrap();
+    let file = state.join("settings.json");
+    std::fs::write(&file, "{ broken").unwrap();
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    let wait_until = |damaged: bool| {
+        let began = Instant::now();
+        loop {
+            let server = peer.client.server(&peer.key);
+            if let Some(config) = server.and_then(|server| server.config.clone())
+                && config.settings_file_failure.is_some() == damaged
+            {
+                break config;
+            }
+            assert!(began.elapsed() < Duration::from_secs(30), "damaged: {damaged}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    let told = wait_until(true).settings_file_failure.clone().unwrap();
+    assert_eq!(told.path, file.to_string_lossy());
+    let patch = json!({ "patch": { "environmentName": "Desk" } });
+    assert!(peer.call::<m::ServerUpdateSettings>(patch).is_err());
+    std::fs::write(&file, "{}").unwrap();
+    wait_until(false);
+    program.end();
+}
+
+#[test]
 fn a_data_folder_has_one_server() {
     let folders = Folders::new();
     let program = folders.start();
@@ -604,7 +669,11 @@ fn a_codex_chat_is_resumed_after_a_restart() {
                 return chat["providerThreads"].clone();
             }
             let patient = began.elapsed() < Duration::from_secs(120);
-            assert!(patient, "{chat:#}\n{}", std::fs::read_to_string(&log).unwrap());
+            assert!(
+                patient,
+                "{chat:#}\n{}",
+                std::fs::read_to_string(&log).unwrap()
+            );
             std::thread::sleep(Duration::from_millis(20));
         }
     };
@@ -642,7 +711,11 @@ fn a_codex_chat_is_resumed_after_a_restart() {
     let opened: Vec<(Value, Value)> = log
         .lines()
         .map(|line| serde_json::from_str::<Value>(line).unwrap())
-        .filter(|entry| entry["method"].as_str().is_some_and(|name| name.starts_with("thread/")))
+        .filter(|entry| {
+            entry["method"]
+                .as_str()
+                .is_some_and(|name| name.starts_with("thread/"))
+        })
         .map(|entry| (entry["method"].clone(), entry["session"].clone()))
         .collect();
     let started = (json!("thread/start"), Value::Null);

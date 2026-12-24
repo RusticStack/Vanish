@@ -6,6 +6,7 @@ pub(crate) mod attachments;
 mod commit;
 mod import;
 mod load;
+pub mod moved;
 pub mod outbox;
 mod positions;
 mod project;
@@ -222,6 +223,11 @@ impl Tx<'_> {
     #[must_use]
     pub fn conn(&self) -> &Connection {
         self.conn
+    }
+
+    /// Says that attention rows were written.
+    pub(crate) fn publish_attention(&mut self) {
+        self.signals.publication.attention = true;
     }
 
     fn wake(&mut self, lane: EffectLane) {

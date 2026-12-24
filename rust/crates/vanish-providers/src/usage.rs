@@ -1,5 +1,4 @@
-//! How much of a plan is used, as far as a provider's own program reports it. Replaces
-//! `usageLimits.ts`, `claudeUsageLimits.ts` and `codexUsageLimits.ts`.
+//! How much of a plan is used, as far as a provider's own program reports it.
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};

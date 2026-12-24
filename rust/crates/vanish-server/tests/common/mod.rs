@@ -149,6 +149,15 @@ impl Program {
 
 impl Drop for Program {
     fn drop(&mut self) {
+        if matches!(self.child.try_wait(), Ok(Some(_))) {
+            return;
+        }
+        // With what it started, which would outlive a killed server.
+        if cfg!(windows) {
+            let _ = Command::new("taskkill")
+                .args(["/T", "/F", "/PID", &self.child.id().to_string()])
+                .output();
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
