@@ -2,7 +2,8 @@
 import type { ChatRef } from "../../../shell/api";
 import { chatOf } from "./build";
 import { longChat } from "./long";
-import { events, failed, running, showcase } from "./showcase";
+import { events } from "./events";
+import { failed, running, showcase } from "./showcase";
 
 const chats: Record<string, () => string> = {
   queue: () => chatOf(showcase),

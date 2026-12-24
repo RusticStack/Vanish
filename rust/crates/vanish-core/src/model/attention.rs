@@ -18,6 +18,8 @@ pub const ATTENTION_QUEUE: usize = 64;
 pub enum AttentionKind {
     Finished,
     Failed,
+    /// A run ended at a usage limit.
+    Limited,
     Approval,
     Question,
     /// A request this subscriber was told about is answered elsewhere, or the thread was opened

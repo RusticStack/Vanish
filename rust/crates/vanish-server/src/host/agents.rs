@@ -6,8 +6,7 @@ use std::time::Duration;
 
 use sha2::{Digest as _, Sha256};
 use vanish_contracts::{
-    CommandId, MessageId, OrchestrationV2Actor, OrchestrationV2CreationSource,
-    OrchestrationV2Run,
+    CommandId, MessageId, OrchestrationV2Actor, OrchestrationV2CreationSource, OrchestrationV2Run,
     OrchestrationV2RunStatus as RunStatus, RunId, ThreadId,
 };
 use vanish_core::threads::{Interrupt, Send, SendMode, ThreadError, Threads, Wait};
@@ -143,7 +142,10 @@ fn owes_result(run: &OrchestrationV2Run) -> bool {
 pub(super) async fn interrupt(threads: &Threads, turn: &AgentTurn) -> Result<(), HostError> {
     let stopping = "Could not stop the thread";
     let at = threads.env().clock.now();
-    let command = format!("workflow:interrupt:{}:{}:{at}", turn.thread_id, turn.turn_id);
+    let command = format!(
+        "workflow:interrupt:{}:{}:{at}",
+        turn.thread_id, turn.turn_id
+    );
     let stopped = threads
         .interrupt(Interrupt {
             thread_id: ThreadId::new(turn.thread_id.as_str())

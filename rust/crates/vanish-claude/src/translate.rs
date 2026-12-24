@@ -1038,7 +1038,13 @@ impl Translator {
         match str_of(message, "subtype") {
             // Claude says at init whether it runs in auto mode.
             "init" => {
-                self.session_id = owned(message, "session_id");
+                let id = owned(message, "session_id");
+                if let Some(id) = &id
+                    && self.session_id.as_ref() != Some(id)
+                {
+                    out.events.push_back(Event::Session { id: id.clone() });
+                }
+                self.session_id = id;
                 if !std::mem::replace(&mut self.started, true) {
                     out.events.push_back(Event::Started);
                 }

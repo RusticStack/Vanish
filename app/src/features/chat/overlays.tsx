@@ -62,19 +62,17 @@ const SHORT = 180;
 /** What the agent failed at. Closed, it stays away until something else goes wrong. */
 export function ErrorBanner(props: { view: ChatView }) {
   const closed = props.view.kept<string | null>("closed-error", null);
-  const open = signal(false);
+  // The text shown whole: the next one starts short again.
+  const opened = signal<string | null>(null);
   const text = computed(() => {
     const said = props.view.state().problem ?? null;
     return said === closed() ? null : said;
-  });
-  effect(() => {
-    text();
-    open.set(false);
   });
   return (
     <If when={text()}>
       {(said) => {
         const short = () => messageIn(said());
+        const open = () => opened() === said();
         const folds = () => short() !== said() || said().length > SHORT || said().includes("\n");
         return (
           <View class="pointer-events-box-none absolute inset-x-4 top-3 items-center">
@@ -87,7 +85,7 @@ export function ErrorBanner(props: { view: ChatView }) {
                   <Text class={cx("text-sm text-destructive-foreground", folds() && !open() && "line-clamp-3")}>{open() ? said() : short()}</Text>
                 </View>
                 <If when={folds()}>
-                  <TextButton class="text-sm" tone="muted" label={open() ? "Show less" : "Show full error"} onPress={() => open.set(!open())} />
+                  <TextButton class="text-sm" tone="muted" label={open() ? "Show less" : "Show full error"} onPress={() => opened.set(open() ? null : said())} />
                 </If>
               </View>
               <Button variant="ghost-muted" size="icon-xs" icon="x" class="-my-0.5" accessibilityLabel="Dismiss error" onPress={() => closed.set(said())} />
@@ -156,7 +154,7 @@ export function Minimap(props: { view: ChatView; turns: Turns; room: number }) {
         onMouseEnter={() => hovered.set(true)}
         onMouseLeave={() => hovered.set(false)}
       >
-        <View style={{ height: rail(), marginLeft: wide() ? LEFT : 0, width: wide() ? Math.min(REACH, props.room - LEFT) : Math.min(8, props.room) }}>
+        <View style={{ height: rail(), marginLeft: wide() ? LEFT : 0, width: Math.max(0, wide() ? Math.min(REACH, props.room - LEFT) : Math.min(8, props.room)) }}>
           <If when={wide()}><Turn to="previous" turn={props.turns.previous()} shown={hovered()} class="-top-6.5" onPress={go} /></If>
           <View
             role="button"

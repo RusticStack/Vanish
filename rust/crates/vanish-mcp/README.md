@@ -84,9 +84,9 @@ they are used.
 
 ## Tests
 
-`tests/calls.rs` makes every call again that `tests/record` made with the TypeScript server, over
-HTTP on a real database and repository, and compares answers and commands; then once more with every
-named request sent twice. `tests/catalog.rs` holds the texts to the originals and to a size.
+`tests/calls.rs` makes every recorded call (`tests/fixtures/calls`) again, over HTTP on a real
+database and repository, and compares answers and commands; then once more with every named request
+sent twice. `tests/catalog.rs` holds the texts to the originals and to a size.
 `tests/work.rs` covers secrets and the queue, which the recordings could not reach.
 `tests/outside.rs` is a program without a token. `tests/gateway.rs` signs in to an invented server
 with an invented sign-in page, both on 127.0.0.1.

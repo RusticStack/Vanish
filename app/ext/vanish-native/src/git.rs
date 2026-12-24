@@ -28,6 +28,7 @@ use invented::GitSample;
 pub use views::Hearing;
 use views::{List, Value};
 use world::At;
+pub use world::project_folders;
 
 use crate::live::{ListChange, Rows};
 

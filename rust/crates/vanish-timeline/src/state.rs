@@ -7,8 +7,9 @@ use serde_json::Value;
 use vanish_contracts::{
     OrchestrationV2Checkpoint, OrchestrationV2CheckpointFileSummary,
     OrchestrationV2CheckpointFileTotals, OrchestrationV2CheckpointScope,
-    OrchestrationV2PlanArtifact, OrchestrationV2PlanStep, OrchestrationV2Run,
-    OrchestrationV2TurnItem as TurnItem, ThreadPullRequestLink,
+    OrchestrationV2CheckpointStatus as CheckpointStatus, OrchestrationV2PlanArtifact,
+    OrchestrationV2PlanStep, OrchestrationV2Run, OrchestrationV2TurnItem as TurnItem,
+    ThreadPullRequestLink,
 };
 
 use crate::entry::{Entry, Kind};
@@ -17,6 +18,7 @@ use crate::input::{ChatContext, ClientState};
 use crate::item::{each, head, is_active};
 use crate::row::{Role, Source};
 use crate::text::wire;
+use crate::timeline::RewindFiles;
 
 const ACTIVITY: [&str; 4] = ["preparing", "starting", "running", "waiting"];
 
@@ -249,6 +251,54 @@ pub(crate) fn revert_checkpoint(
                 || checkpoint.app_run_ordinal.is_none()
                     && checkpoint.ordinal_within_scope == turn
                     && (turn == 0 || checkpoint.conversation_only.is_some()))
+    })
+}
+
+/// What the server brings back on disk with `checkpoint`, the target of a rewind. In the
+/// project's own folder it brings back nothing: others work there too.
+pub(crate) fn rewind_files(
+    context: &ChatContext,
+    checkpoint: &OrchestrationV2Checkpoint,
+) -> Option<RewindFiles> {
+    context.thread.as_ref()?.worktree_path.as_ref()?;
+    if checkpoint.conversation_only.is_some() {
+        return None;
+    }
+    match checkpoint.status {
+        CheckpointStatus::Ready => Some(RewindFiles::All),
+        // A folder that is no repository.
+        CheckpointStatus::Missing => {
+            let target = checkpoint.app_run_ordinal.unwrap_or(0);
+            repository_scopes(context)
+                .into_iter()
+                .any(|scope| restores(context, scope, target))
+                .then_some(RewindFiles::Repositories)
+        }
+        _ => None,
+    }
+}
+
+/// Whether the repository of `scope` has a snapshot from before the runs after `target`.
+fn restores(context: &ChatContext, scope: &str, target: u64) -> bool {
+    let own = || {
+        let of = |checkpoint: &&OrchestrationV2Checkpoint| checkpoint.scope_id.as_str() == scope;
+        context.checkpoints.iter().filter(of)
+    };
+    // Its snapshots are sparse: the first one at or after the target is the target's own, or was
+    // taken before the first later run that changed the repository.
+    let first = own()
+        .filter(|one| one.status == CheckpointStatus::Ready && one.ordinal_within_scope >= target)
+        .min_by_key(|one| one.ordinal_within_scope);
+    first.is_some_and(|first| {
+        let lost = |one: &OrchestrationV2Checkpoint| {
+            let missing = matches!(
+                one.status,
+                CheckpointStatus::Error | CheckpointStatus::Missing
+            );
+            let between = target + 1..first.ordinal_within_scope;
+            missing && one.run_id.is_some() && between.contains(&one.ordinal_within_scope)
+        };
+        (first.ordinal_within_scope == target || first.run_id.is_none()) && !own().any(lost)
     })
 }
 

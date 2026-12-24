@@ -400,6 +400,61 @@ async fn a_failure_names_its_error() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_usage_limit_is_said_and_an_end_nobody_waits_for_is_not() {
+    let templates = Templates::load();
+    let t = &templates;
+    let server = Server::start().await;
+    let mut snoozed = t.thread("thread:snoozed", "Later", None);
+    snoozed["payload"]["snoozedAt"] = "2025-12-31T00:00:00.000Z".into();
+    snoozed["payload"]["snoozedUntil"] = "2026-01-02T00:00:00.000Z".into();
+    let mut archived = t.thread("thread:archived", "Away", None);
+    archived["payload"]["archivedAt"] = NOW.into();
+    server
+        .commit(vec![
+            snoozed,
+            archived,
+            t.thread("thread:nightly", "Nightly", None),
+            t.thread("thread:main", "Main", None),
+        ])
+        .await;
+    let mut phone = server.subscribe(None);
+    phone.replay().await;
+
+    let mut asked = t.answer("thread:nightly", "run:nightly", "Look around.", false);
+    asked["payload"]["id"] = "message:asked".into();
+    asked["payload"]["role"] = "user".into();
+    asked["payload"]["scheduledTaskId"] = "scheduled-task:one".into();
+    let mut nightly = t.run("thread:nightly", "run:nightly", "completed");
+    nightly["payload"]["userMessageId"] = "message:asked".into();
+    nightly["payload"].as_object_mut().unwrap().remove("output");
+    server
+        .commit(vec![
+            t.run("thread:snoozed", "run:snoozed", "completed"),
+            t.run("thread:archived", "run:archived", "completed"),
+            asked,
+            nightly,
+        ])
+        .await;
+    phone.silent().await;
+
+    let mut error = t.event(
+        "turn-item.updated",
+        "error",
+        "thread:snoozed",
+        &json!({ "id": "item:limit", "runId": "run:limit", "ordinal": 1, "status": "failed" }),
+    );
+    error["payload"]["failure"]["message"] = "Resets at 5 pm.".into();
+    error["payload"]["failure"]["class"] = "usage_limit".into();
+    server
+        .commit(vec![error, t.run("thread:snoozed", "run:limit", "failed")])
+        .await;
+    assert_eq!(
+        said(&phone.next().await),
+        ("limited", "thread:snoozed", "Resets at 5 pm.")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_cursor_behind_the_dropped_rows_is_told_of_the_gap() {
     let templates = Templates::load();
     let t = &templates;

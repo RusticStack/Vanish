@@ -897,8 +897,11 @@ impl Effects {
         unrestored: Vec<String>,
     ) -> Result<Option<Box<Context>>, Failure> {
         let effects = self.clone();
-        let (thread_id, request_id, rewind_) =
-            (effect.thread_id.clone(), effect.command_id.clone(), rewind.clone());
+        let (thread_id, request_id, rewind_) = (
+            effect.thread_id.clone(),
+            effect.command_id.clone(),
+            rewind.clone(),
+        );
         self.inner.sessions.barrier(&thread_id).await;
         let committed = self
             .inner

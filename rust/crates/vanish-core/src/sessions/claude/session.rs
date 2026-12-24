@@ -543,6 +543,8 @@ impl Actor {
         self.app_thread = Some(input.app_thread.clone());
         self.record = (*input.provider_thread).clone();
         self.record.provider_session_id = Some(self.session_id.clone());
+        // What the program last named holds over what the core has stored.
+        self.record.native_thread_ref = Some(strong_ref(&self.driver, &self.native_id));
         let now = self.now();
         let start = TurnStart {
             driver: &self.driver,
@@ -1038,6 +1040,10 @@ impl Actor {
                 return;
             }
             Event::RateLimit(limit) => self.shared.app.usage_limit(limit),
+            Event::Session { id } => {
+                self.adopt(id);
+                return;
+            }
             Event::Started => {
                 if let Some(cwd) = self.query.as_ref().and_then(|q| q.launch.cwd.as_deref()) {
                     self.shared.app.session_started(cwd);
@@ -1080,6 +1086,19 @@ impl Actor {
             }
         }
         self.apply(event).await;
+    }
+
+    /// The program keeps the conversation under `id`: its word holds over what was asked for,
+    /// and it is what a later process resumes.
+    fn adopt(&mut self, id: &str) {
+        if self.native_id == id {
+            return;
+        }
+        id.clone_into(&mut self.native_id);
+        self.record.native_thread_ref = Some(strong_ref(&self.driver, id));
+        // A message of the other conversation names no place in this one.
+        self.record.native_conversation_head_ref = None;
+        self.thread_update(None);
     }
 
     /// The prompt has been read: what was held is its answer.
@@ -1283,7 +1302,7 @@ impl Actor {
                 self.process_gone(error).await;
             }
             // Handled as they arrive; see `event`.
-            Event::OtherTurn | Event::Started | Event::Unknown { .. } => {}
+            Event::OtherTurn | Event::Session { .. } | Event::Started | Event::Unknown { .. } => {}
             Event::StopHookGaveUp => self.goal.unchecked(),
         }
         self.outbox.extend(out);

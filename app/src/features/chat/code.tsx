@@ -5,7 +5,7 @@ import { Files } from "vanish-native";
 import { codeFont } from "../../shell/appearance";
 import { attempt, findProject, findThread, setting } from "../../shell/api";
 import { runInTerminal } from "../../shell/terminals";
-import { Button, fileIcon, Icon, tooltip } from "../../ui";
+import { Button, fileIcon, Icon, LanguageIcon, languageMark, tooltip } from "../../ui";
 import { markedCode } from "./found";
 import { show } from "./images";
 import { CopyButton, Quiet } from "./parts";
@@ -46,6 +46,17 @@ interface Choice {
 
 const frontmatter = /^---\n[\s\S]*?\n---\n/;
 
+/** The language of a block: its mark, or its name where it has none. */
+function Language(props: { name: string }) {
+  return (
+    <View class="min-w-0 flex-1 flex-row items-center">
+      <If when={languageMark(props.name)} else={<Text class="min-w-0 truncate font-mono text-2xs text-muted-foreground">{props.name}</Text>}>
+        {(mark) => <View tooltip={tooltip(props.name)}><LanguageIcon mark={mark()} name={props.name} /></View>}
+      </If>
+    </View>
+  );
+}
+
 export function Code(props: CodeProps) {
   // A block is made again with every piece of it that arrives, so what was chosen for it is kept outside.
   const choices = props.view.kept<Readonly<Record<string, Choice>>>("code", {});
@@ -71,10 +82,10 @@ export function Code(props: CodeProps) {
     <If when={!(closed() && props.block.language === "mermaid" && props.block.code.trim() !== "")} else={<Diagram {...props} source={choice().other ?? false} onTurn={() => choose({ other: !choice().other })} />}>
       <View class="w-full overflow-hidden rounded-lg bg-input/32">
         <View class="min-h-8 select-none flex-row items-center gap-0.5 pl-3 pr-1.5 pt-1" role="toolbar" accessibilityLabel="Code block actions">
-          <If when={title()} else={<Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{props.block.language ?? "text"}</Text>}>
+          <If when={title()} else={<Language name={props.block.language ?? "text"} />}>
             {(title) => (
               <View class="min-w-0 flex-1 flex-row items-center gap-1.5" tooltip={tooltip(title())}>
-                <Icon name={fileIcon(title())} size="sm" />
+                <If when={languageMark(title())} else={<Icon name={fileIcon(title())} size="sm" />}>{(mark) => <LanguageIcon mark={mark()} />}</If>
                 <Text class="min-w-0 shrink truncate font-mono text-2xs text-muted-foreground">{title().split(/[\\/]/).at(-1)}</Text>
               </View>
             )}

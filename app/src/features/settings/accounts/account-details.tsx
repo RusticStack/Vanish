@@ -93,7 +93,7 @@ function ProgramSettings(props: { server: string; account: Account }) {
         {(field) => (
           <SettingsRow title={field().label} description={field().description}>
             {field().control === "select" ? (
-              <Select class="w-56" accessibilityLabel={field().label} options={field().options ?? []} value={fieldValue(field(), props.account.config)} onChange={(value) => save(field().key, value === field().options?.[0]?.value ? "" : value)} />
+              <Select class="w-56" accessibilityLabel={field().label} placeholder="Choose one" options={field().options ?? []} value={fieldValue(field(), props.account.config)} onChange={(value) => save(field().key, value === field().options?.[0]?.value ? "" : value)} />
             ) : (
               <DraftInput
                 accessibilityLabel={field().label}
