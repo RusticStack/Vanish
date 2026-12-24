@@ -1,7 +1,7 @@
 // Stands in for ext/vanish-native/src/settings*.rs. The settings work here as in Rust; the other
 // modules only exist: the pages use the invented ones of features/settings/fixture.ts.
 export * from "./settings-types";
-import type { LicensesModule, ArchiveModule, ProjectActionsModule, ProjectDetailsModule, ServerDiagnosticsModule, ServerInfoModule, SecretStoresModule, TasksModule, McpModule, KeybindingsModule, CleanupModule, DatabaseModule, FontsModule, GitHubModule, ModelChoicesModule, SampleServer, ServerSettingsModule, Setting, SettingsScope } from "./settings-types";
+import type { LicensesModule, ArchiveModule, ProjectActionsModule, ProjectDetailsModule, ServerDiagnosticsModule, ServerInfoModule, SecretStoresModule, TasksModule, McpModule, KeybindingsModule, CleanupModule, SettingsFileModule, FontsModule, GitHubModule, ModelChoicesModule, SampleServer, ServerSettingsModule, Setting, SettingsScope } from "./settings-types";
 import { defaults } from "./defaults";
 
 const projectKeys = new Set(["worktreeCleanup", "defaultModelSelection", "defaultRuntimeMode", "defaultThreadEnvMode", "newWorktreesStartFromOrigin", "worktreeSubmodules", "defaultAutoPull", "defaultProjectScripts", "enableAgentBrowserAccess", "enableAgentDeviceAccess", "textGenerationModelSelection", "threadTitleInstructions", "sourceControlWriterModelSelection", "sourceControlWritingStyle", "branchNamingMode", "branchNamePrefix", "branchNameInstructions", "sidebarAutoSettleOnMerge", "sidebarAutoSettleAfterDays", "sidebarAutoSettleKeepPullRequests", "continueThreadsAfterServerUpdate", "responseStreamingMode", "mcpServers", "disabledSkills", "storageCleanup.worktreeOnDelete", "storageCleanup.worktreeOnMerge", "storageCleanup.worktreeAfterDays", "storageCleanup.worktreeSettledAfterDays", "storageCleanup.worktreeUnchanged", "storageCleanup.worktreeKeepWhen"]);
@@ -10,7 +10,7 @@ const own = new Map<string, unknown>(), over = new Map<string, unknown>(), waiti
 type Watcher = { scope: SettingsScope; path: string; held: string; listener: (setting: Setting | null) => void };
 const watchers = new Set<Watcher>();
 const at = (value: any, path: string) => { const dot = path.indexOf("."); if (dot < 0) return value?.[path]; return value?.[path.slice(0, dot)]?.[path.slice(dot + 1)]; };
-const named = ["disabledSkills", "eagerMcpServers", "disabledAgentMcpServers"];
+const named = ["disabledSkills", "disabledAgentMcpServers"];
 const base = (path: string) => { const dot = path.indexOf("."); if (dot > 0 && named.includes(path.slice(0, dot))) return defaults[path.slice(0, dot)].includes(path.slice(dot + 1)); return at(defaults, path) ?? null; };
 const serverValue = (server: SampleServer, path: string) => { const key = server.server + "/" + path; if (own.has(key)) return own.get(key); const given = at(server.settings, path); return given === undefined ? base(path) : given; };
 const projectAt = (key: string) => { const [server, project] = key.split("/"); return { server: server!, project: project! }; };
@@ -58,7 +58,7 @@ export const Fonts = missing("Fonts") as FontsModule;
 export const ModelChoices = missing("ModelChoices") as ModelChoicesModule;
 export const GitHub = missing("GitHub") as GitHubModule;
 export const Cleanup = missing("Cleanup") as CleanupModule;
-export const Database = missing("Database") as DatabaseModule;
+export const SettingsFile = missing("SettingsFile") as SettingsFileModule;
 export const Keybindings = missing("Keybindings") as KeybindingsModule;
 export const Mcp = missing("Mcp") as McpModule;
 export const Tasks = missing("Tasks") as TasksModule;

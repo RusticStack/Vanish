@@ -82,7 +82,7 @@ export function ThreadPanel(props: Beside & { floating?: boolean }) {
       const pulls = () => <If when={shows("git") && panel().pullRequests.length > 0 ? props.chat : null}>{(chat) => <PullRequests chat={chat()} pullRequests={panel().pullRequests} />}</If>;
       return <If when={git()} else={pulls()}>{(project) => <GitSection chat={props.chat} server={props.server} projectId={project()} underBranch={pulls()} />}</If>;
     },
-    servers: () => <If when={shows("servers") ? props.chat : null}>{(chat) => <Servers chat={chat()} outside={panel().thisMachine} />}</If>,
+    servers: () => <If when={shows("servers") ? props.chat : null}>{(chat) => <Servers chat={chat()} thisMachine={panel().thisMachine} />}</If>,
     automations: () => <If when={shows("automations") ? props.chat : null}>{(chat) => <Automations chat={chat()} />}</If>,
     family: () => <If when={props.chat}>{(chat) => <FamilySections chat={chat()} lineage={shows("lineage")} sideChats={shows("sideChats")} />}</If>,
     tasks: () => <If when={shows("tasks") && panel().tasks.length > 0}><Tasks tasks={panel().tasks} /></If>,

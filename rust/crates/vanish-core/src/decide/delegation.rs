@@ -1913,7 +1913,7 @@ fn adopt_link_origin(
 // the records it will drive.
 
 /// The prefix of the message ids that carry a remote task's questions.
-fn remote_question_prefix(task_id: &NodeId) -> String {
+pub fn remote_question_prefix(task_id: &NodeId) -> String {
     let mut prefix = "message:remote-question:".to_owned();
     for byte in task_id.as_str().bytes() {
         // `encodeURIComponent`.

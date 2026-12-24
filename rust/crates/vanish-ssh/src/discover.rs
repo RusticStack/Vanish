@@ -1,4 +1,4 @@
-//! The hosts of the user's SSH config and `known_hosts` (`packages/ssh/src/config.ts`).
+//! The hosts of the user's SSH config and `known_hosts`.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashSet};

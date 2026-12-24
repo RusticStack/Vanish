@@ -1,5 +1,4 @@
-//! The accounts of the settings. Replaces `ProviderInstanceRegistryHydration.ts` and the decoding
-//! in `ProviderInstanceRegistry.ts`.
+//! The accounts of the settings.
 
 use std::path::{Path, PathBuf};
 

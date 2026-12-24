@@ -42,7 +42,8 @@ const HEAD_MOVES_SCAN_LIMIT: usize = 512;
 const HEAD_MARK_TRAILER: &str = "Vanish-Head-Moved-At";
 const DELETE_BATCH: usize = 4096;
 
-const IDENTITY: [(&str, &str); 4] = [
+/// Who the commits are by that this app makes itself.
+pub(crate) const IDENTITY: [(&str, &str); 4] = [
     ("GIT_AUTHOR_NAME", "Vanish"),
     ("GIT_AUTHOR_EMAIL", "vanish@localhost"),
     ("GIT_COMMITTER_NAME", "Vanish"),

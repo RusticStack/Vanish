@@ -51,6 +51,13 @@ export function followServers(chat: ChatRef): Accessor<DevServer[]> {
 
 export const stopServer = (server: string, target: DevServer) => (Live.fixtures() || target.pid == null ? Promise.resolve() : DevServers.stop(server, target.pid, target.port));
 
+/** The address of a server on another computer for a browser of this one: its port opens here too. */
+export const openHere = (server: string, target: DevServer) => (Live.fixtures() ? Promise.resolve(target.url) : DevServers.openHere(server, target.url));
+
+export const closeHere = (server: string, port: number) => {
+  if (!Live.fixtures()) DevServers.closeHere(server, port);
+};
+
 const MEASURE_EVERY = 15_000;
 
 /** The load of a server's computer, measured while the caller lives and the app is in view. */

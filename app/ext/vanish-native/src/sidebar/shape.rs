@@ -709,6 +709,39 @@ pub enum SidebarGrouping {
     Separate,
 }
 
+impl From<SidebarGrouping> for side::GroupingMode {
+    fn from(grouping: SidebarGrouping) -> Self {
+        match grouping {
+            SidebarGrouping::Repository => Self::Repository,
+            SidebarGrouping::RepositoryPath => Self::RepositoryPath,
+            SidebarGrouping::Separate => Self::Separate,
+        }
+    }
+}
+
+/// What holds for one checkout in place of the choice for all.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SidebarGroupingRule {
+    /// The checkout, as `ProjectDetails.group` names it.
+    pub checkout: String,
+    /// Which others it is one project with.
+    pub grouping: SidebarGrouping,
+}
+
+/// Which checkouts are one project, by the choice for all and the rules for single ones.
+pub fn project_grouping(
+    all: SidebarGrouping,
+    rules: &[SidebarGroupingRule],
+) -> side::ProjectGrouping {
+    side::ProjectGrouping {
+        mode: all.into(),
+        overrides: rules
+            .iter()
+            .map(|rule| (rule.checkout.as_str().into(), rule.grouping.into()))
+            .collect(),
+    }
+}
+
 /// An unsent new chat as the app keeps it.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SidebarUnsent {
@@ -761,6 +794,8 @@ pub struct SidebarOptions {
     pub working_shelf: bool,
     /// Which checkouts are one project.
     pub grouping: SidebarGrouping,
+    /// The checkouts it does not hold for.
+    pub grouping_rules: Vec<SidebarGroupingRule>,
     /// Unsent new chats.
     pub drafts: Vec<SidebarUnsent>,
 }
@@ -791,14 +826,7 @@ impl SidebarOptions {
                 two_lines: self.two_lines,
             }),
             working_shelf: self.working_shelf,
-            grouping: side::ProjectGrouping {
-                mode: match self.grouping {
-                    SidebarGrouping::Repository => side::GroupingMode::Repository,
-                    SidebarGrouping::RepositoryPath => side::GroupingMode::RepositoryPath,
-                    SidebarGrouping::Separate => side::GroupingMode::Separate,
-                },
-                ..side::ProjectGrouping::default()
-            },
+            grouping: project_grouping(self.grouping, &self.grouping_rules),
             drafts: self
                 .drafts
                 .iter()
@@ -850,6 +878,7 @@ impl Default for SidebarOptions {
             expanded_projects: Vec::new(),
             working_shelf: false,
             grouping: SidebarGrouping::Repository,
+            grouping_rules: Vec::new(),
             drafts: Vec::new(),
         }
     }

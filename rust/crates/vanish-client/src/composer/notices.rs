@@ -3,7 +3,8 @@
 use vanish_contracts::{
     DateTimeUtc, OrchestrationV2ProviderFailureClass as FailureClass,
     OrchestrationV2RunStatus as RunStatus, OrchestrationV2RuntimeRequestStatus as RequestStatus,
-    OrchestrationV2ThreadHandoff as Handoff, ServerProviderAuthStatus as Auth,
+    OrchestrationV2ThreadHandoff as Handoff, OrchestrationV2ThreadHandoffStep as MoveStep,
+    ServerProviderAuthStatus as Auth,
 };
 
 use super::models::{Selection, provider, provider_label, provider_problem};
@@ -197,8 +198,23 @@ fn handoff(data: &ChatData) -> Option<Notice> {
             &departing.handoff_id,
             Tone::Info,
             format!("Moving to {}", departing.label),
-            Detail::None,
-            Vec::new(),
+            match departing.step {
+                None => Detail::None,
+                Some(step) => Detail::Text(match step {
+                    MoveStep::Packing => "Collecting its files and changes.".to_owned(),
+                    MoveStep::Sending => "Sending its files and changes.".to_owned(),
+                    MoveStep::Arriving => format!("Setting it up on {}.", departing.label),
+                    MoveStep::Waiting => {
+                        format!("{} does not answer. Trying again.", departing.label)
+                    }
+                }),
+            },
+            vec![(
+                Action::CancelHandoff {
+                    handoff: departing.handoff_id.clone(),
+                },
+                "Stay here",
+            )],
             false,
         ),
         Handoff::Departed(departed) => notice(

@@ -1,6 +1,6 @@
-//! The shapes that go over the wire. Local stand-ins for `vanish-contracts`: same field names
-//! and JSON as `packages/contracts/src/terminal.ts`. Input limits (lengths, ranges, env key
-//! pattern) are the decoder's job and are not checked here.
+//! The shapes that go over the wire. Local stand-ins for `vanish-contracts`: same field names and
+//! JSON. Input limits (lengths, ranges, env key pattern) are the decoder's job and are not checked
+//! here.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
