@@ -54,7 +54,10 @@ live("the tree reads folders as they open, with what is ignored and changed", as
   await app.waitFor("role:treeitem[src]", LONG);
   await app.waitFor("role:treeitem[dist]", LONG);
   await app.press("role:treeitem[src]");
+  await app.waitFor("role:treeitem[deep]", LONG);
+  await app.press("role:treeitem[deep]");
   await app.waitFor("role:treeitem[deep/only]", LONG);
+  await app.waitFor("role:treeitem[inner.ts]", LONG);
   await app.press("role:treeitem[berths.ts]");
   await app.waitFor("label:Contents of berths.ts", LONG);
   expect(text(app, "berths.ts")).toContain("berthThirty");

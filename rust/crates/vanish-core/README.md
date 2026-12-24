@@ -167,7 +167,7 @@ after recovery, and `settings_changed` after a settings change.
 | Tell a sender its steer was dropped | run ended | cancelled steer items of ended runs, receipt by id |
 | Agent went on by itself | `Sessions::continuation_requests` | stored at once as a queued run |
 | Usage limit: note the reset, continue | run, request, session, error item, settings | limit error items and `limitRecovery` of threads |
-| Compact an idle thread before its prompt cache ends | run completed | nothing: a restart skips it, as before |
+| Compact an idle thread before its prompt cache ends, unless its account is at its limit | run completed | nothing: a restart skips it, as before |
 
 **The limit reaction starts a turn on the user's account by itself**, so it does so only when the
 setting is on when the limit is noted, at the reset the provider named, on the account the turn
@@ -275,7 +275,8 @@ Differences from the TypeScript:
   too little.
 
 Proof: `tests/reads.rs` and `tests/streams.rs` against `projections.jsonl.gz` and
-`streams.jsonl.gz`; attention has no recording, its rules are `tests/attention.rs`.
+`streams.jsonl.gz`; attention has no recording, its rules are `tests/attention.rs`;
+`tests/query_plans.rs` shows that no client read walks a table that grows with the chats.
 `tests/measure_reads.rs` (ignored, release) measures open times.
 
 ## Recordings

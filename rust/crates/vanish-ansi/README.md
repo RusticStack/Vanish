@@ -37,6 +37,6 @@ unterminated `ESC[`, which formatted output never contains.
 
 ## Tests
 
-`tests/typescript.rs` replays what `tests/record/record.mjs` recorded from the TypeScript; the
-script's arguments and `RECORD_TOKENS` make wider runs, read through `VANISH_ANSI_FIXTURE`.
+`tests/recorded.rs` replays `tests/fixtures/terminal_output.jsonl.gz`: generated and typical
+command output with what must become of it.
 `tests/robustness.rs` covers random input and floods, and has an ignored speed measurement.

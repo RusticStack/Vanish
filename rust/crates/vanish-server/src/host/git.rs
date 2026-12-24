@@ -7,13 +7,10 @@ use std::time::Duration;
 
 use tokio::runtime::Handle;
 use tokio_util::sync::CancellationToken;
-use vanish_contracts::WorktreeSubmodules;
-use vanish_core::model::SettingsSource as _;
 use vanish_git::branches::{DeleteBranchInput, RenameBranchInput};
 use vanish_git::sync::WorktreeBaseRemote;
 use vanish_git::worktree::{
-    CreateWorktreeInput, CreateWorktreeOptions, RemoveWorktreeInput, SubmoduleMode,
-    WorktreeProgress,
+    CreateWorktreeInput, CreateWorktreeOptions, RemoveWorktreeInput, WorktreeProgress,
 };
 use vanish_git::{DriverError, Git, GitCommand, GitDriver, GitFailureReason};
 use vanish_workspace::git::GitRequest;
@@ -79,21 +76,9 @@ impl Checkouts {
         self.runtime.block_on(work).map_err(|error| failure(&error))
     }
 
-    fn options(&self) -> CreateWorktreeOptions {
-        let settings = self.records.settings.settings();
-        CreateWorktreeOptions {
-            worktrees_directory: settings.worktrees_directory.clone(),
-            submodules: settings.worktree_submodules.map(submodules),
-            ..CreateWorktreeOptions::default()
-        }
-    }
-}
-
-pub(crate) fn submodules(mode: WorktreeSubmodules) -> SubmoduleMode {
-    match mode {
-        WorktreeSubmodules::Recursive => SubmoduleMode::Recursive,
-        WorktreeSubmodules::TopLevel => SubmoduleMode::TopLevel,
-        WorktreeSubmodules::None => SubmoduleMode::None,
+    fn options(&self, repository: &str) -> CreateWorktreeOptions {
+        self.runtime
+            .block_on(self.records.worktree_options(repository))
     }
 }
 
@@ -152,7 +137,10 @@ impl Worktrees for Checkouts {
     }
 
     fn local_branches(&self, cwd: &str) -> Result<Vec<String>, Failure> {
-        self.wait(self.driver.list_local_branch_names(Path::new(cwd), &never()))
+        self.wait(
+            self.driver
+                .list_local_branch_names(Path::new(cwd), &never()),
+        )
     }
 
     fn create_worktree(
@@ -162,7 +150,7 @@ impl Worktrees for Checkouts {
         progress: &mut dyn FnMut(Claimed),
     ) -> Result<(), Failure> {
         let (sender, mut steps) = tokio::sync::mpsc::unbounded_channel();
-        let mut options = self.options();
+        let mut options = self.options(request.repository);
         options.progress = Some(Arc::new(move |step| {
             let claimed = match step {
                 WorktreeProgress::BranchCreated => Claimed::Branch,
@@ -272,11 +260,13 @@ impl Worktrees for Checkouts {
         .map(|commit| commit.commit_sha)
     }
 
-    fn update_submodules(&self, _repository: &str, worktree: &str) -> Result<(), Failure> {
-        let setting = self.options().submodules;
-        self.wait(
-            self.driver
-                .update_worktree_submodules(Path::new(worktree), setting, None, &never()),
-        )
+    fn update_submodules(&self, repository: &str, worktree: &str) -> Result<(), Failure> {
+        let setting = self.options(repository).submodules;
+        self.wait(self.driver.update_worktree_submodules(
+            Path::new(worktree),
+            setting,
+            None,
+            &never(),
+        ))
     }
 }

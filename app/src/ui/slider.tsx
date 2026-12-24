@@ -1,5 +1,6 @@
 import { Slider as Base } from "nsh/base";
 import { cx } from "./cx";
+import { onPhone } from "./form";
 
 export function Slider(props: {
   value: number;
@@ -20,11 +21,11 @@ export function Slider(props: {
       step={props.step}
       disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel}
-      class={cx("h-5 justify-center disabled:opacity-64", props.class)}
-      trackClass="h-5 w-full justify-center"
+      class={cx("justify-center disabled:opacity-64", onPhone() ? "h-12" : "h-5", props.class)}
+      trackClass={cx("w-full justify-center", onPhone() ? "h-12" : "h-5")}
       indicatorClass="h-1 w-full rounded-full bg-input"
       rangeClass="h-1 rounded-full bg-primary"
-      thumbClass="size-4 rounded-full border border-input bg-white focus-visible:ring-2 focus-visible:ring-ring"
+      thumbClass={cx(onPhone() ? "size-6" : "size-4", "rounded-full border border-input bg-white focus-visible:ring-2 focus-visible:ring-ring")}
       onChange={(event) => {
         if (typeof event.value === "number") props.onChange?.(event.value);
       }}

@@ -76,7 +76,7 @@ impl GitHub {
             account: github.auth.account.0,
             host: github.auth.host.0,
             detail: github.auth.detail.0.or(github.detail.0),
-            hint: Some(github.install_hint).filter(|hint| !hint.is_empty()),
+            hint: Some(github.install_hint.replace('`', "")).filter(|hint| !hint.is_empty()),
         })
     }
 }

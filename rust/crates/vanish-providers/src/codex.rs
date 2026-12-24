@@ -461,6 +461,12 @@ impl CodexAccount {
         (alone && self.plan.is_none()).then(|| self.sign_in_folder())
     }
 
+    /// The file with the user's own settings for `codex`, which accounts can share.
+    #[must_use]
+    pub fn config_file(&self) -> PathBuf {
+        self.layout.shared_home().join("config.toml")
+    }
+
     /// The folder whose sign-in the account uses.
     #[must_use]
     pub fn sign_in_folder(&self) -> PathBuf {

@@ -1,14 +1,14 @@
 // What chats tell the user: a toast in the app, a notification of the system or a sound, as the
 // settings say; and the count on the app's icon.
-import { computed, effect, Notifications, cleanup, Sound } from "nsh";
+import { computed, effect, lifecycle, Notifications, cleanup, Sound } from "nsh";
 import { focusedWindow, Window, windows } from "nsh/desktop";
 import type { Alert } from "vanish-native";
 import asksSound from "../../assets/sounds/asks.mp3";
 import finishedSound from "../../assets/sounds/finished.mp3";
-import { dismissToast, toast, type ToastType } from "../ui";
+import { dismissToast, onPhone, toast, type ToastType } from "../ui";
 import { chatKey, client, sameChat, type ChatRef } from "./client";
 import { parseLink } from "./links";
-import { currentChat, navigate } from "./navigation";
+import { currentChat, navigate, openFresh } from "./navigation";
 import { setting } from "./settings";
 
 /** Threads that wait for the user or have something unread. */
@@ -23,6 +23,7 @@ export function focusMain() {
 
 /** Goes to the chat where it is: in its own window, or in the main one. */
 function openChat(chat: ChatRef) {
+  if (onPhone()) return openFresh({ name: "chat", chat });
   const own = Window.get(chatWindowId(chat));
   if (own) return own.focus();
   navigate({ name: "chat", chat });
@@ -32,6 +33,7 @@ function openChat(chat: ChatRef) {
 const words: Record<Exclude<Alert["kind"], "cleared">, { title: string; tone: ToastType }> = {
   finished: { title: "Thread completed", tone: "success" },
   failed: { title: "Thread failed", tone: "error" },
+  limited: { title: "Usage limit reached", tone: "warning" },
   approval: { title: "Approval needed", tone: "warning" },
   question: { title: "Input needed", tone: "warning" },
 };
@@ -68,7 +70,11 @@ async function play(source: string) {
   }
 }
 
+/** The app has the user's eyes. A phone has no windows. */
+const inFront = () => (onPhone() ? lifecycle() === "active" : focusedWindow() !== null);
+
 const isWatched = (chat: ChatRef) => {
+  if (onPhone()) return inFront() && sameChat(currentChat(), chat);
   const window = focusedWindow();
   if (!window) return false;
   return window.main ? sameChat(currentChat(), chat) && !Window.get(chatWindowId(chat)) : window.id === chatWindowId(chat);
@@ -81,10 +87,12 @@ function tell(alert: Alert) {
     return closeNotice(noticeId(chat));
   }
   const { title, tone } = words[alert.kind];
-  const mode = alert.kind === "finished" && setting("notificationsOnlyWhenNeeded") ? "off" : setting("notificationMode");
+  // On a phone the service in Rust notifies, with the sound of its channel.
+  const quiet = onPhone() || (alert.kind === "finished" && setting("notificationsOnlyWhenNeeded"));
+  const mode = quiet ? "off" : setting("notificationMode");
   if (mode === "sound" || mode === "notifications-and-sound") void play(alert.kind === "finished" ? finishedSound : asksSound);
   if (isWatched(chat)) return;
-  if (focusedWindow()) {
+  if (inFront()) {
     if (!setting("inAppNotificationsEnabled")) return;
     toast({ id: toastId(chat), type: tone, title, description: alert.title, timeout: 5000, actions: [{ label: "Open thread", onPress: () => openChat(chat) }] });
   } else if (mode === "notifications" || mode === "notifications-and-sound") {
@@ -102,7 +110,9 @@ export function useNotifications() {
       focusMain();
     }),
   );
+  // Android has no count of its own on an icon.
   effect(() => {
+    if (onPhone()) return;
     const count = badge();
     void Notifications.setBadge(count).catch((error) => console.warn("badge not set", error));
   });
@@ -113,7 +123,7 @@ export function useNotifications() {
     const chat = currentChat();
     if (chat) dismissToast(toastId(chat));
   });
-  const wanted = computed(() => setting("notificationMode") !== "off" || setting("inAppNotificationsEnabled"));
+  const wanted = computed(() => (setting("notificationMode") !== "off" && !onPhone()) || setting("inAppNotificationsEnabled"));
   effect(() => {
     if (wanted()) cleanup(client().onAlerts((alerts) => alerts.forEach(tell)));
   });

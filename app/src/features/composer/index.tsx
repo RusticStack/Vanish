@@ -1,8 +1,8 @@
 // Where the user writes to the agents, and where the agents' requests are answered.
-import { computed, cleanup, effect, signal, Text, untracked, View, type PasteEvent, type ViewRef } from "nsh";
+import { computed, cleanup, effect, Keyboard, signal, Text, untracked, View, type PasteEvent, type ViewRef } from "nsh";
 import { currentWindow } from "nsh/desktop";
 import { Live } from "vanish-native";
-import { Button, cx, editableFocus, Icon, toast } from "../../ui";
+import { Button, cx, editableFocus, Icon, onPhone, toast } from "../../ui";
 import {
   attempt,
   chatWidths,
@@ -66,6 +66,8 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
   const width = signal(0);
   const fieldFocused = signal(false);
   const focusField = () => field?.focus();
+  /** After a button or a list: on a phone its keyboard comes up only for who presses the text. */
+  const backToField = onPhone() ? () => undefined : focusField;
 
   // What the agent asks.
   const gate = typingGate();
@@ -93,7 +95,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     const before = shown;
     shown = now;
     if (!before || now?.id === before.id || untracked(fieldFocused) || !untracked(state.answered).has(before.id)) return;
-    queueMicrotask(() => (now ? card?.focus() : focusField()));
+    queueMicrotask(() => (now ? card?.focus() : backToField()));
   });
 
   effect(() => {
@@ -125,6 +127,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     menu.close();
     gate.release();
     out.send(intent);
+    if (onPhone()) Keyboard.dismiss();
   };
 
   // The composer of the page, not of the side chat beside it.
@@ -137,7 +140,8 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     if (justStarted) return focusField();
     if (beside || untracked(editableFocus)) return;
     if (card && untracked(front)) card.focus();
-    else focusField();
+    else if (target.chat === null) focusField();
+    else backToField();
   });
 
   const attach = (files: readonly NewFile[]) => {
@@ -366,7 +370,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
 
   return (
     <View
-      class={cx("items-center px-3 pb-4", !props.embedded && "sm:px-12")}
+      class={cx("items-center px-3", onPhone() ? "pb-2" : "pb-4", !props.embedded && "sm:px-12")}
       onFileDrop={(event) => {
         const files: NewFile[] = event.uris.map((uri) => ({ path: pathOf(uri) }));
         if (files.length > 0) attach(files);
@@ -420,7 +424,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
                 placeholder={question()?.placeholder() ?? hint()}
                 accessibilityLabel={question() ? "Your answer" : "Message"}
                 readOnly={question() !== null && !question()!.question().allowCustomAnswer}
-                requiresModifier={mustModify()}
+                requiresModifier={onPhone() || mustModify()}
                 rich={setting("composerRichTextEnabled")}
                 offered={literal() || asking() ? null : data.nextPrompt()}
                 onDismissOffered={data.dismissNextPrompt}
@@ -462,11 +466,11 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
               <Text class="min-w-0 flex-1 text-xs text-destructive-foreground">{length()}</Text>
             </View>
           </If>
-          <View class="min-h-11 flex-row items-center gap-1 px-2 pb-2 pt-1">
+          <View class={cx("min-h-11 flex-row items-center px-2 pb-2 pt-1", !onPhone() && "gap-1")}>
             <If when={!question()}>
-              <AttachButton data={data} ref={(view) => (afterField = view)} disabled={state.editing() !== null} onFiles={attach} onClosed={focusField} />
+              <AttachButton data={data} ref={(view) => (afterField = view)} disabled={state.editing() !== null} onFiles={attach} onClosed={backToField} />
               <PlanSwitch data={data} disabled={false} />
-              <StashButton data={data} onTake={(entry) => void unstash(entry)} onClosed={focusField} />
+              <StashButton data={data} onTake={(entry) => void unstash(entry)} onClosed={backToField} />
             </If>
             <If when={(question()?.index() ?? 0) > 0}>
               <Button variant="ghost-muted" size="sm" icon="arrow-left" label="Previous" accessibilityLabel="Previous question" onPress={() => question()?.back()} />
@@ -475,9 +479,9 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
             <If when={!question()}>
               <UsageMeter data={data} />
               <View class="min-w-0 shrink">
-                <ModelPicker data={data} disabled={state.editing() !== null} onClosed={focusField} />
+                <ModelPicker data={data} disabled={state.editing() !== null} onClosed={backToField} />
               </View>
-              {target.chat ? <PermissionMenu data={data} size="sm" disabled={false} onClosed={focusField} /> : null}
+              {target.chat ? <PermissionMenu data={data} size="sm" disabled={false} onClosed={backToField} /> : null}
             </If>
             <If when={offersCompaction()}>
               <Button
@@ -504,7 +508,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
                   disabled={shown().disabled}
                   onPress={() => {
                     send("send");
-                    focusField();
+                    backToField();
                   }}
                 />
               )}
@@ -520,7 +524,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
                   busy={out.held() !== null || (state.sending() && !hasContent())}
                   onPress={(modified) => {
                     send(modified ? (target.chat === null ? "background" : "alternate") : "send");
-                    focusField();
+                    backToField();
                   }}
                 />
               )}
@@ -528,7 +532,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
           </View>
         </View>
         <If when={target.chat === null || (setting("persistComposerContextStrip") && !props.embedded)}>
-          <Strip target={target} data={data} onClosed={focusField} />
+          <Strip target={target} data={data} onClosed={backToField} />
         </If>
       </View>
       <AddSecretDialog

@@ -14,6 +14,7 @@ const pages: readonly { heading: string; items: readonly SettingsNavItem[] }[] =
     items: [
       { page: "general", label: "General", icon: "settings-2" },
       { page: "appearance", label: "Appearance", icon: "palette" },
+      { page: "notifications", label: "Notifications", icon: "bell" },
       { page: "chat", label: "Chat", icon: "message-square-text" },
       { page: "diffs", label: "Diffs", icon: "file-diff" },
       { page: "keybindings", label: "Keybindings", icon: "keyboard" },
@@ -43,7 +44,7 @@ const pages: readonly { heading: string; items: readonly SettingsNavItem[] }[] =
     heading: "Connections",
     items: [
       { page: "connections", label: "Environments", icon: "server" },
-      { page: "orca", label: "Move from Orca", icon: "folder-input" },
+      { page: "orca", label: "Import", icon: "folder-input" },
       { page: "secrets", label: "Secrets", icon: "key-round" },
     ],
   },

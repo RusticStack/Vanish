@@ -214,8 +214,9 @@ impl World {
         paths::text(&path)
     }
 
+    /// Written with the system's own separators, as every path the server gives out.
     fn path(&self, name: &str) -> PathBuf {
-        self.dir.path().join(name)
+        self.dir.path().join(name).components().collect()
     }
 
     fn input(&self, name: &str) -> ProjectMutationProjectCreate {

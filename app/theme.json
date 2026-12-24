@@ -66,7 +66,15 @@
       "chart-2": "#00bc7d",
       "chart-3": "#fe9a00",
       "chart-4": "#ad46ff",
-      "chart-5": "#ff2056"
+      "chart-5": "#ff2056",
+      "syntax-comment": "#737373",
+      "syntax-comment-italic": "0",
+      "syntax-keyword": "#ff678d",
+      "syntax-string": "#5ecc71",
+      "syntax-number": "#68cdf2",
+      "syntax-title": "#9d6afb",
+      "syntax-attribute": "#ffa359",
+      "syntax-type": "#d568ea"
     }
   }
 }

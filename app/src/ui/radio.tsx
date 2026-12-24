@@ -1,6 +1,7 @@
 import { Text, View } from "nsh";
 import { Radio as Base, RadioGroup as Group } from "nsh/base";
 import { cx, focusRing } from "./cx";
+import { onPhone } from "./form";
 
 export interface RadioOption {
   value: string;
@@ -31,21 +32,22 @@ export function RadioGroup(props: {
             checked={props.value === option().value}
             disabled={props.disabled || option().disabled}
             accessibilityLabel={option().label}
-            class={cx("flex-row items-center gap-2 rounded disabled:opacity-64", focusRing)}
+            class={cx("flex-row items-center rounded disabled:opacity-64", onPhone() ? "min-h-12 gap-3" : "gap-2", focusRing)}
             onChange={(event) => {
               if (event.checked) props.onChange?.(option().value);
             }}
           >
             <View
               class={cx(
-                "size-4 shrink-0 items-center justify-center rounded-full border",
+                onPhone() ? "size-5" : "size-4",
+                "shrink-0 items-center justify-center rounded-full border",
                 props.value === option().value ? "border-primary bg-primary" : "border-input bg-input/32",
               )}
             >
-              <View class={cx("size-1.5 rounded-full", props.value === option().value && "bg-primary-foreground")} />
+              <View class={cx(onPhone() ? "size-2" : "size-1.5", "rounded-full", props.value === option().value && "bg-primary-foreground")} />
             </View>
             <View>
-              <Text class="text-sm text-foreground">{option().label}</Text>
+              <Text class={cx("text-foreground", onPhone() ? "text-base" : "text-sm")}>{option().label}</Text>
               <If when={option().description}>{(description) => <Text class="text-xs text-muted-foreground">{description()}</Text>}</If>
             </View>
           </Base>

@@ -17,6 +17,7 @@ use crate::model::{
     ATTENTION_KEEP_DAYS, ATTENTION_KEEP_ROWS, ATTENTION_QUEUE, ATTENTION_TEXT_LIMIT,
     AttentionInput, AttentionItem, AttentionKind, DomainEvent, Error, EventExt as _, StoredEvent,
 };
+use crate::read::{is_unattended, thread_shell};
 use crate::store::{Store, decode, reads};
 
 /// A run that ended longer ago than this and is written again is not news.
@@ -27,6 +28,7 @@ fn kind_text(kind: AttentionKind) -> &'static str {
     match kind {
         AttentionKind::Finished => "finished",
         AttentionKind::Failed => "failed",
+        AttentionKind::Limited => "limited",
         AttentionKind::Approval => "approval",
         AttentionKind::Question => "question",
         AttentionKind::Cleared => "cleared",
@@ -37,6 +39,7 @@ fn kind_of(text: &str) -> Option<AttentionKind> {
     Some(match text {
         "finished" => AttentionKind::Finished,
         "failed" => AttentionKind::Failed,
+        "limited" => AttentionKind::Limited,
         "approval" => AttentionKind::Approval,
         "question" => AttentionKind::Question,
         "cleared" => AttentionKind::Cleared,
@@ -126,22 +129,45 @@ fn item_of(conn: &Connection, sql: &str, key: &str) -> Result<Option<TurnItem>, 
     body.map(|body| decode("turn item", &body)).transpose()
 }
 
-fn failure(conn: &Connection, run: &Run) -> Result<String, Error> {
+fn failure(conn: &Connection, run: &Run) -> Result<(AttentionKind, String), Error> {
     let found = item_of(
         conn,
         "SELECT body FROM items WHERE run_id = ?1 AND type = 'error' ORDER BY ordinal DESC LIMIT 1",
         run.id.as_str(),
     )?;
     Ok(match found {
-        Some(TurnItem::Error(item)) => item.failure.message,
-        _ => "The run failed.".to_owned(),
+        Some(TurnItem::Error(item)) => {
+            let limited = item.failure.class.as_str() == "usage_limit";
+            let kind = if limited {
+                AttentionKind::Limited
+            } else {
+                AttentionKind::Failed
+            };
+            (kind, item.failure.message)
+        }
+        _ => (AttentionKind::Failed, "The run failed.".to_owned()),
     })
 }
 
+/// Whether nobody waits for the end of this run (`ThreadNotificationCoordinator.logic.ts`).
+fn is_unasked(conn: &Connection, run: &Run) -> Result<bool, Error> {
+    let Some(shell) = thread_shell(conn, &run.thread_id)? else {
+        return Ok(true);
+    };
+    let time = |at: Option<Option<DateTimeUtc>>| at.flatten().map(DateTimeUtc::epoch_millis);
+    let ended = run.completed_at.map(DateTimeUtc::epoch_millis);
+    let snoozed = time(shell.snoozed_until).is_some_and(|until| Some(until) > ended)
+        && time(shell.snoozed_at).is_none_or(|since| ended.is_none_or(|ended| since <= ended));
+    if snoozed || shell.archived_at.is_some() || shell.active_run_id.is_some() {
+        return Ok(true);
+    }
+    is_unattended(conn, run, &shell)
+}
+
 fn run_note(conn: &Connection, run: &Run, now: i64) -> Result<Option<Note>, Error> {
-    let kind = match run.status.as_str() {
-        "completed" => AttentionKind::Finished,
-        "failed" => AttentionKind::Failed,
+    let completed = match run.status.as_str() {
+        "completed" => true,
+        "failed" => false,
         _ => return Ok(None),
     };
     let stale = run
@@ -151,8 +177,11 @@ fn run_note(conn: &Connection, run: &Run, now: i64) -> Result<Option<Note>, Erro
     if stale || run.delegated_task_id.is_some() || is_subagent(conn, &run.thread_id)? {
         return Ok(None);
     }
-    let text = if kind == AttentionKind::Finished {
-        last_answer(conn, run)?
+    if completed && is_unasked(conn, run)? {
+        return Ok(None);
+    }
+    let (kind, text) = if completed {
+        (AttentionKind::Finished, last_answer(conn, run)?)
     } else {
         failure(conn, run)?
     };

@@ -1,5 +1,5 @@
-//! Folders the server makes itself: those of threads without a project, and new projects,
-//! after `ManagedProjectFolders.ts`. Everything here blocks.
+//! Folders the server makes itself: those of threads without a project, and new projects.
+//! Everything here blocks.
 
 use std::collections::hash_map::RandomState;
 use std::fs;

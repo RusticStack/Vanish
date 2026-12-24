@@ -17,7 +17,7 @@ empty folder. From `apps/server`:
 
 `projects.jsonl.gz`: `node projects.mjs <TypeScript checkout> ../fixtures`. `commands.jsonl.gz`: step 1 with
 `commands.config.mts` and `commands.record`, then step 2 into an empty folder, and its `decisions.jsonl.gz`
-is the file.
+is the file. `output.jsonl.gz`: `node output.mjs <TypeScript checkout> ../fixtures`.
 
 ## Format
 
@@ -30,6 +30,7 @@ Table names are today's without the `orchestration_v2_projection_` prefix.
 | `decisions` | 1224 | `command`, `now`, `state` (rows before), `settings`, `managedPolicy`, `ids` (in the order handed out, with kind and input), `asked` (answers from outside the store), `out` (`receipt`, `events`, `effects`, `cancelEffects`, `error`, and `rewritten`: events the commit changed). `replay: true` marks a repeated command id |
 | `commands` | 71 | the same, for commands no test of the server sends: handoff requests, undelivered answers, pin order, and the small thread commands |
 | `projects` | 57 | project commands: `command`, `projects`, `now`, `out` (`event` or `error`) |
+| `output` | 176 | an output schema: `schema`, `problem`, `results` (`json` handed in, `rejection` or null) |
 | `writes` | 264 | writes no command asked for (reactions, turn start, finalization, recovery): `from`, `method`, `state`, `guard`, `events`, `effects`, `rewritten`, `committedCount` |
 | `ingest` | 505 | one provider event: `state`, `input`, `now`, `ids`, `out.stored` or `out.error` |
 | `execute` | 177 | one effect run: `effect`, `willRetry`, `now`, `outcome`, `commands` it sent |

@@ -3,6 +3,7 @@ import { Clipboard, openUrl, signal, untracked, type Signal } from "nsh";
 import { FileDialog } from "nsh/desktop";
 import { ChatFolder, Editors, Files, type ChatFolderState, type EditorChoice } from "vanish-native";
 import { attempt, findThread, openSurface, route, setting, type ChatRef } from "../../shell/api";
+import { openInBrowser } from "../../shell/browser";
 import { toast, type MenuEntry } from "../../ui";
 import { fileName, insideOf, isAbsolute, wholePath } from "./paths";
 import { chooseEditor, chosenEditor } from "./state";
@@ -64,7 +65,7 @@ export async function openFile(chat: ChatRef | null, path: string, options: Open
   let target = folder ? insideOf(folder, path) : path;
   let isFolder = target === "" || target === ".";
   if (folder && !options.exact && !isFolder) {
-    const found = await Files.locate(at.server, folder, target).catch(() => null);
+    const found = await Files.locate(at.server, folder, target, chat?.thread ?? null).catch(() => null);
     // Something else was opened meanwhile.
     if (request !== requests) return;
     if (found) {
@@ -85,6 +86,9 @@ export async function openFile(chat: ChatRef | null, path: string, options: Open
   dialogFile.set(null);
   openSurface("file", { resource: target, title: fileName(target), preview: options.preview, place, replaces: "files" });
 }
+
+/** A file or a long text that came with a message, by its id. */
+export const openAttachment = (id: string, name: string) => openSurface("attachment", { resource: id, title: name });
 
 /** The path of a file in the chat's folder; null for one that lies elsewhere. */
 export function relativePath(chat: ChatRef | null, path: string) {
@@ -147,11 +151,15 @@ export const revealLabel = (windows: boolean) => (windows ? "Reveal in File Expl
 
 export const reveal = (server: string, path: string) => attempt("Unable to show the file", Editors.reveal(server, path));
 
-/** Opens a whole path, a file or a folder, in an editor of its machine. */
-export function openInEditor(server: string, path: string, editor: EditorChoice, place: FilePlace = {}) {
+/** Opens a page in the app's own browser. */
+export const openPage = (server: string, folder: string, path: string) =>
+  attempt("Unable to open file in browser", Files.url(server, folder, path).then((url) => void openInBrowser(url)));
+
+/** Opens a whole path in an editor of its machine: a folder, or with a place a file. */
+export function openInEditor(server: string, path: string, editor: EditorChoice, place?: FilePlace) {
   const open = async () => {
     // Another computer is reached through an address of the editor on this one.
-    const address = await Editors.open(server, path, editor.id, place.line ?? null, place.column ?? null);
+    const address = await Editors.open(server, path, editor.id, place !== undefined, place?.line ?? null, place?.column ?? null);
     if (address && !(await openUrl(address)).opened) throw new Error(`${editor.name} could not be started.`);
   };
   return attempt(`Could not open in ${editor.name}`, open());
@@ -172,20 +180,26 @@ export async function openFavorite(chat: ChatRef | null, path = "", place: FileP
   else await openInEditor(at.server, folder, editor);
 }
 
-/** "Open with": every editor, and which one is preferred. */
-export const editorEntries = (server: string, path: string, place: FilePlace = {}): MenuEntry[] =>
-  editorsOf(server)
-    .filter((editor) => editor.id !== FILE_MANAGER)
-    .map((editor) => ({
-      label: editor.name,
-      checked: editor.id === preferredEditor(server)?.id,
-      onSelect: () => {
-        chooseEditor(editor.id);
-        void openInEditor(server, path, editor, place);
-      },
-    }));
+/** "Open with": every editor and which one is preferred, and for a file the system's own program. A folder has no `place`. */
+export function editorEntries(server: string, path: string, place?: FilePlace): MenuEntry[] {
+  const all = editorsOf(server);
+  const system = place && all.find((editor) => editor.id === FILE_MANAGER);
+  return [
+    ...all
+      .filter((editor) => editor.id !== FILE_MANAGER)
+      .map((editor) => ({
+        label: editor.name,
+        checked: editor.id === preferredEditor(server)?.id,
+        onSelect: () => {
+          chooseEditor(editor.id);
+          void openInEditor(server, path, editor, place);
+        },
+      })),
+    // The file manager opens a file as a double click in it does.
+    system && { label: "Default app", onSelect: () => void openInEditor(server, path, { ...system, name: "the default app" }, {}) },
+  ];
+}
 
-/** The entries of the menu on a file's name or link, in the original's order. */
 /** What the file manager is called where the chat's files are, when that is this computer. */
 export function revealLabelOf(chat: ChatRef | null) {
   const folder = folderNow(workspaceOf(chat));
@@ -197,6 +211,7 @@ export function revealIn(chat: ChatRef | null, path: string) {
   void reveal(at.server, wholePath(folderNow(at).path ?? "", path));
 }
 
+/** The entries of the menu on a file's name or link, in the original's order. */
 export function fileMenu(chat: ChatRef | null, path: string, place: FilePlace = {}): MenuEntry[] {
   const at = workspaceOf(chat);
   const folder = folderNow(at);
@@ -206,6 +221,7 @@ export function fileMenu(chat: ChatRef | null, path: string, place: FilePlace = 
   return [
     { label: "Open", icon: "file-text", onSelect: () => void openFile(chat, path, place) },
     { label: "Open in side panel", icon: "panel-right-open", onSelect: () => void openFile(chat, path, { ...place, in: "panel" }) },
+    /\.html?$/i.test(path) && { label: "Open in integrated browser", icon: "globe", onSelect: () => void openPage(at.server, folder.path ?? "", path) },
     editors.length > 0 && { label: "Open with", icon: "square-arrow-out-up-right", items: editors },
     folder.local && { label: revealLabel(folder.windows), icon: "folder-open", onSelect: () => void reveal(at.server, whole) },
     { label: "Save a copy…", icon: "download", onSelect: () => void saveCopy(at.server, folder.path ?? "", path) },
