@@ -25,6 +25,7 @@ vanish-codex = { path = "../vanish-codex" }
 vanish-acp = { path = "../vanish-acp" }
 vanish-ansi = { path = "../vanish-ansi" }
 vanish-contracts = { path = "../vanish-contracts" }
+vanish-core = { path = "../vanish-core" }
 vanish-settings = { path = "../vanish-settings" }
 
 [dev-dependencies]

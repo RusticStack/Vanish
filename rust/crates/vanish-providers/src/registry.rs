@@ -51,6 +51,8 @@ pub struct Options {
     pub cache: PathBuf,
     /// Where the folders of Antigravity accounts are.
     pub profiles: PathBuf,
+    /// Where sign-ins with ChatGPT are kept.
+    pub plans: PathBuf,
     /// Offers the replay provider.
     pub development: bool,
 }
@@ -97,7 +99,7 @@ impl Account {
         let folder = options.folder.as_path();
         let kind = match &instance.settings {
             DriverSettings::Codex(settings) => Kind::Codex(
-                CodexAccount::new(&instance, settings, env, folder).map_err(|error| error.to_string())?,
+                CodexAccount::new(&instance, settings, env, folder, &options.plans).map_err(|error| error.to_string())?,
             ),
             DriverSettings::Claude(settings) => {
                 Kind::Claude(ClaudeAccount::new(&instance, settings, env, options.claude.clone(), folder))
@@ -919,7 +921,7 @@ impl Providers {
     async fn redeem(&self, id: &ProviderInstanceId) -> Result<ProviderConsumeResetCreditResult, String> {
         let unsupported = || "This provider has no reset credits to use from Vanish.".to_owned();
         let account = self.account(id).filter(|account| account.enabled()).ok_or_else(unsupported)?;
-        let codex = account.codex().ok_or_else(unsupported)?;
+        let codex = account.codex().filter(|codex| codex.plan().is_none()).ok_or_else(unsupported)?;
         let failed = "Codex could not redeem the reset credit.";
         let turn = lock(&self.0.redemptions).entry(account.sign_in_key()).or_default().clone();
         let mut key = turn.lock().await;
