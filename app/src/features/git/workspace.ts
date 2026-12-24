@@ -1,5 +1,5 @@
 // Where a new chat will work: the project's own folder, a worktree it shares, or a new one.
-import { signal, Storage, untracked, type Signal } from "nsh";
+import { cleanup, computed, signal, Storage, untracked, type Accessor, type Signal } from "nsh";
 
 export interface WorkspaceChoice {
   /** `worktree`: a new worktree is made for the chat. */
@@ -20,6 +20,8 @@ export interface WorkspaceChoice {
 
 /** What the server says applies while the user chose nothing else. */
 export interface WorkspaceDefaults {
+  server: string;
+  projectId: string | null;
   mode: "local" | "worktree";
   /** The branch that is checked out where the chat would work. */
   current: string | null;
@@ -36,7 +38,10 @@ const KEPT = "vanish.worktree-repositories";
 const BRANCHES = "vanish.worktree-repositories-branch";
 
 const choices = signal<ReadonlyMap<string, Partial<WorkspaceChoice>>>(new Map());
-const defaults = signal<ReadonlyMap<string, WorkspaceDefaults>>(new Map());
+/** What the pickers on screen know, each about the project it shows. */
+const providers = signal<readonly Accessor<WorkspaceDefaults | null>[]>([]);
+/** What was known last: a message can still be on its way when its picker is gone. */
+const last = new Map<string, WorkspaceDefaults>();
 /** The repositories chosen last, by project. They stay on this device. */
 const kept = signal<Readonly<Record<string, readonly string[]>>>({});
 /** The branch typed for them, by project. It stays on this device too. */
@@ -56,7 +61,26 @@ function keep<T>(name: string, all: Signal<Readonly<Record<string, T>>>, key: st
   void Storage.setItem(name, JSON.stringify(untracked(all))).catch((error) => console.warn(`${name} could not be saved`, error));
 }
 
-const known = (key: string) => defaults().get(key);
+/** Applies what `read` says to the choices of its project, until the component that calls this goes away. */
+export function provideDefaults(read: () => WorkspaceDefaults | null) {
+  const defaults = computed(read);
+  providers.update((all) => [...all, defaults]);
+  cleanup(() => providers.update((all) => all.filter((each) => each !== defaults)));
+}
+
+function known(key: string): WorkspaceDefaults | undefined {
+  for (const read of providers()) {
+    const now = read();
+    if (now && keyOf(now.server, now.projectId) === key) {
+      last.set(key, now);
+      return now;
+    }
+  }
+  return last.get(key);
+}
+
+/** The existing worktree a new chat was told to work in. It does not depend on what the server says. Reactive. */
+export const chosenWorktree = (server: string, projectId: string | null) => choices().get(keyOf(server, projectId))?.worktreePath ?? null;
 
 /** The repositories a new worktree chat gets: null while the user has to choose. Reactive. */
 export function chosenRepositories(server: string, projectId: string | null): readonly string[] | null {
@@ -104,12 +128,6 @@ export function chooseRepositories(server: string, projectId: string | null, rep
 /** The branch typed for the repositories of a project, "" while there is none. Reactive. */
 export const repositoriesBranch = (server: string, projectId: string | null) => branches()[keyOf(server, projectId)] ?? "";
 export const setRepositoriesBranch = (server: string, projectId: string | null, branch: string) => keep(BRANCHES, branches, keyOf(server, projectId), branch.trim());
-
-export function setWorkspaceDefaults(server: string, projectId: string | null, next: WorkspaceDefaults) {
-  const key = keyOf(server, projectId);
-  const all = untracked(defaults);
-  if (JSON.stringify(all.get(key)) !== JSON.stringify(next)) defaults.set(new Map(all).set(key, next));
-}
 
 /** Back to the start, once the chat is made. */
 export function clearWorkspaceChoice(server: string, projectId: string | null) {
