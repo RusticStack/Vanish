@@ -325,7 +325,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         &paths.state_dir,
         &paths.secrets_dir,
     );
-    let core = Core::new(&records, &disk);
+    let identities = Arc::new(RepositoryIdentities::new(Arc::clone(&disk.runner)));
+    let core = Core::new(&records, &disk, Arc::clone(&identities));
     let replay = environment_variable(replay::ENV).is_some_and(|value| value == "1");
     if replay {
         match Replay::new(core.env.clone()) {
@@ -453,7 +454,6 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         ForeignFolders::detect(&environment.home, &environment_variable),
     );
     let setups = WorktreeSetups::default();
-    let identities = Arc::new(RepositoryIdentities::new(Arc::clone(&disk.runner)));
     let projects = Projects::new(vanish_projects::Deps {
         store: records.store.clone(),
         commands: Arc::clone(&core.dispatcher) as _,
