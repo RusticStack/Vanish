@@ -137,6 +137,14 @@ fn harbor() -> Disk {
         ),
         ("data/tides.csv".to_owned(), Content::Text(tides)),
         (
+            "docs/arrival.mmd".to_owned(),
+            Content::Text("flowchart LR\n  Ship --> Berth\n  Berth --> Unload\n".to_owned()),
+        ),
+        (
+            "docs/broken.mmd".to_owned(),
+            Content::Text("flowchart LR\n  Ship[Never closed --> Berth\n".to_owned()),
+        ),
+        (
             "data/tides.ipynb".to_owned(),
             Content::Text(include_str!("invented/tides.ipynb").to_owned()),
         ),

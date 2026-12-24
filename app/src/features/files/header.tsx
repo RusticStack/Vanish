@@ -6,13 +6,14 @@ import { Button, cx, fileIcon, focusKeys, Icon, Menu, Popover, Spinner, type Men
 import { shortcutFor, type ChatFolderState } from "../../shell/api";
 import type { Document } from "./documents";
 import { copyText, editorsOf, openFileIn, preferredEditor, saveCopy, type Workspace } from "./open";
-import { fileName, isAbsolute, parentOf, wholePath } from "./paths";
+import { errorText, fileName, isAbsolute, parentOf, wholePath } from "./paths";
 import { chooseEditor } from "./state";
 
 const views = {
   markdown: { on: "Show markdown source", off: "Show rendered markdown", icon: "eye" },
   table: { on: "Show source", off: "Show table", icon: "table-2" },
   notebook: { on: "Show source", off: "Show notebook", icon: "eye" },
+  diagram: { on: "Show Mermaid source", off: "Show rendered diagram", icon: "eye" },
 } as const;
 
 export function FileHeader(props: {
@@ -229,7 +230,7 @@ function FolderList(props: { server: string; folder: string; start: string; name
       const now = await Files.list(props.server, props.folder, path);
       if (path === untracked(at)) found.set(now);
     } catch (error) {
-      if (path === untracked(at)) failure.set(error instanceof Error ? error.message : String(error));
+      if (path === untracked(at)) failure.set(errorText(error));
     }
     requestAnimationFrame(() => list?.focus());
   };

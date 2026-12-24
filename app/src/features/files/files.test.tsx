@@ -208,3 +208,17 @@ test("a notebook shows its cells with what they printed", async () => {
   await app.press("label:Show notebook");
   await app.waitFor("raw · 3");
 });
+
+test("a Mermaid file shows its diagram, or why there is none", async () => {
+  const app = await start();
+  await pick(app, "docs/arrival.mmd");
+  await app.waitFor("label:arrival.mmd, rendered");
+  await app.press("label:Show Mermaid source");
+  await app.waitFor("label:Contents of arrival.mmd");
+  await app.press("label:Show rendered diagram");
+  await app.waitFor("label:arrival.mmd, rendered");
+  await pick(app, "docs/broken.mmd");
+  await app.waitFor("Unable to render diagram");
+  await app.press("role:button[Show source]");
+  await app.waitFor("label:Contents of broken.mmd");
+});

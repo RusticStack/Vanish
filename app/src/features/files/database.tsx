@@ -5,7 +5,7 @@ import { Button, Select } from "../../ui";
 import type { Document } from "./documents";
 import { Grid } from "./grid";
 import { Failed, LoadingFile, Strip } from "./notices";
-import { counted, sizeText } from "./paths";
+import { counted, errorText, sizeText } from "./paths";
 
 /** Kept with the file, so that coming back shows the same rows. */
 export interface OpenDatabase {
@@ -18,8 +18,6 @@ export interface OpenDatabase {
   rows: Signal<DatabasePage | null>;
 }
 
-const why = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
 async function read(database: OpenDatabase, table: string, page: number) {
   const { rust, rows, problem } = database;
   database.table.set(table);
@@ -31,7 +29,7 @@ async function read(database: OpenDatabase, table: string, page: number) {
     const found = await rust.page(table, page);
     if (here()) rows.set(found);
   } catch (error) {
-    if (here()) problem.set(why(error));
+    if (here()) problem.set(errorText(error));
   }
 }
 
@@ -42,7 +40,7 @@ async function open(database: OpenDatabase) {
     database.info.set(info);
     if (info.tables[0]) await read(database, info.tables[0].name, 0);
   } catch (error) {
-    database.problem.set(why(error));
+    database.problem.set(errorText(error));
   }
 }
 

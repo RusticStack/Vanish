@@ -21,6 +21,7 @@ image = { version = "0.25", default-features = false, features = ["gif", "jpeg",
 indexmap = { version = "2", features = ["serde"] }
 parking_lot = "0.12"
 regex = "1"
+merman = { version = "0.13", features = ["system-timing"] }
 rusqlite = { version = "0.44", features = ["bundled", "serialize"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["preserve_order", "raw_value"] }

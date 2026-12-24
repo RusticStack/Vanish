@@ -5,6 +5,7 @@ import { attempt, chatFolder, findProject, openSurface, setting, type Surface } 
 import { Files } from "vanish-native";
 import { ArchiveView } from "./archive";
 import { DatabaseView } from "./database";
+import { DiagramView } from "./diagram";
 import { useDocument, useFolder, type Document } from "./documents";
 import { TextEditor, type TextControl } from "./editor";
 import { FileExplorer, type ExplorerControl } from "./explorer";
@@ -17,7 +18,7 @@ import { NotebookView } from "./notebook";
 import { LoadingFile, NoPreview, ReadFailure, Strip } from "./notices";
 import { saveCopy, reveal, revealLabel, type FilePlace, type Workspace } from "./open";
 import { fileName, isAbsolute, sizeText, wholePath } from "./paths";
-import { EXPLORER, explorerOpen, explorerWidth, isRendered, setExplorerOpen, setExplorerWidth, setRendered as remember } from "./state";
+import { EXPLORER, explorerOpen, explorerWidth, isRendered, setExplorerOpen, setExplorerWidth, setRendered as remember, type Rendered } from "./state";
 import { TableView } from "./table";
 
 export interface FileSurfaceControl {
@@ -29,7 +30,6 @@ const READ = 1024 * 1024;
 
 const INSIDE = ["archive", "database", "font", "audio", "video"] as const;
 type Inside = (typeof INSIDE)[number];
-type Rendered = "markdown" | "table" | "notebook";
 type Shown = "loading" | "failed" | "folder" | "image" | "none" | Rendered | "text" | Inside;
 
 export function FileSurface(props: {
@@ -75,7 +75,7 @@ export function FileSurface(props: {
   const drawn = computed<Rendered | null>(() => {
     const now = kind();
     if (now === "notebook") return state()?.notebook ? now : null;
-    return now === "markdown" || now === "table" ? now : null;
+    return now === "markdown" || now === "table" || now === "diagram" ? now : null;
   });
   const rendered = computed(() => !atLine() && drawn() !== null && isRendered(drawn()!, props.dialog ?? false));
   const setRendered = (on: boolean) => {
@@ -160,6 +160,8 @@ export function FileSurface(props: {
         return <TableView document={shown} />;
       case "notebook":
         return <NotebookView document={shown} />;
+      case "diagram":
+        return <DiagramView document={shown} onSource={() => setRendered(false)} />;
       case "text": {
         const focus = focusNext;
         focusNext = false;
