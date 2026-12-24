@@ -677,7 +677,7 @@ impl Host for Double {
         _: Option<&'a str>,
         _: Fresh<'a>,
     ) -> BoxFuture<'a, Vec<ServerProvider>> {
-        ready(serde_json::from_str(include_str!("../record/providers.json")).unwrap())
+        ready(serde_json::from_str(include_str!("../fixtures/providers.json")).unwrap())
     }
 
     fn driver(&self, instance: &ProviderInstanceId) -> Option<ProviderDriverKind> {

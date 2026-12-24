@@ -11,7 +11,6 @@ use vanish_core::sessions::instructions::{
     PULL_REQUEST_LINKING_INSTRUCTIONS, orchestration_instructions, orchestration_sections,
 };
 use vanish_core::sessions::presentation::VANISH_TOOLS;
-use vanish_core::testing::renamed;
 use vanish_mcp::catalog::{Audience, Catalog, When};
 use vanish_mcp::exposure::{Exposure, TOOL_CALL, TOOL_SEARCH, list};
 
@@ -76,8 +75,7 @@ fn names(catalog: &Catalog) -> BTreeSet<&str> {
 #[test]
 fn the_wording_is_kept() {
     let catalog = Catalog::load().unwrap();
-    let old = renamed(include_str!("fixtures/catalog.json"));
-    let old: Vec<Value> = serde_json::from_str(&old).unwrap();
+    let old: Vec<Value> = serde_json::from_str(include_str!("fixtures/catalog.json")).unwrap();
     assert_eq!(old.len() + 2, catalog.all().len());
     for old in old {
         let name = old["name"].as_str().unwrap();
