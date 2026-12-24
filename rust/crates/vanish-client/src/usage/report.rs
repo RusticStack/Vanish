@@ -285,15 +285,11 @@ impl Reading {
                 let home = settings
                     .and_then(|settings| settings.config.as_ref()?.get("homePath")?.as_str());
                 let home = home.map(str::trim).filter(|home| !home.is_empty());
-                let paths = account
-                    .runtime_paths
-                    .as_ref()
-                    .map(|paths| paths.home_path.as_str());
                 let name = account
                     .display_name
                     .clone()
                     .unwrap_or_else(|| provider_name(provider).to_owned());
-                (name, paths.or(home))
+                (name, home)
             })
             .collect();
         let by_path = accounts

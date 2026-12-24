@@ -11,10 +11,9 @@ use vanish_codex::protocol::{Account as Login, GetAccountResponse, SkillMetadata
 use vanish_codex::{AccountUsage, Codex, Error, HomeError, HomeLayout, Launch};
 use vanish_contracts::{
     CodexSettings, CustomModelSetting, ProviderOptionDescriptor, RuntimeMode, ServerProvider,
-    ServerProviderAuth, ServerProviderAuthStatus as Auth, ServerProviderModel,
-    ServerProviderRuntimePaths, ServerProviderSetup, ServerProviderSkill,
-    ServerProviderSlashCommand, ServerProviderSlashCommandInput, ServerProviderState as State,
-    ServerProviderUsageLimits,
+    ServerProviderAuth, ServerProviderAuthStatus as Auth, ServerProviderModel, ServerProviderSetup,
+    ServerProviderSkill, ServerProviderSlashCommand, ServerProviderSlashCommandInput,
+    ServerProviderState as State, ServerProviderUsageLimits,
 };
 
 use crate::env::{self, Env};

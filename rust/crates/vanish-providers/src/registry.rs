@@ -1356,10 +1356,7 @@ impl Providers {
             .account(id)
             .filter(|account| account.enabled())
             .ok_or_else(unsupported)?;
-        let codex = account
-            .codex()
-            .filter(|codex| codex.plan().is_none())
-            .ok_or_else(unsupported)?;
+        let codex = account.codex().ok_or_else(unsupported)?;
         let failed = "Codex could not redeem the reset credit.";
         if account.missing_folder().await.is_some() {
             return Err(failed.to_owned());

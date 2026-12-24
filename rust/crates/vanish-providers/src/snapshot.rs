@@ -89,7 +89,6 @@ pub(crate) fn blank(
             can_install: false,
             documentation_url: None,
         }),
-        runtime_paths: None,
         enabled: true,
         installed: false,
         version: None,

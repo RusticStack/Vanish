@@ -379,12 +379,6 @@ pub struct ServerProvider {
     pub investigates_checkout: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup: Option<ServerProviderSetup>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub runtime_paths: Option<ServerProviderRuntimePaths>,
     pub enabled: bool,
     pub installed: bool,
     #[serde(deserialize_with = "de_option_string_3")]
@@ -536,15 +530,6 @@ pub struct ServerProviderSetup {
         deserialize_with = "de_option_string_2_2"
     )]
     pub documentation_url: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerProviderRuntimePaths {
-    #[serde(deserialize_with = "de_string")]
-    pub home_path: String,
-    #[serde(deserialize_with = "de_option_string_3")]
-    pub shadow_home_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -1356,12 +1341,6 @@ pub struct ServerProviderDelta {
     pub investigates_checkout: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup: Option<ServerProviderSetup>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub runtime_paths: Option<ServerProviderRuntimePaths>,
     pub enabled: bool,
     pub installed: bool,
     #[serde(deserialize_with = "de_option_string_3")]
