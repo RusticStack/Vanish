@@ -65,7 +65,7 @@ test("the palette's search, and a chat on a pull request", async () => {
   const app = await open("../../../App.tsx", { platform: "windows", width: 1100, height: 780, storage: settings() });
   await app.waitFor("role:button[Refactor the event queue]");
   await app.keyboard.press("mod+k");
-  await app.waitFor("Recent threads");
+  await app.waitFor("New thread in…");
   await app.screenshot(`${SHOTS}/palette.png`);
   await app.type("label:Commands", "the");
   await app.waitFor("Threads");

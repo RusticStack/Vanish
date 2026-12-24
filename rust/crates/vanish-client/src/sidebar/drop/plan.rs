@@ -52,7 +52,7 @@ pub(super) fn plan(
     let is_pinned = landing.section == Section::Pinned;
     let shown = world.threads.iter().enumerate().filter(|(_, thread)| {
         let server = &world.servers[thread.server].key;
-        !options.hidden_servers.contains(server)
+        thread.visible && !options.hidden_servers.contains(server)
     });
     let mut keys: Keys = shown
         .map(|(index, thread)| {
