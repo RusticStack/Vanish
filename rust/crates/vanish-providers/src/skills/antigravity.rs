@@ -1,4 +1,4 @@
-//! The skills Antigravity finds for an account and a folder. Replaces `AntigravitySkills.ts`.
+//! The skills Antigravity finds for an account and a folder.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::Metadata;

@@ -54,6 +54,7 @@ pub(super) fn home(threads: &[(&str, Value)]) -> ServerSnapshot {
         },
         clock_ahead: 0,
         notifications_error: None,
+        ports: Vec::new(),
     }
 }
 

@@ -53,7 +53,9 @@ test("a finished turn opens under its header, which stays where it is", async ()
 test("a command shows its output and its exit code", async () => {
   const app = await chat(finished);
   await app.press("role:button[Worked for 1m 4s]");
-  await app.press("role:button[/^Changed 1 file and ran 1 command/]");
+  // The stand-in shows each line of work by itself.
+  const group = "role:button[/^Changed 1 file and ran 1 command/]";
+  if (app.shows(group)) await app.press(group);
   await app.press("role:button[/^bun test/]");
   await app.waitFor("exit 1");
   await app.waitFor("text:/expected 100, got 101/");
@@ -146,6 +148,15 @@ test("files and what was attached are chips in the text", async () => {
   expect(app.shows("label:Unavailable context, an old excerpt")).toBe(true);
   await app.press("role:link[Open queue.rs]");
   await app.waitFor("role:tab[queue.rs]");
+});
+
+test("a picture opens large and closes again", async () => {
+  const app = await chat("Add rate limits to the public routes");
+  await app.wheel("label:Conversation", { y: -6000 });
+  await app.press("role:button[Preview Load of the worker]");
+  await app.waitFor("role:button[Load of the worker, zoomable image]");
+  await app.keyboard.press("escape");
+  await app.waitFor("role:button[Load of the worker, zoomable image]", { state: "gone" });
 });
 
 test("find shows a match in turns that are not loaded yet", async () => {

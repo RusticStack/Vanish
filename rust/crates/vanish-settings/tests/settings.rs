@@ -1,4 +1,4 @@
-//! The settings service on a temporary folder, and patches compared with the TypeScript.
+//! The settings service on a temporary folder, and patches compared with recorded ones.
 
 #![allow(
     clippy::unwrap_used,
@@ -23,10 +23,8 @@ fn typed(value: &Value) -> Value {
 
 #[test]
 fn patches_change_settings_as_the_typescript_does() {
-    let fixture: Value = serde_json::from_str(&vanish_recordings::renamed(include_str!(
-        "fixtures/settings-patches.json"
-    )))
-    .unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/settings-patches.json")).unwrap();
     let mut expected = fixture["start"].clone();
     for (step, case) in fixture["steps"].as_array().unwrap().iter().enumerate() {
         let current = typed(&expected);
@@ -118,12 +116,26 @@ fn an_unreadable_file_is_kept_and_refuses_changes() {
     let settings = json_of(&store.get().unwrap());
     assert_eq!(settings["defaultRuntimeMode"], "approval-required");
     assert_eq!(settings["enableAgentBrowserAccess"], false);
-    assert!(store.file_failure().is_some());
+    let mut failure = store.file_failure();
+    assert!(failure.borrow_and_update().is_some());
     let error = store
         .update(&change(json!({"addProjectBaseDirectory": "x"})))
         .unwrap_err();
     assert_eq!(error.operation, ServerSettingsOperation::ReadFile);
     assert_eq!(std::fs::read_to_string(store.path()).unwrap(), "{ broken");
+    // Another fault is told, without the value that is wrong.
+    std::fs::write(store.path(), r#"{"providerInstances": "sk-typed"}"#).unwrap();
+    store.reload().unwrap();
+    assert!(failure.has_changed().unwrap());
+    let told = failure.borrow_and_update().clone().unwrap();
+    assert!(
+        told.contains("expected") && !told.contains("sk-typed"),
+        "{told}"
+    );
+    // A repair is told also when the settings stay what they were.
+    std::fs::write(store.path(), "{}").unwrap();
+    store.reload().unwrap();
+    assert_eq!(*failure.borrow_and_update(), None);
 }
 
 #[test]

@@ -15,7 +15,7 @@ use vanish_contracts::{
 use vanish_office::Format;
 use vanish_workspace::attachments::{
     Attachments, chat_stable_key, deterministic_attachment_id, file_extension, id_extension,
-    id_thread_segment, image_extension, parse_base64_data_url,
+    id_thread_segment, image_extension, new_attachment_id, parse_base64_data_url,
 };
 
 use crate::images::LENIENT;
@@ -251,6 +251,33 @@ pub(crate) fn claim(
     Ok(claimed)
 }
 
+/// Stores a file that came along with a chat from another computer. The same file for the same
+/// chat gets the same id each time.
+pub(crate) fn receive(
+    store: &Attachments,
+    thread_id: &str,
+    attachment: &ChatAttachment,
+    from: &Path,
+) -> io::Result<Option<ChatAttachment>> {
+    let Some(id) = deterministic_attachment_id(thread_id, parts(attachment).id) else {
+        return Ok(None);
+    };
+    let Some((named, _)) = renamed(attachment, &id) else {
+        return Ok(None);
+    };
+    let id = match &named {
+        ChatAttachment::File(file) => {
+            format!("{id}{}", file_extension(&file.name).replace('.', "-"))
+        }
+        _ => id,
+    };
+    let Some((taken, stored)) = renamed(&named, &id) else {
+        return Ok(None);
+    };
+    place(store, &stored, |part| fs::copy(from, part).map(drop))?;
+    Ok(Some(taken))
+}
+
 pub(crate) fn release(paths: &[String]) {
     for path in paths {
         if let Err(error) = Attachments::remove_files(path) {
@@ -332,8 +359,16 @@ fn persist_one(
     })))
 }
 
-/// The same bytes always get the same name, so replacing the file changes nothing.
 fn write(store: &Attachments, name: &str, bytes: &[u8]) -> io::Result<()> {
+    place(store, name, |part| fs::write(part, bytes))
+}
+
+/// The same bytes always get the same name, so replacing the file changes nothing.
+fn place(
+    store: &Attachments,
+    name: &str,
+    fill: impl FnOnce(&str) -> io::Result<()>,
+) -> io::Result<()> {
     let inside = |name: &str| {
         store
             .path_of(name)
@@ -341,14 +376,40 @@ fn write(store: &Attachments, name: &str, bytes: &[u8]) -> io::Result<()> {
     };
     let path = inside(name)?;
     let part = inside(&format!("{name}.{}.part", Uuid::new_v4()))?;
-    if let Some(folder) = std::path::Path::new(&path).parent() {
+    if let Some(folder) = Path::new(&path).parent() {
         fs::create_dir_all(folder)?;
     }
-    fs::write(&part, bytes)
+    fill(&part)
         .and_then(|()| fs::rename(&part, &path))
         .inspect_err(|_| {
             let _ = fs::remove_file(&part);
         })
+}
+
+/// Stores what the server made for a thread, all or nothing: extension and content. The ids name
+/// nothing yet; an id with the extension in it marks a file that is no picture.
+pub(crate) fn store(
+    store: &Attachments,
+    thread_id: &str,
+    files: &[(&str, Vec<u8>)],
+) -> io::Result<Vec<String>> {
+    let mut ids = Vec::with_capacity(files.len());
+    for (extension, bytes) in files {
+        let marked = (*extension != "png").then_some(*extension);
+        let stored = new_attachment_id(thread_id, marked)
+            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidFilename))
+            .and_then(|id| write(store, &format!("{id}.{extension}"), bytes).map(|()| id));
+        match stored {
+            Ok(id) => ids.push(id),
+            Err(error) => {
+                if let Err(error) = remove(store, &ids) {
+                    tracing::warn!(%error, "could not remove files that were stored in part");
+                }
+                return Err(error);
+            }
+        }
+    }
+    Ok(ids)
 }
 
 pub(crate) fn persist(

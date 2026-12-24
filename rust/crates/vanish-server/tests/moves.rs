@@ -1,0 +1,356 @@
+//! Chats that move between two servers of one person, both the real program with the replay agent.
+#![cfg(not(feature = "ts-client"))]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+#[allow(dead_code, reason = "shared with the other tests")]
+mod common;
+#[allow(dead_code, reason = "shared with the other tests")]
+#[path = "common/computers.rs"]
+mod computers;
+#[allow(dead_code, reason = "shared with the other tests")]
+#[path = "common/fakes.rs"]
+mod fakes;
+#[allow(dead_code, reason = "shared with the other tests")]
+#[path = "common/peer.rs"]
+mod peer;
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use computers::{Computer, ORIGIN, git, wait};
+use serde_json::{Value, json};
+use vanish_client::contracts::methods as m;
+
+/// Two computers with the same repository, and a chat on the first that has answered once.
+struct World {
+    here: Computer,
+    there: Computer,
+    /// The id of the second one.
+    id: String,
+}
+
+impl World {
+    fn new() -> Self {
+        let (here, there) = (Computer::new("Desk"), Computer::new("Laptop"));
+        here.knows(&there);
+        let source = here.folders.path("project");
+        git(&source, &["init", "--quiet"]);
+        std::fs::write(source.join("kept.txt"), "one\n").unwrap();
+        std::fs::write(source.join("changed.txt"), "one\n").unwrap();
+        git(&source, &["add", "."]);
+        git(&source, &["commit", "--quiet", "-m", "first"]);
+        git(&source, &["remote", "add", "origin", ORIGIN]);
+        let target = there.folders.path("project");
+        git(
+            &target,
+            &["clone", "--quiet", source.to_str().unwrap(), "."],
+        );
+        git(&target, &["remote", "set-url", "origin", ORIGIN]);
+        here.peer().create_project(&source);
+        there.peer().create_project(&target);
+
+        here.peer().create_chat("reply");
+        here.peer().say("Remember the number 42");
+        here.wait_until_idle("thread-one");
+
+        git(&source, &["switch", "--quiet", "-c", "feature/x"]);
+        std::fs::write(source.join("committed.txt"), "two\n").unwrap();
+        git(&source, &["add", "."]);
+        git(&source, &["commit", "--quiet", "-m", "second"]);
+        std::fs::write(source.join("changed.txt"), "changed\n").unwrap();
+        std::fs::write(source.join("new.txt"), "new\n").unwrap();
+        let id = Self::only_option(&here)["environmentId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        Self { here, there, id }
+    }
+
+    fn only_option(here: &Computer) -> Value {
+        let options = here
+            .peer()
+            .call::<m::ThreadHandoffOptions>(json!({ "threadId": "thread-one" }))
+            .unwrap();
+        let options = options["options"].as_array().unwrap();
+        assert_eq!(options.len(), 1, "{options:?}");
+        options[0].clone()
+    }
+
+    fn assert_arrived(&self, departed: &Value) {
+        let id = departed["threadId"].as_str().unwrap();
+        let chat = self.there.wait_until_idle(id);
+        let texts: Vec<&str> = chat["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|message| message["text"].as_str().unwrap())
+            .collect();
+        assert_eq!(texts[0], "Remember the number 42");
+        assert!(
+            texts
+                .iter()
+                .any(|text| text.contains("was just moved here")),
+            "{texts:?}"
+        );
+        assert_eq!(chat["thread"]["branch"], "feature/x");
+        let folder = PathBuf::from(chat["thread"]["worktreePath"].as_str().unwrap());
+        let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap();
+        assert_eq!(
+            [
+                read("kept.txt"),
+                read("changed.txt"),
+                read("new.txt"),
+                read("committed.txt")
+            ],
+            ["one\n", "changed\n", "new\n", "two\n"]
+        );
+        let status = git(&folder, &["status", "--porcelain"]);
+        assert_eq!(status, "M changed.txt\n?? new.txt");
+        let shells = self
+            .there
+            .peer()
+            .client
+            .server(&self.there.peer().key)
+            .unwrap();
+        assert_eq!(
+            shells.chats.threads.len(),
+            1,
+            "one chat, however often it was asked for"
+        );
+        // What the first computer has stays as it was.
+        let source = self.here.folders.path("project");
+        assert_eq!(
+            std::fs::read_to_string(source.join("new.txt")).unwrap(),
+            "new\n"
+        );
+        assert_eq!(git(&source, &["stash", "list"]), "");
+        for computer in [&self.here, &self.there] {
+            let moves = computer.folders.path("data").join("userdata").join("moves");
+            let left = std::fs::read_dir(moves).map_or(0, Iterator::count);
+            assert_eq!(left, 0, "files of the move are left");
+        }
+    }
+}
+
+#[test]
+fn a_chat_goes_on_at_the_other_computer_with_its_changes() {
+    let world = World::new();
+    let option = World::only_option(&world.here);
+    assert_eq!(option["label"], "Laptop");
+    assert_eq!(
+        (&option["projectId"], &option["reason"]),
+        (&json!("project-one"), &Value::Null)
+    );
+    let started = world.here.start_move(&world.id);
+    assert_eq!(started["state"], "departing", "{started}");
+    let departed = world.here.wait_for_state("departed");
+    world.assert_arrived(&departed);
+
+    let refused = world.here.peer().call::<m::DispatchCommand>(json!({
+        "type": "message.dispatch",
+        "commandId": "command:late",
+        "createdBy": "user",
+        "creationSource": "web",
+        "threadId": "thread-one",
+        "messageId": "message-late",
+        "text": "Still here?",
+        "attachments": [],
+        "dispatchMode": { "type": "start_immediately" },
+    }));
+    assert!(refused.is_err(), "the copy that stays is only read");
+}
+
+#[test]
+fn a_move_survives_a_power_cut_on_either_side() {
+    let mut world = World::new();
+    world.here.start_move(&world.id);
+    wait("the move is not confirmed", || {
+        let handoff = world.here.handoff();
+        (handoff["confirmingImport"] == true || handoff["state"] == "departed").then_some(())
+    });
+    world.there.kill();
+    world.here.kill();
+    world.there.start("Laptop");
+    world.here.knows(&world.there);
+    world.here.start("Desk");
+    let departed = world.here.wait_for_state("departed");
+    world.assert_arrived(&departed);
+}
+
+#[test]
+fn a_computer_that_is_off_leaves_the_chat_as_it_is() {
+    let mut world = World::new();
+    world.there.kill();
+    // Known from before, so it is still listed.
+    std::thread::sleep(Duration::from_secs(11));
+    let option = World::only_option(&world.here);
+    assert_eq!(option["reason"], "Not answering right now.");
+    let input = json!({ "threadId": "thread-one", "environmentId": world.id });
+    let refused = world.here.peer().call::<m::ThreadHandoffStart>(input);
+    assert!(refused.is_err());
+    assert_eq!(world.here.handoff(), Value::Null);
+}
+
+/// The state after a move that did not happen: the chat answers here, and nothing is there.
+fn assert_stayed(world: &World, command: &str) {
+    let peer = world.here.peer();
+    assert_eq!(world.here.handoff(), Value::Null);
+    peer.call::<m::DispatchCommand>(json!({
+        "type": "message.dispatch",
+        "commandId": command,
+        "createdBy": "user",
+        "creationSource": "web",
+        "threadId": "thread-one",
+        "messageId": format!("message-{command}"),
+        "text": "Still here?",
+        "attachments": [],
+        "dispatchMode": { "type": "start_immediately" },
+    }))
+    .unwrap();
+    world.here.wait_until_idle("thread-one");
+    let there = world.there.peer();
+    assert!(
+        there
+            .client
+            .server(&there.key)
+            .unwrap()
+            .chats
+            .threads
+            .is_empty()
+    );
+    let target = world.there.folders.path("project");
+    assert_eq!(git(&target, &["branch", "--list", "feature/x"]), "");
+    assert_eq!(git(&target, &["worktree", "list"]).lines().count(), 1);
+}
+
+#[test]
+fn a_cancelled_move_leaves_nothing_there_and_can_be_made_again() {
+    let world = World::new();
+    let cancel = |handoff: &Value| {
+        let input = json!({ "threadId": "thread-one", "handoffId": handoff["handoffId"] });
+        world.here.peer().call::<m::ThreadHandoffCancel>(input)
+    };
+    // At once, and a little later each time, so that it meets different steps.
+    for (round, pause) in [0, 150, 600].into_iter().enumerate() {
+        let started = world.here.start_move(&world.id);
+        std::thread::sleep(Duration::from_millis(pause));
+        if let Err(error) = cancel(&started) {
+            assert!(error.to_string().contains("already arrived"), "{error}");
+            println!("the move was faster than {pause} ms");
+            world.assert_arrived(&world.here.handoff());
+            return;
+        }
+        assert_stayed(&world, &format!("command:stay-{round}"));
+    }
+    world.here.start_move(&world.id);
+    world.here.wait_for_state("departed");
+}
+
+#[test]
+fn a_move_that_fails_says_why_and_the_chat_goes_on() {
+    let mut world = World::new();
+    // The other computer goes away while everything is sent.
+    world.here.start_move(&world.id);
+    world.there.kill();
+    let state = wait("the move does not end", || {
+        let handoff = world.here.handoff();
+        (handoff["state"] == "failed" || handoff["confirmingImport"] == true).then_some(handoff)
+    });
+    world.there.start("Laptop");
+    world.here.knows(&world.there);
+    if state["state"] != "failed" {
+        // It may have arrived, so the first computer asks until it knows.
+        world.here.wait_for_state("departed");
+        return;
+    }
+    let why = state["lastError"].as_str().unwrap();
+    assert!(why.contains("Laptop"), "{why}");
+    let input = json!({ "threadId": "thread-one", "handoffId": state["handoffId"] });
+    world
+        .here
+        .peer()
+        .call::<m::ThreadHandoffCancel>(input)
+        .unwrap();
+    assert_stayed(&world, "command:stay");
+}
+
+/// The smallest picture there is.
+const PICTURE: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+#[test]
+fn a_chat_without_a_project_takes_its_files_and_pictures_along() {
+    let (here, there) = (Computer::new("Desk"), Computer::new("Laptop"));
+    here.knows(&there);
+    let peer = here.peer();
+    let project = peer.call::<m::ProjectsEnsureScratch>(json!({})).unwrap()["projectId"].clone();
+    let persisted = peer
+        .call::<m::AssetsPersistChatAttachments>(json!({
+            "threadId": "thread-one",
+            "messageId": "message-one",
+            "attachments": [{
+                "type": "image", "name": "dot.png", "mimeType": "image/png", "sizeBytes": 70,
+                "dataUrl": format!("data:image/png;base64,{PICTURE}"),
+            }],
+        }))
+        .unwrap();
+    peer.call::<m::LaunchThread>(json!({
+        "commandId": "command:launch",
+        "threadId": "thread-one",
+        "projectId": project,
+        "title": "A chat",
+        "modelSelection": { "instanceId": "devReplay", "model": "reply" },
+        "runtimeMode": "full-access",
+        "interactionMode": "default",
+        "workspaceStrategy": { "type": "root" },
+        "initialMessage": {
+            "messageId": "message-one", "text": "Look at this", "attachments": persisted["attachments"],
+        },
+    }))
+    .unwrap();
+    let chat = here.wait_until_idle("thread-one");
+    let folder = PathBuf::from(chat["thread"]["worktreePath"].as_str().unwrap());
+    std::fs::create_dir_all(folder.join("notes")).unwrap();
+    std::fs::write(folder.join("notes").join("a.txt"), "a note\n").unwrap();
+    std::fs::write(folder.join(".env"), "SECRET=1\n").unwrap();
+
+    let option = World::only_option(&here);
+    assert_eq!(option["reason"], Value::Null, "{option}");
+    here.start_move(option["environmentId"].as_str().unwrap());
+    let departed = here.wait_for_state("departed");
+    let moved = there.wait_until_idle(departed["threadId"].as_str().unwrap());
+    let landed = PathBuf::from(moved["thread"]["worktreePath"].as_str().unwrap());
+    assert!(
+        landed.starts_with(there.folders.root.path()),
+        "{}",
+        landed.display()
+    );
+    assert_eq!(
+        std::fs::read_to_string(landed.join("notes").join("a.txt")).unwrap(),
+        "a note\n"
+    );
+    assert!(!landed.join(".env").exists(), "secrets stay");
+    assert!(folder.join(".env").exists() && folder.join("notes").join("a.txt").exists());
+
+    let picture = &moved["messages"][0]["attachments"][0];
+    assert_eq!(
+        (&picture["name"], &picture["sizeBytes"]),
+        (&json!("dot.png"), &json!(70))
+    );
+    let id = picture["id"].as_str().unwrap();
+    let kept = there
+        .folders
+        .path("data")
+        .join("userdata")
+        .join("attachments");
+    let found = std::fs::read_dir(&kept)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path());
+    let file = found
+        .into_iter()
+        .find(|path| path.file_stem().is_some_and(|stem| stem == id));
+    assert_eq!(
+        std::fs::metadata(file.expect("the picture")).unwrap().len(),
+        70
+    );
+}

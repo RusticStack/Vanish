@@ -4,7 +4,7 @@ import { currentWindow, focusedWindow } from "nsh/desktop";
 import { ChatFeed, Live, type ChatClock } from "vanish-native";
 import { chatKey, client, currentChat, findThread, focusRegion, focusWithin, navigate, registerCommands, registerRegion, replace, sameChat, setting, type ChatProps, type ChatRef, type Command } from "../../shell/api";
 import { askedToFind } from "../../shell/find";
-import { Button, cx, EmptyState, Icon } from "../../ui";
+import { Button, cx, EmptyState, Icon, onPhone } from "../../ui";
 import { announceTo } from "./announcer";
 import { Find } from "./find";
 import { GalleryDialog } from "./gallery";
@@ -42,7 +42,7 @@ function Notice(props: { view: ChatView }) {
           icon="message-square"
           title="Thread unavailable"
           description="This thread is on an environment this app is not connected to."
-          actions={<Button variant="outline" size="sm" label="Open Environments" onPress={() => navigate({ name: "settings", page: "connections" })} />}
+          actions={<Button variant="outline" size="sm" label={onPhone() ? "Open Computers" : "Open Environments"} onPress={() => navigate({ name: "settings", page: "connections" })} />}
         />
       </If>
       <If when={error()}>
@@ -79,8 +79,8 @@ function readWhileSeen(chat: ChatRef) {
 function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
   const chat = once(() => props.chat);
   const feed = Live.fixtures() ? ChatFeed.sample(sampleOf(chat)) : new ChatFeed(chat.server, chat.thread);
-  cleanup(() => feed.dispose());
   const view = openView(chat, feed, once(() => props.embedded));
+  cleanup(view.end);
   // Find also counts what is said between tool calls, which Zen hides.
   const calls = () => (view.finding() && setting("toolCallVisibility") === "zen" ? "hideAll" : setting("toolCallVisibility"));
   effect(() => feed.configure(clocks[setting("timestampFormat")]!, calls()));
@@ -168,7 +168,7 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
       <If when={position()}>
         {(at) => (
           <>
-            <Minimap view={view} turns={turns} room={(width() - chatColumn()) / 2} />
+            <Minimap view={view} turns={turns} room={Math.max(0, (width() - chatColumn()) / 2)} />
             {finding() ? null : <ToEnd view={view} position={at()} />}
           </>
         )}

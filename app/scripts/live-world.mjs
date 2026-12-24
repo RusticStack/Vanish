@@ -7,8 +7,8 @@ import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const APP = "live-test";
-/** What would lead the server or the app to a person's own accounts. */
-const PERSONAL = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "VANISH_HOME", "ORCA_HOME", "GIT_CONFIG_GLOBAL", "VANISH_REAL_ACCOUNTS", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"];
+/** What would lead the server, the app or a shell in it to a person's own accounts. */
+const PERSONAL = /^((claude|anthropic|openai|codex|gemini|google|aws|gh|github|orca)(_.*|code)?|vanish_(home|real_accounts|tailnet)|git_config_global)$/i;
 
 /** An empty folder with a home, data and room for repositories. */
 export function world(folder) {
@@ -25,9 +25,9 @@ export function world(folder) {
   const home = at("home");
   // Windows reads these names in any case, and Git Bash writes some of them its own way.
   const programs = /^(path|program(files|w6432|files\(x86\)))$/i;
-  const others = Object.fromEntries(Object.entries(process.env).filter(([name]) => !programs.test(name) && !PERSONAL.includes(name.toUpperCase())));
+  const others = Object.fromEntries(Object.entries(process.env).filter(([name]) => !programs.test(name) && !PERSONAL.test(name)));
   const empty = at("programs").replaceAll("/", "\\");
-  const env = { ...others, PATH, ProgramFiles: empty, "ProgramFiles(x86)": empty, ProgramW6432: empty, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, XDG_CONFIG_HOME: home, VANISH_REPLAY: "1", VANISH_REPLAY_PAUSE: "8", GIT_TERMINAL_PROMPT: "0" };
+  const env = { ...others, PATH, ProgramFiles: empty, "ProgramFiles(x86)": empty, ProgramW6432: empty, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, HOMEDRIVE: home.slice(0, 2), HOMEPATH: home.slice(2).replaceAll("/", "\\"), XDG_CONFIG_HOME: home, VANISH_REPLAY: "1", VANISH_REPLAY_PAUSE: "8", GIT_TERMINAL_PROMPT: "0" };
 
   const git = (cwd, ...args) => execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   const put = (dir, files) => {
@@ -96,7 +96,15 @@ export async function serve({ at, env }, program) {
     project: (id, folder) => call("projects.mutate", { type: "project.create", commandId: `p:${id}`, projectId: id, title: id, workspaceRoot: folder }),
     chat: (id, project, title, { model = "showcase", branch = null, worktree = null } = {}) =>
       dispatch("thread.create", { threadId: id, projectId: project, title, modelSelection: { instanceId: "devReplay", model }, runtimeMode: "full-access", interactionMode: "default", branch, worktreePath: worktree }),
-    say: (thread, text) => dispatch("message.dispatch", { threadId: thread, messageId: `m:${commands}`, text, attachments: [], dispatchMode: { type: "start_immediately" } }),
+    /** Uploads a text file for a message. */
+    async file(name, text) {
+      const about = { type: "file", name, mimeType: "text/plain", sizeBytes: Buffer.byteLength(text) };
+      const { attachmentId, relativeUrl } = await call("attachments.createUploadUrl", about);
+      const { ok, status } = await fetch(`http://127.0.0.1:${port}${relativeUrl}`, { method: "POST", headers: { "x-vanish-app": APP, "content-type": "text/plain" }, body: text });
+      if (!ok) throw new Error(`The upload of ${name} was refused with ${status}.`);
+      return { ...about, id: attachmentId };
+    },
+    say: (thread, text, more = {}) => dispatch("message.dispatch", { threadId: thread, messageId: `m:${commands}`, text, attachments: [], dispatchMode: { type: "start_immediately" }, ...more }),
     async stop() {
       socket.close();
       await fetch(`http://127.0.0.1:${port}/api/shutdown`, { method: "POST", headers: { "x-vanish-app": APP } });

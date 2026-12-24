@@ -404,8 +404,16 @@ SubscribeCommandOutput = "orchestration.subscribeCommandOutput", Stream, Orchest
 SubscribePromptSuggestion = "orchestration.subscribePromptSuggestion", Stream, OrchestrationV2SubscribePromptSuggestionInput => Option<OrchestrationV2PromptSuggestion>, Never;
 /// `server.getQuitEffects`
 ServerGetQuitEffects = "server.getQuitEffects", Unary, Empty => QuitEffects, QuitEffectsError;
+/// `peers.offer`: sends nothing.
+PeersOffer = "peers.offer", Stream, PeersOfferInput => Empty, Never;
+/// `peers.passOn`
+PeersPassOn = "peers.passOn", Unary, PeersPassOnInput => Empty, PeersPassOnError;
 /// `orca.scan`
 OrcaScan = "orca.scan", Unary, Empty => OrcaScanResult, OrcaError;
 /// `orca.import`: ending the stream stops after the item at hand.
 OrcaImport = "orca.import", Stream, OrcaChoices => OrcaImportProgress, OrcaError;
+/// `programs.scan`: the chats of the person's own Claude Code and Codex, for who does not come from Orca.
+ProgramsScan = "programs.scan", Unary, Empty => OrcaScanResult, OrcaError;
+/// `programs.import`
+ProgramsImport = "programs.import", Stream, OrcaChoices => OrcaImportProgress, OrcaError;
 }

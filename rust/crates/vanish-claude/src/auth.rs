@@ -1,6 +1,5 @@
-//! Sign-in, sign-out and status, all done by the user's `claude` program in the account's
-//! folder. The pasted code goes to the program's stdin and nowhere else. Replaces
-//! `ClaudeAuth.ts`.
+//! Sign-in, sign-out and status, all done by the user's `claude` program in the account's folder.
+//! The pasted code goes to the program's stdin and nowhere else.
 
 use std::path::Path;
 use std::process::Stdio;

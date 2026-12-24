@@ -1,6 +1,15 @@
 // The pages whose settings are all kept on this device.
 import { setting } from "../../../shell/api";
+import { onPhone } from "../../../ui";
 import { page } from "./types";
+
+const swipes = [
+  { value: "settle", label: "Settle" },
+  { value: "snooze", label: "Snooze" },
+  { value: "pin", label: "Pin" },
+  { value: "unread", label: "Mark unread" },
+  { value: "none", label: "Nothing" },
+];
 
 export const general = page("general", [
   {
@@ -39,7 +48,7 @@ export const general = page("general", [
     ],
   },
   {
-    title: "Sidebar",
+    title: onPhone() ? "List of chats" : "Sidebar",
     entries: [
       {
         id: "project-grouping",
@@ -52,9 +61,17 @@ export const general = page("general", [
         device: "sidebarProjectGroupingMode",
       },
       {
+        id: "navigation-entries",
+        title: "Usage in the sidebar",
+        description: "Show the button at the bottom of the sidebar that opens Usage. The command palette opens it too.",
+        terms: "navigation entries links hide show limits",
+        kind: "switch",
+        device: "usageInSidebar",
+      },
+      {
         id: "project-order",
         title: "Project order",
-        description: "Choose how projects are ordered in the sidebar's project picker and the command palette.",
+        description: onPhone() ? "Choose how projects are ordered where you pick one." : "Choose how projects are ordered in the sidebar's project picker and the command palette.",
         terms: "sort manual created recent",
         kind: "choice",
         device: "sidebarProjectSortOrder",
@@ -72,6 +89,24 @@ export const general = page("general", [
         kind: "switch",
         device: "sidebarWorkingShelfEnabled",
       },
+      {
+        id: "swipe-left",
+        title: "Swipe left",
+        description: "What swiping a thread to the left does.",
+        terms: "gesture finger settle",
+        kind: "choice",
+        device: "swipeLeft",
+        choices: swipes,
+      },
+      {
+        id: "swipe-right",
+        title: "Swipe right",
+        description: "What swiping a thread to the right does.",
+        terms: "gesture finger snooze",
+        kind: "choice",
+        device: "swipeRight",
+        choices: swipes,
+      },
     ],
   },
   {
@@ -79,15 +114,27 @@ export const general = page("general", [
     entries: [
       {
         id: "agents-on-quit",
-        title: "Quitting while agents work",
-        description: "Choose what happens to agents on this computer when you quit. They can go on without the window.",
-        terms: "close exit background keep running stop",
+        title: "Quitting while something runs",
+        description: "Choose what happens to agents, scheduled tasks, workflows and connected devices of this computer when you quit. They can go on without the window.",
+        terms: "close exit background keep running stop agents work schedule phone",
         kind: "choice",
         device: "agentsOnQuit",
         choices: [
           { value: "ask", label: "Ask" },
-          { value: "keep", label: "Let them work" },
+          { value: "keep", label: "Let them go on" },
           { value: "stop", label: "Stop them" },
+        ],
+      },
+      {
+        id: "quit-shortcut",
+        title: "Quit shortcut",
+        description: "Ctrl+Q can ask for a second press, so that it does not close Vanish by mistake.",
+        terms: "ctrl q hold press twice exit close",
+        kind: "choice",
+        device: "quitShortcut",
+        choices: [
+          { value: "once", label: "Press once" },
+          { value: "twice", label: "Press twice" },
         ],
       },
       {
@@ -151,7 +198,9 @@ export const general = page("general", [
 
 /** The keys that do the other thing for one message, which depend on the send shortcut. */
 const otherWay = () =>
-  setting("sendShortcut") === "enter"
+  onPhone()
+    ? "Holding the send button does"
+    : setting("sendShortcut") === "enter"
     ? "Ctrl + Enter does"
     : setting("sendShortcut") === "mod-enter"
       ? "Ctrl + Shift + Enter does"

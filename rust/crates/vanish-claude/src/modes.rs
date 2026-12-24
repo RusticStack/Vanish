@@ -1,5 +1,5 @@
-//! Which permission modes Claude's settings turn off, read without starting `claude`. The
-//! settings are merged by the SDK's `resolveSettings`. Replaces `ClaudeModeAvailability.ts`.
+//! Which permission modes Claude's settings turn off, read without starting `claude`. The settings
+//! are merged by the SDK's `resolveSettings`.
 
 use std::path::Path;
 

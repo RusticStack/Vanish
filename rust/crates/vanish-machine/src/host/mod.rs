@@ -406,7 +406,8 @@ mod tests {
 
     #[tokio::test]
     async fn this_computer_can_be_read() {
-        let folder = std::env::temp_dir();
+        // Not the temporary folder, which can be a disk in memory. Those are not listed.
+        let folder = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let host = HostResources::new([folder.clone(), folder], || None);
         let snapshot = host.read().await;
         assert!(

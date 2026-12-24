@@ -1,5 +1,4 @@
-//! What clients are sent of the accounts, and the request to refresh them. Replaces the provider
-//! parts of `ws.ts`.
+//! What clients are sent of the accounts, and the request to refresh them.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -311,6 +310,9 @@ impl Providers {
         if input.limits_only == Some(true) {
             self.refresh_usage(id).await;
             return nothing;
+        }
+        if id.is_none() || input.cwd.is_none() {
+            self.look_again(true).await;
         }
         match (id, &input.cwd) {
             (Some(id), Some(cwd)) => {

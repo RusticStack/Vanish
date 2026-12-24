@@ -3,6 +3,7 @@
 //! and how the way and the connection stand becomes one row for the settings.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -11,7 +12,8 @@ use std::time::UNIX_EPOCH;
 use nsh_core::prelude::*;
 use tokio::sync::Notify;
 use vanish_client::contracts::{
-    ClientServerSettingsPatch, EnvironmentMachineKind, ServerUpdateSettingsInput, methods,
+    ClientServerSettingsPatch, EnvironmentMachineKind, ServerRefreshProvidersInput,
+    ServerUpdateSettingsInput, methods,
 };
 use vanish_client::{
     Client, ConnectionStatus, Phase, ServerChanges, ServerConfig, ServerKey, ServerTarget,
@@ -27,6 +29,8 @@ pub enum MachineKind {
     Local,
     Tailscale,
     Ssh,
+    /// A WSL distribution of this computer; the address is its name.
+    Wsl,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
@@ -210,6 +214,7 @@ pub fn start(folder: Option<PathBuf>) {
                 "vanish-ssh-askpass"
             }])
         });
+    let tailscale = machines::tailscale_program();
     let started = machines::Machines::start(machines::Options {
         file: folder.join("computers.json"),
         binaries: machines::ServerBinaries {
@@ -220,7 +225,9 @@ pub fn start(folder: Option<PathBuf>) {
         ssh: machines::SshOptions::default(),
         askpass,
         home: std::env::home_dir(),
-        tailscale: machines::tailscale_program(),
+        // A development build that must not see the owner's tailnet leaves out their distributions too.
+        wsl: tailscale.is_some(),
+        tailscale,
         on_change: Box::new(move || woken.notify_one()),
     });
     match started {
@@ -265,6 +272,9 @@ pub async fn run() {
             if server.connection && key.as_str() != LOCAL && lost() {
                 all.check(key.to_string());
             }
+            if server.config && key.as_str() != LOCAL && uses_claude(client, key) {
+                live::keep_running(ensure_claude(all.clone(), key.clone()));
+            }
         }
     });
     while all().is_some() {
@@ -274,8 +284,48 @@ pub async fn run() {
     }
 }
 
+fn uses_claude(client: &Client, server: &ServerKey) -> bool {
+    let Some(config) = client
+        .server(server)
+        .and_then(|server| server.config.clone())
+    else {
+        return false;
+    };
+    config.providers.iter().any(|account| {
+        account.driver.as_str() == "claudeAgent" && account.enabled && account.installed
+    })
+}
+
+/// What Claude needs is too big to send to every server at once.
+async fn ensure_claude(all: Rc<machines::Machines>, server: ServerKey) {
+    let sent = all.ensure_claude(server.to_string());
+    drop(all);
+    match sent.await {
+        Ok(true) => {}
+        Ok(false) | Err(machines::MachineError::NotSsh) => return,
+        Err(error) => return eprintln!("vanish: Claude was not set up on a server: {error}"),
+    }
+    let input = ServerRefreshProvidersInput {
+        fresh: Some(true),
+        ..ServerRefreshProvidersInput::default()
+    };
+    let looked =
+        live::command(|client| client.call::<methods::ServerRefreshProviders>(server, &input));
+    if let Err(error) = looked.await {
+        eprintln!("vanish: a server did not look at its accounts again: {error}");
+    }
+}
+
 fn all() -> Option<Rc<machines::Machines>> {
     MACHINES.with(|slot| slot.borrow().clone())
+}
+
+/// How much of the new chats each computer gets, while Vanish chooses it; `None` when the user does.
+pub fn shares() -> Option<HashMap<String, u8>> {
+    let list = all()?.snapshot();
+    let share = |machine: &machines::Machine| (machine.id.clone(), machine.weight);
+    list.load_balancing
+        .then(|| list.machines.iter().map(share).collect())
 }
 
 /// Makes the client's servers those that there is a way to.
@@ -362,12 +412,18 @@ impl Standing {
     }
 }
 
-fn standing(way: &Way, connection: Option<&ConnectionStatus>) -> Standing {
-    match way {
+fn standing(machine: &machines::Machine, connection: Option<&ConnectionStatus>) -> Standing {
+    match &machine.way {
         Way::Off => Standing::plain(MachinePhase::Off),
         Way::Offline => Standing::plain(MachinePhase::Offline),
         Way::Connecting => Standing {
-            activity: Some("Connecting over SSH…".to_owned()),
+            activity: Some(
+                match machine.kind {
+                    machines::MachineKind::Wsl => "Starting Vanish there…",
+                    _ => "Connecting over SSH…",
+                }
+                .to_owned(),
+            ),
             ..Standing::plain(MachinePhase::Connecting)
         },
         Way::Reconnecting {
@@ -449,7 +505,7 @@ fn read(client: &Client) -> MachineList {
     let list = all.snapshot();
     let rows = list.machines.iter().map(|machine| {
         let key = ServerKey::new(&machine.id);
-        let standing = standing(&machine.way, client.connection(&key).as_ref());
+        let standing = standing(machine, client.connection(&key).as_ref());
         let config = client.server(&key).and_then(|server| server.config.clone());
         let icon = |of: fn(&ServerConfig) -> Option<EnvironmentMachineKind>| {
             Some(of(config.as_ref()?)?.to_string())
@@ -461,6 +517,7 @@ fn read(client: &Client) -> MachineList {
                 machines::MachineKind::Local => MachineKind::Local,
                 machines::MachineKind::Tailscale => MachineKind::Tailscale,
                 machines::MachineKind::Ssh => MachineKind::Ssh,
+                machines::MachineKind::Wsl => MachineKind::Wsl,
             },
             label: machine.label.clone(),
             os: machine.os.clone(),
@@ -473,7 +530,11 @@ fn read(client: &Client) -> MachineList {
             enabled: machine.enabled,
             pinned: machine.pinned,
             phase: standing.phase,
-            activity: standing.activity,
+            activity: standing.activity.or_else(|| {
+                machine
+                    .sending_claude
+                    .then(|| "Setting up Claude there…".to_owned())
+            }),
             attempt: standing.attempt,
             retry_at: standing.retry_at,
             diagnosis: standing.diagnosis,

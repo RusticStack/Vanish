@@ -1,5 +1,5 @@
 // The chat on a real server that answers with the replay agent. It needs VANISH_SERVER and
-// the chats "chat-command-output", "chat-bench-stream", "chat-failure" and "chat-multi-turn", each
+// the chats "chat-command-output", "chat-bench-stream" and "chat-failure", each
 // named after the scene it plays; a plain `nsh test` skips it.
 import { open, test } from "nsh/test";
 import { Live } from "vanish-native";
@@ -13,9 +13,14 @@ async function chat(title: string) {
     height: 800,
     storage: { "vanish.settings": JSON.stringify({ introSeen: true, threadPanelOpen: false }) },
   });
+  await app.waitFor("text:Settled", { timeout: 15_000 });
+  // Chats that work may stand in a folded group.
+  if (!app.shows(`role:button[${title}]`)) await app.press("text:Working");
   await app.waitFor(`role:button[${title}]`, { timeout: 15_000 });
   await app.press(`role:button[${title}]`);
   await app.waitFor(`role:header[${title}]`);
+  // Nothing is sent before the chat is there.
+  await app.waitUntil(() => app.texts("label:Conversation").join("") !== "", { timeout: 15_000 });
   return app;
 }
 type App = Awaited<ReturnType<typeof chat>>;
@@ -32,7 +37,7 @@ live("a message becomes a working line, then an answer under its fold", async ()
   await send(app, text);
   await app.waitFor(text, { timeout: 15_000 });
   await app.waitUntil(() => app.texts("text:/^Worked for/").length > before, { timeout: 20_000 });
-  await app.waitFor("text:/^Working/", { state: "gone", timeout: 20_000 });
+  await app.waitFor("label:Conversation >> text:/^Working/", { state: "gone", timeout: 20_000 });
 }, 90_000);
 
 live("a long answer grows, and Stop ends it", async () => {
@@ -40,22 +45,29 @@ live("a long answer grows, and Stop ends it", async () => {
   await send(app, "Take your time.");
   await app.waitFor("text:/^Step 1: the next part/", { timeout: 20_000 });
   await app.press("role:button[Stop]");
-  await app.waitFor("You stopped the agent", { timeout: 20_000 });
+  await app.waitFor("text:/^You stopped after/", { timeout: 20_000 });
 }, 90_000);
 
-live("a turn that failed says why and can be tried again", async () => {
+live("a turn that failed says why", async () => {
   const app = await chat("chat-failure");
-  await app.waitFor("I will start with the tests.", { timeout: 15_000 });
-  await app.press("role:button[Retry]");
-  await app.waitFor("text:/^Working/", { timeout: 15_000 });
+  const text = `Try ${Date.now() % 100_000}`;
+  await send(app, text);
+  await app.waitFor(text, { timeout: 15_000 });
+  await app.waitFor("label:Conversation >> text:/^Working/", { timeout: 15_000 });
+  await app.waitFor("label:Conversation >> text:/^Working/", { state: "gone", timeout: 20_000 });
+  await app.waitFor("label:Conversation >> Provider turn failed.");
 }, 90_000);
 
 live("a chat goes back to before a message, which is a draft again", async () => {
-  const app = await chat("chat-multi-turn");
-  await app.waitFor("second fixture turn complete", { timeout: 15_000 });
-  await app.press("role:button[Edit from here] >> nth=1");
+  const app = await chat("chat-command-output");
+  const text = `Take ${Date.now() % 100_000} back`;
+  await send(app, text);
+  await app.waitFor(`label:Conversation >> text:${text}`, { timeout: 15_000 });
+  await app.waitFor("label:Conversation >> text:/^Working/", { timeout: 15_000 });
+  await app.waitFor("label:Conversation >> text:/^Working/", { state: "gone", timeout: 20_000 });
+  await app.waitUntil(() => app.value("id:message") === "");
+  await app.press(`role:button[Edit from here] >> nth=${app.count("role:button[Edit from here]") - 1}`);
   await app.press("role:button[Revert and keep changes]");
-  await app.waitFor("second fixture turn complete", { state: "gone", timeout: 30_000 });
-  await app.waitFor("first fixture turn complete");
-  await app.waitUntil(() => app.value("id:message")?.includes("And a second one, please.") ?? false);
+  await app.waitFor(`label:Conversation >> text:${text}`, { state: "gone", timeout: 30_000 });
+  await app.waitUntil(() => app.value("id:message") === text);
 }, 90_000);

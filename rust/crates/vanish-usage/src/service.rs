@@ -878,7 +878,7 @@ impl Inner {
             .iter()
             .filter(|(_, config)| config.driver.as_str() == ANTIGRAVITY)
             .filter(|(id, _)| !allowed.iter().any(|i| i.id == id.as_str()))
-            // Folders that the old server made are named by a hash of the id.
+            // Older folders are named by a hash of the id.
             .flat_map(|(id, _)| {
                 let hashed = Sha256::digest(id.as_str());
                 let hashed: String = hashed.iter().map(|byte| format!("{byte:02x}")).collect();

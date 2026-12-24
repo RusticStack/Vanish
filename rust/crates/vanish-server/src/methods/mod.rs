@@ -11,8 +11,10 @@ mod git;
 mod launch;
 pub(crate) mod machine;
 mod mcp;
+mod moves;
 mod orca;
 mod orchestration;
+mod peers;
 mod preview;
 mod projects;
 pub(crate) mod providers;
@@ -267,9 +269,16 @@ pub(crate) fn call(
             many!(ProviderInstallSubscribe, providers::install_states)
         }
         Method::LaunchThread => one!(LaunchThread, launch::launch),
+        Method::ThreadHandoffOptions => one!(ThreadHandoffOptions, moves::options),
+        Method::ThreadHandoffStart => one!(ThreadHandoffStart, moves::start),
+        Method::ThreadHandoffCancel => one!(ThreadHandoffCancel, moves::cancel),
+        Method::PeersOffer => many!(PeersOffer, peers::offer),
+        Method::PeersPassOn => one!(PeersPassOn, peers::pass_on),
         Method::ServerGetQuitEffects => own!(ServerGetQuitEffects, quit::effects),
         Method::OrcaScan => one!(OrcaScan, orca::scan),
         Method::OrcaImport => many!(OrcaImport, orca::import),
+        Method::ProgramsScan => one!(ProgramsScan, orca::scan_programs),
+        Method::ProgramsImport => many!(ProgramsImport, orca::import_programs),
         Method::ToolsAgentMcpServers
         | Method::McpServerIcons
         | Method::McpGatewayServers

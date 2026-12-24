@@ -15,6 +15,7 @@
 //! [`super::replay`] uses the same bridge with an agent that lives in this process.
 
 mod background;
+mod failure;
 mod grep;
 mod input;
 mod late;
@@ -28,6 +29,7 @@ mod session;
 mod settings;
 mod state;
 mod steer;
+mod swarm;
 mod text;
 mod tools;
 mod turns;

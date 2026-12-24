@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::de::DeserializeOwned;
+use tokio::sync::broadcast::error::RecvError;
 use vanish_contracts::{
     OrchestrationV2AppThread, OrchestrationV2AppThreadForkedFrom as ForkedFrom,
     OrchestrationV2AppThreadLineageRelationshipToParent as Relation,
@@ -16,7 +17,7 @@ use vanish_contracts::{
     ThreadId,
 };
 use vanish_core::effects::checkpoint_refs_of;
-use vanish_core::model::{Error, SettingsSource as _};
+use vanish_core::model::{DomainEvent, Error, EventExt as _, SettingsSource as _};
 use vanish_core::react::held_for_limit_reset;
 use vanish_core::sessions::Sessions;
 use vanish_core::settling::Settling;
@@ -38,6 +39,45 @@ use super::records::{Records, now};
 use super::source::GitHost;
 use super::task_folders;
 use crate::rpc::blocking;
+use crate::server::Server;
+
+/// Has the folder of a deleted chat removed as soon as its agent let go of it, not at the next
+/// hourly sweep.
+pub(crate) async fn follow_deletions(server: Arc<Server>) {
+    let mut commits = server.records.store.subscribe();
+    loop {
+        let commit = match commits.recv().await {
+            Ok(commit) => commit,
+            Err(RecvError::Lagged(_)) => {
+                server.cleanup.thread_deleted();
+                continue;
+            }
+            Err(RecvError::Closed) => return,
+        };
+        for stored in &commit.events {
+            match &stored.event {
+                DomainEvent::ProviderSessionAttached(update)
+                    if matches!(update.payload.status.as_str(), "stopped" | "error") =>
+                {
+                    server
+                        .cleanup
+                        .session_stopped(Path::new(&update.payload.cwd));
+                }
+                event if event.event_type() == "thread.deleted" => {
+                    let (thread_id, after) = (event.event_thread_id().clone(), Arc::clone(&server));
+                    server.spawn(async move {
+                        let store = &after.records.store;
+                        if let Err(error) = store.thread_effects_settled(&thread_id).await {
+                            tracing::warn!(%thread_id, %error, "could not wait for the end of a deleted chat");
+                        }
+                        after.cleanup.thread_deleted();
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
+}
 
 pub(crate) struct CleanupHost {
     pub(crate) records: Records,

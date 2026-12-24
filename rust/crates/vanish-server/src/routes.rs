@@ -13,11 +13,13 @@ use vanish_core::model::Error;
 use vanish_http::{Body, FromThisPc, PeerAddress, empty, json_response, read_body};
 use vanish_workflows::{HookHttpRequest, handle_hook};
 
+use crate::host::elsewhere;
 use crate::server::Server;
 
 /// The tools of agents.
 const MCP: &str = "/mcp";
-/// Ends the server as Ctrl+C does. For the app on this PC, which decides when it quits.
+/// Ends the server as Ctrl+C does, with `?when=idle` as soon as no agent works. For the app on
+/// this PC, which decides when it quits, and starts the new server after an update.
 const SHUTDOWN: &str = "/api/shutdown";
 const UPLOADS: &str = "/api/attachments/upload/";
 const THREADS: &str = "/api/orchestration/threads/";
@@ -48,7 +50,11 @@ pub(crate) async fn answer(server: Arc<Server>, request: Request<Incoming>) -> R
         if request.extensions().get::<FromThisPc>().is_none() {
             return empty(StatusCode::FORBIDDEN);
         }
-        server.asked_to_end.notify_one();
+        if query(request.uri().query().unwrap_or_default(), "when").as_deref() == Some("idle") {
+            server.end_at_rest();
+        } else {
+            server.asked_to_end.notify_one();
+        }
         return empty(StatusCode::ACCEPTED);
     }
     if path == MCP || path.starts_with(vanish_mcp::RELAY) {
@@ -62,6 +68,15 @@ pub(crate) async fn answer(server: Arc<Server>, request: Request<Incoming>) -> R
     }
     if path.starts_with(vanish_preview_wire::stream::PATH) {
         return crate::preview::answer(server, request).await;
+    }
+    if path.starts_with(crate::ports::PATH) {
+        return crate::ports::answer(server, request).await;
+    }
+    if path == elsewhere::PATH {
+        return elsewhere::answer(server, request).await;
+    }
+    if path.starts_with(vanish_peers::PATH) {
+        return server.peers.answer(request).await;
     }
     if path.starts_with(vanish_http::ASSETS) || path.starts_with(UPLOADS) {
         return server.assets.answer(request).await;

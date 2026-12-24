@@ -15,7 +15,7 @@ use vanish_contracts::{
     ServerSettings, ThreadId,
 };
 use vanish_core::decide::policy::LiveRuntimePolicy;
-use vanish_core::dispatch::{CommandSink as _, Completions, Dispatcher};
+use vanish_core::dispatch::{CommandSink as _, Dispatcher};
 use vanish_core::effects::launches::{AccountFacts, Accounts, Launches};
 use vanish_core::effects::{
     Effects, Hold, Host, PromptCommandResult, RepositoryFolder, TitleRequest, WorkspaceFailure,
@@ -390,8 +390,8 @@ impl ProviderSession for Conversation {
                 .lock()
                 .expect("asked")
                 .iter()
-                .cloned()
-                .find(|request| request["id"] == answer.request_id.as_str());
+                .find(|request| request["id"] == answer.request_id.as_str())
+                .cloned();
             if let Some(mut request) = asked {
                 request["status"] = json!("resolved");
                 request["resolvedAt"] = json!("2026-01-01T00:00:01.000Z");
@@ -660,15 +660,6 @@ impl Turn {
 
 // --- the server ------------------------------------------------------------------------------
 
-/// Wakes a parent with its finished tasks, as the server connects it.
-struct Offers(Arc<Reactors>);
-
-impl Completions for Offers {
-    fn offer<'a>(&'a self, parent_thread_id: &'a ThreadId) -> BoxFuture<'a, Result<(), Error>> {
-        Box::pin(self.0.offer_delegated_completions(parent_thread_id))
-    }
-}
-
 /// What outlives a process.
 pub struct Disk {
     store: Store,
@@ -693,7 +684,6 @@ pub struct Server {
     reacting: AbortHandle,
     executing: AbortHandle,
     disk: Disk,
-    _offers: Arc<Offers>,
 }
 
 fn capabilities() -> OrchestrationV2ProviderCapabilities {
@@ -769,9 +759,6 @@ impl Disk {
             Arc::clone(&sessions),
             Arc::clone(&dispatcher),
         ));
-        let offers = Arc::new(Offers(Arc::clone(&reactors)));
-        let offering: Arc<dyn Completions> = Arc::clone(&offers) as _;
-        dispatcher.use_completions(Arc::downgrade(&offering));
         let git = Git::new(GitOptions {
             ceiling_directory: Some(self.dir.path().to_path_buf()),
             env: Vec::new(),
@@ -791,7 +778,7 @@ impl Disk {
         );
         recovery::at_start(&env).await?;
         let mut running = JoinSet::new();
-        let executing = running.spawn(async move { effects.run().await.expect("effects") });
+        let executing = running.spawn(async move { effects.run().await });
         let run = Arc::clone(&reactors);
         let reacting = running.spawn(async move { run.run().await.expect("reactions") });
         Ok(Server {
@@ -807,7 +794,6 @@ impl Disk {
             reacting,
             executing,
             disk: self,
-            _offers: offers,
         })
     }
 }

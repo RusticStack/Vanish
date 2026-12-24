@@ -1,12 +1,17 @@
-// A file over the app: a click on a link in a chat, without touching the side panel.
+// A file over the window: a click on a link in a chat, without touching the side panel.
 import { untracked, View } from "nsh";
-import { Button, LargeDialog } from "../../ui";
+import { Button, LargeDialog, useOwnWindow, windowOf } from "../../ui";
 import { dialogFile, openFile } from "./open";
 import { fileName } from "./paths";
 import { isRendered, setRendered } from "./state";
 import { FileSurface } from "./surface";
 
+const openedIn = windowOf(dialogFile);
+
+/** Mounted once in each window. */
 export function FileDialog() {
+  const own = useOwnWindow();
+  const file = () => (own(openedIn()) ? dialogFile() : null);
   const toPanel = () => {
     const now = untracked(dialogFile);
     if (!now) return;
@@ -15,12 +20,12 @@ export function FileDialog() {
   };
   return (
     <LargeDialog
-      open={dialogFile() !== null}
+      open={file() !== null}
       onClose={() => dialogFile.set(null)}
-      title={dialogFile() ? fileName(dialogFile()!.path) : "File"}
+      title={file() ? fileName(file()!.path) : "File"}
       actions={<Button variant="ghost" size="xs" icon="panel-right" label="Open in panel" onPress={toPanel} />}
     >
-      <If when={dialogFile()}>
+      <If when={file()}>
         {(now) => (
           <View class="min-h-0 flex-1">
             <FileSurface

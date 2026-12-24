@@ -15,6 +15,7 @@ mod host;
 pub mod message;
 mod modes;
 mod options;
+pub mod runtime;
 mod session;
 pub mod status;
 mod tools;

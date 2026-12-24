@@ -36,5 +36,9 @@ pub use model::*;
 pub(crate) use model_name::{model_name, model_name_from_slug};
 pub use parking::{after_parking, after_sending};
 pub use pins::pin;
-pub use projects::{Favicon, NO_PROJECT, ProjectEntry, ProjectMember, projects};
-pub use pull_requests::{Checks as PullRequestChecks, ThreadPullRequest, pull_request};
+pub use projects::{Favicon, NO_PROJECT, ProjectEntry, ProjectMember, entry_of, projects};
+pub use pull_requests::{
+    Checks as PullRequestChecks, ListedPullRequest, ThreadPullRequest, pull_request, pull_requests,
+};
+pub(crate) use pull_requests::{Key as PullRequestKey, is_about};
+pub use world::is_hidden;

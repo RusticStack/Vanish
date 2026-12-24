@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::Value;
 use vanish_contracts::{
@@ -12,6 +13,7 @@ use vanish_core::dispatch::launch::LaunchHost;
 use vanish_core::model::BoxFuture;
 use vanish_github::pull::{PullRef, PullRequest};
 
+use crate::elsewhere::Others;
 use crate::token::Origin;
 
 /// How new the accounts' states must be.
@@ -72,6 +74,35 @@ pub struct BrowserAnswer {
     pub is_error: bool,
 }
 
+/// A page to be drawn by a browser of its own, which nobody sees.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PageShot {
+    pub html: String,
+    /// In CSS pixels, as `max_height`.
+    pub width: u32,
+    pub scale: f64,
+    pub max_height: u32,
+    pub transparent: bool,
+    pub limit: Duration,
+    /// Whether to wait for a browser to be downloaded; else there is no picture without one.
+    pub install: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PagePicture {
+    pub png: Vec<u8>,
+    pub width: u32,
+    pub content_height: u32,
+    pub captured_height: u32,
+    /// What the page wrote to its console: `{level, text}`.
+    pub console: Vec<Value>,
+}
+
+/// Why there is no picture, for the agent.
+#[derive(Debug, Clone, thiserror::Error)]
+#[error("{0}")]
+pub struct PictureError(pub String);
+
 /// The browser agents share with the user (`preview_*`).
 pub trait Browser: Send + Sync {
     fn call<'a>(
@@ -113,6 +144,18 @@ pub trait Host: Send + Sync + 'static {
 
     /// `None`: agents are offered no browser.
     fn browser(&self) -> Option<&dyn Browser> {
+        None
+    }
+
+    /// Draws a page.
+    fn picture(&self, page: PageShot) -> BoxFuture<'_, Result<PagePicture, PictureError>> {
+        let _ = page;
+        let none = PictureError("There is no browser that could draw the page.".to_owned());
+        Box::pin(std::future::ready(Err(none)))
+    }
+
+    /// The user's other computers. `None`: this server cannot reach any.
+    fn others(&self) -> Option<&dyn Others> {
         None
     }
 

@@ -108,7 +108,9 @@ import icon_git_fork from "./icons/git-fork.svg";
 import icon_git_merge from "./icons/git-merge.svg";
 import icon_git_pull_request from "./icons/git-pull-request.svg";
 import icon_git_pull_request_closed from "./icons/git-pull-request-closed.svg";
+import icon_git_pull_request_draft from "./icons/git-pull-request-draft.svg";
 import icon_globe from "./icons/globe.svg";
+import icon_grip_vertical from "./icons/grip-vertical.svg";
 import icon_hammer from "./icons/hammer.svg";
 import icon_handshake from "./icons/handshake.svg";
 import icon_hard_drive from "./icons/hard-drive.svg";
@@ -196,10 +198,12 @@ import icon_rotate_cw from "./icons/rotate-cw.svg";
 import icon_rows_3 from "./icons/rows-3.svg";
 import icon_save from "./icons/save.svg";
 import icon_scan from "./icons/scan.svg";
+import icon_scissors from "./icons/scissors.svg";
 import icon_search from "./icons/search.svg";
 import icon_server from "./icons/server.svg";
 import icon_settings from "./icons/settings.svg";
 import icon_settings_2 from "./icons/settings-2.svg";
+import icon_share_2 from "./icons/share-2.svg";
 import icon_shield from "./icons/shield.svg";
 import icon_shield_alert_filled from "./icons/shield-alert-filled.svg";
 import icon_shield_check from "./icons/shield-check.svg";
@@ -359,7 +363,9 @@ export const icons = {
   "git-merge": icon_git_merge,
   "git-pull-request": icon_git_pull_request,
   "git-pull-request-closed": icon_git_pull_request_closed,
+  "git-pull-request-draft": icon_git_pull_request_draft,
   "globe": icon_globe,
+  "grip-vertical": icon_grip_vertical,
   "hammer": icon_hammer,
   "handshake": icon_handshake,
   "hard-drive": icon_hard_drive,
@@ -447,10 +453,12 @@ export const icons = {
   "rows-3": icon_rows_3,
   "save": icon_save,
   "scan": icon_scan,
+  "scissors": icon_scissors,
   "search": icon_search,
   "server": icon_server,
   "settings": icon_settings,
   "settings-2": icon_settings_2,
+  "share-2": icon_share_2,
   "shield": icon_shield,
   "shield-alert-filled": icon_shield_alert_filled,
   "shield-check": icon_shield_check,

@@ -6,6 +6,8 @@
 //! only tells Java classes, and shows the notifications this module words.
 
 mod jni;
+mod memory;
+pub mod other_apps;
 mod tailnet;
 
 use std::sync::mpsc::{Receiver, channel};
@@ -224,6 +226,7 @@ impl Host {
                 }
             } else {
                 client.set_mode(Mode::Background(quiet()));
+                memory::give_back();
             }
         }
     }
@@ -287,8 +290,12 @@ impl Host {
                 ("", _) => "The agent finished.",
                 (text, _) => text,
             };
-            let link = format!("vanish://thread/{tag}");
-            jni::notice(&tag, &notice.title, text, &link, saved.notices.sound);
+            // A chat on a server that this device does not reach has nothing to open.
+            let (title, link) = match &notice.origin {
+                Some(origin) => (format!("{} · {origin}", notice.title), "vanish://home".to_owned()),
+                None => (notice.title.clone(), format!("vanish://thread/{tag}")),
+            };
+            jni::notice(&tag, &title, text, &link, saved.notices.sound);
         }
     }
 

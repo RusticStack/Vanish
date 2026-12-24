@@ -51,6 +51,8 @@ impl Folders {
             .current_dir(self.path("home"))
             .env("PATH", Self::search_path())
             .env("VANISH_REPLAY", "1")
+            // Whoever runs the tests has a profile of their own.
+            .env("VANISH_LOGIN_ENVIRONMENT", "1")
             .stdin(Stdio::null());
         for name in [
             "HOME",
@@ -132,12 +134,13 @@ impl Program {
     }
 
     /// Asks the server to end as the app does, and waits for it.
-    pub fn end(mut self) -> Duration {
+    pub fn end(self) -> Duration {
+        self.end_with("/api/shutdown")
+    }
+
+    pub fn end_with(mut self, path: &str) -> Duration {
         let began = Instant::now();
-        assert_eq!(
-            self.http("POST", "/api/shutdown", "x-vanish-app: 1\r\n").0,
-            202
-        );
+        assert_eq!(self.http("POST", path, "x-vanish-app: 1\r\n").0, 202);
         while self.child.try_wait().unwrap().is_none() {
             assert!(began.elapsed() < Duration::from_secs(20), "still running");
             std::thread::sleep(Duration::from_millis(5));
@@ -148,6 +151,15 @@ impl Program {
 
 impl Drop for Program {
     fn drop(&mut self) {
+        if matches!(self.child.try_wait(), Ok(Some(_))) {
+            return;
+        }
+        // With what it started, which would outlive a killed server.
+        if cfg!(windows) {
+            let _ = Command::new("taskkill")
+                .args(["/T", "/F", "/PID", &self.child.id().to_string()])
+                .output();
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }

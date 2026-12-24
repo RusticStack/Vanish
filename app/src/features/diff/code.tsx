@@ -2,7 +2,7 @@
 import { computed, effect, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { DiffView, type DiffDecoration, type DiffFile, type DiffLineRange, type DiffSeparator, type DiffViewRef } from "nsh/base";
 import type { ComparisonState, DiffHeader, Quote } from "vanish-native";
-import { Button, CommentCard, CommentForm, ContextMenu, cx, emptyQuery, FindBar, focusRing, Icon, tooltip, type FindQuery, type IconName, type IconTone } from "../../ui";
+import { Button, CommentCard, CommentForm, ContextMenu, cx, emptyQuery, FindBar, focusRing, Icon, onePage, onPhone, tooltip, type FindQuery, type IconName, type IconTone } from "../../ui";
 import { attempt, codeFont, contextId, diffColors, DiffStat, draftContexts, draftKey, putContext, focusRegion, removeContext, setting, type ChatRef, type ReviewComment } from "../../shell/api";
 import { fileMenu, openFile } from "../../shell/files";
 import type { Shown } from "./comparison";
@@ -244,7 +244,9 @@ export function Code(props: {
                     focusable
                     accessible
                     accessibilityLabel={`Open ${now().path}`}
+                    hitSlop={onPhone() ? 12 : undefined}
                     onMouseEnter={() => pointed.set(now().path)}
+                    onTouchStart={() => pointed.set(now().path)}
                     onFocus={() => pointed.set(now().path)}
                     onPress={() => show(now().path)}
                   >
@@ -355,7 +357,7 @@ export function Code(props: {
         testID="diff"
         accessibilityLabel="Changed lines"
         patch={text()}
-        layout={setting("diffLayout") === "split" ? "split" : "unified"}
+        layout={setting("diffLayout") === "split" && !onePage() ? "split" : "unified"}
         softWrap={props.wrap}
         indicators="bars"
         inline="none"

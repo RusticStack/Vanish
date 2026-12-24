@@ -1,5 +1,4 @@
-//! Grouping a chat's entries into turns and working out what each settled
-//! turn hides (`MessagesTimeline.logic.ts`).
+//! Grouping a chat's entries into turns and working out what each settled turn hides.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};

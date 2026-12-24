@@ -3,7 +3,8 @@ import { cleanup, computed, effect, Scroll, signal, Text, View, type JSX } from 
 import { DiffView, TextView } from "nsh/base";
 import { ChatOutput, type ChatCommand, type ChatDetail, type ChatEdit, type ChatField, type ChatMissing, type ChatOutputText, type ChatQuestions, type ChatRead, type ChatRun, type ChatSearch, type ChatTodo, type ChatTool, type ChatWeb } from "vanish-native";
 import { fileMenu, openDiff, openFile } from "../../shell/files";
-import { codeFont, liveValue, setting } from "../../shell/api";
+import { codeFont, setting } from "../../shell/api";
+import { instanceState } from "../../shell/instance";
 import { Button, ContextMenu, cx, Icon, type IconName } from "../../ui";
 import type { Asset } from "./assets";
 import { AnswerFiles } from "./attachments";
@@ -152,8 +153,8 @@ export function Command(props: { view: ChatView; line: string; command: ChatComm
 /** What a command prints now. The row itself only learns the end of it. */
 function Running(props: { view: ChatView; line: string; server: string; thread: string; item: string; before: ChatOutputText }) {
   const source = new ChatOutput(props.server, props.thread, props.item);
-  cleanup(() => source.dispose());
-  const live = liveValue({ now: () => source.now(), onChange: (listener) => source.onChange(listener) });
+  const { state: live, end } = instanceState(source, () => source.now());
+  cleanup(end);
   return (
     <If when={live().started || !live().error} else={<View class="border-t border-border px-3 py-1.5"><Quiet failed>{`Couldn't load output: ${live().error}`}</Quiet></View>}>
       <Output view={props.view} line={props.line} output={live().started ? live().output : props.before} running />
