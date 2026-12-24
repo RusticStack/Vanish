@@ -377,7 +377,8 @@ fn waiting_card(
     open: &[TurnItem],
     authored: Option<DateTimeUtc>,
 ) -> Result<Option<Value>, Error> {
-    let mut best: Option<(DateTimeUtc, Value)> = None;
+    // The last changed; a secret before a link, then the higher id.
+    let mut best: Option<((DateTimeUtc, bool, &str), Value)> = None;
     for item in open {
         let (id, node, run, status, started, updated) = match item {
             TurnItem::SecretRequest(i) => (
@@ -428,7 +429,12 @@ fn waiting_card(
                 moved_on.is_none() && authored.is_none_or(|authored| authored <= asked)
             }
         };
-        if asks && best.as_ref().is_none_or(|(newest, _)| updated > *newest) {
+        let order = (
+            updated,
+            matches!(item, TurnItem::SecretRequest(_)),
+            id.as_str(),
+        );
+        if asks && best.as_ref().is_none_or(|(newest, _)| order > *newest) {
             let summary = json!({
                 "id": id,
                 "kind": "user_input",
@@ -436,7 +442,7 @@ fn waiting_card(
                 "blocking": true,
                 "userOnly": true,
             });
-            best = Some((updated, summary));
+            best = Some((order, summary));
         }
     }
     Ok(best.map(|(_, summary)| summary))

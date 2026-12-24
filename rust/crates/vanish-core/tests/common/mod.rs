@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use serde_json::Value;
-use vanish_contracts::{ApplicationProjectEvent, CommandId, DateTimeUtc, ProjectId};
 use std::sync::Arc;
+use vanish_contracts::{ApplicationProjectEvent, CommandId, DateTimeUtc, ProjectId};
 
 use serde_json::json;
 use vanish_core::Env;
@@ -118,4 +118,3 @@ impl Failures {
         assert!(self.total == 0, "{} differences{report}", self.total);
     }
 }
-

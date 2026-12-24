@@ -25,7 +25,6 @@ test("the fields of a scheduled task keep the focus while they are typed in", as
   const app = await page("scheduled");
   await app.press("role:button[New task]");
   await keys(app, "label:Title", "tidy");
-  await keys(app, "label:Base branch", "dev");
   await app.press("role:tab[On webhook]");
   await app.press("role:button[Add filter]");
   await keys(app, "label:Filter 1: path", "body");

@@ -8,7 +8,7 @@ use serde_json::Value;
 use vanish_contracts::OrchestrationV2TurnItem as TurnItem;
 
 use crate::row::{Icon, SummaryKind, Tone, ToolSource, ToolStatus};
-use crate::tool::{activity, t3};
+use crate::tool::{activity, own};
 use crate::work::{Action, Work};
 
 fn counted(count: usize, verb: &str, one: &str, other: &str) -> String {
@@ -82,9 +82,9 @@ const fn action_key(action: Action) -> &'static str {
     }
 }
 
-fn t3_summary(work: &Work) -> Option<&'static str> {
+fn own_summary(work: &Work) -> Option<&'static str> {
     let item = work.item();
-    t3::summary_action(
+    own::summary_action(
         crate::work::tool_name(item, &work.raw_label),
         &crate::work::tool_input(item),
     )
@@ -121,7 +121,7 @@ fn only_reasoning(entries: &[&Work]) -> bool {
 struct Group<'a> {
     key: &'static str,
     action: Action,
-    t3: Option<&'static str>,
+    own: Option<&'static str>,
     entries: Vec<&'a Work>,
 }
 
@@ -170,12 +170,12 @@ pub(crate) fn summarize(entries: &[&Work]) -> (String, bool) {
     let mut sources: Vec<(&ToolSource, Option<bool>)> = Vec::new();
     let mut sourced = 0;
     for &work in &entries {
-        let t3 = t3_summary(work);
+        let own = own_summary(work);
         if let Some(source) = work.entry.tool_source.as_deref() {
             if crate::work::definition(work.item(), &work.raw_label).is_none() {
                 sourced += 1;
             }
-            if t3.is_none() {
+            if own.is_none() {
                 let integration = Some(
                     crate::work::tool_facts(work.item()).source_kind.as_deref()
                         == Some("integration"),
@@ -188,13 +188,13 @@ pub(crate) fn summarize(entries: &[&Work]) -> (String, bool) {
             }
         }
         let action = work.action;
-        let key = t3.unwrap_or(action_key(action));
+        let key = own.unwrap_or(action_key(action));
         match groups.iter_mut().find(|group| group.key == key) {
             Some(group) => group.entries.push(work),
             None => groups.push(Group {
                 key,
                 action,
-                t3,
+                own,
                 entries: vec![work],
             }),
         }
@@ -203,8 +203,8 @@ pub(crate) fn summarize(entries: &[&Work]) -> (String, bool) {
     let summaries: Vec<(u8, usize, String)> = groups
         .iter()
         .map(|group| {
-            let (label, failed) = match group.t3 {
-                Some(action) => summarize_t3(action, &group.entries),
+            let (label, failed) = match group.own {
+                Some(action) => summarize_own(action, &group.entries),
                 None => (
                     action_label(group.action, action_count(group.action, &group.entries)),
                     group.entries.iter().filter(|w| w.entry.failed).count(),
@@ -258,15 +258,15 @@ pub(crate) fn summarize(entries: &[&Work]) -> (String, bool) {
     (join_clauses(&labels), has_failure)
 }
 
-fn summarize_t3(action: &str, entries: &[&Work]) -> (String, usize) {
-    let data: Vec<(Cow<'_, Value>, Cow<'_, Value>, t3::Outcome)> = entries
+fn summarize_own(action: &str, entries: &[&Work]) -> (String, usize) {
+    let data: Vec<(Cow<'_, Value>, Cow<'_, Value>, own::Outcome)> = entries
         .iter()
         .map(|work| {
             let outcome = match work.status() {
-                Some(ToolStatus::Failed | ToolStatus::Declined) => t3::Outcome::Failed,
-                _ if work.entry.tone == Tone::Error => t3::Outcome::Failed,
-                Some(ToolStatus::Completed) => t3::Outcome::Completed,
-                _ => t3::Outcome::Unfinished,
+                Some(ToolStatus::Failed | ToolStatus::Declined) => own::Outcome::Failed,
+                _ if work.entry.tone == Tone::Error => own::Outcome::Failed,
+                Some(ToolStatus::Completed) => own::Outcome::Completed,
+                _ => own::Outcome::Unfinished,
             };
             (
                 crate::work::tool_input(work.item()),
@@ -275,15 +275,15 @@ fn summarize_t3(action: &str, entries: &[&Work]) -> (String, usize) {
             )
         })
         .collect();
-    let calls: Vec<t3::Call<'_>> = data
+    let calls: Vec<own::Call<'_>> = data
         .iter()
-        .map(|(input, output, outcome)| t3::Call {
+        .map(|(input, output, outcome)| own::Call {
             input,
             output,
             outcome: *outcome,
         })
         .collect();
-    t3::summarize(action, &calls)
+    own::summarize(action, &calls)
 }
 
 /// What the summary is mostly about, for its icon.

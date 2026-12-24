@@ -3,19 +3,17 @@
 use std::borrow::Cow;
 
 use vanish_contracts::{
-    DateTimeUtc, OrchestrationV2AppThread, OrchestrationV2CommandThreadPullRequestLink,
+    DateTimeUtc, MonitorNotificationSource, MonitorNotificationSourcePullRequest,
+    OrchestrationV2AppThread, OrchestrationV2CommandThreadPullRequestLink,
     OrchestrationV2CommandThreadPullRequestLinkSync, OrchestrationV2CommandThreadPullRequestSync,
     OrchestrationV2CommandThreadPullRequestUnlink, OrchestrationV2CommandThreadPullRequestWatch,
     OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, OrchestrationV2NotificationSource,
-    OrchestrationV2ThreadHandoff, MonitorNotificationSource, MonitorNotificationSourcePullRequest,
-    PullRequestChecksState, PullRequestWatchUntil, ThreadLinkedPullRequest, ThreadPullRequestLink,
-    ThreadPullRequestLinkSource as Source, ThreadPullRequestWatch,
-    ThreadPullRequestWatchAwaitingBaseline as Baseline, lit,
+    OrchestrationV2ThreadHandoff, PullRequestChecksState, PullRequestWatchUntil,
+    ThreadLinkedPullRequest, ThreadPullRequestLink, ThreadPullRequestLinkSource as Source,
+    ThreadPullRequestWatch, ThreadPullRequestWatchAwaitingBaseline as Baseline, lit,
 };
 
-use crate::decide::pull_requests::{
-    legacy_link, links_of, same_pull_request, snapshot_ends_watch,
-};
+use crate::decide::pull_requests::{legacy_link, links_of, same_pull_request, snapshot_ends_watch};
 use crate::decide::thread_change::{Change, queued_message};
 use crate::decide::{PlanBuilder, limit_recovery, messages, thread_state};
 use crate::model::{Error, EventBody, PullRequestWake, PullRequestWatchRead};
@@ -89,10 +87,12 @@ pub(super) fn replace_legacy(
     let added = linked.map(|linked| {
         let mut link = legacy_link(linked);
         link.linked_at = now.to_string();
-        if let Some(existing) = links.iter().find(|existing| {
-            same_pull_request(existing, &link.host, &link.repository, link.number)
-        }) {
-            link.repository_web_url.clone_from(&existing.repository_web_url);
+        if let Some(existing) = links
+            .iter()
+            .find(|existing| same_pull_request(existing, &link.host, &link.repository, link.number))
+        {
+            link.repository_web_url
+                .clone_from(&existing.repository_web_url);
             link.watch.clone_from(&existing.watch);
             if link.watch.is_none() {
                 link.ended_watch.clone_from(&existing.ended_watch);
@@ -111,13 +111,17 @@ pub(super) fn replace_legacy(
 
 /// The legacy field names a pull request only while a visible link does.
 fn store_links(thread: &mut OrchestrationV2AppThread, links: Vec<ThreadPullRequestLink>) {
-    let linked = thread.linked_pull_request.take().flatten().filter(|linked| {
-        let key = legacy_link(linked);
-        links.iter().any(|link| {
-            link.source != Source::StackDismissed
-                && same_pull_request(link, &key.host, &key.repository, key.number)
-        })
-    });
+    let linked = thread
+        .linked_pull_request
+        .take()
+        .flatten()
+        .filter(|linked| {
+            let key = legacy_link(linked);
+            links.iter().any(|link| {
+                link.source != Source::StackDismissed
+                    && same_pull_request(link, &key.host, &key.repository, key.number)
+            })
+        });
     thread.linked_pull_request = Some(linked);
     thread.pull_requests = Some(links);
 }
@@ -192,7 +196,8 @@ fn with_link(
             link.linked_at = now.to_string();
             link.url.clone_from(&command.url);
             if command.repository_web_url.is_some() {
-                link.repository_web_url.clone_from(&command.repository_web_url);
+                link.repository_web_url
+                    .clone_from(&command.repository_web_url);
             }
             link
         }
@@ -213,7 +218,8 @@ fn with_link(
                 command.source,
                 now,
             );
-            link.repository_web_url.clone_from(&command.repository_web_url);
+            link.repository_web_url
+                .clone_from(&command.repository_web_url);
             link
         }
     };
@@ -227,11 +233,13 @@ fn with_link(
             || (command.source == Source::Created
                 && (kept.host != link.host || kept.repository != link.repository));
         if keeps
-            && links.iter().all(|link| link.source == Source::StackDismissed)
+            && links
+                .iter()
+                .all(|link| link.source == Source::StackDismissed)
             && !same_pull_request(&kept, &link.host, &link.repository, link.number)
-            && !links.iter().any(|other| {
-                same_pull_request(other, &kept.host, &kept.repository, kept.number)
-            })
+            && !links
+                .iter()
+                .any(|other| same_pull_request(other, &kept.host, &kept.repository, kept.number))
         {
             next.push(kept);
         }
@@ -250,7 +258,11 @@ pub(super) fn unlink(
 ) -> Result<(), Error> {
     let mut thread = (*change.thread).clone();
     let mut links = links_of(&change.thread).into_owned();
-    let key = (command.host.as_str(), command.repository.as_str(), command.number);
+    let key = (
+        command.host.as_str(),
+        command.repository.as_str(),
+        command.number,
+    );
     if let Some(at) = fold_duplicates(&mut links, key) {
         let link = &mut links[at];
         set_watch(link, None);
@@ -273,7 +285,10 @@ fn emit_link(
     let meta = plan
         .meta(&change.thread_id)?
         .instance(&change.thread.provider_instance_id);
-    plan.push(meta, EventBody::ThreadPullRequestLinkUpdated(Box::new(link)));
+    plan.push(
+        meta,
+        EventBody::ThreadPullRequestLinkUpdated(Box::new(link)),
+    );
     Ok(())
 }
 
@@ -284,7 +299,11 @@ pub(super) fn sync_link(
     command: &OrchestrationV2CommandThreadPullRequestLinkSync,
 ) -> Result<(), Error> {
     let mut links = links_of(&change.thread).into_owned();
-    let key = (command.host.as_str(), command.repository.as_str(), command.number);
+    let key = (
+        command.host.as_str(),
+        command.repository.as_str(),
+        command.number,
+    );
     let Some(at) = fold_duplicates(&mut links, key) else {
         return Ok(());
     };
@@ -374,15 +393,11 @@ fn ensure_can_watch(
         });
     }
     if change.is_settled() || thread.settled_at.is_some() || thread.archived_at.is_some() {
-        return Err(
-            change.refuse_thread("is settled or archived and cannot watch pull requests.")
-        );
+        return Err(change.refuse_thread("is settled or archived and cannot watch pull requests."));
     }
     // A child reports to its parent; a watch of its own would wake it for nothing.
     if thread_state::is_subagent_lineage(&thread.lineage) {
-        return Err(
-            change.refuse_thread("is a subagent; its parent thread watches pull requests.")
-        );
+        return Err(change.refuse_thread("is a subagent; its parent thread watches pull requests."));
     }
     // The call of an agent can race Stop. The user can still watch.
     if command
@@ -488,7 +503,8 @@ pub(super) fn watch(
             wanted.source,
             now,
         );
-        link.repository_web_url.clone_from(&wanted.repository_web_url);
+        link.repository_web_url
+            .clone_from(&wanted.repository_web_url);
         if let Some(dismissed) = dismissed {
             link.repository_web_url = link.repository_web_url.or(dismissed.repository_web_url);
             link.ended_watch = dismissed.ended_watch;
@@ -578,7 +594,10 @@ pub(super) fn sync_watches(
         || thread.settled_at.is_some()
         || matches!(
             thread.handoff,
-            Some(OrchestrationV2ThreadHandoff::Departing(_) | OrchestrationV2ThreadHandoff::Departed(_))
+            Some(
+                OrchestrationV2ThreadHandoff::Departing(_)
+                    | OrchestrationV2ThreadHandoff::Departed(_)
+            )
         )
         || thread_state::is_native_subagent_thread(thread);
     // A push or a rerun during the read makes its news those of the replaced head. The read
@@ -618,12 +637,14 @@ pub(super) fn sync_watches(
         let mut stamps = stamps(&reads, wake).into_iter();
         let pull_request = stamps.next();
         let others: Vec<_> = stamps.collect();
-        notification.source =
-            OrchestrationV2NotificationSource::Monitor(MonitorNotificationSource {
+        notification.source = OrchestrationV2NotificationSource::Monitor(
+            MonitorNotificationSource {
                 kind: lit::Monitor,
                 pull_request,
                 other_pull_requests: (!others.is_empty()).then_some(others),
-            }.into());
+            }
+            .into(),
+        );
     }
     let mut message = queued_message(
         &change.command_id,
@@ -636,7 +657,10 @@ pub(super) fn sync_watches(
 }
 
 /// The link with what the read left of its watch.
-fn with_read(mut link: ThreadPullRequestLink, read: &PullRequestWatchRead) -> ThreadPullRequestLink {
+fn with_read(
+    mut link: ThreadPullRequestLink,
+    read: &PullRequestWatchRead,
+) -> ThreadPullRequestLink {
     match &read.watch {
         Some(watch) => {
             let mut watch = watch.clone();

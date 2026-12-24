@@ -237,5 +237,25 @@ fn main() {
         let same = context.clone();
         timed(&mut contexts, || timeline.set_context(same));
     }
-    report("context replaced", contexts);
+    report("context replaced with the same", contexts);
+
+    // What the client sends when a call starts: the item, the runs around it, the state of the send.
+    let mut starts = Vec::new();
+    for round in 0..200_u64 {
+        let mut started = call.clone();
+        started["sourceItemId"] = format!("bench-start-{round}").into();
+        started["item"]["id"] = format!("bench-start-{round}").into();
+        started["item"]["ordinal"] =
+            (answer["item"]["ordinal"].as_u64().unwrap() + 10 + round).into();
+        let item: Item = serde_json::from_value(started).unwrap();
+        let mut next = context.clone();
+        next.has_more_history = round % 2 == 0;
+        timed(&mut starts, || {
+            let batch = timeline.begin();
+            timeline.upsert_item(item);
+            timeline.set_context(next);
+            timeline.finish(batch)
+        });
+    }
+    report("a new tool call and a new context", starts);
 }

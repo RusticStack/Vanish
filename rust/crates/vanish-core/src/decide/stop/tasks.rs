@@ -22,11 +22,17 @@ use crate::decide::{PlanBuilder, policy};
 use crate::model::{DomainEvent, EffectRequest, EffectSubagent, Error, EventBody};
 
 fn is_working(status: ItemStatus) -> bool {
-    matches!(status, ItemStatus::Pending | ItemStatus::Running | ItemStatus::Waiting)
+    matches!(
+        status,
+        ItemStatus::Pending | ItemStatus::Running | ItemStatus::Waiting
+    )
 }
 
 fn is_open_node(status: NodeStatus) -> bool {
-    matches!(status, NodeStatus::Pending | NodeStatus::Running | NodeStatus::Waiting)
+    matches!(
+        status,
+        NodeStatus::Pending | NodeStatus::Running | NodeStatus::Waiting
+    )
 }
 
 /// What a stopped run still has open.
@@ -46,12 +52,21 @@ pub(super) fn cascade(
     now: DateTimeUtc,
 ) -> Result<(), Error> {
     let mut threads: HashSet<&ThreadId> = HashSet::from([&run.thread_id]);
-    threads.extend(open.subagents.iter().filter_map(|task| task.child_thread_id.as_ref()));
+    threads.extend(
+        open.subagents
+            .iter()
+            .filter_map(|task| task.child_thread_id.as_ref()),
+    );
     let nodes: HashMap<&NodeId, &OrchestrationV2ExecutionNode> =
         open.nodes.iter().map(|node| (&node.id, node)).collect();
     let mut keys: Vec<&NodeId> = open.subagents.iter().map(|task| &task.id).collect();
     let known: HashSet<&NodeId> = keys.iter().copied().collect();
-    keys.extend(open.nodes.iter().map(|node| &node.id).filter(|id| !known.contains(id)));
+    keys.extend(
+        open.nodes
+            .iter()
+            .map(|node| &node.id)
+            .filter(|id| !known.contains(id)),
+    );
     for key in keys {
         if let Some(task) = open.subagents.iter().find(|task| task.id == *key)
             && is_working(task.status)
@@ -205,7 +220,10 @@ pub(super) fn cancel_idle_orphans(
             continue;
         }
         let runs = view.runs(&child_id)?;
-        if runs.iter().any(|run| run.delegated_task_id.as_ref() == Some(&task.id)) {
+        if runs
+            .iter()
+            .any(|run| run.delegated_task_id.as_ref() == Some(&task.id))
+        {
             continue;
         }
         let idle = match idle_children.get(&child_id) {
@@ -270,13 +288,19 @@ fn is_idle(
     {
         return Ok(false);
     }
-    if !interrupt::open_items(plan, thread_id, &["command_execution", "dynamic_tool", "subagent"])?
-        .is_empty()
+    if !interrupt::open_items(
+        plan,
+        thread_id,
+        &["command_execution", "dynamic_tool", "subagent"],
+    )?
+    .is_empty()
     {
         return Ok(false);
     }
     let pending = view.pending_restart_continuations(thread_id)?;
-    Ok(!runs.iter().any(|run| pending.iter().any(|id| id == run.id.as_str())))
+    Ok(!runs
+        .iter()
+        .any(|run| pending.iter().any(|id| id == run.id.as_str())))
 }
 
 /// `subagent.stop`.
@@ -348,9 +372,7 @@ pub(super) fn subagent_stop(
     let run = view.run(thread_id, &command.run_id)?;
     let provider_thread = view.provider_threads(thread_id)?;
     let provider_thread = provider_thread.iter().find(|thread| {
-        run.as_ref()
-            .and_then(|run| run.provider_thread_id.as_ref())
-            == Some(&thread.id)
+        run.as_ref().and_then(|run| run.provider_thread_id.as_ref()) == Some(&thread.id)
     });
     let turn: Option<OrchestrationV2ProviderTurn> = match provider_thread {
         Some(thread) => view.latest_provider_turn(thread_id, &thread.id)?,
@@ -384,10 +406,7 @@ pub(super) fn subagent_stop(
             provider_session_id,
             provider_thread_id,
             provider_turn_id: turn.id,
-            subagent: Some(EffectSubagent {
-                id,
-                native_task_id,
-            }),
+            subagent: Some(EffectSubagent { id, native_task_id }),
         },
     );
     Ok(())

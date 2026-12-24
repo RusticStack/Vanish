@@ -10,7 +10,7 @@ use vanish_contracts::{
 
 use crate::item::{head, is_active};
 use crate::row::{HtmlRenderRow, McpAppRow, PlanStatus, Role, Source, Text};
-use crate::tool::{output, t3};
+use crate::tool::{output, own};
 use crate::work::{Paths, Work};
 
 const WORKSPACE_PREPARATION: &str = "Preparing workspace";
@@ -132,7 +132,7 @@ fn measured_heights(value: Option<&Value>) -> Vec<(u32, u32)> {
 
 /// The completed `html_render` call's page.
 fn html_render(tool_name: &str, result: &Value) -> Option<HtmlRenderRow> {
-    if t3::tool_id(tool_name)? != "html_render" {
+    if own::tool_id(tool_name)? != "html_render" {
         return None;
     }
     let envelope = output::envelope(result, false);
@@ -152,7 +152,7 @@ fn html_render(tool_name: &str, result: &Value) -> Option<HtmlRenderRow> {
 }
 
 fn sent_message(tool_name: &str, result: &Value) -> Option<String> {
-    (t3::tool_id(tool_name)? == "send_to_user")
+    (own::tool_id(tool_name)? == "send_to_user")
         .then(|| output::sent_message(result))
         .flatten()
 }

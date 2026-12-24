@@ -23,6 +23,7 @@ use super::super::delivery::{
     self, BUDGET_EXCEEDED, Delivery, Refused, UNCERTAIN_DELIVERY, native_thread_id,
     quote_slash_commands, wire,
 };
+use super::super::launches::Admission;
 use super::super::start_context::{self, Handoffs, Native, signal_item_id};
 use super::super::{Effects, Failure, control, prompt};
 use super::history::Retry;
@@ -86,6 +87,7 @@ impl Effects {
         mut start: Start,
         handoffs: Handoffs,
         request: Request,
+        admission: Option<&Admission>,
     ) -> Result<(), Failure> {
         let codex = start.loaded.provider_thread.driver.as_str() == "codex";
         let user_text = self.user_text(&mut start, &request).await?;
@@ -138,6 +140,9 @@ impl Effects {
         if request.manual_resume && request.unsent.is_none() && !can_resume && !carries_pending {
             self.refuse_resume(&start).await?;
             return Ok(());
+        }
+        if admission.is_some_and(|admission| !admission.valid()) {
+            return Err(Failure::NotAdmitted);
         }
         let Some(running) = self.write_running(&start, &opened, &loaded_thread).await? else {
             return Ok(());

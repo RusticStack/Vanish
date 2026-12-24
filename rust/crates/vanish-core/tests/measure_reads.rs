@@ -49,8 +49,7 @@ impl Templates {
             .0
             .iter()
             .find(|event| {
-                event["type"] == kind
-                    && (item.is_empty() || event["payload"]["type"] == item)
+                event["type"] == kind && (item.is_empty() || event["payload"]["type"] == item)
             })
             .unwrap_or_else(|| panic!("no recorded {kind} {item}"))
             .clone();
@@ -149,7 +148,13 @@ impl Templates {
                     json!({ "input": "cargo test", "output": "test result: ok\n".repeat(60) }),
                 )
             } else {
-                self.item("assistant_message", thread, run, n, json!({ "text": answer }))
+                self.item(
+                    "assistant_message",
+                    thread,
+                    run,
+                    n,
+                    json!({ "text": answer }),
+                )
             });
         }
         events.push(self.message(thread, run, "assistant", &answer, false));
@@ -343,7 +348,10 @@ async fn open_times() {
             commit(&store, vec![event]).await;
             times.push(started.elapsed());
         }
-        println!("commit one item update on a chat of {name} items: {}", median(times));
+        println!(
+            "commit one item update on a chat of {name} items: {}",
+            median(times)
+        );
     }
 
     let big = ThreadId::new("thread:big").unwrap();

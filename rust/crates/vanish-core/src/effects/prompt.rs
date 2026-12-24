@@ -552,7 +552,7 @@ pub fn with_message_references(
             .context
             .as_ref()
             .is_none_or(|context| context.records.is_empty())
-        && serde_json::to_value(&message.created_by).is_ok_and(|by| by == "agent")
+        && serde_json::to_value(message.created_by).is_ok_and(|by| by == "agent")
         && (message.sender_thread_id.is_some() || message.linked_sender.is_some())
         && with_sender_note(message, text) != text;
     if !from_thread {

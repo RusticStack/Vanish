@@ -13,7 +13,7 @@ use vanish_contracts::{
 };
 
 use crate::decide::citations::expand_for_provider;
-use crate::decide::thread_state::{is_active_run, is_compaction_command};
+use crate::decide::thread_state::{is_active_run, is_compaction_command, is_delegated_app_thread};
 use crate::decide::view::View;
 use crate::ids;
 use crate::model::{
@@ -26,8 +26,9 @@ use crate::store::reads;
 
 use super::checkpoint::record;
 use super::delivery::{self, BACKGROUND_WORK, Refused, native_thread_id, wire};
+use super::launches::Admission;
 use super::start_context::{self, Load, Loaded, Native, after_run_rows, signal_item_id};
-use super::{Effects, Failure, prompt};
+use super::{Effects, Failure, LaunchSlot, prompt};
 
 /// Longest prompt a provider accepts, counted as today in UTF-16 units.
 const MAX_INPUT_CHARS: usize = 120_000;
@@ -195,8 +196,11 @@ impl Effects {
         thread_id: &ThreadId,
         run_id: &RunId,
         will_retry: bool,
+        slot: Option<LaunchSlot>,
     ) -> Result<(), Failure> {
         let (thread, project) = self.thread_and_project(thread_id).await?;
+        // A delegated turn waits for room on its account, before it holds any lease.
+        let mut admission = self.admission(&thread, run_id, slot).await?;
         // Storage cleanup removes worktrees under the same lease; only the start holds it.
         let cwd = thread.worktree_path.clone().or_else(|| {
             project
@@ -204,16 +208,85 @@ impl Effects {
                 .map(|project| project.workspace_root.clone())
         });
         let project = project.filter(|_| thread.worktree_path.is_none());
-        let _lease = match &cwd {
-            Some(cwd) => Some(
-                self.inner
-                    .host
-                    .lease_turn_start(cwd, project.as_ref())
-                    .await,
-            ),
-            None => None,
+        loop {
+            let started = {
+                let _lease = match &cwd {
+                    Some(cwd) => Some(
+                        self.inner
+                            .host
+                            .lease_turn_start(cwd, project.as_ref())
+                            .await,
+                    ),
+                    None => None,
+                };
+                self.start_leased(thread_id, run_id, will_retry, admission.as_ref())
+                    .await
+            };
+            match (started, admission.as_mut()) {
+                (Err(Failure::NotAdmitted), Some(admission)) => admission.retry().await?,
+                (started, _) => return started,
+            }
+        }
+    }
+
+    /// The place of a delegated start in its account's queue; `None` for a turn that starts at
+    /// once. A delegated turn never starts without one.
+    async fn admission(
+        &self,
+        thread: &OrchestrationV2AppThread,
+        run_id: &RunId,
+        slot: Option<LaunchSlot>,
+    ) -> Result<Option<Admission>, Failure> {
+        if !is_delegated_app_thread(thread) {
+            return Ok(None);
+        }
+        let id = run_id.clone();
+        let waiting = self
+            .inner
+            .env
+            .store
+            .read(move |conn| {
+                let Some(run) = reads::run(conn, &id)? else {
+                    return Ok(None);
+                };
+                let by_agent = reads::message(conn, &run.user_message_id)?
+                    .is_some_and(|message| wire(&message.created_by) == "agent");
+                Ok((wire(&run.status) == "starting" && by_agent).then_some(run))
+            })
+            .await?;
+        let Some((run, attempt_id)) =
+            waiting.and_then(|run| run.active_attempt_id.clone().map(|id| (run, id)))
+        else {
+            return Ok(None);
         };
-        self.start_leased(thread_id, run_id, will_retry).await
+        let Some(slot) = slot else {
+            return invalid(format!("Delegated run {run_id} has no launch slot."));
+        };
+        let parent = thread
+            .delegated_from
+            .as_ref()
+            .map(|from| from.thread_id.clone())
+            .or_else(|| thread.lineage.parent_thread_id.clone())
+            .unwrap_or_else(|| thread.id.clone());
+        let checkout = thread.worktree_path.as_deref().map(|path| {
+            std::path::absolute(path).map_or_else(
+                |_| path.to_owned(),
+                |path| path.to_string_lossy().into_owned(),
+            )
+        });
+        let admission = self
+            .inner
+            .launches
+            .acquire(
+                &run.provider_instance_id,
+                &parent,
+                &attempt_id,
+                &slot,
+                &run.model_selection.model,
+                checkout.as_deref(),
+            )
+            .await?;
+        Ok(Some(admission))
     }
 
     /// Ends the run its effect gave up on (`failStartingRun`). Nothing happens once the run
@@ -274,6 +347,7 @@ impl Effects {
         thread_id: &ThreadId,
         run_id: &RunId,
         will_retry: bool,
+        admission: Option<&Admission>,
     ) -> Result<(), Failure> {
         let (thread, run) = (thread_id.clone(), run_id.clone());
         let load = self
@@ -400,7 +474,7 @@ impl Effects {
                 .map(|(id, _)| id),
             manual_resume,
         };
-        self.run_start(start, handoffs, request).await
+        self.run_start(start, handoffs, request, admission).await
     }
 
     /// The row that ends a start without a provider turn, or notes something before it.
@@ -466,15 +540,20 @@ impl Effects {
         if let Some(thread) = outcome.provider_thread {
             events.push(meta()?.event(EventBody::ProviderThreadUpdated(Box::new(thread))));
         }
-        self.write_if_current(
-            &run.thread_id,
-            &run.id,
-            &loaded.attempt.id,
-            "starting",
-            events,
-            None,
-        )
-        .await
+        let written = self
+            .write_if_current(
+                &run.thread_id,
+                &run.id,
+                &loaded.attempt.id,
+                "starting",
+                events,
+                None,
+            )
+            .await?;
+        if written && status != "starting" {
+            self.inner.launches.finish(&loaded.attempt.id, false);
+        }
+        Ok(written)
     }
 
     async fn refuse(&self, loaded: &Loaded, refusal: Refusal<'_>) -> Result<(), Error> {
