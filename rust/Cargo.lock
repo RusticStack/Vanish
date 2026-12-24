@@ -4121,7 +4121,6 @@ dependencies = [
  "vanish-db",
  "vanish-git",
  "vanish-github",
- "vanish-recordings",
  "vanish-rpc",
  "vanish-setup",
  "vanish-timeline",
@@ -4244,6 +4243,7 @@ dependencies = [
 name = "vanish-launch"
 version = "0.1.0"
 dependencies = [
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",
@@ -4505,6 +4505,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "bytes",
+ "dunce",
  "getrandom 0.4.4",
  "hmac",
  "http",
@@ -4523,6 +4524,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "tracing-subscriber",
+ "url",
  "vanish-assets",
  "vanish-claude",
  "vanish-client",
@@ -4534,6 +4536,7 @@ dependencies = [
  "vanish-git",
  "vanish-github",
  "vanish-http",
+ "vanish-launch",
  "vanish-machine",
  "vanish-mcp",
  "vanish-orca",
