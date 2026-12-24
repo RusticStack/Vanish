@@ -35,19 +35,22 @@ function OptionRow(props: { option: ModelOption; value: string | null; onChange:
   return (
     <View class="min-h-8 flex-row items-center gap-2 px-2">
       <Text class="min-w-0 flex-1 text-sm text-popover-foreground">{props.option.label}</Text>
-      {props.option.type === "boolean" ? (
+      <If
+        when={props.option.type === "boolean"}
+        else={
+          <Select
+            accessibilityLabel={props.option.label}
+            size="xs"
+            variant="ghost"
+            class="min-w-0"
+            value={props.value}
+            options={props.option.choices.map((choice) => ({ value: choice.id, label: choice.label, description: choice.description ?? undefined }))}
+            onChange={props.onChange}
+          />
+        }
+      >
         <Switch accessibilityLabel={props.option.label} checked={props.value === "true"} onChange={(on) => props.onChange(String(on))} />
-      ) : (
-        <Select
-          accessibilityLabel={props.option.label}
-          size="xs"
-          variant="ghost"
-          class="min-w-0"
-          value={props.value}
-          options={props.option.choices.map((choice) => ({ value: choice.id, label: choice.label, description: choice.description ?? undefined }))}
-          onChange={props.onChange}
-        />
-      )}
+      </If>
     </View>
   );
 }
@@ -276,20 +279,24 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
               )}
             </List>
           )}
-          {folded() ? (
+          <If when={folded()}>
             <View class="border-t border-border p-1">
               <Button variant="ghost-muted" size="xs" icon={legacy() ? "chevron-up" : "chevron-down"} label={legacy() ? "Show less" : "Show older models"} onPress={() => legacy.update((on) => !on)} />
             </View>
-          ) : null}
+          </If>
         </View>
         <View class="w-56 border-l border-border bg-muted">
           <ScrollArea contentClass="p-1">
-            {reasoning() ? (
-              <View role="radiogroup" accessibilityLabel={reasoning()!.label}>
-                <Text class="px-2 py-1.5 text-xs font-medium text-muted-foreground">{reasoning()!.label}</Text>
-                <Each of={reasoning()!.choices} key={(choice) => choice.id}>
+            <If
+              when={reasoning()}
+              else={<Text class="px-2 py-1.5 text-xs text-muted-foreground">{others().length > 0 ? "Options" : "This model has no options."}</Text>}
+            >
+              {(levels) => (
+              <View role="radiogroup" accessibilityLabel={levels().label}>
+                <Text class="px-2 py-1.5 text-xs font-medium text-muted-foreground">{levels().label}</Text>
+                <Each of={levels().choices} key={(choice) => choice.id}>
                   {(choice) => {
-                    const on = () => !!selection() && optionValue(reasoning()!, selection()!) === choice().id;
+                    const on = () => !!selection() && optionValue(levels(), selection()!) === choice().id;
                     return (
                       <Press
                         class={cx("h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)}
@@ -298,10 +305,10 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
                         accessibilityState={{ checked: on() }}
                         accessibilityLabel={choice().label}
                         tooltip={choice().description ? tooltip(choice().description!, undefined, "right") : undefined}
-                        onPress={() => setOption(reasoning()!, choice().id)}
+                        onPress={() => setOption(levels(), choice().id)}
                       >
                         <Text class="text-sm text-popover-foreground">{choice().label}</Text>
-                        {choice().id === reasoning()!.defaultValue ? <Text class="text-xs text-muted-foreground">Default</Text> : null}
+                        {choice().id === levels().defaultValue ? <Text class="text-xs text-muted-foreground">Default</Text> : null}
                         <View class="flex-1" />
                         {on() ? <Icon name="check" size="sm" tone="foreground" /> : null}
                       </Press>
@@ -309,9 +316,8 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
                   }}
                 </Each>
               </View>
-            ) : (
-              <Text class="px-2 py-1.5 text-xs text-muted-foreground">{others().length > 0 ? "Options" : "This model has no options."}</Text>
-            )}
+              )}
+            </If>
             {reasoning() && others().length > 0 ? <View class="mx-2 my-1 h-px bg-border" /> : null}
             <Each of={others()} key={(option) => option.id}>
               {(option) => <OptionRow option={option()} value={selection() ? optionValue(option(), selection()!) : null} onChange={(value) => setOption(option(), value)} />}
