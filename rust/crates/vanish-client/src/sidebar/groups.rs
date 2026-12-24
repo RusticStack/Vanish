@@ -1,5 +1,4 @@
-//! What the actions on thread groups ask the servers (`threadGroups.ts`,
-//! `ThreadGroupDialog.tsx`).
+//! What the actions on thread groups ask the servers.
 //!
 //! A group has no record of its own. Each thread carries the id, name and icon of its group, also
 //! across servers, so a change of a group is one command per thread. They depend on nothing but

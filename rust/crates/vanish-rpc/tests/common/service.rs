@@ -1,4 +1,4 @@
-//! The methods of the test group in `tests/peer/peer.mjs`, served by this crate.
+//! The methods the scenarios call.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};

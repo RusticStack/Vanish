@@ -1,7 +1,6 @@
-//! Replays the exchanges recorded from the TypeScript client and server (`node
-//! tests/peer/peer.mjs record tests/fixtures`), so this needs no Node: the Rust server must answer
-//! the recorded client frames with the recorded server frames, and the Rust client must send the
-//! recorded client frames and observe what the TypeScript client observed.
+//! Replays recorded exchanges (`fixtures/session-*.json`): the server must answer the recorded client
+//! frames with the recorded server frames, and the client must send the recorded client frames and
+//! observe what was recorded.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -84,7 +83,7 @@ async fn assert_quiet(raw: &mut Raw<DuplexStream>, context: &str) {
 }
 
 #[tokio::test]
-async fn rust_server_answers_like_the_typescript_server() {
+async fn the_server_answers_as_recorded() {
     for name in SESSIONS {
         let (steps, _) = session(name);
         let mut served = serve("ackWindow=4&frameParts=1").await;
@@ -92,7 +91,7 @@ async fn rust_server_answers_like_the_typescript_server() {
         for (index, step) in steps.iter().enumerate() {
             let context = format!("{name}, frame {index}");
             if step.from_client {
-                // The TypeScript server sent nothing more before this frame reached it.
+                // The recorded server sent nothing more before this frame reached it.
                 if step.text.contains("\"Ack\"") && !waiting_on_client {
                     assert_quiet(&mut served.raw, &context).await;
                 }
@@ -115,7 +114,7 @@ async fn rust_server_answers_like_the_typescript_server() {
 }
 
 #[tokio::test]
-async fn rust_server_handles_misbehaving_clients_like_the_typescript_server() {
+async fn the_server_handles_misbehaving_clients_as_recorded() {
     let cases = common::fixture("misbehaviour.json");
     for (name, case) in cases.as_object().expect("cases") {
         let mut served = serve("").await;
@@ -146,8 +145,8 @@ async fn rust_server_handles_misbehaving_clients_like_the_typescript_server() {
     }
 }
 
-/// What the TypeScript client did to produce a recording, done with the Rust client. Returns what
-/// it observed, in the recording's shape.
+/// What the client of a recording did, done with this one. Returns what it observed, in the
+/// recording's shape.
 async fn act(client: &Client, name: &str, requests: &[(String, Box<RawValue>)]) -> Value {
     let (tag, payload) = requests[0].clone();
     let call = |tag: String, payload: Box<RawValue>| async move {
@@ -194,10 +193,10 @@ async fn act(client: &Client, name: &str, requests: &[(String, Box<RawValue>)]) 
 }
 
 #[tokio::test(start_paused = true)]
-async fn rust_client_behaves_like_the_typescript_client() {
+async fn the_client_behaves_as_recorded() {
     for name in SESSIONS {
         let (mut steps, observed) = session(name);
-        // Acks the TypeScript client sent for a request that had already ended.
+        // Acks the recorded client sent for a request that had already ended.
         let mut ended = Vec::new();
         steps.retain(|step| {
             let frame: Value = if step.text.starts_with('{') {

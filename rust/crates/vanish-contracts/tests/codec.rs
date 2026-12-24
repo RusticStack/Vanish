@@ -1,7 +1,7 @@
-//! Every case of `fixtures/codec.jsonl.gz`, produced by the TypeScript codecs.
+//! Every case of `fixtures/codec.jsonl.gz`, recorded from the original's codecs.
 //!
-//! A line is `{"t": type, "i": input}`: with `"e"` the input is rejected, otherwise
-//! writing what was read gives `"o"`, or the input itself when `"o"` is absent.
+//! A line is `{"t": type, "i": input}`: with `"e"` the input is rejected, otherwise writing what
+//! was read gives `"o"`, or the input itself when `"o"` is absent.
 
 // Clippy allows these only inside test functions; the helpers here are test code too.
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
@@ -108,7 +108,6 @@ fn run() {
     let mut cases = 0_usize;
     for line in BufReader::new(GzDecoder::new(file)).lines() {
         let line = line.expect("fixtures are readable");
-        let line = vanish_recordings::renamed(&line);
         let case: Value = vanish_contracts::json::from_str(&line).expect("fixtures are JSON");
         let name = case["t"].as_str().expect("a case names its type");
         let codec = codec(name).unwrap_or_else(|| panic!("{name} is not in the registry"));

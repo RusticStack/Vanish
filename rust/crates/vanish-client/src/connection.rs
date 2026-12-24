@@ -609,8 +609,7 @@ async fn establish(
             format!("{label} could not establish a WebSocket connection."),
         )
     })?;
-    let mut headers = vec![(APP_HEADER.0.to_owned(), APP_HEADER.1.to_owned())];
-    headers.extend(target.credential_headers());
+    let headers = vec![(APP_HEADER.0.to_owned(), APP_HEADER.1.to_owned())];
     let stream = tokio::time::timeout(OPEN_TIMEOUT, open(&url, target.reach))
         .await
         .map_err(|_| timed_out(label))?

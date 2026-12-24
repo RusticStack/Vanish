@@ -1,4 +1,4 @@
-//! How long to wait before the next connection attempt, as the original does.
+//! How long to wait before the next connection attempt.
 
 use std::time::Duration;
 

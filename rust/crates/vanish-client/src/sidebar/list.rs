@@ -1,4 +1,4 @@
-//! The sidebar's rows (`Sidebar.tsx`, `SidebarThreadGroup.tsx`).
+//! The sidebar's rows.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;

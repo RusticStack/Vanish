@@ -2,14 +2,14 @@
 
 Adds, changes, removes and clones projects, and moves threads between them.
 
-| Module | Replaces | What it does |
-|---|---|---|
-| `projects`, `tracked`, `settings` | `project/ProjectService.ts` | create, bootstrap, update, tracked folders, delete with the threads, finish a clone, find by id or folder, where to look for a removed worktree's files |
-| `sync` | the folder sync in `ProjectService.ts` | `sync_folders` |
-| `container` | `project/worktreeContainer.ts` | recognizes a folder that only holds worktrees |
-| `mutate`, `clone` | `project/ProjectMutation.ts`, `start` of `project/ProjectCloneTracker.ts` | `projects.mutate`, `projectClone.start` |
-| `managed` | the project side of `project/ManagedProjectFolders.ts` | `vanish_workspace::managed::ProjectHost` |
-| `workspaces` | `project/ThreadWorkspaceService.ts` | `threads.moveWorkspace`, `projects.createFromThread`, `projects.ensureScratch`, `projects.createNew` |
+| Module | What it does |
+|---|---|
+| `projects`, `tracked`, `settings` | create, bootstrap, update, tracked folders, delete with the threads, finish a clone, find by id or folder, where to look for a removed worktree's files |
+| `sync` | `sync_folders`: looks for the repositories inside a project's folder |
+| `container` | recognizes a folder that only holds worktrees |
+| `mutate`, `clone` | `projects.mutate`, `projectClone.start` |
+| `managed` | `vanish_workspace::managed::ProjectHost` |
+| `workspaces` | `threads.moveWorkspace`, `projects.createFromThread`, `projects.ensureScratch`, `projects.createNew` |
 
 ## What the server supplies
 
@@ -21,18 +21,17 @@ Adds, changes, removes and clones projects, and moves threads between them.
   by itself.
 
 `Project`, `ProjectMutationError`, `ProjectCloneStartError` and the other answers are the contract
-types with today's tags and texts. `managed_failure` turns a `ManagedError` into the answer of its
-two methods, and `WorkspaceError` converts with `into()`.
+types. `managed_failure` turns a `ManagedError` into the answer of its two methods, and
+`WorkspaceError` converts with `into()`.
 
-## Different from the TypeScript server
+## Good to know
 
-- Whatever changes something runs to its end once called. A client that disconnects no longer stops
-  it between two steps.
+- Whatever changes something runs to its end once called, also when the client disconnects.
 - Settings sent with a project are saved before its command and taken back when the command is
-  refused. Before, the command was checked first and the settings saved inside its transaction,
-  which the dispatcher has no place for. A crash between the two leaves the settings, as before.
-- Folders are looked for only when `sync_folders` is called, not on every read of a project, and
-  the 30 seconds count from the end of a scan.
+  refused: the dispatcher has no place for them in its transaction. A crash between the two leaves
+  the settings.
+- Folders are looked for only when `sync_folders` is called, not on every read of a project. The 30
+  seconds between two scans count from the end of the first.
 - A refused command is stored as text. A repeat reads the kind of the refusal back from it
   (`error::repeated`), which depends on the texts of `vanish_core::model::Error`.
 - An update that names the folder a project already has does not check that the folder exists.
@@ -40,8 +39,5 @@ two methods, and `WorkspaceError` converts with `into()`.
 
 ## Not here
 
-- `snapshot`, `listPage`, the shell lists and `topologyRevision`: `vanish_core::read` and the
-  store's publications have what they are made from.
-- Telemetry, and importing threads of the old database before a deletion.
-- The texts of `ManagedError` and of a new project's README, in `vanish-workspace`, still say
-  "Vanish".
+- Reading projects and telling clients of changes: `vanish_core::read` and the store's publications.
+- The texts of `ManagedError` and of a new project's README: `vanish-workspace`.

@@ -1,7 +1,7 @@
-//! The snooze menu, own wake times and the labels of both (`threadSettled.ts`).
+//! The snooze menu, own wake times and the labels of both.
 //!
-//! Wall-clock times are worked out with one UTC offset, the present one. A wake on the far side
-//! of a clock change is off by that change.
+//! Wall-clock times are worked out with one UTC offset, the present one. A wake on the far side of
+//! a clock change is off by that change.
 
 use crate::contracts::{DateTimeUtc, SnoozePresetDay as Day, SnoozePresetSetting as Setting};
 

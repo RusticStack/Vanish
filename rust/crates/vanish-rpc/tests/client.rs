@@ -1,5 +1,5 @@
-//! The client's behavior against a scripted server, with paused time: the liveness rules of
-//! `packages/client-runtime/src/rpc/session.ts`, cancellation, and every way a connection ends.
+//! The client's behavior against a scripted server, with paused time: the liveness rules,
+//! cancellation, and every way a connection ends.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

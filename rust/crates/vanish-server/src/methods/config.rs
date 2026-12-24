@@ -92,14 +92,6 @@ fn load(
         config["shellRevealInFileManager"] = true.into();
         config["shellRevealInFileManagerKind"] = json!(kind);
     }
-    if vanish_contracts::LEGACY_CLIENT {
-        config["auth"] = json!({
-            "policy": "loopback-browser",
-            "bootstrapMethods": ["one-time-token"],
-            "sessionMethods": ["browser-session-cookie", "bearer-access-token"],
-            "sessionCookieName": "vanish_session",
-        });
-    }
     Ok(config)
 }
 

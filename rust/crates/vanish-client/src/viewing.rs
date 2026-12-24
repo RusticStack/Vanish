@@ -182,8 +182,7 @@ async fn upgrade(
     let stream = crate::reach::connect(authority, target.reach).await?;
     stream.set_nodelay(true)?;
     let (name, value) = crate::connection::APP_HEADER;
-    let mut headers = target.credential_headers();
-    headers.push((name.to_owned(), value.to_owned()));
+    let headers = [(name.to_owned(), value.to_owned())];
     ws::connect(stream, authority, path, &headers, Compression::Off).await
 }
 

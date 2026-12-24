@@ -1252,7 +1252,7 @@
       "parentCheckpointId": null,
       "ordinalWithinScope": 0,
       "appRunOrdinal": null,
-      "ref": "refs/t3/orchestration-v2/checkpoints/NTZiZDRkZTAxNjZiZDEyY2ZkOGMyMTlmNDg1MmJkZTI/ordinal/0",
+      "ref": "refs/vanish/orchestration-v2/checkpoints/NTZiZDRkZTAxNjZiZDEyY2ZkOGMyMTlmNDg1MmJkZTI/ordinal/0",
       "status": "missing",
       "files": [],
       "capturedAt": "2026-12-23T20:32:00.854Z"
@@ -1266,7 +1266,7 @@
       "parentCheckpointId": "checkpoint:scope:checkpoint-scope%3Athread%3A13e8ae80-d2c3-4a65-9505-67e09044b0cd%3Aname%3Aroot:name:0",
       "ordinalWithinScope": 1,
       "appRunOrdinal": 1,
-      "ref": "refs/t3/orchestration-v2/checkpoints/NTZiZDRkZTAxNjZiZDEyY2ZkOGMyMTlmNDg1MmJkZTI/ordinal/1",
+      "ref": "refs/vanish/orchestration-v2/checkpoints/NTZiZDRkZTAxNjZiZDEyY2ZkOGMyMTlmNDg1MmJkZTI/ordinal/1",
       "status": "missing",
       "files": [],
       "capturedAt": "2026-12-23T20:32:04.222Z"

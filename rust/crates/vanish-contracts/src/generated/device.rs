@@ -1,5 +1,3 @@
-//! Types of `packages/contracts/src/device.ts`.
-
 use crate::check::{self, Rule};
 use crate::custom;
 use crate::lit;
