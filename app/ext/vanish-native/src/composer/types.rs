@@ -1032,6 +1032,8 @@ impl ComposerGroup {
 /// A message as it stands in the composer.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ComposerMessage {
+    /// Sent again with the same id, it is no second message.
+    pub id: String,
     pub text: String,
     pub attachments: Vec<String>,
     pub selection: Option<ComposerModelSelection>,

@@ -1,9 +1,10 @@
 // Runs BrowserLive.test.tsx against the real server and its real browser, on invented pages:
 // node scripts/browser-live.mjs <vanish program> <chrome-headless-shell program> <empty folder> [options of nsh test]
 // NSH names the nsh program. Pictures need the options --target windows --headless.
-import { cpSync } from "node:fs";
+import { cpSync, mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { serve, test, world } from "./live-world.mjs";
 
 const [program, shell, folder, ...options] = process.argv.slice(2);
@@ -33,6 +34,8 @@ const site = createServer((request, response) => {
 });
 await new Promise((go, fail) => site.once("error", fail).listen(47632, "127.0.0.1", go));
 
+// The pictures of the test go there; NSH makes no folder for them.
+mkdirSync(fileURLToPath(new URL("../.nsh/test", import.meta.url)), { recursive: true });
 const server = await serve(here, program);
 let result = 1;
 try {
