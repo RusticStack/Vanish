@@ -4,7 +4,7 @@ import { signal, Storage, untracked } from "nsh";
 export interface WorkspaceChoice {
   /** `worktree`: a new worktree is made for the chat. */
   mode: "local" | "worktree";
-  /** The branch to work on, or the one a new worktree starts from. Null: the current one. */
+  /** The branch to work on, or the one a new worktree starts from. Null: not known, so the current one. */
   branch: string | null;
   /** The branch above exists only on the remote. */
   remoteBranch: boolean;
@@ -19,6 +19,8 @@ export interface WorkspaceChoice {
 /** What the server says applies while the user chose nothing else. */
 export interface WorkspaceDefaults {
   mode: "local" | "worktree";
+  /** The branch that is checked out where the chat would work. */
+  current: string | null;
   startFromOrigin: boolean;
   /** What a new worktree starts from. */
   base: string | null;
@@ -63,7 +65,8 @@ export function workspaceChoice(server: string, projectId: string | null): Works
   const mode = own?.mode ?? from?.mode ?? "local";
   return {
     mode,
-    branch: own?.branch ?? (mode === "worktree" ? (from?.base ?? null) : null),
+    // Another program can check something out meanwhile: what the folder is on now counts.
+    branch: (mode === "worktree" ? (own?.branch ?? from?.base) : (from?.current ?? own?.branch)) ?? null,
     remoteBranch: own?.remoteBranch ?? false,
     worktreePath: own?.worktreePath ?? null,
     startFromOrigin: own?.startFromOrigin ?? from?.startFromOrigin ?? false,

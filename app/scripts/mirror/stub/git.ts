@@ -85,6 +85,8 @@ export interface WorkspaceState {
   offered: boolean;
   /** The project's own folder is a repository. */
   repository: boolean;
+  /** The branch that is checked out where the chat would work. */
+  branch?: string | null;
   /** Where a chat works that has begun. */
   fixedName?: string | null;
   fixedPath?: string | null;
@@ -245,7 +247,7 @@ export class Workspace {
     const last = [...chats.values()].filter((item) => item.server === this.place.server && item.project === project?.project && item.worktree && !samePath(item.worktree, used)).sort((a, b) => b.updatedAt - a.updatedAt)[0];
     const repository = at?.repository ?? project !== undefined;
     return {
-      ready: !unread && at !== undefined, offered: !chat && project !== undefined && (repository || project.repositories.length > 0), repository, fixedName: chat && folderOf(this.place) ? (chat.worktree ? nameOf(chat.worktree) : "Local checkout") : null, fixedPath: chat ? folderOf(this.place) : null,
+      ready: !unread && at !== undefined, offered: !chat && project !== undefined && (repository || project.repositories.length > 0), repository, branch: repositories.get(keyOf(this.place))?.branch ?? null, fixedName: chat && folderOf(this.place) ? (chat.worktree ? nameOf(chat.worktree) : "Local checkout") : null, fixedPath: chat ? folderOf(this.place) : null,
       previous: last ? { branch: last.branch, path: last.worktree! } : null, worktreeByDefault: project?.worktreeByDefault ?? false, fromOriginByDefault: project?.fromOriginByDefault ?? true,
       base: at?.repository ? (at.branches.some((b) => b.name === at.defaultBranch) ? at.defaultBranch : at.branch) : null, repositories: project?.repositories ?? [], reading: unread,
     };
