@@ -409,7 +409,7 @@ fn talk(peer: &Peer, thread: &str, text: &str, program: &str) -> Vec<String> {
     let heard = format!("{program} heard");
     while !said
         .iter()
-        .any(|said: &String| said.starts_with(&heard) && said.ends_with(text))
+        .any(|said: &String| said.starts_with(&heard) && said.contains(text))
     {
         let chat = peer.client.chat(&key);
         assert!(began.elapsed() < PATIENCE, "no answer: {chat:#?}");

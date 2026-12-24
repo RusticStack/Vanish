@@ -447,6 +447,12 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         preparing: preparing.clone(),
         local_servers: machine.local_servers.clone(),
     });
+    // Before recovery: agents a killed server left behind end here.
+    #[cfg(target_os = "linux")]
+    {
+        let scopes = vanish_terminal::process::AgentScopes::start(&paths.state_dir, false).await;
+        terminals.agent_scopes = Some(scopes);
+    }
     let terminals = TerminalManager::start(terminals).map_err(StartError::Terminals)?;
     let mut usage = vanish_usage::Config::new(
         paths.state_dir.clone(),
