@@ -4042,7 +4042,6 @@ dependencies = [
  "tracing",
  "url",
  "vanish-git",
- "vanish-recordings",
 ]
 
 [[package]]
