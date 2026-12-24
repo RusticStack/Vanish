@@ -227,7 +227,9 @@ export function BranchPicker(props: GitPickerProps) {
       when={checkout().repository}
       else={
         <If when={base() && workspace().repositories.length > 0}>
-          <Text class="shrink truncate px-1.5 text-xs text-muted-foreground">Each repository starts from its own default branch</Text>
+          <Text class="shrink truncate px-1.5 text-xs text-muted-foreground">
+            {choice().repositoriesBranch ? `Repositories start from ${choice().repositoriesBranch} where they have it` : "Each repository starts from its own default branch"}
+          </Text>
         </If>
       }
     >

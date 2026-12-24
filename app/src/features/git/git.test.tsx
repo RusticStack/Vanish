@@ -76,7 +76,7 @@ test("a status that is not read yet, or cannot be read, does not hide the card's
   await sample(app, { unread: false, statusError: "fatal: bad object HEAD" });
   await app.waitFor("label:Loading totals", { state: "gone" });
   await app.press("role:button[Git action options]");
-  await app.waitFor("fatal: bad object HEAD");
+  await app.waitFor("text:fatal: bad object HEAD");
 });
 
 test("a repository without a remote commits and cannot push", async () => {
@@ -247,17 +247,19 @@ test("a new chat chooses where it works", async () => {
   await app.waitFor(`role:button[${queue}]`, SLOW);
   await app.keyboard.press("mod+n");
   await app.waitFor("role:button[Workspace: Current checkout]", SLOW);
-  await app.press("role:button[Workspace: Current checkout]");
+  // The card beside the new chat has the same choices: these are the composer's.
+  await app.waitFor("id:workspace", SLOW);
+  await app.press("id:workspace");
   await app.press("label:New worktree");
   await app.waitFor("role:button[Branch: From main (remote)]");
-  await app.press("role:button[Branch: From main (remote)]");
+  await app.press("id:branch");
   await app.press("label:release/2.4");
   await app.waitFor("role:button[Branch: From release/2.4 (remote)]");
-  await app.press("role:button[Branch: From release/2.4 (remote)]");
+  await app.press("id:branch");
   await app.press("label:Start worktree from remote");
   await app.keyboard.press("escape");
   await app.waitFor("role:button[Branch: From release/2.4]");
-  await app.press("role:button[Workspace: New worktree]");
+  await app.press("id:workspace");
   await app.press("label:Previous worktree, refactor/queue");
   await app.waitFor("role:button[Workspace: Current worktree]");
   await app.waitFor("role:button[Branch: refactor/queue]");
@@ -268,14 +270,34 @@ test("a project with several repositories chooses which get a worktree", async (
   const app = await start();
   await app.waitFor(`role:button[${queue}]`, SLOW);
   const repositories = ["api", "web", "docs"].map((name) => ({ name, path: `${HARBOR}/${name}` }));
+  repositories.push({ name: "ui", path: `${HARBOR}/libs/ui` });
   await sample(app, { projects: [{ server: "local", project: "harbor", folder: HARBOR, repositories, worktreeByDefault: true, fromOriginByDefault: true, commands: [] }] });
   await app.keyboard.press("mod+n");
   await app.waitFor("role:button[Repositories in the new worktree: All repositories]", SLOW);
   await app.press("role:button[Repositories in the new worktree: All repositories]");
+  // Only the one whose name does not say where it lies.
+  await app.waitFor("libs/ui");
+  expect(app.count("web")).toBe(1);
   await app.press("label:web");
-  await app.waitFor("role:button[Repositories in the new worktree: 2 repositories]");
+  await app.waitFor("role:button[Repositories in the new worktree: 3 repositories]");
   await app.press("role:button[Select none]");
   await app.waitFor("role:button[Repositories in the new worktree: No repositories]");
+  expect(app.enabled("role:button[Select none]")).toBe(false);
+  // The project's folder has a branch of its own to start from.
+  expect(app.count("label:Base branch")).toBe(0);
+  await sample(app, lantern({ folder: HARBOR, repository: false, branch: null }));
+  await app.waitFor("Each repository starts from its own default branch");
+  await app.type("label:Base branch", "develop");
+  await app.waitFor("Repositories start from develop where they have it");
+});
+
+test("coming back to the window has everything looked at again", async () => {
+  const app = await chat(docs);
+  await sent(app);
+  await app.setLifecycle("inactive");
+  await app.setLifecycle("active");
+  await app.wait(400);
+  expect(await sent(app)).toEqual([{ command: "lookAgain", value: null }]);
 });
 
 test("the other repositories of a project come with their own actions", async () => {

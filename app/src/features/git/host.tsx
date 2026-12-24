@@ -1,5 +1,6 @@
 // The dialogs of Git. Mounted once, so that closing the card that asked does not close them.
-import { Checkout, type GitPlace } from "vanish-native";
+import { cleanup, effect, lifecycle } from "nsh";
+import { Checkout, Git, type GitPlace } from "vanish-native";
 import { gitDialog, closeGitDialog, type GitDialog } from "./actions";
 import { CommitDialog } from "./commit-dialog";
 import { begin } from "./data";
@@ -12,8 +13,24 @@ function folderOf(place: GitPlace) {
   return folder ?? null;
 }
 
+/** Files may have changed while the user was in another program. */
+function lookAgainOnReturn() {
+  let away = false;
+  effect(() => {
+    if (lifecycle() !== "active") {
+      away = true;
+      return;
+    }
+    if (!away) return;
+    away = false;
+    const timer = setTimeout(() => Git.lookAgain(), 250);
+    cleanup(() => clearTimeout(timer));
+  });
+}
+
 export function GitHost() {
   begin();
+  lookAgainOnReturn();
   return (
     <Each of={gitDialog() ? [gitDialog()!] : []} key={(dialog) => dialog}>
       {(dialog) => {
