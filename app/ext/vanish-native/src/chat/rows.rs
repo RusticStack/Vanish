@@ -627,7 +627,6 @@ pub fn turn(data: &ChatData, latest: Option<&(String, String)>) -> Option<(ChatT
     Some((turn, run.clone()))
 }
 
-/// What the server's find and the rows call an item: a message by its own id.
 fn marker(label: &str) -> ChatMarker {
     ChatMarker {
         icon: ChatIcon::MessageSquare,
@@ -688,6 +687,7 @@ fn link_request(
     }
 }
 
+/// What the server's find and the rows call an item: a message by its own id.
 pub fn entry_id(source: &timeline::Source) -> &str {
     match &source.item {
         Item::UserMessage(message) => message.message_id.as_str(),

@@ -132,7 +132,3 @@ Call them with `live::tell(&listener, value)`, never with `listener.post(value)`
 `VANISH_FIXTURES=1`, and every headless test, shows `src/fixtures` and starts no client. An area whose module is not behind `client()` checks `Live.fixtures()` in one place and uses `fixtureList(rows, keyOf)` or a signal instead.
 
 `VANISH_SERVER=ws://127.0.0.1:<port>` connects to that server instead of the one of this computer; more addresses after a comma are more computers. `cargo run --example fake_server -- 2000 3` (in `rust/`, package `vanish-client`) is a server with 2,000 invented threads of which 3 stream; `scripts/live-test.sh` runs `Live.test.tsx` against it.
-
-## Checks
-
-`cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test` here, `nsh check` and `nsh test` in `app/`.
