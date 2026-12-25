@@ -3,11 +3,9 @@
 
 use std::path::PathBuf;
 
-use serde::Serialize;
 pub use vanish_contracts::{OrcaLeftOut as LeftOut, OrcaProvider as Provider};
 
-#[derive(Debug, Clone, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default)]
 pub struct Scan {
     pub orca_version: Option<String>,
     pub accounts: Vec<Account>,
@@ -19,8 +17,7 @@ pub struct Scan {
     pub warnings: Vec<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
     /// The account's folder is used where it is.
     InPlace,
@@ -28,8 +25,7 @@ pub enum Access {
     NeedsSignIn,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct Account {
     pub key: String,
     pub provider: Provider,
@@ -45,8 +41,7 @@ pub struct Account {
 }
 
 /// An SSH server. Vanish reaches it with the system's `ssh`; no key or password is read.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct Server {
     pub key: String,
     pub label: String,
@@ -55,20 +50,16 @@ pub struct Server {
     pub host: String,
     pub port: u16,
     pub user: Option<String>,
-    /// A path only; the file is never opened.
-    pub identity_file: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct Worktree {
     pub path: PathBuf,
     pub name: String,
     pub branch: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct Project {
     pub key: String,
     pub name: String,
@@ -83,35 +74,29 @@ pub struct Project {
 }
 
 /// How the vendor's own program continues the conversation.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase", tag = "type")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Continuation {
     /// Claude Agent SDK `resume` in the chat's folder.
-    #[serde(rename_all = "camelCase")]
     Claude {
         /// `None`: the transcript is in the shared `~/.claude/projects`, so any account can
         /// resume it. `Some`: it exists only in this `CLAUDE_CONFIG_DIR`.
         only_config_dir: Option<PathBuf>,
     },
     /// Codex `thread/resume` with the same `CODEX_HOME` (or a shadow home of it).
-    #[serde(rename_all = "camelCase")]
     Codex {
         /// `None` is `~/.codex`.
         only_codex_home: Option<PathBuf>,
     },
     /// ACP `session/resume` (copy: `session/fork`) from `agy acp --gemini-dir <gemini_dir> --app-data-dir <app_data_dir>`.
-    #[serde(rename_all = "camelCase")]
     Antigravity {
         gemini_dir: PathBuf,
         app_data_dir: String,
     },
     /// Can only be shown.
-    #[serde(rename_all = "camelCase")]
     HistoryOnly { reason: String },
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct Chat {
     pub key: String,
     pub provider: Provider,
