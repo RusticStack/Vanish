@@ -13,7 +13,10 @@ use std::time::{Duration, Instant};
 use common::Folders;
 use peer::Peer;
 use serde_json::{Value, json};
-use vanish_client::contracts::{VcsStatusStreamEvent, methods as m};
+use vanish_client::contracts::{
+    GitActionProgressEvent, GitActionProgressEventActionFailed, GitRunStackedActionResult,
+    VcsStatusStreamEvent, methods as m,
+};
 use vanish_client::{ChatKey, FeedEvent};
 
 #[test]
@@ -440,14 +443,83 @@ fn projects_are_pulled_when_the_user_wants_it() {
     program.end();
 }
 
+/// Runs a commit or a push as the app does, to its end.
+fn run_git_action(
+    peer: &Peer,
+    input: Value,
+) -> Result<GitRunStackedActionResult, GitActionProgressEventActionFailed> {
+    let input = serde_json::from_value(input).unwrap();
+    let mut feed = peer
+        .client
+        .perform::<m::GitRunStackedAction>(peer.key.clone(), &input);
+    let began = Instant::now();
+    loop {
+        match feed.try_next() {
+            Some(FeedEvent::Value(GitActionProgressEvent::ActionFinished(done))) => {
+                return Ok(done.result);
+            }
+            Some(FeedEvent::Value(GitActionProgressEvent::ActionFailed(failed))) => {
+                return Err(failed);
+            }
+            Some(FeedEvent::Failed(error)) => panic!("{error}"),
+            Some(_) => {}
+            None => std::thread::sleep(Duration::from_millis(20)),
+        }
+        assert!(began.elapsed() < Duration::from_secs(180), "no end");
+    }
+}
+
+#[test]
+fn a_push_that_cannot_be_compared_with_its_upstream_fails() {
+    let folders = Folders::new();
+    let project = folders.path("project");
+    git(folders.root.path(), &["init", "-q", "--bare", "origin"]);
+    git(&project, &["init", "-q", "-b", "main"]);
+    git(&project, &["config", "user.name", "Test"]);
+    git(&project, &["config", "user.email", "test@example.invalid"]);
+    git(&project, &["remote", "add", "origin", "../origin"]);
+    for subject in ["first", "second", "third"] {
+        git(&project, &["commit", "-q", "--allow-empty", "-m", subject]);
+    }
+    git(&project, &["push", "-q", "-u", "origin", "main"]);
+    let second = git(&project, &["rev-parse", "HEAD~1"]);
+    git(&project, &["reset", "-q", "--hard", "HEAD~2"]);
+    // Once the commit is made, Git cannot walk the upstream's history, nor fetch it again.
+    std::fs::rename(folders.path("origin"), folders.path("away")).unwrap();
+    let (folder, name) = second.split_at(2);
+    let hook = project.join(".git/hooks/post-commit");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    let script = format!("#!/bin/sh\nmv .git/objects/{folder}/{name} ../object\n");
+    std::fs::write(&hook, script).unwrap();
+    #[cfg(unix)]
+    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    std::fs::write(project.join("new.txt"), "hello").unwrap();
+
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    peer.create_project(&project);
+    let push = json!({
+        "actionId": "action-one",
+        "cwd": project,
+        "action": "commit_push",
+        "commitMessage": "mine",
+    });
+    let failed = run_git_action(&peer, push).unwrap_err();
+    assert!(folders.path("object").exists(), "{failed:?}");
+    assert!(
+        failed
+            .message
+            .contains("Could not compare main with origin/main."),
+        "{failed:?}"
+    );
+    program.end();
+}
+
 /// The user's own program writes the title, the branch name and the commit message, each with one
 /// start.
 #[cfg(debug_assertions)]
 #[test]
 fn short_texts_come_from_the_users_program() {
-    use vanish_client::FeedEvent;
-    use vanish_client::contracts::GitActionProgressEvent;
-
     let folders = Folders::new();
     let (project, log) = (folders.path("project"), folders.path("log"));
     git(&project, &["init", "-q", "-b", "main"]);
@@ -498,28 +570,13 @@ fn short_texts_come_from_the_users_program() {
     assert!(git(folder, &["branch", "--show-current"]).ends_with("/fake-branch"));
 
     std::fs::write(folder.join("new.txt"), "hello").unwrap();
-    let commit = serde_json::from_value(json!({
+    let commit = json!({
         "actionId": "action-one",
         "cwd": folder,
         "action": "commit",
         "threadId": "thread-one",
-    }));
-    let mut feed = peer
-        .client
-        .perform::<m::GitRunStackedAction>(peer.key.clone(), &commit.unwrap());
-    let began = Instant::now();
-    loop {
-        match feed.try_next() {
-            Some(FeedEvent::Value(GitActionProgressEvent::ActionFinished(_))) => break,
-            Some(FeedEvent::Value(GitActionProgressEvent::ActionFailed(failed))) => {
-                panic!("{failed:?}")
-            }
-            Some(FeedEvent::Failed(error)) => panic!("{error}"),
-            Some(_) => {}
-            None => std::thread::sleep(Duration::from_millis(20)),
-        }
-        assert!(began.elapsed() < Duration::from_secs(180), "no commit");
-    }
+    });
+    run_git_action(&peer, commit).unwrap();
     assert_eq!(
         git(folder, &["log", "-1", "--format=%s%n%n%b"]),
         "Fake subject\n\nFake body"

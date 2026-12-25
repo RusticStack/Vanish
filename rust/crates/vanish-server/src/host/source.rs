@@ -496,6 +496,8 @@ impl StackedHost for Stacked<'_> {
         let status = &self.host.status;
         let options = RemoteOptions {
             await_fetch: true,
+            // Zero commits ahead means nothing to push, so a failed count must not look like it.
+            require_divergence: true,
             ..RemoteOptions::default()
         };
         let details = status.remote_details(cwd, &options, cancel).await;

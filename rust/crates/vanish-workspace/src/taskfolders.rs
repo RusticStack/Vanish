@@ -946,7 +946,7 @@ impl TaskFolders {
                 if self.is_approved(project_id, kind, &text) {
                     Ok(text)
                 } else {
-                    Err("which nobody has approved as it is written now. Review and approve it in the web or desktop app, under Worktree layout in the project's settings or when starting a worktree thread there.".to_owned())
+                    Err("which nobody has approved as it is written now. Review and approve it in the app, under Worktree commands in the project's settings or when starting a worktree thread there.".to_owned())
                 }
             }
         })

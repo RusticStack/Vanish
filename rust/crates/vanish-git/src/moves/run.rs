@@ -7,6 +7,7 @@ use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 use super::error::MoveError;
+use crate::driver::{classify_git_failure, failure_detail};
 use crate::error::{OutputStream, VcsError};
 use crate::git::{Git, GitCommand, GitOutput};
 
@@ -81,6 +82,14 @@ impl<'a> Run<'a> {
         }
         tracing::warn!(step, %cause, "a git step of a move failed");
         MoveError::failed(step, cause)
+    }
+
+    /// The failure of a command that was allowed to fail.
+    pub(super) fn failed(cwd: &Path, step: &str, output: &GitOutput) -> MoveError {
+        let command = format!("git {step}");
+        let detail = failure_detail(classify_git_failure(&output.stderr));
+        let cause = VcsError::exit(OPERATION, &command, cwd, output.exit_code, detail);
+        Self::step_failed(step.to_owned(), cause)
     }
 
     pub(super) async fn run(self, command: GitCommand) -> Result<GitOutput, MoveError> {
@@ -159,6 +168,22 @@ impl<'a> Run<'a> {
         S: AsRef<OsStr>,
     {
         Ok(self.answer(cwd, args).await?.is_some())
+    }
+
+    /// Whether the history of `newer` holds `older`.
+    pub(super) async fn is_ancestor(
+        self,
+        cwd: &Path,
+        older: &str,
+        newer: &str,
+    ) -> Result<bool, MoveError> {
+        let ask = command(cwd, ["merge-base", "--is-ancestor", older, newer]).allow_failure();
+        let output = self.run(ask).await?;
+        match output.exit_code {
+            0 => Ok(true),
+            1 => Ok(false),
+            _ => Err(Self::failed(cwd, "merge-base", &output)),
+        }
     }
 
     /// Whether a checkout has changes a move would leave behind, whatever its config hides.
