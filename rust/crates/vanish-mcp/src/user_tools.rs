@@ -3,12 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
-use indexmap::IndexMap;
 use regex::{Captures, Regex};
 use vanish_contracts::{
-    AgentToolsList, AgentToolsMcpServer, AgentToolsMcpServerDefinedBy as DefinedBy,
-    AgentToolsSkill, McpServerConfig, McpServerTransport, McpServerVariable, McpServers, ProjectId,
-    ServerProvider, ServerSettings, ThreadToolOverrides,
+    McpServerConfig, McpServerTransport, McpServerVariable, McpServers, ProjectId, ServerSettings,
+    ThreadToolOverrides,
 };
 use vanish_core::sessions::mcp::McpServer;
 
@@ -225,83 +223,5 @@ pub(crate) fn summary(transport: &McpServerTransport) -> String {
             .collect::<Vec<_>>()
             .join(" "),
         McpServerTransport::Http(http) => http.url.clone(),
-    }
-}
-
-/// What a chat's sessions get, for a client to show (`tools.list`). `folder` is where its agents
-/// work: the skills found there stand in for the computer's, as in the composer.
-#[must_use]
-pub fn list(
-    settings: &ServerSettings,
-    project: Option<&ProjectId>,
-    overrides: Option<&ThreadToolOverrides>,
-    providers: &[ServerProvider],
-    folder: Option<&str>,
-) -> AgentToolsList {
-    let own = project.and_then(|project| {
-        settings
-            .project_settings_overrides
-            .get(project)?
-            .mcp_servers
-            .as_ref()
-    });
-    let configured = project_servers(settings, project);
-    let mut effective = configured.clone();
-    chat_servers(&mut effective, overrides);
-    let mut mcp_servers: Vec<_> = configured
-        .into_iter()
-        .map(|(name, server)| AgentToolsMcpServer {
-            summary: summary(&server.transport),
-            defined_by: if own
-                .and_then(|own| own.get(&name))
-                .is_some_and(|own| own.transport.is_some())
-            {
-                DefinedBy::Project
-            } else {
-                DefinedBy::Settings
-            },
-            settings_enabled: server.enabled,
-            enabled: effective.get(&name).is_some_and(|server| server.enabled),
-            name,
-        })
-        .collect();
-    mcp_servers.sort_by(|a, b| a.name.cmp(&b.name));
-
-    let disabled = project_skills(settings, project);
-    let chat_disabled = chat_skills(disabled.clone(), overrides);
-    let on = |disabled: &[String], name: &str| {
-        !disabled
-            .iter()
-            .any(|entry| entry.to_lowercase() == name.to_lowercase())
-    };
-    let mut skills: IndexMap<String, AgentToolsSkill> = IndexMap::new();
-    for provider in providers {
-        let workspace = provider.workspace_snapshots.iter().flatten();
-        let found = workspace
-            .filter(|snapshot| Some(snapshot.cwd.as_str()) == folder)
-            .map(|snapshot| &snapshot.skills)
-            .next()
-            .unwrap_or(&provider.skills);
-        for skill in found.iter().filter(|skill| skill.enabled) {
-            let entry =
-                skills
-                    .entry(skill.name.to_lowercase())
-                    .or_insert_with(|| AgentToolsSkill {
-                        name: skill.name.clone(),
-                        description: skill.description.clone(),
-                        providers: Vec::new(),
-                        settings_enabled: on(&disabled, &skill.name),
-                        enabled: on(&chat_disabled, &skill.name),
-                    });
-            if !entry.providers.contains(&provider.instance_id) {
-                entry.providers.push(provider.instance_id.clone());
-            }
-        }
-    }
-    let mut skills: Vec<_> = skills.into_values().collect();
-    skills.sort_by_cached_key(|skill| skill.name.to_lowercase());
-    AgentToolsList {
-        mcp_servers,
-        skills,
     }
 }

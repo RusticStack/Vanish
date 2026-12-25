@@ -13,9 +13,8 @@ The tools Vanish gives to the agents of Claude Code, Codex and Antigravity, as o
   user's servers did not start.
 - A server that listens on a Unix socket only (a computer reached over SSH) answers `Host::bridge`;
   its programs then start `vanish mcp-bridge`, which is `bridge::run`.
-- `user_tools::list` answers the RPC method `tools.list`. The methods of `Mcp` in
-  `gateway/methods.rs` and `agent_mcp_servers` answer `mcpGateway.*`, `provider.mcpSignIn.*` and
-  `tools.agentMcpServers`.
+- The methods of `Mcp` in `gateway/methods.rs` and `agent_mcp_servers` answer `mcpGateway.*`,
+  `provider.mcpSignIn.*` and `tools.agentMcpServers`.
 - Requests below `/mcp/up/` (`RELAY`) also go to `Mcp::handle`.
 - Keep the logs of `rmcp` and `oauth2` at `info` or above: below it they print codes and addresses.
 - A program Vanish did not start may use `/mcp` too, for example

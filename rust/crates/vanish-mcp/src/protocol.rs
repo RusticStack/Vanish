@@ -70,11 +70,6 @@ impl Cancel {
         // An error means the sender is gone, and with it the client.
         let _ = receiver.wait_for(|cancelled| *cancelled).await;
     }
-
-    #[must_use]
-    pub fn is_cancelled(&self) -> bool {
-        *self.0.borrow() || self.0.has_changed().is_err()
-    }
 }
 
 /// A running call, by its chat, its session and its request id.
