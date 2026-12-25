@@ -185,7 +185,6 @@ pub(crate) fn dispatch_error(message: String, cause: Value) -> OrchestrationDisp
         tag: Default::default(),
         message,
         cause: Some(cause),
-        bootstrap_thread_disposition: None,
     }
 }
 

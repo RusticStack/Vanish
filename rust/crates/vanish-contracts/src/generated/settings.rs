@@ -107,13 +107,6 @@ Custom = "custom",
 }
 
 string_enum! {
-pub enum TextGeneratorKind {
-OpenaiCompatible = "openaiCompatible",
-Anthropic = "anthropic",
-}
-}
-
-string_enum! {
 pub enum TimestampFormat {
 Locale = "locale",
 N12Hour = "12-hour",
@@ -548,27 +541,6 @@ pub struct BackgroundActivityOverrides {
         deserialize_with = "de::some"
     )]
     pub pause_when_on_battery: Option<bool>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct TextGeneratorConfig {
-    pub kind: TextGeneratorKind,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2"
-    )]
-    pub label: Option<String>,
-    #[serde(deserialize_with = "de_string_6")]
-    pub base_url: String,
-    #[serde(default, deserialize_with = "de_null_default_secret")]
-    pub api_key: String,
-    #[serde(
-        default = "default_server_settings_full_wire_enable_provider_update_checks",
-        deserialize_with = "de_null_default_bool_2"
-    )]
-    pub enabled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1046,13 +1018,6 @@ pub struct ClientServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub text_generators:
-        Option<IndexMap<ProviderInstanceId, Option<ClientServerSettingsPatchTextGeneratorsValue>>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub usage_history_retention_days: Option<ServerSettingsFullWireUsageHistoryRetentionDays>,
     #[serde(
         default,
@@ -1305,19 +1270,6 @@ pub struct ClientServerSettingsPatchSourceControlWritingStyle {
         deserialize_with = "de::some"
     )]
     pub follow_change_request_templates: Option<bool>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum ClientServerSettingsPatchTextGeneratorsValue {
-    TextGeneratorConfig(TextGeneratorConfig),
-    TextGeneratorUpdate(TextGeneratorUpdate),
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct TextGeneratorUpdate {
-    pub update: TextGeneratorConfig,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -2085,13 +2037,6 @@ pub struct ServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub text_generators:
-        Option<IndexMap<ProviderInstanceId, Option<ClientServerSettingsPatchTextGeneratorsValue>>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub usage_history_retention_days: Option<ServerSettingsFullWireUsageHistoryRetentionDays>,
     #[serde(
         default,
@@ -2767,34 +2712,9 @@ fn check_option_string_2(v: &mut Option<String>) -> check::Checked {
     Ok(())
 }
 
-fn de_option_string_2<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = <Option<String>>::deserialize(d)?;
-    check_option_string_2(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
 fn de_null_default_secret<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let mut value = Option::<String>::deserialize(d)?.unwrap_or_default();
     check_string(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_string_6(v: &mut String) -> check::Checked {
-    check::text(
-        v,
-        &[
-            Rule::Trim,
-            Rule::NonBlank,
-            Rule::Max(2048),
-            Rule::Custom(custom::api_base_url),
-        ],
-    )?;
-    Ok(())
-}
-
-fn de_string_6<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = <String>::deserialize(d)?;
-    check_string_6(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }
 

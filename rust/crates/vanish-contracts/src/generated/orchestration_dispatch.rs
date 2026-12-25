@@ -20,15 +20,6 @@ pub struct OrchestrationDispatchCommandError {
         deserialize_with = "de::some"
     )]
     pub cause: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bootstrap_thread_disposition:
-        Option<OrchestrationDispatchCommandErrorBootstrapThreadDisposition>,
-}
-
-string_enum! {
-pub enum OrchestrationDispatchCommandErrorBootstrapThreadDisposition {
-Deleted = "deleted",
-}
 }
 
 fn check_string(v: &mut String) -> check::Checked {

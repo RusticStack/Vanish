@@ -77,18 +77,6 @@ pub(crate) fn secret_request_url(value: &str) -> Checked {
     require(is_web(&url) && url.has_host(), "expected an http(s) URL")
 }
 
-pub(crate) fn api_base_url(value: &str) -> Checked {
-    let url = parse_url(value)?;
-    require(
-        is_web(&url)
-            && url.username().is_empty()
-            && url.password().is_none_or(str::is_empty)
-            && url.query().is_none_or(str::is_empty)
-            && url.fragment().is_none_or(str::is_empty),
-        "expected an http(s) URL without credentials, query or fragment",
-    )
-}
-
 pub(crate) fn iso_with_offset(value: &str) -> Checked {
     require(
         is_iso_with_offset(value),
