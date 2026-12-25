@@ -81,7 +81,6 @@ struct Install {
     running: Mutex<Option<(String, AbortHandle)>>,
 }
 
-/// The installation of each program.
 #[derive(Debug)]
 pub(crate) struct Installs {
     drivers: [(Driver, Install); 3],

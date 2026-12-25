@@ -2,13 +2,6 @@
 //! may change with any release, so everything here gives up quietly on what it does not know.
 //! It never reads any other file of an account folder.
 //!
-//! `<config>/projects/**/*.jsonl`, for usage history:
-//! `type`, `timestamp`, `requestId`, `sessionId`, `costUSD`, `message.id`, `message.model`,
-//! `message.usage.{input_tokens, cache_read_input_tokens, cache_creation_input_tokens,
-//! output_tokens, output_tokens_details.thinking_tokens,
-//! cache_creation.ephemeral_1h_input_tokens, speed, iterations[]}`; of an iteration `type`,
-//! `model` and the same token fields.
-//!
 //! `<config>/projects/*/<session>/subagents/agent-<task>.jsonl`, for a subagent's effort:
 //! `type`, `isMeta`, `isApiErrorMessage`, `effort`.
 

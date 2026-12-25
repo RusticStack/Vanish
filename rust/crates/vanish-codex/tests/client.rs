@@ -367,22 +367,19 @@ async fn a_missing_program_is_reported_with_its_command() {
 async fn an_early_exit_reports_the_code_and_the_reason_from_stderr() {
     let directory = tempfile::tempdir().unwrap();
     // More than a pipe holds, so an undrained stderr would block the program.
-    let noise = "diagnostic ".repeat(20);
+    let noise = format!("{}\n", "diagnostic ".repeat(20)).repeat(600);
+    std::fs::write(directory.path().join("noise.txt"), noise).unwrap();
     #[cfg(windows)]
     let (name, script) = (
         "codex.cmd",
-        format!(
-            "@echo off\r\nfor /L %%i in (1,1,600) do echo {noise} 1>&2\r\n\
-             echo Error: the config file is broken 1>&2\r\nexit /b 1\r\n"
-        ),
+        "@echo off\r\ntype \"%~dp0noise.txt\" 1>&2\r\n\
+         echo Error: the config file is broken 1>&2\r\nexit /b 1\r\n",
     );
     #[cfg(not(windows))]
     let (name, script) = (
         "codex.sh",
-        format!(
-            "#!/bin/sh\ni=0\nwhile [ $i -lt 600 ]; do echo '{noise}' >&2; i=$((i+1)); done\n\
-             echo 'Error: the config file is broken' >&2\nexit 1\n"
-        ),
+        "#!/bin/sh\ncat \"$(dirname \"$0\")/noise.txt\" >&2\n\
+         echo 'Error: the config file is broken' >&2\nexit 1\n",
     );
     let program = directory.path().join(name);
     std::fs::write(&program, script).unwrap();
@@ -393,7 +390,8 @@ async fn an_early_exit_reports_the_code_and_the_reason_from_stderr() {
     }
     let mut launch = Launch::new(directory.path());
     launch.binary = program.to_string_lossy().into_owned();
-    let Err(error) = within(Codex::spawn(&launch)).await else {
+    // Its end is what this waits for; a program that never answers has a limit of its own.
+    let Err(error) = Codex::spawn(&launch).await else {
         panic!("connected to a program that exited");
     };
     let message = error.to_string();

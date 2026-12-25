@@ -25,7 +25,6 @@ const FAILED: &str = "Antigravity text generation failed.";
 const NO_MODEL: &str = "Could not select the Antigravity model for text generation.";
 const SIGN_IN: &str = "Sign in to Antigravity in Settings before you continue.";
 
-/// An Antigravity account.
 #[derive(Debug, Clone)]
 pub struct Antigravity {
     pub launch: Launch,

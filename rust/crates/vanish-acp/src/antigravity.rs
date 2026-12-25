@@ -61,7 +61,6 @@ pub enum SignIn {
     /// A Google account, through `agy`'s own sign-in ([`crate::Login`]).
     #[default]
     Google,
-    /// A Gemini API key.
     GeminiApiKey(ApiKey),
     /// Agent Platform (Vertex AI) with an express mode key.
     AgentPlatformKey(ApiKey),
@@ -181,10 +180,6 @@ impl Profile {
 
     /// Notes that somebody signed in to this folder. `agy` does not say where it keeps that, and
     /// it is not for this app to read.
-    ///
-    /// # Errors
-    ///
-    /// When the folder cannot be written.
     pub fn mark_used(&self) -> Result<(), Error> {
         Ok(std::fs::write(self.directory.join(USED), "")?)
     }
@@ -576,14 +571,12 @@ pub fn approval_options(params: &Value) -> Vec<ApprovalOption> {
     options
 }
 
-/// One step of an agent's to-do list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TodoStep {
     pub text: String,
     pub status: StepStatus,
 }
 
-/// Progress of a [`TodoStep`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StepStatus {

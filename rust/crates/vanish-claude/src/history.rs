@@ -27,10 +27,6 @@ impl Claude {
 
     /// Copies a conversation into a new one, up to and including `up_to`. Returns the SDK's
     /// `{ sessionId }`.
-    ///
-    /// # Errors
-    ///
-    /// When the worker or the SDK fails.
     pub async fn fork_session(
         &self,
         account: &Account,
@@ -51,10 +47,6 @@ impl Claude {
     }
 
     /// The conversation's messages as the SDK's `getSessionMessages` returns them.
-    ///
-    /// # Errors
-    ///
-    /// When the worker or the SDK fails.
     pub async fn session_messages(
         &self,
         account: &Account,
@@ -93,10 +85,6 @@ impl Claude {
     }
 
     /// Sets the conversation's title.
-    ///
-    /// # Errors
-    ///
-    /// When the worker or the SDK fails.
     pub async fn rename_session(
         &self,
         account: &Account,

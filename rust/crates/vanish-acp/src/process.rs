@@ -12,7 +12,6 @@ use vanish_terminal::process::OwnedChild;
 
 use crate::error::Error;
 
-/// How to start an agent program.
 #[derive(Clone, Default)]
 pub struct Launch {
     pub program: PathBuf,

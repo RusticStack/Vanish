@@ -21,8 +21,8 @@ use vanish_claude::{Claude, Decision, PermissionMode, SessionOptions, SessionSta
 /// Needs a restart, so it was not recorded; see the test of its own below.
 const UNRECORDED: &str = "claude_subagent_resume_after_restart";
 
-/// The original shows a turn another session or a background task started after the user's queued
-/// turn; these events arrive in the order the CLI produced them.
+/// In the recorded items a turn that another session or a background task started comes after the
+/// user's queued turn; these events arrive in the order the CLI produced them.
 const REORDERED: [&str; 2] = [
     "claude_background_wake_before_queued_prompt",
     "claude_compact_after_peer_turn",

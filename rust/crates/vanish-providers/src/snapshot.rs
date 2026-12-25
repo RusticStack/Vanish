@@ -18,7 +18,6 @@ use crate::version::alphabetical;
 /// How many folders' commands and skills are kept per account.
 const MAX_WORKSPACES: usize = 16;
 
-/// The time now.
 pub(crate) fn clock() -> DateTimeUtc {
     let since = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

@@ -1,6 +1,5 @@
 //! Which Codex versions this release works with.
 
-/// The versions to recommend.
 pub const RECOMMENDED_VERSIONS: &str = ">=0.159.0";
 
 /// How a Codex version works with this release.
@@ -15,7 +14,6 @@ pub enum Compatibility {
     Unknown,
 }
 
-/// Rates the version Codex reports.
 #[must_use]
 pub fn compatibility(version: &str) -> Compatibility {
     let version = version.strip_prefix('v').unwrap_or(version);

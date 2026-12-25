@@ -95,7 +95,6 @@ struct Shared {
 #[derive(Clone)]
 pub struct Codex(Arc<Shared>);
 
-/// One part of a message to the model.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Input {
     Text(String),
@@ -132,7 +131,6 @@ pub struct ThreadOptions {
     pub thread_source: Option<String>,
 }
 
-/// A thread Codex has loaded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Thread {
     pub id: String,
@@ -365,7 +363,6 @@ impl Codex {
         Ok((Self(shared), events))
     }
 
-    /// The version the server reported.
     pub fn version(&self) -> Option<&str> {
         self.0.version.as_deref()
     }
@@ -381,10 +378,6 @@ impl Codex {
 
     /// Sends a request this client has no method for and returns its raw result. A server that
     /// stays silent for two minutes is retired.
-    ///
-    /// # Errors
-    ///
-    /// Fails like every request: the server rejects it, stays silent or is gone.
     pub async fn request(&self, method: &str, params: Value) -> Result<Value, Error> {
         self.prompt(method, params).await
     }
@@ -416,10 +409,6 @@ impl Codex {
     }
 
     /// The user's config as it applies in `cwd`.
-    ///
-    /// # Errors
-    ///
-    /// Fails like every request: the server rejects it, stays silent or is gone.
     pub async fn read_config(&self, cwd: Option<&str>) -> Result<Config, Error> {
         let mut params = Map::new();
         optional(&mut params, "cwd", cwd);
@@ -484,10 +473,6 @@ impl Codex {
     }
 
     /// Creates a thread.
-    ///
-    /// # Errors
-    ///
-    /// Fails like every request: the server rejects it, stays silent or is gone.
     pub async fn start_thread(&self, options: &ThreadOptions) -> Result<Thread, Error> {
         let mut params = self.thread_params(options);
         optional(&mut params, "threadSource", options.thread_source.clone());
@@ -496,10 +481,6 @@ impl Codex {
     }
 
     /// Loads a stored thread, unarchiving it or waiting for its unload to finish if needed.
-    ///
-    /// # Errors
-    ///
-    /// Fails like every request: the server rejects it, stays silent or is gone.
     pub async fn resume_thread(
         &self,
         thread_id: &str,
@@ -515,10 +496,6 @@ impl Codex {
     }
 
     /// Copies a thread, up to and including `last_turn_id` when given.
-    ///
-    /// # Errors
-    ///
-    /// Fails like every request: the server rejects it, stays silent or is gone.
     pub async fn fork_thread(
         &self,
         thread_id: &str,
@@ -584,10 +561,6 @@ impl Codex {
     }
 
     /// Stops a turn. The commands it started go on.
-    ///
-    /// # Errors
-    ///
-    /// Fails like every request.
     pub async fn request_interrupt(&self, thread_id: &str, turn_id: &str) -> Result<(), Error> {
         let params = json!({ "threadId": thread_id, "turnId": turn_id });
         self.thread_call("turn/interrupt", params).await
@@ -604,37 +577,23 @@ impl Codex {
         Ok(())
     }
 
-    /// # Errors
-    ///
-    /// Fails like every request.
     pub async fn archive_thread(&self, thread_id: &str) -> Result<(), Error> {
         self.thread_call("thread/archive", json!({ "threadId": thread_id }))
             .await
     }
 
-    /// # Errors
-    ///
-    /// Fails like every request.
     pub async fn unarchive_thread(&self, thread_id: &str) -> Result<(), Error> {
         self.thread_call("thread/unarchive", json!({ "threadId": thread_id }))
             .await
     }
 
     /// Stops receiving a thread's events so Codex may unload it.
-    ///
-    /// # Errors
-    ///
-    /// Fails like every request.
     pub async fn unsubscribe_thread(&self, thread_id: &str) -> Result<(), Error> {
         self.thread_call("thread/unsubscribe", json!({ "threadId": thread_id }))
             .await
     }
 
     /// Summarises the conversation now.
-    ///
-    /// # Errors
-    ///
-    /// Fails like every request.
     pub async fn compact_thread(&self, thread_id: &str) -> Result<(), Error> {
         self.thread_call("thread/compact/start", json!({ "threadId": thread_id }))
             .await
@@ -772,10 +731,6 @@ impl Codex {
     }
 
     /// Starts a turn and returns what Codex said about it.
-    ///
-    /// # Errors
-    ///
-    /// Fails like every request: the server rejects it, stays silent or is gone.
     pub async fn start_turn_reported(&self, turn: TurnOptions) -> Result<StartedTurn, Error> {
         let mut params = Map::new();
         params.insert("threadId".to_owned(), turn.thread_id.clone().into());
@@ -948,10 +903,6 @@ impl Codex {
     }
 
     /// The signed-in account, without refreshing its token.
-    ///
-    /// # Errors
-    ///
-    /// Fails like every request.
     pub async fn account(&self) -> Result<p::GetAccountResponse, Error> {
         self.call("account/read", Some(json!({ "refreshToken": false })))
             .await
@@ -1010,10 +961,6 @@ impl Codex {
     }
 
     /// Signs out; Codex removes its own tokens.
-    ///
-    /// # Errors
-    ///
-    /// Fails like every request.
     pub async fn logout(&self) -> Result<(), Error> {
         self.0.rpc.call("account/logout", None).await.map(drop)
     }
@@ -1106,19 +1053,11 @@ impl Codex {
     }
 
     /// The skills Codex finds for `cwd`.
-    ///
-    /// # Errors
-    ///
-    /// Fails like every request.
     pub async fn skills(&self, cwd: &str) -> Result<Vec<p::SkillMetadata>, Error> {
         self.list_skills(cwd, json!({ "cwds": [cwd] })).await
     }
 
     /// Like [`Self::skills`], but reads them from disk again.
-    ///
-    /// # Errors
-    ///
-    /// Fails like every request.
     pub async fn reload_skills(&self, cwd: &str) -> Result<Vec<p::SkillMetadata>, Error> {
         self.list_skills(cwd, json!({ "cwds": [cwd], "forceReload": true }))
             .await
@@ -1184,12 +1123,6 @@ pub enum Received {
         method: String,
         params: Value,
     },
-    /// A request from the server as it was sent, ahead of the events made from it.
-    Request {
-        method: String,
-        params: Value,
-    },
-    /// The connection ended.
     Closed(Error),
 }
 
@@ -1257,16 +1190,13 @@ impl Events {
 
     fn receive(&mut self, incoming: Incoming) {
         if self.tap {
-            self.queue.push_back(match &incoming {
-                Incoming::Notification { method, params } => Received::Notification {
+            self.queue.extend(match &incoming {
+                Incoming::Notification { method, params } => Some(Received::Notification {
                     method: method.clone(),
                     params: params.clone(),
-                },
-                Incoming::Request { method, params, .. } => Received::Request {
-                    method: method.clone(),
-                    params: params.clone(),
-                },
-                Incoming::Closed(error) => Received::Closed(error.clone()),
+                }),
+                Incoming::Request { .. } => None,
+                Incoming::Closed(error) => Some(Received::Closed(error.clone())),
             });
         }
         let closes_thread = matches!(

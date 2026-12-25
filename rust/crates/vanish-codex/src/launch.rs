@@ -23,7 +23,6 @@ pub struct Launch {
     pub home: Option<PathBuf>,
     /// The user's extra arguments, as one shell-like string.
     pub launch_args: String,
-    /// The process working directory.
     pub cwd: PathBuf,
     /// Variables added to the inherited environment.
     pub env: Vec<(String, String)>,

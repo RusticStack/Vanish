@@ -144,9 +144,8 @@ pub struct SignIn {
 
 /// Starts `claude auth login` and waits for the link it prints.
 ///
-/// Show the link and take a code while selecting against [`SignIn::exited`]: a sign-in made in
-/// this machine's browser ends the program by itself, the others need the pasted code. Call
-/// [`SignIn::finish`] either way.
+/// Show the link and take a code while selecting against [`SignIn::exited`]: the program can end
+/// before it gets one. Call [`SignIn::finish`] either way.
 ///
 /// # Errors
 ///
@@ -215,7 +214,7 @@ impl SignIn {
         if std::mem::replace(&mut self.sent, true) {
             return Err(AuthError::CodeSent);
         }
-        // Signed in through the browser meanwhile: nothing waits for the code.
+        // The program ended meanwhile: nothing waits for the code.
         if matches!(self.child.try_wait(), Ok(Some(_))) {
             return Ok(());
         }

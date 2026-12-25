@@ -1,4 +1,4 @@
-//! Maps thread items and error details to the neutral event types.
+//! What the error details of a failed turn say.
 
 use std::sync::LazyLock;
 

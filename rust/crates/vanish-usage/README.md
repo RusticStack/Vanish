@@ -1,6 +1,6 @@
 # vanish-usage
 
-The usage screen and the limits of the accounts.
+The usage screen.
 
 ## What it covers
 
@@ -9,21 +9,15 @@ The usage screen and the limits of the accounts.
   folder or history are counted once. Only new bytes are read; the scan cache survives restarts.
   Nothing runs between requests, except a price table refresh that a request started.
 - `Usage::refresh_rates`, `Usage::record_sample`.
-- `limits`: the allowance as Claude Code and Codex report it (their rate-limit messages and
-  calls), and the merge of probes with streamed updates.
 
 The server gives it a `Host`: the settings, and the stored Codex turns (service tier of older
 rollouts).
 
 ## Not here
 
-- Claude reset credits, and Antigravity's limits (`agy usage` needed the token file;
-  `agy acp` reports none).
+- The limits of the accounts (`vanish-providers`).
 - Stored summaries and partial "refreshing" answers: the first read after a restart waits for
   the scan of what changed.
-- The exhausted-window checks used by chats and text generation: they belong to the core.
-
-The transcript reading in `vanish-claude` (`usage_history`) does part of this and can go.
 
 ## Proof
 

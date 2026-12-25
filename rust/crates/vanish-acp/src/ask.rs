@@ -2,7 +2,6 @@
 
 use serde::Serialize;
 
-/// The user's answer to an approval.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Decision {
@@ -12,7 +11,6 @@ pub enum Decision {
     Cancel,
 }
 
-/// One button the user can press.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ApprovalOption {
     pub decision: Decision,
@@ -21,7 +19,6 @@ pub struct ApprovalOption {
     pub warning: Option<String>,
 }
 
-/// One question.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Question {
@@ -41,7 +38,6 @@ pub struct Question {
     pub min_selections: Option<u32>,
 }
 
-/// One choice of a [`Question`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct QuestionOption {
     pub label: String,
