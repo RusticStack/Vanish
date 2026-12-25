@@ -131,7 +131,7 @@ pub(crate) fn event(data: &mut ChatData, event: Event, window: Window, changes: 
                 ThreadEventType::ThreadActiveReordered
                 | ThreadEventType::ThreadPullRequestSynced
                 | ThreadEventType::ThreadIssueSynced => data.updated_at = e.payload.updated_at,
-                // Visits, tags and tool overrides are not activity.
+                // Visits and groups are not activity.
                 ThreadEventType::ThreadVisited
                 | ThreadEventType::ThreadTagsUpdated
                 | ThreadEventType::ThreadToolOverridesUpdated

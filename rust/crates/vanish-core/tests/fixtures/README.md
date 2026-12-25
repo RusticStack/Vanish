@@ -43,7 +43,8 @@ recording is only changed together with a decision to behave differently.
 - Some decisions still name a provider Vanish does not have as the second one of a switch.
 - Recorded, but not replayed, because Vanish does not have them: the commands `thread.issue.*`,
   `link_request.record`, `thread.link-origin.adopt`, `thread.tag.set` and
-  `thread.tool-overrides.set`, and the `olderSettled` reads of `projections`.
+  `thread.tool-overrides.set`, and the `olderSettled` reads of `projections`. The members in `GONE` of
+  `src/testing.rs` are taken out of all of them.
 - In `projections` a project row is added when a test never made one (`event:replay-project:*`), since
   search joins it. "Thread not found" reads are real: some threads have events but no `thread.created`.
 - `outbox` rows carry `lease_owner`; the Rust schema has no such column.

@@ -10,8 +10,8 @@ trimming, defaults, limits, "absent / null" and unknown-variant rules.
   since.
 - `src/hand.rs`, `custom.rs`, `check.rs`, `de.rs`, `macros.rs`, `types.rs`: shapes and rules that
   are not regular.
-- `canonical_json_digest`, `ServerConfig::snapshot_digest`, and the compact shell / record id table
-  wire forms (applied by the types' own serde impls).
+- `canonical_json_digest`, and the compact shell / record id table wire forms (applied by the types'
+  own serde impls).
 - `messages.rs`: the text of every error, as `Display`.
 
 Read JSON with `vanish_contracts::json::from_str` when it may hold lone UTF-16 surrogates.
@@ -28,12 +28,16 @@ would repeat another is an alias of it.
 - There is no sign-in: methods carry no scope, and there are no types for pairing, sessions, access
   links or sign-in errors.
 - Of GitHub there are pull request links, watches and a chat's pull request state, and nothing for
-  pull request or issue pages, publishing or a sign-in. The `thread.issue-synced` event type stays,
-  so that recorded events still read.
+  pull request or issue pages, publishing or a sign-in.
 - `ThreadLinkedPullRequest.snapshot` is the state of the pull request of a chat's branch. It is
   absent for a linked one, whose state is in `pullRequests`.
 - SSH servers have no types here: the app keeps them, with the types of `vanish-ssh`.
-- Keybinding defaults and their digest are in `vanish-settings`.
+- Keybinding defaults are in `vanish-settings`.
+- An app and a server of version 0.1.0 still understand this one. What their types require is sent
+  although nothing here reads it, such as `picks` in a thread's `opens`, or `cwd` and the flags of
+  `observability` in the config, which the server adds by itself. A stored event may lose fields, but
+  its kind stays: `thread.tags-updated` also tells of groups, `thread.tool-overrides-updated` and
+  `thread.issue-synced` are only read.
 
 ## Differences from the original
 
@@ -53,5 +57,4 @@ The recordings leave these out:
 
 `tests/fixtures` was recorded from the original's codecs: `codec.jsonl.gz` (lines
 `{"t": type, "i": input, "o": output}` or `"e": 1` for a rejection; read it with `gzip -dc`),
-`registry.rs` (the types it names) and `extra.json` (digests, without the settings Vanish does not
-have).
+`registry.rs` (the types it names) and `extra.json` (digests).

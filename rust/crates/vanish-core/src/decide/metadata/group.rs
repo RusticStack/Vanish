@@ -62,7 +62,7 @@ pub(super) fn set(
         }));
         thread.updated_at = now;
     }
-    // Like a tag, a group is order and not activity.
+    // A group is order and not activity.
     change.commit(plan, ThreadEvent::ThreadTagsUpdated, thread)
 }
 

@@ -1,4 +1,4 @@
-//! The digest a client and the server compare instead of the value it stands for.
+//! A digest of a JSON value, the same whatever the order of its keys.
 
 use std::fmt::Write as _;
 
