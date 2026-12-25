@@ -174,8 +174,8 @@ pub struct FileDiff {
 pub enum Unreadable {
     /// No file is named in it.
     Format,
-    /// The number of the line that makes no sense.
-    Line(usize),
+    /// A line makes no sense.
+    Line,
 }
 
 /// Reads the files of a diff as `git diff` or `diff -u` write it. A diff that was cut gives what
@@ -183,8 +183,8 @@ pub enum Unreadable {
 pub fn read(text: &str) -> Result<Vec<FileDiff>, Unreadable> {
     let mut files: Vec<FileDiff> = Vec::new();
     let mut git = false;
-    let mut lines = text.split('\n').enumerate().peekable();
-    while let Some((at, raw)) = lines.next() {
+    let mut lines = text.split('\n').peekable();
+    while let Some(raw) = lines.next() {
         let line = raw.strip_suffix('\r').unwrap_or(raw);
         if let Some(names) = line.strip_prefix("diff --git ") {
             git = true;
@@ -201,7 +201,7 @@ pub fn read(text: &str) -> Result<Vec<FileDiff>, Unreadable> {
         {
             // Said something about the file.
         } else if let Some(old) = line.strip_prefix("--- ")
-            && let Some(new) = lines.peek().and_then(|(_, next)| next.strip_prefix("+++ "))
+            && let Some(new) = lines.peek().and_then(|next| next.strip_prefix("+++ "))
         {
             if !git || files.last().is_none_or(|file| !file.lines.is_empty()) {
                 git = false;
@@ -238,10 +238,10 @@ pub fn read(text: &str) -> Result<Vec<FileDiff>, Unreadable> {
             let Some(file) = files.last_mut() else {
                 continue;
             };
-            let range = hunk_range(line).ok_or(Unreadable::Line(at + 1))?;
+            let range = hunk_range(line).ok_or(Unreadable::Line)?;
             let (mut old, mut new) = (range.old, range.new);
             let (old_end, new_end) = (old + range.old_count, new + range.new_count);
-            while let Some((at, next)) = lines.peek().copied() {
+            while let Some(next) = lines.peek().copied() {
                 if old >= old_end && new >= new_end && !next.starts_with('\\') {
                     break;
                 }
@@ -259,7 +259,7 @@ pub fn read(text: &str) -> Result<Vec<FileDiff>, Unreadable> {
                     Some(b' ' | b'\r') | None => Change::Context,
                     // Cut here, or the next file.
                     _ if lines.clone().count() <= 2 || next.starts_with("diff --git ") => break,
-                    _ => return Err(Unreadable::Line(at + 1)),
+                    _ => return Err(Unreadable::Line),
                 };
                 lines.next();
                 // The end of a text that was cut, not an empty line.
@@ -633,12 +633,6 @@ impl FileDiff {
         if let Some(changes) = self.changes.take() {
             self.lines = changes;
         }
-    }
-
-    /// More than the changes is shown.
-    #[must_use]
-    pub fn opened(&self) -> bool {
-        self.changes.is_some()
     }
 
     /// Every line of the file is shown.
@@ -1053,7 +1047,7 @@ Binary files a/pic.png and b/pic.png differ
         assert!(files[3].binary);
         assert_eq!(read(""), Ok(Vec::new()));
         assert_eq!(read("hello"), Err(Unreadable::Format));
-        assert_eq!(read("@@ -x +1 @@\n"), Err(Unreadable::Line(1)));
+        assert_eq!(read("@@ -x +1 @@\n"), Err(Unreadable::Line));
     }
 
     #[test]

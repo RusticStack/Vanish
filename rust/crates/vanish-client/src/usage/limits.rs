@@ -7,7 +7,6 @@ use indexmap::IndexMap;
 use vanish_contracts::{
     ServerProvider, ServerProviderAvailability, ServerProviderUsageLimits,
     ServerProviderUsageLimitsUnavailableReason as Reason, ServerProviderUsageWindow,
-    UsageLimitWindowKind as Kind,
 };
 
 use super::report::{ServerRow, ServerTone, Standing};
@@ -18,7 +17,6 @@ use crate::{Phase, ServerKey, ServerSnapshot};
 #[derive(Debug, Clone, PartialEq)]
 pub struct LimitWindow {
     pub id: String,
-    pub kind: Kind,
     pub label: String,
     pub used_percent: f64,
     pub resets_at: Option<i64>,
@@ -62,7 +60,6 @@ pub struct Limits {
 fn window(window: &ServerProviderUsageWindow) -> LimitWindow {
     LimitWindow {
         id: window.id.clone(),
-        kind: window.kind,
         label: window.label.clone(),
         used_percent: window.used_percent.clamp(0.0, 100.0),
         resets_at: window.resets_at.as_deref().and_then(millis),
@@ -117,16 +114,8 @@ fn sign_in(provider: &ServerProvider) -> Option<String> {
         .email
         .as_deref()
         .map(str::trim)
-        .filter(|email| !email.is_empty());
-    if let Some(email) = email {
-        return Some(format!("{driver}:{}", email.to_lowercase()));
-    }
-    let print = provider
-        .usage_limits
-        .as_ref()?
-        .credential_fingerprint
-        .as_ref()?;
-    Some(format!("{driver}:credential:{print}"))
+        .filter(|email| !email.is_empty())?;
+    Some(format!("{driver}:{}", email.to_lowercase()))
 }
 
 impl Identities {

@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use vanish_client::contracts::DateTimeUtc;
 use vanish_client::sidebar::drop::{self, Drag};
 use vanish_client::sidebar::search::{self, Messages};
-use vanish_client::sidebar::snooze::{self, Clock, Custom, Unit, Zone};
+use vanish_client::sidebar::snooze::{self, Clock, Zone};
 use vanish_client::sidebar::{
     Commands, Dot, List, ListOptions, Look, Plan, PullRequestState, Row, RowBody, RowStatus,
     Section, ThreadRow, after_parking, build, menu, projects,
@@ -68,7 +68,6 @@ fn status(status: RowStatus) -> &'static str {
         RowStatus::Connecting => "connecting",
         RowStatus::Reconnecting => "reconnecting",
         RowStatus::Offline => "offline",
-        RowStatus::Pending => "pending",
         RowStatus::Preparing => "preparing",
         RowStatus::Working => "working",
         RowStatus::Goal => "goal",
@@ -105,7 +104,6 @@ fn row(row: &Row) -> Value {
             "collapsed": group.collapsed,
             "active": group.active,
             "status": status(group.status),
-            "pullRequests": group.pull_requests,
             "wakesAt": group.wakes_at,
         }),
         RowBody::Folder(folder) => json!({
@@ -150,15 +148,12 @@ fn thread(row: &ThreadRow) -> Value {
         "retitling": row.retitling,
         "project": row.project.as_deref(),
         "projectTitle": row.project_title.as_deref(),
-        "serverLabel": row.server_label.as_deref(),
         "thisMachine": row.this_machine,
-        "branch": row.branch,
         "inWorktree": row.in_worktree,
         "accounts": row.accounts.iter().map(|account| &**account).collect::<Vec<_>>(),
         "status": status(row.status),
         "since": row.status_since,
         "recedes": row.recedes,
-        "unread": row.unread,
         "time": row.time,
         "wakesAt": row.wakes_at,
         "pinned": row.pinned,
@@ -172,7 +167,6 @@ fn thread(row: &ThreadRow) -> Value {
                 PullRequestState::Merged => "merged",
                 PullRequestState::Closed => "closed",
             },
-            "stacked": pull_requests.stacked,
         })),
         "subagents": row.subagents,
         "open": row.open,
@@ -246,7 +240,7 @@ fn menus(case: &Case) -> Value {
             "grouped": menu.grouped,
             "groups": menu.groups.map(|groups| groups
                 .iter()
-                .map(|group| json!({ "id": group.id, "name": group.name, "icon": group.icon }))
+                .map(|group| json!({ "id": group.id, "name": group.name }))
                 .collect::<Vec<_>>()),
             "canMove": menu.single.map(|single| single.can_move),
         })
@@ -298,9 +292,7 @@ fn drags(case: &Case, list: &List) -> Value {
                 "dragged": seen.dragged,
                 "over": seen.over,
                 "lower": seen.lower,
-                "drop": target.map(|target| json!({
-                    "section": section(target.section),
-                    "group": target.group.as_deref(),
+                "drop": target.map(|_| json!({
                     "commands": sent(&plan.commands),
                     "undo": sent(&plan.undo),
                 })),
@@ -361,7 +353,6 @@ fn snoozes(case: &Case) -> Value {
         .iter()
         .map(|preset| {
             json!({
-                "id": preset.id,
                 "label": preset.label,
                 "when": preset.when,
                 "until": preset.until,
@@ -372,25 +363,5 @@ fn snoozes(case: &Case) -> Value {
         "settings": asked["settings"],
         "is24Hours": asked["is24Hours"],
         "presets": presets,
-        "labels": each(&asked["labels"], |until| {
-            json!(snooze::wake_label(until.as_i64().unwrap(), case.now))
-        }),
-        "customs": each(&asked["customs"], |typed| {
-            let custom = match text(&typed["mode"]) {
-                "date" => Custom::At {
-                    date: text(&typed["date"]),
-                    time: text(&typed["time"]),
-                },
-                _ => Custom::For {
-                    amount: text(&typed["amount"]),
-                    unit: match text(&typed["unit"]) {
-                        "minutes" => Unit::Minutes,
-                        "hours" => Unit::Hours,
-                        _ => Unit::Days,
-                    },
-                },
-            };
-            json!(snooze::custom(&custom, case.now, case.offset))
-        }),
     })
 }

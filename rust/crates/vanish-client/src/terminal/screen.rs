@@ -143,8 +143,6 @@ pub struct FindState {
     /// The current match, 1 for the newest; 0 without matches.
     pub current: usize,
     pub count: usize,
-    /// There are more matches than are counted.
-    pub more: bool,
 }
 
 #[derive(Clone, Default)]
@@ -888,7 +886,6 @@ impl Screen {
                     find.current + 1
                 },
                 count: find.matches.len(),
-                more: find.matches.more(),
             })
     }
 

@@ -46,7 +46,6 @@ pub enum RowKind {
     HtmlRender(HtmlRenderRow),
     /// A message the agent sent with `send_to_user`.
     SentMessage(Text),
-    McpApp(Box<McpAppRow>),
     WorktreeSetup(Box<WorktreeSetupRow>),
 }
 
@@ -85,9 +84,9 @@ pub struct MessageRow {
     pub streaming: bool,
     /// Milliseconds since the epoch.
     pub created_at: i64,
-    pub updated_at: i64,
     /// `3:42 PM` in the caller's time zone: when a prompt was sent, when an
-    /// answer was last written.
+    /// answer was last written. The app writes it anew from the source; here it
+    /// makes the row change with the clock setting.
     pub time: Text,
     pub author: Author,
     pub delivery: Option<Delivery>,
@@ -167,13 +166,12 @@ pub enum Icon {
     PullRequest,
     Vanish,
     Wrench,
-    X,
     Zap,
 }
 
 /// Which surface a tool drives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Surface {
+pub(crate) enum Surface {
     Browser,
     Computer,
 }
@@ -206,10 +204,7 @@ pub struct WorkEntry {
     /// Expanding the line shows something.
     pub expandable: bool,
     pub created_at: i64,
-    pub surface: Option<Surface>,
     pub tool_source: Option<Arc<ToolSource>>,
-    /// Changed files, relative to the workspace where possible.
-    pub files: Vec<Text>,
     /// Set for an answered question.
     pub question: Option<Arc<QuestionCard>>,
     /// The pull request on GitHub, on rows about watching or linking one and on
@@ -241,11 +236,8 @@ pub struct QuestionCard {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct QuestionAnswer {
-    pub id: Text,
     pub question: Text,
     pub answer: Text,
-    /// `ChatAttachment` values as JSON.
-    pub attachments: Vec<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -297,7 +289,6 @@ pub enum SummaryKind {
 pub struct WorkToggleRow {
     pub group_id: Text,
     pub run_id: Option<Text>,
-    pub hidden_count: usize,
     pub expanded: bool,
     pub created_at: i64,
     /// `Ran 3 commands and read 2 files`.
@@ -305,7 +296,6 @@ pub struct WorkToggleRow {
     pub summary_kind: SummaryKind,
     /// The icon the integration reported, as the server sent it.
     pub icon: Option<Arc<serde_json::Value>>,
-    pub surface: Option<Surface>,
     pub tool_source: Option<Arc<ToolSource>>,
     pub has_failure: bool,
 }
@@ -352,22 +342,17 @@ pub struct ViewedImage {
 pub struct TurnFoldRow {
     /// The key to pass back in [`crate::View::expanded_run_ids`].
     pub fold_id: Text,
-    pub created_at: i64,
     pub label: Text,
     pub expanded: bool,
     /// Subagents of the turn still running.
     pub running_agents: Option<usize>,
-    /// Items whose output must be fetched when the fold opens.
-    pub deferred_work_item_ids: Vec<Text>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AttemptFoldRow {
-    pub run_id: Text,
     pub attempt_id: Text,
     pub label: Text,
     pub expanded: bool,
-    pub deferred_work_item_ids: Vec<Text>,
 }
 
 /// A context compaction divider.
@@ -376,13 +361,9 @@ pub struct CompactionRow {
     pub label: Text,
     /// Before and after, such as `("182K", "31K")`.
     pub token_counts: Option<(Text, Text)>,
-    /// The line of the compaction that is running.
-    pub active: bool,
     pub title: Option<Text>,
-    pub compacted: bool,
     pub failed: bool,
     pub failure: Option<Text>,
-    pub run_id: Option<Text>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -407,30 +388,15 @@ pub struct EventRow {
     pub stopped_by: Option<Arc<OrchestrationV2ThreadReference>>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PlanStatus {
-    Draft,
-    Active,
-    Completed,
-    Superseded,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProposedPlanRow {
     pub source: Source,
-    pub plan_id: Text,
-    pub status: PlanStatus,
-    pub created_at: i64,
-    pub time: Text,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct HtmlRenderRow {
     pub attachment_id: Text,
     pub title: Text,
-    pub height: u32,
-    /// Measured (width, height) pairs.
-    pub heights: Vec<(u32, u32)>,
     /// Still pictures of the page, the widest first. Without any, only its title is shown.
     pub pictures: Vec<PagePicture>,
 }
@@ -442,17 +408,6 @@ pub struct PagePicture {
     /// In CSS pixels, as the height.
     pub width: u32,
     pub height: u32,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct McpAppRow {
-    pub source_thread_id: Text,
-    pub item_id: Text,
-    /// Changes whenever the app must be reloaded.
-    pub revision: Text,
-    /// The app reference: `attachmentId`, `server`, `tool`, `resourceUri`,
-    /// `csp`, `permissions`, `prefersBorder`.
-    pub app: Arc<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

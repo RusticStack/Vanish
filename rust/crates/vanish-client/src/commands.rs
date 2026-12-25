@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use vanish_contracts::{
-    ChatAttachment, DateTimeUtc, ModelSelection, OrchestrationV2RunStatus as RunStatus,
-    ProviderApprovalDecision, ProviderInteractionMode, Rpc, RuntimeMode, ThreadGroup, methods,
+    ChatAttachment, DateTimeUtc, ModelSelection, ProviderApprovalDecision, ProviderInteractionMode,
+    Rpc, RuntimeMode, ThreadGroup, methods,
 };
 use vanish_rpc::{CallError, Json};
 
@@ -145,7 +145,6 @@ impl ThreadCommand {
             Self::Unsettle {
                 restore_unsettled_at,
             } => ShellEdit::Unsettle {
-                by_user: true,
                 restore_unsettled_at: *restore_unsettled_at,
             },
             Self::Snooze { until } => ShellEdit::Snooze(*until),
@@ -362,26 +361,14 @@ pub enum Delivery {
     Auto,
     Queue,
     Steer,
-    Restart,
-    Start,
-}
-
-#[derive(Debug, Clone)]
-pub enum Attachment {
-    /// Already on the server.
-    Stored(ChatAttachment),
-    /// An image to upload: `{"type":"image","name","mimeType","sizeBytes","dataUrl"}`.
-    Upload(Value),
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct SendMessage {
     /// The chat's thread id; [`crate::new_id`] for a new one.
     pub thread: Id,
-    /// Made here when `None`.
-    pub message_id: Option<Id>,
     pub text: String,
-    pub attachments: Vec<Attachment>,
+    pub attachments: Vec<ChatAttachment>,
     /// The composer's context block, passed through.
     pub context: Option<Value>,
     pub title_seed: Option<String>,
@@ -478,37 +465,6 @@ pub(crate) fn lane(core: &Core, chat: &ChatKey) -> Option<Rc<tokio::sync::Mutex<
     })
 }
 
-/// The run to interrupt, when the server cannot stop a whole thread.
-fn running_run(core: &Core, chat: &ChatKey) -> Option<Id> {
-    core.with(|state| {
-        let server = state.servers.get(&chat.server)?;
-        if server
-            .config
-            .as_deref()?
-            .environment
-            .capabilities
-            .thread_stop
-            == Some(true)
-        {
-            return None;
-        }
-        let data = server.chats.get(&chat.thread)?.data.as_ref()?;
-        data.runs
-            .iter()
-            .rev()
-            .find(|(_, run)| {
-                matches!(
-                    run.status,
-                    RunStatus::Preparing
-                        | RunStatus::Starting
-                        | RunStatus::Running
-                        | RunStatus::Waiting
-                )
-            })
-            .map(|(id, _)| id.clone())
-    })
-}
-
 pub(crate) async fn thread_command(
     core: Rc<Core>,
     chat: ChatKey,
@@ -522,12 +478,9 @@ pub(crate) async fn thread_command(
 pub(crate) async fn thread_command_as(
     core: Rc<Core>,
     chat: ChatKey,
-    mut command: ThreadCommand,
+    command: ThreadCommand,
     id: &str,
 ) -> Result<Receipt, CommandError> {
-    if let ThreadCommand::Interrupt { run: run @ None } = &mut command {
-        *run = running_run(&core, &chat);
-    }
     let shown = command.optimistic().and_then(|edit| {
         core.with(|state| {
             let (server, changes) = state.server(&chat.server)?;
@@ -608,53 +561,6 @@ fn settle_pending(core: &Core, chat: &ChatKey, message_id: &str, failed: bool) {
     });
 }
 
-/// Uploads the images and returns every attachment in its stored form, in the order given.
-async fn stored_attachments(
-    core: &Core,
-    chat: &ChatKey,
-    session: &Rc<Session>,
-    message_id: &str,
-    attachments: &[Attachment],
-) -> Result<Vec<Value>, CommandError> {
-    let uploads: Vec<&Value> = attachments
-        .iter()
-        .filter_map(|attachment| match attachment {
-            Attachment::Upload(upload) => Some(upload),
-            Attachment::Stored(_) => None,
-        })
-        .collect();
-    let mut uploaded = Vec::new();
-    if !uploads.is_empty() {
-        let input = json!({
-            "threadId": &*chat.thread,
-            "messageId": message_id,
-            "attachments": uploads,
-        });
-        let answer = request::<methods::AssetsPersistChatAttachments>(
-            core,
-            &chat.server,
-            session.clone(),
-            &input,
-            false,
-        )
-        .await?;
-        let mut answer: Value = vanish_contracts::json::from_str(answer.get())
-            .map_err(|error| CommandError::Unreadable(error.to_string()))?;
-        uploaded = match answer["attachments"].take() {
-            Value::Array(stored) => stored,
-            _ => Vec::new(),
-        };
-    }
-    let mut uploaded = uploaded.into_iter();
-    Ok(attachments
-        .iter()
-        .filter_map(|attachment| match attachment {
-            Attachment::Stored(stored) => serde_json::to_value(stored).ok(),
-            Attachment::Upload(_) => uploaded.next(),
-        })
-        .collect())
-}
-
 fn dispatch_wire(
     message: &SendMessage,
     command_id: &str,
@@ -681,8 +587,7 @@ fn dispatch_wire(
     let intent = match message.delivery {
         Delivery::Auto => Some("auto"),
         Delivery::Steer => Some("steer"),
-        Delivery::Restart => Some("restart"),
-        Delivery::Queue | Delivery::Start => None,
+        Delivery::Queue => None,
     };
     if let Some(intent) = intent {
         command["deliveryIntent"] = intent.into();
@@ -788,23 +693,20 @@ pub(crate) async fn send_message(
         server,
         thread: message.thread.clone(),
     };
-    let shown: Vec<Value> = message
+    let attachments: Vec<Value> = message
         .attachments
         .iter()
-        .filter_map(|attachment| match attachment {
-            Attachment::Stored(stored) => serde_json::to_value(stored).ok(),
-            Attachment::Upload(upload) => Some(upload.clone()),
-        })
+        .filter_map(|attachment| serde_json::to_value(attachment).ok())
         .collect();
     let pending = PendingMessage {
         message_id: message_id.clone(),
         text: message.text.clone(),
-        attachments: Arc::new(shown),
+        attachments: Arc::new(attachments.clone()),
         context: message.context.clone().map(Arc::new),
         created_at: crate::time::now(),
     };
     add_pending(&core, &chat, pending, message.new_chat.is_some());
-    let result = deliver(&core, &chat, &message, &message_id).await;
+    let result = deliver(&core, &chat, &message, &message_id, attachments).await;
     settle_pending(&core, &chat, &message_id, result.is_err());
     result
 }
@@ -814,6 +716,7 @@ async fn deliver(
     chat: &ChatKey,
     message: &SendMessage,
     message_id: &str,
+    attachments: Vec<Value>,
 ) -> Result<(), CommandError> {
     let lane = lane(core, chat).ok_or(CommandError::Stopped)?;
     let _turn = lane.lock().await;
@@ -828,8 +731,6 @@ async fn deliver(
         .await
         .map_err(|_| CommandError::NotConnected(label.clone()))?
         .ok_or(CommandError::Stopped)?;
-    let attachments =
-        stored_attachments(core, chat, &session, message_id, &message.attachments).await?;
     // The server takes a command once: a message that is sent again after a lost answer is one message.
     let command_id = format!("message:{message_id}");
     let source = core.settings.creation_source;
@@ -966,13 +867,7 @@ mod tests {
             model_selection: Some(selection.clone()),
             ..SendMessage::default()
         };
-        for delivery in [
-            Delivery::Auto,
-            Delivery::Queue,
-            Delivery::Steer,
-            Delivery::Restart,
-            Delivery::Start,
-        ] {
+        for delivery in [Delivery::Auto, Delivery::Queue, Delivery::Steer] {
             message.delivery = delivery;
             decodes(dispatch_wire(&message, "c", "m", Vec::new(), "web"));
         }

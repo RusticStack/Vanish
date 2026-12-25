@@ -16,7 +16,7 @@ use super::secrets::{PastedKey, secret_reference, without_keys};
 use super::turn::{active_run, resumable_run};
 use super::wire::{Reply, call, dispatch, run, send_command};
 use crate::chat::ChatData;
-use crate::commands::{self, Attachment};
+use crate::commands;
 use crate::core::Core;
 use crate::{
     ChatKey, Client, CommandError, Delivery, Id, NewChat, SendMessage, ServerKey, ThreadCommand,
@@ -201,13 +201,8 @@ async fn deliver(core: &Rc<Core>, chat: ChatKey, message: Outgoing) -> Result<()
     }
     let send = SendMessage {
         thread: chat.thread,
-        message_id: None,
         text: message.text,
-        attachments: message
-            .attachments
-            .into_iter()
-            .map(Attachment::Stored)
-            .collect(),
+        attachments: message.attachments,
         context: message.context,
         title_seed: None,
         model_selection: message.selection,

@@ -46,8 +46,8 @@ pub(crate) struct ShellStore {
     pub held: bool,
     /// When the server last said something about the rows, in milliseconds.
     pub current_at: i64,
-    /// The server that wrote the rows loaded from disk, until a live one confirms them.
-    pub cached_identity: Option<(String, Option<i64>)>,
+    /// Version of the server that wrote the rows loaded from disk, until a live one confirms them.
+    pub cached_version: Option<String>,
     pending: Vec<PendingUpdate>,
     next_token: u64,
 }

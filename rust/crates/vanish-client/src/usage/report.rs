@@ -10,9 +10,8 @@ use super::window::{Clock, Window};
 use super::{PROVIDERS, is_settled};
 use crate::{Phase, ServerKey};
 
-/// The version of the summaries this app knows, and the oldest it can still add up.
+/// The version of the summaries this app knows.
 const VERSION: f64 = 6.0;
-const OLDEST: f64 = 4.0;
 
 /// How far a server is with its answer.
 #[derive(Debug, Clone)]
@@ -112,7 +111,6 @@ pub struct AccountRow {
     pub server: Option<String>,
     pub cost: f64,
     pub tokens: u64,
-    pub sessions: u64,
 }
 
 /// An hour or a day, with a number for every provider in the order of `providers`.
@@ -184,7 +182,7 @@ fn provider_name(provider: UsageProviderKind) -> &'static str {
 }
 
 fn is_compatible(summary: &UsageSummary) -> bool {
-    (OLDEST..=VERSION).contains(&summary.contract_version)
+    summary.contract_version == VERSION
 }
 
 impl Reading {
@@ -506,7 +504,6 @@ fn accounts(merged: &Merged, picked: &[&Reading], several: bool) -> Vec<AccountR
                 .map(|reading| reading.label.clone()),
             cost: sum.cost,
             tokens: sum.tokens,
-            sessions: sum.sessions,
         }
     };
     folders.into_iter().map(row).collect()

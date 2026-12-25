@@ -4,8 +4,8 @@ use std::collections::{HashMap, HashSet};
 
 use indexmap::IndexMap;
 use vanish_contracts::{
-    UsageBucket, UsageCostSource, UsageProviderKind, UsageSource, UsageSourceFingerprint,
-    UsageSourceStatus, UsageSummary, UsageTokenTotals,
+    UsageBucket, UsageProviderKind, UsageSource, UsageSourceFingerprint, UsageSourceStatus,
+    UsageSummary, UsageTokenTotals,
 };
 
 use super::PROVIDERS;
@@ -62,22 +62,9 @@ impl Saved {
             return;
         }
         self.amount += bucket.cache_savings_usd;
-        if let Some(priced) = bucket.priced_cached_input_tokens {
-            self.priced |= priced > 0;
-            self.unknown |= priced < cached;
-            return;
-        }
-        // Older servers price only what they split by category.
-        let known = bucket.unpriced_records == 0
-            && match &bucket.category_cost_usd {
-                None => bucket.cost_source == UsageCostSource::ModelPriced,
-                Some(cost) => {
-                    let split = cost.input + cost.cache_read + cost.cache_write + cost.output;
-                    bucket.cost_usd - split < 1e-5
-                }
-            };
-        self.priced |= known || bucket.cache_savings_usd != 0.0;
-        self.unknown |= !known;
+        let priced = bucket.priced_cached_input_tokens.unwrap_or(0);
+        self.priced |= priced > 0;
+        self.unknown |= priced < cached;
     }
 
     fn sureness(&self) -> Savings {
@@ -113,7 +100,6 @@ pub(crate) struct FolderSum {
     pub path: String,
     pub cost: f64,
     pub tokens: u64,
-    pub sessions: u64,
 }
 
 /// An hour or a day, by provider in the order of [`PROVIDERS`].
@@ -385,7 +371,6 @@ pub(crate) fn merge(
                 merged.providers[place(print.provider)].sessions += owner.sessions;
                 let sum = merged.folders.entry(folder.clone());
                 let sum = sum.or_insert_with(|| FolderSum::new(answer.server, print));
-                sum.sessions += owner.sessions;
                 // It may have been met first through a reading that only adds to it.
                 sum.server.clone_from(answer.server);
                 sum.path.clone_from(&print.resolved_home_path);
@@ -448,7 +433,6 @@ impl FolderSum {
             path: print.resolved_home_path.clone(),
             cost: 0.0,
             tokens: 0,
-            sessions: 0,
         }
     }
 }
@@ -488,14 +472,7 @@ impl Merged {
         model.tokens.add(&bucket.totals);
         model.records += bucket.records;
         model.unpriced_records += bucket.unpriced_records;
-        model.unpriced_tokens += match bucket.unpriced_tokens {
-            Some(tokens) => tokens as f64,
-            // Older servers do not say, so by the share of records.
-            None if bucket.records > 0 => {
-                tokens as f64 * bucket.unpriced_records as f64 / bucket.records as f64
-            }
-            None => 0.0,
-        };
+        model.unpriced_tokens += bucket.unpriced_tokens.unwrap_or(0) as f64;
 
         if let Some(period) = period.and_then(|period| self.periods.get_mut(period)) {
             period.cost[provider] += bucket.cost_usd;

@@ -10,9 +10,9 @@ mod story;
 mod tests;
 mod words;
 
-pub use board::{Board, Facts, Filter, Item, Kind, OTHER_KIND, PAUSED_KIND, Row, Scope};
+pub use board::{Board, Facts, Filter, Item, Kind, Row, Scope};
 pub use story::{
     Answer, Card, CardKind, Evidence, Line, LineKind, LineTone, Pause, Reference, ReferenceMark,
     RunHead, Step, Story,
 };
-pub use words::{Agent, Choice, Fact, Link, Question, Tone, preview};
+pub use words::{Agent, Choice, Fact, Link, Question, Tone};

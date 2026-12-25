@@ -10,7 +10,7 @@ use crate::preview::wire::{Controller, Found, FromServer, FromViewer};
 use crate::preview::{
     BrowserTab, Button, Hand, Link, Modifiers, Point, TabEvent, address, viewport,
 };
-use crate::{CommandError, FeedEvent, SaveStep};
+use crate::{CommandError, SaveStep};
 
 #[derive(Debug, Clone)]
 pub(super) enum ToViewer {
@@ -316,27 +316,20 @@ fn a_page_that_was_replaced_comes_back_and_one_that_is_gone_does_not() {
 
 #[test]
 fn files_go_to_the_page_and_come_from_it() {
-    let (_fake, _host, client, tab) = connected();
+    let (_fake, _host, client, _tab) = connected();
     until("the connection", || {
         phase(&client) == Some(Phase::Connected)
     });
     let folder = tempfile::tempdir().unwrap();
     let to = folder.path().join("saved.txt");
-    let mut feed =
-        client.save_browser_download(server_key(), tab.thread(), tab.tab(), "d 1", to.clone());
-    let mut last = None;
-    until("the file", || {
-        while let Some(event) = feed.try_next() {
-            last = Some(event);
-        }
-        feed.is_over()
-    });
-    assert_eq!(last, Some(FeedEvent::Value(SaveStep::Saved)));
+    let thread = "thread 1".into();
+    let feed = client.save_browser_download(server_key(), &thread, "tab-1", "d 1", to.clone());
+    assert_eq!(events(feed).pop(), Some(FeedEvent::Value(SaveStep::Saved)));
     assert_eq!(std::fs::read(&to).unwrap(), b"downloaded");
 
     let answer = |files| {
         client
-            .answer_file_chooser(server_key(), tab.thread(), tab.tab(), "c1", files)
+            .answer_file_chooser(server_key(), &thread, "tab-1", "c1", files)
             .wait()
     };
     assert_eq!(answer(Vec::new()), Ok(()));

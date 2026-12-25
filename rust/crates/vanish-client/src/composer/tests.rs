@@ -6,6 +6,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use vanish_contracts::DateTimeUtc;
 
+use super::visible_text::visible_text;
 use super::*;
 use crate::chat::ChatData;
 use crate::shell::Threads;
@@ -241,7 +242,6 @@ fn a_summary_replaces_what_was_measured_before_it() {
             input: None,
             cached: None,
             output: None,
-            compact_at: None,
         })
     };
     assert_eq!(context_use(&data(chat.clone())), used(150_000));

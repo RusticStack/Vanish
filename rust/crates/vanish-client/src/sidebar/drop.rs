@@ -13,13 +13,10 @@ use crate::contracts::{
     ProjectId, ThreadId, ThreadWorkspaceDestination as Destination,
     ThreadWorkspaceDestinationProject as ToProject, ThreadsMoveWorkspaceInput, lit,
 };
-use crate::{ChatKey, Id, ServerSnapshot};
+use crate::{Id, ServerSnapshot};
 
 use super::act::Plan;
-use super::menu::can_change_project;
-use super::model::{
-    Folders, List, ListOptions, ProjectGrouping, ProjectKey, ProjectOrder, Section,
-};
+use super::model::{Folders, List, ListOptions, ProjectKey, ProjectOrder, Section};
 use super::projects::Directory;
 use super::sections::Sections;
 use super::world::World;
@@ -43,12 +40,8 @@ pub struct Drag<'a> {
 /// Where a drop would put the dragged row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
-    /// `Pinned`, `Active` or `Settled`.
-    pub section: Section,
     /// The visible row that would follow; None at the end of the section.
     pub before: Option<Arc<str>>,
-    /// The group it would be in.
-    pub group: Option<Arc<str>>,
     pub verb: Verb,
 }
 
@@ -122,9 +115,7 @@ fn resolve(
     let sections = Sections::new(&world, &directory, scope.as_ref(), options);
     let commands = plan::plan(&world, options, list, &items, &landing, &sections.grouped)?;
     let target = Target {
-        section: landing.section,
         before: landing.next.clone(),
-        group: landing.group.map(Into::into),
         verb: Verb::new(landing.from, landing.section),
     };
     // Each key is made for the order the ones before it give.
@@ -141,35 +132,6 @@ fn resolve(
         );
     }
     Some((target, plan))
-}
-
-/// The project a thread would move to when it is dropped on a folder: the folder's checkout on
-/// the thread's server. None when it cannot move there.
-#[must_use]
-pub fn project(
-    servers: &[ServerSnapshot],
-    grouping: &ProjectGrouping,
-    chat: &ChatKey,
-    folder: &ProjectKey,
-) -> Option<Id> {
-    let world = World::new(servers);
-    let thread = &world.threads[world.find(chat)?];
-    if !can_change_project(thread) || !thread.can_archive() {
-        return None;
-    }
-    let directory = Directory::new(servers, &std::collections::BTreeSet::new(), grouping);
-    let group = directory.groups.iter().find(|group| group.key == *folder)?;
-    let here = || {
-        let members = group.members.iter();
-        members.filter(|((server, _), ..)| *server == thread.server)
-    };
-    if here().any(|(_, project, _)| project.id == thread.shell.project_id) {
-        return None;
-    }
-    here()
-        .find(|(_, project, _)| project.archived_at.as_ref().is_none_or(Option::is_none))
-        .filter(|_| !group.scratch)
-        .map(|(_, project, _)| Id::from(project.id.as_str()))
 }
 
 /// What [`ThreadsMoveWorkspace`](crate::contracts::methods::ThreadsMoveWorkspace) takes to move a
@@ -247,7 +209,7 @@ mod tests {
     use serde_json::json;
 
     use super::super::sample::{HOUR, NOW, at, chat, home, with_config, with_projects};
-    use super::super::{RowBody, build};
+    use super::super::{ProjectGrouping, RowBody, build};
     use super::*;
     use crate::ThreadCommand;
 
@@ -370,14 +332,7 @@ mod tests {
     }
 
     #[test]
-    fn a_thread_moves_to_the_checkout_on_its_own_server() {
-        let to = |project: &str| {
-            let grouping = ProjectGrouping::default();
-            super::project(&servers(), &grouping, &chat("thread"), &key(project))
-        };
-        assert_eq!(to("b").as_deref(), Some("b"));
-        assert_eq!(to("a"), None);
-        let input = move_to(&"thread".into(), &"b".into());
-        assert!(input.is_some());
+    fn a_thread_and_a_project_make_a_move() {
+        assert!(move_to(&"thread".into(), &"b".into()).is_some());
     }
 }

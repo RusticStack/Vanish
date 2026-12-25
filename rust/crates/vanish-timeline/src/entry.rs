@@ -7,8 +7,8 @@ use vanish_contracts::{
     OrchestrationV2TurnItem as TurnItem, OrchestrationV2TurnItemStatus as Status,
 };
 
-use crate::item::{head, is_active};
-use crate::row::{HtmlRenderRow, McpAppRow, PagePicture, PlanStatus, Role, Source, Text};
+use crate::item::head;
+use crate::row::{HtmlRenderRow, PagePicture, Role, Source, Text};
 use crate::tool::{output, own};
 use crate::work::{Paths, Work};
 
@@ -29,10 +29,9 @@ pub(crate) enum Kind {
     Message(Role),
     /// A tool call, thought, notice or wake notification.
     Work(Arc<Work>),
-    Plan(PlanStatus),
+    Plan,
     HtmlRender(Arc<HtmlRenderRow>),
     Sent(Text),
-    McpApp(Arc<McpAppRow>),
     /// Forks, handoffs, interrupts, requests and subagents.
     Event,
 }
@@ -54,11 +53,7 @@ pub(crate) struct Entry {
 pub(crate) enum Derived {
     Skip,
     Message(Role),
-    Work {
-        work: Arc<Work>,
-        mcp_app: Option<Arc<McpAppRow>>,
-    },
-    /// The status comes from the plan artifacts.
+    Work(Arc<Work>),
     Plan,
     HtmlRender(Arc<HtmlRenderRow>),
     Sent(Text),
@@ -76,7 +71,7 @@ fn is_workspace_preparation(item: &TurnItem) -> bool {
 }
 
 fn skipped(item: &TurnItem) -> bool {
-    if is_workspace_preparation(item) && head(item).deferred.is_none() {
+    if is_workspace_preparation(item) {
         return true;
     }
     match item {
@@ -98,35 +93,6 @@ fn bounded(value: &Value) -> Option<&str> {
     value
         .as_str()
         .filter(|text| !text.is_empty() && crate::text::utf16_len(text) <= 256)
-}
-
-fn clamp_height(height: f64) -> u32 {
-    height.round().clamp(80.0, 2000.0) as u32
-}
-
-fn measured_heights(value: Option<&Value>) -> Vec<(u32, u32)> {
-    let Some(entries) = value
-        .and_then(Value::as_array)
-        .filter(|entries| entries.len() <= 24)
-    else {
-        return Vec::new();
-    };
-    let heights: Option<Vec<(u32, u32)>> = entries
-        .iter()
-        .map(|entry| {
-            let [width, height] = entry.as_array()?.as_slice() else {
-                return None;
-            };
-            let width = width.as_f64().filter(|w| w.fract() == 0.0)?;
-            if !(1.0..=10_000.0).contains(&width) {
-                return None;
-            }
-            Some((width as u32, clamp_height(height.as_f64()?)))
-        })
-        .collect();
-    let mut heights = heights.unwrap_or_default();
-    heights.sort_by_key(|pair| pair.0);
-    heights
 }
 
 fn pictures(value: Option<&Value>) -> Vec<PagePicture> {
@@ -163,8 +129,6 @@ fn html_render(tool_name: &str, result: &Value) -> Option<HtmlRenderRow> {
     Some(HtmlRenderRow {
         attachment_id: bounded(render.get("attachmentId")?)?.into(),
         title: if title.is_empty() { "HTML" } else { title }.into(),
-        height: clamp_height(render.get("height")?.as_f64()?),
-        heights: measured_heights(render.get("heights")),
         pictures: pictures(render.get("pictures")),
     })
 }
@@ -173,67 +137,6 @@ fn sent_message(tool_name: &str, result: &Value) -> Option<String> {
     (own::tool_id(tool_name)? == "send_to_user")
         .then(|| output::sent_message(result))
         .flatten()
-}
-
-fn claude_name_part(name: &str) -> String {
-    let mut part = String::with_capacity(name.len());
-    for c in name.chars() {
-        if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
-            part.push(c);
-        } else {
-            (0..c.len_utf16()).for_each(|_| part.push('_'));
-        }
-    }
-    part
-}
-
-/// Claude Code's name for a server's tool.
-fn claude_tool_name(server: &str, tool: &str) -> String {
-    let mut prefix = claude_name_part(server);
-    if server.starts_with("claude.ai ") {
-        let mut collapsed = String::with_capacity(prefix.len());
-        for c in prefix.chars() {
-            if c != '_' || !collapsed.ends_with('_') {
-                collapsed.push(c);
-            }
-        }
-        let trimmed = collapsed.strip_prefix('_').unwrap_or(&collapsed);
-        prefix = trimmed.strip_suffix('_').unwrap_or(trimmed).to_owned();
-    }
-    format!("mcp__{prefix}__{}", claude_name_part(tool))
-}
-
-/// The app a tool result opens. Server and tool must match the call, so a tool
-/// cannot pose as another app's source.
-fn mcp_app(tool_name: &str, result: &Value) -> Option<Value> {
-    if !tool_name.contains('.') && !tool_name.starts_with("mcp__") {
-        return None;
-    }
-    let mut data = output::envelope(result, false).data?;
-    let app = data.remove("vanishMcpApp")?;
-    bounded(app.get("attachmentId")?)?;
-    let server = bounded(app.get("server")?)?;
-    let tool = bounded(app.get("tool")?)?;
-    let uri = app.get("resourceUri")?.as_str()?;
-    if uri.len() > 4096 || !uri.starts_with("ui://") {
-        return None;
-    }
-    (tool_name
-        .strip_prefix(server)
-        .and_then(|rest| rest.strip_prefix('.'))
-        == Some(tool)
-        || tool_name == claude_tool_name(server, tool))
-    .then_some(app)
-}
-
-/// Changes whenever a viewer must reload what the item holds.
-fn detail_revision(item: &TurnItem) -> String {
-    let head = head(item);
-    if is_active(head.status) || head.status == Status::Idle {
-        "live".to_owned()
-    } else {
-        head.updated_at.to_string()
-    }
 }
 
 pub(crate) fn derive(source: &Source, paths: Paths<'_>) -> Derived {
@@ -255,32 +158,19 @@ pub(crate) fn derive(source: &Source, paths: Paths<'_>) -> Derived {
         | TurnItem::Subagent(_) => return Derived::Event,
         _ => {}
     }
-    let mut app = None;
     if let TurnItem::DynamicTool(v) = item
         && let Some(name) = v.tool_name.as_deref()
         && let Some(result) = &v.output
+        && v.status == Status::Completed
     {
-        if v.status == Status::Completed {
-            if let Some(render) = html_render(name, result) {
-                return Derived::HtmlRender(Arc::new(render));
-            }
-            if let Some(text) = sent_message(name, result) {
-                return Derived::Sent(text.into());
-            }
+        if let Some(render) = html_render(name, result) {
+            return Derived::HtmlRender(Arc::new(render));
         }
-        app = mcp_app(name, result).map(|app| {
-            Arc::new(McpAppRow {
-                source_thread_id: source.source_thread_id.as_str().into(),
-                item_id: source.source_item_id.as_str().into(),
-                revision: detail_revision(item).into(),
-                app: Arc::new(app),
-            })
-        });
+        if let Some(text) = sent_message(name, result) {
+            return Derived::Sent(text.into());
+        }
     }
-    Derived::Work {
-        work: Arc::new(Work::new(source, paths)),
-        mcp_app: app,
-    }
+    Derived::Work(Arc::new(Work::new(source, paths)))
 }
 
 impl Entry {
@@ -300,11 +190,9 @@ impl Entry {
             && match (&self.kind, &other.kind) {
                 (Kind::Message(a), Kind::Message(b)) => a == b,
                 (Kind::Work(a), Kind::Work(b)) => Arc::ptr_eq(a, b),
-                (Kind::Plan(a), Kind::Plan(b)) => a == b,
                 (Kind::HtmlRender(a), Kind::HtmlRender(b)) => Arc::ptr_eq(a, b),
                 (Kind::Sent(a), Kind::Sent(b)) => Arc::ptr_eq(a, b),
-                (Kind::McpApp(a), Kind::McpApp(b)) => Arc::ptr_eq(a, b),
-                (Kind::Event, Kind::Event) => true,
+                (Kind::Plan, Kind::Plan) | (Kind::Event, Kind::Event) => true,
                 _ => false,
             }
     }

@@ -120,11 +120,6 @@ impl<T> Feed<T> {
         self.values.try_recv().ok()
     }
 
-    /// Whether nothing waits and nothing more will come.
-    pub fn is_over(&self) -> bool {
-        self.values.is_closed() && self.values.is_empty()
-    }
-
     /// Waits for the next value; `None` once the feed is over.
     pub async fn next(&mut self) -> Option<FeedEvent<T>> {
         self.values.recv().await
@@ -412,8 +407,8 @@ impl Client {
 
     /// Sends a message, creating the chat first when it is a new one. The message is in the
     /// chat's `pending` list at once. On error it is removed and the text is the caller's to keep.
-    pub fn send_message(&self, server: ServerKey, mut message: SendMessage) -> (Id, Pending<()>) {
-        let message_id = message.message_id.take().unwrap_or_else(crate::new_id);
+    pub fn send_message(&self, server: ServerKey, message: SendMessage) -> (Id, Pending<()>) {
+        let message_id = crate::new_id();
         let id = message_id.clone();
         let pending = self.answer(move |core| commands::send_message(core, server, message, id));
         (message_id, pending)

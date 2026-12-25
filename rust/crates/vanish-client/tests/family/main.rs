@@ -9,7 +9,7 @@ use sample::{Home, Merge, agent, fork, minutes, open, side_chat, subagent, workf
 use serde_json::json;
 use vanish_client::chat::ChatData;
 use vanish_client::panel::family::{
-    self, Agents, Kind, MergeBack, PREVIOUS, Related, Relation, Row, Stop, Timing, Toggled, Tone,
+    self, Agents, Kind, MergeBack, PREVIOUS, Related, Relation, Row, Stop, Timing, Toggled,
     Unlisted,
 };
 use vanish_client::{Changes, ChatChanges, ServerChanges, ServerSnapshot};
@@ -145,33 +145,6 @@ fn an_agent_on_another_computer_has_one_row_for_its_tasks() {
     let agents = agents(&server, &chat);
     assert_eq!(words(&agents.rows), [working, done].concat());
     assert_eq!(agents.summary, "2 working · 2 done");
-}
-
-#[test]
-fn a_parked_agent_waits_without_a_time() {
-    let unused = json!({
-        "status": "idle",
-        "latestRunId": null,
-        "latestRunRequestedAt": null,
-        "latestRunStartedAt": null,
-        "latestRunCompletedAt": null,
-    });
-    let server = Home::new()
-        .chat("helper", subagent("me").by_provider().merge(unused))
-        .server();
-    let parked = agent("a", "helper").merge(json!({
-        "origin": "provider_native",
-        "status": "idle",
-        "parked": true,
-    }));
-    let chat = open("me", json!({}), json!({ "subagents": [parked] }));
-    let related = related(&server, &chat);
-    assert_eq!(words(&related.active), [("helper", "Waiting")]);
-    assert_eq!(related.active[0].timing, None);
-    let agents = agents(&server, &chat);
-    assert_eq!(words(&agents.rows), [("helper", "Waiting")]);
-    assert_eq!(agents.rows[0].tone, Tone::Quiet);
-    assert_eq!(agents.summary, "1 idle");
 }
 
 #[test]
@@ -407,10 +380,7 @@ fn a_tab_knows_the_chat_it_shows() {
     assert!(!aside.used);
 
     let reader = subject("reader").unwrap();
-    assert_eq!(
-        (&*reader.parent, reader.parent_title.as_deref()),
-        ("me", Some("me"))
-    );
+    assert_eq!(&*reader.parent, "me");
     assert!(reader.used);
     // Its own chat had a turn after the task had ended.
     assert_eq!(reader.row.status, "Done");

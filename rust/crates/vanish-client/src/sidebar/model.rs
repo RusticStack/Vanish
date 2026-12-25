@@ -166,8 +166,6 @@ pub enum RowStatus {
     Connecting,
     Reconnecting,
     Offline,
-    /// Sent from here and not yet confirmed.
-    Pending,
     Preparing,
     Working,
     /// Working on a goal.
@@ -195,10 +193,7 @@ pub struct ThreadRow {
     /// None for a chat without a project.
     pub project: Option<ProjectKey>,
     pub project_title: Option<Arc<str>>,
-    /// Named only while there is more than one server.
-    pub server_label: Option<Arc<str>>,
     pub this_machine: bool,
-    pub branch: Option<String>,
     pub in_worktree: bool,
     /// The account, then those it was handed off from, newest first.
     pub accounts: Vec<Id>,
@@ -207,7 +202,6 @@ pub struct ThreadRow {
     pub status_since: Option<Millis>,
     /// Quiet: nothing here needs a look.
     pub recedes: bool,
-    pub unread: bool,
     /// The last activity, or when it was settled.
     pub time: Option<Millis>,
     /// Its own wake time; none when its group shows one for all.
@@ -229,8 +223,6 @@ pub struct PullRequests {
     pub count: u32,
     /// Of all of them: open while one is, a draft when all are.
     pub state: PullRequestState,
-    /// They lie on top of each other, `count` layers.
-    pub stacked: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -264,7 +256,6 @@ pub struct GroupRow {
     pub active: bool,
     /// The most urgent status of its threads, while collapsed.
     pub status: RowStatus,
-    pub pull_requests: u32,
     /// All its threads wake at this time.
     pub wakes_at: Option<Millis>,
 }

@@ -46,8 +46,8 @@ pub enum Failure {
     NotAFile,
     /// The answer got lost: it may have happened.
     Unknown,
-    /// The file system refused, in the server's words.
-    Failed(String),
+    /// The file system refused.
+    Failed,
     /// Anything else, as the text for the user.
     Other(String),
 }
@@ -63,7 +63,7 @@ pub fn failure(error: &CommandError) -> Failure {
         Some("changed_on_disk") => return Failure::ChangedOnDisk,
         Some("binary_file") => return Failure::Binary,
         Some("path_not_file") => return Failure::NotAFile,
-        Some("operation_failed") => return Failure::Failed(error.to_string()),
+        Some("operation_failed") => return Failure::Failed,
         Some("workspace_path_outside_root") => {
             "The requested path is outside the workspace.".to_owned()
         }
@@ -225,10 +225,7 @@ mod tests {
         assert_eq!(known("binary_file"), Failure::Binary);
         assert_eq!(known("path_not_file"), Failure::NotAFile);
         assert_eq!(known("changed_on_disk"), Failure::ChangedOnDisk);
-        assert_eq!(
-            known("operation_failed"),
-            Failure::Failed("Failed to read workspace file 'a'.".to_owned())
-        );
+        assert_eq!(known("operation_failed"), Failure::Failed);
     }
 
     #[test]

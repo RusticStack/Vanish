@@ -43,10 +43,9 @@ pub use files::{
     CapturedWindow, FileKind, FileText, Intake, MAX_ATTACHMENTS, MAX_PICTURES, NewFile, Prepared,
     ServerPlace, discard, file_text, prepare,
 };
-pub use goal::{Goal, goal, token_text};
+pub use goal::{Goal, goal};
 pub use history::written_before;
 pub use kept::{Kept, Unsent, read_kept, write_kept};
-pub use links::file_link;
 pub(crate) use links::without_context_links;
 pub use machines::{Machine, least_busy, machines};
 pub use models::{
@@ -60,7 +59,7 @@ pub(crate) use models::{
 };
 pub use next::NextChats;
 pub use notices::{Action, Detail, Notice, Tone, blocked, notices};
-pub use queue::{QueuedMessage, SendNow, Written, queue, send_now, waiting};
+pub use queue::{QueuedMessage, Written, queue, waiting};
 pub use records::{
     DraftContext, LinkedThread, draft_of, linked_threads, message_text, thread_link, title_seed,
 };
@@ -69,13 +68,13 @@ pub use requests::{
     Question, QuestionChoice, QuestionSet, SecretAsk, SecretField, asking_children, child_requests,
     handoff_places, is_request, requests,
 };
-pub use secrets::{MAX_SECRET, PastedKey, check_secret, pasted_keys};
+pub use secrets::{PastedKey, pasted_keys};
 pub use send::{
     Outgoing, OutgoingTarget, QueuedEdit, RequestAnswer, Sending, answer_request, answer_secret,
     edit_queued, fork, implement_plan, implement_plan_in_new_chat, keep_secret, resume,
     secure_text, send, send_queued, set_selection, start_side_chat, waits_for,
 };
-pub use stash::{MAX_STASHED, Stashed, put_aside, read_stash, take_back};
+pub use stash::{Stashed, put_aside, read_stash, take_back};
 pub use suggest::{
     AppAction, MAX_FILES, Marker, Place, Suggestion, SuggestionKind, skill_file, suggest,
     suggest_files, suggest_models, suggest_projects, suggest_threads,
@@ -83,6 +82,6 @@ pub use suggest::{
 pub use turn::{StopPress, Turn, TurnPhase, is_last_answer, turn};
 pub(crate) use turn::{active_run, session};
 pub use upload::{Upload, remove_upload, upload};
-pub use visible_text::{TextMark, VisibleText, visible_text};
+pub use visible_text::{TextMark, VisibleText};
 pub use wire::Reply;
 pub use words::error_text;

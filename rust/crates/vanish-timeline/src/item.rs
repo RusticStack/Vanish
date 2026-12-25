@@ -1,9 +1,7 @@
 //! Fields every turn item has, whatever its kind.
 
 use vanish_contracts::{
-    DateTimeUtc, OrchestrationV2TurnItem as TurnItem,
-    OrchestrationV2TurnItemNotificationDeferredWork as DeferredWork,
-    OrchestrationV2TurnItemStatus as Status,
+    DateTimeUtc, OrchestrationV2TurnItem as TurnItem, OrchestrationV2TurnItemStatus as Status,
 };
 
 /// Runs `$body` with `$v` bound to the item's struct, whichever variant it is.
@@ -55,7 +53,6 @@ pub(crate) struct Head<'a> {
     pub completed_at: Option<DateTimeUtc>,
     pub updated_at: DateTimeUtc,
     pub non_execution: Option<&'a str>,
-    pub deferred: Option<&'a DeferredWork>,
 }
 
 pub(crate) fn head(item: &TurnItem) -> Head<'_> {
@@ -71,7 +68,6 @@ pub(crate) fn head(item: &TurnItem) -> Head<'_> {
         completed_at: v.completed_at,
         updated_at: v.updated_at,
         non_execution: v.tool_non_execution_kind.as_deref(),
-        deferred: v.deferred_work.as_ref(),
     })
 }
 

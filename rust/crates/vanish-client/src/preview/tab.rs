@@ -83,15 +83,11 @@ pub enum TabEvent {
     /// The page opened this other tab.
     Popup(String),
     /// The page downloaded a file; [`Client::save_browser_download`] brings it here.
-    Downloaded {
-        id: String,
-        name: String,
-        bytes: u64,
-    },
+    Downloaded { id: String, name: String },
     /// The user copied this text in the page.
     Copied(String),
     /// Whether the page takes text at a place that was asked about.
-    TakesText { x: f64, y: f64, editable: bool },
+    TakesText { editable: bool },
     /// The user finished a note about the page.
     Noted(Box<Note>),
     /// What is where the user clicked with the right button.
@@ -163,21 +159,6 @@ impl Client {
 }
 
 impl BrowserTab {
-    #[must_use]
-    pub fn server(&self) -> &ServerKey {
-        &self.shared.server
-    }
-
-    #[must_use]
-    pub fn thread(&self) -> &Id {
-        &self.shared.thread
-    }
-
-    #[must_use]
-    pub fn tab(&self) -> &str {
-        &self.shared.tab
-    }
-
     /// Follows the page. The connection starts with the first [`BrowserTab::resize`]. `wake` is
     /// called from another thread when there is something new, and then not again before
     /// [`BrowserTab::take`]. With `follow_size` the page takes the size of the view while the user
@@ -197,11 +178,6 @@ impl BrowserTab {
         *self.showing.lock() = None;
         *self.shared.wake.lock() = None;
         self.shared.disconnected();
-    }
-
-    #[must_use]
-    pub fn is_shown(&self) -> bool {
-        self.showing.lock().is_some()
     }
 
     /// The view has this size in points, on a screen with `scale` pixels a point.
@@ -415,19 +391,14 @@ impl Inner {
                 return !was_ours && self.state.is_ours();
             }
             FromServer::Pointer(pointer) => self.event(TabEvent::Pointed(pointer)),
-            FromServer::Probe { x, y, editable } => {
-                self.event(TabEvent::TakesText { x, y, editable });
+            FromServer::Probe { editable, .. } => {
+                self.event(TabEvent::TakesText { editable });
             }
             FromServer::Clipboard { text } => self.event(TabEvent::Copied(text)),
             FromServer::Popup { tab_id } => self.event(TabEvent::Popup(tab_id)),
-            FromServer::Download {
-                id,
-                file_name,
-                size_bytes,
-            } => self.event(TabEvent::Downloaded {
+            FromServer::Download { id, file_name, .. } => self.event(TabEvent::Downloaded {
                 id,
                 name: file_name,
-                bytes: size_bytes,
             }),
             FromServer::FileChooser {
                 id,

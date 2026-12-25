@@ -17,9 +17,7 @@ use tail::Settled;
 use width::utf16_len;
 
 pub use pen::{Color, Pen};
-pub use spans::{
-    DARK_PALETTE, LIGHT_PALETTE, MAX_SPANS, Palette, Span, Style, lines, plain_text, spans,
-};
+pub use spans::{DARK_PALETTE, MAX_SPANS, Palette, Span, Style, plain_text, spans};
 
 /// Default command tail, in UTF-16 code units.
 pub const TERMINAL_OUTPUT_TAIL_CHARS: usize = 64 * 1024;
@@ -285,10 +283,6 @@ impl TerminalOutput {
 
     pub fn mark_truncated(&mut self) {
         self.screen.mark_truncated();
-    }
-
-    pub fn screen(&self) -> &TerminalScreen {
-        &self.screen
     }
 }
 

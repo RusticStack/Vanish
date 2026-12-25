@@ -31,8 +31,6 @@ pub struct ContextUse {
     pub input: Option<u64>,
     pub cached: Option<u64>,
     pub output: Option<u64>,
-    /// From here on the provider summarizes by itself.
-    pub compact_at: Option<u64>,
 }
 
 struct Measured {
@@ -92,7 +90,6 @@ fn measure(data: &ChatData) -> Option<Measured> {
                 input: report.input_tokens,
                 cached: report.cached_input_tokens,
                 output: report.output_tokens,
-                compact_at: report.auto_compact_threshold,
             },
             at: millis(&report.updated_at),
             cache_millis: report
@@ -107,7 +104,6 @@ fn measure(data: &ChatData) -> Option<Measured> {
                     input: usage.input_tokens,
                     cached: usage.cached_input_tokens,
                     output: usage.output_tokens,
-                    compact_at: usage.auto_compact_threshold,
                 },
                 at: thread.updated_at.epoch_millis(),
                 cache_millis: None,
@@ -146,7 +142,6 @@ fn measure(data: &ChatData) -> Option<Measured> {
             input: None,
             cached: None,
             output: None,
-            compact_at: None,
         },
         at,
         cache_millis: current.and_then(|current| current.cache_millis),

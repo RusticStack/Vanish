@@ -1,15 +1,12 @@
 //! What the thread as a whole says: whether it is working, which runs can be
-//! rewound to, background work, the task list and each turn's changed files.
+//! rewound to, and background work.
 
 use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 use vanish_contracts::{
-    OrchestrationV2Checkpoint, OrchestrationV2CheckpointFileSummary,
-    OrchestrationV2CheckpointFileTotals, OrchestrationV2CheckpointScope,
-    OrchestrationV2CheckpointStatus as CheckpointStatus, OrchestrationV2PlanArtifact,
-    OrchestrationV2PlanStep, OrchestrationV2Run, OrchestrationV2TurnItem as TurnItem,
-    ThreadPullRequestLink,
+    OrchestrationV2Checkpoint, OrchestrationV2CheckpointStatus as CheckpointStatus,
+    OrchestrationV2Run, OrchestrationV2TurnItem as TurnItem, ThreadPullRequestLink,
 };
 
 use crate::entry::{Entry, Kind};
@@ -205,7 +202,7 @@ pub(crate) fn run_state(context: &ChatContext, client: &ClientState, items: &[So
             turn_ended: is_activity(run) && turn_ended(context, run),
         }),
         working: Working {
-            is_working: busy || client.sending || client.compacting || runless.is_some(),
+            is_working: busy || client.sending || runless.is_some(),
             started_at: started.or(client.send_started_at).or(runless),
             running_run_id: running,
         },
@@ -408,29 +405,12 @@ pub(crate) fn revert_counts<'a>(
             })
             }));
     let mut targets: HashMap<&str, Option<u64>> = HashMap::new();
-    let mut gap = 0;
     let mut previous: Option<&str> = None;
     for entry in entries {
         if !matches!(entry.kind, Kind::Message(_) | Kind::Work(_))
             || wire(&entry.source.visibility) == "inherited"
         {
             continue;
-        }
-        if let Some(ordinal) = entry.ordinal()
-            && client
-                .history_gaps
-                .get(gap)
-                .is_some_and(|&at| ordinal >= at)
-        {
-            while client
-                .history_gaps
-                .get(gap)
-                .is_some_and(|&at| ordinal >= at)
-            {
-                gap += 1;
-            }
-            previous = None;
-            targets.clear();
         }
         let run = match entry.kind {
             Kind::Message(_) => entry.run_id(),
@@ -442,7 +422,7 @@ pub(crate) fn revert_counts<'a>(
         };
         let target = *targets.entry(run).or_insert_with(|| {
             let target = match previous {
-                None => (gap == 0 && repositories_free_start).then_some(0),
+                None => repositories_free_start.then_some(0),
                 Some(previous) => available.get(&Some(previous)).copied(),
             };
             previous = Some(run);
@@ -483,7 +463,6 @@ pub struct BackgroundTask {
     pub task_id: String,
     pub kind: BackgroundKind,
     pub description: Option<String>,
-    pub run_id: Option<String>,
     /// The turn item, when the task id does not name it.
     pub native_item_id: Option<String>,
     pub child_thread_id: Option<String>,
@@ -534,7 +513,6 @@ fn pull_request_watches(links: &[ThreadPullRequestLink]) -> Vec<BackgroundTask> 
                 kind: BackgroundKind::Monitor,
                 description: Some(format!("Watching pull request #{}", link.number)),
                 link: Some(link.url.as_str().to_owned()),
-                run_id: None,
                 native_item_id: None,
                 child_thread_id: None,
                 provider_instance_id: None,
@@ -567,7 +545,6 @@ fn reported_task(value: &Value) -> Option<BackgroundTask> {
         description: text_field(value, "description")
             .map(|d| d.trim().to_owned())
             .filter(|d| !d.is_empty()),
-        run_id: text_field(value, "runId"),
         native_item_id: text_field(value, "nativeItemId"),
         child_thread_id: text_field(value, "childThreadId"),
         provider_instance_id: text_field(value, "providerInstanceId"),
@@ -635,7 +612,6 @@ fn pending_item_task(item: &TurnItem) -> Option<BackgroundTask> {
             kind
         },
         description,
-        run_id: head.run_id.map(str::to_owned),
         child_thread_id: match item {
             TurnItem::Subagent(v) => v.child_thread_id.as_ref().map(|id| id.as_str().to_owned()),
             _ => None,
@@ -801,238 +777,4 @@ fn background_of(
 pub(crate) fn background_work(context: &ChatContext, items: &[Source]) -> Vec<BackgroundTask> {
     let latest = usage_limited(context, items).or_else(|| latest_unheld(&context.runs));
     background_of(context, items, latest)
-}
-
-/// The agent's current task list.
-#[derive(Debug, Clone, PartialEq)]
-pub struct TaskList {
-    pub plan_id: String,
-    pub run_id: Option<String>,
-    pub steps: Vec<OrchestrationV2PlanStep>,
-    pub explanation: Option<String>,
-}
-
-pub(crate) fn latest_task_list(context: &ChatContext) -> Option<TaskList> {
-    let ordinals: HashMap<&str, u64> = context
-        .runs
-        .iter()
-        .map(|run| (run.id.as_str(), run.ordinal))
-        .collect();
-    let ordinal = |run: Option<&str>| run.and_then(|run| ordinals.get(run).copied());
-    let mut latest = None;
-    for plan in &context.plans {
-        let OrchestrationV2PlanArtifact::TodoList(plan) = plan else {
-            continue;
-        };
-        if wire(&plan.status) == "superseded" {
-            continue;
-        }
-        let run = plan.run_id.as_ref().map(|id| id.as_str());
-        if latest.is_none_or(|(at, _)| ordinal(run) >= at) {
-            latest = Some((ordinal(run), plan));
-        }
-    }
-    let (_, plan) = latest?;
-    if plan.steps.is_empty() {
-        return None;
-    }
-    let live = |run: &OrchestrationV2Run| is_activity(run) || wire(&run.status) == "queued";
-    let reporter = plan.reported_by_run_id.as_ref().or(plan.run_id.as_ref());
-    let reporter = context.runs.iter().find(|run| Some(&run.id) == reporter);
-    let as_reported = reporter.is_none_or(live)
-        || plan.reported_by_run_id.is_none() && context.runs.iter().any(live);
-    let mut steps = plan.steps.clone();
-    if !as_reported {
-        for step in &mut steps {
-            if wire(&step.status) == "running"
-                && let Ok(pending) = serde_json::from_value(Value::from("pending"))
-            {
-                step.status = pending;
-            }
-        }
-    }
-    Some(TaskList {
-        plan_id: plan.id.as_str().to_owned(),
-        run_id: plan.run_id.as_ref().map(|id| id.as_str().to_owned()),
-        steps,
-        explanation: plan.explanation.clone(),
-    })
-}
-
-/// Another repository's changes in the same turn.
-#[derive(Debug, Clone, PartialEq)]
-pub struct RepositoryChanges {
-    pub scope_id: String,
-    pub name: String,
-    pub repository_path: String,
-    pub cwd: String,
-    /// Where the repository is from the thread's folder.
-    pub relative_path: Option<String>,
-    pub files: Vec<OrchestrationV2CheckpointFileSummary>,
-    pub files_total: Option<OrchestrationV2CheckpointFileTotals>,
-    pub baseline_missing: bool,
-}
-
-/// The files one turn changed.
-#[derive(Debug, Clone, PartialEq)]
-pub struct TurnDiff {
-    pub checkpoint_id: String,
-    pub scope_id: String,
-    pub run_id: String,
-    pub turn_count: u64,
-    pub checkpoint_ref: String,
-    pub status: String,
-    pub files: Vec<OrchestrationV2CheckpointFileSummary>,
-    pub files_total: Option<OrchestrationV2CheckpointFileTotals>,
-    pub repositories: Vec<RepositoryChanges>,
-    pub assistant_message_id: Option<String>,
-    pub completed_at: i64,
-}
-
-fn path_segments(path: &str) -> Option<(String, Vec<String>)> {
-    let split = |path: &str| -> Vec<String> {
-        path.split('/')
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .collect()
-    };
-    if path.starts_with('/') {
-        return Some(("/".to_owned(), split(path)));
-    }
-    let mut segments = split(&path.replace('\\', "/"));
-    if path.starts_with('\\') {
-        return Some(("\\".to_owned(), segments));
-    }
-    let drive = segments.first()?;
-    let bytes = drive.as_bytes();
-    if !(bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':') {
-        return None;
-    }
-    let root = segments.remove(0).to_lowercase();
-    Some((root, segments))
-}
-
-fn relative_folder_path(from: &str, to: &str) -> Option<String> {
-    let (from_root, from) = path_segments(from)?;
-    let (to_root, to) = path_segments(to)?;
-    if from_root != to_root {
-        return None;
-    }
-    let shared = from
-        .iter()
-        .zip(&to)
-        .take_while(|(a, b)| {
-            if from_root == "/" {
-                a == b
-            } else {
-                a.to_lowercase() == b.to_lowercase()
-            }
-        })
-        .count();
-    let parts: Vec<&str> = from[shared..]
-        .iter()
-        .map(|_| "..")
-        .chain(to[shared..].iter().map(String::as_str))
-        .collect();
-    Some(parts.join("/"))
-}
-
-fn repository_changes(context: &ChatContext) -> HashMap<&str, Vec<RepositoryChanges>> {
-    let mut by_run: HashMap<&str, Vec<RepositoryChanges>> = HashMap::new();
-    let scopes: HashMap<&str, &OrchestrationV2CheckpointScope> = context
-        .checkpoint_scopes
-        .iter()
-        .map(|scope| (scope.id.as_str(), scope))
-        .collect();
-    let without_baseline: HashSet<(&str, u64)> = context
-        .checkpoints
-        .iter()
-        .filter(|c| wire(&c.status) == "missing")
-        .map(|c| (c.scope_id.as_str(), c.ordinal_within_scope + 1))
-        .collect();
-    for checkpoint in &context.checkpoints {
-        let Some(run) = &checkpoint.run_id else {
-            continue;
-        };
-        let Some(scope) = scopes.get(checkpoint.scope_id.as_str()) else {
-            continue;
-        };
-        let Some(repository) = &scope.repository_path else {
-            continue;
-        };
-        if wire(&checkpoint.status) != "ready" {
-            continue;
-        }
-        let baseline_missing = checkpoint.files.is_empty()
-            && without_baseline.contains(&(
-                checkpoint.scope_id.as_str(),
-                checkpoint.ordinal_within_scope,
-            ));
-        if checkpoint.files.is_empty() && !baseline_missing {
-            continue;
-        }
-        let parent = scope
-            .parent_scope_id
-            .as_ref()
-            .and_then(|id| scopes.get(id.as_str()));
-        let basename = scope
-            .cwd
-            .rsplit(['/', '\\'])
-            .find(|part| !part.is_empty())
-            .unwrap_or_default();
-        by_run
-            .entry(run.as_str())
-            .or_default()
-            .push(RepositoryChanges {
-                scope_id: scope.id.as_str().to_owned(),
-                name: scope.label.clone().unwrap_or_else(|| basename.to_owned()),
-                repository_path: repository.clone(),
-                cwd: scope.cwd.clone(),
-                relative_path: parent.and_then(|p| relative_folder_path(&p.cwd, &scope.cwd)),
-                files: checkpoint.files.clone(),
-                files_total: checkpoint.files_total.clone(),
-                baseline_missing,
-            });
-    }
-    for repositories in by_run.values_mut() {
-        repositories.sort_by(|a, b| {
-            (a.name.to_lowercase(), &a.repository_path)
-                .cmp(&(b.name.to_lowercase(), &b.repository_path))
-        });
-    }
-    by_run
-}
-
-pub(crate) fn turn_diffs(context: &ChatContext, items: &[Source]) -> Vec<TurnDiff> {
-    let mut answers: HashMap<&str, &str> = HashMap::new();
-    for source in items {
-        if let TurnItem::AssistantMessage(v) = &source.item
-            && let Some(run) = &v.run_id
-        {
-            answers.insert(run.as_str(), v.message_id.as_str());
-        }
-    }
-    let repositories = repository_changes(context);
-    context
-        .checkpoints
-        .iter()
-        .filter_map(|checkpoint| {
-            let turn_count = checkpoint.app_run_ordinal?;
-            let run = checkpoint.run_id.as_ref()?.as_str();
-            let status = wire(&checkpoint.status);
-            (status != "stale").then(|| TurnDiff {
-                checkpoint_id: checkpoint.id.as_str().to_owned(),
-                scope_id: checkpoint.scope_id.as_str().to_owned(),
-                run_id: run.to_owned(),
-                turn_count,
-                checkpoint_ref: checkpoint.r#ref.as_str().to_owned(),
-                status: status.into(),
-                files: checkpoint.files.clone(),
-                files_total: checkpoint.files_total.clone(),
-                repositories: repositories.get(run).cloned().unwrap_or_default(),
-                assistant_message_id: answers.get(run).map(|id| (*id).to_owned()),
-                completed_at: checkpoint.captured_at.epoch_millis(),
-            })
-        })
-        .collect()
 }

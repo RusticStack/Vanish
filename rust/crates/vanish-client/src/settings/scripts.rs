@@ -38,15 +38,10 @@ pub fn scripts<'a>(config: &'a ServerConfig, project: &'a ProjectShell) -> &'a [
     if let Some(own) = own(config, project) {
         return own;
     }
-    let settings = &config.settings;
-    if settings.project_settings_folded {
-        return &settings.default_project_scripts;
-    }
-    // Servers from before the settings of a project were one record.
-    match settings.project_script_overrides.get(&project.id) {
-        Some(Some(own)) => own,
-        None if !project.scripts.is_empty() => &project.scripts,
-        _ => &settings.default_project_scripts,
+    if project.scripts.is_empty() {
+        &config.settings.default_project_scripts
+    } else {
+        &project.scripts
     }
 }
 
@@ -217,9 +212,6 @@ fn patch(
         return read(&json!({ "defaultProjectScripts": scripts }));
     };
     let id = project.id.as_str();
-    if config.environment.capabilities.project_settings_overrides != Some(true) {
-        return read(&json!({ "projectScriptOverrides": { id: scripts } }));
-    }
     let mut own = overrides(config, project)?;
     own.insert("defaultProjectScripts".to_owned(), json!(scripts));
     read(&json!({ "projectSettingsOverrides": { id: own } }))

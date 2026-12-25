@@ -12,7 +12,7 @@ use vanish_contracts::{
     OrchestrationV2SecretRequestStatus as SecretStatus, OrchestrationV2TurnItemApprovalRequest,
     OrchestrationV2TurnItemSecretRequest, OrchestrationV2TurnItemUserInputRequest,
     ProviderApprovalDecision, ProviderApprovalFullAccessOverride as Override,
-    ProviderApprovalPushHooks, ProviderInteractionMode, ThreadHandoffOptionsOutput,
+    ProviderInteractionMode, ThreadHandoffOptionsOutput,
 };
 
 use super::turn::active_run;
@@ -85,7 +85,6 @@ pub struct Question {
     pub multi_select: bool,
     pub min_selections: Option<u64>,
     pub allow_custom_answer: bool,
-    pub initial_answer: Option<String>,
     pub required: Option<bool>,
 }
 
@@ -164,21 +163,6 @@ fn approval_title(kind: Kind) -> &'static str {
     }
 }
 
-fn hooks_text(hooks: &ProviderApprovalPushHooks) -> String {
-    let mut lines = vec![
-        "Run this repository's push hooks?".to_owned(),
-        format!("Branch: {}", hooks.branch),
-    ];
-    lines.extend(hooks.files.iter().map(|file| format!("Hook file: {file}")));
-    lines.extend(
-        hooks
-            .commands
-            .iter()
-            .map(|hook| format!("Configured hook: {}: {}", hook.name, hook.command)),
-    );
-    lines.join("\n")
-}
-
 /// The one that is meant most often comes first, the one that ends the turn last.
 fn rank(decision: ProviderApprovalDecision) -> u8 {
     match decision {
@@ -252,26 +236,16 @@ fn approval(data: &ChatData, request: &RuntimeRequest) -> Approval {
             TurnItem::ApprovalRequest(item) if item.request_id == request.id => Some(&**item),
             _ => None,
         });
-    let hooks = item.and_then(|item| item.push_hooks.as_ref());
-    let text = match hooks {
-        Some(hooks) => hooks_text(hooks),
-        None => item
-            .and_then(|item| item.prompt.clone())
-            .unwrap_or_default(),
-    };
+    let text = item.and_then(|item| item.prompt.as_deref());
     let supports_feedback = matches!(
         &request.response_capability,
         Capability::Live(live) if live.supports_feedback == Some(true)
     );
     Approval {
-        title: if hooks.is_some() {
-            "Push hooks approval"
-        } else {
-            approval_title(request.kind)
-        },
+        title: approval_title(request.kind),
         app_name: item.and_then(|item| item.app_name.clone()),
-        text: visible_text(&text),
-        language: (request.kind == Kind::Command && hooks.is_none()).then_some("bash"),
+        text: visible_text(text.unwrap_or_default()),
+        language: (request.kind == Kind::Command).then_some("bash"),
         patch: (request.kind == Kind::FileChange)
             .then(|| patch(data, request))
             .flatten(),
@@ -308,7 +282,6 @@ fn questions(item: &OrchestrationV2TurnItemUserInputRequest, dismissible: bool) 
             multi_select: question.multi_select == Some(true),
             min_selections: question.min_selections,
             allow_custom_answer: question.allow_custom_answer != Some(false),
-            initial_answer: question.initial_answer.clone(),
             required: question.required,
         })
         .collect();

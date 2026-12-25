@@ -93,8 +93,7 @@ fn room(resources: &HostResourcesSnapshot, share: u8) -> Option<f64> {
         .filter(|room| *room > 0.0)
 }
 
-/// The machine with the most room of those that have the project and the account. One that is
-/// often off can leave in the middle of the work, so it is taken only when no other can.
+/// The machine with the most room of those that have the project and the account.
 pub fn least_busy(
     client: &Client,
     places: &[Machine],
@@ -104,15 +103,13 @@ pub fn least_busy(
     let able = places.iter().filter_map(|place| {
         let server = client.server(&place.server).filter(|_| place.connected)?;
         let share = *shares.get(place.server.as_str()).unwrap_or(&USUAL_SHARE);
-        let stays = server.config.as_ref()?.environment.always_on != Some(false);
-        takes(&server, place.project.as_ref()?, instance)
-            .then(|| (place.server.clone(), share, stays))
+        takes(&server, place.project.as_ref()?, instance).then(|| (place.server.clone(), share))
     });
-    let able: Vec<_> = able.filter(|(_, share, _)| *share > 0).collect();
+    let able: Vec<_> = able.filter(|(_, share)| *share > 0).collect();
     run(client, move |core| async move {
         let asked: Vec<_> = able
             .into_iter()
-            .map(|(server, share, stays)| {
+            .map(|(server, share)| {
                 let core = core.clone();
                 tokio::task::spawn_local(async move {
                     let empty = json!({});
@@ -122,21 +119,19 @@ pub fn least_busy(
                         .await
                         .ok()?
                         .ok()?;
-                    Some((stays, room(&resources, share)?, server))
+                    Some((room(&resources, share)?, server))
                 })
             })
             .collect();
-        let mut best: Option<(bool, f64, ServerKey)> = None;
+        let mut best: Option<(f64, ServerKey)> = None;
         for answer in asked {
             if let Ok(Some(next)) = answer.await
-                && best
-                    .as_ref()
-                    .is_none_or(|best| (next.0, next.1) > (best.0, best.1))
+                && best.as_ref().is_none_or(|best| next.0 > best.0)
             {
                 best = Some(next);
             }
         }
-        Ok(best.map(|(_, _, server)| server))
+        Ok(best.map(|(_, server)| server))
     })
 }
 

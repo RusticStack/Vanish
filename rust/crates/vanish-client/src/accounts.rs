@@ -189,8 +189,6 @@ pub struct Update {
     pub required: bool,
     pub stage: UpdateStage,
     pub message: Option<String>,
-    /// Not simply the newest one.
-    target: Option<String>,
 }
 
 fn provider<'a>(config: &'a ServerConfig, id: &str) -> Option<&'a ServerProvider> {
@@ -671,10 +669,6 @@ pub fn change(
     }
     if let Some(enabled) = change.enabled {
         instance.enabled = Some(enabled);
-        // An older place of the same switch, where "off" would win.
-        if let Some(Value::Object(entries)) = &mut instance.config {
-            entries.shift_remove("enabled");
-        }
     }
     if let Some(allowed) = change.usage_access {
         instance.usage_access = Some(if allowed {
@@ -954,23 +948,15 @@ pub fn update(found: &ServerProvider) -> Option<Update> {
             Compatibility::Graceful | Compatibility::Unsupported | Compatibility::Broken
         )
     {
-        let target = known.recommended_version.clone();
-        let newest = advisory.filter(|advisory| advisory.status == Advisory::BehindLatest);
-        let to_newest = target.is_none() && !newest_fails && newest.is_some();
+        let newest =
+            advisory.filter(|advisory| !newest_fails && advisory.status == Advisory::BehindLatest);
         return Some(Update {
-            version: target
-                .clone()
-                .or_else(|| newest.filter(|_| to_newest)?.latest_version.clone()),
-            can_update: if target.is_some() {
-                advisory.is_some_and(|advisory| advisory.can_install_version == Some(true))
-            } else {
-                to_newest && can_update
-            },
-            command: command.filter(|_| to_newest),
+            version: newest.and_then(|newest| newest.latest_version.clone()),
+            can_update: newest.is_some() && can_update,
+            command: command.filter(|_| newest.is_some()),
             required: known.status != Compatibility::Graceful,
             stage,
             message: progress.or_else(|| known.message.clone()),
-            target,
         });
     }
     let is_broken = found.enabled
@@ -993,7 +979,6 @@ pub fn update(found: &ServerProvider) -> Option<Update> {
             stage,
             message: progress
                 .or_else(|| is_broken.then(|| "Files it needs to start are missing.".to_owned())),
-            target: None,
         });
     }
     None
@@ -1008,9 +993,10 @@ pub fn update_request(
     id: &str,
 ) -> Result<ServerProviderUpdateInput, AccountError> {
     let found = provider(config, id).ok_or(AccountError::Gone)?;
+    update(found).ok_or(AccountError::NoUpdate)?;
     Ok(ServerProviderUpdateInput {
         provider: found.driver.clone(),
-        target_version: update(found).ok_or(AccountError::NoUpdate)?.target,
+        target_version: None,
         instance_id: Some(found.instance_id.clone()),
     })
 }

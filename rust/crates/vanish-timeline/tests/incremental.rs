@@ -247,7 +247,6 @@ fn replay(projection: &Value, seed: u64, name: &str) -> usize {
         context: ChatContext::default(),
     };
     let mut timeline = Timeline::new(model.settings.clone()).unwrap();
-    let mut removed: Vec<Value> = Vec::new();
     let mut contexts: HashMap<(String, bool), ChatContext> = HashMap::new();
     let mut context_of = |run_id: &Value, live: bool| {
         contexts
@@ -277,7 +276,7 @@ fn replay(projection: &Value, seed: u64, name: &str) -> usize {
             model.context = context_of(&run_id, true);
             let context = model.context.clone();
             step(&model, &mut timeline, "context", &mut |t| {
-                t.set_context(context.clone())
+                t.change_context(|held| *held = context.clone())
             });
         }
         let kind = item["item"]["type"].as_str().unwrap().to_owned();
@@ -343,22 +342,6 @@ fn replay(projection: &Value, seed: u64, name: &str) -> usize {
         step(&model, &mut timeline, &kind, &mut |t| {
             t.upsert_item(decode(item))
         });
-        if random.chance(8) && !model.items.is_empty() {
-            let gone = model.items.remove(random.below(model.items.len()));
-            let gone_id = gone.value["sourceItemId"].as_str().unwrap().to_owned();
-            removed.push(gone.value);
-            step(&model, &mut timeline, "remove", &mut |t| {
-                t.remove_item(&gone_id)
-            });
-        }
-        if random.chance(10)
-            && let Some(back) = removed.pop()
-        {
-            model.upsert(back.clone());
-            step(&model, &mut timeline, "return", &mut |t| {
-                t.upsert_item(decode(&back))
-            });
-        }
         // Text for an older item, and an item whose place changes.
         if random.chance(10) && !model.items.is_empty() {
             let at = random.below(model.items.len());
@@ -434,7 +417,7 @@ fn replay(projection: &Value, seed: u64, name: &str) -> usize {
             });
         }
         // What a server sends at once goes in with one pass: text before and after a change that
-        // needs the pass, and an item that goes.
+        // needs the pass.
         if random.chance(15) && model.items.len() > 1 {
             let texts: Vec<String> = model
                 .items
@@ -452,13 +435,6 @@ fn replay(projection: &Value, seed: u64, name: &str) -> usize {
                 .collect();
             model.client.sending = !model.client.sending;
             let client = model.client.clone();
-            let gone = random
-                .chance(50)
-                .then(|| model.items.remove(random.below(model.items.len())).value);
-            let gone_id = gone
-                .as_ref()
-                .map(|gone| gone["sourceItemId"].as_str().unwrap().to_owned());
-            removed.extend(gone);
             step(&model, &mut timeline, "batch", &mut |t| {
                 let batch = t.begin();
                 if let Some(first) = texts.first() {
@@ -467,9 +443,6 @@ fn replay(projection: &Value, seed: u64, name: &str) -> usize {
                 assert!(t.set_client(client.clone()).is_empty());
                 if let Some(second) = texts.get(1) {
                     t.append_text(second, " more");
-                }
-                if let Some(gone) = &gone_id {
-                    t.remove_item(gone);
                 }
                 t.finish(batch)
             });
@@ -512,7 +485,7 @@ fn replay(projection: &Value, seed: u64, name: &str) -> usize {
             model.context = context_of(&run_id, false);
             let context = model.context.clone();
             step(&model, &mut timeline, "settled", &mut |t| {
-                t.set_context(context.clone())
+                t.change_context(|held| *held = context.clone())
             });
         }
     }
