@@ -13,17 +13,10 @@ Terminals and the process trees behind them.
   server end providers a crashed one left.
 
 The server owns the wiring: build `Options`, give a `Host` for folder recovery, workspace
-leases, provider environments and port discovery, and call `shutdown`. The `terminal.attach`
+leases and port discovery, and call `shutdown`. The `terminal.attach`
 handler answers `Pacing::Bytes` and sends each `OutputStream::next` batch with one `Sink::send`;
 the stream coalesces and bounds what waits. A cancelled `open` still finishes; project setup
 scripts use `open_closing_on_cancel`.
-
-`types` and `TerminalError` stand in for `vanish-contracts`.
-
-## Missing
-
-- The script that opens `$BROWSER` links in the app (`Options::browser_command` takes it).
-- Resolving a provider instance's environment (`Host::provider_environment`).
 
 Port discovery, opening editors and the resource monitor are in `vanish-machine`.
 

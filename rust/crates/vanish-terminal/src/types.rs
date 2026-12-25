@@ -210,7 +210,7 @@ pub struct Event {
     pub body: EventBody,
 }
 
-/// What an attached or observing viewer receives.
+/// What an attached viewer receives.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(untagged)]
 pub enum AttachEvent {
