@@ -12,6 +12,7 @@ use vanish_contracts::{
 use vanish_core::threads::{Interrupt, Send, SendMode, ThreadError, Threads, Wait};
 use vanish_workflows::host::{AgentEnd, AgentStart, AgentTurn, HostError};
 
+use super::steps_elsewhere::{There, Waited};
 use super::turns::{LOOK, failure_of};
 
 /// Thread, message and command ids come from the step's key, so a start that is asked for again
@@ -68,21 +69,50 @@ pub(super) async fn go_on(
     })
 }
 
+/// Where the chat of a step is.
+pub(super) enum Chats<'a> {
+    Here(&'a Threads),
+    There(There<'a>),
+}
+
+impl Chats<'_> {
+    async fn wait(&self, wait: Wait) -> Result<Waited, HostError> {
+        match self {
+            Self::Here(threads) => {
+                let waited = threads.wait(wait).await;
+                let waited =
+                    waited.map_err(|error| failed("Could not wait for the turn", error))?;
+                Ok(Waited {
+                    run: waited.run,
+                    timed_out: waited.timed_out,
+                })
+            }
+            Self::There(there) => there.wait(&wait).await,
+        }
+    }
+
+    async fn end_of(&self, run: OrchestrationV2Run) -> Result<AgentEnd, HostError> {
+        match self {
+            Self::Here(threads) => end_of(threads, run).await,
+            Self::There(there) => there.end_of(run.id).await,
+        }
+    }
+}
+
 /// Waits for the turn, and with `quiet` for the result a turn that ended without it still owes:
 /// its agent may be waiting to be woken, and hands it in from a later turn.
 pub(super) async fn end(
-    threads: &Threads,
+    chats: &Chats<'_>,
     turn: &AgentTurn,
     quiet: Option<Duration>,
 ) -> Result<AgentEnd, HostError> {
-    let waiting = |error: ThreadError| failed("Could not wait for the turn", error);
     let thread_id = ThreadId::new(turn.thread_id.as_str())
         .map_err(|error| failed("Could not read the thread", error))?;
     let run_id = RunId::new(turn.turn_id.as_str())
         .map_err(|error| failed("Could not wait for the turn", error))?;
     let mut run = loop {
         let wait = Wait::for_run(thread_id.clone(), Some(run_id.clone()), LOOK);
-        let waited = threads.wait(wait).await.map_err(waiting)?;
+        let waited = chats.wait(wait).await?;
         if let Some(run) = waited.run.filter(|_| !waited.timed_out) {
             break run;
         }
@@ -92,7 +122,7 @@ pub(super) async fn end(
     while let Some(quiet) = quiet.filter(|_| owes_result(&run)) {
         let mut wait = Wait::for_run(thread_id.clone(), Some(run.id.clone()), quiet);
         wait.until_output = true;
-        let owed = threads.wait(wait).await.map_err(waiting)?;
+        let owed = chats.wait(wait).await?;
         let Some(later) = owed.run else { break };
         run = later;
         if !owed.timed_out {
@@ -100,7 +130,7 @@ pub(super) async fn end(
         }
         // Quiet is counted from the thread's last turn, so one under way is waited out first.
         let wait = Wait::for_run(thread_id.clone(), None, LOOK);
-        let latest = threads.wait(wait).await.map_err(waiting)?;
+        let latest = chats.wait(wait).await?;
         let Some(newest) = latest.run.filter(|newest| newest.id != run.id) else {
             break;
         };
@@ -112,6 +142,14 @@ pub(super) async fn end(
         }
         seen = Some(newest.ordinal);
     }
+    chats.end_of(run).await
+}
+
+/// What came out of a turn that has ended.
+pub(super) async fn end_of(
+    threads: &Threads,
+    mut run: OrchestrationV2Run,
+) -> Result<AgentEnd, HostError> {
     let store = &threads.env().store;
     if run.status == RunStatus::Completed {
         let output = run.output.take().map(|output| output.value);

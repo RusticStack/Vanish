@@ -67,6 +67,10 @@ of a computer calls `peers.offer` and `peers.passOn` on the server
 there: the first lends it the app's way to an SSH server, the second hands on what that server says
 needs the user, so that a phone hears it over the one connection it has.
 
+An agent step of a workflow that names another computer goes to `/api/peer/steps` there
+(`host/steps_elsewhere.rs`): that server starts the turn, waits for it and stops it as for its own
+workflows, and the run stays on the server that asks.
+
 `GET /api/ports/<port>` with `Upgrade: vanish-port` passes bytes on to a dev server of this computer.
 Only ports in the list of `subscribeDiscoveredLocalServers` answer.
 

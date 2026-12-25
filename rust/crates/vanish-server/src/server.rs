@@ -188,6 +188,8 @@ pub(crate) struct Server {
     pub(crate) intake: Intake,
     /// The other computers of the same person.
     pub(crate) peers: Peers,
+    /// Starts the agent steps of workflows, also of those on another computer.
+    pub(crate) steps: Arc<WorkflowHost>,
     pub(crate) projects: Projects,
     pub(crate) repositories: Arc<Repositories>,
     pub(crate) workspaces: Workspaces,
@@ -550,6 +552,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         threads: threads.clone(),
         environment_id: environment.id.clone(),
         launches: OnceLock::new(),
+        directory: OnceLock::new(),
     });
     let wake = Arc::new(Notify::new());
     let scheduled = ScheduledTasks::open(
@@ -778,6 +781,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         }),
         neighbours: neighbours(&whose),
     });
+    let _ = host.directory.set(peers.directory.clone());
     let server = Arc::new(Server {
         github,
         cleanup,
@@ -811,6 +815,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         paths,
         environment,
         peers,
+        steps: host,
         settings,
         keybindings,
         db,

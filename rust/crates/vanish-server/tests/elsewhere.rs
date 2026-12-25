@@ -166,6 +166,132 @@ fn a_task_is_done_on_the_other_computer() {
     });
 }
 
+impl World {
+    /// Starts a workflow with one agent step on the other computer. Gives the id of its run.
+    fn step(&self, brief: &str, more: &str) -> String {
+        let peer = self.here.peer();
+        peer.call::<m::ServerUpdateSettings>(json!({ "patch": { "workflowsEnabled": true } }))
+            .unwrap();
+        let folder = self.there.folders.path("project");
+        let folder = folder.to_string_lossy().replace('\\', "/");
+        let definition = format!(
+            "steps:\n  - id: far\n    agent: {}\n    project: {folder}\n    environment: {}\n    \
+             model: {{ instanceId: codex, model: gpt-test }}\n{more}\
+             result: ${{{{ steps.far.output }}}}\n",
+            json!(brief),
+            self.id,
+        );
+        let file = json!({ "name": "far.yaml", "source": definition });
+        let saved = peer.call::<m::WorkflowsSaveDefinition>(file).unwrap();
+        assert_eq!(saved["problems"], json!([]), "{definition}");
+        let start = json!({ "action": "start", "workflow": "far", "idempotencyKey": "one" });
+        let run = self.outside("vanish_workflow", &start);
+        run["run"]["runId"].as_str().unwrap().to_owned()
+    }
+
+    /// The run once it, or its step, is as wanted.
+    fn run(&self, id: &str, what: &str, wanted: impl Fn(&Value) -> bool) -> Value {
+        wait(what, || {
+            let input = json!({ "runId": id });
+            let run = self.here.peer().call::<m::WorkflowsGet>(input).unwrap();
+            wanted(&run).then_some(run)
+        })
+    }
+}
+
+fn chats(computer: &Computer) -> usize {
+    let server = computer.peer().client.server(&computer.peer().key);
+    server.unwrap().chats.threads.len()
+}
+
+#[test]
+fn a_workflow_step_is_done_on_the_other_computer() {
+    let world = World::new();
+    let schema = "    returns: { type: object, required: [ok] }\n";
+    let brief = r#"Use vanish_submit_output {"json":"{\"ok\":true}"}"#;
+    let id = world.step(brief, schema);
+    let run = world.run(&id, "the run does not end", |run| {
+        !["running", "waiting"].contains(&run["run"]["status"].as_str().unwrap())
+    });
+    assert_eq!(run["run"]["status"], "completed", "{run:#}");
+    assert_eq!(run["run"]["result"], json!({ "ok": true }));
+    let step = &run["steps"][0];
+    assert_eq!(step["environmentId"], world.id);
+    assert!(
+        step["said"].as_str().unwrap().contains("codex heard Use"),
+        "{step}"
+    );
+    assert_eq!(chats(&world.here), 1, "only the chat of the test");
+    let chat = world.there.thread(step["threadId"].as_str().unwrap());
+    let origin = &chat["thread"]["workflowRun"];
+    assert_eq!(
+        (&origin["runId"], &origin["step"]),
+        (&json!(id), &json!("far"))
+    );
+    assert_ne!(origin["environmentId"], world.id, "the run is here");
+}
+
+/// Whether the step's agent works in the only chat of the other computer.
+fn works(there: &Computer) -> bool {
+    let peer = there.peer();
+    let server = peer.client.server(&peer.key).unwrap();
+    let mut chats = server.chats.threads.keys();
+    let Some(chat) = chats.next().map(ToString::to_string) else {
+        return false;
+    };
+    assert!(chats.next().is_none(), "one chat works on it");
+    let runs = there.thread(&chat)["runs"].clone();
+    let mut runs = runs.as_array().unwrap().iter();
+    runs.any(|run| run["status"] == "running")
+}
+
+#[test]
+fn a_workflow_step_goes_on_after_both_servers_were_gone() {
+    let mut world = World::new();
+    let id = world.step("Hold on", "");
+    wait("the agent does not start", || {
+        works(&world.there).then_some(())
+    });
+    world.here.kill();
+    world.there.kill();
+    world.there.start("Laptop");
+    world.here.knows(&world.there);
+    world.here.start("Desk");
+    let run = world.run(&id, "the run does not end", |run| {
+        !["running", "waiting"].contains(&run["run"]["status"].as_str().unwrap())
+    });
+    assert_eq!(run["run"]["status"], "completed", "{run:#}");
+    assert!(!works(&world.there));
+}
+
+#[test]
+fn a_workflow_that_is_cancelled_stops_its_step_on_the_other_computer() {
+    let world = World::new();
+    let id = world.step("Hold on", "");
+    wait("the agent does not start", || {
+        works(&world.there).then_some(())
+    });
+    let stop = json!({ "action": "cancel", "runId": id });
+    world.outside("vanish_workflow", &stop);
+    wait("the agent goes on", || (!works(&world.there)).then_some(()));
+}
+
+#[test]
+fn a_workflow_step_on_an_unknown_computer_is_refused() {
+    let mut world = World::new();
+    world.id = "nowhere".to_owned();
+    let id = world.step("Count to three", "");
+    let run = world.run(&id, "the run does not pause", |run| {
+        run["run"]["status"] == "paused"
+    });
+    let detail = run["run"]["detail"].as_str().unwrap();
+    assert!(
+        detail.contains("None of your computers has the id nowhere"),
+        "{detail}"
+    );
+    assert_eq!(chats(&world.here), 1, "only the chat of the test");
+}
+
 #[test]
 fn a_task_goes_on_after_both_servers_were_gone() {
     let mut world = World::new();
