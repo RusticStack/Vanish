@@ -65,7 +65,7 @@ impl Source {
             git: disk.git.clone(),
             task_folders: Arc::clone(&disk.task_folders),
         });
-        let commits = CommitDriver::new(disk.git.clone(), state_dir);
+        let commits = CommitDriver::new(disk.git.clone());
         Self {
             broadcaster: Broadcaster::new(StatusWorkflow::new(
                 disk.status.clone(),
@@ -306,7 +306,6 @@ impl GitHost {
                     title: &thread.title,
                     project_id: &thread.project_id,
                     worktree_path: thread.worktree.as_deref(),
-                    running: true,
                 })
                 .collect();
             let places: Vec<&str> = places.iter().map(String::as_str).collect();
@@ -415,11 +414,7 @@ impl StatusHost for GitHost {
             .unwrap_or(settings.default_auto_pull)
     }
 
-    async fn source_control_provider(
-        &self,
-        cwd: &Path,
-        _branch: Option<&str>,
-    ) -> Option<SourceControlProviderInfo> {
+    async fn source_control_provider(&self, cwd: &Path) -> Option<SourceControlProviderInfo> {
         self.control.provider(cwd).await
     }
 
@@ -599,7 +594,7 @@ impl StackedHost for Stacked<'_> {
             .map_err(git_failed)
     }
 
-    async fn after_push(&self, cwd: &Path, _branch: &str) {
+    async fn after_push(&self, cwd: &Path) {
         self.host.control.forget_branches(cwd);
     }
 

@@ -7,7 +7,7 @@ use std::path::Path;
 
 use crate::error::GitCommandError;
 
-/// What the guard needs to know about a thread.
+/// What the guard needs to know about a thread with an active run.
 #[derive(Debug, Clone, Copy)]
 pub struct CheckoutThread<'a> {
     pub id: &'a str,
@@ -15,8 +15,6 @@ pub struct CheckoutThread<'a> {
     pub project_id: &'a str,
     /// `None` for a thread working in its project's own folder.
     pub worktree_path: Option<&'a str>,
-    /// Whether a run is active.
-    pub running: bool,
 }
 
 /// `C:`, or a `\\` share.
@@ -58,7 +56,7 @@ pub fn same_checkout_path(path: &str, checkout: &str) -> bool {
     normalized(path) == normalized(checkout)
 }
 
-/// Threads with an active run whose working directory is one of `checkout_paths`.
+/// The threads whose working directory is one of `checkout_paths`.
 /// `project_ids` are the projects whose own folder is this checkout.
 #[must_use]
 pub fn busy_threads_in_checkout<'t, 'a, S: BuildHasher>(
@@ -68,14 +66,11 @@ pub fn busy_threads_in_checkout<'t, 'a, S: BuildHasher>(
 ) -> Vec<&'t CheckoutThread<'a>> {
     threads
         .iter()
-        .filter(|thread| {
-            thread.running
-                && match thread.worktree_path {
-                    None => project_ids.contains(thread.project_id),
-                    Some(worktree) => checkout_paths
-                        .iter()
-                        .any(|checkout| same_checkout_path(worktree, checkout)),
-                }
+        .filter(|thread| match thread.worktree_path {
+            None => project_ids.contains(thread.project_id),
+            Some(worktree) => checkout_paths
+                .iter()
+                .any(|checkout| same_checkout_path(worktree, checkout)),
         })
         .collect()
 }
@@ -129,7 +124,6 @@ mod tests {
             title,
             project_id: project,
             worktree_path: worktree,
-            running: true,
         }
     }
 
@@ -137,10 +131,6 @@ mod tests {
     fn finds_running_local_threads_in_the_project_checkout() {
         let threads = [
             thread("local running", "a", None),
-            CheckoutThread {
-                running: false,
-                ..thread("local idle", "a", None)
-            },
             thread("worktree running", "a", Some("/worktrees/a")),
             thread("other project", "b", None),
         ];

@@ -44,11 +44,7 @@ impl StatusHost for Host {
         self.auto_pull.load(Ordering::SeqCst)
     }
 
-    async fn source_control_provider(
-        &self,
-        _: &Path,
-        _: Option<&str>,
-    ) -> Option<SourceControlProviderInfo> {
+    async fn source_control_provider(&self, _: &Path) -> Option<SourceControlProviderInfo> {
         None
     }
 

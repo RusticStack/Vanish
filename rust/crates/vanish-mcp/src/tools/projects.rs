@@ -197,7 +197,7 @@ impl Call<'_> {
         let source = &self.mcp.source;
         let prepared = source.prepare_clone(&input).await.map_err(text)?;
         let mut unseen = |_| {};
-        let clone = source.run_clone(&prepared, None, &mut unseen, &cancel);
+        let clone = source.run_clone(&prepared, &mut unseen, &cancel);
         let cloned = tokio::select! {
             cloned = clone => cloned.map_err(text)?,
             () = self.caller.cancel.cancelled() => return Err(Failure::unavailable().into()),

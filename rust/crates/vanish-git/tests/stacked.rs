@@ -164,7 +164,7 @@ async fn act(recording: &Recording, name: &str, scenario: &Scenario) -> Vec<Acti
     let events = Mutex::new(Vec::<ActionEvent>::new());
     let record = |event: &ActionEvent| events.lock().unwrap().push(event.clone());
     let result = run_stacked_action(
-        &driver(&case.state),
+        &driver(),
         &host,
         &input,
         Some(&record),

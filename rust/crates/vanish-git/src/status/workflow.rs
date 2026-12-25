@@ -111,7 +111,6 @@ pub trait StatusHost: Send + Sync + 'static {
     fn source_control_provider(
         &self,
         cwd: &Path,
-        branch: Option<&str>,
     ) -> impl Future<Output = Option<SourceControlProviderInfo>> + Send;
 
     /// A lookup that fails answers the last pull request it knows, or none.
@@ -316,9 +315,7 @@ impl<H: StatusHost> StatusWorkflow<H> {
         };
         let details = self.status.local_details(cwd, &options, cancel).await?;
         let provider = if details.has_origin_remote {
-            self.host
-                .source_control_provider(cwd, details.branch.as_deref())
-                .await
+            self.host.source_control_provider(cwd).await
         } else {
             None
         };
