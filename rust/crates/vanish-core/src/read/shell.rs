@@ -395,75 +395,34 @@ fn runless_work(
         .max_by(|a, b| (a.started_at, a.id.as_str()).cmp(&(b.started_at, b.id.as_str()))))
 }
 
-/// A card only the user can answer that still waits: a secret, or a link.
-fn waiting_card(
-    conn: &Connection,
-    thread_id: &ThreadId,
-    open: &[TurnItem],
-    authored: Option<DateTimeUtc>,
-) -> Result<Option<Value>, Error> {
-    // The last changed; a secret before a link, then the higher id.
-    let mut best: Option<((DateTimeUtc, bool, &str), Value)> = None;
+/// A secret only the user can give that a card still waits for.
+fn waiting_card(conn: &Connection, open: &[TurnItem]) -> Result<Option<Value>, Error> {
+    // The last changed, then the higher id.
+    let mut best: Option<((DateTimeUtc, &str), Value)> = None;
     for item in open {
-        let (id, node, run, status, started, updated) = match item {
-            TurnItem::SecretRequest(i) => (
-                &i.id,
-                &i.node_id,
-                &i.run_id,
-                i.status,
-                i.started_at,
-                i.updated_at,
-            ),
-            TurnItem::LinkRequest(i) => (
-                &i.id,
-                &i.node_id,
-                &i.run_id,
-                i.status,
-                i.started_at,
-                i.updated_at,
-            ),
-            _ => continue,
+        let TurnItem::SecretRequest(card) = item else {
+            continue;
         };
-        if status.as_str() != "waiting" || node.is_none() {
+        if card.status.as_str() != "waiting" || card.node_id.is_none() {
             continue;
         }
-        let asked = started.unwrap_or(updated);
-        let asks = match item {
-            TurnItem::SecretRequest(_) => match run {
-                Some(run) => {
-                    count(
-                        conn,
-                        "SELECT COUNT(*) FROM runs WHERE id = ?1
-                           AND status IN ('preparing', 'starting', 'running', 'waiting')",
-                        [run.as_str()],
-                    )? > 0
-                }
-                None => false,
-            },
-            _ => {
-                let moved_on = first(
+        let asks = match &card.run_id {
+            Some(run) => {
+                count(
                     conn,
-                    "run",
-                    "SELECT body FROM runs WHERE thread_id = ?1 AND status = 'completed'
-                     ORDER BY ordinal DESC",
-                    [thread_id.as_str()],
-                    |later: &OrchestrationV2Run| {
-                        Ok(later.requested_at > asked && !is_silent(conn, later)?)
-                    },
-                )?;
-                moved_on.is_none() && authored.is_none_or(|authored| authored <= asked)
+                    "SELECT COUNT(*) FROM runs WHERE id = ?1
+                       AND status IN ('preparing', 'starting', 'running', 'waiting')",
+                    [run.as_str()],
+                )? > 0
             }
+            None => false,
         };
-        let order = (
-            updated,
-            matches!(item, TurnItem::SecretRequest(_)),
-            id.as_str(),
-        );
+        let order = (card.updated_at, card.id.as_str());
         if asks && best.as_ref().is_none_or(|(newest, _)| order > *newest) {
             let summary = json!({
-                "id": id,
+                "id": card.id,
                 "kind": "user_input",
-                "createdAt": asked,
+                "createdAt": card.started_at.unwrap_or(card.updated_at),
                 "blocking": true,
                 "userOnly": true,
             });
@@ -477,7 +436,6 @@ fn pending_request(
     conn: &Connection,
     thread_id: &ThreadId,
     open: &[TurnItem],
-    authored: Option<DateTimeUtc>,
 ) -> Result<Option<Value>, Error> {
     let requests: Vec<OrchestrationV2RuntimeRequest> = many(
         conn,
@@ -510,7 +468,7 @@ fn pending_request(
     if !user_input {
         return Ok(summary);
     }
-    let Some(card) = waiting_card(conn, thread_id, open, authored)? else {
+    let Some(card) = waiting_card(conn, open)? else {
         return Ok(summary);
     };
     let created = |summary: &Value| {
@@ -1409,7 +1367,6 @@ pub(crate) fn derive(
             "worktreePath",
             "linkedPullRequest",
             "branchPullRequest",
-            "issues",
             "activeOrderKey",
             "lineage",
             "forkedFrom",
@@ -1512,7 +1469,7 @@ pub(crate) fn derive(
     put(
         &mut row,
         "pendingRuntimeRequest",
-        &pending_request(conn, &thread.id, &open, authored)?,
+        &pending_request(conn, &thread.id, &open)?,
     )?;
     row.insert("latestVisibleMessage".to_owned(), Value::Null);
     put(&mut row, "latestUserMessageAt", &latest_user)?;

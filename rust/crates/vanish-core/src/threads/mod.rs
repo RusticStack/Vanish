@@ -58,8 +58,8 @@ impl Commands for Dispatcher {
 
 /// What only the server can do for a chat.
 pub trait ThreadHost: std::marker::Send + Sync {
-    /// Brings a missing worktree of the thread back before a turn starts in it
-    /// (`ThreadWorktreeRestore`). The error is the cause the caller reads.
+    /// Brings a missing worktree of the thread back before a turn starts in it. The error is the
+    /// cause the caller reads.
     fn restore_worktree<'a>(
         &'a self,
         thread: &'a OrchestrationV2AppThread,
@@ -172,8 +172,7 @@ fn live(
         })
 }
 
-/// Whether a provider instance may run, with the project's own switch first
-/// (`resolveProjectProviderInstanceEnabled`).
+/// Whether a provider instance may run, with the project's own switch first.
 #[must_use]
 pub fn instance_enabled(
     settings: &ServerSettings,

@@ -14,14 +14,13 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
 use std::ptr::{null, null_mut};
 use std::sync::{Mutex, Once, PoisonError};
 
-use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
+use windows_sys::Win32::Foundation::{FILETIME, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
 use windows_sys::Win32::System::Console::{
     COORD, ClosePseudoConsole, CreatePseudoConsole, HPCON, ResizePseudoConsole,
     SetConsoleCtrlHandler,
 };
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
-    TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
 };
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
@@ -32,10 +31,10 @@ use windows_sys::Win32::System::JobObjects::{
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
     CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DeleteProcThreadAttributeList,
-    EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess, INFINITE, InitializeProcThreadAttributeList,
-    OpenProcess, OpenThread, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, PROCESS_INFORMATION,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE, ResumeThread,
-    STARTF_USESTDHANDLES, STARTUPINFOEXW, THREAD_SUSPEND_RESUME, TerminateProcess,
+    EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess, GetProcessTimes, INFINITE,
+    InitializeProcThreadAttributeList, OpenProcess, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
+    PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_SYNCHRONIZE,
+    PROCESS_TERMINATE, STARTF_USESTDHANDLES, STARTUPINFOEXW, TerminateProcess,
     UpdateProcThreadAttribute, WaitForSingleObject,
 };
 
@@ -188,49 +187,60 @@ pub(crate) fn process_table() -> io::Result<Vec<(u32, u32, String)>> {
     Ok(processes)
 }
 
-#[link(name = "ntdll", kind = "raw-dylib")]
-unsafe extern "system" {
-    /// Not in Microsoft's documentation, but in every Windows since XP.
-    fn NtResumeProcess(process: HANDLE) -> i32;
+/// A process that a handle keeps from being mixed up: its id is not given again while this lives.
+#[derive(Debug)]
+pub(crate) struct Known {
+    process: OwnedHandle,
+    pid: u32,
+    started: u64,
 }
 
-/// Resumes a process created with `CREATE_SUSPENDED`.
-pub(crate) fn resume(process: RawHandle, pid: u32) -> io::Result<()> {
-    // SAFETY: the handle is the caller's and has every right, as the creator's has.
-    if unsafe { NtResumeProcess(process as HANDLE) } >= 0 {
-        return Ok(());
-    }
-    // Reads every thread of the computer, which takes longer than the start itself.
-    resume_first_thread(pid)
-}
-
-fn resume_first_thread(pid: u32) -> io::Result<()> {
-    let snapshot = snapshot(TH32CS_SNAPTHREAD)?;
-    // SAFETY: an all-zero THREADENTRY32 is valid; dwSize is set before use.
-    let mut entry: THREADENTRY32 = unsafe { std::mem::zeroed() };
-    entry.dwSize = size_of::<THREADENTRY32>() as u32;
-    // SAFETY: see the module comment.
-    let mut more = unsafe { Thread32First(raw(&snapshot), &mut entry) };
-    let mut resumed = false;
-    while more != 0 {
-        if entry.th32OwnerProcessID == pid {
-            // SAFETY: plain call.
-            let thread =
-                owned(unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID) })?;
-            // SAFETY: see the module comment.
-            if unsafe { ResumeThread(raw(&thread)) } == u32::MAX {
-                return Err(io::Error::last_os_error());
-            }
-            resumed = true;
-        }
+impl Known {
+    fn open(pid: u32) -> io::Result<Self> {
+        let rights = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | PROCESS_SYNCHRONIZE;
+        // SAFETY: plain call.
+        let process = owned(unsafe { OpenProcess(rights, 0, pid) })?;
+        let mut times = [FILETIME::default(); 4];
+        let [created, exited, kernel, user] = &mut times;
         // SAFETY: see the module comment.
-        more = unsafe { Thread32Next(raw(&snapshot), &mut entry) };
+        check(unsafe { GetProcessTimes(raw(&process), created, exited, kernel, user) })?;
+        let started = u64::from(created.dwHighDateTime) << 32 | u64::from(created.dwLowDateTime);
+        Ok(Self {
+            process,
+            pid,
+            started,
+        })
     }
-    if resumed {
-        Ok(())
-    } else {
-        Err(io::Error::other("the new process has no thread to resume"))
+
+    pub(crate) fn is_gone(&self) -> bool {
+        // SAFETY: see the module comment.
+        unsafe { WaitForSingleObject(raw(&self.process), 0) == WAIT_OBJECT_0 }
     }
+}
+
+/// Ends the children of `program`, which has been ended itself, and theirs. The caller still holds a
+/// handle to `program`.
+pub(crate) fn end_children(program: u32) -> io::Result<Vec<Known>> {
+    let mut ended = vec![Known::open(program)?];
+    let mut next = 0;
+    while let Some(parent) = ended.get(next) {
+        let (pid, started) = (parent.pid, parent.started);
+        for (child, _, _) in process_table()?.into_iter().filter(|(_, of, _)| *of == pid) {
+            // Ids are given again: what is older than its parent had another one.
+            if let Ok(child) = Known::open(child)
+                && child.started >= started
+                && !child.is_gone()
+                && ended.iter().all(|known| known.pid != child.pid)
+            {
+                // SAFETY: see the module comment.
+                check(unsafe { TerminateProcess(raw(&child.process), 1) })?;
+                ended.push(child);
+            }
+        }
+        next += 1;
+    }
+    ended.swap_remove(0);
+    Ok(ended)
 }
 
 pub(crate) fn wide(value: &OsStr) -> io::Result<Vec<u16>> {

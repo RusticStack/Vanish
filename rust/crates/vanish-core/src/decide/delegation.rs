@@ -1,6 +1,6 @@
 //! Delegated tasks, created-thread records and completion delivery: what a parent thread knows
-//! about the work it handed to another thread, and how the results come back to it. Tasks run on
-//! another server of the user are records and commands only; their transport comes later.
+//! about the work it handed to another thread, and how the results come back to it. Of a task run
+//! on another server of the user only the records are here; `vanish-peers` talks to that server.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -22,14 +22,14 @@ use vanish_contracts::{
     OrchestrationV2DelegatedCompletionCohortDisposition as Disposition,
     OrchestrationV2DelegatedCompletionDelivery, OrchestrationV2DelegatedCompletionTaskDelivery,
     OrchestrationV2DelegatedCompletionTaskDeliveryState as DeliveryState,
-    OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, OrchestrationV2ExecutionNode,
-    OrchestrationV2ExecutionNodeKind, OrchestrationV2ExecutionNodeStatus as NodeStatus,
-    OrchestrationV2NotificationSource, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn,
-    OrchestrationV2RemoteTaskChild, OrchestrationV2Run, OrchestrationV2RunAttempt,
-    OrchestrationV2RunStatus as RunStatus, OrchestrationV2Subagent, OrchestrationV2SubagentOrigin,
-    OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus as ItemStatus,
-    OrchestrationV2TurnItemSubagent, OrchestrationV2TurnItemThreadCreated, ProviderDriverKind,
-    ProviderInstanceId, RunId, ThreadId, TurnItemId,
+    OrchestrationV2ExecutionNode, OrchestrationV2ExecutionNodeKind,
+    OrchestrationV2ExecutionNodeStatus as NodeStatus, OrchestrationV2NotificationSource,
+    OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn, OrchestrationV2RemoteTaskChild,
+    OrchestrationV2Run, OrchestrationV2RunAttempt, OrchestrationV2RunStatus as RunStatus,
+    OrchestrationV2Subagent, OrchestrationV2SubagentOrigin, OrchestrationV2TurnItem,
+    OrchestrationV2TurnItemStatus as ItemStatus, OrchestrationV2TurnItemSubagent,
+    OrchestrationV2TurnItemThreadCreated, ProviderDriverKind, ProviderInstanceId, RunId, ThreadId,
+    TurnItemId,
 };
 
 use super::background::{BACKGROUND_ITEM_TYPES, Background, task_holds_completion};
@@ -77,7 +77,7 @@ fn delivery(state: DeliveryState) -> OrchestrationV2DelegatedCompletionTaskDeliv
     }
 }
 
-/// The notice a parent reads when its tasks finish (`delegatedCompletionWakeDetail`).
+/// The notice a parent reads when its tasks finish.
 pub(crate) fn completion_wake_detail(
     task_ids: &[NodeId],
     tasks: &[OrchestrationV2Subagent],
@@ -484,8 +484,8 @@ impl CompletionPlan {
     }
 }
 
-/// `planDelegatedCompletionDelivery`: whether the finished `task` wakes its parent, joins the
-/// wake already waiting, or waits its turn. `updated` is the task's row as it is being written.
+/// Whether the finished `task` wakes its parent, joins the wake already waiting, or waits its
+/// turn. `updated` is the task's row as it is being written.
 pub(crate) fn plan_completion_delivery(
     plan: &PlanBuilder<'_>,
     parent: &OrchestrationV2AppThread,
@@ -604,7 +604,7 @@ fn allocate_message(plan: &PlanBuilder<'_>, thread_id: &ThreadId) -> Result<Mess
 }
 
 /// A completion wake that reached the parent is delivered, and takes the tasks that finished
-/// meanwhile as the next one (`acceptDelegatedCompletionDelivery`). Returns the parent run.
+/// meanwhile as the next one. Returns the parent run.
 pub(super) fn accept_completion_delivery(
     plan: &mut PlanBuilder<'_>,
     thread_id: &ThreadId,
@@ -700,7 +700,6 @@ pub(super) struct Disposal<'a> {
     pub interrupted_run_id: Option<&'a RunId>,
 }
 
-/// `disposeDelegatedCompletionCohort`.
 pub(super) fn dispose_completion_cohort(
     plan: &mut PlanBuilder<'_>,
     disposal: &Disposal<'_>,
@@ -888,7 +887,7 @@ pub(super) fn dispose_all(plan: &mut PlanBuilder<'_>, thread_id: &ThreadId) -> R
 
 // A child's new message.
 
-/// Whether a message can give a delegated task more work (`mayStartSubagentFollowup`).
+/// Whether a message can give a delegated task more work.
 fn may_start_followup(message: &OrchestrationV2CommandMessageDispatch) -> bool {
     if message.scheduled_task_id.is_some()
         || message.restart_continuation_of_run_id.is_some()
@@ -907,8 +906,8 @@ fn may_start_followup(message: &OrchestrationV2CommandMessageDispatch) -> bool {
         || message.usage_limit_continuation_of_run_id.is_some()
 }
 
-/// A new message of a delegated task's thread keeps its parent's record of the task current
-/// (`recordSubagentFollowup`). Runs after the message is planned.
+/// A new message of a delegated task's thread keeps its parent's record of the task current. Runs
+/// after the message is planned.
 pub(super) fn record_followup(
     plan: &mut PlanBuilder<'_>,
     command: &OrchestrationV2CommandMessageDispatch,
@@ -1228,7 +1227,6 @@ fn new_task_item(
 
 // Commands.
 
-/// Plans the commands [`super::decide`] sends here.
 pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<(), Error> {
     match command {
         Command::Client(client) => match client.as_ref() {
@@ -1260,9 +1258,6 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
             _ => Err(refused(command, "Not a delegated task command.")),
         },
         Command::Server(server) => match server.as_ref() {
-            ServerCommand::ThreadLinkOriginAdopt { thread_id, .. } => {
-                adopt_link_origin(plan, command, thread_id)
-            }
             ServerCommand::DelegatedTaskRemoteRequest { .. } => {
                 request_remote_task(plan, command, server)
             }
@@ -1875,41 +1870,7 @@ fn record_created_thread(
     Ok(())
 }
 
-/// Lifts the fence from a thread that was moved here.
-fn adopt_link_origin(
-    plan: &mut PlanBuilder<'_>,
-    command: &Command,
-    thread_id: &ThreadId,
-) -> Result<(), Error> {
-    let thread = thread(plan, thread_id)?;
-    if thread.deleted_at.is_some() {
-        return Err(refused(
-            command,
-            format!("Thread {} is deleted.", thread_id.as_str()),
-        ));
-    }
-    let Some(mut origin) = thread
-        .link_origin
-        .clone()
-        .filter(|origin| origin.adopted.is_none())
-    else {
-        return Ok(());
-    };
-    origin.adopted = Some(Default::default());
-    let mut updated = (*thread).clone();
-    updated.link_origin = Some(origin);
-    updated.updated_at = plan.decision().now;
-    let instance = updated.provider_instance_id.clone();
-    let meta = plan.meta(thread_id)?.instance(&instance);
-    plan.push(
-        meta,
-        EventBody::Thread(ThreadEvent::ThreadMetadataUpdated, Box::new(updated)),
-    );
-    Ok(())
-}
-
-// Tasks that run on another server of the user. Their transport is not here: these commands keep
-// the records it will drive.
+// Tasks that run on another server of the user.
 
 /// The prefix of the message ids that carry a remote task's questions.
 pub fn remote_question_prefix(task_id: &NodeId) -> String {

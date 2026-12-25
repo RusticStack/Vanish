@@ -188,6 +188,8 @@ pub(crate) struct Server {
     pub(crate) intake: Intake,
     /// The other computers of the same person.
     pub(crate) peers: Peers,
+    /// Starts the agent steps of workflows, also of those on another computer.
+    pub(crate) steps: Arc<WorkflowHost>,
     pub(crate) projects: Projects,
     pub(crate) repositories: Arc<Repositories>,
     pub(crate) workspaces: Workspaces,
@@ -550,6 +552,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         threads: threads.clone(),
         environment_id: environment.id.clone(),
         launches: OnceLock::new(),
+        directory: OnceLock::new(),
     });
     let wake = Arc::new(Notify::new());
     let scheduled = ScheduledTasks::open(
@@ -777,6 +780,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         }),
         neighbours: neighbours(&whose),
     });
+    let _ = host.directory.set(peers.directory.clone());
     let server = Arc::new(Server {
         github,
         cleanup,
@@ -810,6 +814,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         paths,
         environment,
         peers,
+        steps: host,
         settings,
         keybindings,
         db,
@@ -1232,5 +1237,45 @@ impl Running {
         // The next server may start only now.
         drop(owner);
         tracing::info!(milliseconds = began.elapsed().as_millis(), "stopped");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What files of released versions hold: owner, step and hash of its text. A line never changes;
+    /// the steps of a new version are added once it is out.
+    const RELEASED: &[(&str, i64, i64)] = &[
+        // 0.1.0
+        ("core", 0, -7_213_393_712_365_772_297),
+        ("peers", 0, 6_008_836_387_080_097_051),
+        ("scheduled-tasks", 0, 3_362_809_785_974_843_294),
+        ("server", 0, -2_551_804_498_855_529_181),
+        ("workflows", 0, 2_004_628_727_193_811_542),
+    ];
+
+    #[tokio::test]
+    async fn the_tables_of_released_versions_never_change() {
+        let folder = tempfile::tempdir().unwrap();
+        let db = Database::open(folder.path().join("state.sqlite")).unwrap();
+        db.update(TABLES).await.unwrap();
+        let steps: Vec<(String, i64, i64)> = db
+            .read(|connection| {
+                let mut statement = connection
+                    .prepare("SELECT owner, step, hash FROM schema_steps ORDER BY owner, step")?;
+                let rows =
+                    statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+                Ok::<_, vanish_db::Error>(rows.collect::<Result<_, _>>()?)
+            })
+            .await
+            .unwrap();
+        for (owner, step, hash) in RELEASED {
+            let released = (owner.to_string(), *step, *hash);
+            assert!(
+                steps.contains(&released),
+                "{released:?} is not in {steps:?}"
+            );
+        }
     }
 }

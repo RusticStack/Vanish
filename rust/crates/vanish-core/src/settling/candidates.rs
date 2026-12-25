@@ -1,4 +1,4 @@
-//! What the store knows about a chat that may settle (`getSettlementCandidates`).
+//! What the store knows about a chat that may settle.
 
 use vanish_contracts::{
     OrchestrationV2Actor, OrchestrationV2AppThread, OrchestrationV2AppThreadSettledOverride,

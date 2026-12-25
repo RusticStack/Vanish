@@ -1,5 +1,4 @@
-//! The stacks among a chat's pull requests: GitHub's own, and those their branches show
-//! (`resolveThreadPullRequestChains`).
+//! The stacks among a chat's pull requests: GitHub's own, and those their branches show.
 
 use std::collections::{HashMap, HashSet};
 

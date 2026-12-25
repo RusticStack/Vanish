@@ -73,7 +73,7 @@ pub struct GitOptions {
 pub enum Lane {
     #[default]
     Foreground,
-    /// Work ahead of a checkpoint; it must not queue behind anything.
+    /// None: long work, which would hold up the rest.
     CheckpointPreparation,
 }
 

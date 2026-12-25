@@ -56,7 +56,7 @@ use super::{PlanBuilder, View, citations, delegation, idle_compaction, queue, ru
 use crate::ids;
 use crate::model::{Command, EffectRequest, Error, EventBody, IdRequest, ProviderFacts, TitleKind};
 
-/// The longest message a provider takes (`PROVIDER_SEND_TURN_MAX_INPUT_CHARS`).
+/// The longest message a provider takes.
 const MAX_INPUT_CHARS: usize = 120_000;
 const WORKSPACE_MISSING_ERROR_CODE: &str = "vanish_workspace_missing";
 pub(super) const WORKSPACE_PREPARATION_INPUT: &str = "Preparing workspace";
@@ -149,7 +149,6 @@ struct Outgoing<'c> {
     active_provider_thread: Option<OrchestrationV2ProviderThread>,
 }
 
-/// Plans the commands [`super::decide`] sends here.
 pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<(), Error> {
     let Command::Client(command) = command else {
         return Ok(());
@@ -440,8 +439,8 @@ fn capabilities<'a>(
         })
 }
 
-/// The session a new provider thread of `instance` runs in: the instance's shared one, or a
-/// new one for the thread (`providerSessionIdFor`).
+/// The session a new provider thread of `instance` runs in: the instance's shared one, or a new one
+/// for the thread.
 pub fn provider_session_id(
     plan: &mut PlanBuilder<'_>,
     instance: &ProviderInstanceId,
@@ -478,8 +477,8 @@ pub fn provider_session_id(
 }
 
 /// The model or effort change a new run brings, measured from the latest run the timeline shows
-/// through its message or its handoff row, so that dividers always chain. `fallback` stands in
-/// when there is none (`modelSwitchSince`).
+/// through its message or its handoff row, so that dividers always chain. `fallback` stands in when
+/// there is none.
 pub fn model_switch_since(
     plan: &PlanBuilder<'_>,
     thread_id: &ThreadId,
@@ -523,8 +522,8 @@ fn is_shown_prompt(item: &OrchestrationV2TurnItem, run: &OrchestrationV2Run) -> 
         && !thread_state::is_compaction_command(&item.text, !item.attachments.is_empty())
 }
 
-/// `{workStartedAt}` of a run a wake or an agent's message starts: the run that started last
-/// keeps the elapsed time going (`wakeWorkStartedAt`).
+/// `{workStartedAt}` of a run a wake or an agent's message starts: the run that started last keeps
+/// the elapsed time going.
 fn command_work_started_at(
     plan: &PlanBuilder<'_>,
     command: &MessageDispatch,
@@ -796,7 +795,7 @@ pub(super) fn ensure_goal_command_supported(
     Err(policy::refused(command_id, command_type, cause))
 }
 
-/// The mode of a message with a delivery intent (`resolveMessageDispatchIntent`).
+/// The mode of a message with a delivery intent.
 fn resolve_intent(
     plan: &PlanBuilder<'_>,
     thread_id: &ThreadId,

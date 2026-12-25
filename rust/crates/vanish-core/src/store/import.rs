@@ -252,7 +252,7 @@ impl Tx<'_> {
         let event = EventMeta::new(event_id, thread_id.clone(), now).event(body);
         let stored = commit::append(self.conn, None, vec![event])?;
         self.record(stored, now)?;
-        crate::read::rebuild_derived(self.conn, std::slice::from_ref(&thread_id), now)?;
+        crate::read::rebuild_derived(self.conn, std::slice::from_ref(&thread_id))?;
         Ok(Imported {
             thread_id,
             created: existing.is_none(),

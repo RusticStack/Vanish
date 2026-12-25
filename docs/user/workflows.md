@@ -23,6 +23,8 @@ Turn on **Workflows** in **Settings → Labs**. The page **Workflows** then has 
 
 A workflow is one `.yaml` file in the folder `workflows` of the [data folder](command-line.md), usually `~/.vanish/workflows`. Write it under **Definitions → New file**, in your own editor, or let an agent write it. Saving loads it. When a file has a mistake, the page names the line, and the last good version stays in use.
 
+A step with an agent can also work on [another of your computers](other-computers.md). Ask an agent to write such a file: it can look up the id that the step needs. The run itself stays on this computer. When the other one cannot be reached as the step begins, the run pauses; once the agent works there, the run waits for it, even if that computer sleeps in between.
+
 A run starts from a trigger in the file, from another workflow, or from an agent: ask one with **Full access** to start it. When a step fails, the run pauses. **Resume** runs only that step again.
 
 ### Example: fix failing tests at night

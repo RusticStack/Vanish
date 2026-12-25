@@ -277,7 +277,7 @@ fn cursor_end(entries: &[Entry], cursor: &Cursor) -> usize {
         .iter()
         .position(|e| e.thread.as_str() == cursor.st && e.id == cursor.si)
     {
-        return at + usize::from(cursor.inclusive);
+        return at;
     }
     // A rewind can hide the row and shift every newer one.
     if let Some(ordinal) = cursor.o {
@@ -386,7 +386,6 @@ pub(crate) fn history_page(
             si: entry.id.clone(),
             p: at as u64,
             o: (entry.shown == Shown::Local).then_some(entry.ordinal),
-            inclusive: false,
         }
         .encode()
     };

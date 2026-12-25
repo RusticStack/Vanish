@@ -1,5 +1,5 @@
-//! Approvals and questions a run waits on, and the cards an agent asks the user with: a secret, a
-//! link to another machine, a move of the thread.
+//! Approvals and questions a run waits on, and the cards an agent asks the user with: for a secret
+//! and for a move of the thread.
 
 use std::fmt::Write as _;
 
@@ -13,7 +13,6 @@ use vanish_contracts::{
     OrchestrationV2ExecutionNode, OrchestrationV2ExecutionNodeStatus as NodeStatus,
     OrchestrationV2HandoffRequestStatus as HandoffStatus,
     OrchestrationV2LatestVisibleMessageSummaryRole as Role,
-    OrchestrationV2LinkRequestStatus as LinkStatus,
     OrchestrationV2PendingRuntimeRequestSummaryKind as RequestKind, OrchestrationV2ProviderFailure,
     OrchestrationV2ProviderFailureClass, OrchestrationV2ProviderSession,
     OrchestrationV2ProviderTurn, OrchestrationV2ProviderTurnStatus as TurnStatus,
@@ -23,12 +22,12 @@ use vanish_contracts::{
     OrchestrationV2RuntimeRequestStatus as RequestStatus,
     OrchestrationV2SecretRequestStatus as SecretStatus, OrchestrationV2TurnItem,
     OrchestrationV2TurnItemError, OrchestrationV2TurnItemHandoffRequest,
-    OrchestrationV2TurnItemLinkRequest, OrchestrationV2TurnItemSecretRequest,
-    OrchestrationV2TurnItemStatus as ItemStatus, OrchestrationV2TurnItemUserInputRequest,
-    OrchestrationV2TurnItemUserMessage, OrchestrationV2UserInputQuestion,
-    OrchestrationV2UserMessageInputIntent, ProviderApprovalDecision as ApprovalDecision,
-    ProviderInteractionMode, ProviderThreadId, ProviderTurnId, ProviderUserInputAnswers, RunId,
-    RuntimeMode, RuntimeRequestId, ThreadId, TurnItemId, UserInputAttachmentAnswerPayload,
+    OrchestrationV2TurnItemSecretRequest, OrchestrationV2TurnItemStatus as ItemStatus,
+    OrchestrationV2TurnItemUserInputRequest, OrchestrationV2TurnItemUserMessage,
+    OrchestrationV2UserInputQuestion, OrchestrationV2UserMessageInputIntent,
+    ProviderApprovalDecision as ApprovalDecision, ProviderInteractionMode, ProviderThreadId,
+    ProviderTurnId, ProviderUserInputAnswers, RunId, RuntimeMode, RuntimeRequestId, ThreadId,
+    TurnItemId, UserInputAttachmentAnswerPayload,
     UserInputAttachmentAnswerPayloadAttachmentsByQuestionIdValueItem as AnswerAttachment, lit,
 };
 
@@ -36,7 +35,7 @@ use super::items::TurnItemExt as _;
 use super::plan::invalid_id;
 use super::queue::disabled_for_project;
 use super::thread_change::{Change, missing_thread, queued_message};
-use super::{PlanBuilder, delegation, messages, policy, thread_state};
+use super::{PlanBuilder, delegation, messages, policy};
 use crate::ids;
 use crate::model::{Command, EffectRequest, Error, EventBody, EventMeta, ServerCommand};
 use crate::store::reads;
@@ -44,7 +43,6 @@ use crate::store::reads;
 const DELIVERY_FAILED: &str = "Vanish could not confirm that your answer reached the agent. If the run stays stuck, stop it and try again.";
 const UNANSWERED: &str = "Answer each question before sending.";
 
-/// Plans the commands [`super::decide`] sends here.
 pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<(), Error> {
     match command {
         Command::Client(command) => match command.as_ref() {
@@ -75,7 +73,6 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
                 ..
             } => record_delivery_failure(plan, command, thread_id, request_id),
             ServerCommand::SecretRequestRecord { .. } => record_secret(plan, command, server),
-            ServerCommand::LinkRequestRecord { .. } => record_link(plan, command, server),
             ServerCommand::HandoffRequestRecord { .. } => record_handoff(plan, command, server),
             _ => Ok(()),
         },
@@ -141,45 +138,6 @@ pub(super) fn cancel(
     )
 }
 
-/// Closes the link cards that still wait for the user. Their agent stopped waiting long ago, so
-/// nobody is woken: stopping, settling or archiving the thread means the user is done with it.
-pub(super) fn close_pending_link_requests(
-    plan: &mut PlanBuilder<'_>,
-    thread_id: &ThreadId,
-) -> Result<(), Error> {
-    for item in plan.decision().view.open_turn_items(thread_id)? {
-        if let OrchestrationV2TurnItem::LinkRequest(item) = item
-            && item.status == ItemStatus::Waiting
-            && item.link_status == LinkStatus::Pending
-        {
-            cancel_link_card(plan, thread_id, *item)?;
-        }
-    }
-    Ok(())
-}
-
-fn cancel_link_card(
-    plan: &mut PlanBuilder<'_>,
-    thread_id: &ThreadId,
-    mut card: OrchestrationV2TurnItemLinkRequest,
-) -> Result<(), Error> {
-    let now = plan.decision().now;
-    card.status = ItemStatus::Cancelled;
-    card.link_status = LinkStatus::Cancelled;
-    card.completed_at = Some(now);
-    card.updated_at = now;
-    let mut meta = plan.meta(thread_id)?;
-    meta.run_id.clone_from(&card.run_id);
-    meta.node_id.clone_from(&card.node_id);
-    plan.push(
-        meta,
-        EventBody::TurnItemUpdated(Box::new(OrchestrationV2TurnItem::LinkRequest(Box::new(
-            card,
-        )))),
-    );
-    Ok(())
-}
-
 fn stored_request(
     plan: &PlanBuilder<'_>,
     thread_id: &ThreadId,
@@ -195,8 +153,7 @@ fn stored_request(
     reads::runtime_request(conn, request_id)
 }
 
-// ---------------------------------------------------------------------------------------------
-// Answers
+// Answers.
 
 /// What the answer to a request needs of the state.
 struct Asked {
@@ -922,8 +879,7 @@ fn record_delivery_failure(
     Ok(())
 }
 
-// ---------------------------------------------------------------------------------------------
-// Cards an agent asks the user with
+// Cards an agent asks the user with.
 
 /// Where a card sits. An update keeps where it was asked, also after the run restarted.
 struct Place {
@@ -1210,172 +1166,4 @@ fn record_handoff(
         &run,
         OrchestrationV2TurnItem::HandoffRequest(Box::new(card)),
     )
-}
-
-/// The card for a link an agent asked the user to make. The pairing code goes straight to the
-/// link and never through here.
-fn record_link(
-    plan: &mut PlanBuilder<'_>,
-    command: &Command,
-    record: &ServerCommand,
-) -> Result<(), Error> {
-    let ServerCommand::LinkRequestRecord {
-        thread_id,
-        run_id,
-        node_id,
-        turn_item_id,
-        url,
-        reason,
-        environment_id,
-        label,
-        hint,
-        requested_access,
-        link_status,
-        linked_environment_id,
-        linked_label,
-        linked_access,
-        failure,
-        answering_turn_item_ids,
-        wake,
-        ..
-    } = record
-    else {
-        return Ok(());
-    };
-    let view = plan.decision().view;
-    let (run, existing) = asked_card(
-        plan,
-        command,
-        (thread_id, run_id, node_id, turn_item_id),
-        ("link_request", "link request"),
-    )?;
-    // An answer may land long after the run ended, and the link it reports is already made.
-    if existing.is_none()
-        && (!thread_state::is_active_run(&run) || view.stop_reached(thread_id, run_id)?)
-    {
-        return Err(refuse(command, format!("Run {run_id} is not active.")));
-    }
-    let pending = *link_status == LinkStatus::Pending;
-    if let Some(OrchestrationV2TurnItem::LinkRequest(card)) = &existing
-        && (pending || card.link_status != LinkStatus::Pending)
-    {
-        let card = OrchestrationV2TurnItem::LinkRequest(card.clone());
-        return push_card(plan, thread_id, &run, card);
-    }
-    let now = plan.decision().now;
-    let place = Place::of(plan, thread_id, &run, node_id, existing.as_ref())?;
-    let ordinal = place.ordinal;
-    let card = OrchestrationV2TurnItemLinkRequest {
-        deferred_work: None,
-        tool_non_execution_kind: None,
-        tool_surface: None,
-        tool_icon: None,
-        tool_source: None,
-        id: turn_item_id.clone(),
-        thread_id: thread_id.clone(),
-        run_id: Some(run_id.clone()),
-        node_id: place.node_id,
-        provider_thread_id: place.provider_thread_id,
-        provider_turn_id: place.provider_turn_id,
-        native_item_ref: None,
-        parent_item_id: None,
-        ordinal,
-        status: match link_status {
-            LinkStatus::Pending => ItemStatus::Waiting,
-            LinkStatus::Linked => ItemStatus::Completed,
-            LinkStatus::Failed => ItemStatus::Failed,
-            _ => ItemStatus::Cancelled,
-        },
-        title: Some(
-            label
-                .as_ref()
-                .or(url.as_ref())
-                .map_or("Link an environment", String::as_str)
-                .to_owned(),
-        ),
-        started_at: place.started_at,
-        completed_at: (!pending).then_some(now),
-        updated_at: now,
-        r#type: lit::LinkRequest,
-        url: url.clone(),
-        reason: reason.clone(),
-        environment_id: environment_id.clone(),
-        label: label.clone(),
-        hint: hint.clone(),
-        requested_access: *requested_access,
-        link_status: *link_status,
-        linked_environment_id: linked_environment_id.clone(),
-        linked_label: linked_label.clone(),
-        linked_access: *linked_access,
-        failure: failure.clone(),
-    };
-    let linked = *link_status == LinkStatus::Linked;
-    if linked {
-        unsnooze(plan, thread_id)?;
-    }
-    push_card(
-        plan,
-        thread_id,
-        &run,
-        OrchestrationV2TurnItem::LinkRequest(Box::new(card.clone())),
-    )?;
-    if linked {
-        // The link answers the older cards that asked for the same machine and access. They end
-        // without waking anyone: the agent hears of this link. A card that is being answered
-        // stays open for its own answer to end.
-        let answering = answering_turn_item_ids.as_deref().unwrap_or_default();
-        for item in view.open_turn_items(thread_id)? {
-            if let OrchestrationV2TurnItem::LinkRequest(older) = item
-                && older.link_status == LinkStatus::Pending
-                && older.ordinal < ordinal
-                && !answering.contains(&older.id)
-                && asked_for_linked_machine(&older, &card)
-            {
-                cancel_link_card(plan, thread_id, *older)?;
-            }
-        }
-    }
-    // The agent asked without waiting, so the answer that closes the card reaches it as a
-    // notification. A closed thread is never woken.
-    let Some(wake) = wake else {
-        return Ok(());
-    };
-    let open = plan
-        .thread(thread_id)?
-        .is_some_and(|thread| thread.archived_at.is_none() && thread.deleted_at.is_none());
-    if !open {
-        return Ok(());
-    }
-    let mut message = queued_message(
-        command.command_id(),
-        thread_id,
-        wake.message_id.clone(),
-        wake.text.clone(),
-    );
-    let mut notification = wake.notification.clone();
-    notification.source_run_id = Some(run.id);
-    message.notification = Some(notification);
-    messages::send(plan, &message, false)
-}
-
-fn asked_for_linked_machine(
-    older: &OrchestrationV2TurnItemLinkRequest,
-    linked: &OrchestrationV2TurnItemLinkRequest,
-) -> bool {
-    if older.requested_access != linked.requested_access {
-        return false;
-    }
-    if older.environment_id.is_some() {
-        return older.environment_id == linked.linked_environment_id;
-    }
-    if older.url.is_some() {
-        return older.url == linked.url;
-    }
-    let normal = |text: &Option<String>| {
-        text.as_deref()
-            .map(|text| text.trim().to_lowercase())
-            .unwrap_or_default()
-    };
-    let hint = normal(&older.hint);
-    !hint.is_empty() && hint == normal(&linked.hint) && hint == normal(&linked.linked_label)
 }

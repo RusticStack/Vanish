@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use vanish_contracts::{DateTimeUtc, ThreadId};
+use vanish_contracts::ThreadId;
 use vanish_db::rusqlite::{Connection, params};
 
 use super::{outbox, rows};
@@ -122,16 +122,6 @@ pub(super) fn records(conn: &Connection, records: &Records) -> Result<Vec<Thread
         outbox::insert(conn, effect)?;
     }
     Ok(threads.into_iter().collect())
-}
-
-/// The newest time any of these threads changed: the clock a load without one goes by.
-pub(super) fn newest(records: &Records) -> DateTimeUtc {
-    records
-        .threads
-        .iter()
-        .map(|thread| thread.updated_at)
-        .max_by_key(|at| at.epoch_millis())
-        .unwrap_or_default()
 }
 
 fn thread_of(

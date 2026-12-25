@@ -55,7 +55,6 @@ fn was_not_accepted(error: &IntakeError) -> bool {
                 | Error::ProviderAdapter { .. }
                 | Error::CommandPreviouslyRejected { .. }
                 | Error::CommandIdConflict { .. }
-                | Error::CommandTypeConflict { .. }
                 | Error::SubagentThreadReadOnly { .. }
                 | Error::ThreadMoved { .. }
                 | Error::ThreadAboveModeLimit { .. }

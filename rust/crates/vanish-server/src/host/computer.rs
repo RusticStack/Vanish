@@ -1,7 +1,6 @@
 //! What the sessions ask of the computer: servers agents left running, the network, and why an
 //! agent died.
 
-use std::collections::HashSet;
 use std::net::IpAddr;
 #[cfg(target_os = "linux")]
 use std::sync::Arc;
@@ -32,11 +31,12 @@ impl CommandStops for Stops {
 }
 
 impl Machine for Computer {
-    fn has_agent_server<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, bool> {
-        Box::pin(async move {
-            let threads = HashSet::from([thread_id.clone()]);
-            self.servers.has_agent_server(&threads).await
-        })
+    fn has_agent_server<'a>(
+        &'a self,
+        thread_id: &'a ThreadId,
+        processes: Vec<u32>,
+    ) -> BoxFuture<'a, bool> {
+        Box::pin(self.servers.has_agent_server(thread_id, processes))
     }
 
     #[cfg(target_os = "linux")]

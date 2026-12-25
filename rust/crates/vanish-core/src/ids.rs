@@ -104,7 +104,7 @@ pub(crate) fn instance_scoped(instance: &ProviderInstanceId, native_id: &str) ->
     )
 }
 
-/// `joinId`: the prefix and the encoded parts, separated by colons.
+/// The prefix and the encoded parts, separated by colons.
 fn join(prefix: &str, parts: &[&str]) -> String {
     let mut id = prefix.to_owned();
     for part in parts {
@@ -145,17 +145,6 @@ impl IdSource for RandomIds {
                 command_name,
             } => random("command", &["fixture", fixture_name, command_name]),
             IdRequest::Event => format!("event:{}", self.uuid_v7()),
-            IdRequest::RawEvent {
-                provider_session_id,
-                method,
-            } => {
-                let mut parts = vec!["provider-session", provider_session_id.as_str()];
-                if let Some(method) = method {
-                    parts.extend(["method", method]);
-                }
-                random("raw-event", &parts)
-            }
-            IdRequest::Project { fixture_name } => random("project", &["fixture", fixture_name]),
             // `randomUUID()`: a thread taken out of a group never rejoins the ones left there.
             IdRequest::ThreadGroup => uuid_v4(),
             IdRequest::Thread {
@@ -277,18 +266,6 @@ fn native_thread(
     join(prefix, &parts)
 }
 
-#[must_use]
-pub fn thread_from_provider_thread(
-    driver: &ProviderDriverKind,
-    provider_instance_id: Option<&ProviderInstanceId>,
-    native_thread_id: &str,
-) -> ThreadId {
-    id!(
-        ThreadId,
-        native_thread("thread", driver, provider_instance_id, native_thread_id)
-    )
-}
-
 /// Hashed: agents quote these ids back to tools.
 #[must_use]
 pub fn subagent_thread(
@@ -304,7 +281,7 @@ pub fn subagent_thread(
     id!(ThreadId, id)
 }
 
-/// `derive.providerSession`.
+/// The one session that all threads of the instance share.
 #[must_use]
 pub fn shared_provider_session(provider_instance_id: &ProviderInstanceId) -> ProviderSessionId {
     id!(
@@ -455,20 +432,6 @@ pub fn provider_thread(
 }
 
 #[must_use]
-pub fn reimported_provider_thread(
-    provider_thread_id: &ProviderThreadId,
-    thread_id: &ThreadId,
-) -> ProviderThreadId {
-    id!(
-        ProviderThreadId,
-        join(
-            "provider-thread",
-            &["reimport", thread_id.as_str(), provider_thread_id.as_str()]
-        )
-    )
-}
-
-#[must_use]
 pub fn provider_turn(driver: &ProviderDriverKind, native_turn_id: &str) -> ProviderTurnId {
     id!(
         ProviderTurnId,
@@ -536,7 +499,7 @@ mod tests {
             "run:thread:thread%3Aa%20b%2F%C3%A7:ordinal:2"
         );
         assert_eq!(
-            thread_from_provider_thread(&driver, Some(&instance), "n'1").as_str(),
+            native_thread("thread", &driver, Some(&instance), "n'1"),
             "thread:provider:codex:provider-instance:codex:native-thread:n'1"
         );
     }

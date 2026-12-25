@@ -18,6 +18,7 @@ pub(crate) mod records;
 pub(crate) mod secret_requests;
 pub(crate) mod settling;
 pub(crate) mod source;
+pub(crate) mod steps_elsewhere;
 pub(crate) mod task_folders;
 pub(crate) mod terminals;
 pub(crate) mod texts;

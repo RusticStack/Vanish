@@ -255,7 +255,7 @@ impl Tx<'_> {
     /// Fills the derived tables too.
     pub fn load(&mut self, records: &Records) -> Result<(), Error> {
         let threads = load::records(self.conn, records)?;
-        crate::read::rebuild_derived(self.conn, &threads, load::newest(records))?;
+        crate::read::rebuild_derived(self.conn, &threads)?;
         Ok(())
     }
 }

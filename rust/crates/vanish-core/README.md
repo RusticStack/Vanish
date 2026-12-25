@@ -12,7 +12,8 @@ A command takes this way: `dispatch` checks its receipt, takes the thread's lock
 - `model` holds the shared types: commands, events, effects, `Facts`, errors with the tag and
   message clients know, the provider traits. Contract types are used as they are.
 - `testing` (feature `testing`) reads the recordings in `tests/fixtures` into the crate's types and
-  compares a result with its recording (`compare`, `diff`).
+  compares a result with its recording (`compare`, `diff`). `folder()` gives a test its folder and
+  deletes it when the test's thread ends.
 - A commit calls `read::apply_derived` and `streams::attention::record`, so what lists and the
   notifications need is written with the events and never computed later.
 
@@ -25,9 +26,10 @@ one idle deadline.
 
 **When an idle session closes.** After its provider's idle time (Codex: 2 minutes, 8 while a client
 shows the thread, ended early by a new sign-in). It stays open while a turn, background work or a
-detached command runs, while a server the agent left behind listens on a port (Linux only: on
-Windows nothing leads from a detached server back to its chat), and for up to 4 hours while a
-parent agent still waits for its result. A delegated thread whose result was delivered is archived
+detached command runs, while a server the agent left behind listens on a port, and for up to 4
+hours while a parent agent still waits for its result. On Windows only the job object of the
+agent's program tells whose such a server is: the chats of a Codex account share one app-server, so
+there it keeps all of them open. A delegated thread whose result was delivered is archived
 at the provider as it closes, so that the vendor's own programs do not list it. On Linux an idle
 session whose network is gone (its card was unplugged, or a tunnel came up or went down) is closed
 before the next turn, because its connection would hang.
@@ -78,7 +80,7 @@ only threads with unfinished work, one transaction each, and a second run change
 
 | What the crash left | What brings it right |
 |---|---|
-| Run preparing or starting, prompt never sent | An agent's or a scheduled prompt is sent (again). A prompt the user wrote goes back to the queue, which is held until the user looks at it; only a first prompt that a planned restart held up for less than 5 minutes is sent by itself. Three resends that a restart cut are the limit |
+| Run preparing or starting, prompt never sent | An agent's or a scheduled prompt, or that of a workflow step, is sent (again). A prompt the user wrote goes back to the queue, which is held until the user looks at it; only a first prompt that a planned restart held up for less than 5 minutes is sent by itself. Three resends that a restart cut are the limit |
 | The same, but the app itself wrote it (a child's result, a notification, "continue"), or an agent wrote it and the thread is archived or snoozed, or a stop was asked for, or the provider may have seen the prompt | Cancelled. A child's result and a "continue" are made again |
 | Worktree that was being made | The run ends as interrupted and can be tried again |
 | Run running, but the provider never took the prompt | As if it had not started: see above |
@@ -234,9 +236,9 @@ index, so the thread list is read, not computed.
 
 `streams::CoreStreams` is a `vanish_rpc::Service`: forward the tags in `CoreStreams::METHODS` to it
 and use its `pacing`. It answers the subscriptions (shell, thread, command output, prompt
-suggestion, attention) and the reads that answer once (projection, one item, search, older settled,
-archived, family, titles). `Live` is the same `Arc` the provider sessions write into. The HTTP
-history page is `read::history_page`, errors have the tags clients know.
+suggestion, attention) and the reads that answer once (projection, one item, search, archived,
+family, titles). `Live` is the same `Arc` the provider sessions write into. The HTTP history page
+is `read::history_page`, errors have the tags clients know.
 
 Nothing runs for a thread nobody looks at: no task, no timer, no memory. A subscription reads the
 table it needs and then follows the publications of the store; one that falls more than 1,000
@@ -255,7 +257,6 @@ Differences from the original:
 - A shell snapshot's sequence may be higher than the original's for the same rows.
 - Find matches what a chat shows, except labels of file links, skill names and themed images
   beyond bare paths.
-- `searchThreads` does not return rows of older settled threads: no client leaves them out.
 - Pruning events must write `meta.events_pruned_through`, or a resume over pruned events replays
   too little.
 

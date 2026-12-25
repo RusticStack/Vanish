@@ -5,10 +5,8 @@ use std::rc::Rc;
 
 use vanish_contracts::{
     EventId, MessageId, NodeId, OrchestrationV2AppThread, OrchestrationV2ContextTransfer,
-    OrchestrationV2ConversationMessage, OrchestrationV2ExecutionNode,
-    OrchestrationV2ProviderThread, OrchestrationV2Run, OrchestrationV2RunAttempt,
-    OrchestrationV2RuntimeRequest, OrchestrationV2Subagent, OrchestrationV2TurnItem,
-    ProviderDriverKind, ProviderInstanceId, RunId, ThreadId,
+    OrchestrationV2ConversationMessage, OrchestrationV2ProviderThread, OrchestrationV2Run,
+    OrchestrationV2Subagent, ProviderDriverKind, ProviderInstanceId, RunId, ThreadId,
 };
 
 use super::Decision;
@@ -128,13 +126,6 @@ impl<'a> PlanBuilder<'a> {
         self.plan.events.push(meta.event(body));
     }
 
-    /// An event with only the shared fields of its thread.
-    pub fn emit(&mut self, thread_id: &ThreadId, body: EventBody) -> Result<(), Error> {
-        let meta = self.meta(thread_id)?;
-        self.push(meta, body);
-        Ok(())
-    }
-
     pub fn push_effect(&mut self, effect: PendingEffect) {
         self.plan.effects.push(effect);
     }
@@ -228,12 +219,8 @@ impl<'a> PlanBuilder<'a> {
     }
 
     planned!(runs: OrchestrationV2Run, runs, RunCreated | RunUpdated);
-    planned!(run_attempts: OrchestrationV2RunAttempt, run_attempts, RunAttemptCreated | RunAttemptUpdated);
-    planned!(nodes: OrchestrationV2ExecutionNode, nodes, NodeUpdated);
     planned!(subagents: OrchestrationV2Subagent, subagents, SubagentUpdated);
     planned!(provider_threads: OrchestrationV2ProviderThread, provider_threads, ProviderThreadUpdated);
-    planned!(runtime_requests: OrchestrationV2RuntimeRequest, runtime_requests, RuntimeRequestUpdated);
-    planned!(messages: OrchestrationV2ConversationMessage, messages, MessageUpdated);
     /// [`View::run_window`](super::View::run_window) with the planned runs.
     pub fn run_window(
         &self,
@@ -303,20 +290,6 @@ impl<'a> PlanBuilder<'a> {
         self.plan.cancel_effects = mark.2;
     }
 
-    /// Every turn item of the thread with the planned ones. Loads the whole thread.
-    pub fn turn_items(&self, thread_id: &ThreadId) -> Result<Vec<OrchestrationV2TurnItem>, Error> {
-        let stored = self.decision.view.turn_items(thread_id)?;
-        Ok(overlay(
-            &stored,
-            self.plan.events.iter().filter_map(|event| match event {
-                DomainEvent::TurnItemUpdated(event) if event.thread_id == *thread_id => {
-                    Some(event.payload.clone())
-                }
-                _ => None,
-            }),
-            |a, b| a.item_id() == b.item_id(),
-        ))
-    }
     planned!(
         context_transfers: OrchestrationV2ContextTransfer,
         context_transfers,

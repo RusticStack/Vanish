@@ -484,7 +484,7 @@ fn sync_status(
 }
 
 /// Writes settled delivery states and, when no wake is outstanding, reserves one for the tasks
-/// still pending (`settleDelegatedCompletionTasks`).
+/// still pending.
 fn settle_tasks(
     plan: &mut PlanBuilder<'_>,
     parent: &OrchestrationV2AppThread,
@@ -760,8 +760,8 @@ pub(super) fn reopen_unread(
     Ok(())
 }
 
-/// A finished delegate otherwise keeps its provider process until the idle timeout
-/// (`releaseFinishedDelegateSessions`). A follow-up that came meanwhile keeps the process too.
+/// A finished delegate otherwise keeps its provider process until the idle timeout. A follow-up
+/// that came meanwhile keeps the process too.
 pub(super) fn release_sessions(
     plan: &mut PlanBuilder<'_>,
     command_id: &CommandId,

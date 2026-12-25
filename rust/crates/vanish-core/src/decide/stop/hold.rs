@@ -1,5 +1,5 @@
-//! Stop leaves the thread held: its queue, its delegated work, its watches and its pending link
-//! cards (`holdStoppedThread`), and `thread.stop`.
+//! `thread.stop`, and how a stop leaves the thread held: its queue, its delegated work and its
+//! watches.
 
 use std::collections::{HashMap, HashSet};
 
@@ -7,9 +7,8 @@ use vanish_contracts::{
     CommandId, DateTimeUtc, OrchestrationV2CommandThreadStop,
     OrchestrationV2DelegatedCompletionCohortDisposition as Disposition,
     OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, OrchestrationV2LimitRecovery,
-    OrchestrationV2LinkRequestStatus as LinkStatus, OrchestrationV2ProviderFailureClass,
-    OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus, OrchestrationV2Subagent,
-    OrchestrationV2SubagentOrigin, OrchestrationV2TurnItem,
+    OrchestrationV2ProviderFailureClass, OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus,
+    OrchestrationV2Subagent, OrchestrationV2SubagentOrigin, OrchestrationV2TurnItem,
     OrchestrationV2TurnItemRunInterruptRequest, OrchestrationV2TurnItemStatus as ItemStatus, RunId,
     lit,
 };
@@ -213,8 +212,8 @@ pub(super) fn thread_stop(
     Ok(())
 }
 
-/// `holdStoppedThread`. `runs` are the runs of [`interrupt::stop_runs`]; `interrupted` is the run
-/// a `run.interrupt` stops.
+/// `runs` are the runs of [`interrupt::stop_runs`]; `interrupted` is the run a `run.interrupt`
+/// stops.
 pub(super) fn hold_thread(
     plan: &mut PlanBuilder<'_>,
     stop: &Stop<'_>,
@@ -308,7 +307,7 @@ pub(super) fn hold_thread(
             },
         )?;
     }
-    cancel_link_requests(plan, thread_id, now)
+    Ok(())
 }
 
 /// A usage limit the thread waits out no longer resumes it.
@@ -405,35 +404,4 @@ fn stop_watches(
         &updated,
         Some(&instance),
     )
-}
-
-fn cancel_link_requests(
-    plan: &mut PlanBuilder<'_>,
-    thread_id: &vanish_contracts::ThreadId,
-    now: DateTimeUtc,
-) -> Result<(), Error> {
-    for item in interrupt::open_items(plan, thread_id, &["link_request"])? {
-        let OrchestrationV2TurnItem::LinkRequest(mut card) = item else {
-            continue;
-        };
-        if card.status != ItemStatus::Waiting || card.link_status != LinkStatus::Pending {
-            continue;
-        }
-        card.status = ItemStatus::Cancelled;
-        card.link_status = LinkStatus::Cancelled;
-        card.completed_at = Some(now);
-        card.updated_at = now;
-        let mut meta = plan.meta(thread_id)?;
-        if let Some(run_id) = &card.run_id {
-            meta = meta.run(run_id);
-        }
-        if let Some(node_id) = &card.node_id {
-            meta = meta.node(node_id);
-        }
-        plan.push(
-            meta,
-            EventBody::TurnItemUpdated(Box::new(OrchestrationV2TurnItem::LinkRequest(card))),
-        );
-    }
-    Ok(())
 }

@@ -110,10 +110,11 @@ pub struct AgentStart {
     pub key: String,
     pub title: String,
     pub brief: String,
+    /// The id of the other computer to run on, or of this one.
+    pub environment: Option<String>,
     /// Continue this thread; the fields below it are then empty.
     pub thread_id: Option<ThreadId>,
     pub project: Option<String>,
-    pub environment: Option<String>,
     pub model: Option<Value>,
     pub workspace: Option<Value>,
     pub runtime_mode: Option<String>,
@@ -136,10 +137,11 @@ pub struct AgentOrigin {
 pub struct AgentTurn {
     pub thread_id: String,
     pub turn_id: String,
+    /// `None` for this computer.
     pub environment_id: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum AgentEnd {
     /// `output` is what the agent submitted, if anything; `reply` its last message.
     Completed {

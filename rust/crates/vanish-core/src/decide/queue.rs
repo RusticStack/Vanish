@@ -8,13 +8,12 @@ pub(crate) mod start;
 use std::collections::HashMap;
 
 use vanish_contracts::{
-    MessageId, OrchestrationV2AppThread, OrchestrationV2ConversationMessage,
-    OrchestrationV2ExecutionNode, OrchestrationV2ExecutionNodeStatus, OrchestrationV2Run,
-    OrchestrationV2RunAttempt, OrchestrationV2RunAttemptStatus, OrchestrationV2RunStatus, RunId,
-    ThreadId,
+    MessageId, OrchestrationV2ConversationMessage, OrchestrationV2ExecutionNode,
+    OrchestrationV2ExecutionNodeStatus, OrchestrationV2Run, OrchestrationV2RunAttempt,
+    OrchestrationV2RunAttemptStatus, OrchestrationV2RunStatus, RunId, ThreadId,
 };
 
-use super::{PlanBuilder, pull_requests};
+use super::PlanBuilder;
 use crate::model::{Error, EventBody};
 
 pub(super) use commands::decide;
@@ -130,28 +129,6 @@ pub fn queued_runs_in_delivery_order<'a>(
         ordered.extend(waiting[lane].pop_front());
     }
     ordered
-}
-
-/// The queued run that starts next, when the queue is not held. `messages` must hold the
-/// messages of the queued runs and every message with a notification.
-#[must_use]
-pub fn next_queued_run<'a>(
-    thread: &OrchestrationV2AppThread,
-    runs: &'a [OrchestrationV2Run],
-    messages: &[OrchestrationV2ConversationMessage],
-) -> Option<&'a OrchestrationV2Run> {
-    queued_runs_in_delivery_order(runs, messages)
-        .into_iter()
-        .find(|run| {
-            run.queue_held != Some(true)
-                && !pull_requests::wake_awaits_read(
-                    thread,
-                    messages,
-                    messages
-                        .iter()
-                        .find(|message| message.id == run.user_message_id),
-                )
-        })
 }
 
 /// Adds the events that cancel a queued run and what was made for it.

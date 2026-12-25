@@ -25,7 +25,7 @@ pub(super) struct Stop<'c> {
     pub stopped_by: Option<&'c OrchestrationV2ThreadReference>,
 }
 
-/// The run a queued command goes ahead of (`stopRunForQueuedCommand`).
+/// The run a queued command goes ahead of.
 pub(super) struct QueuedStop<'c> {
     pub command_id: &'c CommandId,
     pub thread_id: &'c ThreadId,
@@ -89,7 +89,6 @@ pub(super) fn stop_for_queued_command(
     Ok(())
 }
 
-/// Plans the commands [`super::decide`] sends here.
 pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<(), Error> {
     match command {
         Command::Client(command) => match command.as_ref() {

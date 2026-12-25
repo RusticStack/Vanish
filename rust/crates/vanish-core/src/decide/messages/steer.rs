@@ -1,5 +1,5 @@
-//! A message that joins the running turn, or restarts it (`dispatchSteerIntoRun`). Promoting a
-//! queued message to a steer comes here too.
+//! A message that joins the running turn, or restarts it. Promoting a queued message to a steer
+//! comes here too.
 
 use std::collections::BTreeSet;
 

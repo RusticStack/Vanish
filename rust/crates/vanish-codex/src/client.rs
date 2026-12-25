@@ -13,7 +13,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{Notify, mpsc};
-use vanish_terminal::process::OwnedChild;
+use vanish_terminal::process::{Members, OwnedChild};
 
 use crate::error::Error;
 use crate::event::{Decision, Event};
@@ -87,6 +87,7 @@ impl State {
 
 struct Shared {
     rpc: Rpc,
+    members: Members,
     state: Arc<State>,
     version: Option<String>,
 }
@@ -289,8 +290,9 @@ impl Codex {
         let stdin = child.stdin.take().ok_or_else(missing)?;
         let stdout = child.stdout.take().ok_or_else(missing)?;
         let stderr = child.stderr.take().ok_or_else(missing)?;
+        let members = program.members();
         let process = Process::new(program, stderr);
-        Self::start(stdout, stdin, Some(process)).await
+        Self::start(stdout, stdin, Some(process), members).await
     }
 
     /// Completes the handshake over streams the caller owns.
@@ -303,13 +305,14 @@ impl Codex {
         R: AsyncRead + Send + Unpin + 'static,
         W: AsyncWrite + Send + Unpin + 'static,
     {
-        Self::start(reader, writer, None).await
+        Self::start(reader, writer, None, Members::default()).await
     }
 
     async fn start<R, W>(
         reader: R,
         writer: W,
         process: Option<Process>,
+        members: Members,
     ) -> Result<(Self, Events), Error>
     where
         R: AsyncRead + Send + Unpin + 'static,
@@ -349,6 +352,7 @@ impl Codex {
         });
         let shared = Arc::new(Shared {
             rpc,
+            members,
             state: Arc::clone(&state),
             version,
         });
@@ -365,6 +369,12 @@ impl Codex {
 
     pub fn version(&self) -> Option<&str> {
         self.0.version.as_deref()
+    }
+
+    /// The processes of the app-server, see [`Members::pids`].
+    #[must_use]
+    pub fn processes(&self) -> Vec<u32> {
+        self.0.members.pids()
     }
 
     async fn call<T: DeserializeOwned>(

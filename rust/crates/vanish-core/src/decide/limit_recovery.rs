@@ -74,7 +74,7 @@ fn body<T: serde::de::DeserializeOwned>(
     Ok(found)
 }
 
-/// The run that ran last (`latestExecutedRun`), read without the thread's whole history.
+/// The run that ran last, read without the thread's whole history.
 pub(crate) fn latest_executed_run(
     conn: &Connection,
     thread_id: &ThreadId,
@@ -144,7 +144,7 @@ fn run_limit(conn: &Connection, run: &OrchestrationV2Run) -> Result<Option<RunLi
     }))
 }
 
-/// A newer error of the thread's session replaces the run's failure (`threadErrorSummary`).
+/// A newer error of the thread's session replaces the run's failure.
 fn session_error(
     conn: &Connection,
     thread: &OrchestrationV2AppThread,
@@ -169,7 +169,7 @@ pub(crate) fn shows_limit(
     Ok(session_error(conn, thread)?.is_none_or(|error| error == limit.message))
 }
 
-/// A run a refused continuation retried that was itself one (`refusedSourceOf`).
+/// A run a refused continuation retried that was itself one.
 fn refused_source(
     conn: &Connection,
     thread_id: &ThreadId,
@@ -219,7 +219,7 @@ fn asks(conn: &Connection, thread_id: &ThreadId) -> Result<bool, Error> {
         .is_some())
 }
 
-/// The thread as a candidate of the recovery (`getLimitRecoveryCandidates`), if it is one.
+/// The thread as a candidate of the recovery, if it is one.
 pub(crate) fn candidate(
     conn: &Connection,
     thread_id: &ThreadId,
@@ -333,7 +333,7 @@ const ARMED: &str =
 const UNDATED_LIMIT_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
 /// The thread, the run a usage limit stopped last and the limit's reset, while the limit still
-/// holds (`getLimitRecoveryCandidates` with `activeLimitsOnly`).
+/// holds.
 pub(crate) fn active_limit(
     conn: &Connection,
     thread_id: &ThreadId,
@@ -378,7 +378,7 @@ pub(crate) fn limited_threads(conn: &Connection) -> Result<Vec<ThreadId>, Error>
         .collect())
 }
 
-/// The command a candidate calls for now (`limitRecoveryCommand`).
+/// The command a candidate calls for now.
 pub(crate) fn step(
     candidate: &Candidate,
     auto_resume: bool,
@@ -446,7 +446,7 @@ pub(crate) fn step(
     })
 }
 
-/// The next reset or snooze end an armed resume waits for (`getLimitRecoveryWakeAt`).
+/// The next reset or snooze end an armed resume waits for.
 pub(crate) fn wake_at(conn: &Connection, now: DateTimeUtc) -> Result<Option<DateTimeUtc>, Error> {
     let mut statement = conn.prepare_cached(ARMED)?;
     let mut rows = statement.query([])?;
@@ -465,7 +465,7 @@ pub(crate) fn wake_at(conn: &Connection, now: DateTimeUtc) -> Result<Option<Date
     Ok(wake)
 }
 
-/// The reset a failed run's notice shows (`usageLimitNoticeResetAt`).
+/// The reset a failed run's notice shows.
 fn notice_reset_at<'a>(
     run_id: &RunId,
     reset_at: Option<&'a str>,

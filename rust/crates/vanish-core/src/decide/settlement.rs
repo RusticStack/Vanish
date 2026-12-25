@@ -29,7 +29,6 @@ use crate::store::reads;
 /// cancel a wake that was about to start.
 const QUEUED_TURN_START_GRACE: Duration = Duration::from_secs(2 * 60);
 
-/// Plans the commands [`super::decide`] sends here.
 pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<(), Error> {
     let Command::Client(client) = command else {
         return Ok(());
@@ -261,7 +260,6 @@ fn settle(
         ThreadEvent::ThreadSettled,
         settled(&change.thread, settled_at, now),
     )?;
-    requests::close_pending_link_requests(plan, thread_id)?;
     change.detach(plan, &sessions, "Thread settled.", false)
 }
 
@@ -392,7 +390,7 @@ fn delegate_command_holds(
     Ok(command && decision.now.epoch_millis() < deadline)
 }
 
-/// `thread.auto-settle`: what the sweep saw may have changed, so everything is checked again.
+/// `thread.auto-settle`: what its sender saw may have changed, so everything is checked again.
 fn auto_settle(
     plan: &mut PlanBuilder<'_>,
     mut change: Change,

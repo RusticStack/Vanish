@@ -21,9 +21,9 @@ pub(crate) mod wire;
 
 use indexmap::IndexSet;
 use vanish_contracts::{
-    ApplicationProjectEvent, DateTimeUtc, OrchestrationV2SearchThreadInput,
-    OrchestrationV2SearchThreadResult, OrchestrationV2SearchThreadsResult,
-    OrchestrationV2ThreadHistoryPage, OrchestrationV2ThreadProjection, OrchestrationV2ThreadShell,
+    ApplicationProjectEvent, OrchestrationV2SearchThreadInput, OrchestrationV2SearchThreadResult,
+    OrchestrationV2SearchThreadsResult, OrchestrationV2ThreadHistoryPage,
+    OrchestrationV2ThreadProjection, OrchestrationV2ThreadShell,
     OrchestrationV2ThreadShellSnapshot, OrchestrationV2ThreadStreamItemSnapshot, ProjectId,
     ThreadId, lit,
 };
@@ -32,7 +32,6 @@ use vanish_db::rusqlite::Connection;
 use crate::model::{DomainEvent, Error, EventExt as _, StoredEvent};
 pub use rows::ItemCounts;
 pub(crate) use shell::is_unattended;
-pub use snapshot::RepositoryIdentities;
 pub use text::without_webhook_token;
 pub use timeline::{TimelinePage, TimelineQuery};
 
@@ -54,23 +53,6 @@ pub fn shell_snapshot(conn: &Connection) -> Result<OrchestrationV2ThreadShellSna
 
 /// The whole of one thread, as `orchestration.getThreadProjection` answers, or `None` if there is
 /// no such thread.
-///
-/// # Errors
-///
-/// A stored record that cannot be read.
-pub fn thread_projection(
-    conn: &Connection,
-    thread_id: &ThreadId,
-) -> Result<Option<OrchestrationV2ThreadProjection>, Error> {
-    Ok(
-        projection::full(conn, thread_id)?.map(|(mut value, items)| {
-            value.turn_items = items.into_iter().map(items::into_projection).collect();
-            value
-        }),
-    )
-}
-
-/// The same with each item cut down to what travels to a client.
 ///
 /// # Errors
 ///
@@ -117,7 +99,7 @@ pub fn bounded_snapshot_of(
 ) -> Result<Option<OrchestrationV2ThreadStreamItemSnapshot>, Error> {
     let limits = window::Limits {
         row_limit,
-        user_turns: Some(user_turns),
+        user_turns,
         prune_messages,
     };
     let Some((value, items)) = window::read(conn, thread_id, limits)? else {
@@ -179,7 +161,7 @@ pub fn search_thread(
 
 pub use lists::{active_threads, list_threads};
 
-/// The best message of each chat that matches, best chats first (`ThreadSearch.search`).
+/// The best message of each chat that matches, best chats first.
 ///
 /// # Errors
 ///
@@ -198,7 +180,7 @@ pub fn search_threads(
     message_search::search(conn, query, limit, projects, now)
 }
 
-/// [`RepositoryIdentities`] as a subscription holds it.
+/// [`snapshot::RepositoryIdentities`] as a subscription holds it.
 pub(crate) type Identities =
     dyn Fn(&str) -> Option<vanish_contracts::RepositoryIdentity> + Send + Sync;
 
@@ -342,7 +324,6 @@ pub fn apply_derived(
     conn: &Connection,
     events: &[StoredEvent],
     counts: &ItemCounts,
-    _now: DateTimeUtc,
 ) -> Result<(), Error> {
     let mut threads = IndexSet::new();
     for stored in events {
@@ -386,11 +367,7 @@ pub(crate) fn count_items_again(conn: &Connection, thread_id: &ThreadId) -> Resu
 /// # Errors
 ///
 /// A stored record that cannot be read, or a failed write.
-pub fn rebuild_derived(
-    conn: &Connection,
-    thread_ids: &[ThreadId],
-    _now: DateTimeUtc,
-) -> Result<(), Error> {
+pub fn rebuild_derived(conn: &Connection, thread_ids: &[ThreadId]) -> Result<(), Error> {
     for thread_id in thread_ids {
         search::index_thread(conn, thread_id, search::is_searchable(conn, thread_id)?)?;
     }

@@ -405,7 +405,7 @@ fn warned<T>(reaction: &str, result: Result<T, Error>) -> Option<T> {
 }
 
 /// The threads of `thread_ids` with a run that waits for a usage limit to reset and will go on by
-/// itself. Fills [`crate::model::Facts::held_for_limit_reset`] and the cleanup host's snapshot.
+/// itself, for the cleanup host's snapshot.
 pub fn held_for_limit_reset(
     conn: &Connection,
     thread_ids: &[ThreadId],

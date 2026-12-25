@@ -1,6 +1,5 @@
 //! Remotes, fetching and pulling, as recorded.
 
-// Test code, helpers included.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod driver_support;

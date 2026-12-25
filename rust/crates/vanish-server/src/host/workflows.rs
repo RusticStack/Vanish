@@ -20,6 +20,7 @@ use vanish_core::store::reads;
 use vanish_core::threads::{Delivery, Send, SendMode, Threads};
 use vanish_github::pull::PullRef;
 use vanish_github::repo;
+use vanish_peers::Directory;
 use vanish_workflows::host::{
     AgentEnd, AgentStart, AgentTurn, Host, HostError, HostFuture, HostResult, Launch, Message,
     Occurrence, Project, Repository, RunEvent, Settings, Thread, TurnChange,
@@ -27,10 +28,12 @@ use vanish_workflows::host::{
 use vanish_workflows::tasks::ScheduledTasks;
 use vanish_workspace::paths;
 
+use super::agents::{self, Chats};
 use super::records::{Records, project_settings};
 use super::secret_requests::SecretRequests;
 use super::source::GitHost;
-use super::{agents, turns};
+use super::steps_elsewhere::There;
+use super::turns;
 
 pub(crate) struct WorkflowHost {
     pub(crate) records: Records,
@@ -41,6 +44,8 @@ pub(crate) struct WorkflowHost {
     pub(crate) environment_id: EnvironmentId,
     /// Set as soon as it exists, before anything is due.
     pub(crate) launches: OnceLock<Launches>,
+    /// The other computers, set as early.
+    pub(crate) directory: OnceLock<Directory>,
 }
 
 /// When a task writes into the same conversation of its thread again.
@@ -60,6 +65,10 @@ pub(crate) fn next_run(scheduled: ScheduledTasks) -> NextRun {
             DateTimeUtc::parse(task.next_run_at.as_deref()?)
         })
     })
+}
+
+fn starting() -> HostError {
+    failed("The server is still starting.")
 }
 
 fn failed(error: impl std::fmt::Display) -> HostError {
@@ -151,10 +160,8 @@ fn new_chat(
         group: None,
         workspace_strategy,
         initial_message: Some(message),
-        imported_native_thread: None,
         created_by: OrchestrationV2Actor::System,
         creation_source: OrchestrationV2CreationSource::Server,
-        link_origin: None,
         delegated_from: None,
         launched_from: None,
         workflow_run: None,
@@ -162,21 +169,39 @@ fn new_chat(
 }
 
 impl WorkflowHost {
-    async fn start_step(&self, start: AgentStart) -> Result<AgentTurn, HostError> {
+    /// Starts a step in a chat of this computer. Its run is on `run_on`.
+    pub(super) async fn start_step(
+        &self,
+        start: AgentStart,
+        run_on: EnvironmentId,
+    ) -> Result<AgentTurn, HostError> {
         match start.thread_id.clone() {
             Some(thread) => agents::go_on(&self.threads, thread, start).await,
-            None => self.begin(start).await,
+            None => self.begin(start, run_on).await,
         }
     }
 
+    /// The computer a step or a turn names.
+    fn chats(&self, environment: Option<&str>) -> Result<Chats<'_>, HostError> {
+        let here = self.environment_id.as_str();
+        let named = environment.map(str::trim);
+        let Some(id) = named.filter(|id| !id.is_empty() && *id != here) else {
+            return Ok(Chats::Here(&self.threads));
+        };
+        let directory = self.directory.get().ok_or_else(starting)?;
+        There::new(directory, id).map(Chats::There)
+    }
+
     fn launches(&self) -> Result<&Launches, HostError> {
-        self.launches
-            .get()
-            .ok_or_else(|| failed("The server is still starting."))
+        self.launches.get().ok_or_else(starting)
     }
 
     /// An agent step in a chat of its own.
-    async fn begin(&self, start: AgentStart) -> Result<AgentTurn, HostError> {
+    async fn begin(
+        &self,
+        start: AgentStart,
+        run_on: EnvironmentId,
+    ) -> Result<AgentTurn, HostError> {
         let Some(reference) = &start.project else {
             return Err(failed(
                 "An agent step needs a `project` to start in, or a `thread` to continue.",
@@ -222,7 +247,7 @@ impl WorkflowHost {
                 interaction_mode: serde_json::from_value(interaction_mode.into())
                     .map_err(failed)?,
                 workflow_run: start.origin.map(|origin| OrchestrationV2WorkflowOrigin {
-                    environment_id: self.environment_id.clone(),
+                    environment_id: run_on,
                     run_id: origin.run_id,
                     workflow: origin.workflow,
                     step: origin.step,
@@ -468,7 +493,13 @@ impl Host for WorkflowHost {
     }
 
     fn start_agent(&self, start: AgentStart) -> HostResult<'_, AgentTurn> {
-        Box::pin(self.start_step(start))
+        Box::pin(async move {
+            let here = self.environment_id.clone();
+            match self.chats(start.environment.as_deref())? {
+                Chats::Here(_) => self.start_step(start, here).await,
+                Chats::There(there) => there.start(start, here).await,
+            }
+        })
     }
 
     fn agent_end<'a>(
@@ -477,13 +508,23 @@ impl Host for WorkflowHost {
         quiet: Option<Duration>,
     ) -> HostFuture<'a, AgentEnd> {
         Box::pin(async move {
-            let ended = agents::end(&self.threads, turn, quiet).await;
-            ended.unwrap_or_else(|error| AgentEnd::Failed(error.to_string()))
+            let ended = async {
+                let chats = self.chats(turn.environment_id.as_deref())?;
+                agents::end(&chats, turn, quiet).await
+            };
+            ended
+                .await
+                .unwrap_or_else(|error| AgentEnd::Failed(error.to_string()))
         })
     }
 
     fn interrupt_agent<'a>(&'a self, turn: &'a AgentTurn) -> HostResult<'a, ()> {
-        Box::pin(async move { agents::interrupt(&self.threads, turn).await.map_err(failed) })
+        Box::pin(async move {
+            match self.chats(turn.environment_id.as_deref())? {
+                Chats::Here(threads) => agents::interrupt(threads, turn).await,
+                Chats::There(there) => there.stop(turn).await,
+            }
+        })
     }
 
     fn notify(&self, event: RunEvent) {

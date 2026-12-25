@@ -17,9 +17,9 @@ use serde_json::{Map, Value, json};
 use vanish_contracts::{
     ChatAttachment, CommandId, MessageId, ModelSelection, OrchestrationMessageContext,
     OrchestrationV2Actor, OrchestrationV2AppThread, OrchestrationV2CreationSource,
-    OrchestrationV2DelegatedFrom, OrchestrationV2LinkOrigin, OrchestrationV2LinkedSender,
-    OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus, OrchestrationV2ThreadReference,
-    ProjectId, ProviderInteractionMode, RunId, RuntimeMode, ScheduledTaskId, ThreadGroup, ThreadId,
+    OrchestrationV2DelegatedFrom, OrchestrationV2LinkedSender, OrchestrationV2Run,
+    OrchestrationV2RunStatus as RunStatus, OrchestrationV2ThreadReference, ProjectId,
+    ProviderInteractionMode, RunId, RuntimeMode, ScheduledTaskId, ThreadGroup, ThreadId,
     ThreadToolOverrides,
 };
 use vanish_setup::WorktreeSetups;
@@ -72,11 +72,8 @@ pub struct LaunchInput {
     pub group: Option<ThreadGroup>,
     pub workspace_strategy: WorkspaceStrategy,
     pub initial_message: Option<InitialMessage>,
-    pub imported_native_thread:
-        Option<vanish_contracts::OrchestrationV2CommandThreadCreateImportedNativeThread>,
     pub created_by: OrchestrationV2Actor,
     pub creation_source: OrchestrationV2CreationSource,
-    pub link_origin: Option<OrchestrationV2LinkOrigin>,
     pub delegated_from: Option<OrchestrationV2DelegatedFrom>,
     pub launched_from: Option<OrchestrationV2ThreadReference>,
     pub workflow_run: Option<vanish_contracts::OrchestrationV2WorkflowOrigin>,
@@ -92,8 +89,8 @@ pub struct Launched {
     pub sequence: Option<u64>,
 }
 
-/// Why a launch failed. `operation` is one of `ThreadLaunchError`'s operations, or the tag
-/// of the two base errors a client shows on their own.
+/// Why a launch failed. `operation` is the step that failed, or the tag of the two base errors a
+/// client shows on their own.
 #[derive(Debug, Clone, thiserror::Error)]
 #[error("Thread launch failed during {operation}: {detail}")]
 pub struct LaunchError {
@@ -140,7 +137,6 @@ impl LaunchError {
                     | Error::ProviderAdapter { .. }
                     | Error::CommandPreviouslyRejected { .. }
                     | Error::CommandIdConflict { .. }
-                    | Error::CommandTypeConflict { .. }
                     | Error::SubagentThreadReadOnly { .. }
                     | Error::ThreadMoved { .. }
                     | Error::ThreadAboveModeLimit { .. }
@@ -441,12 +437,6 @@ impl Launches {
             );
             set(&mut claim, "toolOverrides", input.tool_overrides.as_ref());
             set(&mut claim, "group", input.group.as_ref());
-            set(
-                &mut claim,
-                "importedNativeThread",
-                input.imported_native_thread.as_ref(),
-            );
-            set(&mut claim, "linkOrigin", input.link_origin.as_ref());
             set(&mut claim, "delegatedFrom", input.delegated_from.as_ref());
             set(&mut claim, "launchedFrom", input.launched_from.as_ref());
             set(&mut claim, "workflowRun", input.workflow_run.as_ref());
@@ -773,10 +763,8 @@ impl Launches {
                 .map(|message| PreparedMessage {
                     text: message.text.clone(),
                     attachments: message.attachments.clone(),
-                    context: message.context.clone(),
                     scheduled: message.scheduled_task_id.is_some(),
                 }),
-            link_origin: committed.link_origin.clone(),
             project_check_started_at: input.project_check_started_at.clone(),
             reused_base_ref: None,
             asked_by_agent,
@@ -899,10 +887,8 @@ impl Launches {
             message: message.map(|message| PreparedMessage {
                 text: message.text,
                 attachments: message.attachments,
-                context: message.context,
                 scheduled: message.scheduled_task_id.is_some(),
             }),
-            link_origin: thread.link_origin.clone(),
             project_check_started_at: None,
             reused_base_ref,
             asked_by_agent: agent.then_some(sender),

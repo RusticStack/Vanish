@@ -85,7 +85,7 @@ pub fn publish(path: &Path, state: &RuntimeState) -> io::Result<Published> {
 }
 
 /// The record, or none when it is missing, empty or unreadable. The process that wrote it may be
-/// gone: ask `OwnerLock::is_held` before trusting the origin.
+/// gone: look whether the data folder is still locked before trusting the origin.
 #[must_use]
 pub fn read(path: &Path) -> Option<RuntimeState> {
     let text = match std::fs::read_to_string(path) {

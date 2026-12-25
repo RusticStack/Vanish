@@ -3,6 +3,8 @@
 #[cfg(unix)]
 mod agents;
 mod configured;
+#[cfg(any(windows, test))]
+mod left_running;
 mod listeners;
 #[cfg(any(unix, test))]
 mod stop;
@@ -32,6 +34,8 @@ use listeners::{Listener, Sockets};
 const INTERVAL: Duration = Duration::from_secs(3);
 /// `0` turns the search for listeners off. Configured addresses are still asked.
 const DISCOVERY_ENV: &str = "VANISH_PORT_DISCOVERY";
+/// Of a browser that an agent drives.
+const DEVTOOLS_ARGUMENT: &str = "--remote-debugging-port=";
 /// How long a name may outlive its process when Windows gives the id away.
 const NAME_FRESH_FOR: Duration = Duration::from_secs(60);
 
@@ -257,16 +261,37 @@ impl LocalServers {
         scanner.agents.clear();
     }
 
-    /// Whether an agent of one of these chats left a server running. Windows cannot tell.
+    /// Whether a command of the chat's agent left a server running. `processes` are the agent,
+    /// first, and all it started: Windows has no other safe way to tell whose a process is.
     #[cfg(windows)]
-    pub async fn has_agent_server(&self, _thread_ids: &HashSet<ThreadId>) -> bool {
-        false
+    pub async fn has_agent_server(&self, _thread_id: &ThreadId, processes: Vec<u32>) -> bool {
+        if !self.shared.is_enabled {
+            return false;
+        }
+        let listeners = self.shared.scanner.lock().await.listeners().await;
+        let listening: Vec<u32> = listeners
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|listener| listener.pid)
+            .filter(|pid| processes.contains(pid))
+            .collect();
+        if listening.is_empty() {
+            return false;
+        }
+        let look = tokio::task::spawn_blocking(move || {
+            let table = vanish_terminal::process::process_table().unwrap_or_default();
+            listening.into_iter().any(|pid| {
+                left_running::is_of_a_command(&table, &processes, pid)
+                    && !left_running::is_driven_browser(pid)
+            })
+        });
+        look.await.unwrap_or_default()
     }
 
-    /// Whether an agent of one of these chats left a server running.
+    /// Whether a command of the chat's agent left a server running.
     #[cfg(unix)]
-    pub async fn has_agent_server(&self, thread_ids: &HashSet<ThreadId>) -> bool {
-        if thread_ids.is_empty() || !self.shared.is_enabled {
+    pub async fn has_agent_server(&self, thread_id: &ThreadId, _processes: Vec<u32>) -> bool {
+        if !self.shared.is_enabled {
             return false;
         }
         // An id that was given away since the last scan must not keep a session open.
@@ -284,7 +309,7 @@ impl LocalServers {
         let owners = scanner.agent_owners(pids.into_iter().collect()).await;
         owners
             .values()
-            .any(|owner| matches!(owner, Owner::Agent(id) if thread_ids.contains(id)))
+            .any(|owner| matches!(owner, Owner::Agent(id) if id == thread_id))
     }
 
     fn terminal_owners(&self) -> HashMap<u32, Owner> {
@@ -756,17 +781,93 @@ mod tests {
         port
     }
 
-    #[cfg(unix)]
+    /// The address at which a test waits for the port of the server it started.
+    const TELL: &str = "VANISH_TEST_TELL_PORT";
+
     #[test]
     #[ignore = "the server that another test starts"]
     fn listens_for_another_test() {
-        let Some(file) = std::env::var_os("VANISH_TEST_PORT_FILE") else {
+        use std::io::Write as _;
+
+        let Ok(told) = std::env::var(TELL) else {
             return;
         };
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port().to_string();
-        std::fs::write(&file, port).unwrap();
+        let mut told = std::net::TcpStream::connect(told).unwrap();
+        told.write_all(port.as_bytes()).unwrap();
+        drop(told);
         std::thread::sleep(Duration::from_secs(60));
+    }
+
+    async fn told_port(listener: tokio::net::TcpListener) -> u64 {
+        use tokio::io::AsyncReadExt as _;
+
+        let mut port = String::new();
+        let (mut stream, _) = listener.accept().await.unwrap();
+        stream.read_to_string(&mut port).await.unwrap();
+        port.parse().unwrap()
+    }
+
+    #[cfg(windows)]
+    fn myself(test: &str, tell: &str) -> std::process::Command {
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--ignored", "--exact", &format!("ports::tests::{test}")])
+            .env(TELL, tell)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        command
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "the shell that another test starts"]
+    #[expect(
+        clippy::zombie_processes,
+        reason = "it ends before the server it leaves"
+    )]
+    fn leaves_a_server_for_another_test() {
+        if let Ok(tell) = std::env::var(TELL) {
+            myself("listens_for_another_test", &tell).spawn().unwrap();
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "the agent that another test starts"]
+    fn runs_a_command_for_another_test() {
+        if let Ok(tell) = std::env::var(TELL) {
+            let shell = myself("leaves_a_server_for_another_test", &tell).status();
+            assert!(shell.unwrap().success());
+            std::thread::sleep(Duration::from_secs(60));
+        }
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_server_that_an_agent_left_running_keeps_its_session() {
+        use vanish_terminal::process::OwnedChild;
+
+        let tell = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = tell.local_addr().unwrap().to_string();
+        let agent = myself("runs_a_command_for_another_test", &address);
+        let agent = OwnedChild::spawn(&mut agent.into()).unwrap();
+        let servers = LocalServers::new(|| true);
+        let id = ThreadId::new("chat").unwrap();
+        let program = agent.members().pids()[0];
+        assert!(!servers.has_agent_server(&id, vec![program]).await);
+        told_port(tell).await;
+        assert!(servers.has_agent_server(&id, agent.members().pids()).await);
+
+        let own = std::process::id();
+        let _listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        assert!(
+            !servers.has_agent_server(&id, vec![own]).await,
+            "the agent's own port"
+        );
+        drop(agent);
     }
 
     #[cfg(unix)]
@@ -774,8 +875,7 @@ mod tests {
     async fn the_server_of_an_agent_is_listed_and_ends_when_asked() {
         use std::os::unix::process::CommandExt as _;
 
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("port");
+        let tell = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         // The shell stands for the agent, whose commands get a process group of their own. With
         // its -m the shell would need a terminal for that.
         let mut agent = std::process::Command::new("sh")
@@ -785,22 +885,12 @@ mod tests {
             ])
             .arg(std::env::current_exe().unwrap())
             .env("VANISH_THREAD_ID", "chat")
-            .env("VANISH_TEST_PORT_FILE", &file)
+            .env(TELL, tell.local_addr().unwrap().to_string())
             .stdout(std::process::Stdio::null())
             .process_group(0)
             .spawn()
             .unwrap();
-        let mut port = None;
-        for _ in 0..100 {
-            port = std::fs::read_to_string(&file)
-                .ok()
-                .and_then(|text| text.parse::<u64>().ok());
-            if port.is_some() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        let port = port.unwrap();
+        let port = told_port(tell).await;
 
         let servers = LocalServers::new(|| true);
         let id = ThreadId::new("chat").unwrap();
@@ -811,7 +901,7 @@ mod tests {
             .find(|server| server.port == port)
             .unwrap();
         assert_eq!(listed.agent.unwrap().unwrap().thread_id, id);
-        assert!(servers.has_agent_server(&HashSet::from([id])).await);
+        assert!(servers.has_agent_server(&id, Vec::new()).await);
 
         let pid = listed.pid.unwrap();
         let wrong = servers

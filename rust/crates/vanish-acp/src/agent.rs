@@ -47,6 +47,12 @@ impl Agent {
         Self::open(Some(spawned.process), writer, incoming, options).await
     }
 
+    /// The processes of the program, see [`vanish_terminal::process::Members::pids`].
+    #[must_use]
+    pub fn processes(&self) -> Vec<u32> {
+        self.process.as_ref().map(Process::pids).unwrap_or_default()
+    }
+
     /// Opens a session with an agent that is already there: one that lives in this process.
     ///
     /// # Errors

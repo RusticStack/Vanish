@@ -27,7 +27,7 @@ pub fn is_intermediate_checkpoint_baseline(checkpoint: &OrchestrationV2Checkpoin
 }
 
 /// The checkpoint a file rewind to run `target` restores a tracked repository to, given that
-/// repository scope's checkpoints (`repositoryRewindCheckpoint`).
+/// repository scope's checkpoints.
 #[must_use]
 pub fn repository_rewind_checkpoint<'a>(
     checkpoints: &[&'a OrchestrationV2Checkpoint],

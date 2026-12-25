@@ -7,7 +7,7 @@ use std::sync::Mutex;
 
 use rusqlite::Connection;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
-use vanish_contracts::{DateTimeUtc, ThreadId};
+use vanish_contracts::ThreadId;
 use vanish_core::model::{ClaimOptions, EffectLane, Error, ImportOrigin};
 use vanish_core::store::{Store, reads};
 use vanish_core::testing::folder;
@@ -177,7 +177,7 @@ fn every_read(conn: &Connection) -> Result<(), Error> {
             lane,
             ..ClaimOptions::default()
         };
-        reads::next_claimable_at(conn, &options, DateTimeUtc::default())?;
+        reads::next_claimable_at(conn, &options)?;
     }
     Ok(())
 }

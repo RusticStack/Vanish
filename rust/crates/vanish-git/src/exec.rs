@@ -1,5 +1,5 @@
-//! Git commands run for a client: the failure text a person reads, the hooks a command may start,
-//! and live progress from its output and hooks. Every call still goes through [`Git`].
+//! Git commands run for a client: the failure text a person reads, and live progress from the output
+//! and hooks. Every call still goes through [`Git`].
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};

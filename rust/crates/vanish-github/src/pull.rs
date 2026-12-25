@@ -523,9 +523,9 @@ fn without_html_comments(body: &str) -> String {
 }
 
 impl GitHub {
-    /// The state of every pull request given, in as few requests as possible: one per host for up
-    /// to 25. A watch's sweep and the linked pull requests of all chats go in together. Each
-    /// pull request has its own outcome, so one in a deleted repository fails alone.
+    /// The state of every pull request given, in as few requests as possible. A watch's sweep and
+    /// the linked pull requests of all chats go in together. Each pull request has its own
+    /// outcome, so one in a deleted repository fails alone.
     pub async fn pull_requests(&self, refs: &[PullRef]) -> Vec<Result<PullRequest>> {
         let mut out: Vec<Option<Result<PullRequest>>> = refs.iter().map(|_| None).collect();
         let mut hosts: BTreeMap<&str, Vec<usize>> = BTreeMap::new();

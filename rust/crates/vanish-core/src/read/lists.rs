@@ -1,4 +1,4 @@
-//! The thread lists that agents ask for (`listActiveThreadPage`, `listProjectThreads`).
+//! The thread lists that agents ask for.
 
 use vanish_contracts::{OrchestrationV2ThreadShell as ThreadShell, ProjectId, ThreadId};
 use vanish_db::rusqlite::{Connection, params};

@@ -64,16 +64,6 @@ pub enum Error {
         receipt_thread_id: ThreadId,
         command_thread_id: ThreadId,
     },
-    /// A command id used again by a command of another type.
-    #[error(
-        "Command {command_id} was already handled as {receipt_type} and cannot be replayed as \
-         {command_type}."
-    )]
-    CommandTypeConflict {
-        command_id: CommandId,
-        receipt_type: String,
-        command_type: String,
-    },
     #[error(
         "This subagent is run by its provider and cannot take messages. Message the parent thread \
          instead."
@@ -82,7 +72,7 @@ pub enum Error {
         command_id: CommandId,
         thread_id: ThreadId,
     },
-    #[error("{}", moved_message(thread_id, label, *departed))]
+    #[error("{}", moved_message(label, *departed))]
     ThreadMoved {
         command_id: CommandId,
         thread_id: ThreadId,
@@ -131,7 +121,6 @@ pub enum Error {
         workspace_root: String,
         project_id: ProjectId,
     },
-    /// `ProjectionStoreThreadNotFoundError`.
     #[error("No orchestration projection exists for thread {thread_id}.")]
     ThreadNotFound { thread_id: ThreadId },
     #[error("Failed to write {event_count} orchestration V2 event(s).")]
@@ -162,7 +151,7 @@ impl From<vanish_db::rusqlite::Error> for Error {
 }
 
 impl Error {
-    /// Today's `_tag`.
+    /// The error's name for clients and logs.
     #[must_use]
     pub fn tag(&self) -> &'static str {
         match self {
@@ -173,9 +162,7 @@ impl Error {
             Self::DomainEventStream => "OrchestratorDomainEventStreamError",
             Self::ProviderAdapter { .. } => "OrchestratorProviderAdapterError",
             Self::CommandPreviouslyRejected { .. } => "OrchestratorCommandPreviouslyRejectedError",
-            Self::CommandIdConflict { .. } | Self::CommandTypeConflict { .. } => {
-                "OrchestratorCommandIdConflictError"
-            }
+            Self::CommandIdConflict { .. } => "OrchestratorCommandIdConflictError",
             Self::SubagentThreadReadOnly { .. } => "OrchestratorSubagentThreadReadOnlyError",
             Self::ThreadMoved { .. } => "OrchestratorThreadMovedError",
             Self::ThreadAboveModeLimit { .. } => "OrchestratorThreadAboveModeLimitError",
@@ -194,8 +181,8 @@ impl Error {
         }
     }
 
-    /// What a rejected receipt stores and the user reads (`userFacingDispatchErrorMessage`): the
-    /// cause where there is one, else the message.
+    /// What a rejected receipt stores and the user reads: the cause where there is one, else the
+    /// message.
     #[must_use]
     pub fn receipt_message(&self) -> String {
         match self {
@@ -213,8 +200,7 @@ impl Error {
     }
 }
 
-fn moved_message(thread_id: &ThreadId, label: &str, departed: bool) -> String {
-    let _ = thread_id;
+fn moved_message(label: &str, departed: bool) -> String {
     if departed {
         format!("This thread moved to {label}. Continue it there.")
     } else {

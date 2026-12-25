@@ -29,7 +29,6 @@ const TYPES: &[&str] = &[
     "runtime-request.respond",
     "secret_request.record",
     "handoff_request.record",
-    "link_request.record",
     "subagent.stop",
     "thread.active.reorder",
     "thread.archive",
@@ -79,7 +78,6 @@ const TYPES: &[&str] = &[
     "thread.created.record",
     "thread.fork",
     "thread.handoff.update",
-    "thread.link-origin.adopt",
     "thread.model-selection.set",
 ];
 
@@ -124,6 +122,22 @@ const ACCEPTED: &[(&str, &str)] = &[
     (
         "runtime-layer-lifecycle-pr-sync-stale-replacement",
         "it compares the thread's last event, and the recorded state has no event log",
+    ),
+    (
+        "command:stop:laptop",
+        "it also closes a card that asks for a link to a machine; no agent here asks for one",
+    ),
+    (
+        "create:thread:native-import-original",
+        "it also records the program's own chat; here an import writes that",
+    ),
+    (
+        "create:thread:native-import-replacement",
+        "it also records the program's own chat; here an import writes that",
+    ),
+    (
+        "create:thread:duplicate-create",
+        "it also records the program's own chat; here an import writes that",
     ),
 ];
 
