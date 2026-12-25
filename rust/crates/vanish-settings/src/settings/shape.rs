@@ -87,8 +87,27 @@ fn without_references(value: &mut Value) {
     }
 }
 
+/// Names nothing reads any more. Version 0.1.0 wrote all but the last two, as copies of other
+/// settings; those two may hold a secret, which must not reach a client.
+const UNREAD: [&str; 9] = [
+    "automaticGitFetchInterval",
+    "backgroundActivityProfile",
+    "compactIdleThreads",
+    "projectAgentBrowserAccessOverrides",
+    "projectAutoPullOverrides",
+    "projectScriptOverrides",
+    "providerHealthRefreshInterval",
+    "sourceControlHosts",
+    "textGenerators",
+];
+
 /// Rewrites what a person may type into the shapes the contracts read.
 pub(crate) fn read_hand_written(file: &mut Value) {
+    if let Some(file) = file.as_object_mut() {
+        for name in UNREAD {
+            file.shift_remove(name);
+        }
+    }
     without_references(file);
     if let Some(servers) = file.get_mut("mcpServers") {
         for (_, server) in entries(servers) {
@@ -127,46 +146,6 @@ pub(crate) fn read_hand_written(file: &mut Value) {
     }
 }
 
-pub(crate) fn global_idle_compaction(settings: &Value) -> Value {
-    if let Some(mode) = settings
-        .get("idleCompaction")
-        .filter(|mode| !mode.is_null())
-    {
-        return mode.clone();
-    }
-    match settings.get("compactIdleThreads") {
-        Some(Value::String(mode)) => mode.clone().into(),
-        Some(Value::Bool(true)) => "beforeCacheExpires".into(),
-        _ => "onReturn".into(),
-    }
-}
-
-pub(crate) fn set_idle_compaction(settings: &mut Value, mode: Value) {
-    settings["compactIdleThreads"] = (mode == "beforeCacheExpires").into();
-    settings["idleCompaction"] = mode;
-}
-
-/// The older per project maps, as `projectSettingsOverrides` implies them.
-pub(crate) fn derive_legacy_overrides(settings: &mut Value) {
-    for (map, member) in [
-        (
-            "projectAgentBrowserAccessOverrides",
-            "enableAgentBrowserAccess",
-        ),
-        ("projectAutoPullOverrides", "defaultAutoPull"),
-        ("projectScriptOverrides", "defaultProjectScripts"),
-    ] {
-        let derived: Object = settings
-            .get("projectSettingsOverrides")
-            .and_then(Value::as_object)
-            .into_iter()
-            .flatten()
-            .filter_map(|(project, entry)| Some((project.clone(), entry.get(member)?.clone())))
-            .collect();
-        settings[map] = derived.into();
-    }
-}
-
 /// `config.enabled` moves beside `driver`; a `false` in either place wins.
 fn normalize_instances(settings: &mut Value) {
     let Some(instances) = settings.get_mut("providerInstances") else {
@@ -186,16 +165,14 @@ fn normalize_instances(settings: &mut Value) {
 
 pub(crate) fn normalize(settings: &mut Value) {
     normalize_instances(settings);
-    let mode = global_idle_compaction(settings);
-    set_idle_compaction(settings, mode);
-    derive_legacy_overrides(settings);
+    if settings["idleCompaction"].is_null() {
+        settings["idleCompaction"] = "onReturn".into();
+    }
 }
 
 /// Settings whose value is written whole, never member by member.
-const ATOMIC_KEYS: [&str; 5] = [
+const ATOMIC_KEYS: [&str; 3] = [
     "backgroundActivity",
-    "automaticGitFetchInterval",
-    "providerHealthRefreshInterval",
     "sourceControlWriterModelSelection",
     "textGenerationModelSelection",
 ];
@@ -253,11 +230,11 @@ pub(crate) fn turn_off_opt_ins(defaults: &mut Value) {
     defaults["sidebarAutoSettleAfterDays"] = Value::Null;
 }
 
-const TEXT_DRIVERS: [(&str, &str, &str); 3] = [
-    // Driver, its text generation model, and the model its thread default falls back on.
-    ("codex", "gpt-6-luna", "gpt-6-luna"),
-    ("claudeAgent", "claude-haiku-5-5", "claude-haiku-5-5"),
-    ("antigravity", "antigravity-default", "antigravity-default"),
+/// Each driver and its text generation model.
+const TEXT_DRIVERS: [(&str, &str); 3] = [
+    ("codex", "gpt-6-luna"),
+    ("claudeAgent", "claude-haiku-5-5"),
+    ("antigravity", "antigravity-default"),
 ];
 
 fn instance_enabled(driver: &str, instance: Option<&Value>) -> bool {
@@ -272,9 +249,6 @@ fn instance_enabled(driver: &str, instance: Option<&Value>) -> bool {
 }
 
 fn selection_enabled(settings: &Value, id: &str) -> bool {
-    if let Some(enabled) = settings["textGenerators"][id]["enabled"].as_bool() {
-        return enabled;
-    }
     match settings["providerInstances"].get(id) {
         Some(instance) => instance_enabled(
             instance["driver"].as_str().unwrap_or_default(),
@@ -307,14 +281,14 @@ pub(crate) fn resolve_text_generation(settings: &mut Value) {
     }
     let instances = &settings["providerInstances"];
     let thread_default = &settings["defaultModelSelection"];
-    let defaults = TEXT_DRIVERS.iter().map(|(driver, ..)| (*driver, *driver));
+    let defaults = TEXT_DRIVERS.iter().map(|(driver, _)| (*driver, *driver));
     let configured = instances
         .as_object()
         .into_iter()
         .flatten()
         .filter_map(|(id, instance)| Some((id.as_str(), instance["driver"].as_str()?)));
     let fallback = defaults.chain(configured).find_map(|(id, driver)| {
-        let (_, model, _) = TEXT_DRIVERS.iter().find(|(d, ..)| *d == driver)?;
+        let (_, model) = TEXT_DRIVERS.iter().find(|(d, _)| *d == driver)?;
         let instance = instances.get(id);
         if instance.is_some_and(|instance| instance["driver"] != driver) {
             return None;

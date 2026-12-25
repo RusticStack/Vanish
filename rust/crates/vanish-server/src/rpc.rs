@@ -79,7 +79,7 @@ impl Service for Connection {
     }
 }
 
-/// The answer of a method that nothing implements yet.
+/// The answer to a method of the contracts that this server does not have.
 pub(crate) fn not_available(method: Method) -> Exit {
     Exit::die(format!(
         "{} is not available yet in this version of the Vanish server.",

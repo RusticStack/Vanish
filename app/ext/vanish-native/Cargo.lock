@@ -2897,6 +2897,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pty-process"
+version = "0.5.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5f0cff49b5194f464ce14bfaef7d6dba180889934e9bfa37ca5f2528ea515c0b"
+dependencies = [
+ "rustix",
+ "tokio",
+]
+
+[[package]]
 name = "pulldown-cmark"
 version = "0.13.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4109,7 +4119,6 @@ dependencies = [
 name = "vanish-ssh"
 version = "0.1.0"
 dependencies = [
- "rustix",
  "semver",
  "serde",
  "sha2",
@@ -4118,6 +4127,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+ "vanish-terminal",
  "zeroize",
 ]
 
@@ -4128,6 +4138,23 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "vanish-terminal"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "getrandom",
+ "jiff",
+ "pty-process",
+ "rustix",
+ "serde",
+ "sha2",
+ "thiserror 2.0.24",
+ "tokio",
+ "tracing",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

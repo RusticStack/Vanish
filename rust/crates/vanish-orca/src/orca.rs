@@ -14,7 +14,7 @@ use tokio::process::Command;
 use crate::files;
 use crate::types::{Access, Account, LeftOut, Project, Provider, Server, Worktree};
 
-pub const TESTED_ORCA_VERSION: &str = "1.4.320";
+const TESTED_ORCA_VERSION: &str = "1.4.320";
 
 const LIST_TIMEOUT: Duration = Duration::from_secs(60);
 const LIST_LIMIT: u64 = 32 * 1024 * 1024;
@@ -635,7 +635,6 @@ fn servers(found: &mut Found, documents: &Map<String, Value>, environments: Opti
             host,
             port,
             user,
-            identity_file: text(&target["identityFile"]),
         });
     }
     for environment in environments.map_or(&[][..], |e| array(&e["environments"])) {

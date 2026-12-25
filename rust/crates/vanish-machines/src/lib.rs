@@ -75,8 +75,6 @@ pub struct Machine {
     pub id: String,
     pub kind: MachineKind,
     pub label: String,
-    /// `windows`, `linux` or what Tailscale calls it.
-    pub os: String,
     pub address: String,
     pub enabled: bool,
     pub pinned: bool,

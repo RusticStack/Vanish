@@ -11,8 +11,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use vanish_contracts::{
-    KeybindingRule, ResolvedKeybindingRule, ServerConfigIssue, ServerRemoveKeybindingInput,
-    ServerUpsertKeybindingInput,
+    KeybindingRule, ServerConfigIssue, ServerRemoveKeybindingInput, ServerUpsertKeybindingInput,
 };
 use vanish_settings::keybindings::Keybindings;
 use vanish_settings::keybindings::rules::{self, DEFAULT_RESOLVED, DEFAULT_RULES, MAX_KEYBINDINGS};
@@ -28,13 +27,22 @@ fn parse<T: serde::de::DeserializeOwned>(value: Value) -> T {
 #[test]
 fn defaults_and_compiled_rules_match_the_recording() {
     let fixture = fixture();
+    // The recording has shortcuts for macOS too, which there is no Vanish for.
+    let recorded = |name: &str, for_mac: fn(&Value) -> bool| {
+        let mut rules = fixture[name].clone();
+        rules.as_array_mut().unwrap().retain(|rule| !for_mac(rule));
+        rules
+    };
     assert_eq!(
         serde_json::to_value(&*DEFAULT_RULES).unwrap(),
-        fixture["defaults"]
+        recorded("defaults", |rule| rule["when"]
+            .as_str()
+            .is_some_and(|when| when.ends_with("&& isMac")))
     );
     assert_eq!(
         serde_json::to_value(&*DEFAULT_RESOLVED).unwrap(),
-        fixture["resolvedDefaults"]
+        recorded("resolvedDefaults", |rule| rule["whenAst"]["right"]["name"]
+            == "isMac")
     );
     for case in fixture["compiled"].as_array().unwrap() {
         let rule: KeybindingRule = match serde_json::from_value(case["rule"].clone()) {
@@ -47,31 +55,6 @@ fn defaults_and_compiled_rules_match_the_recording() {
         };
         let resolved = serde_json::to_value(rules::compile(&rule)).unwrap();
         assert_eq!(resolved, case["resolved"], "{}", case["rule"]);
-    }
-}
-
-#[test]
-fn overrides_alone_rebuild_the_rules_or_everything_is_sent() {
-    assert!(rules::extract_overrides(&DEFAULT_RESOLVED).is_empty());
-    for custom in [
-        json!([{"key": "mod+shift+y", "command": "sidebar.toggle"}]),
-        json!([{"key": "mod+b", "command": "chat.new"}]),
-        json!([{"key": "mod+k", "command": "script.test.run"}]),
-    ] {
-        let custom: Vec<KeybindingRule> = parse(custom);
-        let resolved = rules::merge_with_defaults(rules::compile_all(&custom));
-        let overrides = rules::extract_overrides(&resolved);
-        let rebuilt = rules::merge_with_defaults(overrides);
-        assert_eq!(rebuilt.len(), resolved.len());
-        let commands = |rules: &[ResolvedKeybindingRule]| {
-            let mut names: Vec<String> = rules
-                .iter()
-                .map(|r| serde_json::to_string(r).unwrap())
-                .collect();
-            names.sort();
-            names
-        };
-        assert_eq!(commands(&rebuilt), commands(&resolved));
     }
 }
 

@@ -683,10 +683,12 @@ async fn scans_without_writing_and_imports_resumably() {
     );
 
     // Copies of open chats, and the ones that can only be shown.
-    let choices = Choices {
-        history_only: true,
-        ..choose(&[("chat:claude:open", Choice::Copy)])
-    };
+    let choices = choose(&[
+        ("chat:claude:open", Choice::Copy),
+        ("chat:antigravity:app", Choice::Take),
+        ("chat:claude:gone", Choice::Take),
+        ("chat:claude:removed", Choice::Take),
+    ]);
     let third = import(&found, &choices, &store).await;
     assert_eq!(outcome(&third, "chat:claude:open"), &Outcome::Added);
     assert_eq!(outcome(&third, "chat:antigravity:app"), &Outcome::Added);

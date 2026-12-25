@@ -1,49 +1,28 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use serde_json::json;
+use serde_json::{Value, json};
 use vanish_http::secrets::SecretStore;
-use vanish_http::settings_secrets;
+use vanish_http::settings_secrets::{self, Change};
 
 #[test]
-fn settings_secrets_move_to_the_store_and_back() {
+fn a_typed_key_moves_to_the_store_and_only_a_marker_is_shown() {
     let dir = tempfile::tempdir().unwrap();
     let store = SecretStore::open(dir.path()).unwrap();
-    let typed = json!({
-        "textGenerators": { "a": { "apiKey": "sk-typed", "baseUrl": "https://one.example/v1" } },
-    });
-    let (file, changes) = settings_secrets::plan(&json!({}), &typed);
+    let account = json!({ "driver": "antigravity", "config": { "apiKey": "sk-typed" } });
+    let typed = json!({ "providerInstances": { "agy": account } });
+    let key = |settings: &Value| settings["providerInstances"]["agy"]["config"]["apiKey"].clone();
+    let file = settings_secrets::move_inline(&typed, &store);
     assert!(!file.to_string().contains("sk-typed"));
-    let undo = settings_secrets::apply(&store, &changes).unwrap();
     let full = settings_secrets::materialize(&file, &store).unwrap();
-    assert_eq!(full["textGenerators"]["a"]["apiKey"], "sk-typed");
+    assert_eq!(key(&full), "sk-typed");
     let shown = settings_secrets::redact(&file);
-    assert_eq!(
-        shown["textGenerators"]["a"]["apiKey"],
-        settings_secrets::REDACTED
-    );
+    assert_eq!(key(&shown), settings_secrets::REDACTED);
 
-    // A save that sends the marker back keeps the value; one that cannot be written is undone.
+    // A save that sends the marker back keeps the value; one without the account forgets it.
     let (file, changes) = settings_secrets::plan(&file, &shown);
     assert!(changes.is_empty());
-    let replaced = json!({ "textGenerators": { "a": { "apiKey": "sk-new" } } });
-    let (_, changes) = settings_secrets::plan(&file, &replaced);
-    settings_secrets::apply(&store, &changes)
-        .unwrap()
-        .roll_back(&store);
-    let full = settings_secrets::materialize(&file, &store).unwrap();
-    assert_eq!(full["textGenerators"]["a"]["apiKey"], "sk-typed");
-
-    // A new address does not get the saved key.
-    let mut moved = shown;
-    moved["textGenerators"]["a"]["baseUrl"] = "https://two.example/v1".into();
-    let moved = settings_secrets::without_redirected(&file, &moved);
-    assert_eq!(moved["textGenerators"]["a"]["apiKey"], "");
-
-    undo.roll_back(&store);
-    let full = settings_secrets::materialize(&file, &store).unwrap();
-    assert_eq!(full["textGenerators"]["a"]["apiKey"], "");
-    let loaded = settings_secrets::move_inline(&typed, &store);
-    assert!(!loaded.to_string().contains("sk-typed"));
+    let (_, changes) = settings_secrets::plan(&file, &json!({}));
+    assert!(matches!(&changes[..], [Change::Remove { .. }]));
 }
 
 #[test]

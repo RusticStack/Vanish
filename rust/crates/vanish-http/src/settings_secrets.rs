@@ -2,8 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use serde_json::{Map, Value};
-use url::Url;
+use serde_json::Value;
 
 use crate::mcp_secrets::{self, b64};
 use crate::secrets::{SecretError, SecretStore};
@@ -12,8 +11,7 @@ use crate::secrets::{SecretError, SecretStore};
 pub const REDACTED: &str = "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}";
 
 /// The one provider driver with a secret setting; Codex and Claude sign in on their own.
-const PROVIDER_FIELDS: (&str, &[&str]) = ("antigravity", &["apiKey"]);
-const SOURCE_CONTROL_FIELDS: (&str, &[&str]) = ("github", &["tokens", "signIns"]);
+const PROVIDER_FIELD: (&str, &str) = ("antigravity", "apiKey");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -30,70 +28,17 @@ pub struct Slot<'a> {
     pub sensitive: bool,
 }
 
-fn host_key(host: &str) -> String {
-    host.trim().to_lowercase()
-}
-
-/// Every object holding secret fields, with the fields and how its slots are named.
-fn field_groups(
-    settings: &mut Value,
-    mut visit: impl FnMut(&mut Map<String, Value>, &[&str], &dyn Fn(&str, Option<&str>) -> String),
-) {
-    let suffix = |host: Option<&str>| {
-        host.map_or(String::new(), |host| format!("-{}", b64(host.as_bytes())))
-    };
-    let enc = |text: &str| b64(text.as_bytes());
-    let Some(settings) = settings.as_object_mut() else {
-        return;
-    };
-    for (key, section) in settings.iter_mut() {
-        match (key.as_str(), section) {
-            ("providerInstances", Value::Object(instances)) => {
-                for (id, instance) in instances {
-                    if instance["driver"] != PROVIDER_FIELDS.0 {
-                        continue;
-                    }
-                    if let Some(config) = instance.get_mut("config").and_then(Value::as_object_mut)
-                    {
-                        visit(config, PROVIDER_FIELDS.1, &|field, host| {
-                            format!(
-                                "provider-config-{}-{}-{}{}",
-                                enc(id),
-                                enc(PROVIDER_FIELDS.0),
-                                enc(field),
-                                suffix(host)
-                            )
-                        });
-                    }
-                }
-            }
-            ("sourceControlHosts", Value::Object(kinds)) => {
-                for (kind, fields) in kinds {
-                    if kind == SOURCE_CONTROL_FIELDS.0
-                        && let Some(fields) = fields.as_object_mut()
-                    {
-                        visit(fields, SOURCE_CONTROL_FIELDS.1, &|field, host| {
-                            let host = host.map(host_key);
-                            format!(
-                                "source-control-{}-{}{}",
-                                enc(kind),
-                                enc(field),
-                                suffix(host.as_deref())
-                            )
-                        });
-                    }
-                }
-            }
-            ("textGenerators", Value::Object(generators)) => {
-                for (id, generator) in generators {
-                    if let Some(generator) = generator.as_object_mut() {
-                        visit(generator, &["apiKey"], &|field, host| {
-                            format!("text-generator-{}-{}{}", enc(id), enc(field), suffix(host))
-                        });
-                    }
-                }
-            }
-            _ => {}
+fn for_provider_field(settings: &mut Value, mut visit: impl FnMut(&str, &mut String)) {
+    let instances = settings
+        .get_mut("providerInstances")
+        .and_then(Value::as_object_mut);
+    for (id, instance) in instances.into_iter().flatten() {
+        if instance["driver"] == PROVIDER_FIELD.0
+            && let Some(Value::String(text)) = instance
+                .get_mut("config")
+                .and_then(|config| config.get_mut(PROVIDER_FIELD.1))
+        {
+            visit(id, text);
         }
     }
 }
@@ -101,38 +46,17 @@ fn field_groups(
 /// Replaces each secret with what `map` answers: the text to keep, and whether it stands for a
 /// stored value.
 pub fn map_secrets(settings: &mut Value, mut map: impl FnMut(&Slot<'_>) -> (String, bool)) {
-    field_groups(settings, |fields, secret_fields, name| {
-        for field in secret_fields {
-            let Some(value) = fields.get_mut(*field) else {
-                continue;
-            };
-            let mut apply = |host: Option<&str>, text: &str| {
-                let (text, redacted) = map(&Slot {
-                    name: name(field, host),
-                    kind: Kind::Field,
-                    value: text,
-                    redacted: text == REDACTED,
-                    sensitive: true,
-                });
-                if redacted { REDACTED.to_owned() } else { text }
-            };
-            match value {
-                Value::String(text) => *text = apply(None, text),
-                // A value per server host.
-                Value::Object(hosts) => {
-                    let mut next = Map::new();
-                    for (host, entry) in std::mem::take(hosts) {
-                        let host = host_key(&host);
-                        if let Value::String(text) = entry {
-                            let text = apply(Some(&host), &text);
-                            next.insert(host, text.into());
-                        }
-                    }
-                    *hosts = next;
-                }
-                _ => {}
-            }
-        }
+    for_provider_field(settings, |instance, text| {
+        let [id, driver, field] =
+            [instance, PROVIDER_FIELD.0, PROVIDER_FIELD.1].map(|part| b64(part.as_bytes()));
+        let (next, redacted) = map(&Slot {
+            name: format!("provider-config-{id}-{driver}-{field}"),
+            kind: Kind::Field,
+            value: text,
+            redacted: text == REDACTED,
+            sensitive: true,
+        });
+        *text = if redacted { REDACTED.to_owned() } else { next };
     });
 
     for_environment(settings, |instance, variables| {
@@ -256,33 +180,6 @@ pub fn move_inline(settings: &Value, store: &SecretStore) -> Value {
     next
 }
 
-/// Clears a kept secret whose address changed: a saved secret goes only where it was saved for.
-#[must_use]
-pub fn without_redirected(current: &Value, next: &Value) -> Value {
-    // Two spellings of one address are the same destination.
-    let destination = |url: &Value| match url.as_str().and_then(|text| Url::parse(text).ok()) {
-        Some(mut url) => {
-            let path = url.path().trim_end_matches('/').to_owned();
-            url.set_path(&path);
-            Value::from(url.as_str())
-        }
-        None => url.clone(),
-    };
-    let mut next = next.clone();
-    let generators = next.get_mut("textGenerators");
-    let generators = generators.and_then(Value::as_object_mut);
-    for (id, generator) in generators.into_iter().flatten() {
-        let previous = &current["textGenerators"][id];
-        if previous.is_object()
-            && generator["apiKey"] == REDACTED
-            && destination(&previous["baseUrl"]) != destination(&generator["baseUrl"])
-        {
-            generator["apiKey"] = "".into();
-        }
-    }
-    next
-}
-
 /// One change to the secret store. It has no `Debug`.
 #[derive(Clone)]
 pub enum Change {
@@ -372,58 +269,4 @@ pub fn plan(current: &Value, next: &Value) -> (Value, Vec<Change>) {
         .retain(|change| matches!(change, Change::Write { .. }) || !kept.contains(change.name()));
     changes.extend(mcp_secrets::plan(current, &mut settings));
     (settings, changes)
-}
-
-/// The values the store held before [`apply`].
-pub struct Undo(Vec<(String, Option<Vec<u8>>)>);
-
-impl Undo {
-    /// Puts the store back, when the settings file could not be written.
-    pub fn roll_back(self, store: &SecretStore) {
-        for (name, value) in self.0.into_iter().rev() {
-            let restored = match value {
-                Some(value) => store.set(&name, &value),
-                None => store.remove(&name),
-            };
-            if let Err(error) = restored {
-                tracing::warn!(%error, "failed to roll back a settings secret");
-            }
-        }
-    }
-}
-
-/// Applies the changes, all or none.
-pub fn apply(store: &SecretStore, changes: &[Change]) -> Result<Undo, SecretError> {
-    // Every copy reads its source first, so that a rename that swaps two names moves both.
-    let mut sources = HashMap::new();
-    for change in changes {
-        if let Change::Copy { name, from } = change {
-            sources.insert(name, store.get(from)?);
-        }
-    }
-    let mut undo = Undo(Vec::new());
-    let applied = (|| {
-        for change in changes {
-            let value = match change {
-                Change::Write { value, .. } => Some(value.clone().into_bytes()),
-                // With nothing to copy the target is removed: its value belonged to other settings.
-                Change::Copy { name, .. } => sources.get(name).cloned().flatten(),
-                Change::Remove { .. } => None,
-            };
-            let name = change.name();
-            undo.0.push((name.to_owned(), store.get(name)?));
-            match value {
-                Some(value) => store.set(name, &value)?,
-                None => store.remove(name)?,
-            }
-        }
-        Ok(())
-    })();
-    match applied {
-        Ok(()) => Ok(undo),
-        Err(error) => {
-            undo.roll_back(store);
-            Err(error)
-        }
-    }
 }

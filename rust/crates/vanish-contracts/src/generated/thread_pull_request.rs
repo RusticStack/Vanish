@@ -226,17 +226,6 @@ Checks = "checks",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ThreadPullRequestKey {
-    #[serde(deserialize_with = "de_string")]
-    pub host: String,
-    #[serde(deserialize_with = "de_string")]
-    pub repository: String,
-    #[serde(deserialize_with = "de_u64")]
-    pub number: u64,
-}
-
 fn check_string(v: &mut String) -> check::Checked {
     check::text(v, &[Rule::Trim, Rule::NonBlank])?;
     Ok(())

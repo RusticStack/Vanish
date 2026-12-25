@@ -201,22 +201,6 @@ pub struct ChatUnknownAttachment {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct AgentChatFileAttachment {
-    pub r#type: lit::File,
-    #[serde(deserialize_with = "de_string_5")]
-    pub id: String,
-    #[serde(deserialize_with = "de_string")]
-    pub name: String,
-    #[serde(deserialize_with = "de_string_4")]
-    pub mime_type: String,
-    #[serde(deserialize_with = "de_u64_4")]
-    pub size_bytes: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<PastedTextAttachmentSource>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct PastedTextAttachmentSource {
     #[serde(rename = "_tag")]
     pub tag: lit::PastedText,
@@ -271,10 +255,6 @@ pub struct UploadChatImageAttachment {
 pub struct PersistChatAttachmentsResult {
     pub attachments: Vec<ChatAttachment>,
 }
-
-pub type ChatAttachmentId = String;
-
-pub type UploadChatAttachment = UploadChatImageAttachment;
 
 fn check_string(v: &mut String) -> check::Checked {
     check::text(v, &[Rule::Trim, Rule::NonBlank, Rule::Max(255)])?;
@@ -522,25 +502,6 @@ fn check_string_7(v: &mut String) -> check::Checked {
 fn de_string_7<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let mut value = <String>::deserialize(d)?;
     check_string_7(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_u64_4(v: &mut u64) -> check::Checked {
-    check::int(
-        *v,
-        &[
-            Rule::SafeInt,
-            Rule::Ge(0.0),
-            Rule::Ge(1.0),
-            Rule::Le(52428800.0),
-        ],
-    )?;
-    Ok(())
-}
-
-fn de_u64_4<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
-    let mut value = <u64>::deserialize(d)?;
-    check_u64_4(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }
 

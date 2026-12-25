@@ -5,7 +5,6 @@ use std::collections::VecDeque;
 use std::io;
 use std::path::Path;
 
-use serde::Serialize;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::types::Provider;
@@ -24,23 +23,20 @@ const HEAD_BYTES: u64 = 16 << 20;
 /// Memory stays bounded whatever the size; this only ends a decompression bomb.
 const MAX_DECOMPRESSED_BYTES: u64 = 64 << 30;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     User,
     Assistant,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message {
     pub role: Role,
     pub text: String,
     pub created_at: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct History {
     pub messages: Vec<Message>,
     /// Older messages exist in the vendor's transcript and are not included.

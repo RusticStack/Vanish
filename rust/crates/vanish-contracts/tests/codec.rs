@@ -87,8 +87,8 @@ fn check(codec: Codec, case: &Value) -> Option<String> {
 }
 
 /// What was written must be readable, and reading it again must change nothing. A
-/// compact or sparse form does not carry the flag that asked for it, so the second
-/// write may be the plain form; from then on the text stays the same.
+/// compact form does not carry the flag that asked for it, so the second write may be
+/// the plain form; from then on the text stays the same.
 fn settles(codec: Codec, output: &str) -> Option<String> {
     let again = match codec(output) {
         Ok(again) => again,

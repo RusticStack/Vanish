@@ -71,8 +71,6 @@ enum Status {
 struct Entry {
     slug: String,
     name: String,
-    short_name: Option<String>,
-    sub_provider: Option<String>,
     aliases: Option<Vec<String>>,
     status: Status,
     released_at: Option<String>,
@@ -93,7 +91,6 @@ struct EntryAdapter {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Versions {
     pub min_version: Option<String>,
-    pub max_version_exclusive: Option<String>,
 }
 
 impl Entry {
@@ -129,8 +126,6 @@ impl Catalog {
 
     fn server_model(&self, entry: &Entry, now: DateTimeUtc) -> ServerProviderModel {
         ServerProviderModel {
-            short_name: entry.short_name.clone(),
-            sub_provider: entry.sub_provider.clone(),
             aliases: entry.aliases.clone(),
             badge: entry.badge(now),
             is_default: (self.defaults.chat.as_deref() == Some(entry.slug.as_str()))
@@ -292,7 +287,6 @@ pub(crate) fn with_custom_models(
         match models.iter_mut().find(|model| model.slug == entry.slug) {
             Some(model) if entry.name != entry.slug => {
                 model.name = entry.name;
-                model.short_name = None;
             }
             Some(_) => {}
             None => models.push(ServerProviderModel {
@@ -320,10 +314,7 @@ mod tests {
                     .into_iter()
                     .flatten()
                 {
-                    for text in [&versions.min_version, &versions.max_version_exclusive]
-                        .into_iter()
-                        .flatten()
-                    {
+                    if let Some(text) = &versions.min_version {
                         assert!(version::is_version(text), "{text}");
                     }
                 }

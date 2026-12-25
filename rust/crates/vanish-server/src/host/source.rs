@@ -124,7 +124,6 @@ impl Source {
     }
 }
 
-/// What came of pulling a project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProjectPull {
     Pulled,

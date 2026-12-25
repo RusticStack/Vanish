@@ -10,7 +10,7 @@ mod policy;
 mod worktrees;
 
 pub use host::{
-    CheckpointScope, Hold, Host, HostError, HostResult, PendingDeletion, Project, PullRequest,
+    CheckpointScope, Host, HostError, HostResult, PendingDeletion, Project, PullRequest,
     PullRequestQuery, Snapshot, Terminal, Thread,
 };
 

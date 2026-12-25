@@ -1,6 +1,6 @@
 // Hosts the unmodified Claude Agent SDK for vanish-claude, one process for all sessions.
-// JSON lines on stdin/stdout. It only passes options, messages, permission answers and MCP
-// traffic through; every decision is made by the Rust side, which also sets the limits.
+// JSON lines on stdin/stdout. It only passes options, messages and permission answers through;
+// every decision is made by the Rust side, which also sets the limits.
 import * as sdk from "@anthropic-ai/claude-agent-sdk";
 import { subscribe } from "node:diagnostics_channel";
 import { once } from "node:events";
@@ -152,26 +152,12 @@ function ask(session, kind, payload, signal) {
   });
 }
 
-// An in-process MCP server whose JSON-RPC traffic is carried to Rust untouched.
-function mcpBridge(session, name) {
-  return {
-    async connect(transport) {
-      session.mcp.set(name, transport);
-      transport.onmessage = (message) =>
-        send({ ev: "mcp", session: session.id, server: name, message });
-      await transport.start?.();
-    },
-    async close() {},
-  };
-}
-
-function open({ session: id, options, hooks, elicitation, userDialog, sdkMcpServers, ...limits }) {
+function open({ session: id, options, hooks, elicitation, userDialog, ...limits }) {
   maxLine = limits.lineBytes;
   const session = {
     id,
     input: inbox(),
     asks: new Map(),
-    mcp: new Map(),
     credit: limits.credit,
     maxHeld: limits.backlogBytes,
     backlog: [],
@@ -199,12 +185,6 @@ function open({ session: id, options, hooks, elicitation, userDialog, sdkMcpServ
         ],
       },
     ];
-  }
-  for (const name of sdkMcpServers ?? []) {
-    full.mcpServers = {
-      ...full.mcpServers,
-      [name]: { type: "sdk", name, instance: mcpBridge(session, name) },
-    };
   }
   sessions.set(id, session);
   void run(session, full);
@@ -256,8 +236,6 @@ const handlers = {
     asks?.get(id)?.(value);
     asks?.delete(id);
   },
-  // Rejects when the CLI closed the server meanwhile.
-  mcp: ({ session, server, message }) => sessions.get(session)?.mcp.get(server)?.send(message),
 };
 
 function shutdown() {

@@ -13,11 +13,10 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{Notify, mpsc};
-use tokio::task::JoinSet;
 use vanish_terminal::process::OwnedChild;
 
 use crate::error::Error;
-use crate::event::{Decision, Event, Tool, ToolStatus};
+use crate::event::{Decision, Event};
 use crate::launch::{Launch, at_least};
 use crate::models::{self, Model};
 use crate::permissions::Permissions;
@@ -57,7 +56,6 @@ struct LoadedThread {
     id: String,
     created_at: Option<i64>,
     updated_at: Option<i64>,
-    forked_from_id: Option<String>,
 }
 
 /// The answer to `turn/start`.
@@ -103,17 +101,7 @@ pub enum Input {
     Text(String),
     /// A URL, including `data:` URLs.
     Image(String),
-    LocalImage(String),
-    Audio(String),
     LocalAudio(String),
-    Skill {
-        name: String,
-        path: String,
-    },
-    Mention {
-        name: String,
-        path: String,
-    },
 }
 
 impl Input {
@@ -121,13 +109,7 @@ impl Input {
         match self {
             Self::Text(text) => json!({ "type": "text", "text": skill::mentions(&text) }),
             Self::Image(url) => json!({ "type": "image", "url": url }),
-            Self::LocalImage(path) => json!({ "type": "localImage", "path": path }),
-            Self::Audio(url) => json!({ "type": "audio", "url": url }),
             Self::LocalAudio(path) => json!({ "type": "localAudio", "path": path }),
-            Self::Skill { name, path } => json!({ "type": "skill", "name": name, "path": path }),
-            Self::Mention { name, path } => {
-                json!({ "type": "mention", "name": name, "path": path })
-            }
         }
     }
 }
@@ -140,7 +122,7 @@ pub struct ThreadOptions {
     pub reasoning_effort: Option<String>,
     /// Compact the conversation beside the turn instead of stopping it.
     pub background_compaction: bool,
-    /// The user set `model_auto_compact_token_limit`; see [`Config::auto_compact_limit_set`].
+    /// The user set `model_auto_compact_token_limit`.
     pub auto_compact_limit_set: bool,
     /// Further entries of the thread's `config`, such as MCP servers.
     pub config: Map<String, Value>,
@@ -160,8 +142,6 @@ pub struct Thread {
     /// Unix seconds, when the server says.
     pub created_at: Option<i64>,
     pub updated_at: Option<i64>,
-    /// The thread this one was forked from.
-    pub forked_from_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -228,7 +208,6 @@ impl TurnOptions {
 pub struct Config {
     pub reasoning_summary: Option<String>,
     pub service_tier: Option<String>,
-    pub auto_compact_limit_set: bool,
     /// The whole `config` object, for settings read elsewhere.
     pub raw: Value,
 }
@@ -366,9 +345,8 @@ impl Codex {
             .and_then(|agent| agent.split_once('/'))
             .and_then(|(_, rest)| rest.split_whitespace().next())
             .map(str::to_owned);
-        let zone = usage::codex_time_zone(std::env::var("TZ").ok().as_deref());
         let state = Arc::new(State {
-            session: Mutex::new(Session::new(zone)),
+            session: Mutex::new(Session::default()),
             thread_closed: Notify::new(),
         });
         let shared = Arc::new(Shared {
@@ -382,8 +360,6 @@ impl Codex {
             client: Arc::downgrade(&shared),
             queue: VecDeque::new(),
             replies: VecDeque::new(),
-            settling: JoinSet::new(),
-            open: true,
             tap: false,
         };
         Ok((Self(shared), events))
@@ -454,7 +430,6 @@ impl Codex {
         Ok(Config {
             reasoning_summary: text("model_reasoning_summary"),
             service_tier: text("service_tier"),
-            auto_compact_limit_set: !raw["model_auto_compact_token_limit"].is_null(),
             raw,
         })
     }
@@ -503,7 +478,6 @@ impl Codex {
             reasoning_effort: answer.reasoning_effort,
             created_at: answer.thread.created_at,
             updated_at: answer.thread.updated_at,
-            forked_from_id: answer.thread.forked_from_id,
         };
         self.0.state.session().closed_threads.remove(&thread.id);
         thread
@@ -609,8 +583,7 @@ impl Codex {
         self.0.rpc.call(method, Some(params)).await.map(drop)
     }
 
-    /// `turn/interrupt` alone: unlike [`Self::interrupt`] it ends no command and needs no
-    /// turn this client has seen. For a caller that tracks both itself.
+    /// Stops a turn. The commands it started go on.
     ///
     /// # Errors
     ///
@@ -665,17 +638,6 @@ impl Codex {
     pub async fn compact_thread(&self, thread_id: &str) -> Result<(), Error> {
         self.thread_call("thread/compact/start", json!({ "threadId": thread_id }))
             .await
-    }
-
-    /// What Codex stores about a thread, without its turns.
-    ///
-    /// # Errors
-    ///
-    /// Fails like every request.
-    pub async fn read_thread(&self, thread_id: &str) -> Result<p::Thread, Error> {
-        let params = json!({ "threadId": thread_id, "includeTurns": false });
-        let answer: p::ThreadReadResponse = self.call("thread/read", Some(params)).await?;
-        Ok(answer.thread)
     }
 
     /// Ids of a thread's turns, newest first. `visit` returns how many more are wanted, which
@@ -809,20 +771,11 @@ impl Codex {
         self.revert_before(thread_id, oldest).await
     }
 
-    /// Starts a turn and returns its id.
+    /// Starts a turn and returns what Codex said about it.
     ///
     /// # Errors
     ///
     /// Fails like every request: the server rejects it, stays silent or is gone.
-    pub async fn start_turn(&self, turn: TurnOptions) -> Result<String, Error> {
-        Ok(self.start_turn_reported(turn).await?.id)
-    }
-
-    /// [`Codex::start_turn`], with what Codex said about the turn.
-    ///
-    /// # Errors
-    ///
-    /// Fails like [`Codex::start_turn`].
     pub async fn start_turn_reported(&self, turn: TurnOptions) -> Result<StartedTurn, Error> {
         let mut params = Map::new();
         params.insert("threadId".to_owned(), turn.thread_id.clone().into());
@@ -898,45 +851,6 @@ impl Codex {
             "clientUserMessageId": message_id,
         });
         self.thread_call("turn/steer", params).await
-    }
-
-    /// Stops a turn and the commands it left running.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the turn is unknown, the server rejects the stop, or a command survives it.
-    pub async fn interrupt(&self, thread_id: &str, turn_id: &str) -> Result<(), Error> {
-        let (active, processes) = {
-            let mut session = self.0.state.session();
-            let processes: Vec<String> = session
-                .running
-                .iter()
-                .filter(|running| running.thread_id == thread_id && running.turn_id == turn_id)
-                .filter_map(|running| running.process_id.clone())
-                .collect();
-            let active = session.turns.get_mut(turn_id).map(|turn| {
-                turn.interrupting = true;
-            });
-            (active.is_some(), processes)
-        };
-        if !active && processes.is_empty() {
-            return Err(Error::UnknownTurn {
-                thread_id: thread_id.to_owned(),
-                turn_id: turn_id.to_owned(),
-            });
-        }
-        if active {
-            let params = json!({ "threadId": thread_id, "turnId": turn_id });
-            self.thread_call("turn/interrupt", params).await?;
-        }
-        for process_id in processes {
-            tokio::time::timeout(SHORT_DEADLINE, self.terminate(thread_id, &process_id))
-                .await
-                .map_err(|_| Error::Timeout {
-                    method: "thread/backgroundTerminals/terminate".to_owned(),
-                })??;
-        }
-        Ok(())
     }
 
     /// Kills one background command.
@@ -1095,14 +1009,6 @@ impl Codex {
         }
     }
 
-    /// # Errors
-    ///
-    /// Fails like every request.
-    pub async fn cancel_login(&self, login_id: &str) -> Result<(), Error> {
-        self.thread_call("account/login/cancel", json!({ "loginId": login_id }))
-            .await
-    }
-
     /// Signs out; Codex removes its own tokens.
     ///
     /// # Errors
@@ -1121,15 +1027,7 @@ impl Codex {
         let answer: Value = self
             .bounded("account/rateLimits/read", Some(Value::Null), SHORT_DEADLINE)
             .await?;
-        let usage = usage::account_usage(&answer);
-        let by_id = &answer["rateLimitsByLimitId"]["codex"];
-        let snapshot = if by_id.is_null() {
-            &answer["rateLimits"]
-        } else {
-            by_id
-        };
-        self.0.state.session().rate_limits = snapshot.clone();
-        Ok(usage)
+        Ok(usage::account_usage(&answer))
     }
 
     /// The sandbox modes an organization's requirements allow; `None` when it sets none.
@@ -1162,7 +1060,7 @@ impl Codex {
                 RESET_CREDIT_DEADLINE,
             )
             .await?;
-        Ok(answer.outcome.as_str().to_owned())
+        Ok(answer.outcome)
     }
 
     /// The models on offer, with the defaults the user's config asks for.
@@ -1244,7 +1142,6 @@ fn device_code_hint(error: Error) -> Error {
         method,
         code,
         message,
-        data,
     } = error
     else {
         return error;
@@ -1264,7 +1161,6 @@ fn device_code_hint(error: Error) -> Error {
         method,
         code,
         message,
-        data,
     }
 }
 
@@ -1275,9 +1171,6 @@ pub struct Events {
     client: Weak<Shared>,
     queue: VecDeque<Received>,
     replies: VecDeque<Reply>,
-    /// Checks of which commands a completed turn left alive.
-    settling: JoinSet<(String, String, Option<HashSet<String>>)>,
-    open: bool,
     /// Keep the server's messages as well, for [`Events::next_received`].
     tap: bool,
 }
@@ -1332,18 +1225,8 @@ impl Events {
             if let Some(received) = self.queue.pop_front() {
                 return Some(received);
             }
-            tokio::select! {
-                Some(settled) = self.settling.join_next() => {
-                    if let Ok((thread_id, turn_id, Some(live))) = settled {
-                        self.settle(&thread_id, &turn_id, &live);
-                    }
-                }
-                incoming = self.incoming.recv(), if self.open => match incoming {
-                    Some(incoming) => self.receive(incoming),
-                    None => self.open = false,
-                },
-                else => return None,
-            }
+            let incoming = self.incoming.recv().await?;
+            self.receive(incoming);
         }
     }
 
@@ -1401,37 +1284,6 @@ impl Events {
         self.queue
             .extend(out.events.into_iter().map(Received::Event));
         self.replies.extend(out.replies);
-        // A caller that reads the server's messages follows its commands itself.
-        if let Some((thread_id, turn_id)) = out.settle
-            && !self.tap
-            && let Some(client) = self.client.upgrade()
-        {
-            let client = Codex(client);
-            self.settling.spawn(async move {
-                let live = tokio::time::timeout(SHORT_DEADLINE, client.live_terminals(&thread_id))
-                    .await
-                    .ok()
-                    .and_then(Result::ok);
-                (thread_id, turn_id, live)
-            });
-        }
-    }
-
-    /// Cancels the commands of a completed turn that no terminal is running any more.
-    fn settle(&mut self, thread_id: &str, turn_id: &str, live: &HashSet<String>) {
-        let mut out = Output::default();
-        self.state
-            .session()
-            .finish_tools(&mut out, ToolStatus::Cancelled, |running| {
-                running.thread_id == thread_id
-                    && running.turn_id == turn_id
-                    && matches!(running.call.tool, Tool::Command { .. })
-                    && running
-                        .process_id
-                        .as_ref()
-                        .is_none_or(|process| !live.contains(process))
-            });
-        self.apply(out);
     }
 }
 
