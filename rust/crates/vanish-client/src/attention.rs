@@ -36,6 +36,8 @@ pub struct Notification {
     pub thread: Id,
     pub title: String,
     pub attention: Attention,
+    /// Plain text, at most a few lines.
+    pub text: String,
     /// With [`Attention::Cleared`], the `sequence` of the notification it withdraws.
     pub clears: Option<u64>,
     /// The server this comes from when `server` only passes it on, such as an SSH server.
@@ -54,6 +56,7 @@ pub(crate) enum Item {
         thread_id: String,
         title: String,
         attention: Attention,
+        text: String,
         #[serde(default)]
         clears: Option<u64>,
         #[serde(default)]
@@ -190,6 +193,7 @@ async fn follow(
                         thread_id,
                         title,
                         attention,
+                        text,
                         clears,
                         origin,
                         origin_id,
@@ -203,6 +207,7 @@ async fn follow(
                                 thread: thread_id.into(),
                                 title,
                                 attention,
+                                text,
                                 clears,
                                 origin,
                             });
