@@ -378,7 +378,7 @@ impl Assets {
             .map(|attachments| PersistChatAttachmentsResult { attachments })
     }
 
-    /// `attachments.createUploadUrl`. Also removes abandoned uploads, at most every 15 minutes.
+    /// `attachments.createUploadUrl`. Also removes abandoned uploads now and then.
     pub async fn create_upload_url(
         &self,
         input: AttachmentCreateUploadUrlInput,

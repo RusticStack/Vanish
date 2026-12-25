@@ -5,23 +5,10 @@ process of the user's `gh`; the crate never reads or stores a token. Git is `van
 
 ## Waiting on a pull request
 
-```rust
-use vanish_github::{GhProgram, GitHub, Error, Result};
-use vanish_github::pull::{PullRef, PullRequest, Detail};
-use vanish_github::model::{Check, CheckStatus, Mergeability, State};
-
-PullRef::new(host, "owner/name", number)
-PullRef::from_url("https://host/o/n/pull/12")     // Option<PullRef>
-
-GitHub::detail(&self, &PullRef) -> Result<Detail>
-    // detail.pull_request.{state, title, url, mergeability, is_draft, head_sha, ..}
-    // detail.checks: Vec<Check>
-GitHub::pull_request(&self, &PullRef) -> Result<PullRequest>  // state only, no check list
-GitHub::pull_requests(&self, &[PullRef]) -> Vec<Result<PullRequest>>  // one request per 25
-```
-
-A clone of `GitHub` shares quota and pauses: `Error::is_rate_limited`, `Error::retry_at`. To poll
-many, ask `pull_requests` and call `detail` only for those whose `fingerprint.status` changed.
+`GitHub::pull_requests` reads the state of many pull requests in few requests, `GitHub::detail` one
+with its checks. To poll many, ask the first and call the second only for those whose
+`fingerprint.status` changed. Clones of a `GitHub` share quota and pauses (`Error::is_rate_limited`,
+`Error::retry_at`).
 
 ## The rest
 
@@ -34,17 +21,10 @@ many, ask `pull_requests` and call `detail` only for those whose `fingerprint.st
 | `branches` | the pull requests of several branches in one request |
 | `checkout` | a chat from a pull request: in place or in a worktree |
 | `clone` | looking up and cloning a repository, with progress, cancel and retry |
+| `release` | the releases of a repository and their files, for updates of Vanish itself |
 
-The reactors that tie this to chats are `vanish_core::pulls`. It calls `pull_requests` once per
-sweep for every watched and linked pull request, `watch::plan_read`, then `detail`, `remarks` and
-`watch::evaluate`; it keeps `WatchState` across restarts and `Seen` in memory.
-`Error::ends_watch` says which failures count towards giving a watch up.
-
-## Requests
-
-One hour of watching ten pull requests (`tests/github.rs`): 30 batched GraphQL requests, 21 full
-reads, 20 comment reads and 42 REST reads (those are conditional), 113 `gh` calls. The sweep also
-carries the linked pull requests of all chats.
+The reactors that tie this to chats are `vanish_core::pulls`; `watch` says what they call and in
+which order.
 
 ## Not here
 
@@ -56,5 +36,5 @@ carries the linked pull requests of all chats.
 ## Tests
 
 `cargo test` uses `examples/fake_gh.rs` and needs `git` and `sh`; nothing goes to GitHub. Run
-the whole package: a single test target does not build the fake. `fixtures/watch.json` holds
-recorded answers for random histories.
+the whole package: a single test target does not build the fake. `tests/github.rs` counts what an hour
+of watching ten pull requests asks of GitHub.

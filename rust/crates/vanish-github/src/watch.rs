@@ -576,8 +576,6 @@ pub fn evaluate(
     }
 }
 
-// ---- the text ----
-
 const TAGS: &str = "a|abbr|b|blockquote|br|caption|cite|code|dd|del|details|div|dl|dt|em|h1|h2|h3|h4|h5|h6|hr|i|img|ins|kbd|li|mark|ol|p|picture|pre|q|s|samp|small|source|span|strike|strong|sub|summary|sup|table|tbody|td|tfoot|th|thead|tr|tt|ul|var";
 
 /// An HTML tag of a known name starting at `text`: (closing, name, length).

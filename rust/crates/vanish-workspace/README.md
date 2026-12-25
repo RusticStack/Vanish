@@ -22,11 +22,10 @@ Wire shapes are those of `vanish-contracts`.
 - `git::Git` (run git, stream stdout), `known::KnownRoots`, the signing key, the HTTP routes.
 - `taskfolders::Worktrees` (worktree and branch operations, over `vanish-git`) and
   `taskfolders::TaskHost` (projects, threads, the `task_folders` and
-  `layout_command_approvals` tables, settings, policy, running a layout command).
+  `layout_command_approvals` tables, settings, running a layout command).
 - `managed::ProjectHost`. Recording an approval stores `taskfolders::command_hash`.
 - For vanish-terminal's `workspace_lease` hook: `lease::Leases::workspace` or `terminal`
   on a blocking thread; the returned `Lease` is `Send` and releases on drop.
-- Before issuing a `WorkspaceFile` URL, `known::assert_contains` on its folder.
 
 ## Limits
 
@@ -45,18 +44,17 @@ most 8 threads and stops on `types::Cancel`.
 - Task folder creation is cancelled between steps (through `Worktrees::create_worktree`
   too). Repository identities are cached for a fixed time, without a config file check.
 - Windows: reserved names, streams and names ending in dots or spaces are refused;
-  `\??\` paths count as network paths; media revisions use the write time. Links in a
-  plain project's task folder need the symlink right.
+  `\??\` paths count as network paths. Links in a plain project's task folder need the
+  symlink right.
 
 ## Not here
 
 Cloning (`vanish-github`), project records (`vanish-projects`), setup scripts (`vanish-setup`),
-scripts put into HTML pages and images in a tool's output (`vanish-assets`). Nothing extracts the
-text of documents, and a file with the extension of an image is taken for one.
+images in a tool's output and the text of documents (`vanish-assets`). A file with the extension of
+an image is taken for one.
 
 ## Tests
 
 `cargo test -p vanish-workspace` needs `git`. `tests/fixtures` holds recorded
 answers for a tree of odd names. `examples/measure.rs` times listing and search.
-File-link cases print `SKIPPED` on a Windows user that cannot create symbolic links. Not
-run on Linux.
+File-link cases print `SKIPPED` on a Windows user that cannot create symbolic links.

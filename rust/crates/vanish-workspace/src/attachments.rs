@@ -459,7 +459,7 @@ impl Attachments {
         deleted
     }
 
-    /// A signed URL for one upload. Also sweeps, at most every 15 minutes.
+    /// A signed URL for one upload. Also sweeps now and then.
     pub fn issue_upload_url(
         &self,
         signer: &Signer,

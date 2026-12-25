@@ -278,8 +278,8 @@ async fn hook_starts(hook: &Path, cwd: &Path) -> bool {
 }
 
 impl Status {
-    /// Fetches the upstream of the checked-out branch when the last fetch is old, waiting at most
-    /// five seconds. Answers the upstream's remote name when it read one.
+    /// Fetches the upstream of the checked-out branch when the last fetch is old, and waits a few
+    /// seconds at most. Answers the upstream's remote name when it read one.
     pub(super) async fn refresh_upstream_if_stale(
         &self,
         cwd: &Path,
@@ -344,7 +344,7 @@ impl Status {
         if !await_fetch {
             return Ok(None);
         }
-        // The cache answers after five seconds while the fetch keeps running.
+        // The cache answers after a few seconds while the fetch keeps running.
         let pending = lock(&self.inner.upstream.pending).get(&key).cloned();
         if let Some(pending) = pending {
             let mut done = pending.done.subscribe();

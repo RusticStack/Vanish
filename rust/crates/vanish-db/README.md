@@ -15,8 +15,9 @@ The store every other part of the server keeps its data in.
 - The text of each applied step is remembered as a hash (line ends and indentation do not count). A
   file made with another text is refused: a development build says "delete this folder".
 
-**Changing tables.** Until the first version the owner uses, change step 1 of the crate and delete
-your data folders. From then on, only append steps, and pin the hash of the shipped ones in a test.
+**Changing tables.** Only append steps. The hashes of released steps stand in a test of vanish-server
+(`RELEASED` in `src/server.rs`); add those of a version once it is out.
+
 - `write(|tx| ..)`: one writing connection, one transaction per call, rollback on error or panic.
   Calls run in order and finish even if the caller is cancelled.
 - `read(|connection| ..)`: up to four read-only connections, each call on one snapshot.
@@ -29,5 +30,3 @@ your data folders. From then on, only append steps, and pin the hash of the ship
 `vanish_db::rusqlite` is re-exported so that every crate uses the same SQLite.
 
 No thread or connection is kept busy while idle: work runs on tokio's blocking pool.
-
-Tested on Windows only.

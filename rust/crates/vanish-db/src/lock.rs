@@ -9,8 +9,8 @@ use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-/// [`OwnerLock::is_held`] has the lock itself for a moment, and the app that started a server asks
-/// again and again until that one answers.
+/// Whoever looks whether a server runs has the lock itself for a moment, and the app that started a
+/// server looks again and again until that one answers.
 const LOOKED_AT: Duration = Duration::from_millis(500);
 
 #[derive(Debug, thiserror::Error)]
@@ -37,7 +37,7 @@ impl OwnerLock {
             source,
         };
         std::fs::create_dir_all(dir).map_err(error)?;
-        let file = open(dir, true).map_err(error)?;
+        let file = open(dir).map_err(error)?;
         let began = Instant::now();
         loop {
             match file.try_lock() {
@@ -54,29 +54,10 @@ impl OwnerLock {
             }
         }
     }
-
-    /// Whether a server holds `dir` now. Creates nothing.
-    pub fn is_held(dir: &Path) -> Result<bool, LockError> {
-        let error = |source| LockError::Io {
-            dir: dir.display().to_string(),
-            source,
-        };
-        let file = match open(dir, false) {
-            Ok(file) => file,
-            Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(false),
-            Err(source) => return Err(error(source)),
-        };
-        // Shared, so that two checks never read each other as a server.
-        match file.try_lock_shared() {
-            Ok(()) => Ok(false),
-            Err(TryLockError::WouldBlock) => Ok(true),
-            Err(TryLockError::Error(source)) => Err(error(source)),
-        }
-    }
 }
 
 #[cfg(windows)]
-fn open(dir: &Path, create: bool) -> io::Result<File> {
+fn open(dir: &Path) -> io::Result<File> {
     use std::os::windows::fs::OpenOptionsExt as _;
 
     const FILE_SHARE_READ: u32 = 0x1;
@@ -84,7 +65,7 @@ fn open(dir: &Path, create: bool) -> io::Result<File> {
     std::fs::OpenOptions::new()
         .read(true)
         .write(true)
-        .create(create)
+        .create(true)
         .truncate(false)
         // Without delete sharing the file cannot be removed or renamed while it is open.
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
@@ -92,6 +73,6 @@ fn open(dir: &Path, create: bool) -> io::Result<File> {
 }
 
 #[cfg(unix)]
-fn open(dir: &Path, _create: bool) -> io::Result<File> {
+fn open(dir: &Path) -> io::Result<File> {
     File::open(dir)
 }

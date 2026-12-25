@@ -1,4 +1,4 @@
-//! The checked-in `vanish.json` at a project's root, and what its scripts run with.
+//! The checked-in `vanish.json` at a project's root.
 
 use std::fs;
 use std::io;

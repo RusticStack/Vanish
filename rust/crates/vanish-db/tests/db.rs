@@ -273,20 +273,15 @@ fn says_how_to_recover_from_a_damaged_file() {
 fn only_one_owner_per_data_folder() {
     let home = tempfile::tempdir().unwrap();
     let dir = home.path().join("userdata");
-    assert!(!OwnerLock::is_held(&dir).unwrap());
-    assert!(!dir.exists());
-
     let owner = OwnerLock::claim(&dir).unwrap();
     assert!(matches!(
         OwnerLock::claim(&dir),
         Err(LockError::Owned { .. })
     ));
-    assert!(OwnerLock::is_held(&dir).unwrap());
     #[cfg(windows)]
     assert!(std::fs::remove_file(dir.join("server-owner.lock")).is_err());
 
     drop(owner);
-    assert!(!OwnerLock::is_held(&dir).unwrap());
     OwnerLock::claim(&dir).unwrap();
 }
 

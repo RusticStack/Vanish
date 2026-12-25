@@ -335,7 +335,7 @@ fn apart(command: &mut Command) {
     command.process_group(0);
 }
 
-/// Whether a server holds the folder: `OwnerLock::is_held` of vanish-db, without its database.
+/// Whether a server holds the lock of the folder, `OwnerLock` of vanish-db.
 fn held(state_dir: &Path) -> io::Result<bool> {
     let path = if cfg!(windows) {
         state_dir.join("server-owner.lock")

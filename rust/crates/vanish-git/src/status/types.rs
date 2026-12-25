@@ -96,7 +96,7 @@ pub struct RemoteOptions {
     pub without_ahead_of_default: bool,
     /// Fail when a branch with an upstream cannot be compared with it, and fetch first.
     pub require_divergence: bool,
-    /// Wait for the upstream fetch to end, not only for its five seconds.
+    /// Wait for the upstream fetch to end, not only for a few seconds.
     pub await_fetch: bool,
 }
 
