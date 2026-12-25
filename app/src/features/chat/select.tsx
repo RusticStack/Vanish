@@ -65,7 +65,7 @@ export function selection(view: ChatView, area: () => ViewRef | null, focused: (
     return made && `${made} `;
   };
   const cite = () => {
-    if (once(text) === null || !ready(view, "citing the selection")) return;
+    if (once(text) === null || !ready(view)) return;
     const quoted = link();
     if (!quoted) return;
     append(view.chat, quoted);

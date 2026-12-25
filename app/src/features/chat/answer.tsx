@@ -17,16 +17,16 @@ export function append(chat: ChatRef, words: string) {
   setDraft(key, typed && !/\s$/.test(typed) ? `${typed} ${words}` : typed + words);
 }
 
-/** Whether the open chat can be written to. If not, it says so. */
-export function ready(view: ChatView, doing: "citing the selection" | "replying" | "using the template") {
+/** Whether the open chat can be written to. If not, it says so: only a subagent that its provider runs by itself cannot. */
+export function ready(view: ChatView) {
   if (takesMessages(view.chat)) return true;
-  toast({ type: "warning", title: "The composer is not ready", description: `Try ${doing} after the connection or pending input is resolved.` });
+  toast({ type: "warning", title: "This subagent takes no messages", description: "It runs on its own." });
   return false;
 }
 
 /** Puts a sentence to go on with behind what is typed already. */
 export function appendHere(view: ChatView, sentence: string) {
-  if (!ready(view, "using the template")) return;
+  if (!ready(view)) return;
   const key = draftOf(view.chat);
   if (!once(() => draft(key)).trimEnd().endsWith(sentence)) append(view.chat, sentence);
   runCommand("composer.focus");
@@ -34,7 +34,7 @@ export function appendHere(view: ChatView, sentence: string) {
 
 /** The next message replies to this answer. */
 function replyTo(view: ChatView, message: string) {
-  if (!ready(view, "replying")) return;
+  if (!ready(view)) return;
   const reply = view.feed.reply(message);
   if (!reply) return void toast({ type: "error", title: "Could not reply to this response" });
   putContext(draftOf(view.chat), { kind: "response", ...reply });

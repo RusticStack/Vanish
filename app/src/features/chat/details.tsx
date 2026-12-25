@@ -187,8 +187,11 @@ function Path(props: { view: ChatView; path: string; line?: number | null }) {
 const rowHeight = () => Math.round(codeFont().fontSize * 1.55);
 const MOST = 16;
 
+/** What a change of a file is called when nothing else happened to it: Codex says one, the others the other. */
+const plain = new Set(["edit", "update"]);
+
 function Edit(props: { view: ChatView; edit: ChatEdit }) {
-  const changes = () => props.edit.files.length > 1 || props.edit.files.some((file) => file.from || file.operation !== "update");
+  const changes = () => props.edit.files.length > 1 || props.edit.files.some((file) => file.from || !plain.has(file.operation));
   const count = new Intl.NumberFormat("en-US");
   return (
     <View class="mt-1 gap-2">
