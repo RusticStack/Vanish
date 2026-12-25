@@ -498,9 +498,23 @@ async fn fetches_the_commits_a_bundle_builds_on() {
     assert!(matches!(missing, MoveError::MissingBase));
     assert_contains(&missing.to_string(), "even after fetching. Push the branch");
 
-    // An origin that is gone does not keep another remote from being asked.
+    // A remote that cannot be asked may have them: nothing says that they were never pushed.
     let gone = slashed(&world.root.join("gone.git"));
     run(desk, &["remote", "add", "origin", &gone]);
+    let unasked = world.refused(input()).await.to_string();
+    assert_contains(&unasked, "fetching them from origin failed");
+    assert_contains(&unasked, "hand off again");
+    assert!(!unasked.contains("Push the branch"), "{unasked}");
+
+    // Nor does a bundle that cannot be read say anything about commits.
+    let unreadable = ApplyInput {
+        bundle_path: world.root.join("gitconfig"),
+        ..input()
+    };
+    let unreadable = world.refused(unreadable).await;
+    assert!(matches!(unreadable, MoveError::Step { .. }), "{unreadable}");
+
+    // An origin that is gone does not keep another remote from being asked.
     run(desk, &["remote", "add", "backup", &origin]);
     let applied = world.apply(input()).await;
     assert_eq!(applied.branch.as_deref(), Some("fix/login"));

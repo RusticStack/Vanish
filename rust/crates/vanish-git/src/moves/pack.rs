@@ -358,8 +358,8 @@ async fn pack_extra(
     )
     .await?;
     if !taken.uncommitted {
-        let is_in_chat = ["merge-base", "--is-ancestor", &taken.commit, main.snapshot];
-        if run.succeeds(main.top_level, is_in_chat).await? {
+        let is_in_chat = run.is_ancestor(main.top_level, &taken.commit, main.snapshot);
+        if is_in_chat.await? {
             return Ok(PackedExtra::nothing(extra));
         }
         if let Some(remote) = main.remote {
