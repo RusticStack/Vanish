@@ -36,22 +36,15 @@ that runs a command.
 
 ## Decisions
 
-- There is no store and no query over other runs, there are no built-in actions and triggers for
-  issues and pull requests, no `workflows.about` and no policy limits.
+- There is no store and no query over other runs, and there are no built-in actions and triggers for
+  issues and pull requests.
 - No run is ever `retired`: each keeps its file.
 - Every accepted task delivery survives a restart.
 - JSON integers beyond 64 bits lose digits in webhook placeholders.
-
-## Not tested
-
-- `wait_pull_request` against GitHub: the tests send the readings themselves, and vanish-core tests
-  that a follower gets them.
-- `run_now`, webhook delivery log listing, token rotation, thread-bound tasks with a busy thread,
-  steering, `delete_for_thread`, `move_thread_tasks`, saving and deleting definitions, watchers.
-- Linux.
 
 ## Tests
 
 `tests/original.rs` compares schedules, templates, filters and signatures with recorded results.
 `tests/workflows.rs` and `tests/tasks.rs` use a real database, real commands, a stand-in core and a
-settable clock.
+settable clock. For `wait_pull_request` they send the readings themselves; vanish-core tests that a
+follower gets them.
