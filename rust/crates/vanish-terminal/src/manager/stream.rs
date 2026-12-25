@@ -9,7 +9,7 @@ use tokio::sync::{Notify, mpsc};
 use tokio::time::Instant;
 
 use super::session::{Key, Session};
-use super::{Delivered, Grid, Inner, State, TerminalManager, event, key_of};
+use super::{Delivered, Grid, Inner, Launch, State, TerminalManager, event, key_of};
 use crate::error::TerminalError;
 use crate::sanitize::retain_snapshot_history;
 use crate::types::{
@@ -556,7 +556,6 @@ fn open_input(input: AttachInput, cwd: String) -> OpenInput {
         cols: input.cols,
         rows: input.rows,
         env: input.env,
-        provider_instance_id: input.provider_instance_id,
         stop_on_settle: input.stop_on_settle,
     }
 }
@@ -643,7 +642,7 @@ impl TerminalManager {
                     terminal_id: key.1.clone(),
                 });
             };
-            let launch = inner.launch(key.clone(), open_input(input, cwd)).await?;
+            let launch = Launch::new(key.clone(), open_input(input, cwd));
             inner.open_locked(launch).await?;
             return Ok(Initial::Full);
         }

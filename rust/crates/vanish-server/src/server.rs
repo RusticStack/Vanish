@@ -617,7 +617,6 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     let preparing = Preparing::default();
     let mut terminals = vanish_terminal::Options::new(&paths.terminal_logs_dir);
     terminals.version = VERSION.to_owned();
-    terminals.home = records.home_text();
     terminals.host = Arc::new(TerminalHost {
         records: records.clone(),
         leases: disk.leases.clone(),
