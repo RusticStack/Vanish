@@ -109,6 +109,19 @@ test("a line number opens a comment that goes to the composer", async () => {
   await app.waitUntil(() => !app.shows("worker.ts L3"));
 });
 
+test("a comment longer than the server takes says so and is not sent", async () => {
+  const app = await start();
+  await goTo(app, "src/queue/worker.ts");
+  await app.press("3");
+  await app.type("label:Comment on lines L3", "x".repeat(16_001));
+  await app.waitFor("A comment has at most 16,000 characters. This one has 16,001.");
+  await app.keyboard.press("ctrl+enter");
+  expect(app.shows("label:Delete comment")).toBe(false);
+  await app.keyboard.press("backspace");
+  await app.keyboard.press("ctrl+enter");
+  await app.waitFor("worker.ts L3");
+});
+
 test("a file that came with a message opens beside the chat, to read and to save", async () => {
   const tab = { id: "attachment:log-1", kind: "attachment", title: "queue.log", resource: "log-1" };
   const app = await start({}, undefined, { "vanish.panels": JSON.stringify([["local/queue", { open: true, surfaces: [tab], active: tab.id }]]) });
@@ -138,6 +151,7 @@ test("a table shows its rows, a binary file and a missing one say so", async () 
   const app = await start();
   await pick(app, "tides.csv");
   await app.waitFor("station 0");
+  await app.waitFor("The table is larger than shown here. Its source has all of it.");
   await pick(app, "harbor.bin");
   await app.waitFor("No preview for this file");
 });

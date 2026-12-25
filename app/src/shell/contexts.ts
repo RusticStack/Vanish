@@ -66,7 +66,8 @@ interface ReplyTo extends Base {
 
 export type DraftContext = ReviewComment | TerminalExcerpt | FileMention | PageNote | ReplyTo;
 
-export const contextLimits = { label: 200, path: 2048, comment: 16_000, excerpt: 32_000, pageNote: 8_000 };
+/** `lines`: those a comment is about. */
+export const contextLimits = { label: 200, comment: 16_000, lines: 32_000, excerpt: 32_000, pageNote: 8_000 };
 
 /** The key of a composer's draft: its chat, or the new chat of a project. */
 export const draftKey = (target: { chat: ChatRef | null; server: string; projectId: string | null }) =>
