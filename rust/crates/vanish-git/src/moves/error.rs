@@ -25,6 +25,14 @@ pub enum MoveError {
         "This checkout lacks the commits the handoff builds on, even after fetching. Push the branch where it came from, then hand off again."
     )]
     MissingBase,
+    /// The checkout here lacks those commits, and a remote that may have them could not be fetched.
+    #[error(
+        "This checkout lacks the commits the handoff builds on, and fetching them from {remote} failed. {reason} Once that works, hand off again."
+    )]
+    BaseNotFetched {
+        remote: String,
+        reason: &'static str,
+    },
     /// A carried subagent branch is checked out in another worktree here, at another commit.
     #[error(
         "{branch} is checked out in another worktree here and differs. Switch that checkout off it, then hand off again."

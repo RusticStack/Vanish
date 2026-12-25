@@ -16,6 +16,7 @@ use crate::error::VcsError;
 use crate::git::EnvChanges;
 use crate::moves::error::StepCause;
 use crate::refs::parse_remote_names_in_git_order;
+use crate::sync::fetch_failure_detail;
 use crate::worktree::SubmoduleMode;
 
 /// What to apply, as [`super::Package`] describes it.
@@ -251,7 +252,12 @@ async fn is_complete(run: Run<'_>, root: &Path, bundle: &Path) -> Result<bool, M
     let verify = command(root, ["bundle", "verify"])
         .arg(bundle)
         .allow_failure();
-    Ok(run.run(verify).await?.exit_code == 0)
+    let verified = run.run(verify).await?;
+    // Any other failure says nothing about the commits here.
+    if verified.exit_code == 0 || verified.stderr.contains("prerequisite commits") {
+        return Ok(verified.exit_code == 0);
+    }
+    Err(Run::failed(root, "bundle", &verified))
 }
 
 /// Fetches the commits the bundle builds on when they are missing. The sender's remote has them;
@@ -264,6 +270,7 @@ async fn fetch_base(run: Run<'_>, input: &ApplyInput, target: &Target) -> Result
     let remotes = parse_remote_names_in_git_order(&run.text(root, ["remote"]).await?);
     let configured = run.configured_remote(root, input.branch.as_deref()).await?;
     let mut tried = HashSet::new();
+    let mut failed = None;
     let candidates = configured
         .into_iter()
         .chain(["origin".to_owned()])
@@ -275,17 +282,23 @@ async fn fetch_base(run: Run<'_>, input: &ApplyInput, target: &Target) -> Result
         }
         let fetch = ["fetch", "--quiet", "--no-recurse-submodules", &remote];
         let fetch = hookless(root, fetch).envs(&target.env).allow_failure();
-        if let Err(error) = run.run(fetch).await
+        let reason = match run.run(fetch).await {
+            Ok(fetched) if fetched.exit_code == 0 => None,
+            Ok(fetched) => {
+                Some(fetch_failure_detail(&fetched.stderr).unwrap_or("Git ended with an error."))
+            }
             // A remote that stops answering does not keep the others from being tried.
-            && !is_timeout(&error)
-        {
-            return Err(error);
-        }
+            Err(error) if is_timeout(&error) => Some("Git did not finish in time."),
+            Err(error) => return Err(error),
+        };
         if is_complete(run, root, &input.bundle_path).await? {
             return Ok(());
         }
+        if let (None, Some(reason)) = (&failed, reason) {
+            failed = Some(MoveError::BaseNotFetched { remote, reason });
+        }
     }
-    Err(MoveError::MissingBase)
+    Err(failed.unwrap_or(MoveError::MissingBase))
 }
 
 fn is_timeout(error: &MoveError) -> bool {
@@ -348,13 +361,12 @@ async fn move_branches(
         if is_there {
             continue;
         }
-        if let Some(previous) = &previous {
-            let is_behind = ["merge-base", "--is-ancestor", previous, commit];
-            if !run.succeeds(root, is_behind).await? {
-                return Err(MoveError::BranchDiverged {
-                    branch: branch.to_owned(),
-                });
-            }
+        if let Some(previous) = &previous
+            && !run.is_ancestor(root, previous, commit).await?
+        {
+            return Err(MoveError::BranchDiverged {
+                branch: branch.to_owned(),
+            });
         }
         // An empty old value means that the branch must not exist.
         let expected = previous.as_deref().unwrap_or_default();
