@@ -555,25 +555,6 @@ impl Projects {
         self.record_at(folder, true).await
     }
 
-    /// Where to look for the files of `cwd`'s workspace. A thread's removed managed worktree
-    /// reads its project, which the next turn makes the worktree from; anything else, or a
-    /// failure, is `cwd`.
-    pub async fn workspace_scan_directory(&self, cwd: &str) -> String {
-        let (host, path) = (Arc::clone(&self.deps().host), cwd.to_owned());
-        let removed = blocking(move || {
-            !std::fs::exists(&path).unwrap_or(true) && host.is_managed_worktree(&path)
-        });
-        if !removed.await.unwrap_or(false) {
-            return cwd.to_owned();
-        }
-        let path = cwd.to_owned();
-        let root = self
-            .deps()
-            .store
-            .read(move |conn| rows::root_of_worktree(conn, &path));
-        root.await.ok().flatten().unwrap_or_else(|| cwd.to_owned())
-    }
-
     pub(crate) async fn read<T: Send + 'static>(
         &self,
         operation: Operation,

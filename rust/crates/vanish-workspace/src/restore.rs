@@ -180,12 +180,6 @@ impl Restorer {
         lock(&self.unwritten).contains(&resolve(worktree)) || exists(&self.setup_marker(worktree))
     }
 
-    /// Whether a recreated checkout still needs its setup and none is running.
-    #[must_use]
-    pub fn pending_setup(&self, worktree: &str) -> bool {
-        !lock(&self.running).contains(&resolve(worktree)) && self.is_setup_pending(worktree)
-    }
-
     /// The right to run a checkout's setup, so threads sharing it run it once. `recreated`
     /// gives it even when the marker could not be written.
     #[must_use]

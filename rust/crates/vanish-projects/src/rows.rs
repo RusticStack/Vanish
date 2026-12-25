@@ -138,22 +138,6 @@ pub(crate) fn is_live_in(
         .query_row([thread.as_str(), project.as_str()], |row| row.get(0))?)
 }
 
-/// The project folder of the thread that had the removed worktree `cwd`. No index: only a folder
-/// that is gone is looked up.
-pub(crate) fn root_of_worktree(conn: &Connection, cwd: &str) -> Result<Option<String>, Error> {
-    Ok(conn
-        .prepare_cached(
-            "SELECT project.workspace_root FROM threads AS thread
-             JOIN projects AS project
-               ON project.id = thread.project_id AND project.deleted_at IS NULL
-             WHERE thread.worktree = ?1 AND thread.deleted_at IS NULL
-               AND json_extract(thread.body, '$.branch') IS NOT NULL
-             ORDER BY thread.archived_at IS NOT NULL LIMIT 1",
-        )?
-        .query_row([cwd], |row| row.get(0))
-        .optional()?)
-}
-
 /// A run that has not ended, or a question that waits for an answer.
 pub(crate) fn has_unfinished_work(conn: &Connection, thread: &ThreadId) -> Result<bool, Error> {
     Ok(conn
