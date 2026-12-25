@@ -354,10 +354,9 @@ pub fn facts(server: &ServerSnapshot) -> Option<Facts> {
 
 fn system(platform: &ExecutionEnvironmentPlatform) -> String {
     let os = match platform.os {
-        Os::Darwin => "macOS",
         Os::Linux => "Linux",
         Os::Windows => "Windows",
-        Os::Unknown => "Unknown system",
+        Os::Darwin | Os::Unknown => "Unknown system",
     };
     match platform.arch {
         Arch::Other => os.to_owned(),
