@@ -524,7 +524,7 @@ fn discover_now(root: &str) -> Vec<TrackedFolder> {
         .collect()
 }
 
-/// What was found, then what someone added by hand, 128 at most.
+/// What was found, then what someone added by hand, as far as a list may go.
 #[must_use]
 pub fn merge(mut discovered: Vec<TrackedFolder>, tracked: &[TrackedFolder]) -> Vec<TrackedFolder> {
     let found: HashSet<&str> = discovered
@@ -576,8 +576,8 @@ pub fn classify(git: &dyn Git, folders: Vec<TrackedFolder>) -> Vec<WorkspaceFold
         .collect()
 }
 
-/// The initialized submodules below a thread's repositories, 32 at most. Each root is
-/// a checkout and the repository folder it stands for.
+/// The first initialized submodules below a thread's repositories. Each root is a checkout and
+/// the repository folder it stands for.
 #[must_use]
 pub fn thread_submodules(roots: &[(String, String)]) -> Vec<ThreadFolder> {
     fn below(

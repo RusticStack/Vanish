@@ -81,7 +81,7 @@ pub fn content_revision(contents: &str) -> String {
     format!("{}:{hex}", contents.encode_utf16().count())
 }
 
-/// A path under any `.git`, or one Windows or macOS would open as it.
+/// A path under any `.git`, or one Windows would open as it.
 fn is_git_metadata_name(segment: &str) -> bool {
     let name = segment.split(':').next().unwrap_or_default();
     let name = name.trim_end_matches(['.', ' ']).to_uppercase();

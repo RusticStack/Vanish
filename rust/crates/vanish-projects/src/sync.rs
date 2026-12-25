@@ -19,8 +19,8 @@ pub(crate) type Synced = HashMap<ProjectId, Option<Instant>>;
 
 impl Projects {
     /// Finds the repositories inside a project's folder and stores the list when it changed. For
-    /// a client that opens the project list. Scans each project at most every 30 seconds and one
-    /// after the other. `true` when it scanned.
+    /// a client that opens the project list. Projects are scanned one after the other, and none
+    /// again right after its last scan. `true` when it scanned.
     ///
     /// # Errors
     /// When the project cannot be read or stored.
