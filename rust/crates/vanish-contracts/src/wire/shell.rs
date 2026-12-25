@@ -299,15 +299,6 @@ fn strings(container: &mut Object, visit: &mut impl FnMut(&mut Value)) {
             }
         });
     }
-    let mut project_id = |count: &mut Object| {
-        if let Some(value) = count.get_mut("projectId") {
-            visit(value);
-        }
-    };
-    if let Some(Value::Object(older)) = container.get_mut("olderSettled") {
-        rows(older, "counts", &mut project_id);
-    }
-    rows(container, "counts", &mut project_id);
 }
 
 /// Interns the strings used at least twice and returns the table.
