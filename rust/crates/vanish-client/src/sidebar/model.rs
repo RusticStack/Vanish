@@ -195,8 +195,6 @@ pub struct ThreadRow {
     /// None for a chat without a project.
     pub project: Option<ProjectKey>,
     pub project_title: Option<Arc<str>>,
-    /// Named only while there is more than one server.
-    pub server_label: Option<Arc<str>>,
     pub this_machine: bool,
     pub branch: Option<String>,
     pub in_worktree: bool,
@@ -229,8 +227,6 @@ pub struct PullRequests {
     pub count: u32,
     /// Of all of them: open while one is, a draft when all are.
     pub state: PullRequestState,
-    /// They lie on top of each other, `count` layers.
-    pub stacked: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

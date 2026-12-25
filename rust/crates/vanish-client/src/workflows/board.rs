@@ -331,11 +331,6 @@ impl Board {
     }
 
     #[must_use]
-    pub fn loaded(&self) -> bool {
-        self.loaded
-    }
-
-    #[must_use]
     pub fn run(&self, run_id: &str) -> Option<&Arc<WorkflowRun>> {
         self.runs.get(run_id)
     }

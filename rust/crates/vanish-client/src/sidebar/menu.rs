@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use crate::contracts::{
     OrchestrationV2AppThreadLineageRelationshipToParent as Relationship,
-    OrchestrationV2ThreadHandoff as Handoff, ProjectIconOverride, ThreadGroup,
+    OrchestrationV2ThreadHandoff as Handoff, ThreadGroup,
 };
 use crate::{ChatKey, ServerSnapshot, ThreadShell};
 
@@ -40,7 +40,6 @@ pub struct Menu {
 pub struct GroupChoice {
     pub id: String,
     pub name: String,
-    pub icon: Option<ProjectIconOverride>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -100,7 +99,6 @@ pub fn menu(servers: &[ServerSnapshot], chats: &[ChatKey], now: Millis) -> Optio
                 .map(|group| GroupChoice {
                     id: group.id.clone(),
                     name: group.name.clone(),
-                    icon: group.icon.clone(),
                 })
                 .collect()
         }),

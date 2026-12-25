@@ -17,7 +17,7 @@ use super::stop::{own_chat, stop};
 use super::text::{agent_title, card_detail, compact, detail_preview, prompt_title};
 use super::tree::{Chats, Node, Tree, focused_run, sort};
 use super::workflow::{Below, Member, Workflow};
-use super::{Agents, Kind, Missing, Relation, Row, Toggled, Unlisted, is_parked};
+use super::{Agents, Kind, Missing, Relation, Row, Toggled, Unlisted};
 use crate::chat::ChatData;
 use crate::{ServerSnapshot, ThreadShell};
 
@@ -149,12 +149,6 @@ impl<'a> Rows<'a, '_> {
         if selection.is_none() {
             card.effort = None;
         }
-        let is_waiting = progress.status == Status::Idle && agent.is_some_and(is_parked);
-        let status = if is_waiting {
-            Status::Waiting
-        } else {
-            progress.status
-        };
         let said = || {
             // While it works its last message grows with every bit of text.
             let chat = shell.filter(|chat| !is_streaming(chat))?;
@@ -167,7 +161,7 @@ impl<'a> Rows<'a, '_> {
             thread: node.chat.map(Into::into),
             account: account.map(str::to_owned),
             driver: driver.map(str::to_owned),
-            status: label(status.as_str()),
+            status: label(progress.status.as_str()),
             tone: tone(progress.status.as_str()),
             attention: shell.and_then(request),
             timing: progress.timing(),

@@ -7,8 +7,8 @@ use vanish_contracts::{
     OrchestrationV2TurnItem as TurnItem, OrchestrationV2TurnItemStatus as Status,
 };
 
-use crate::item::{head, is_active};
-use crate::row::{HtmlRenderRow, McpAppRow, PagePicture, PlanStatus, Role, Source, Text};
+use crate::item::head;
+use crate::row::{HtmlRenderRow, McpAppRow, PagePicture, Role, Source, Text};
 use crate::tool::{output, own};
 use crate::work::{Paths, Work};
 
@@ -29,7 +29,7 @@ pub(crate) enum Kind {
     Message(Role),
     /// A tool call, thought, notice or wake notification.
     Work(Arc<Work>),
-    Plan(PlanStatus),
+    Plan,
     HtmlRender(Arc<HtmlRenderRow>),
     Sent(Text),
     McpApp(Arc<McpAppRow>),
@@ -58,7 +58,6 @@ pub(crate) enum Derived {
         work: Arc<Work>,
         mcp_app: Option<Arc<McpAppRow>>,
     },
-    /// The status comes from the plan artifacts.
     Plan,
     HtmlRender(Arc<HtmlRenderRow>),
     Sent(Text),
@@ -76,7 +75,7 @@ fn is_workspace_preparation(item: &TurnItem) -> bool {
 }
 
 fn skipped(item: &TurnItem) -> bool {
-    if is_workspace_preparation(item) && head(item).deferred.is_none() {
+    if is_workspace_preparation(item) {
         return true;
     }
     match item {
@@ -98,35 +97,6 @@ fn bounded(value: &Value) -> Option<&str> {
     value
         .as_str()
         .filter(|text| !text.is_empty() && crate::text::utf16_len(text) <= 256)
-}
-
-fn clamp_height(height: f64) -> u32 {
-    height.round().clamp(80.0, 2000.0) as u32
-}
-
-fn measured_heights(value: Option<&Value>) -> Vec<(u32, u32)> {
-    let Some(entries) = value
-        .and_then(Value::as_array)
-        .filter(|entries| entries.len() <= 24)
-    else {
-        return Vec::new();
-    };
-    let heights: Option<Vec<(u32, u32)>> = entries
-        .iter()
-        .map(|entry| {
-            let [width, height] = entry.as_array()?.as_slice() else {
-                return None;
-            };
-            let width = width.as_f64().filter(|w| w.fract() == 0.0)?;
-            if !(1.0..=10_000.0).contains(&width) {
-                return None;
-            }
-            Some((width as u32, clamp_height(height.as_f64()?)))
-        })
-        .collect();
-    let mut heights = heights.unwrap_or_default();
-    heights.sort_by_key(|pair| pair.0);
-    heights
 }
 
 fn pictures(value: Option<&Value>) -> Vec<PagePicture> {
@@ -163,8 +133,6 @@ fn html_render(tool_name: &str, result: &Value) -> Option<HtmlRenderRow> {
     Some(HtmlRenderRow {
         attachment_id: bounded(render.get("attachmentId")?)?.into(),
         title: if title.is_empty() { "HTML" } else { title }.into(),
-        height: clamp_height(render.get("height")?.as_f64()?),
-        heights: measured_heights(render.get("heights")),
         pictures: pictures(render.get("pictures")),
     })
 }
@@ -226,16 +194,6 @@ fn mcp_app(tool_name: &str, result: &Value) -> Option<Value> {
     .then_some(app)
 }
 
-/// Changes whenever a viewer must reload what the item holds.
-fn detail_revision(item: &TurnItem) -> String {
-    let head = head(item);
-    if is_active(head.status) || head.status == Status::Idle {
-        "live".to_owned()
-    } else {
-        head.updated_at.to_string()
-    }
-}
-
 pub(crate) fn derive(source: &Source, paths: Paths<'_>) -> Derived {
     let item = &source.item;
     if skipped(item) {
@@ -268,14 +226,7 @@ pub(crate) fn derive(source: &Source, paths: Paths<'_>) -> Derived {
                 return Derived::Sent(text.into());
             }
         }
-        app = mcp_app(name, result).map(|app| {
-            Arc::new(McpAppRow {
-                source_thread_id: source.source_thread_id.as_str().into(),
-                item_id: source.source_item_id.as_str().into(),
-                revision: detail_revision(item).into(),
-                app: Arc::new(app),
-            })
-        });
+        app = mcp_app(name, result).map(|app| Arc::new(McpAppRow { app: Arc::new(app) }));
     }
     Derived::Work {
         work: Arc::new(Work::new(source, paths)),
@@ -300,11 +251,10 @@ impl Entry {
             && match (&self.kind, &other.kind) {
                 (Kind::Message(a), Kind::Message(b)) => a == b,
                 (Kind::Work(a), Kind::Work(b)) => Arc::ptr_eq(a, b),
-                (Kind::Plan(a), Kind::Plan(b)) => a == b,
                 (Kind::HtmlRender(a), Kind::HtmlRender(b)) => Arc::ptr_eq(a, b),
                 (Kind::Sent(a), Kind::Sent(b)) => Arc::ptr_eq(a, b),
                 (Kind::McpApp(a), Kind::McpApp(b)) => Arc::ptr_eq(a, b),
-                (Kind::Event, Kind::Event) => true,
+                (Kind::Plan, Kind::Plan) | (Kind::Event, Kind::Event) => true,
                 _ => false,
             }
     }

@@ -18,7 +18,6 @@ use crate::{ChatKey, ServerKey, ServerSnapshot};
 
 pub use excerpt::Part;
 
-use super::list::server_labels;
 use super::model::{ListOptions, Millis, ProjectKey};
 use super::projects::{Directory, ProjectEntry};
 use super::pull_requests;
@@ -51,8 +50,6 @@ pub struct Hit {
     /// None for a chat without a project.
     pub project: Option<ProjectKey>,
     pub project_title: Option<Arc<str>>,
-    /// Named only while there is more than one server.
-    pub server_label: Option<Arc<str>>,
     pub settled: bool,
     /// The last activity.
     pub time: Millis,
@@ -65,8 +62,6 @@ pub struct Hit {
 /// The place of a message where the query was found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Excerpt {
-    /// The user wrote it, not the agent.
-    pub from_user: bool,
     pub parts: Vec<Part>,
     /// What find in the chat starts with.
     pub find: String,
@@ -145,7 +140,6 @@ pub fn search(
         }
     }
 
-    let labels = server_labels(servers);
     rows.into_iter()
         .map(|at| {
             let candidate = &candidates[at];
@@ -153,7 +147,6 @@ pub fn search(
                 .iter()
                 .find(|(found, _)| *found == at && for_messages.contains(&at))
                 .map(|(_, found)| Excerpt {
-                    from_user: found.source == Source::User,
                     parts: excerpt::parts(&found.snippet, messages.query),
                     find: excerpt::sought(
                         &found.snippet,
@@ -167,7 +160,7 @@ pub fn search(
             Hit {
                 pull_request: found_pull_request(&world, candidate, &query, typed),
                 excerpt,
-                ..hit(&world, &directory, &labels, candidate)
+                ..hit(&world, &directory, candidate)
             }
         })
         .collect()
@@ -184,11 +177,10 @@ pub fn recent(servers: &[ServerSnapshot], options: &ListOptions, most: usize) ->
     let sections = Sections::new(&world, &directory, scope.as_ref(), &options);
     let mut candidates = candidates(&world, &directory, &sections, options.now);
     candidates.sort_by_key(|at| std::cmp::Reverse(world.threads[at.index].activity()));
-    let labels = server_labels(servers);
     candidates
         .iter()
         .take(most)
-        .map(|candidate| hit(&world, &directory, &labels, candidate))
+        .map(|candidate| hit(&world, &directory, candidate))
         .collect()
 }
 
@@ -205,12 +197,7 @@ fn everything(options: &ListOptions) -> ListOptions {
 }
 
 /// A thread as it is listed, without what a query found in it.
-fn hit(
-    world: &World,
-    directory: &Directory,
-    labels: &[Option<Arc<str>>],
-    candidate: &Candidate,
-) -> Hit {
+fn hit(world: &World, directory: &Directory, candidate: &Candidate) -> Hit {
     let thread = &world.threads[candidate.index];
     let place = directory.place(thread);
     let project = place
@@ -225,7 +212,6 @@ fn hit(
             .and(place)
             .and_then(|place| directory.title_at(place))
             .cloned(),
-        server_label: labels[thread.server].clone(),
         settled: candidate.settled,
         time: thread.activity(),
         pull_request: None,

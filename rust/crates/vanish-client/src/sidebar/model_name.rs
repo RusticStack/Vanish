@@ -2,7 +2,7 @@
 
 use crate::contracts::ServerProviderModel;
 
-const FAMILIES: [&str; 6] = ["Claude ", "GPT-", "GPT ", "Gemini ", "Muse ", "Grok "];
+const FAMILIES: [&str; 4] = ["Claude ", "GPT-", "GPT ", "Gemini "];
 
 /// Words for a variant within a family. Alone they name no model: away from the family's own
 /// agent no icon says what "4 Pro" is.
@@ -40,32 +40,10 @@ const VARIANTS: [&str; 29] = [
 
 /// The name beside the icon of the agent `driver`.
 pub(crate) fn model_name(model: &ServerProviderModel, driver: &str) -> String {
-    let name = match model.short_name.as_deref().filter(|name| !name.is_empty()) {
+    match model.short_name.as_deref().filter(|name| !name.is_empty()) {
         Some(name) => name.to_owned(),
         None => short_name(&model.name, driver).unwrap_or_else(|| model.name.clone()),
-    };
-    match model.sub_provider.as_deref() {
-        Some(maker) => without_maker(&name, maker.trim()).to_owned(),
-        None => name,
     }
-}
-
-/// `Anthropic: Claude Opus` and `anthropic/claude` without the maker, unless nothing is left.
-fn without_maker<'n>(name: &'n str, maker: &str) -> &'n str {
-    let is_maker = |start: &&str| !maker.is_empty() && start.to_lowercase() == maker.to_lowercase();
-    let Some(start) = name.get(..maker.len()).filter(is_maker) else {
-        return name;
-    };
-    let rest = &name[start.len()..];
-    let words = rest.trim_start();
-    let after_mark = words
-        .strip_prefix(['.', ':', '/', '-'])
-        .map(str::trim_start)
-        .or((words.len() < rest.len()).then_some(words));
-    after_mark
-        .map(str::trim)
-        .filter(|rest| !rest.is_empty())
-        .unwrap_or(name)
 }
 
 fn short_name(name: &str, driver: &str) -> Option<String> {
@@ -187,11 +165,7 @@ pub(crate) fn model_name_from_slug(slug: &str) -> String {
     ]
     .into_iter()
     .find(|family| has_version(family));
-    if claude.is_none()
-        && !["gemini-", "grok-", "composer-"]
-            .iter()
-            .any(|own| has_version(own))
-    {
+    if claude.is_none() && !has_version("gemini-") {
         return slug.to_owned();
     }
     let name = claude.map_or_else(|| name.to_owned(), |family| with_dot(name, family.len()));
@@ -248,8 +222,6 @@ mod tests {
             short_name("OpenAI: GPT-5 Pro", "claudeAgent").as_deref(),
             Some("GPT-5 Pro")
         );
-        assert_eq!(without_maker("Anthropic: Opus", "anthropic"), "Opus");
-        assert_eq!(without_maker("Anthropic", "anthropic"), "Anthropic");
     }
 
     #[test]

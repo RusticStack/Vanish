@@ -26,17 +26,6 @@ pub fn after_parking(list: &List, parked: &[ChatKey], open: &ChatKey) -> Option<
         .map(|row| row.chat.clone())
 }
 
-/// The chat below the open one, for "send and go on". It stops at the end: None asks for a new
-/// chat.
-#[must_use]
-pub fn after_sending(list: &List, open: &ChatKey) -> Option<ChatKey> {
-    let at = place(list, open)?;
-    threads(list)
-        .skip(at + 1)
-        .find(|row| can_follow(row, &[]))
-        .map(|row| row.chat.clone())
-}
-
 /// The row that stands for the open chat, which can be that of a thread above it.
 fn place(list: &List, open: &ChatKey) -> Option<usize> {
     threads(list)

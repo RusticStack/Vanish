@@ -83,17 +83,6 @@ pub(crate) fn merge(data: &mut ChatData, page: Page) {
         .filter(|item| !rolled_back(data, item.run_id()))
         .filter_map(|item| Some((item.ordinal(), message_of(item)?)))
         .collect();
-    let ordinals: HashMap<Id, u64> = items
-        .iter()
-        .filter_map(|item| Some((Id::from(message_id(item)?), item.ordinal())))
-        .collect();
-    for message in page.messages.unwrap_or_default() {
-        if rolled_back(data, message.run_id.as_ref().map(|run| run.as_str())) {
-            continue;
-        }
-        let ordinal = ordinals.get(message.id.as_str()).copied().unwrap_or(0);
-        messages.push((ordinal, message));
-    }
     messages.sort_by(|(left_ordinal, left), (right_ordinal, right)| {
         (left_ordinal, left.created_at, left.id.as_str()).cmp(&(
             right_ordinal,
@@ -174,12 +163,12 @@ pub(crate) fn message_id(item: &TurnItem) -> Option<&str> {
     }
 }
 
-/// The message a paged turn item stands for, when the page carries no record of it.
+/// The message a paged turn item stands for.
 fn message_of(item: &TurnItem) -> Option<Message> {
     use contracts::OrchestrationV2LatestVisibleMessageSummaryRole as Role;
     use contracts::{OrchestrationV2Actor as Actor, OrchestrationV2CreationSource as Source};
     match item {
-        TurnItem::UserMessage(item) if item.text_omitted.is_none() => Some(Message {
+        TurnItem::UserMessage(item) => Some(Message {
             notification: None,
             created_by: item.created_by,
             creation_source: item.creation_source,
@@ -203,7 +192,7 @@ fn message_of(item: &TurnItem) -> Option<Message> {
             updated_at: item.updated_at,
             delegated_completion: None,
         }),
-        TurnItem::AssistantMessage(item) if item.text_omitted.is_none() => Some(Message {
+        TurnItem::AssistantMessage(item) => Some(Message {
             notification: None,
             created_by: Actor::Agent,
             creation_source: Source::Provider,

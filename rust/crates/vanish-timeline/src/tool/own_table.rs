@@ -15,7 +15,7 @@ pub(super) const MCP_SERVER_REMOVE: Definition = def(
     false,
 );
 
-pub(super) const TOOLS: [(&str, Definition); 110] = [
+pub(super) const TOOLS: [(&str, Definition); 104] = [
     (
         "link_pull_request",
         def(
@@ -173,18 +173,6 @@ pub(super) const TOOLS: [(&str, Definition); 110] = [
         ),
     ),
     (
-        "update_scheduled_task",
-        def(
-            "Update",
-            "Updating",
-            "Updated",
-            "a scheduled task",
-            "schedule-update",
-            Vanish,
-            false,
-        ),
-    ),
-    (
         "delete_scheduled_task",
         def(
             "Delete",
@@ -215,18 +203,6 @@ pub(super) const TOOLS: [(&str, Definition); 110] = [
             "Creating",
             "Created",
             "threads",
-            "thread-create",
-            Vanish,
-            false,
-        ),
-    ),
-    (
-        "vanish_thread_start",
-        def(
-            "Start",
-            "Starting",
-            "Started",
-            "a thread",
             "thread-create",
             Vanish,
             false,
@@ -306,18 +282,6 @@ pub(super) const TOOLS: [(&str, Definition); 110] = [
     ),
     (
         "vanish_thread_interrupt",
-        def(
-            "Interrupt",
-            "Interrupting",
-            "Requested an interrupt of",
-            "a thread",
-            "thread-interrupt",
-            Vanish,
-            false,
-        ),
-    ),
-    (
-        "vanish_thread_force_stop",
         def(
             "Interrupt",
             "Interrupting",
@@ -1085,30 +1049,6 @@ pub(super) const TOOLS: [(&str, Definition); 110] = [
         ),
     ),
     (
-        "vanish_environment_link",
-        def(
-            "Ask to link",
-            "Asking to link",
-            "Asked to link",
-            "an environment",
-            "environment-link",
-            Vanish,
-            false,
-        ),
-    ),
-    (
-        "vanish_environment_unlink",
-        def(
-            "Forget",
-            "Forgetting",
-            "Forgot",
-            "a linked environment",
-            "environment-unlink",
-            Vanish,
-            false,
-        ),
-    ),
-    (
         "vanish_environment_preferences_update",
         def(
             "Update",
@@ -1154,18 +1094,6 @@ pub(super) const TOOLS: [(&str, Definition); 110] = [
             "thread-create",
             Vanish,
             false,
-        ),
-    ),
-    (
-        "vanish_thread_import",
-        def(
-            "Import",
-            "Importing",
-            "Imported",
-            "a thread from another environment",
-            "thread-create",
-            Vanish,
-            true,
         ),
     ),
     (

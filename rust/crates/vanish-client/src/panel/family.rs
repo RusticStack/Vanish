@@ -15,11 +15,8 @@ mod workflow;
 
 use std::collections::HashMap;
 
-use vanish_contracts::{
-    OrchestrationV2ThreadShell as ThreadShell, OrchestrationV2TurnItemStatus as Status,
-};
+use vanish_contracts::OrchestrationV2ThreadShell as ThreadShell;
 
-use crate::chat::Subagent;
 use crate::{Changes, ChatKey, Id, ServerSnapshot};
 
 pub use lineage::related;
@@ -250,11 +247,6 @@ impl Row {
             stop: None,
         }
     }
-}
-
-/// Whether an agent rests but can go on, so that it reads as waiting.
-fn is_parked(agent: &Subagent) -> bool {
-    agent.status == Status::Idle && agent.parked.is_some()
 }
 
 /// Whether a change can alter the rows of a chat's family.

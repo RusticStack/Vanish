@@ -109,16 +109,6 @@ pub(crate) fn retained_assistant_ids(entries: &[Entry]) -> HashSet<&str> {
             Kind::Message(_) | Kind::Work(_) => {}
             _ => continue,
         }
-        let deferred_end = last_output
-            .get(&*attempt.id)
-            .filter(|previous| matches!(previous.kind, Kind::Work(_)))
-            .and_then(|previous| head(previous.item()).deferred)
-            .map(|deferred| deferred.last_ordinal);
-        if let (Some(end), Some(ordinal)) = (deferred_end, entry.ordinal())
-            && end > ordinal
-        {
-            continue;
-        }
         last_output.insert(&attempt.id, entry);
     }
     for entry in last_output.into_values() {
@@ -531,7 +521,6 @@ pub(crate) fn standalone_trailing_ids<'a>(
 pub(crate) struct Fold {
     pub id: String,
     pub anchor: usize,
-    pub created_at: i64,
     /// Entries the closed fold hides, in order.
     pub hidden: Vec<usize>,
     /// Every entry of the fold's span.
@@ -724,7 +713,6 @@ pub(crate) fn turn_folds(
         folds.push(Fold {
             id: group.key.text().into_owned(),
             anchor: group.anchor,
-            created_at: spans[0].2,
             hidden: segment_hidden,
             members,
             label,
@@ -745,7 +733,6 @@ pub(crate) fn turn_folds(
             folds.push(Fold {
                 id: format!("{}:steer:{}", group.key.text(), steer.id),
                 anchor: group.entries[start],
-                created_at: steer.created_at,
                 hidden: segment_hidden,
                 members,
                 label: format!("Continued for {}", format_duration(spent)),
@@ -757,7 +744,6 @@ pub(crate) fn turn_folds(
 
 pub(crate) struct AttemptFold<'a> {
     pub attempt_id: &'a str,
-    pub run_id: &'a str,
     pub anchor: usize,
     pub hidden: Vec<usize>,
 }
@@ -805,7 +791,6 @@ pub(crate) fn attempt_folds<'a>(
             Some(fold) => fold.hidden.push(index),
             None => folds.push(AttemptFold {
                 attempt_id: &attempt.id,
-                run_id: &attempt.run_id,
                 anchor: index,
                 hidden: vec![index],
             }),

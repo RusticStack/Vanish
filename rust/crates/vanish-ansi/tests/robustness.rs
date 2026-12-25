@@ -1,6 +1,6 @@
 //! Arbitrary output neither panics nor grows the screen without bound.
 
-use vanish_ansi::{MAX_SPANS, TerminalOutput, TerminalScreen, lines, normalize, plain_text};
+use vanish_ansi::{MAX_SPANS, TerminalOutput, TerminalScreen, normalize, plain_text, spans};
 
 /// xorshift64*
 struct Random(u64);
@@ -115,29 +115,26 @@ fn random_output_stays_within_the_tail() {
     for round in 0..3_000 {
         let max = [0, 1, 2, 5, 16, 100, 1_000, 65_536, usize::MAX][random.below(9)];
         let mut output = TerminalOutput::with_tail_chars(max);
+        let mut screen = TerminalScreen::with_tail_chars(max);
         for _ in 0..random.below(30) {
-            let chunk = soup(&mut random);
+            let mut chunk = soup(&mut random);
             // A repeated chunk reaches the long lines and run limits that short ones miss.
             if random.below(50) == 0 {
-                output.append(&chunk.repeat(1 + random.below(300)));
-            } else {
-                output.append(&chunk);
+                chunk = chunk.repeat(1 + random.below(300));
             }
+            output.append(&chunk);
+            screen.append(&chunk);
             // The one addition past the budget is the escape that keeps a cut line's color.
             assert!(
                 units(output.text()) <= max.saturating_add(52),
                 "round {round}"
             );
         }
-        let resumed = output.screen().resume_text();
         let mut viewer = TerminalOutput::with_tail_chars(max);
-        viewer.append(&resumed);
+        viewer.append(&screen.resume_text());
         viewer.append(&soup(&mut random));
-        for line in lines(output.text(), random.below(20)) {
-            for span in line {
-                assert!(!span.text.contains('\n'));
-                plain_text(&span.text);
-            }
+        for span in spans(output.text(), random.below(20)) {
+            plain_text(&span.text);
         }
         plain_text(&soup(&mut random));
     }
@@ -175,7 +172,8 @@ fn floods_stay_bounded() {
         assert_bounded(&pieces);
     }
     assert!(normalize(&"\x1b[31mx\x1b[32my".repeat(100_000)).truncated);
-    assert!(lines(&"\x1b[0;31mx\x1b[0;32my".repeat(10_000), MAX_SPANS).len() == 1);
+    let runs = spans(&"\x1b[0;31mx\x1b[0;32my".repeat(10_000), MAX_SPANS).len();
+    assert!(runs == MAX_SPANS + 1, "{runs} runs");
 }
 
 /// `cargo test --release -p vanish-ansi --test robustness -- --ignored --nocapture`

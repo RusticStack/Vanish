@@ -53,9 +53,8 @@ fn priority(key: &str) -> u8 {
         | "thread-fork" | "thread-merge" | "thread-organize" | "thread-update" | "queue-edit"
         | "queue-cancel" | "queue-reorder" | "queue-steer" | "question-respond"
         | "worktree-handoff" | "project-create" | "project-update" | "project-delete"
-        | "project-clone" | "environment-update" | "theme-set" | "widget-set" | "widget-delete"
-        | "mcp-server-update" | "mcp-server-remove" | "attachment-prepare"
-        | "attachment-discard" | "attachment-send" => 0,
+        | "project-clone" | "environment-update" | "mcp-server-update" | "mcp-server-remove"
+        | "attachment-prepare" | "attachment-discard" | "attachment-send" => 0,
         "other" | "update" | "tool-search" => 2,
         _ => 1,
     }

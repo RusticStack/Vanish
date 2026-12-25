@@ -73,10 +73,7 @@ impl Mentions {
                 instance: provider.instance_id.as_str().to_owned(),
                 slug: model.slug.clone(),
                 label: crate::sidebar::model_name(model, provider.driver.as_str()),
-                from: model
-                    .sub_provider
-                    .clone()
-                    .unwrap_or_else(|| provider_label(provider)),
+                from: provider_label(provider),
                 driver: provider.driver.as_str().to_owned(),
             })
         });

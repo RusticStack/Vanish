@@ -32,8 +32,10 @@ fn bucket(change: Value) -> Value {
         "costUsd": 10,
         "cacheSavingsUsd": 2,
         "costSource": "modelPriced",
+        "pricedCachedInputTokens": 1000,
         "records": 5,
         "unpricedRecords": 0,
+        "unpricedTokens": 0,
         "sessions": 1,
     });
     bucket
@@ -200,7 +202,10 @@ fn an_older_server_is_named_and_not_counted() {
 #[test]
 fn a_missing_price_is_not_a_saving_of_nothing() {
     let sources = || vec![source("claude", "a", HOME, json!({}))];
-    let none = json!({ "costSource": "unpriced", "unpricedRecords": 5, "costUsd": 0, "cacheSavingsUsd": 0 });
+    let none = json!({
+        "costSource": "unpriced", "unpricedRecords": 5, "unpricedTokens": 1160,
+        "pricedCachedInputTokens": 0, "costUsd": 0, "cacheSavingsUsd": 0,
+    });
     let report = shown(&[reading(
         "a",
         summary(EARLY, vec![bucket(none.clone())], sources()),

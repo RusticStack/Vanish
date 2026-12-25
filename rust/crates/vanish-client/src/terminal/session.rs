@@ -140,16 +140,6 @@ impl Client {
 }
 
 impl Terminal {
-    #[must_use]
-    pub fn spec(&self) -> &TerminalSpec {
-        &self.shared.spec
-    }
-
-    #[must_use]
-    pub fn server(&self) -> &ServerKey {
-        &self.shared.server
-    }
-
     /// Follows the output. A shell that is not running is started. `wake` is called from another
     /// thread when there is something new to read, and then not again before [`Terminal::read`].
     pub fn show(
@@ -180,11 +170,6 @@ impl Terminal {
         *self.following.lock() = None;
         *self.shared.wake.lock() = None;
         self.shared.lock().screen.rest();
-    }
-
-    #[must_use]
-    pub fn is_shown(&self) -> bool {
-        self.following.lock().is_some()
     }
 
     /// The view has a new size. The shell hears of it once it stays.

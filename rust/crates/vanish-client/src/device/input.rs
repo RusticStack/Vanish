@@ -25,11 +25,6 @@ pub struct Fingers {
 }
 
 impl Fingers {
-    #[must_use]
-    pub fn any(&self) -> bool {
-        !self.down.is_empty()
-    }
-
     /// A finger comes down on the screen; beside it nothing happens.
     pub fn down(&mut self, shown: &Shown, at: Point, finger: u8) -> Option<FromViewer> {
         let at = part(shown, at, false)?;
@@ -206,7 +201,7 @@ mod tests {
         fingers.down(&SHOWN, at(100.0, 100.0), 0);
         fingers.down(&SHOWN, at(75.0, 100.0), 1);
         assert_eq!(fingers.release().len(), 2);
-        assert!(!fingers.any());
+        assert_eq!(fingers.release(), []);
     }
 
     #[test]

@@ -73,16 +73,6 @@ pub struct Document {
 }
 
 impl Document {
-    #[must_use]
-    pub fn new(read: Read) -> Self {
-        Self {
-            base: plain(&read.text),
-            disk: read,
-            generation: 1,
-            ..Self::default()
-        }
-    }
-
     /// The text to show.
     #[must_use]
     pub fn text(&self) -> &str {
@@ -297,11 +287,13 @@ mod tests {
     use super::*;
 
     fn open(text: &str) -> Document {
-        Document::new(Read {
+        let mut file = Document::default();
+        file.read(Read {
             text: text.to_owned(),
             bytes: text.len() as u64,
             ..Read::default()
-        })
+        });
+        file
     }
 
     #[test]
@@ -406,7 +398,8 @@ mod tests {
     #[test]
     fn a_cut_or_protected_file_is_not_written() {
         for (truncated, read_only) in [(true, false), (false, true)] {
-            let mut file = Document::new(Read {
+            let mut file = Document::default();
+            file.read(Read {
                 text: "a".to_owned(),
                 bytes: 1,
                 truncated,

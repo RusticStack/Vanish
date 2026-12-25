@@ -251,12 +251,9 @@ fn row_entries(input: &[Entry], chat: &Chat<'_>) -> Vec<Entry> {
         ToolCallVisibility::HideSuccessful | ToolCallVisibility::HideAll => entries
             .into_iter()
             .filter(|entry| {
-                entry.work().is_none_or(|work| {
-                    !hidden_by_visibility(work, visibility)
-                        || head(work.item())
-                            .deferred
-                            .is_some_and(|d| d.deferred_turn.is_some())
-                })
+                entry
+                    .work()
+                    .is_none_or(|work| !hidden_by_visibility(work, visibility))
             })
             .cloned()
             .collect(),
@@ -624,18 +621,6 @@ impl Builder<'_> {
     fn ordinal(&self, index: usize) -> Option<u64> {
         self.entries.get(index).and_then(Entry::ordinal)
     }
-
-    fn deferred_ids(&self, members: &[usize], superseded: &HashSet<&str>) -> Vec<Text> {
-        members
-            .iter()
-            .filter_map(|&index| {
-                let entry = &self.entries[index];
-                head(entry.work()?.item()).deferred?;
-                let id = entry.source.source_item_id.as_str();
-                (!superseded.contains(id)).then(|| id.into())
-            })
-            .collect()
-    }
 }
 
 fn compaction_title(runs: &Compactions<'_>, run: Option<&str>, index: usize) -> Option<Text> {
@@ -686,7 +671,6 @@ fn message_row(
             text_start,
             streaming: entry.is_streaming(),
             created_at: entry.created_at,
-            updated_at,
             time: chat.time(if role == Role::User {
                 entry.created_at
             } else {
@@ -766,16 +750,6 @@ pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
     let live_subagents = folds::live_subagent_ids(entries);
     let retained = folds::retained_assistant_ids(entries);
     let attempt_folds = folds::attempt_folds(entries, &failed_runs, &live_subagents, &retained);
-    let superseded_work: HashSet<&str> = attempt_folds
-        .iter()
-        .flat_map(|fold| &fold.hidden)
-        .filter(|&&i| {
-            entries[i]
-                .work()
-                .is_some_and(|w| head(w.item()).deferred.is_some())
-        })
-        .map(|&i| entries[i].source.source_item_id.as_str())
-        .collect();
     let active_runs = folds::active_response_runs(entries, unsettled, chat.is_working);
     let runless_active = chat.is_working && chat.runless_active;
     let separate = folds::separate_wake_runs(latest, &active_runs);
@@ -858,15 +832,6 @@ pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
     let working_agents = agent_state.working.as_ref();
     let agents_open = working_agents.is_none_or(|agents| agents.expanded);
 
-    let visibility = chat.settings.tool_call_visibility;
-    let hidden_deferred = |entry: &Entry| {
-        matches!(
-            visibility,
-            ToolCallVisibility::HideSuccessful | ToolCallVisibility::HideAll
-        ) && entry
-            .work()
-            .is_some_and(|work| hidden_by_visibility(work, visibility))
-    };
     let standalone_notification = |entry: &Entry| {
         entry.is_notification()
             && !(chat.is_working
@@ -902,8 +867,7 @@ pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
             let Some(work) = entry.work() else {
                 break;
             };
-            if hidden_deferred(entry)
-                || stands_alone(index, entry, work)
+            if stands_alone(index, entry, work)
                 || !run_is_active(entry.run_id())
                 || entry.is_compaction()
             {
@@ -1061,17 +1025,14 @@ pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
             } else {
                 fold.hidden.last().and_then(|&i| builder.ordinal(i))
             };
-            let deferred = builder.deferred_ids(&fold.members, &superseded_work);
             builder.rows.push(row(
                 format!("turn-fold:{}", fold.id),
                 history,
                 RowKind::TurnFold(Box::new(TurnFoldRow {
                     fold_id: fold.id.as_str().into(),
-                    created_at: fold.created_at,
                     label: fold.label.as_str().into(),
                     expanded,
                     running_agents: agent_state.running_by_run.get(&fold.id).copied(),
-                    deferred_work_item_ids: deferred,
                 })),
             ));
         }
@@ -1086,7 +1047,7 @@ pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
         {
             continue;
         }
-        if collapsed.entries.contains(&at) || hidden_deferred(entry) {
+        if collapsed.entries.contains(&at) {
             continue;
         }
         if let Some(fold) = attempt_fold_at.get(&at) {
@@ -1096,25 +1057,13 @@ pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
             } else {
                 fold.hidden.last().and_then(|&i| builder.ordinal(i))
             };
-            let deferred = fold
-                .hidden
-                .iter()
-                .filter(|&&i| {
-                    entries[i]
-                        .work()
-                        .is_some_and(|w| head(w.item()).deferred.is_some())
-                })
-                .map(|&i| entries[i].source.source_item_id.as_str().into())
-                .collect();
             builder.rows.push(row(
                 format!("attempt-fold:{}", fold.attempt_id),
                 history,
                 RowKind::AttemptFold(Box::new(AttemptFoldRow {
-                    run_id: fold.run_id.into(),
                     attempt_id: fold.attempt_id.into(),
                     label: "Superseded attempt".into(),
                     expanded,
-                    deferred_work_item_ids: deferred,
                 })),
             ));
         }
@@ -1134,12 +1083,6 @@ pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
                 };
                 let reason = run.and_then(|run| compaction.runs.get(run).copied().flatten());
                 let failed = item.status == Status::Failed;
-                let compacted = !(active && reason.is_some())
-                    && !matches!(
-                        item.status,
-                        Status::Failed | Status::Cancelled | Status::Interrupted
-                    )
-                    && !is_active(item.status);
                 let next = row(
                     Arc::clone(&entry.id),
                     history,
@@ -1150,9 +1093,7 @@ pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
                         },
                         token_counts: work::token_counts(work.item())
                             .map(|(before, after)| (before.into(), after.into())),
-                        active,
                         title: compaction_title(&compaction, run, at),
-                        compacted,
                         failed,
                         failure: item
                             .summary
@@ -1160,7 +1101,6 @@ pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
                             .map(str::trim)
                             .filter(|text| failed && !text.is_empty())
                             .map(Into::into),
-                        run_id: run.map(Into::into),
                     })),
                 );
                 let replaces = last_compaction_run == run
@@ -1213,7 +1153,6 @@ pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
                             break;
                         };
                         if standalone.contains(&*next.id)
-                            || hidden_deferred(next)
                             || next.is_compaction()
                             || failed_error(other)
                             || stands_alone(index, next, other)
@@ -1289,21 +1228,13 @@ pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
                 }
                 builder.rows.extend(viewed_images_row(&group_id, &works));
             }
-            Kind::Plan(status) => {
-                if let TurnItem::ProposedPlan(v) = entry.item() {
-                    builder.rows.push(row(
-                        Arc::clone(&entry.id),
-                        history,
-                        RowKind::ProposedPlan(Box::new(ProposedPlanRow {
-                            source: Arc::clone(&entry.source),
-                            plan_id: v.plan_id.as_str().into(),
-                            status: *status,
-                            created_at: entry.created_at,
-                            time: chat.time(entry.created_at),
-                        })),
-                    ));
-                }
-            }
+            Kind::Plan => builder.rows.push(row(
+                Arc::clone(&entry.id),
+                history,
+                RowKind::ProposedPlan(Box::new(ProposedPlanRow {
+                    source: Arc::clone(&entry.source),
+                })),
+            )),
             Kind::HtmlRender(render) => builder.rows.push(row(
                 Arc::clone(&entry.id),
                 history,
@@ -1379,12 +1310,9 @@ pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
                                 }
                                 .into(),
                                 token_counts: None,
-                                active: running,
                                 title: None,
-                                compacted: false,
                                 failed: false,
                                 failure: None,
-                                run_id: Some(run.into()),
                             })),
                         ));
                         last_compaction_run = Some(run);
@@ -1542,11 +1470,6 @@ fn toggle_row(
             })
             .or(source.icon.as_ref())
     });
-    let surface = works
-        .iter()
-        .find(|work| work.entry.tool_source.is_some())
-        .and_then(|work| work.entry.surface)
-        .or_else(|| works.iter().rev().find_map(|work| work.entry.surface));
     let icon = source_icon.or_else(|| {
         works
             .iter()
@@ -1563,13 +1486,11 @@ fn toggle_row(
         RowKind::WorkToggle(Box::new(WorkToggleRow {
             group_id: Arc::clone(group_id),
             run_id: run.map(Into::into),
-            hidden_count: works.len(),
             expanded,
             created_at: works.first().map_or(0, |work| work.entry.created_at),
             summary,
             summary_kind: summary::kind(works),
             icon: icon.cloned(),
-            surface,
             tool_source: source.cloned(),
             has_failure: works
                 .iter()

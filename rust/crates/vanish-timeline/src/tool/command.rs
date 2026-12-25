@@ -1299,8 +1299,7 @@ impl Reader {
         })
     }
 
-    fn payload(rules: Rules, shell: Shell, script: &str, depth: usize, segments: usize) -> Found {
-        let _ = rules;
+    fn payload(shell: Shell, script: &str, depth: usize, segments: usize) -> Found {
         let rules = Rules {
             posix_words: shell == Shell::Posix,
             payload: Some(shell),
@@ -1364,7 +1363,7 @@ impl Reader {
                 (Some(remaining), Some(separator)) => format!("{text} {separator} {remaining}"),
                 _ => text.to_owned(),
             };
-            Self::payload(rules, Shell::Windows, &joined, depth, segments)
+            Self::payload(Shell::Windows, &joined, depth, segments)
         };
         let payload = |from: usize, first: Option<&str>| -> Found {
             let first = first.filter(|f| !f.is_empty())?;
@@ -1775,7 +1774,7 @@ impl Reader {
                 } else {
                     Shell::Posix
                 };
-                let found = Self::payload(rules, shell, script, depth, segments);
+                let found = Self::payload(shell, script, depth, segments);
                 return program_for_segment(found, remaining);
             }
             let lower = program.to_lowercase();
@@ -1828,7 +1827,7 @@ impl Reader {
             }
             match wrapped_command(program, &tokens, index) {
                 Some(Wrapped::Script(script)) => {
-                    let found = Self::payload(rules, Shell::Posix, &script, depth, segments);
+                    let found = Self::payload(Shell::Posix, &script, depth, segments);
                     if found.is_some() {
                         return program_for_segment(found, remaining);
                     }
