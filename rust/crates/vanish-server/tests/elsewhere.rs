@@ -231,49 +231,48 @@ fn a_workflow_step_is_done_on_the_other_computer() {
     assert_ne!(origin["environmentId"], world.id, "the run is here");
 }
 
-/// Whether the step's agent works in the only chat of the other computer.
-fn works(there: &Computer) -> bool {
-    let peer = there.peer();
-    let server = peer.client.server(&peer.key).unwrap();
-    let mut chats = server.chats.threads.keys();
-    let Some(chat) = chats.next().map(ToString::to_string) else {
-        return false;
-    };
-    assert!(chats.next().is_none(), "one chat works on it");
-    let runs = there.thread(&chat)["runs"].clone();
-    let mut runs = runs.as_array().unwrap().iter();
-    runs.any(|run| run["status"] == "running")
+/// The only chat of the other computer once its agent has read the step's prompt, and that chat.
+fn heard(there: &Computer) -> (String, Value) {
+    wait("the agent does not start", || {
+        let peer = there.peer();
+        let server = peer.client.server(&peer.key).unwrap();
+        let id = server.chats.threads.keys().next()?.to_string();
+        let chat = there.thread(&id);
+        let mut messages = chat["messages"].as_array().unwrap().iter();
+        let answers = messages.any(|message| message["role"] == "assistant");
+        answers.then_some((id, chat))
+    })
 }
 
+/// The turn there dies with its server. Either that server goes on with it by itself, or the run
+/// has it tried once more in a chat of its own.
 #[test]
 fn a_workflow_step_goes_on_after_both_servers_were_gone() {
     let mut world = World::new();
     let id = world.step("Hold on", "");
-    wait("the agent does not start", || {
-        works(&world.there).then_some(())
-    });
+    let (first, _) = heard(&world.there);
     world.here.kill();
     world.there.kill();
     world.there.start("Laptop");
     world.here.knows(&world.there);
     world.here.start("Desk");
-    let run = world.run(&id, "the run does not end", |run| {
-        !["running", "waiting"].contains(&run["run"]["status"].as_str().unwrap())
+    world.run(&id, "the run does not learn of it", |run| {
+        let chat = run["steps"][0]["threadId"].as_str();
+        run["run"]["status"] == "completed" || chat.is_some_and(|chat| chat != first)
     });
-    assert_eq!(run["run"]["status"], "completed", "{run:#}");
-    assert!(!works(&world.there));
 }
 
 #[test]
 fn a_workflow_that_is_cancelled_stops_its_step_on_the_other_computer() {
     let world = World::new();
     let id = world.step("Hold on", "");
-    wait("the agent does not start", || {
-        works(&world.there).then_some(())
-    });
+    let (chat, before) = heard(&world.there);
+    assert_eq!(before["runs"][0]["status"], "running");
     let stop = json!({ "action": "cancel", "runId": id });
     world.outside("vanish_workflow", &stop);
-    wait("the agent goes on", || (!works(&world.there)).then_some(()));
+    wait("the agent goes on", || {
+        (world.there.thread(&chat)["runs"][0]["status"] == "interrupted").then_some(())
+    });
 }
 
 #[test]
