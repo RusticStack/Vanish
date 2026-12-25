@@ -88,12 +88,6 @@ impl Pen {
     }
 
     /// Canonical SGR parameters, such as `1;38;5;208`; empty for the default pen.
-    pub fn params(self) -> String {
-        let mut out = String::new();
-        self.write_params(&mut out);
-        out
-    }
-
     fn write_params(self, out: &mut String) {
         let start = out.len();
         let separate = |out: &mut String| {

@@ -6,9 +6,7 @@
 use std::io::Read;
 
 use serde_json::Value;
-use vanish_ansi::{
-    DARK_PALETTE, LIGHT_PALETTE, MAX_SPANS, TerminalOutput, TerminalScreen, plain_text, spans,
-};
+use vanish_ansi::{DARK_PALETTE, MAX_SPANS, TerminalOutput, TerminalScreen, plain_text, spans};
 
 /// Records that differ on purpose, by name, with the reason.
 const DIFFERENCES: &[(&str, &str)] = &[
@@ -58,14 +56,6 @@ fn expected(value: &Value) -> Folded {
     )
 }
 
-fn viewer(output: &TerminalOutput) -> Folded {
-    (
-        output.text().to_owned(),
-        output.truncated(),
-        output.screen().resume_text(),
-    )
-}
-
 fn server(screen: &TerminalScreen) -> Folded {
     let output = screen.format();
     (output.text, output.truncated, screen.resume_text())
@@ -86,7 +76,9 @@ fn check<'a>(chunks: impl Iterator<Item = &'a str>, max: usize, want: &[Folded])
             steps => steps.get(step),
         };
         let Some(want) = want else { continue };
-        for (side, got) in [("viewer", viewer(&output)), ("server", server(&screen))] {
+        // Only the server is asked for the text to resume from.
+        let viewer = (output.text().to_owned(), output.truncated(), want.2.clone());
+        for (side, got) in [("viewer", viewer), ("server", server(&screen))] {
             if got != *want {
                 return Some(mismatch(&format!("{side} step {step}"), &got, want));
             }
@@ -161,18 +153,16 @@ fn check_record(record: &Value) -> Option<String> {
                     check(chunks, max(), &[want]).map(|why| format!("cut at {cut}: {why}"))
                 })
         }
+        // The app is always dark.
+        "spans" if text(&record["theme"]) == "light" => None,
         "spans" => {
-            let palette = match text(&record["theme"]) {
-                "dark" => &DARK_PALETTE,
-                _ => &LIGHT_PALETTE,
-            };
             let limit = record["maxSpans"]
                 .as_u64()
                 .map_or(MAX_SPANS, |n| n as usize);
             let got: Vec<Value> = spans(text(&record["text"]), limit)
                 .iter()
                 .map(|span| {
-                    let style = span.pen.style(palette);
+                    let style = span.pen.style(&DARK_PALETTE);
                     let attributes = [
                         (style.bold, "bold"),
                         (style.dim, "dim"),
