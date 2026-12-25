@@ -52,7 +52,6 @@ pub enum LineTone {
     Ended,
 }
 
-/// One line of the story.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Line {
     pub key: String,
@@ -71,7 +70,6 @@ pub struct Line {
     pub ended_at: Option<i64>,
     /// The workflow of the run it invoked.
     pub workflow: Option<String>,
-    /// The agent that works on it.
     pub agent: Option<Agent>,
 }
 
@@ -90,7 +88,6 @@ pub enum CardKind {
     End,
 }
 
-/// What somebody answered.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Answer {
     /// None when it was the person at a Vanish client.

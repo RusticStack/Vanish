@@ -493,7 +493,6 @@ pub(crate) fn find_model<'a>(
         .or_else(of_codex)
 }
 
-/// The limits of an account, as the server reports them.
 fn limits(provider: &ServerProvider) -> Vec<UsageWindow> {
     let windows = provider.usage_limits.as_ref().map(|limits| &limits.windows);
     windows

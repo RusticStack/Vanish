@@ -28,7 +28,6 @@ pub struct LimitWindow {
 #[derive(Debug, Clone, PartialEq)]
 pub struct LimitAccount {
     pub key: String,
-    /// The driver's name.
     pub driver: String,
     pub name: String,
     pub plan: Option<String>,

@@ -237,7 +237,6 @@ pub fn preview(markdown: &str) -> String {
     out.trim().to_owned()
 }
 
-/// One choice of a question.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Choice {
     pub value: String,

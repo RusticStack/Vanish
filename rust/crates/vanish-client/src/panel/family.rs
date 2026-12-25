@@ -79,7 +79,6 @@ pub struct Timing {
     pub ended: Option<i64>,
 }
 
-/// What stops an agent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stop {
     /// Its own chat stops, as with the Stop button there.
@@ -114,7 +113,6 @@ pub struct Away {
     pub label: String,
 }
 
-/// One row of the family.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
     /// The same for as long as the row lives.

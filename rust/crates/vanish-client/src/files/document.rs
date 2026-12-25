@@ -73,7 +73,6 @@ pub struct Document {
 }
 
 impl Document {
-    /// The text to show.
     #[must_use]
     pub fn text(&self) -> &str {
         self.edited.as_deref().unwrap_or(&self.base)

@@ -125,7 +125,6 @@ pub struct Saved<'a> {
     pub live: Option<&'a ScheduledTask>,
 }
 
-/// A field of the form.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
     Title,

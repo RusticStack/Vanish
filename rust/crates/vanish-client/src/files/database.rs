@@ -7,7 +7,6 @@ use rusqlite::{Connection, MAIN_DB};
 
 /// The largest file that is opened; it is held in memory.
 pub const MOST_FILE: u64 = 50 * 1024 * 1024;
-/// Rows of one page.
 pub const PAGE: u32 = 50;
 const MOST_TABLES: usize = 100;
 const MOST_COLUMNS: u32 = 50;

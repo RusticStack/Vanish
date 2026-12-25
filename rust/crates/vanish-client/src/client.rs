@@ -43,7 +43,9 @@ const QUEUE: usize = 4096;
 pub(crate) type Job = Box<dyn FnOnce(&Rc<Core>) + Send>;
 
 pub struct Options {
-    /// Where the list, config and opened chats are kept between runs; `None` keeps nothing.
+    /// Where the list, config, opened chats and the place in the notifications are kept between
+    /// runs. `None` keeps nothing: after a restart open questions are told again, and what
+    /// finished meanwhile is not.
     pub cache_dir: Option<PathBuf>,
     /// Changes are published at most this often.
     pub frame: Duration,
@@ -74,7 +76,8 @@ pub enum StartError {
     Thread(#[from] std::io::Error),
 }
 
-/// The answer to a command, when it arrives. Await it, or call [`Pending::wait`].
+/// The answer to a command, when it arrives: after the snapshots show what the command did, a
+/// rollback included. Await it, or call [`Pending::wait`].
 pub struct Pending<T>(oneshot::Receiver<Result<T, CommandError>>);
 
 impl<T> Pending<T> {
@@ -348,7 +351,8 @@ impl Client {
 
     /// Says how much to follow: everything, only the lists and notifications (minimised window),
     /// or one quiet connection for notifications (phone in the background). Coming back to
-    /// [`Mode::Foreground`] catches up from where each list and chat stopped.
+    /// [`Mode::Foreground`] catches up from where each list and chat stopped. An app that starts
+    /// in the background says so before it adds a server.
     pub fn set_mode(&self, mode: Mode) {
         self.run(move |core| set_mode(core, mode));
     }

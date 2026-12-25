@@ -168,7 +168,6 @@ pub enum RowStatus {
     Offline,
     Preparing,
     Working,
-    /// Working on a goal.
     Goal,
     Waiting,
     Approval,

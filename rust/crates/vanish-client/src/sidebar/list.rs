@@ -508,7 +508,6 @@ struct Member {
     shares_wake: bool,
 }
 
-/// The key of a thread's row.
 pub(crate) fn row_key(chat: &crate::ChatKey) -> String {
     format!("{}:{}", chat.server, chat.thread)
 }
@@ -527,7 +526,6 @@ fn count(items: usize) -> u32 {
     u32::try_from(items).unwrap_or(u32::MAX)
 }
 
-/// The account a thread runs on.
 pub(crate) fn account<'a>(thread: &Thread<'a>) -> &'a str {
     if thread.runtime.is_some() {
         thread.shell.provider_instance_id.as_str()

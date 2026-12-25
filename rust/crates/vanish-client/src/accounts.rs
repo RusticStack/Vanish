@@ -181,7 +181,6 @@ pub enum UpdateStage {
 pub struct Update {
     /// None when only a range is known, or nothing.
     pub version: Option<String>,
-    /// Vanish can do it.
     pub can_update: bool,
     /// What does it by hand.
     pub command: Option<String>,
@@ -347,8 +346,6 @@ pub fn default_model(config: &ServerConfig, id: &str) -> Option<String> {
     let known = models.and_then(|models| models.into_iter().find(|m| m.slug == chosen.model));
     Some(known.map_or_else(|| chosen.model.clone(), |model| model.name))
 }
-
-// ── Models ───────────────────────────────────────────────────────────────────────────────────
 
 struct Known<'a> {
     slug: String,
@@ -522,8 +519,6 @@ const fn group(model: &Model) -> u8 {
         (false, true) => 2,
     }
 }
-
-// ── What the user does ───────────────────────────────────────────────────────────────────────
 
 fn slug(name: &str) -> String {
     let mut slug = String::new();
@@ -916,8 +911,6 @@ fn own_as_saved(own: Vec<CustomModelEntry>) -> Value {
         })
         .collect()
 }
-
-// ── The program ──────────────────────────────────────────────────────────────────────────────
 
 /// Whether the program should be brought to another version.
 #[must_use]

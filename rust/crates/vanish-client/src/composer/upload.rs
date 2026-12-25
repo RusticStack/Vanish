@@ -32,7 +32,6 @@ thread_local! {
     static PLACES: RefCell<HashMap<ServerKey, Rc<Semaphore>>> = RefCell::default();
 }
 
-/// An upload in progress.
 pub struct Upload {
     /// Percent, in steps of 5.
     pub progress: watch::Receiver<u8>,

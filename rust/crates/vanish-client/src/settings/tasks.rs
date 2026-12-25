@@ -100,7 +100,7 @@ fn millis(text: &str) -> Option<i64> {
     DateTimeUtc::parse(text).map(DateTimeUtc::epoch_millis)
 }
 
-/// Tasks of older programs do not say what happens to their thread.
+/// The protocol lets a task leave out what happens to its thread.
 fn thread_mode(task: &ScheduledTask) -> ThreadMode {
     task.thread_mode.unwrap_or(if task.thread_id.is_none() {
         ThreadMode::NewThread

@@ -151,7 +151,6 @@ pub enum Open {
     Down,
 }
 
-/// The diff of one file.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct FileDiff {
     /// Its path now, or the last one of a deleted file.

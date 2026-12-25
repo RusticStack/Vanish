@@ -139,7 +139,6 @@ pub(crate) struct Answer<'a> {
     pub summary: &'a UsageSummary,
 }
 
-/// What of the answers is wanted.
 pub(crate) struct Wanted<'a> {
     pub hidden: &'a [UsageProviderKind],
     pub model: Option<(UsageProviderKind, &'a str)>,

@@ -133,7 +133,6 @@ pub enum Opened {
     Done,
     /// The whole file has to be read first: then `complete` and ask again.
     Needs(Listed),
-    /// There is nothing to open.
     Nothing,
 }
 

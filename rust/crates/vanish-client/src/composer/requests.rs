@@ -36,7 +36,6 @@ pub struct AgentRequest {
     pub ask: Ask,
 }
 
-/// What is asked.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ask {
     Approval(Approval),

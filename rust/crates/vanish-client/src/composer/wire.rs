@@ -93,7 +93,6 @@ pub(crate) async fn dispatch(
         .map(drop)
 }
 
-/// Sends one such command for a chat.
 pub(crate) fn send_command(client: &Client, chat: &ChatKey, command: Value) -> Reply<()> {
     let server = chat.server.clone();
     run(client, move |core| async move {

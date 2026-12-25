@@ -193,7 +193,6 @@ impl ChatData {
         }
     }
 
-    /// The item a row shows.
     #[must_use]
     pub fn row_item<'a>(&'a self, row: &'a Row) -> Option<&'a TurnItem> {
         row.inherited

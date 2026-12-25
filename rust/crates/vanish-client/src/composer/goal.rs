@@ -5,7 +5,6 @@ use vanish_contracts::OrchestrationV2ProviderGoalStatus as Status;
 use super::turn::active_run;
 use crate::chat::ChatData;
 
-/// A goal and how far it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Goal {
     pub title: &'static str,

@@ -1,4 +1,4 @@
-//! The snooze menu, own wake times and the labels of both.
+//! The snooze menu.
 //!
 //! Wall-clock times are worked out with one UTC offset, the present one. A wake on the far side of
 //! a clock change is off by that change.

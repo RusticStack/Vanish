@@ -47,7 +47,6 @@ impl<'a> Member<'a> {
         }
     }
 
-    /// Its own chat.
     pub fn chat(&self) -> Option<&'a str> {
         self.agent.child_thread_id.as_ref().map(|id| id.as_str())
     }
@@ -110,7 +109,6 @@ impl Phase<'_> {
     }
 }
 
-/// A workflow and its agents.
 pub(super) struct Workflow<'a> {
     pub name: Option<&'a str>,
     phases: Vec<Phase<'a>>,

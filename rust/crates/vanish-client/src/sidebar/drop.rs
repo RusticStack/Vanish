@@ -74,7 +74,7 @@ impl Verb {
 /// Where a drop would land; None where it would change nothing or is not possible.
 ///
 /// `list` is the one on screen, made with `options`. A list with folders has no places to drag a
-/// thread to, only projects: see [`project`].
+/// thread to, only projects: see [`move_to`].
 #[must_use]
 pub fn target(
     servers: &[ServerSnapshot],

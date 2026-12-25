@@ -131,7 +131,6 @@ pub fn up(folder: &str) -> Option<String> {
     })
 }
 
-/// A folder in a folder.
 #[must_use]
 pub fn inside(folder: &str, name: &str) -> String {
     let separator = if is_windows(folder) { '\\' } else { '/' };

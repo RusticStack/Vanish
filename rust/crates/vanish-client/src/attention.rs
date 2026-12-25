@@ -1,6 +1,6 @@
 //! What deserves a notification while nobody is looking: finished, failed, needs approval, asks
-//! a question. The stream, `orchestration.subscribeAttention`, is Vanish's own addition to the
-//! protocol and `vanish-contracts` does not have it yet, so its types are here.
+//! a question. The stream is `orchestration.subscribeAttention`; its types are here, not in
+//! `vanish-contracts`.
 
 use std::rc::Rc;
 

@@ -1,7 +1,7 @@
 //! Web addresses and file paths in printed text.
 //!
-//! They know no program: whatever printed a line, a path looks the same. tests/fixtures/links.json
-//! holds what the rules have to find.
+//! They know no program: whatever printed a line, a path looks the same.
+//! tests/fixtures/terminal/links.json holds what the rules have to find.
 
 use std::sync::LazyLock;
 

@@ -141,7 +141,6 @@ impl<'a> Shown<'a> {
         }
     }
 
-    /// The source of a selection.
     pub(super) fn source_of(&self, selected: Selected) -> Range<usize> {
         self.letters[selected.first].source.start..self.letters[selected.last].source.end
     }

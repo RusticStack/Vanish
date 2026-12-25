@@ -34,7 +34,6 @@ pub struct Picture {
 }
 
 impl Picture {
-    /// Reads a JPEG picture.
     #[must_use]
     pub fn read(jpeg: &[u8]) -> Option<Self> {
         decode(jpeg, &Arc::default())
