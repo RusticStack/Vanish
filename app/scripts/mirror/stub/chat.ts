@@ -461,14 +461,11 @@ export interface ChatLone {
   provider?: Provider | null;
   model: string;
   effort?: string | null;
-  hasWork: boolean;
   state: ChatAgentState;
   needs?: string | null;
   startedAt?: number | null;
   endedAt?: number | null;
 }
-interface ChatChildStep { label: string; calls?: string | null; text?: string | null }
-export interface ChatChild { id: string; role: string; prompt: string; cut: boolean; steps?: ChatChildStep[] | null }
 export interface ChatMissingFolder { path: string; ofProject: boolean; canMove: boolean; canLeave: boolean }
 interface ChatHit {
   total: number;
@@ -780,12 +777,11 @@ export class ChatOutput {
 /** A subagent that takes no messages: two of the fixture's agents. */
 export class ChatAlone {
   static async close(_server: string, _thread: string): Promise<void> {}
-  static async work(_server: string, _thread: string): Promise<ChatChild[]> { return []; }
   constructor(_server: string, private thread: string) {}
   now(): ChatLone | null {
     const started = Date.now() - 900_000;
-    if (this.thread === "agent-review") return { parent: "queue", provider: "claude", model: "Opus 5.6", effort: "High", hasWork: false, state: "completed", needs: null, startedAt: started, endedAt: started + 180_000 };
-    if (this.thread === "agent-reader") return { parent: "queue", provider: "claude", model: "Haiku 5.5", hasWork: true, state: "running", needs: null, startedAt: Date.now() - 240_000, endedAt: null };
+    if (this.thread === "agent-review") return { parent: "queue", provider: "claude", model: "Opus 5.6", effort: "High", state: "completed", needs: null, startedAt: started, endedAt: started + 180_000 };
+    if (this.thread === "agent-reader") return { parent: "queue", provider: "claude", model: "Haiku 5.5", state: "running", needs: null, startedAt: Date.now() - 240_000, endedAt: null };
     return null;
   }
   onChange(_listener: Listen<ChatLone | null>) { return () => {}; }

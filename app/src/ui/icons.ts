@@ -132,7 +132,6 @@ import icon_list_checks from "./icons/list-checks.svg";
 import icon_list_filter from "./icons/list-filter.svg";
 import icon_list_plus from "./icons/list-plus.svg";
 import icon_list_todo from "./icons/list-todo.svg";
-import icon_list_tree from "./icons/list-tree.svg";
 import icon_loader_circle from "./icons/loader-circle.svg";
 import icon_lock from "./icons/lock.svg";
 import icon_lock_open from "./icons/lock-open.svg";
@@ -383,7 +382,6 @@ export const icons = {
   "list-filter": icon_list_filter,
   "list-plus": icon_list_plus,
   "list-todo": icon_list_todo,
-  "list-tree": icon_list_tree,
   "loader-circle": icon_loader_circle,
   "lock": icon_lock,
   "lock-open": icon_lock_open,

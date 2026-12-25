@@ -12,12 +12,11 @@ const done: ChatLone = {
   provider: "claude",
   model: "Opus 5.6",
   effort: "High",
-  hasWork: false,
   state: "completed",
   startedAt: 1000,
   endedAt: 181_000,
 };
-const works: ChatLone = { model: "Haiku 5.5", hasWork: true, state: "running", startedAt: Date.now() - 65_000 };
+const works: ChatLone = { model: "Haiku 5.5", state: "running", startedAt: Date.now() - 65_000 };
 
 mount(() => (
   <View class="flex-1 justify-end bg-background">
