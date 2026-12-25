@@ -46,14 +46,18 @@ impl Claude {
             .await
     }
 
-    /// The conversation's messages as the SDK's `getSessionMessages` returns them.
+    /// The conversation's messages since its last compaction, as the SDK's `getSessionMessages`
+    /// returns them. Without `cwd` it is looked for in the folders of all projects.
     pub async fn session_messages(
         &self,
         account: &Account,
         session_id: &str,
-        cwd: &Path,
+        cwd: Option<&Path>,
     ) -> Result<Value, HostError> {
-        let options = json!({ "dir": cwd, "includeSystemMessages": true });
+        let mut options = json!({ "includeSystemMessages": true });
+        if let Some(cwd) = cwd {
+            options["dir"] = json!(cwd);
+        }
         self.history(account, "getSessionMessages", json!([session_id, options]))
             .await
     }

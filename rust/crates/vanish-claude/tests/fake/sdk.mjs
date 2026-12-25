@@ -1,6 +1,6 @@
 // Stands in for the Agent SDK. With VANISH_REPLAY set it plays one query of a recorded
 // transcript; without it, it behaves as VANISH_SCRIPT says. It starts no program.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
 const marker = (what) => ({ type: what });
@@ -202,6 +202,9 @@ export function query({ prompt, options }) {
 
 // Session functions read the account from the environment of their process.
 export async function getSessionMessages(sessionId, options) {
+  // A stored conversation, where the test wrote one.
+  const history = process.env.VANISH_HISTORY;
+  if (history && existsSync(history)) return JSON.parse(readFileSync(history, "utf8"));
   return [{ sessionId, dir: options.dir, configDir: process.env.CLAUDE_CONFIG_DIR }];
 }
 export async function forkSession() {

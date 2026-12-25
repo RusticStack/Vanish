@@ -51,6 +51,43 @@ impl AttachmentBudget {
         }
     }
 
+    /// What a conversation rewound to the message `last` holds. `messages` are as
+    /// [`crate::Claude::session_messages`] returns them: none from before the last compaction. Of a
+    /// conversation rewound behind it nothing can be counted, so it holds all there is room for.
+    #[must_use]
+    pub fn rewound(messages: &[Value], last: &str) -> Self {
+        let Some(end) = messages.iter().position(|message| message["uuid"] == last) else {
+            return Self::new(MAX_BYTES, MAX_PAGES);
+        };
+        let mut budget = Self::default();
+        let users = messages[..=end].iter().filter(|m| m["type"] == "user");
+        for content in users.map(|m| &m["message"]["content"]) {
+            if content.is_string() {
+                budget.bytes_used += content.to_string().len() as u64;
+                continue;
+            }
+            let blocks: Vec<&Value> = content
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|block| block["type"] != "tool_result")
+                .collect();
+            if blocks.is_empty() {
+                continue;
+            }
+            budget.bytes_used += json!(blocks).to_string().len() as u64;
+            for block in blocks.iter().filter(|b| b["type"] == "document") {
+                // A document whose pages cannot be counted may use all of them.
+                budget.pages_used += block["source"]["data"]
+                    .as_str()
+                    .and_then(|data| STANDARD.decode(data).ok())
+                    .and_then(|bytes| pdf_pages(&bytes))
+                    .unwrap_or(MAX_PAGES);
+            }
+        }
+        budget
+    }
+
     /// Follows the session's compactions. [`crate::Session`] does this for its own budget.
     pub fn observe(&mut self, event: &Event) {
         let Event::Compaction { status, .. } = event else {
@@ -397,6 +434,31 @@ mod tests {
         budget.observe(&compaction(Status::Running));
         budget.observe(&compaction(Status::Failed));
         assert_eq!(budget.bytes_used, 7);
+    }
+
+    #[test]
+    fn a_rewound_conversation_holds_what_is_left_of_it() {
+        let row = |uuid: &str, role: &str, content: Value| json!({ "uuid": uuid, "type": role, "message": { "content": content } });
+        let pdf = json!({ "type": "document", "source": { "data": STANDARD.encode(ONE_PAGE) } });
+        let history = [
+            row("1", "user", json!([pdf])),
+            row("2", "assistant", json!("not the user's")),
+            row(
+                "3",
+                "user",
+                json!([{ "type": "tool_result", "content": "no attachment" }, pdf]),
+            ),
+            row("4", "assistant", json!([])),
+        ];
+        let used = |last| {
+            let budget = AttachmentBudget::rewound(&history, last);
+            (budget.bytes_used, budget.pages_used)
+        };
+        let one = json!([pdf]).to_string().len() as u64;
+        assert_eq!(used("2"), (one, 1));
+        assert_eq!(used("4"), (2 * one, 2));
+        // The program lists no message from before its last compaction.
+        assert_eq!(used("0"), (MAX_BYTES, MAX_PAGES));
     }
 
     #[test]

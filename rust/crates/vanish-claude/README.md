@@ -50,7 +50,8 @@ on the Claude Agent SDK." (https://code.claude.com/docs/en/agent-sdk/overview, r
 - A CLI that leaves a request unanswered for 10 minutes; why auto mode is off.
 - Accounts: one folder each (`CLAUDE_CONFIG_DIR`). Sign-in with the code its page shows, sign-out
   and status through `claude auth`.
-- Attachments within one request's limits, freed by compaction; finding `claude` on Windows.
+- Attachments within one request's limits, freed by a compaction or a rewind; finding `claude` on
+  Windows.
 
 ## Private files read (`src/transcripts.rs` only; never login files)
 
