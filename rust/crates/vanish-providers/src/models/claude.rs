@@ -450,7 +450,6 @@ impl ClaudeCatalog {
             result.models.push(ServerProviderModel {
                 capabilities: Some(ModelCapabilities {
                     option_descriptors: Some(effort_option(efforts).into_iter().collect()),
-                    option_profile_id: None,
                 }),
                 ..plain_model(slug, name)
             });

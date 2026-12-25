@@ -270,7 +270,6 @@ pub(crate) fn custom_models(settings: &[CustomModelSetting]) -> Vec<CustomModel>
                     option_descriptors: Some(
                         capabilities.option_descriptors.clone().unwrap_or_default(),
                     ),
-                    option_profile_id: None,
                 }),
             })
         })

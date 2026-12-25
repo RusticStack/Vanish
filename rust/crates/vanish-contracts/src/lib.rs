@@ -20,7 +20,6 @@ mod peers;
 mod quit;
 mod read;
 mod rpc;
-mod server_config;
 pub mod types;
 mod wire;
 

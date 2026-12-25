@@ -6492,44 +6492,6 @@ pub struct OrchestrationV2NativeChildStepToolCallsItem {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2GetOlderSettledThreadsInput {
-    pub before: OrchestrationV2OlderSettledCursor,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub project_ids: Option<Vec<ProjectId>>,
-    #[serde(deserialize_with = "de_u64_3")]
-    pub limit: u64,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub compact_shell: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub compact_ids: Option<bool>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2OlderSettledCursor {
-    pub settled_at: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub thread_id: Option<ThreadId>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2GetShellSnapshotError {
     #[serde(rename = "_tag")]
     pub tag: lit::OrchestrationV2GetShellSnapshotError,
@@ -6670,32 +6632,6 @@ pub struct OrchestrationV2OlderSettledThreads {
     pub as_of_sequence: u64,
     pub counts: Vec<OrchestrationV2OlderSettledCount>,
 }
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(remote = "Self")]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2OlderSettledThreadsPage {
-    #[serde(deserialize_with = "de_u64_2")]
-    pub snapshot_sequence: u64,
-    pub threads: Vec<OrchestrationV2ThreadShell>,
-    pub counts: Vec<OrchestrationV2OlderSettledCount>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub compact_shell: Option<lit::True>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub id_table: Option<lit::True>,
-}
-wire_form!(
-    OrchestrationV2OlderSettledThreadsPage,
-    wire::OLDER_SETTLED_THREADS_PAGE
-);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
@@ -7864,14 +7800,6 @@ pub struct OrchestrationV2ThreadLaunchResult {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2ThreadLinkMetadata {
-    pub title: String,
-    #[serde(deserialize_with = "de::required")]
-    pub project_id: Option<ProjectId>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadShellSnapshot {
     #[serde(deserialize_with = "de_u64")]
     pub schema_version: u64,
@@ -8641,17 +8569,6 @@ fn de_option_i64<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Erro
 fn de_option_u64_2_2<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
     let mut value = de::required(d)?;
     check_option_u64_2(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_u64_3(v: &mut u64) -> check::Checked {
-    check::int(*v, &[Rule::SafeInt, Rule::Ge(0.0), Rule::Le(50.0)])?;
-    Ok(())
-}
-
-fn de_u64_3<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
-    let mut value = <u64>::deserialize(d)?;
-    check_u64_3(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }
 

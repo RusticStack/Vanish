@@ -1084,18 +1084,6 @@ VanishDirect = "vanish-direct",
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct ServerSettingsWirePatch {
-    pub set: IndexMap<String, Value>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_vec_string"
-    )]
-    pub reset: Option<Vec<String>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct AntigravitySettings {
     #[serde(default, deserialize_with = "de_null_default_bool")]
     pub enabled: bool,
@@ -3810,21 +3798,6 @@ fn check_option_f64_2(v: &mut Option<f64>) -> check::Checked {
 fn de_option_f64_2<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
     let mut value = de::some(d)?;
     check_option_f64_2(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_vec_string(v: &mut Option<Vec<String>>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        for x1 in x0.iter_mut() {
-            check::text(x1, &[Rule::Trim, Rule::NonBlank])?;
-        }
-    }
-    Ok(())
-}
-
-fn de_option_vec_string<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<String>>, D::Error> {
-    let mut value = de::some(d)?;
-    check_option_vec_string(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }
 

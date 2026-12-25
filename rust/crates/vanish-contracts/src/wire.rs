@@ -59,11 +59,6 @@ shell!(THREAD_FAMILY, |_| Some(Target::Snapshot {
     empty_arrays: &["threads"],
 }));
 
-shell!(OLDER_SETTLED_THREADS_PAGE, |_| Some(Target::Snapshot {
-    key: None,
-    empty_arrays: &["threads", "counts"],
-}));
-
 id_table!(THREAD_HISTORY_PAGE, |_| id_table::Container::Whole);
 
 id_table!(

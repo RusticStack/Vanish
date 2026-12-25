@@ -636,7 +636,6 @@ impl AntigravityAccount {
         provider.setup = Some(ServerProviderSetup {
             can_authenticate: self.can_authenticate(),
             can_install: self.can_install,
-            documentation_url: None,
         });
         provider.supports_text_generation = Some(false);
         provider.auth = self.auth(Auth::Unknown);

@@ -370,13 +370,6 @@ pub(crate) fn wait_condition(selector: bool, locator: bool, text: bool, url: boo
     )
 }
 
-pub(crate) fn settings_present(present: bool) -> Checked {
-    require(
-        present,
-        "CompactServerConfig must include settings or sparseSettings.",
-    )
-}
-
 pub(crate) fn plain_write(phase: Option<&TerminalWriteInputBracketedPaste>, data: &str) -> Checked {
     require(
         (phase == Some(&TerminalWriteInputBracketedPaste::Abort)) == data.is_empty(),

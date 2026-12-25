@@ -60,6 +60,7 @@ fn load(
         .get()
         .and_then(|settings| server.settings.for_client(&settings))
         .map_err(ServerGetConfigError::ServerSettingsError)?;
+    // An app of version 0.1.0 refuses a config without `cwd` and the three flags of `observability`.
     let mut config = json!({
         "environment": server.environment.descriptor(),
         "cwd": server.environment.home.to_string_lossy(),
@@ -275,7 +276,6 @@ fn keybindings_result(state: &ConfigState) -> ServerRemoveKeybindingResult {
     ServerRemoveKeybindingResult {
         keybindings: state.keybindings.clone(),
         issues: state.issues.clone(),
-        overrides_only: None,
     }
 }
 

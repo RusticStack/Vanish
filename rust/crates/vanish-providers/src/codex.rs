@@ -358,7 +358,6 @@ impl CodexAccount {
                 can_authenticate: true,
                 // The vendor's installer puts `codex` on PATH and fills no other place.
                 can_install: matches!(binary, "" | "codex"),
-                documentation_url: None,
             },
             settings: settings.clone(),
             env,

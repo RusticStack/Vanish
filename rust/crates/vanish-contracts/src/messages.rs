@@ -173,9 +173,6 @@ error_message!(ServerSettingsError, |this, f| {
         }
     }
 });
-error_message!(AgentToolsListError, |this, f| {
-    f.write_str(&this.message)
-});
 error_message!(GitCommandError, |this, f| {
     write!(
         f,
@@ -553,10 +550,6 @@ error_message!(PreviewError, |this, f| match this {
 error_message!(ServerGetConfigError, |this, f| match this {
     ServerGetConfigError::KeybindingsConfigParseError(error) => fmt::Display::fmt(error, f),
     ServerGetConfigError::ServerSettingsError(error) => fmt::Display::fmt(error, f),
-});
-error_message!(ToolsListError, |this, f| match this {
-    ToolsListError::AgentToolsListError(error) => fmt::Display::fmt(error, f),
-    ToolsListError::ServerSettingsError(error) => fmt::Display::fmt(error, f),
 });
 error_message!(ProjectCloneStartError, |this, f| match this {
     ProjectCloneStartError::SourceControlRepositoryError(error) => fmt::Display::fmt(error, f),

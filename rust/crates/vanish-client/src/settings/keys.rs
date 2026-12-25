@@ -90,8 +90,6 @@ pub fn save(
         command: saved.command,
         when: saved.when,
         replace: replaces.map(|old| kept(config, old)).transpose()?,
-        overrides_only: None,
-        keybindings_defaults_digest: None,
     })
 }
 
@@ -108,8 +106,6 @@ pub fn remove(
         key: saved.key,
         command: saved.command,
         when: saved.when,
-        overrides_only: None,
-        keybindings_defaults_digest: None,
     })
 }
 

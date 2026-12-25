@@ -1,5 +1,4 @@
 use crate::check::{self, Rule};
-use crate::de;
 use crate::lit;
 #[allow(unused_imports)]
 use crate::*;
@@ -46,12 +45,6 @@ pub struct CustomModelEntry {
 pub struct ModelCapabilities {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub option_descriptors: Option<Vec<ProviderOptionDescriptor>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2"
-    )]
-    pub option_profile_id: Option<String>,
 }
 
 tagged_union! {
@@ -159,12 +152,6 @@ fn check_option_string(v: &mut Option<String>) -> check::Checked {
 
 fn de_option_string<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     let mut value = <Option<String>>::deserialize(d)?;
-    check_option_string(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn de_option_string_2<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = de::some(d)?;
     check_option_string(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }

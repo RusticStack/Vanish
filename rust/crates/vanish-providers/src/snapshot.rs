@@ -86,7 +86,6 @@ pub(crate) fn blank(
         setup: Some(ServerProviderSetup {
             can_authenticate: false,
             can_install: false,
-            documentation_url: None,
         }),
         enabled: true,
         installed: false,
@@ -110,8 +109,6 @@ pub(crate) fn blank(
         version_advisory: None,
         compatibility_advisory: None,
         update_state: None,
-        catalog_digest: None,
-        loaded_catalog_digest: None,
     }
 }
 

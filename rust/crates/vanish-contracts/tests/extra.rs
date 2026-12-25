@@ -4,7 +4,7 @@
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
 use serde_json::{Value, json};
-use vanish_contracts::{Method, ServerConfig, ServerSettings, canonical_json_digest};
+use vanish_contracts::{Method, ServerSettings, canonical_json_digest};
 
 fn fixtures() -> Value {
     serde_json::from_str(include_str!("fixtures/extra.json")).expect("fixtures are JSON")
@@ -33,19 +33,6 @@ fn settings_defaults_match() {
         read::<ServerSettings>(&json!({})),
         ServerSettings::default()
     );
-}
-
-#[test]
-fn server_config_digest_matches() {
-    let fixtures = fixtures();
-    for case in cases(&fixtures, "configs") {
-        let config: ServerConfig = read(&case["input"]);
-        let digest = config.snapshot_digest().expect("a config is JSON");
-        assert_eq!(digest, case["digest"], "{}", case["input"]);
-        let unchanged =
-            serde_json::to_value(config.snapshot_unchanged()).expect("an event is JSON");
-        assert_eq!(unchanged, case["unchanged"], "{}", case["input"]);
-    }
 }
 
 #[test]

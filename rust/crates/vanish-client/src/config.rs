@@ -147,8 +147,8 @@ pub(crate) fn project(config: &mut Option<Arc<ServerConfig>>, event: Event) -> b
             next.settings_file_failure = event.payload.settings_file_failure;
         }
         Event::HostPressureUpdated(event) => next.host_pressure = Some(event.payload),
-        // Asked for by no option this client sends.
-        _ => return false,
+        // Taken above.
+        Event::Snapshot(_) => return false,
     }
     if **held == next {
         return false;

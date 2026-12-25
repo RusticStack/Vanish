@@ -7,7 +7,6 @@ rpc_methods! {
 ServerProbe = "server.probe", Unary, Empty => ServerProbeOutput, Never;
 ServerGetConfig = "server.getConfig", Unary, Empty => ServerConfig, ServerGetConfigError;
 ServerRefreshProviders = "server.refreshProviders", Unary, ServerRefreshProvidersInput => ServerProviderUpdatedPayload, ProviderSetupError;
-ToolsList = "tools.list", Unary, AgentToolsListInput => AgentToolsList, ToolsListError;
 ToolsAgentMcpServers = "tools.agentMcpServers", Unary, Empty => AgentMcpServers, Never;
 ServerUpdateProvider = "server.updateProvider", Unary, ServerProviderUpdateInput => ServerProviderUpdatedPayload, ServerProviderUpdateError;
 ProviderConsumeResetCredit = "provider.consumeResetCredit", Unary, ProviderConsumeResetCreditInput => ProviderConsumeResetCreditResult, ProviderSetupError;
@@ -25,7 +24,6 @@ ServerRemoveKeybinding = "server.removeKeybinding", Unary, ServerRemoveKeybindin
 ServerRunStorageCleanup = "server.runStorageCleanup", Unary, Empty => StorageCleanupReport, ServerSettingsError;
 ServerGetStorageCleanupReport = "server.getStorageCleanupReport", Stream, Empty => Option<StorageCleanupReport>, Never;
 ServerGetDatabaseStorage = "server.getDatabaseStorage", Stream, Empty => Option<DatabaseStorageStatus>, Never;
-ServerGetSettings = "server.getSettings", Unary, Empty => ServerSettings, ServerSettingsError;
 ServerReclaimDatabaseSpace = "server.reclaimDatabaseSpace", Unary, Empty => (), DatabaseReclaimError;
 ServerUpdateSettings = "server.updateSettings", Unary, ServerUpdateSettingsInput => ServerSettings, ServerSettingsError;
 ThreadHandoffOptions = "threadHandoff.options", Unary, ThreadHandoffOptionsInput => ThreadHandoffOptionsOutput, ThreadHandoffError;
@@ -34,9 +32,7 @@ ThreadHandoffCancel = "threadHandoff.cancel", Unary, ThreadHandoffCancelInput =>
 ServerDiscoverSourceControl = "server.discoverSourceControl", Unary, Empty => SourceControlDiscoveryResult, Never;
 ServerGetProviderRuntimeModeLimits = "server.getProviderRuntimeModeLimits", Unary, ProviderRuntimeModeLimitsInput => ProviderRuntimeModeLimitsResult, Never;
 ServerGetHostResources = "server.getHostResources", Unary, Empty => HostResourcesSnapshot, Never;
-ServerGetProcessResourceHistory = "server.getProcessResourceHistory", Unary, ServerProcessResourceHistoryInput => ServerProcessResourceHistoryResult, Never;
 ServerGetResourceTelemetryHistory = "server.getResourceTelemetryHistory", Unary, ResourceTelemetryHistoryInput => ResourceTelemetryHistory, Never;
-ServerRetryResourceTelemetry = "server.retryResourceTelemetry", Unary, Empty => ResourceTelemetryRetryResult, Never;
 ServerGetUsageSummary = "server.getUsageSummary", Unary, UsageSummaryInput => UsageSummary, UsageReadError;
 ServerRefreshUsageRates = "server.refreshUsageRates", Unary, Empty => UsagePricing, Never;
 ServerSignalProcess = "server.signalProcess", Unary, ServerSignalProcessInput => ServerSignalProcessResult, Never;
@@ -103,7 +99,6 @@ GitRunStackedAction = "git.runStackedAction", Stream, GitRunStackedActionInput =
 GitResolvePullRequest = "git.resolvePullRequest", Unary, GitPullRequestRefInput => GitResolvePullRequestResult, SubscribeVcsStatusError;
 GitPreparePullRequestThread = "git.preparePullRequestThread", Unary, GitPreparePullRequestThreadInput => GitPreparePullRequestThreadResult, SubscribeVcsStatusError;
 VcsListRefs = "vcs.listRefs", Unary, VcsListRefsInput => VcsListRefsResult, GitCommandError;
-VcsCreateWorktree = "vcs.createWorktree", Unary, VcsCreateWorktreeInput2 => VcsCreateWorktreeResult, GitCommandError;
 VcsRemoveWorktree = "vcs.removeWorktree", Unary, VcsRemoveWorktreeInput => (), GitCommandError;
 VcsCreateRef = "vcs.createRef", Unary, VcsCreateRefInput => VcsCreateRefResult, GitCommandError;
 VcsSwitchRef = "vcs.switchRef", Unary, VcsSwitchRefInput => VcsSwitchRefResult, GitCommandError;
@@ -125,7 +120,6 @@ PreviewClose = "preview.close", Unary, PreviewCloseInput => (), PreviewOpenError
 PreviewList = "preview.list", Unary, PreviewListInput => PreviewListResult, Never;
 PreviewClearProfile = "preview.clearProfile", Unary, PreviewClearProfileInput => (), PreviewClearProfileError;
 PreviewReportProfiles = "preview.reportProfiles", Unary, PreviewReportProfilesInput => (), Never;
-PreviewReportStatus = "preview.reportStatus", Unary, PreviewReportStatusInput => (), PreviewOpenError;
 SubscribePreviewEvents = "subscribePreviewEvents", Stream, Empty => PreviewEvent, Never;
 PreviewStopLocalServer = "preview.stopLocalServer", Unary, PreviewStopLocalServerInput => (), PreviewStopLocalServerError;
 SubscribeDiscoveredLocalServers = "subscribeDiscoveredLocalServers", Stream, SubscribeDiscoveredLocalServersInput => DiscoveredLocalServerList, Never;
