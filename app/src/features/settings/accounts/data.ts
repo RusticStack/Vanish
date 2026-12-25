@@ -25,7 +25,6 @@ export interface EnvironmentVariable {
 
 export interface UsageWindow {
   id: string;
-  kind: "session" | "weekly" | "monthly" | "other";
   label: string;
   usedPercent: number;
   resetsAt: number | null;
@@ -33,7 +32,6 @@ export interface UsageWindow {
 
 /** The limits as far as the vendor's own program reports them. */
 export interface UsageLimits {
-  checkedAt: number;
   windows: readonly UsageWindow[];
   /** The owner has not allowed reading what the limits need. */
   needsUsageAccess: boolean;

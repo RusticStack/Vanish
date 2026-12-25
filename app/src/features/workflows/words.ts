@@ -34,7 +34,7 @@ export function nthTry(count: number) {
   return `${count}${teen ? "th" : (["th", "st", "nd", "rd"][count % 10] ?? "th")} try`;
 }
 
-export const counted = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+export const counted = (count: number, one: string) => `${count} ${count === 1 ? one : `${one}s`}`;
 
 /** Two letters and one of `colors` colors for a workflow, the same wherever it shows. */
 export function chip(workflow: string, colors: number) {

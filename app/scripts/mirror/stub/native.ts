@@ -22,7 +22,7 @@ export interface LocalServerModule {
   quitEffects(): Promise<QuitEffects[]>;
 }
 export type AlertKind = "finished" | "failed" | "limited" | "approval" | "question" | "cleared";
-export interface Alert { server: string; thread: string; title: string; kind: AlertKind; text: string; origin?: string | null }
+export interface Alert { server: string; thread: string; title: string; kind: AlertKind; origin?: string | null }
 export interface AlertsModule { listen(listener: (alerts: Alert[]) => void): () => void }
 export const Alerts: AlertsModule = { listen: () => () => {} };
 export const Updates = { prepare: (_id: string, _version: string) => false };
@@ -39,7 +39,7 @@ export const Projects: ProjectsModule = { now: () => [], onChange: none };
 export const LocalServer: LocalServerModule = { now: () => ({ state: "running" }), onChange: none, keep: nothing, retry() {}, makeWay: async () => true, stop: async () => true, quitEffects: async () => [] };
 export const Threads: AllThreads = {
   keys: () => [], row: () => null, onChange: none, waiting: () => 0, onWaiting: none, working: () => 0, onWorking: none,
-  rename: nothing, setPinned: nothing, setSettled: nothing, markRead() {}, send: nothing, delete: nothing,
+  rename: nothing, markRead() {}, delete: nothing,
 };
 
 export interface LinkPlace { server: string; id: string }

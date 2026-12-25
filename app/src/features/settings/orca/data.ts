@@ -13,7 +13,6 @@ export interface OrcaAccount {
   needsSignIn: boolean;
   /** Its folder is in Orca's data: with that folder the account is gone too. */
   inOrcaFolder: boolean;
-  selected: boolean;
 }
 
 export interface OrcaServer {
@@ -29,7 +28,6 @@ export interface OrcaProject {
   key: string;
   name: string;
   path: string;
-  git: boolean;
   hidden: boolean;
   /** Not a project in Orca: a folder chats were held in. */
   fromChats: boolean;

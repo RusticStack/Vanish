@@ -14,7 +14,6 @@ interface HoverCardProps {
   placement?: "top" | "bottom" | "left" | "right";
   align?: "start" | "center" | "end";
   disabled?: boolean;
-  class?: string;
 }
 
 /**
@@ -77,7 +76,7 @@ function Card(props: HoverCardProps) {
           margin={popupMargin}
           closing={state() === "closing"}
           onCancel={close}
-          class={cx(popupSurface, popupTransition, "max-w-80 p-3", state() === "entering" && popupFrom, state() === "closing" && "opacity-0", props.class)}
+          class={cx(popupSurface, popupTransition, "max-w-80 p-3", state() === "entering" && popupFrom, state() === "closing" && "opacity-0")}
           onMouseMove={() => now() !== "closing" && stop()}
           onMouseLeave={leave}
         >

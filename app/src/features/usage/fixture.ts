@@ -143,7 +143,7 @@ function report(filter: UsageFilter, only?: { provider: UsageProvider; model: st
   const accounts = providers.flatMap((row): UsageByAccount[] => {
     const account = (name: string, folder: string, part: number): UsageByAccount => ({
       key: folder, provider: row.provider, name, folder, server: client().connections().length > 1 && !filter.servers ? client().connections()[0]!.label : null,
-      cost: row.cost * part, tokens: row.tokens * part, sessions: Math.round(row.sessions * part),
+      cost: row.cost * part, tokens: row.tokens * part,
     });
     if (row.provider === "codex") return [account("Codex", "C:\\Users\\sam\\.codex\\sessions", 1)];
     if (row.provider === "antigravity") return [account("Antigravity", "C:\\Users\\sam\\.antigravity", 1)];
@@ -188,16 +188,16 @@ function limits(filter: UsageFilter): UsageLimits {
       account("codex", "codex", "Codex", {
         plan: "Pro", resets: resetsLeft(), resetsExpireAt: now + 9 * DAY,
         windows: [
-          { id: "primary", kind: "session", label: "5 hour limit", usedPercent: resetsLeft() < 2 ? 0 : 82, resetsAt: now + 95 * MINUTE, minutes: 300 },
-          { id: "secondary", kind: "weekly", label: "Weekly limit", usedPercent: 41, resetsAt: now + 3 * DAY + 4 * HOUR, minutes: 7 * 24 * 60 },
+          { id: "primary", label: "5 hour limit", usedPercent: resetsLeft() < 2 ? 0 : 82, resetsAt: now + 95 * MINUTE, minutes: 300 },
+          { id: "secondary", label: "Weekly limit", usedPercent: 41, resetsAt: now + 3 * DAY + 4 * HOUR, minutes: 7 * 24 * 60 },
         ],
       }),
       account("claude-work", "claudeAgent", "Claude Work", {
         plan: "Max", color: "#d97757", servers: client().connections().map((connection) => connection.label),
         windows: [
-          { id: "five_hour", kind: "session", label: "Session", usedPercent: 94, resetsAt: now + 41 * MINUTE, minutes: 300 },
-          { id: "seven_day", kind: "weekly", label: "Weekly, all models", usedPercent: 48, resetsAt: now + 2 * DAY + 7 * HOUR, minutes: 7 * 24 * 60 },
-          { id: "seven_day_opus", kind: "weekly", label: "Weekly, Opus", usedPercent: 12, resetsAt: now + 2 * DAY + 7 * HOUR, minutes: 7 * 24 * 60 },
+          { id: "five_hour", label: "Session", usedPercent: 94, resetsAt: now + 41 * MINUTE, minutes: 300 },
+          { id: "seven_day", label: "Weekly, all models", usedPercent: 48, resetsAt: now + 2 * DAY + 7 * HOUR, minutes: 7 * 24 * 60 },
+          { id: "seven_day_opus", label: "Weekly, Opus", usedPercent: 12, resetsAt: now + 2 * DAY + 7 * HOUR, minutes: 7 * 24 * 60 },
         ],
       }),
       account("claude-home", "claudeAgent", "Night shift", {

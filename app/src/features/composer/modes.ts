@@ -1,5 +1,4 @@
 // Names and pictures of the choices a message goes out with.
-import type { Provider } from "../../shell/api";
 import type { IconName } from "../../ui";
 import type { ModelSelection, ProviderInstance, RuntimeMode } from "./data";
 import { optionValue, reasoningOption } from "./logic";
@@ -10,8 +9,6 @@ export const runtimeModes: Record<RuntimeMode, { label: string; description: str
   auto: { label: "Auto", description: "The agent approves routine actions and asks about others.", icon: "shield-check" },
   "full-access": { label: "Full access", description: "Allow commands and edits without asking.", icon: "shield-off" },
 };
-
-export const providerNames: Record<Provider, string> = { claude: "Claude", codex: "Codex", antigravity: "Antigravity" };
 
 export const instanceOf = (providers: readonly ProviderInstance[], selection: ModelSelection | null) =>
   providers.find((instance) => instance.instanceId === selection?.instanceId);

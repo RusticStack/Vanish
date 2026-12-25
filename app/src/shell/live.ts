@@ -30,13 +30,6 @@ export function liveValue<T>(source: { now(): T; onChange: Listen<T> }): Accesso
   return value;
 }
 
-/** A text kept in Rust that grows as it streams. */
-export function liveText(source: { now(): string; onChange: Listen<{ at: number; text: string }> }): Accessor<string> {
-  const value = signal(source.now());
-  source.onChange((change) => value.update((text) => text.slice(0, change.at) + change.text));
-  return value;
-}
-
 // Rows read and not on screen any more are read again beyond this many; that is cheap.
 const HELD = 512;
 

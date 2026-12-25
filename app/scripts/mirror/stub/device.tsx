@@ -8,7 +8,7 @@ export type DevicePhase = "stopped" | "starting" | "ready" | "stopping" | "unaut
 export interface DeviceTrouble { message: string; details?: string | null }
 export interface Device { id: string; kind: DeviceKind; name: string; version?: string | null; phase: DevicePhase; trouble?: DeviceTrouble | null }
 export interface DeviceList {
-  ready: boolean; error?: string | null; enabled: boolean; agents: boolean; listed: boolean; sdk?: string | null; adb: boolean; emulator: boolean;
+  ready: boolean; error?: string | null; enabled: boolean; listed: boolean; sdk?: string | null; adb: boolean; emulator: boolean;
   trouble?: DeviceTrouble | null; devices: Device[]; shown: string[];
 }
 export interface DeviceOpened { device: string; byAgent: boolean }
@@ -30,10 +30,9 @@ export interface DeviceScreenState { link: DeviceLink; message?: string | null; 
 export type DeviceButton = "home" | "back" | "recents" | "power" | "volumeUp" | "volumeDown";
 export interface DeviceScreenViewRef { focus(): void; press(button: DeviceButton): void; retry(): void }
 
-interface State { enabled: boolean; agents: boolean; sdk: string | null; adb: boolean; emulator: boolean; trouble: DeviceTrouble | null; devices: Device[]; sessions: { thread: string; device: string }[] }
+interface State { enabled: boolean; sdk: string | null; adb: boolean; emulator: boolean; trouble: DeviceTrouble | null; devices: Device[]; sessions: { thread: string; device: string }[] }
 let state: State = {
   enabled: false,
-  agents: false,
   sdk: "/home/ada/Android/Sdk",
   adb: true,
   emulator: true,
@@ -73,8 +72,8 @@ export class Devices {
   async refresh(): Promise<void> {
     change({ enabled: true });
   }
-  async turnOn(agents: boolean): Promise<void> {
-    change({ enabled: true, agents });
+  async turnOn(_agents: boolean): Promise<void> {
+    change({ enabled: true });
   }
   async open(device: string): Promise<void> {
     show(this.thread ?? "", device, false);

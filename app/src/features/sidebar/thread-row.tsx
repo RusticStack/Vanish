@@ -1,9 +1,9 @@
 // One thread in the list, as a card of three lines or as a single line. Rows are reused for
 // other threads while scrolling, so nothing of a thread is remembered here: it is read from the row.
-import { signal, Text, untracked, View, type InputRef, type JSX } from "nsh";
+import { signal, Text, untracked, View, type JSX } from "nsh";
 import { chatKey, client, focusRegion, hasUnsent, PullRequestBadge, setting, type ChatRef } from "../../shell/api";
 import { showTerminal } from "../../shell/terminals";
-import { Button, ContextMenu, cx, focusRing, HoverCard, Icon, Input, Kbd, markBackground, Menu, onPhone, phone, ProviderIcon, Spinner } from "../../ui";
+import { Button, ContextMenu, cx, focusRing, HoverCard, Icon, Kbd, markBackground, Menu, onPhone, phone, ProviderIcon, Spinner } from "../../ui";
 import { act, discardDraft, openThread } from "./actions";
 import { ago, MINUTE, until, useClock } from "./clock";
 import { sidebarData, type ThreadRow } from "./data";

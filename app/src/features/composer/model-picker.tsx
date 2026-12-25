@@ -105,7 +105,6 @@ export function ModelPicker(props: {
   words: boolean;
   /** How wide its button can be. */
   room: number;
-  disabled: boolean;
   onClosed: () => void;
 }) {
   const open = signal(false);
@@ -212,10 +211,10 @@ export function ModelPicker(props: {
   const mine = hasKeys(props.data);
   provideKeyContext("modelPickerOpen", open, mine);
   registerCommands([
-    { id: "modelPicker.toggle", title: "Choose a model", icon: "sparkles", enabled: () => !props.disabled, run: () => (untracked(open) ? close() : show()) },
-    { id: "composer.effort", title: "Choose the reasoning effort", icon: "gauge", enabled: () => !props.disabled && several().length === 0 && !!reasoningOption(model()), run: show },
-    { id: "composer.increaseEffort", enabled: () => !props.disabled && several().length === 0 && !!reasoningOption(model()), run: () => stepEffort(1) },
-    { id: "composer.decreaseEffort", enabled: () => !props.disabled && several().length === 0 && !!reasoningOption(model()), run: () => stepEffort(-1) },
+    { id: "modelPicker.toggle", title: "Choose a model", icon: "sparkles", run: () => (untracked(open) ? close() : show()) },
+    { id: "composer.effort", title: "Choose the reasoning effort", icon: "gauge", enabled: () => several().length === 0 && !!reasoningOption(model()), run: show },
+    { id: "composer.increaseEffort", enabled: () => several().length === 0 && !!reasoningOption(model()), run: () => stepEffort(1) },
+    { id: "composer.decreaseEffort", enabled: () => several().length === 0 && !!reasoningOption(model()), run: () => stepEffort(-1) },
     { id: "modelPicker.previousProvider", enabled: open, run: () => stepTab(-1) },
     { id: "modelPicker.nextProvider", enabled: open, run: () => stepTab(1) },
     ...Array.from({ length: 9 }, (_, index) => ({ id: `modelPicker.jump.${index + 1}`, enabled: open, run: () => pick(untracked(rows)[index]) })),
@@ -249,7 +248,6 @@ export function ModelPicker(props: {
         <Button
           variant="ghost-muted"
           size="sm"
-          disabled={props.disabled}
           expanded={open()}
           accessibilityLabel={[name(), options()].filter(Boolean).join(", ")}
           hint="Choose a model"

@@ -20,7 +20,7 @@ export interface GitNotice { error: boolean; text: string }
 export interface GitLines { label: string; insertions: number; deletions: number }
 export interface GitChanges { /** "Uncommitted" or "vs main". */ label: string; insertions: number; deletions: number; /** The lines can be told apart by what the files are: `Git.readFiles` has them read. */ byKind: boolean; /** Empty until they were read. */ breakdown: GitLines[] }
 export interface GitRunning { text: string; /** The last line a hook wrote. */ output?: string | null; startedAt?: number | null; cancellable: boolean }
-export interface GitDone { title: string; description?: string | null; at: number }
+export interface GitDone { title: string; description?: string | null }
 export interface CheckoutState {
   folder?: string | null;
   /** The folder's own name. */
@@ -31,8 +31,6 @@ export interface CheckoutState {
   repository: boolean;
   /** Null: no branch is checked out, or not known yet. */
   branch?: string | null;
-  detached: boolean;
-  isDefault: boolean;
   /** The branch the chat last ran on, when the folder is on another one now. */
   movedFrom?: string | null;
   uncommitted: boolean;
@@ -78,7 +76,7 @@ export interface BranchesState {
 }
 export interface Branch { name: string; badge?: "current" | "worktree" | "remote" | "default" | null; remote: boolean; held: boolean }
 /** What a new chat works on after a branch was picked. */
-export interface PickedBranch { branch: string; worktreePath?: string | null }
+export interface PickedBranch { worktreePath?: string | null }
 export interface PreviousWorktree { branch?: string | null; path: string }
 export interface TrackedRepository { name: string; path: string; /** Where it lies in the project, when the name does not say that. */ place?: string | null }
 export interface WorkspaceState {
@@ -127,7 +125,7 @@ export interface GitSample {
 }
 
 const repositories = new Map<string, SampleRepository>(), chats = new Map<string, SampleChat>(), projects = new Map<string, SampleProject>();
-const running = new Map<string, GitRunning>(), done = new Map<string, GitDone>(), errors = new Map<string, string>(), excluded = new Map<string, Set<string>>(), switching = new Map<string, string>(), pins = new Map<string, Set<string>>();
+const running = new Map<string, GitRunning>(), done = new Map<string, GitDone>(), excluded = new Map<string, Set<string>>(), switching = new Map<string, string>(), pins = new Map<string, Set<string>>();
 const canceled = new Set<string>(), initializing = new Set<string>(), adding = new Map<string, string>();
 let fail: string | null = null, pauseAt = "", pauseOutput: string | null = null, unread = false, away = false, statusError: string | null = null, now = 1;
 /** Every command that went out, for tests. */
@@ -167,15 +165,15 @@ function stateOf(place: GitPlace): CheckoutState {
   const key = keyOf(place), status = statusOf(place), chat = chatOf(place), folder = folderOf(place);
   const busy = running.has(key) || switching.has(key), error = statusError;
   const state = {
-    folder, name: nameOf(folder), ready: status !== null, repository: status?.repository ?? folder !== null, branch: switching.get(key) ?? status?.branch ?? null, detached: !!status?.repository && status.branch === null,
-    isDefault: status?.isDefault ?? false, movedFrom: chat && !chat.worktree && !place.folder && chat.branch && status?.branch && chat.branch !== status.branch ? chat.branch : null, uncommitted: (status?.files.length ?? 0) > 0,
+    folder, name: nameOf(folder), ready: status !== null, repository: status?.repository ?? folder !== null, branch: switching.get(key) ?? status?.branch ?? null,
+    movedFrom: chat && !chat.worktree && !place.folder && chat.branch && status?.branch && chat.branch !== status.branch ? chat.branch : null, uncommitted: (status?.files.length ?? 0) > 0,
     holdsRepositories: status?.repository === false && (projectOf(place)?.repositories.length ?? 0) > 0, initializing: initializing.has(key), switching: switching.has(key), action: quickAction(status, busy, !away), menu: menu(status, busy, !away), notices: notices(status, error), changes: changes(status), error, running: running.get(key) ?? null, done: done.get(key) ?? null,
   };
   const still = quiet(chat?.ran ?? false, state);
   return { ...state, quiet: still, counts: !still || state.action.reason === NO_ORIGIN };
 }
 /** What was done stays in the place of the button for ten seconds. */
-const finished = (key: string, title: string, description: string | null) => { const at = Date.now(); done.set(key, { title, description, at }); setTimeout(() => { if (done.get(key)?.at === at && done.delete(key)) post(); }, 10_000); post(); };
+const finished = (key: string, title: string, description: string | null) => { const it = { title, description }; done.set(key, it); setTimeout(() => { if (done.get(key) === it && done.delete(key)) post(); }, 10_000); post(); };
 const taken = () => { const text = fail; fail = null; return text; };
 const change = (key: string, patch: Partial<SampleRepository>) => { repositories.set(key, { ...repositories.get(key)!, ...patch }); post(); };
 
@@ -294,7 +292,7 @@ async function pick(place: GitPlace, name: string, remote: boolean, make: boolea
   const chat = chatOf(place);
   if (chat) chats.set(place.server + "/" + place.thread, { ...chat, branch: local });
   change(key, { branch: local, branches, ...(make ? { upstream: false, ahead: 0, behind: 0 } : {}) });
-  return { branch: local, worktreePath: place.worktree ?? null };
+  return { worktreePath: place.worktree ?? null };
 }
 export const Git = {
   async init(place: GitPlace): Promise<void> {
@@ -342,7 +340,7 @@ export const Git = {
     if (picked.worktree && !samePath(picked.worktree, folderOf(place))) {
       const path = samePath(picked.worktree, project) ? null : picked.worktree;
       if (chat) { chats.set(place.server + "/" + place.thread, { ...chat, branch: name, worktree: path }); post(); }
-      return { branch: name, worktreePath: path };
+      return { worktreePath: path };
     }
     return pick(place, name, picked.remote, false);
   },

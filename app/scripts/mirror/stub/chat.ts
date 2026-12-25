@@ -21,13 +21,12 @@ export type ChatAuthor = "you" | "agent" | "vanish" | "automation";
 export interface ChatFile {
   id: string;
   name: string;
-  mime: string;
   kind: ChatFileKind;
   size: string;
   pasted?: boolean;
   shot?: ChatShot | null;
 }
-export interface ChatShot { app: string; window: string; icon?: string | null; text?: string | null; tree: boolean; read: boolean }
+export interface ChatShot { app: string; window: string; icon?: string | null; text?: string | null; read: boolean }
 export type ChatFileKind = "image" | "video" | "audio" | "file";
 export interface ChatDelivery {
   steer: boolean;
@@ -510,7 +509,7 @@ export interface ChatTask {
   agent?: ChatAgent | null;
   pull?: ChatWatched | null;
 }
-export interface ChatWatched { number: number; repository: string; title: string; state: ChatPullState; head: string; base: string; author?: string | null; additions?: number | null; deletions?: number | null; checks?: string | null; conflict: boolean; review?: string | null }
+export interface ChatWatched { number: number; title: string; state: ChatPullState; head: string; base: string; author?: string | null; additions?: number | null; deletions?: number | null; checks?: string | null; conflict: boolean; review?: string | null }
 export interface ChatWaiting {
   title: string;
   detail?: string | null;
@@ -775,20 +774,6 @@ export class ChatFeed {
   model(_mention: string): ChatNamed | null { return null; }
   async rewind(_message: string, _turn: number, _files: boolean): Promise<ChatTakenBack> { throw new Error("Not connected to a server."); }
   async fork(_run: string | null, _aside: boolean, _from: string | null) { return "queue"; }
-  append(item: string, text: string) {
-    const held = this.items.find((one) => one.id === item);
-    if (held) held.text += text;
-    this.build();
-  }
-  upsert(json: string) {
-    const given = JSON.parse(json);
-    const item = given.item ?? given;
-    const at = this.items.findIndex((one) => one.id === item.id);
-    if (at < 0) this.items.push(item);
-    else this.items[at] = item;
-    this.build();
-  }
-  setup(json: string) { this.setupRow = JSON.parse(json); this.build(); }
   dispose() { this.changes.clear(); this.states.clear(); }
 }
 
@@ -861,7 +846,7 @@ function events(): ChatRow[] {
   const bodies: ChatRowBody[] = [
     { kind: "page", data: { attachment: "page", title: "Load of the last night", pictures: [{ attachment: "page-wide", width: 736, height: 220 }, { attachment: "page-narrow", width: 360, height: 300 }] } },
     prompt("p-long", long),
-    prompt("p-files", "Look at these.", { files: [{ id: "f1", name: "screenshot.png", mime: "image/png", kind: "image", size: "PNG · 1.2 MB" }, { id: "f2", name: "error-report-of-last-night.pdf", mime: "application/pdf", kind: "file", size: "PDF · 340 KB" }], modelSwitch: "Switched to Claude Opus 5.5" }),
+    prompt("p-files", "Look at these.", { files: [{ id: "f1", name: "screenshot.png", kind: "image", size: "PNG · 1.2 MB" }, { id: "f2", name: "error-report-of-last-night.pdf", kind: "file", size: "PDF · 340 KB" }], modelSwitch: "Switched to Claude Opus 5.5" }),
     prompt("p-contexts", "Why does [Terminal 1 lines 3 to 5](vanish-context://v1/terminal/c1) fail since [queue.rs](vanish-context://v1/mention/c2)? See [Seed the database](vanish-context://v1/thread/c4) and [an old excerpt](vanish-context://v1/terminal/gone).", {
       contexts: [
         { id: "c1", kind: "terminal", label: "Terminal 1 lines 3 to 5", title: "Terminal 1", note: "Lines 3–5", code: "error[E0308]: mismatched types\n  --> src/queue.rs:41:9\n   | expected `usize`, found `u32`", loose: false },

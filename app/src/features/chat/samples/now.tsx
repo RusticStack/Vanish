@@ -64,7 +64,7 @@ const cases: Record<string, Partial<ChatState>> = {
       startedAt: null,
       tasks: [
         { id: "a", kind: "subagent", title: "Read the routes", awaited: true, startedAt: minutes(3), agent: { id: "a", title: "Read the routes", state: "idle", startedAt: minutes(3), endedAt: minutes(1), thread: "a" } },
-        { id: "b", kind: "pullRequest", title: "#12", awaited: true, startedAt: minutes(5), link: "https://github.com/acme/harbor/pull/12", pull: { number: 12, repository: "acme/harbor", title: "Close idle connections", state: "open", head: "idle", base: "main", author: "ada", additions: 21, deletions: 4, checks: "failing", conflict: false, review: "changes-requested" } },
+        { id: "b", kind: "pullRequest", title: "#12", awaited: true, startedAt: minutes(5), link: "https://github.com/acme/harbor/pull/12", pull: { number: 12, title: "Close idle connections", state: "open", head: "idle", base: "main", author: "ada", additions: 21, deletions: 4, checks: "failing", conflict: false, review: "changes-requested" } },
       ],
     },
   },

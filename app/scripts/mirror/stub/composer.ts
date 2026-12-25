@@ -103,7 +103,6 @@ export type ComposerTurnPhase = "idle" | "starting" | "running" | "stopping";
 
 export interface ComposerTurn {
   phase: ComposerTurnPhase;
-  runId?: string | null;
   canSteer: boolean;
   stopTimedOut: boolean;
   canResume: boolean;

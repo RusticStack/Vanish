@@ -52,11 +52,11 @@ const marks: Record<string, ImageAsset> = {
 const plain = new Set(["cursor", "trae", "zed", "devin"]);
 
 /** The mark of an editor, by its id on the server. */
-export function EditorIcon(props: { editor: string | null | undefined; class?: string }) {
+export function EditorIcon(props: { editor: string | null | undefined }) {
   const mark = () => marks[props.editor ?? ""];
   return (
-    <If when={mark()} else={<Icon name="square-arrow-out-up-right" size="sm" class={props.class} />}>
-      {(src) => <Image src={src()} class={cx("size-3.5 shrink-0", plain.has(props.editor ?? "") && "tint-foreground", props.class)} accessibilityElementsHidden />}
+    <If when={mark()} else={<Icon name="square-arrow-out-up-right" size="sm" />}>
+      {(src) => <Image src={src()} class={cx("size-3.5 shrink-0", plain.has(props.editor ?? "") && "tint-foreground")} accessibilityElementsHidden />}
     </If>
   );
 }

@@ -8,7 +8,6 @@ import type { Account, AccountsData, AccountsState, AuthInteraction, UsageLimits
 
 function limits(value: AccountLimits): UsageLimits {
   return {
-    checkedAt: value.checkedAt,
     windows: value.windows.map((window) => ({ ...window, resetsAt: window.resetsAt ?? null })),
     needsUsageAccess: value.needsUsageAccess,
     unavailable: value.unavailable ? { reason: value.unavailable, message: value.message ?? null } : null,

@@ -46,7 +46,6 @@ export function FontRow(props: { entry: Entry; family: FamilyKey; size?: FontSiz
     },
     locked: () => false,
     server: () => null,
-    kept: "device",
   };
   const options = (): Option[] => {
     const fonts = (installedFonts() ?? []).filter((font) => !props.monospace || font.monospace);

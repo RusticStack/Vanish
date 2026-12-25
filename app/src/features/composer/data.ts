@@ -88,7 +88,6 @@ export type TurnPhase = "idle" | "starting" | "running" | "stopping";
 
 export interface Turn {
   phase: TurnPhase;
-  runId: string | null;
   /** A message can reach the running turn. */
   canSteer: boolean;
   /** Stop did not work for a while: it can be pressed again. */

@@ -98,7 +98,6 @@ export function McpForm(props: McpFormProps) {
         </Field>
         {props.draft.origin === "new" ? (
           <Tabs
-            variant="segmented"
             accessibilityLabel="How Vanish reaches it"
             tabs={[{ value: "command", label: "Command" }, { value: "url", label: "URL" }]}
             value={draft().command ? "command" : "url"}
@@ -145,7 +144,6 @@ export function McpForm(props: McpFormProps) {
             <View class="flex-row items-center gap-3">
               <Text class="min-w-0 flex-1 text-sm font-medium text-foreground">Client registration</Text>
               <Tabs
-                variant="segmented"
                 accessibilityLabel="Client registration"
                 tabs={[{ value: "automatic", label: "Automatic" }, { value: "manual", label: "Manual" }]}
                 value={draft().client ? "manual" : "automatic"}

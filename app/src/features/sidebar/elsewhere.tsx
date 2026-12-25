@@ -132,7 +132,7 @@ export function ElsewhereDialog(props: { from: Place; to: string; start: Elsewhe
         <View class="flex-row items-center justify-between gap-2">
           <Text class="text-sm font-medium text-foreground">Clone over</Text>
           <If when={start.ways.length > 0}>
-            <Tabs variant="segmented" accessibilityLabel="Clone over" value={address()} tabs={start.ways.map((way) => ({ value: way.address, label: way.label }))} onChange={address.set} />
+            <Tabs accessibilityLabel="Clone over" value={address()} tabs={start.ways.map((way) => ({ value: way.address, label: way.label }))} onChange={address.set} />
           </If>
         </View>
         <Text class="truncate font-mono text-xs text-muted-foreground">{address()}</Text>

@@ -3,7 +3,6 @@ import { effect, linkedSignal, Text, View } from "nsh";
 import type { ModelChoice } from "vanish-native";
 import { client } from "../../shell/api";
 import { Button, Combobox, Popover, Select, type Option } from "../../ui";
-import type { Bound } from "./bound";
 import type { Entry } from "./catalogue/types";
 import { bind } from "./bound";
 import { SettingRow } from "./row";
@@ -144,9 +143,9 @@ export function ModelPicker(props: {
   );
 }
 
-export function ModelRow(props: { entry: Entry; none?: string; writes?: boolean; bound?: Bound }) {
+export function ModelRow(props: { entry: Entry; none?: string; writes?: boolean }) {
   const { entry } = props;
-  const bound = props.bound ?? bind(entry);
+  const bound = bind(entry);
   const models = useModels(serverInView);
   const mixed = () => bound.server()?.mixed === true;
   return (

@@ -2,7 +2,7 @@
 import { computed, effect, signal, Text, untracked, View, type InputRef } from "nsh";
 import { Tree, type TreeRef } from "nsh/base";
 import { Button, ContextMenu, cx, fileIcon, focusKeys, Icon, Input, type MenuEntry, onPhone, Skeleton, Spinner } from "../../ui";
-import { attempt, putContext, contextId, draftKey, focusRegion, type ChatFolderState } from "../../shell/api";
+import { putContext, contextId, draftKey, focusRegion, type ChatFolderState } from "../../shell/api";
 import type { Folder } from "./documents";
 import { copyEntries, copyText, editorEntries, reveal, revealLabel, wantedFolder, type Workspace } from "./open";
 import { fileName, wholePath } from "./paths";

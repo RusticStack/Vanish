@@ -30,13 +30,13 @@ export interface WorkflowQuestion {
 export interface WorkflowReference { key: string; mark: WorkflowReferenceMark; label: string; title: string; url?: string | null; thread?: string | null }
 export interface WorkflowPause { step?: string | null; attempts: number; reason?: string | null; at: number; resumesAt?: number | null; kept: boolean }
 export interface WorkflowRunHead {
-  runId: string; title: string; workflow: string; retired: boolean; word: string; tone: WorkflowTone;
+  title: string; workflow: string; retired: boolean; word: string; tone: WorkflowTone;
   startedAt: number; endedAt?: number | null; parent?: string | null; parentTitle?: string | null;
   references: WorkflowReference[]; questions: WorkflowQuestion[]; pause?: WorkflowPause | null; shown?: string | null;
 }
 export interface WorkflowRunState { head?: WorkflowRunHead | null; error?: string | null; reads: number }
 export interface WorkflowLine {
-  kind: WorkflowLineKind; tone: WorkflowLineTone; inside: boolean; last: boolean; name: string; note?: string | null; verb?: string | null;
+  kind: WorkflowLineKind; tone: WorkflowLineTone; inside: boolean; name: string; note?: string | null; verb?: string | null;
   wakesAt?: number | null; startedAt: number; endedAt?: number | null; workflow?: string | null; agent?: WorkflowAgent | null;
 }
 export interface WorkflowFact { label?: string | null; value: string }

@@ -190,7 +190,7 @@ function Form(props: AddProjectProps) {
       }
     >
       <View class="flex-row items-center justify-between gap-2">
-        <Tabs variant="segmented" accessibilityLabel="How to add it" value={way()} tabs={ways} onChange={(value) => { if (isWay(value)) way.set(value); problem.set(null); }} />
+        <Tabs accessibilityLabel="How to add it" value={way()} tabs={ways} onChange={(value) => { if (isWay(value)) way.set(value); problem.set(null); }} />
         <If when={servers().length > 1}>
           <Select
             size="compact"

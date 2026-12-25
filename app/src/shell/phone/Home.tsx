@@ -1,6 +1,6 @@
 // The first page of the phone: the chats, the usage and the settings, one tab each.
 import { BackHandler } from "nsh/mobile";
-import { cleanup, computed, effect, signal, untracked, View } from "nsh";
+import { cleanup, computed, effect, signal, View } from "nsh";
 import { NavPage } from "nsh/base";
 import { ThreadList } from "../../features/sidebar";
 import { newThread } from "../../features/sidebar/actions";

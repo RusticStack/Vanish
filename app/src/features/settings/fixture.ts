@@ -46,12 +46,12 @@ const effort = (...ids: string[]) => ({
 const fast = { id: "fastMode", label: "Fast mode", toggle: true, choices: [], defaultValue: "false" };
 
 const models: ModelChoice[] = [
-  { instanceId: "claudeAgent", provider: "claude", account: "Claude", model: "claude-opus-5-5", name: "Claude Opus 5.5", options: [effort("low", "medium", "high", "xhigh"), fast], writes: true, problem: null },
-  { instanceId: "claudeAgent", provider: "claude", account: "Claude", model: "claude-sonnet-5", name: "Claude Sonnet 5", options: [effort("low", "medium", "high")], writes: true, problem: null },
-  { instanceId: "claudeAgent", provider: "claude", account: "Claude", model: "claude-haiku-5", name: "Claude Haiku 5", options: [], writes: true, problem: null },
-  { instanceId: "codex", provider: "codex", account: "Codex", model: "gpt-6.1-codex", name: "GPT-6.1 Codex", options: [effort("low", "medium", "high", "xhigh"), fast], writes: true, problem: null },
-  { instanceId: "codex", provider: "codex", account: "Codex", model: "gpt-6-luna", name: "GPT-6 Luna", options: [{ ...effort("low", "medium", "high"), id: "reasoningEffort" }], writes: true, problem: null },
-  { instanceId: "antigravity", provider: "antigravity", account: "Antigravity", model: "gemini-3.4-pro", name: "Gemini 3.4 Pro", options: [], writes: true, problem: "Not signed in" },
+  { instanceId: "claudeAgent", account: "Claude", model: "claude-opus-5-5", name: "Claude Opus 5.5", options: [effort("low", "medium", "high", "xhigh"), fast], writes: true, problem: null },
+  { instanceId: "claudeAgent", account: "Claude", model: "claude-sonnet-5", name: "Claude Sonnet 5", options: [effort("low", "medium", "high")], writes: true, problem: null },
+  { instanceId: "claudeAgent", account: "Claude", model: "claude-haiku-5", name: "Claude Haiku 5", options: [], writes: true, problem: null },
+  { instanceId: "codex", account: "Codex", model: "gpt-6.1-codex", name: "GPT-6.1 Codex", options: [effort("low", "medium", "high", "xhigh"), fast], writes: true, problem: null },
+  { instanceId: "codex", account: "Codex", model: "gpt-6-luna", name: "GPT-6 Luna", options: [{ ...effort("low", "medium", "high"), id: "reasoningEffort" }], writes: true, problem: null },
+  { instanceId: "antigravity", account: "Antigravity", model: "gemini-3.4-pro", name: "Gemini 3.4 Pro", options: [], writes: true, problem: "Not signed in" },
 ];
 
 export const signedInGitHub: GitHubState = { installed: true, version: "2.83.1", signedIn: "yes", account: "octocat", host: "github.com", detail: null, hint: null };
@@ -64,11 +64,11 @@ const run = (now: number): CleanupRun => ({
   bytesFreed: 1_843_000_000,
   omitted: 0,
   entries: [
-    { key: "0", kind: "worktree", outcome: "removed", name: "fix-login-redirect", reason: "The thread was inactive for 30 days.", path: "C:\\worktrees\\storefront\\fix-login-redirect", thread: "Fix the login redirect", bytes: 1_402_000_000, files: null },
-    { key: "1", kind: "worktree", outcome: "kept", name: "new-checkout", reason: "It has files that are not committed.", path: "C:\\worktrees\\storefront\\new-checkout", thread: "New checkout page", bytes: 611_000_000, files: null },
-    { key: "2", kind: "worktree", outcome: "failed", name: "spike-search", reason: "A program is using the folder.", path: "C:\\worktrees\\storefront\\spike-search", thread: null, bytes: null, files: null },
-    { key: "3", kind: "browserArtifacts", outcome: "removed", name: "Browser artifacts", reason: "Older than 30 days.", path: null, thread: null, bytes: 420_000_000, files: 212 },
-    { key: "4", kind: "logs", outcome: "removed", name: "Rotated logs", reason: "Older than 30 days.", path: null, thread: null, bytes: 21_000_000, files: 9 },
+    { key: "0", outcome: "removed", name: "fix-login-redirect", reason: "The thread was inactive for 30 days.", path: "C:\\worktrees\\storefront\\fix-login-redirect", thread: "Fix the login redirect", bytes: 1_402_000_000, files: null },
+    { key: "1", outcome: "kept", name: "new-checkout", reason: "It has files that are not committed.", path: "C:\\worktrees\\storefront\\new-checkout", thread: "New checkout page", bytes: 611_000_000, files: null },
+    { key: "2", outcome: "failed", name: "spike-search", reason: "A program is using the folder.", path: "C:\\worktrees\\storefront\\spike-search", thread: null, bytes: null, files: null },
+    { key: "3", outcome: "removed", name: "Browser artifacts", reason: "Older than 30 days.", path: null, thread: null, bytes: 420_000_000, files: 212 },
+    { key: "4", outcome: "removed", name: "Rotated logs", reason: "Older than 30 days.", path: null, thread: null, bytes: 21_000_000, files: 9 },
   ],
 });
 
@@ -77,7 +77,6 @@ export interface SettingsScenario {
   servers?: SampleServer[];
   /** Answers one after another; a text is a failure. The last one stays. */
   github?: (GitHubState | string)[];
-  cleanupFails?: string;
   /** What a server says to every change of a shortcut. */
   keybindingsFail?: string;
   settingsFile?: SettingsFileFault;
@@ -158,7 +157,6 @@ export function fixtureSettings(scenario: SettingsScenario = {}): SettingsData {
       ...cleanup,
       async run(server) {
         await wait(20);
-        if (scenario.cleanupFails) throw new Error(scenario.cleanupFails);
         cleanup.put(server, { last: { finishedAt: Date.now(), removed: 0, kept: 1, failed: 0, bytesFreed: 0, omitted: 0, entries: run(Date.now()).entries.slice(1, 2) } });
       },
     },

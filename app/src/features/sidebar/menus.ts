@@ -11,7 +11,6 @@ import { onPhone, toast, type MenuEntry } from "../../ui";
 import { act, agreed, carryOut, startThread } from "./actions";
 import { rowKey, sidebarData, type DraftRow, type FolderRow, type GroupRow, type GroupVerb, type MenuState, type ProjectEntry, type ThreadRow, type Verb } from "./data";
 import { askGroup } from "./group-dialog";
-import { rowsWillMove } from "./motion";
 import { askMove } from "./move-dialog";
 import { askSnooze } from "./snooze-dialog";
 import { chosen, renaming, toggleGroup, toggleSelected } from "./state";

@@ -5,7 +5,6 @@ export type UsageProvider = "codex" | "claude" | "antigravity";
 export type UsageStanding = "none" | "unpicked" | "loading" | "failed" | "shown";
 export type UsageServerTone = "ready" | "busy" | "trouble";
 export type UsageSavings = "unavailable" | "partial" | "complete";
-export type UsageLimitKind = "session" | "weekly" | "monthly" | "other";
 
 export interface UsageFilter { days: number; servers?: string[] | null; hidden: UsageProvider[]; hour12: boolean; limits: boolean }
 export interface UsageServer { key: string; name: string; status: string; tone: UsageServerTone }
@@ -17,14 +16,14 @@ export interface UsageTotals {
 }
 export interface UsageByProvider { provider: UsageProvider; cost: number; tokens: number; sessions: number; growing: boolean }
 export interface UsageByModel { key: string; provider: UsageProvider; model: string; cost?: number | null; tokens: UsageTokens; unpricedTokens: number }
-export interface UsageByAccount { key: string; provider: UsageProvider; name: string; folder: string; server?: string | null; cost: number; tokens: number; sessions: number }
+export interface UsageByAccount { key: string; provider: UsageProvider; name: string; folder: string; server?: string | null; cost: number; tokens: number }
 export interface UsagePeriod { key: string; label: string; long: string; cost: number[]; tokens: number[] }
 export interface UsageAccess { server: string; serverName: string; instance: string; provider: UsageProvider; name: string; paths: string[] }
 export interface UsageReport {
   standing: UsageStanding; servers: UsageServer[]; partial: boolean; window: string; hourly: boolean; totals: UsageTotals;
   providers: UsageByProvider[]; models: UsageByModel[]; accounts: UsageByAccount[]; periods: UsagePeriod[]; notes: string[]; access: UsageAccess[];
 }
-export interface UsageLimitWindow { id: string; kind: UsageLimitKind; label: string; usedPercent: number; resetsAt?: number | null; minutes?: number | null }
+export interface UsageLimitWindow { id: string; label: string; usedPercent: number; resetsAt?: number | null; minutes?: number | null }
 export interface UsageLimitAccount {
   key: string; driver: string; name: string; plan?: string | null; color?: string | null; servers: string[]; server: string; instance: string;
   checkedAt: number; windows: UsageLimitWindow[]; problem?: string | null; needsAccess: boolean; resets: number; resetsExpireAt?: number | null;

@@ -119,7 +119,7 @@ export function FileSurface(props: {
             onOpen={(path) => open(path, { preview: false, focus: true })}
             onFolder={(path) => props.onFolder(path)}
           />
-          <Strips document={document()} place={place()} server={props.at.server} path={props.path ?? ""} />
+          <Strips document={document()} />
         </If>
         <Split onResize={(sizes) => !untracked(alone) && sizes[1] && setExplorerWidth(sizes[1])}>
           <SplitPanel minSize={EXPLORER.file} visible={!alone()}>
@@ -156,7 +156,7 @@ export function FileSurface(props: {
 }
 
 /** What the user has to know about the file on screen, above it. */
-function Strips(props: { document: Document | null; place: { local: boolean }; server: string; path: string }) {
+function Strips(props: { document: Document | null }) {
   const state = () => props.document?.state() ?? null;
   const page = computed(() => state()?.kind === "html" && state()?.phase === "text");
   const preview = () => {

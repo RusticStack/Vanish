@@ -1,5 +1,5 @@
 // What can be done with text selected in an answer: a bar beside the selection.
-import { cleanup, Clipboard, effect, keymap, signal, Text, View, type ViewRef } from "nsh";
+import { cleanup, Clipboard, effect, keymap, signal, View, type ViewRef } from "nsh";
 import { attempt, runCommand, setting, type Command } from "../../shell/api";
 import { Button, toast } from "../../ui";
 import { append, ready } from "./answer";

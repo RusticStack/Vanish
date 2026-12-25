@@ -22,7 +22,7 @@ A feature may add files, tests and data of its own inside its folder, and never 
 | --- | --- |
 | Server data | `client()`: `projects()`, `connections()`, `threads.keys()`, `threads.row(key)`, `findThread(chat)` and its commands. Keep no copy of what it returns |
 | A command | `await attempt("Could not rename the thread", client().renameThread(chat, title))`: false when it failed, and a notice said why |
-| Data only your area needs | a module of your own in `ext/vanish-native` (its README has one example of each kind), turned into signals by `liveValue`, `liveList` and `liveText`; invented data for tests in your folder |
+| Data only your area needs | a module of your own in `ext/vanish-native` (its README has one example of each kind), turned into signals by `liveValue` and `liveList`; invented data for tests in your folder |
 | Where the app is | `route()`, `currentChat()`, `navigate()`, `goBack()` |
 | Right panel and drawer | `openSurface(kind, { resource, title })`, `closeSurface`, `setTerminalOpen` |
 | A named action (palette, menu, shortcut) | `registerCommands([{ id, title, icon, run, enabled }])` in your component; it lasts while the component does. Use an id of `src/shell/keys/defaults.ts` and its key works by itself; `shortcutFor(id)` gives its text |
@@ -57,11 +57,11 @@ test("the page shows", async () => {
 
 # Controls
 
-Import from `../../ui`. Screens use these and add no styled controls of their own; `class` is for layout (margins, width) only. See `DESIGN.md` for tokens and states, and the gallery (`gallery.open` in the command palette, development builds) for every state. Lists longer than a screen go in NSH's `List`.
+Import from `../../ui`. Screens use these and add no styled controls of their own; `class` is for layout (margins, width) only. See `DESIGN.md` for tokens and states. Lists longer than a screen go in NSH's `List`.
 
 | Control | What it is for | Example |
 | --- | --- | --- |
-| `Button` | Actions; variants default, secondary, outline, ghost, ghost-muted, destructive(-outline), ghost-destructive, ghost-warning, link; sizes micro to xl and icon sizes | `<Button variant="outline" icon="plus" label="Add" hint="Add project" keys="mod+o" onPress={add} />` |
+| `Button` | Actions; variants default, secondary, outline, ghost, ghost-muted, destructive(-outline), ghost-destructive, ghost-warning, link; sizes micro to default and icon sizes | `<Button variant="outline" icon="plus" label="Add" hint="Add project" keys="mod+o" onPress={add} />` |
 | `Input` | One line, or with `multiline` several | `<Input accessibilityLabel="Name" value={name()} onChange={name.set} onSubmit={save} />` |
 | `SearchInput` | A field with the search icon | `<SearchInput accessibilityLabel="Search" placeholder="Search" onChange={query.set} />` |
 | `Field` | Caption, control, help or error | `<Field label="Branch" error={error()}><Input accessibilityLabel="Branch" /></Field>` |
@@ -78,7 +78,7 @@ Import from `../../ui`. Screens use these and add no styled controls of their ow
 | `LargeDialog` | A dialog that fills most of the window, with its own header (the file dialog) | `<LargeDialog open={open()} title="notes.md" onClose={close}>…</LargeDialog>` |
 | `Sheet` | A panel from an edge | `<Sheet open={open()} onOpenChange={open.set} title="Details">…</Sheet>` |
 | `toast` | A short notice; errors stay until dismissed | `toast({ type: "error", title: "Could not push", actions: [{ label: "Retry", onPress: push }] })` |
-| `Tabs` | Switch what an area shows; `variant="segmented"` for two or three values | `<Tabs accessibilityLabel="View" tabs={[{value:"split",label:"Split"}]} value={v()} onChange={v.set} />` |
+| `Tabs` | Switch what an area shows | `<Tabs accessibilityLabel="View" tabs={[{value:"split",label:"Split"}]} value={v()} onChange={v.set} />` |
 | `DocumentTabs` | Closable tabs (the right panel, files) | `<DocumentTabs accessibilityLabel="Files" tabs={tabs()} active={id()} onActivate={id.set} onClose={close} />` |
 | `Switch` | On or off, at once | `<Switch accessibilityLabel="Wrap lines" checked={wrap()} onChange={wrap.set} />` |
 | `Checkbox` | A choice that applies later, or several | `<Checkbox label="Include untracked" checked={all()} onChange={all.set} />` |
@@ -90,17 +90,15 @@ Import from `../../ui`. Screens use these and add no styled controls of their ow
 | `Kbd` | Key caps | `<Kbd keys="mod+k" />` |
 | `Card` | A raised block | `<Card title="Usage" footer={<Button label="Details" />}>…</Card>` |
 | `ListRow` | A row of a list; `surface="sidebar"` in the sidebar | `<ListRow title={t().title} subtitle="2h" icon="message-square" selected={on()} onPress={open} />` |
-| `Tree`, `TreeRow` | A virtualized tree with keyboard | `<Tree accessibilityLabel="Files" items={items()} expanded={ex()} onExpandedChange={ex.set} onOpen={open} />` |
-| `SectionHeader` | A group heading; with `open` it folds | `<SectionHeader label="Settled" open={open()} onToggle={() => open.set(!open())} />` |
+| `SectionHeader` | A group heading | `<SectionHeader label="Settings" />` |
 | `EmptyState` | Nothing to show, or what failed | `<EmptyState icon="folder" title="No projects" actions={<Button label="Add project" />} />` |
 | `Skeleton` | Shape of what is loading | `<Skeleton shape="pill" class="size-8" />` |
 | `Spinner` | Work in progress; mount only while working | `<Spinner size="sm" />` |
 | `Progress` | 0 to 100, or unknown | `<Progress accessibilityLabel="Download" value={p()} />` |
 | `Split`, `SplitPanel` | Resizable panes | `<Split><SplitPanel size={240} minSize={180}>…</SplitPanel><SplitPanel>…</SplitPanel></Split>` |
 | `ScrollArea` | Content taller than its box | `<ScrollArea contentClass="p-4">…</ScrollArea>` |
-| `Table` | Virtualized rows with columns; `compact` for a panel | `<Table accessibilityLabel="Branches" columns={cols} rows={rows()} rowKey={(r) => r.name} />` |
-| `Calendar` | A day or a range | `<Calendar value={day()} onChange={day.set} />` |
-| `Avatar` | A person or account | `<Avatar name="Ada Lovelace" size="lg" />` |
+| `Table` | Virtualized rows with columns | `<Table accessibilityLabel="Branches" columns={cols} rows={rows()} rowKey={(r) => r.name} />` |
+| `Calendar` | A day | `<Calendar value={day()} onChange={day.set} />` |
 | `ProviderIcon` | A provider's own mark (`providerLabels` has the names) | `<ProviderIcon provider="claude" size="sm" />` |
 | `ProjectIcon` | A project's mark | `<ProjectIcon name={project.title} />` |
 | `SettingsGroup`, `SettingsRow` | A settings page | `<SettingsGroup title="General"><SettingsRow title="Wrap"><Switch … /></SettingsRow></SettingsGroup>` |

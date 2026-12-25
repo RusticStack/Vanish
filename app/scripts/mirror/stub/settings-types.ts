@@ -25,7 +25,7 @@ export interface FontsModule { installed(): Promise<InstalledFont[]> }
 
 export interface ModelValue { id: string; label: string }
 export interface ModelOption { id: string; label: string; toggle: boolean; choices: ModelValue[]; defaultValue?: string | null }
-export interface ModelChoice { instanceId: string; provider: string; account: string; model: string; name: string; options: ModelOption[]; /** It can write titles and commit messages. */ writes: boolean; problem?: string | null }
+export interface ModelChoice { instanceId: string; account: string; model: string; name: string; options: ModelOption[]; /** It can write titles and commit messages. */ writes: boolean; problem?: string | null }
 export interface ModelChoicesModule {
   now(server: string): ModelChoice[];
   onChange(server: string, listener: (models: ModelChoice[]) => void): () => void;
@@ -47,9 +47,8 @@ export interface KeybindingsModule {
   open(server: string): Promise<void>;
 }
 
-export type CleanupKind = "worktree" | "browserArtifacts" | "logs";
 export type CleanupOutcome = "removed" | "kept" | "failed";
-export interface CleanupEntry { key: string; kind: CleanupKind; outcome: CleanupOutcome; name: string; reason: string; path?: string | null; thread?: string | null; bytes?: number | null; files?: number | null }
+export interface CleanupEntry { key: string; outcome: CleanupOutcome; name: string; reason: string; path?: string | null; thread?: string | null; bytes?: number | null; files?: number | null }
 export interface CleanupRun { finishedAt: number; removed: number; kept: number; failed: number; bytesFreed: number; omitted: number; entries: CleanupEntry[] }
 export interface CleanupState { last?: CleanupRun | null }
 export interface CleanupModule {
@@ -157,9 +156,9 @@ export interface TasksModule {
 }
 
 // What a server's processes use, which version it is and where its log is.
-export interface ProcessRow { key: string; pid: number; depth: number; name: string; command: string; kind: string; cpu: number; memory: number; read: number; write: number; cpuSeconds: number; children: boolean; canStop: boolean }
-export interface ProcessView { cpu: number; memory: number; read: number; write: number; serverPid: number; at: number; error?: string | null; rows: ProcessRow[] }
-export interface UseBucket { at: number; cpu: number; peak: number; memory: number; read: number; write: number }
+export interface ProcessRow { key: string; pid: number; depth: number; name: string; command: string; kind: string; cpu: number; memory: number; read: number; write: number; children: boolean; canStop: boolean }
+export interface ProcessView { cpu: number; memory: number; read: number; write: number; serverPid: number; error?: string | null; rows: ProcessRow[] }
+export interface UseBucket { at: number; cpu: number; peak: number; read: number; write: number }
 export interface UseRow { key: string; pid: number; name: string; command: string; kind: string; cpuSeconds: number; peakCpu: number; peakMemory: number; read: number; write: number }
 export interface UseHistory { at: number; error?: string | null; buckets: UseBucket[]; rows: UseRow[] }
 export interface ServerDiagnosticsModule {

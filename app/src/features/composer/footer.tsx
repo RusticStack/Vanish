@@ -35,7 +35,7 @@ async function pickFolders(): Promise<NewFile[]> {
   return (await FileDialog.openFolders()).map((path) => ({ path }));
 }
 
-export function AttachButton(props: { data: Composing; disabled: boolean; ref: (view: ViewRef) => void; onFiles: (files: readonly NewFile[]) => void; onSecret: (() => void) | null; onClosed: () => void }) {
+export function AttachButton(props: { data: Composing; ref: (view: ViewRef) => void; onFiles: (files: readonly NewFile[]) => void; onSecret: (() => void) | null; onClosed: () => void }) {
   const picking = signal(false);
   const pick = async (from: () => Promise<NewFile[]>, failure: string) => {
     if (picking()) return;
@@ -51,7 +51,7 @@ export function AttachButton(props: { data: Composing; disabled: boolean; ref: (
     }
   };
   const files = () => void pick(pickFiles, "Could not open the file picker");
-  registerCommands([{ id: "composer.attach", title: "Attach files", icon: "paperclip", enabled: () => !props.disabled, run: files }], hasKeys(props.data));
+  registerCommands([{ id: "composer.attach", title: "Attach files", icon: "paperclip", run: files }], hasKeys(props.data));
   if (onPhone()) {
     return (
       <Menu
@@ -61,7 +61,7 @@ export function AttachButton(props: { data: Composing; disabled: boolean; ref: (
           { label: "Files", icon: "file", onSelect: files },
           props.onSecret && { label: "Secret", icon: "key-round", onSelect: props.onSecret },
         ]}
-        trigger={<Button ref={props.ref} variant="ghost-muted" size="icon-sm" icon="paperclip" accessibilityLabel="Attach" disabled={props.disabled} />}
+        trigger={<Button ref={props.ref} variant="ghost-muted" size="icon-sm" icon="paperclip" accessibilityLabel="Attach" />}
       />
     );
   }
@@ -75,7 +75,7 @@ export function AttachButton(props: { data: Composing; disabled: boolean; ref: (
         !props.data.server().remote && { label: "Folder…", icon: "folder", onSelect: () => void pick(pickFolders, "Could not open the folder picker") },
         props.onSecret && { label: "Secret…", icon: "key-round", onSelect: props.onSecret },
       ]}
-      trigger={<Button ref={props.ref} variant="ghost-muted" size="icon-sm" icon="paperclip" accessibilityLabel="Attach" hint={props.onSecret ? "Attach files, a folder or a secret" : "Attach files or a folder"} disabled={props.disabled} />}
+      trigger={<Button ref={props.ref} variant="ghost-muted" size="icon-sm" icon="paperclip" accessibilityLabel="Attach" hint={props.onSecret ? "Attach files, a folder or a secret" : "Attach files or a folder"} />}
     />
   );
 }
@@ -84,11 +84,11 @@ const offersPlan = (data: Composing) => instanceOf(data.providers(), data.select
 const switchPlan = (data: Composing) => void attempt("Could not change the mode", data.setInteractionMode(untracked(data.interactionMode) === "plan" ? "default" : "plan"));
 
 /** Whether the agent works or only plans. */
-export function PlanSwitch(props: { data: Composing; words: boolean; disabled: boolean }) {
+export function PlanSwitch(props: { data: Composing; words: boolean }) {
   const planning = () => props.data.interactionMode() === "plan";
   const offered = () => offersPlan(props.data);
   const change = () => switchPlan(props.data);
-  registerCommands([{ id: "composer.plan", title: "Switch between build and plan", icon: "list-todo", enabled: () => offered() && !props.disabled, run: change }], hasKeys(props.data));
+  registerCommands([{ id: "composer.plan", title: "Switch between build and plan", icon: "list-todo", enabled: offered, run: change }], hasKeys(props.data));
   return (
     <If when={offered()}>
       <Button
@@ -97,7 +97,6 @@ export function PlanSwitch(props: { data: Composing; words: boolean; disabled: b
         icon={planning() ? "list-todo" : "hammer"}
         label={props.words ? (planning() ? "Plan" : "Build") : undefined}
         selected={planning()}
-        disabled={props.disabled}
         accessibilityLabel={planning() ? "Mode: plan" : "Mode: build"}
         hint={planning() ? "The agent plans and changes nothing. Press to build." : "The agent does the work. Press to plan first."}
         onPress={change}
@@ -150,10 +149,10 @@ function Permissions(props: { data: Composing; open: boolean; focused: boolean; 
 
 const ROOMY = "p-2";
 
-export function PermissionMenu(props: { data: Composing; size: "sm" | "xs"; words: boolean; disabled: boolean; onClosed: () => void }) {
+export function PermissionMenu(props: { data: Composing; size: "sm" | "xs"; words: boolean; onClosed: () => void }) {
   const open = signal(false);
   const mode = () => runtimeModes[props.data.runtimeMode()];
-  registerCommands([{ id: "composer.mode", title: "Choose permissions", icon: "shield", enabled: () => !props.disabled, run: () => open.update((on) => !on) }], hasKeys(props.data));
+  registerCommands([{ id: "composer.mode", title: "Choose permissions", icon: "shield", run: () => open.update((on) => !on) }], hasKeys(props.data));
   const change = (on: boolean) => {
     open.set(on);
     if (!on) props.onClosed();
@@ -175,7 +174,6 @@ export function PermissionMenu(props: { data: Composing; size: "sm" | "xs"; word
           accessibilityLabel={`Permissions: ${mode().label}`}
           hint={`Permissions: ${mode().label}`}
           keys={shortcutFor("composer.mode")}
-          disabled={props.disabled}
           expanded={open()}
           testID="permissions"
         />

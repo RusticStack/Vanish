@@ -2,7 +2,7 @@
 import { cleanup, Clipboard, Image, Scroll, signal, Text, View, type JSX, type PressEvent, type ScrollRef } from "nsh";
 import type { ChatIcon, ChatLine, ChatLogo, ChatTime } from "vanish-native";
 import { useClock } from "../../shell/time";
-import { Button, cx, Icon, toast, tooltip, type IconName, type IconSize } from "../../ui";
+import { Button, cx, Icon, toast, tooltip, type IconName } from "../../ui";
 import { once, type ChatView } from "./view";
 
 /** Shown while the pointer is over the row or something in it has the focus. It keeps its room. */
@@ -21,10 +21,10 @@ export const looks: Record<ChatLine["look"], { icon: string; text: string }> = {
 };
 
 /** An icon in the 24 point column all lines of work share. */
-export function LineIcon(props: { name: ChatIcon | IconName; tint?: string; size?: IconSize; children?: JSX.Element }) {
+export function LineIcon(props: { name: ChatIcon | IconName; tint?: string; children?: JSX.Element }) {
   return (
     <View class="size-6 shrink-0 items-center justify-center">
-      {props.children ?? <Icon name={props.name as IconName} size={props.size} class={props.tint} />}
+      {props.children ?? <Icon name={props.name as IconName} class={props.tint} />}
     </View>
   );
 }
@@ -55,7 +55,7 @@ export function Time(props: { time: ChatTime; class?: string }) {
 }
 
 /** Copies, and shows a check for a moment. */
-export function CopyButton(props: { text: () => string | null | undefined; label: string; class?: string }) {
+export function CopyButton(props: { text: () => string | null | undefined; label: string }) {
   const copied = signal(false);
   let timer: number | null = null;
   const stop = () => {
@@ -78,14 +78,13 @@ export function CopyButton(props: { text: () => string | null | undefined; label
       icon={copied() ? "check" : "copy"}
       accessibilityLabel={copied() ? "Copied" : props.label}
       hint={copied() ? "Copied" : props.label}
-      class={props.class}
       onPress={() => void copy()}
     />
   );
 }
 
 /** Text that is a button and looks like text. */
-export function TextButton(props: { label: string; hint?: string; accessibilityLabel?: string; tone?: "muted" | "foreground" | "primary"; disabled?: boolean; class?: string; onPress: (event: PressEvent) => void }) {
+export function TextButton(props: { label: string; hint?: string; accessibilityLabel?: string; tone?: "muted" | "foreground"; disabled?: boolean; class?: string; onPress: (event: PressEvent) => void }) {
   return (
     <View
       role="button"
@@ -99,7 +98,7 @@ export function TextButton(props: { label: string; hint?: string; accessibilityL
         class={cx(
           "select-none truncate",
           !props.disabled && "group-hover:underline",
-          props.tone === "primary" ? "text-info-foreground" : props.tone === "foreground" ? "text-foreground" : "text-muted-foreground",
+          props.tone === "foreground" ? "text-foreground" : "text-muted-foreground",
         )}
       >
         {props.label}

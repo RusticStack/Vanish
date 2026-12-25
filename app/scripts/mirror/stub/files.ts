@@ -20,14 +20,13 @@ export interface Commit { sha: string; subject: string; at: number; url?: string
 export interface CommitList { commits: Commit[]; more: boolean }
 export interface TurnRow { number: number; at: number; files: number; lines: number }
 export interface RefRow { name: string; remote?: string | null; remoteOnly: boolean }
-export interface PartRow { kind: string; added: number; deleted: number }
 export interface ComparisonClass {
   state(): ComparisonState; onChange(listener: () => void): () => void; run(): Promise<void>; text(): string; tree(): PathItem[];
   header(index: number): DiffHeader | null; indexOf(path: string): number | null; row(index: number): DiffRow | null;
   setOpen(index: number, open: boolean): void; setAllOpen(open: boolean): void; setHideTests(hide: boolean): void; watch(on: boolean): void; setNear(index: number): void; reveal(path: string): number | null; retry(index: number): void; refresh(): void;
   openGap(row: number, open: GapOpen): Promise<void>; showWhole(index: number, whole: boolean): Promise<void>;
   quote(side: Side, start: number, end: number): Quote | null; relocate(path: string, diff: string, first: number, last: number): Quote | null;
-  find(text: string, matchCase: boolean, word: boolean, regex: boolean): Promise<Found>; hit(index: number): DiffHit | null; hitsIn(path: string, side: Side, first: number, last: number): DiffHit[]; passed(path: string, side: Side, line: number): number | null; parts(): PartRow[]; dispose(): void;
+  find(text: string, matchCase: boolean, word: boolean, regex: boolean): Promise<Found>; hit(index: number): DiffHit | null; hitsIn(path: string, side: Side, first: number, last: number): DiffHit[]; passed(path: string, side: Side, line: number): number | null; dispose(): void;
 }
 interface Line { c: " " | "+" | "-"; o: number; n: number; t: string }
 interface F { path: string; previous: string | null; status: FileStatus; added: number; deleted: number; lines: Line[]; changes: Line[]; all: Line[] | null; open: boolean; read: boolean; asked: boolean; failure: string | null; section: string }
@@ -37,7 +36,6 @@ const isTest = (path: string) => /(^|\/)(tests?|__tests__|fixtures)\/|\.(test|sp
 const natural = (a: string, b: string) => a.toLowerCase().localeCompare(b.toLowerCase(), undefined, { numeric: true });
 const order = (a: string, b: string) => { const x = a.split("/"), y = b.split("/"); for (let i = 0; ; i++) { const xl = i === x.length - 1, yl = i === y.length - 1; if (xl !== yl) return xl ? 1 : -1; const c = natural(x[i]!, y[i]!); if (c || xl) return c; } };
 const status = (t: string): FileStatus => (t === "new" ? "added" : t === "deleted" ? "deleted" : t.startsWith("rename") ? "renamed" : "modified");
-const kindOf = (path: string) => (isTest(path) ? (path.includes("fixtures") ? "Mocks" : "Tests") : /lock/.test(path) ? "Generated" : /\.md$/.test(path) ? "Docs" : "Code");
 function big(count: number): InventedFile[] { return Array.from({ length: count }, (_, i) => { const body = Array.from({ length: 50 }, (_, j) => "-  old(" + i + ", " + j + ");\n+  const value" + j + " = compute(" + i + ", " + j + ");").join("\n"); const path = "src/area" + (i % 20) + "/file" + i + ".ts"; return { path, previousPath: null, changeType: "change", additions: 50, deletions: 50, patch: "@@ -1,50 +1,50 @@\n" + body + "\n" }; }); }
 export class Comparison implements ComparisonClass {
   #input: ComparisonInput; #files: F[] = []; #shown: F[] = []; #listeners = new Set<() => void>(); #state: ComparisonState; #rows: DiffRow[] = []; #hunks: { f: number; before: number }[] = []; #text = ""; #hide: boolean; #hits: DiffHit[] = []; #over = false; #kick = () => {};
@@ -111,14 +109,13 @@ export class Comparison implements ComparisonClass {
   hit(index: number) { return this.#hits[index] ?? null; }
   hitsIn(path: string, side: Side, first: number, last: number) { return this.#hits.filter((h) => h.path === path && (h.side === side || h.side === "new") && h.line > first && h.line <= last + 1); }
   passed(path: string, side: Side, line: number) { const at = this.indexOf(path); if (at === null) return null; const first = this.#shown[at]!.lines.find((l) => this.#on(l, side)); return first && (side === "old" ? first.o : first.n) - 1 < line ? at : null; }
-  parts() { return ["Code", "Tests", "Mocks", "Generated", "Docs"].map((kind) => { const of = this.#files.filter((f) => kindOf(f.path) === kind); return { kind, added: of.reduce((s, f) => s + f.added, 0), deleted: of.reduce((s, f) => s + f.deleted, 0) }; }).filter((p) => p.added + p.deleted > 0); }
   dispose() { this.#over = true; this.#kick(); this.#listeners.clear(); }
 }
 export const Diffs = {
   async commits(_server: string, _folder: string, _base: string | null): Promise<CommitList> { await wait(5); return { commits: invented.commits.map((c) => ({ sha: c.sha, subject: c.subject, at: Date.parse(c.committedAt), url: null })), more: false }; },
   async refs(_server: string, _folder: string, query: string): Promise<RefRow[]> { await wait(5); const has = (n: string) => n.toLowerCase().includes(query.trim().toLowerCase()); const remote = invented.refs.filter((r) => r.remote); return [...invented.refs.filter((r) => !r.remote && r.name !== invented.branch && has(r.name)).map((r) => ({ name: r.name, remote: remote.find((x) => x.name === "origin/" + r.name)?.name ?? null, remoteOnly: false })), ...remote.filter((r) => has(r.name) && !invented.refs.some((x) => !x.remote && "origin/" + x.name === r.name)).map((r) => ({ name: r.name, remote: null, remoteOnly: true }))]; },
 };
-export interface ChatFolderState { path?: string | null; repository?: boolean | null; branch?: string | null; local: boolean; windows: boolean; changes: number; /** The chat was read: its turns are known. */ ready: boolean; turns: TurnRow[] }
+export interface ChatFolderState { path?: string | null; repository?: boolean | null; branch?: string | null; local: boolean; windows: boolean; /** The chat was read: its turns are known. */ ready: boolean; turns: TurnRow[] }
 export class ChatFolder {
   #listeners = new Set<() => void>();
   constructor(readonly server: string, readonly thread: string | null, readonly project: string | null) {}
@@ -128,7 +125,7 @@ export class ChatFolder {
     if (this.project === "orchard") return { ...none, path: "C:/work/orchard", repository: true, branch: "main" };
     if (this.project === "lantern") return { ...none, path: "C:/work/paper-lantern", repository: true, branch: "main" };
     if (this.thread !== "queue") return { ...none, path: "C:/work/harbor-api", repository: true, branch: "main" };
-    return { ...none, path: invented.cwd, repository: true, branch: invented.branch, changes: invented.scopes.workingTree.length, turns: [...invented.turns].reverse().map((t) => ({ number: t.number, at: Date.parse(t.at), files: t.diff.split("diff --git ").length - 1, lines: t.diff.split("\n").filter((line) => /^[+-]/.test(line)).length })) };
+    return { ...none, path: invented.cwd, repository: true, branch: invented.branch, turns: [...invented.turns].reverse().map((t) => ({ number: t.number, at: Date.parse(t.at), files: t.diff.split("diff --git ").length - 1, lines: t.diff.split("\n").filter((line) => /^[+-]/.test(line)).length })) };
   }
   onChange(listener: () => void) { this.#listeners.add(listener); return () => void this.#listeners.delete(listener); }
   dispose() { this.#listeners.clear(); }

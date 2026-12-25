@@ -33,10 +33,9 @@ const antigravityModels = Array.from({ length: 11 }, (_, index) =>
   model(`gemini-3.${index}-pro`, `Gemini 3.${index} Pro`, { hidden: index < 6 }));
 
 const windows = (now: number, session: number, weekly: number, extra: UsageWindow[] = []): UsageLimits => ({
-  checkedAt: now - 2 * MINUTE,
   windows: [
-    { id: "session", kind: "session", label: "Session", usedPercent: session, resetsAt: now + 2 * HOUR + 14.5 * MINUTE },
-    { id: "weekly", kind: "weekly", label: "Weekly", usedPercent: weekly, resetsAt: now + 3 * 24 * HOUR + 5.5 * HOUR },
+    { id: "session", label: "Session", usedPercent: session, resetsAt: now + 2 * HOUR + 14.5 * MINUTE },
+    { id: "weekly", label: "Weekly", usedPercent: weekly, resetsAt: now + 3 * 24 * HOUR + 5.5 * HOUR },
     ...extra,
   ],
   needsUsageAccess: false,
@@ -79,7 +78,7 @@ function invented(now: number): Account[] {
     account("claudeAgent", "claude", "Claude", {
       builtIn: true, defaultModel: "Claude Opus 5.5",
       auth: { status: "authenticated", email: "ada@harbor.example", label: "Claude Max" },
-      limits: windows(now, 63, 34, [{ id: "weekly-opus", kind: "weekly", label: "Opus", usedPercent: 92, resetsAt: now + 26 * HOUR + 0.5 * MINUTE }]),
+      limits: windows(now, 63, 34, [{ id: "weekly-opus", label: "Opus", usedPercent: 92, resetsAt: now + 26 * HOUR + 0.5 * MINUTE }]),
       environment: [
         { name: "HTTPS_PROXY", value: "http://proxy.harbor.example:3128", sensitive: false },
         { name: "ANTHROPIC_AUTH_TOKEN", value: "", sensitive: true },
@@ -99,7 +98,7 @@ function invented(now: number): Account[] {
     account("antigravity", "antigravity", "Antigravity", {
       builtIn: true, enabled: false,
       auth: { status: "authenticated", email: "ada@harbor.example", label: "Google AI Pro" },
-      limits: { checkedAt: now, windows: [], needsUsageAccess: false, unavailable: { reason: "unsupported", message: null } },
+      limits: { windows: [], needsUsageAccess: false, unavailable: { reason: "unsupported", message: null } },
     }),
   ];
 }

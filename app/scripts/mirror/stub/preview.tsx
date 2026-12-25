@@ -43,7 +43,7 @@ export interface BrowserPageState {
   menu?: BrowserMenu | null; note?: BrowserNoteMarks | null; found?: BrowserFound | null; recording: boolean; drawn: boolean; stalled: boolean; ratio?: number | null;
 }
 export interface BrowserPointer { x: number; y: number; click: boolean }
-export interface BrowserDownload { id: string; name: string; bytes: number }
+export interface BrowserDownload { id: string; name: string }
 export interface BrowserPageViewRef {
   focus(): void; navigate(url: string): boolean; go(delta: number): void; reload(): void; stop(): void; takeControl(): void; releaseControl(): void;
   answer(answer: BrowserAnswer): void; choose(menu: string, option: number): void; note(tool: BrowserNoteTool | null): void; noteStyle(property: string, value: string): void; noteDone(): void; retry(): void;
@@ -247,7 +247,7 @@ export function BrowserPageView(props: {
     },
     record(on) {
       update(props.tab!, { recording: on });
-      if (!on) props.onDownload?.({ id: "recording_1", name: "recording.webm", bytes: 184_320 });
+      if (!on) props.onDownload?.({ id: "recording_1", name: "recording.webm", });
       return true;
     },
     console(on) {

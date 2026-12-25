@@ -25,7 +25,7 @@ export function Email(props: { email: string }) {
 }
 
 /** One field, and a button that sends what is in it. */
-function Answer(props: { label: string; help: string; masked?: boolean; placeholder?: string; onSubmit: (text: string) => void }) {
+function Answer(props: { label: string; help: string; placeholder?: string; onSubmit: (text: string) => void }) {
   const text = signal("");
   const tried = signal(false);
   const submit = () => {
@@ -36,7 +36,7 @@ function Answer(props: { label: string; help: string; masked?: boolean; placehol
   return (
     <Field label={props.label} help={props.help} error={tried() && !text().trim() ? "Paste it here first." : undefined}>
       <View class="flex-row gap-2">
-        <Input class="min-w-0 flex-1" accessibilityLabel={props.label} placeholder={props.placeholder} masked={props.masked} value={text()} onChange={text.set} onSubmit={submit} invalid={tried() && !text().trim()} />
+        <Input class="min-w-0 flex-1" accessibilityLabel={props.label} placeholder={props.placeholder} value={text()} onChange={text.set} onSubmit={submit} invalid={tried() && !text().trim()} />
         <Button label="Continue" onPress={submit} />
       </View>
     </Field>

@@ -4,7 +4,7 @@ type Agent = "claude" | "codex" | "antigravity";
 export interface AccountVariable { name: string; value: string; sensitive: boolean }
 export interface AccountSetting { key: string; value: string }
 export interface AccountModel { slug: string; name: string; isCustom: boolean; hidden: boolean; favorite: boolean; optionsFrom?: string | null; notes: string[] }
-export interface LimitWindow { id: string; kind: "session" | "weekly" | "monthly" | "other"; label: string; usedPercent: number; resetsAt?: number | null }
+export interface LimitWindow { id: string; label: string; usedPercent: number; resetsAt?: number | null }
 export interface AccountLimits { checkedAt: number; windows: LimitWindow[]; needsUsageAccess: boolean; unavailable?: "unsupported" | "probeFailed" | null; message?: string | null }
 export interface ProgramUpdate { latestVersion?: string | null; canUpdate: boolean; command?: string | null; required: boolean; phase: "idle" | "running" | "failed"; message?: string | null }
 export interface Account {
@@ -47,7 +47,7 @@ export interface MachinePrompt { id: string; destination: string; prompt: string
 export interface MachineList { machines: Machine[]; tailscale?: "on" | "off" | "missing" | null; tailscaleName?: string | null; loadBalancing: boolean; prompts: MachinePrompt[]; mcpUrl?: string | null; error?: string | null }
 export interface SshHost { alias: string; hostname: string; username?: string | null; port?: number | null; knownHost: boolean }
 export interface SshProbe { address: string; platform: string; installed?: string | null; running: boolean; sameAs?: string | null }
-export interface SavedSsh { id: string; added: boolean }
+export interface SavedSsh { added: boolean }
 export interface MachinesModule {
   now(): MachineList; onChange(listener: (list: MachineList) => void): () => void; refresh(): Promise<void>; hosts(): Promise<SshHost[]>;
   probe(host: string, username: string, port: string): Promise<SshProbe>; cancelProbe(): void; addSsh(host: string, username: string, port: string, label: string): Promise<string>;

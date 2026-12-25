@@ -77,7 +77,7 @@ function works(): Work[] {
 }
 
 const line = (name: string, more: Partial<WorkflowLine>): WorkflowLine => ({
-  kind: "step", tone: "done", inside: false, last: false, name, note: null, verb: null, wakesAt: null, startedAt: ago(HOUR), endedAt: ago(HOUR - 40 * SECOND), workflow: null, agent: null, ...more,
+  kind: "step", tone: "done", inside: false, name, note: null, verb: null, wakesAt: null, startedAt: ago(HOUR), endedAt: ago(HOUR - 40 * SECOND), workflow: null, agent: null, ...more,
 });
 const card = (key: string, more: Partial<WorkflowCard>): WorkflowCard => ({
   key, kind: "step", tone: "done", name: key.replace(/^step:/, ""), words: null, startedAt: ago(HOUR), endedAt: ago(HOUR - 40 * SECOND), wakesAt: null, attempts: 1,
@@ -98,7 +98,7 @@ const steps: Told["lines"] = [
   ["step:find the cause", line("find the cause", { startedAt: ago(52 * MINUTE), endedAt: ago(47 * MINUTE), note: "The key of a row held its index.", agent })],
   ["fork:step:write the fix", line("2 in parallel", { kind: "fork", startedAt: ago(47 * MINUTE), endedAt: ago(30 * MINUTE) })],
   ["step:write the fix", line("write the fix", { inside: true, startedAt: ago(47 * MINUTE), endedAt: ago(33 * MINUTE), note: "The list made every row anew when one moved.", agent })],
-  ["step:review it", line("Review the fix", { inside: true, last: true, startedAt: ago(46 * MINUTE), endedAt: ago(30 * MINUTE), workflow: "review", note: "approved" })],
+  ["step:review it", line("Review the fix", { inside: true, startedAt: ago(46 * MINUTE), endedAt: ago(30 * MINUTE), workflow: "review", note: "approved" })],
   ["step:run the tests", line("run the tests", { startedAt: ago(30 * MINUTE), endedAt: ago(26 * MINUTE), note: "214 passed" })],
 ];
 const cards: Told["cards"] = {
@@ -116,7 +116,7 @@ const cards: Told["cards"] = {
 function told(work: Work): Told {
   const { row } = work;
   const head: WorkflowRunHead = {
-    runId: row.runId, title: row.title, workflow: work.workflow, retired: false, word: "Done", tone: "done", startedAt: ago(52 * MINUTE), endedAt: null, parent: null, parentTitle: null,
+    title: row.title, workflow: work.workflow, retired: false, word: "Done", tone: "done", startedAt: ago(52 * MINUTE), endedAt: null, parent: null, parentTitle: null,
     references: row.item === "work" ? [] : [
       { key: "issue:412", mark: "issue", label: "#412", title: "Sidebar jumps when a thread finishes", url: "https://example.com/issues/412", thread: null },
       { key: "pullRequest:431", mark: "pullRequest", label: "#431", title: "Rows keep their place", url: "https://example.com/pull/431", thread: null },

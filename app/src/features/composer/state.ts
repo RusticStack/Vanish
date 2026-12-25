@@ -236,5 +236,3 @@ export function typingGate() {
     },
   };
 }
-
-export type TypingGate = ReturnType<typeof typingGate>;

@@ -24,12 +24,9 @@ export type ButtonSize =
   | "xs"
   | "compact"
   | "micro"
-  | "lg"
-  | "xl"
   | "icon"
   | "icon-sm"
   | "icon-xs"
-  | "icon-lg"
   | "icon-micro";
 
 const variants: Record<ButtonVariant, { box: string; text: string; icon: IconTone }> = {
@@ -59,12 +56,9 @@ const compactSizes: Record<ButtonSize, Size> = {
   xs: { box: "min-h-6 gap-1 rounded-md px-1.5", text: "text-xs", icon: "sm" },
   compact: { box: "min-h-7 gap-1.5 rounded-md px-2", text: "text-xs", icon: "sm" },
   micro: { box: "min-h-5 gap-1 rounded-sm px-1.5", text: "text-2xs", icon: "xs" },
-  lg: { box: "min-h-9 gap-2 rounded-lg px-3", text: "text-sm", icon: "md" },
-  xl: { box: "min-h-10 gap-2 rounded-lg px-4", text: "text-base", icon: "md" },
   icon: { box: "size-8 rounded-lg", text: "text-sm", icon: "md" },
   "icon-sm": { box: "size-7 rounded-lg", text: "text-sm", icon: "md" },
   "icon-xs": { box: "size-6 rounded-md", text: "text-xs", icon: "sm" },
-  "icon-lg": { box: "size-9 rounded-lg", text: "text-sm", icon: "md" },
   "icon-micro": { box: "size-5 rounded-sm", text: "text-2xs", icon: "xs" },
 };
 
@@ -74,12 +68,9 @@ const phoneSizes: Record<ButtonSize, Size> = {
   xs: { box: "min-h-9 gap-1.5 rounded-lg px-2.5", text: "text-sm", icon: "sm", slop: 6 },
   compact: { box: "min-h-9 gap-1.5 rounded-lg px-3", text: "text-sm", icon: "sm", slop: 6 },
   micro: { box: "min-h-8 gap-1 rounded-md px-2", text: "text-xs", icon: "sm", slop: 8 },
-  lg: { box: "min-h-12 gap-2 rounded-xl px-5", text: "text-base", icon: "md" },
-  xl: { box: "min-h-14 gap-2 rounded-xl px-6", text: "text-base", icon: "md" },
   icon: { box: "size-12 rounded-xl", text: "text-sm", icon: "lg" },
   "icon-sm": { box: "size-11 rounded-xl", text: "text-sm", icon: "lg", slop: 2 },
   "icon-xs": { box: "size-10 rounded-lg", text: "text-sm", icon: "md", slop: 4 },
-  "icon-lg": { box: "size-12 rounded-xl", text: "text-sm", icon: "lg" },
   "icon-micro": { box: "size-8 rounded-md", text: "text-xs", icon: "sm", slop: 8 },
 };
 

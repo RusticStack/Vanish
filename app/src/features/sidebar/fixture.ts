@@ -1,5 +1,6 @@
 // The sidebar over the invented threads, for tests and pictures. Real lists come from Rust.
 import { signal } from "nsh";
+import type { FixtureClient } from "../../fixtures";
 import { client, type ChatRef, type Thread } from "../../shell/api";
 import { rowKey, type Action, type Options, type PullRequestLink, type Row, type RowStatus, type Section, type SidebarData, type ThreadRow, type Verb } from "./data";
 
@@ -49,13 +50,11 @@ export function fixtureSidebar(): SidebarData {
       projectTitle: title(thread),
       serverLabel: client().connections().find((item) => item.server === thread.server)?.label ?? thread.server,
       thisMachine: true,
-      branch: thread.branch ?? null,
       inWorktree: thread.branch != null && thread.branch !== "main",
       providers: thread.provider ? [thread.provider] : [],
       status: section === "snoozed" || section === "settled" ? "none" : statusOf(thread),
       statusSince: thread.status === "running" ? thread.updatedAt : null,
       recedes: statusOf(thread) === "none" || statusOf(thread) === "working",
-      unread: thread.unread,
       time: thread.updatedAt,
       wakesAt: snoozed().get(keyOf(thread)) ?? null,
       pinned: thread.pinned,
@@ -108,12 +107,13 @@ export function fixtureSidebar(): SidebarData {
   const hit = (thread: Thread) => ({ server: thread.server, thread: thread.id, title: thread.title, project: projectKey(thread), projectTitle: title(thread), settled: thread.settled, time: thread.updatedAt, pullRequest: null, excerpt: [] });
   const steps = new Map<number, Verb>();
   const each = async (chats: readonly ChatRef[], change: (chat: ChatRef) => Promise<void>) => void (await Promise.all(chats.map(change)));
+  const change = (chat: ChatRef, patch: Partial<Thread>) => (client() as FixtureClient).change(chat, patch);
   const run = async (chats: ChatRef[], action: Action, step = 0) => {
     const verb = inverse[action.verb];
     if (verb) steps.set(step, verb);
     const wake = () => snoozed.update((map) => new Map([...map].filter(([key]) => !chats.some((chat) => rowKey(chat) === key))));
-    if (action.verb === "pin" || action.verb === "unpin") await each(chats, (chat) => client().setThreadPinned(chat, action.verb === "pin"));
-    else if (action.verb === "settle" || action.verb === "unsettle") await each(chats, (chat) => client().setThreadSettled(chat, action.verb === "settle"));
+    if (action.verb === "pin" || action.verb === "unpin") await each(chats, (chat) => change(chat, { pinned: action.verb === "pin" }));
+    else if (action.verb === "settle" || action.verb === "unsettle") await each(chats, (chat) => change(chat, { settled: action.verb === "settle" }));
     else if (action.verb === "rename") await each(chats, (chat) => client().renameThread(chat, action.title ?? ""));
     else if (action.verb === "delete") await each(chats, (chat) => client().deleteThread(chat));
     else if (action.verb === "snooze") snoozed.update((map) => new Map([...map, ...chats.map((chat) => [rowKey(chat), action.until ?? 0] as const)]));

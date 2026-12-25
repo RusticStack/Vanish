@@ -1,5 +1,6 @@
 // Invented data behind the composer's interface, for tests and pictures.
 import { batch, host, signal, Storage, untracked, type Signal } from "nsh";
+import type { FixtureClient } from "../../fixtures";
 import { chatKey, client, findThread, type ChatRef } from "../../shell/api";
 import type {
   AgentRequest,
@@ -149,11 +150,6 @@ const commands = [
 
 const none = { problem: null, approval: null, question: null, plan: null, secret: null, handoff: null };
 
-const LONG_COMMAND = Array.from(
-  { length: 60 },
-  (_, line) => `psql "$DATABASE_URL" -c "ALTER TABLE orders_${String(line).padStart(2, "0")} ADD COLUMN archived_at timestamptz;"`,
-).join(" && \\\n");
-
 const PATCH = `diff --git a/src/limits.ts b/src/limits.ts
 --- a/src/limits.ts
 +++ b/src/limits.ts
@@ -202,24 +198,6 @@ export const asks = {
       whyAsked: null,
       options: allowOptions,
       supportsFeedback: true,
-    },
-  }),
-  longCommand: (chat: ChatRef): AgentRequest => ({
-    ...none,
-    id: "ask-long",
-    chat,
-    from: null,
-    approval: {
-      title: "Command approval",
-      appName: null,
-      text: LONG_COMMAND,
-      language: "bash",
-      marks: [{ line: 0, start: 10, end: 11, label: "U+202E" }],
-      patch: null,
-      reason: null,
-      whyAsked: "Full access skips approvals, but the agent still stops for a few safety checks of its own that no setting can skip.",
-      options: [allowOptions[0], { decision: "acceptAlways", label: "Always allow in this project", warning: "Every command of this kind then runs without asking." }, allowOptions[2]],
-      supportsFeedback: false,
     },
   }),
   edit: (chat: ChatRef): AgentRequest => ({
@@ -304,18 +282,6 @@ export const asks = {
       toFile: true,
     },
   }),
-  handoff: (chat: ChatRef): AgentRequest => ({
-    ...none,
-    id: "ask-handoff",
-    chat,
-    from: null,
-    handoff: {
-      places: [
-        { environmentId: "tower", label: "Tower", problem: null, projects: [], addTo: null },
-        { environmentId: "laptop", label: "Laptop", problem: "Offline", projects: [], addTo: null },
-      ],
-    },
-  }),
 };
 
 const queued = (runId: string, text: string, rest: Partial<QueuedMessage> = {}): QueuedMessage => ({
@@ -329,8 +295,8 @@ const queued = (runId: string, text: string, rest: Partial<QueuedMessage> = {}):
   ...rest,
 });
 
-const idle: Turn = { phase: "idle", runId: null, canSteer: false, stopTimedOut: false, canResume: false };
-const running: Turn = { phase: "running", runId: "run-1", canSteer: true, stopTimedOut: false, canResume: false };
+const idle: Turn = { phase: "idle", canSteer: false, stopTimedOut: false, canResume: false };
+const running: Turn = { phase: "running", canSteer: true, stopTimedOut: false, canResume: false };
 
 /** One target's data as signals a test can set. */
 export interface FixtureComposing extends Composing {
@@ -351,8 +317,6 @@ export interface FixtureComposing extends Composing {
     compaction: Signal<number | null>;
     attachments: Signal<readonly Attachment[]>;
   };
-  /** Every command that went out, in order. */
-  sent: { command: string; value: unknown }[];
   /** The next command fails with this text; `away`: because the computer goes away. */
   failNext(text: string, away?: boolean): void;
 }
@@ -388,17 +352,11 @@ host.on("composer", (data) => {
 });
 
 const open = new Map<string, FixtureComposing>();
-/** What automatic choice of a machine finds, for tests. */
 // Prompts put aside are the same in every chat.
 const stashed = signal<readonly Stashed[]>([]);
 const texts = new Map<string, string>();
 let made = 0;
 
-export const leastBusy: { server: string | null } = { server: null };
-/** What the user's own settings of the agent turn off. */
-export const modeLimits: { mode: RuntimeMode; why: string }[] = [];
-/** Projects of one repository on other machines: `server/project here` to the project there. */
-export const elsewhere = new Map<string, string>();
 const keyOf = (target: Target) => (target.chat ? chatKey(target.chat) : `new/${target.server}/${target.projectId ?? ""}`);
 
 function start(target: Target): Partial<Record<"turn" | "requests" | "queue" | "goal" | "context" | "notices", unknown>> {
@@ -445,11 +403,9 @@ function create(target: Target): FixtureComposing {
   const runtimeMode = signal<RuntimeMode>("full-access");
   const interactionMode = signal<InteractionMode>("default");
   const favorites = signal<readonly string[]>(["claude/claude-opus-5-6"]);
-  const sent: FixtureComposing["sent"] = [];
   let failure: { text: string; away: boolean } | null = null;
 
   const command = async (name: string, value: unknown) => {
-    sent.push({ command: name, value });
     record.push({ command: name, value });
     void Storage.setItem(SENT, JSON.stringify(record));
     await Promise.resolve();
@@ -510,7 +466,6 @@ function create(target: Target): FixtureComposing {
   return {
     target,
     set,
-    sent,
     failNext: (text, away = false) => {
       failure = { text, away };
     },
@@ -545,9 +500,9 @@ function create(target: Target): FixtureComposing {
           server: connection.server,
           label: connection.label,
           connected: connection.connected,
-          projectId: connection.server === target.server ? target.projectId : (elsewhere.get(`${connection.server}/${target.projectId}`) ?? null),
+          projectId: connection.server === target.server ? target.projectId : null,
         })),
-    leastBusy: async () => leastBusy.server,
+    leastBusy: async () => null,
     moveTo: (to) => {
       const files = untracked(set.attachments);
       fixtureComposing(to).set.attachments.update((list) => [...list, ...files]);
@@ -566,7 +521,7 @@ function create(target: Target): FixtureComposing {
       await command("storeSecret", name);
       return `${name} (saved in \`key-2\`; read it inside commands and never print it)`;
     },
-    modeLimits: async () => modeLimits,
+    modeLimits: async () => [],
     skillText: async (name) => `Do what ${name} says.`,
     pastedChat: (text) => (text === "vanish://thread/studio/docs" ? "[Write the docs](vanish-context://v1/thread/thread_docs)" : null),
     onlyKey: (text) => {
@@ -616,7 +571,7 @@ function create(target: Target): FixtureComposing {
         set.queue.update((list) => [...list, queued(`queued-${made}`, message.text)]);
         return target.chat!;
       }
-      if (target.chat) client().sendMessage(target.chat, message.text);
+      if (target.chat) void (client() as FixtureClient).sentTo(target.chat);
       return target.chat ?? { server: target.server, thread: "docs" };
     },
     stop: async () => {

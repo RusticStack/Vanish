@@ -4,7 +4,7 @@ export type Way = "open" | "noNetwork" | "tailscaleOff";
 export interface Computer { id: string; label: string; address: string; phase: ComputerPhase; problem?: string | null }
 export interface ComputerList { computers: Computer[]; way: Way; stayConnected: boolean }
 export type ComputerProblem = "address" | "noNetwork" | "tailscaleOff" | "unknownName" | "notTailscale" | "noServer" | "noAnswer" | "notVanish" | "otherName" | "notLetIn";
-export interface ComputerAnswer { problem?: ComputerProblem | null; said?: string | null; name?: string | null; version?: string | null; known?: string | null }
+export interface ComputerAnswer { problem?: ComputerProblem | null; said?: string | null; name?: string | null }
 
 const problems: Record<string, ComputerProblem> = {
   "?": "address", offline: "noNetwork", untailed: "tailscaleOff", nowhere: "unknownName", "example.com": "notTailscale", empty: "noServer", asleep: "noAnswer", router: "notVanish", alias: "otherName", office: "notLetIn",
@@ -46,7 +46,7 @@ export const Computers = {
   async ask(host: string, _port: string): Promise<ComputerAnswer> {
     const problem = problems[host.trim()];
     if (problem) return { problem, said: problem === "notLetIn" ? "This device belongs to another Tailscale user than the PC running Vanish. Only your own devices can connect." : null };
-    return { name: host.trim().toUpperCase(), version: "0.1.0", known: list.computers.find((computer) => computer.address.startsWith(host.trim()))?.id };
+    return { name: host.trim().toUpperCase(), };
   },
   add(host: string, port: string, label: string) {
     const id = `computer-${++made}`;

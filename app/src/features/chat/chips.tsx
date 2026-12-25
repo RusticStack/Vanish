@@ -10,7 +10,7 @@ import { assetAt, isPicture, mediaMenu, type Asset } from "./assets";
 import { partsOf } from "./chip-text";
 import { Picture, show } from "./images";
 import { Quote } from "./quote";
-import { openChat, openPlace, opens, placeOf, places, type ChatPlace } from "./links";
+import { openPlace, opens, placeOf, places, type ChatPlace } from "./links";
 import { appendHere } from "./answer";
 import { PullCard, PullLink, pulls } from "./pulls";
 import { type ChatView } from "./view";

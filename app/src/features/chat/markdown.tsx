@@ -165,7 +165,6 @@ export function Markdown(props: {
   text: string;
   voice: Voice;
   streaming?: boolean;
-  class?: string;
   /** The message find knows it by. */
   item?: string;
   /** Commands in it can be run; those of a plan are the agent's to run. */
@@ -223,7 +222,7 @@ export function Markdown(props: {
       options={options()}
       extensions={extensions}
       renderCustom={(node) => <Chip view={props.view} node={node} contexts={props.contexts} />}
-      class={cx("w-full gap-2.5 text-sm leading-relaxed", props.voice === "thought" ? "text-muted-foreground" : props.voice === "agent" ? "text-foreground/90" : "text-foreground", props.class)}
+      class={cx("w-full gap-2.5 text-sm leading-relaxed", props.voice === "thought" ? "text-muted-foreground" : props.voice === "agent" ? "text-foreground/90" : "text-foreground")}
       classes={parts}
       codeBlockLanguageLabel={false}
       renderCodeBlock={(block) => (

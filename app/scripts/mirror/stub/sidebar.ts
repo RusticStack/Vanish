@@ -53,8 +53,6 @@ export interface SidebarThread {
   serverLabel: string;
   /** The server is this computer. */
   thisMachine: boolean;
-  /** The git branch it works on. */
-  branch?: string | null;
   /** It works in a folder of its own. */
   inWorktree: boolean;
   /** The agent it runs, then those it was handed off from, newest first. */
@@ -65,8 +63,6 @@ export interface SidebarThread {
   statusSince?: number | null;
   /** Nothing here needs a look. */
   recedes: boolean;
-  /** Finished since it was last looked at. */
-  unread: boolean;
   /** The last activity, or when it was settled. */
   time?: number | null;
   /** When it wakes. */
@@ -124,8 +120,6 @@ export interface SidebarGroup {
   active: boolean;
   /** The most urgent status of its threads, while collapsed. */
   status: SidebarStatus;
-  /** How many pull requests its threads have. */
-  pullRequests: number;
   /** All its threads wake at this time. */
   wakesAt?: number | null;
 }
@@ -324,8 +318,6 @@ export interface SidebarOptions {
 
 /** One choice of the snooze menu. */
 export interface SidebarSnooze {
-  /** Its id in the settings. */
-  id: string;
   /** Its words. */
   label: string;
   /** When that is, such as "Tue 9:00 AM". */
@@ -437,12 +429,8 @@ export type SidebarDropVerb = "none" | "pin" | "unpin" | "settle" | "unsettle" |
 
 /** Where a drop would put the dragged row. */
 export interface SidebarDrop {
-  /** The part of the list. */
-  section: SidebarSection;
   /** The row the line is drawn before; null at the end of the section. */
   before?: string | null;
-  /** The group it would be in. */
-  group?: string | null;
   /** What happens to it besides. */
   verb: SidebarDropVerb;
 }
@@ -1054,7 +1042,6 @@ export interface SideThread {
   row: FamilyRow;
   /** The chat it belongs to. */
   parent: string;
-  parentTitle?: string | null;
   /** Somebody wrote in it. */
   used: boolean;
 }

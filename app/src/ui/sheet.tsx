@@ -62,14 +62,12 @@ export interface SheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
-  side?: "left" | "right" | "top" | "bottom";
   /** Draws no header: the content brings its own. */
   bare?: boolean;
   children?: JSX.Element;
-  class?: string;
 }
 
-/** A panel that slides in from an edge over the app; on a phone always from the bottom. */
+/** A panel that slides in from the right over the app; on a phone from the bottom. */
 export function Sheet(props: SheetProps) {
   return onPhone() ? (
     <BottomSheet open={props.open} onOpenChange={props.onOpenChange} title={props.title} heading={!props.bare} tall>
@@ -81,24 +79,14 @@ export function Sheet(props: SheetProps) {
 }
 
 function SideSheet(props: SheetProps) {
-  const side = () => props.side ?? "right";
-  const vertical = () => side() === "left" || side() === "right";
   return (
     <Base
       open={props.open}
-      side={side()}
+      side="right"
       accessibilityLabel={props.title}
       onOpenChange={(event) => props.onOpenChange(event.open)}
       backdropClass="bg-backdrop"
-      popupClass={cx(
-        "border-border bg-popover text-popover-foreground shadow-dialog",
-        vertical() ? "h-full w-112 max-w-[92%]" : "max-h-[80%] w-full",
-        side() === "right" && "border-l",
-        side() === "left" && "border-r",
-        side() === "top" && "border-b",
-        side() === "bottom" && "border-t",
-        props.class,
-      )}
+      popupClass="h-full w-112 max-w-[92%] border-l border-border bg-popover text-popover-foreground shadow-dialog"
     >
       <CoversWindow />
       <If when={!props.bare}>

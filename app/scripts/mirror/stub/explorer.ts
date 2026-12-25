@@ -8,7 +8,7 @@ export interface TreeState { loading: boolean; busy: boolean; problem?: string |
 export interface TreeRow { folder: boolean; ignored: boolean; loading: boolean; changed: boolean; failure?: string | null }
 export type FileKind = "text" | "markdown" | "table" | "notebook" | "html" | "diagram" | "image" | "video" | "audio" | "archive" | "database" | "font" | "other";
 export type FilePhase = "loading" | "text" | "image" | "folder" | "none" | "failed";
-export interface FileState { phase: FilePhase; kind: FileKind; path: string; bytes: number; lines: number; message?: string | null; generation: number; partial: boolean; offered: boolean; editable: boolean; readOnly: boolean; unsaved: boolean; saving: boolean; conflict: boolean; problem?: string | null; url?: string | null; table?: TableSize | null; notebook?: NotebookSize | null }
+export interface FileState { phase: FilePhase; kind: FileKind; bytes: number; lines: number; message?: string | null; generation: number; partial: boolean; offered: boolean; editable: boolean; readOnly: boolean; unsaved: boolean; saving: boolean; conflict: boolean; problem?: string | null; url?: string | null; table?: TableSize | null; notebook?: NotebookSize | null }
 export interface NotebookSize { language: string; cells: number }
 export type NotebookCellKind = "markdown" | "code" | "raw";
 export interface NotebookOutput { text?: string | null; image?: string | null }
@@ -19,7 +19,7 @@ export interface FoundPaths { entries: FoundPath[]; more: boolean }
 export interface HitRange { start: number; end: number }
 export interface TextHit { path: string; line: number; column: number; text: string; ranges: HitRange[] }
 export interface TextFound { hits: TextHit[]; files: number; more: boolean; failure?: string | null }
-export interface Located { path: string; folder: boolean; outside: boolean }
+export interface Located { path: string; folder: boolean }
 export interface EditorChoice { id: string; name: string }
 export interface TextQuote { text: string; language: string }
 export interface LineSpan { first: number; last: number }
@@ -99,7 +99,7 @@ const MB = 1_000_000;
 const attachment = "12:04:31 queue started, 3 workers\n12:04:33 job 118 failed: connection reset\n12:04:33 job 118 tried again in 2 s\n12:04:36 job 118 done\n";
 export class OpenFile {
   #listeners = new Set<() => void>(); #text = ""; #base = ""; #rows: string[] = []; #over = false; #timer: number | null = null; #state: FileState;
-  constructor(readonly server: string, readonly folder: string, readonly path: string) { this.#state = { phase: "loading", kind: kindOf(path), path: /^([a-z]:)?[\\/]/i.test(path) ? path : folder + "/" + path, bytes: 0, lines: 0, generation: 0, partial: false, offered: false, editable: false, readOnly: false, unsaved: false, saving: false, conflict: false }; }
+  constructor(readonly server: string, readonly folder: string, readonly path: string) { this.#state = { phase: "loading", kind: kindOf(path), bytes: 0, lines: 0, generation: 0, partial: false, offered: false, editable: false, readOnly: false, unsaved: false, saving: false, conflict: false }; }
   state() { return this.#state; }
   text() { return this.#text; }
   onChange(listener: () => void) { this.#listeners.add(listener); return () => void this.#listeners.delete(listener); }
@@ -145,7 +145,7 @@ export const Files = {
   async diagram(source: string): Promise<string> { await wait(5); const names = [...new Set(source.match(/\b[A-Z][a-z]+\b/g))]; if (/\[[^\]]*$/m.test(source)) throw new Error("Parse error on line 2: a node is not closed."); return "data:image/svg+xml;base64," + btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="${names.length * 130}" height="60">${names.map((name, at) => `<rect x="${at * 130 + 1}" y="10" width="100" height="40" rx="6" fill="#161616" stroke="#5c5c5c"/><text x="${at * 130 + 51}" y="35" text-anchor="middle" font-family="Segoe UI" font-size="14" fill="#f5f5f5">${name}</text>`).join("")}</svg>`); },
   async find(_server: string, folder: string, query: string): Promise<FoundPaths> { await wait(5); const all = Object.keys(disk(folder)).flatMap((path) => { const hits = query.trim() ? fuzzy(path, query.trim()) : []; return hits ? [{ path, folder: false, ignored: ignoredIn(path), hits }] : []; }); return { entries: all.slice(0, 200), more: all.length > 200 }; },
   async findText(_server: string, folder: string, text: string, matchCase: boolean, word: boolean, regex: boolean): Promise<TextFound> { await wait(5); let re: RegExp; try { const body = regex ? text : text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); re = new RegExp(word ? "\\b(?:" + body + ")\\b" : body, matchCase ? "g" : "gi"); } catch { return { hits: [], files: 0, more: false, failure: "Invalid regular expression" }; } const hits: TextHit[] = []; for (const [path, content] of Object.entries(disk(folder))) { if (ignoredIn(path) || !content.text) continue; content.text.split("\n").forEach((line, n) => { const ranges = [...line.matchAll(re)].filter((m) => m[0]).map((m) => ({ start: m.index, end: m.index + m[0].length })); if (ranges.length && hits.length < 500) hits.push({ path, line: n + 1, column: ranges[0]!.start + 1, text: line, ranges }); }); } return { hits, files: new Set(hits.map((hit) => hit.path)).size, more: hits.length >= 500 }; },
-  async locate(_server: string, folder: string, path: string, _thread: string | null): Promise<Located | null> { await wait(5); const files = disk(folder), at = inside(folder, path).replace(/^\.\//, "").replace(/\/$/, ""); if (at in files) return { path: at, folder: false, outside: false }; if (at === "" || at === "." || Object.keys(files).some((file) => file.startsWith(at + "/"))) return { path: at === "." ? "" : at, folder: true, outside: false }; const near = Object.keys(files).filter((file) => file.endsWith("/" + at)); return near.length === 1 ? { path: near[0]!, folder: false, outside: false } : null; },
+  async locate(_server: string, folder: string, path: string, _thread: string | null): Promise<Located | null> { await wait(5); const files = disk(folder), at = inside(folder, path).replace(/^\.\//, "").replace(/\/$/, ""); if (at in files) return { path: at, folder: false, }; if (at === "" || at === "." || Object.keys(files).some((file) => file.startsWith(at + "/"))) return { path: at === "." ? "" : at, folder: true, }; const near = Object.keys(files).filter((file) => file.endsWith("/" + at)); return near.length === 1 ? { path: near[0]!, folder: false, } : null; },
   async picture(server: string, folder: string, path: string): Promise<string> { return Files.url(server, folder, path); },
   async save(_server: string, _folder: string, _path: string, _target: string) { await wait(5); },
   /** One folder, for the menus of the path above a file. */

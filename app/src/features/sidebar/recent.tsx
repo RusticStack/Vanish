@@ -1,6 +1,6 @@
 // The chats this window showed, latest first. A shortcut with Ctrl goes to the one before at once;
 // while Ctrl stays down a list shows where letting go leads.
-import { batch, cleanup, computed, effect, keymap, lifecycle, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, effect, keymap, lifecycle, signal, Text, untracked, View } from "nsh";
 import { chatKey, controlHeld, currentChat, findThread, shortcutFor, type ChatRef } from "../../shell/api";
 import { cx, Icon, Kbd, ProviderIcon } from "../../ui";
 import { openThread } from "./actions";

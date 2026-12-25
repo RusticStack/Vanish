@@ -22,11 +22,11 @@ const WORD_X = 34;
 const WORD_BASELINE = 25;
 
 /** The mark, or with `word` the mark and the name. `height` is the mark's height in points. */
-export function Brand(props: { height?: number; word?: boolean; class?: string }) {
+export function Brand(props: { height?: number; word?: boolean }) {
   const height = () => props.height ?? 18;
   const units = () => (props.word ? WORD_X + vanishWord.width : mark.width);
   return (
-    <View class={props.class} accessible role="image" accessibilityLabel="Vanish">
+    <View accessible role="image" accessibilityLabel="Vanish">
       <Canvas
         style={{ width: (units() * height()) / mark.height, height: height() }}
         draw={(cx, size) => {

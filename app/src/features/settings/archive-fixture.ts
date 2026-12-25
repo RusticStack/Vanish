@@ -5,7 +5,6 @@ const HOUR = 3_600_000;
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 export interface ArchiveScenario {
-  threads?: { project: string; title: string; archived: number; created: number }[];
   /** This many more in one project. */
   more?: number;
   problems?: string[];
@@ -20,7 +19,7 @@ const threads = [
 ];
 
 export function fixtureArchive(scenario: ArchiveScenario = {}): ArchiveModule {
-  let all = [...(scenario.threads ?? threads), ...Array.from({ length: scenario.more ?? 0 }, (_, index) => ({ project: "orchard", title: `Prune tree ${index + 1}`, archived: 300 + index, created: 900 + index }))].map((thread, index) => ({ ...thread, id: `archived-${index}` }));
+  let all = [...threads, ...Array.from({ length: scenario.more ?? 0 }, (_, index) => ({ project: "orchard", title: `Prune tree ${index + 1}`, archived: 300 + index, created: 900 + index }))].map((thread, index) => ({ ...thread, id: `archived-${index}` }));
   let problems = scenario.problems ?? [];
   const listeners = new Set<() => void>();
   const tell = () => listeners.forEach((listener) => listener());

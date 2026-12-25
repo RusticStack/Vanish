@@ -74,7 +74,6 @@ function Form(props: { chats: ChatRef[] }) {
       }
     >
       <Tabs
-        variant="segmented"
         accessibilityLabel="Schedule type"
         value={mode()}
         tabs={[{ value: "date", label: "Date and time" }, { value: "duration", label: "Duration" }]}

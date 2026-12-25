@@ -1,7 +1,7 @@
 // Sending: every way a message leaves the field, and what happens when it does not arrive.
 import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
 import { onPhone, toast } from "../../ui";
-import { attempt, clearContexts, currentChat, draft, draftContexts, draftKey, findProject, navigate, openSurface, putContext, runCommand, sameChat, setDraft, type DraftContext } from "../../shell/api";
+import { attempt, clearContexts, currentChat, draft, draftContexts, draftKey, findProject, navigate, openSurface, putContext, runCommand, sameChat, setDraft } from "../../shell/api";
 import { draftGroup, setDraftGroup } from "../../shell/draft-group";
 import { approveWorktreeCommands, clearWorkspaceChoice, keepRepositories, workspaceChoice } from "../../shell/git";
 import { nextNewChat } from "../../shell/new-chat";
@@ -333,5 +333,3 @@ export function outbox(options: {
 
   return { send, held, busy, release, hasContent, fork, sideChat, compacts };
 }
-
-export type Outbox = ReturnType<typeof outbox>;

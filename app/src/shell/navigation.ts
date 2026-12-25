@@ -27,8 +27,7 @@ export type Route =
   | { name: "draft"; server: string; projectId: string | null }
   | { name: "workflows" }
   | { name: "usage" }
-  | { name: "settings"; page: SettingsPage }
-  | { name: "gallery" };
+  | { name: "settings"; page: SettingsPage };
 
 const LIMIT = 100;
 const state = signal<{ entries: readonly Route[]; index: number }>({ entries: [{ name: "home" }], index: 0 });

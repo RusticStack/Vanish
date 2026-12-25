@@ -89,7 +89,6 @@ const ROOMY = 600;
 export function MetricTabs() {
   return (
     <Tabs
-      variant="segmented"
       accessibilityLabel="What to show"
       tabs={[{ value: "cost", label: "Cost" }, { value: "tokens", label: "Tokens" }, { value: "limits", label: "Limits" }]}
       value={metric()}

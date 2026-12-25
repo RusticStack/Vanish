@@ -53,7 +53,6 @@ export function SearchPalette(props: {
   items: readonly CommandItem[];
   /** A search is under way; what was found before stays meanwhile. */
   loading?: boolean;
-  disabled?: boolean;
   /** One line above what was found. */
   status?: JSX.Element;
   /** Buttons at the end of the search field. */

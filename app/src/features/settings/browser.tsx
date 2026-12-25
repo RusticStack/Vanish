@@ -36,7 +36,6 @@ const kept = (key: "browserDefaultViewport" | "browserCustomSearchUrl"): Bound =
   reset: () => setSetting(key, deviceDefaults[key]),
   locked: () => false,
   server: () => null,
-  kept: "device",
 });
 
 function ViewportRow(props: { entry: Entry }) {

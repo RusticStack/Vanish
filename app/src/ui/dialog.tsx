@@ -6,7 +6,7 @@ import { CoversWindow } from "./focus";
 import { onPhone } from "./form";
 import { BottomSheet } from "./sheet";
 
-const widths = { sm: "w-96", md: "w-112", lg: "w-128", xl: "w-160", command: "w-144" };
+const widths = { sm: "w-96", md: "w-112", lg: "w-128", xl: "w-160" };
 
 export interface DialogProps {
   open: boolean;

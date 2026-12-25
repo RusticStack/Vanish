@@ -104,7 +104,7 @@ export function ProvidersPage() {
         ) : undefined
       }
     >
-      <If when={several()}><Tabs variant="segmented" accessibilityLabel="Computer" tabs={servers().map((item) => ({ value: item.server, label: item.connected ? item.label : `${item.label} (offline)` }))} value={id()} onChange={chosen.set} /></If>
+      <If when={several()}><Tabs accessibilityLabel="Computer" tabs={servers().map((item) => ({ value: item.server, label: item.connected ? item.label : `${item.label} (offline)` }))} value={id()} onChange={chosen.set} /></If>
       <If when={server()?.connected}><DamagedFile server={id()} /></If>
       {view() === "none" ? (
         <EmptyState class="min-h-80" icon="server" title="No computer connected" description="Accounts belong to the computer their programs run on." />

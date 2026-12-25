@@ -21,7 +21,7 @@ export { drag } from "./drag";
 export { chatHomes, chatsBeside, endFloat, float, floatFromPanel, FloatingFrame, floating, homeKey, reveal, showInPanel, type ChatHome } from "./floating";
 export { fitPageSize, PageSizeFields, pageSizeOf, pageSizeOption, pageSizeOptions, turnedPage, type Box } from "./browser-sizes";
 export { Placeholder } from "./Placeholder";
-export { attempt, liveList, liveText, liveValue, type LiveList } from "./live";
+export { attempt, liveList, liveValue, type LiveList } from "./live";
 export { chatInFront } from "./front";
 export { focusRegion, registerRegion, type Region } from "./regions";
 export { clockTime, timeAgo } from "./time";

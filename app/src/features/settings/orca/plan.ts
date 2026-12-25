@@ -104,7 +104,7 @@ export function choicesOf(scan: OrcaScan, switched: Switched, plan: Plan): OrcaC
   return { items, hiddenProjects: false, historyOnly: false, copyOpenChats: false };
 }
 
-const plural = (count: number, one: string, many = `${one}s`) => `${count.toLocaleString()} ${count === 1 ? one : many}`;
+const plural = (count: number, one: string) => `${count.toLocaleString()} ${count === 1 ? one : `${one}s`}`;
 
 export const totalsText = (totals: { accounts: number; servers: number; projects: number; chats: number }) => {
   const parts = [

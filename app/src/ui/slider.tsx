@@ -11,7 +11,6 @@ export function Slider(props: {
   accessibilityLabel: string;
   class?: string;
   onChange?: (value: number) => void;
-  onChangeEnd?: (value: number) => void;
 }) {
   return (
     <Base
@@ -28,9 +27,6 @@ export function Slider(props: {
       thumbClass={cx(onPhone() ? "size-6" : "size-4", "rounded-full border border-input bg-white focus-visible:ring-2 focus-visible:ring-ring")}
       onChange={(event) => {
         if (typeof event.value === "number") props.onChange?.(event.value);
-      }}
-      onChangeEnd={(event) => {
-        if (typeof event.value === "number") props.onChangeEnd?.(event.value);
       }}
     />
   );

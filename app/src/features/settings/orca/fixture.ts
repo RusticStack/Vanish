@@ -12,7 +12,7 @@ const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 const reasons = ["The folder it ran in is gone.", "It was held in the Antigravity app, which other programs cannot continue."];
 
-const project = (name: string, rest: Partial<OrcaProject> = {}): OrcaProject => ({ key: `project:${name}`, name, path: `C:\\work\\${name}`, git: true, hidden: false, fromChats: false, missing: false, worktrees: [], ...rest });
+const project = (name: string, rest: Partial<OrcaProject> = {}): OrcaProject => ({ key: `project:${name}`, name, path: `C:\\work\\${name}`, hidden: false, fromChats: false, missing: false, worktrees: [], ...rest });
 
 function small(now: number): OrcaScan {
   const at = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
@@ -20,11 +20,11 @@ function small(now: number): OrcaScan {
   return {
     from: "orca",
     accounts: [
-      { key: "claude:default", provider: "claude", label: "Default", needsSignIn: false, inOrcaFolder: false, selected: true },
-      { key: "claude:work", provider: "claude", label: "ada@harbor.example", organization: "Harbor", needsSignIn: false, inOrcaFolder: true, selected: false },
-      { key: "claude:studio", provider: "claude", label: "studio@lantern.example", needsSignIn: false, inOrcaFolder: true, selected: false },
-      { key: "codex:default", provider: "codex", label: "ada@lantern.example", needsSignIn: false, inOrcaFolder: false, selected: true },
-      { key: "antigravity:second", provider: "antigravity", label: "ada.second@lantern.example", needsSignIn: true, inOrcaFolder: false, selected: false },
+      { key: "claude:default", provider: "claude", label: "Default", needsSignIn: false, inOrcaFolder: false, },
+      { key: "claude:work", provider: "claude", label: "ada@harbor.example", organization: "Harbor", needsSignIn: false, inOrcaFolder: true, },
+      { key: "claude:studio", provider: "claude", label: "studio@lantern.example", needsSignIn: false, inOrcaFolder: true, },
+      { key: "codex:default", provider: "codex", label: "ada@lantern.example", needsSignIn: false, inOrcaFolder: false, },
+      { key: "antigravity:second", provider: "antigravity", label: "ada.second@lantern.example", needsSignIn: true, inOrcaFolder: false, },
     ],
     servers: [
       { key: "server:build", label: "build", configHost: "build", host: "build.harbor.example", port: 2222, user: "ada" },
@@ -34,9 +34,9 @@ function small(now: number): OrcaScan {
       project("lantern", { worktrees: ["lantern-search", "lantern-fix-login"] }),
       project("orchard"),
       project("harbor-api"),
-      project("notes", { git: false }),
+      project("notes", { }),
       project("old-site", { hidden: true }),
-      project("scratch", { fromChats: true, git: false }),
+      project("scratch", { fromChats: true, }),
       project("lighthouse", { missing: true }),
     ],
     chats: [

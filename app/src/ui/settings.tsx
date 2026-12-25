@@ -3,9 +3,9 @@ import { cx } from "./cx";
 import { onPhone, phone } from "./form";
 
 /** A titled box of settings rows. */
-export function SettingsGroup(props: { title?: string; description?: string; actions?: JSX.Element; children: JSX.Element; class?: string }) {
+export function SettingsGroup(props: { title?: string; description?: string; actions?: JSX.Element; children: JSX.Element }) {
   return (
-    <View class={cx("gap-3", props.class)}>
+    <View class="gap-3">
       <If when={props.title}>
         <View class="flex-row items-end gap-3 px-4">
           <View class="min-w-0 flex-1 gap-0.5">
@@ -36,7 +36,6 @@ export function SettingsRow(props: {
   below?: JSX.Element;
   /** Points the row out, after a search led to it. */
   highlighted?: boolean;
-  class?: string;
   ref?: (node: ViewRef) => void;
 }) {
   return (
@@ -46,7 +45,6 @@ export function SettingsRow(props: {
         "gap-3 border-t border-border px-4 py-3 first:border-t-0 transition-colors duration-300 motion-reduce:transition-none",
         phone("min-h-14 justify-center"),
         props.highlighted && "bg-primary/16",
-        props.class,
       )}
     >
       {/* A wide control moves under the text where the row is narrow. */}

@@ -14,7 +14,6 @@ export interface Bound {
   locked(): boolean;
   /** What a server says about it; null for a setting of this device or while no server told it. */
   server(): Setting | null;
-  readonly kept: "device" | "server" | "row";
 }
 
 const nothing: Bound = {
@@ -24,7 +23,6 @@ const nothing: Bound = {
   reset: () => {},
   locked: () => false,
   server: () => null,
-  kept: "row",
 };
 
 function deviceBound(key: keyof DeviceSettings): Bound {
@@ -34,7 +32,6 @@ function deviceBound(key: keyof DeviceSettings): Bound {
     changed: () => setting(key) !== deviceDefaults[key],
     set: (value) => setSetting(key, value as never),
     reset: () => setSetting(key, deviceDefaults[key]),
-    kept: "device",
   };
 }
 
@@ -50,7 +47,6 @@ export function serverBound(path: string): Bound {
     reset: () => resetServer(path),
     locked: () => state() === null || state()!.serverOnly,
     server: state,
-    kept: "server",
   };
 }
 
