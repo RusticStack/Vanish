@@ -11,6 +11,10 @@ const FORCE_KILL_AFTER: Duration = Duration::from_secs(1);
 /// A child in uninterruptible sleep survives SIGKILL; stop waiting for it.
 const RELEASE_AFTER: Duration = Duration::from_secs(3);
 
+/// How often to look whether the processes of an ended tree are gone.
+#[cfg(windows)]
+const GONE_EVERY: Duration = Duration::from_millis(5);
+
 /// The handle to a started tree. Dropping it leaves the processes running. On Windows they end
 /// when this process dies without dropping it, so that work a restart repeats does not run twice.
 #[derive(Debug)]
@@ -30,12 +34,27 @@ pub struct TreeChild {
 impl ProcessTree {
     /// Starts `command` without a console window, so that its descendants can be ended with it.
     pub fn spawn(command: &mut Command) -> io::Result<TreeChild> {
+        Self::start(command, true)
+    }
+
+    /// The same for a program that must finish what it does when this process dies.
+    pub fn spawn_apart(command: &mut Command) -> io::Result<TreeChild> {
+        Self::start(command, false)
+    }
+
+    #[cfg_attr(
+        unix,
+        expect(unused_variables, reason = "a process group outlives its owner")
+    )]
+    fn start(command: &mut Command, dies_with_us: bool) -> io::Result<TreeChild> {
         #[cfg(windows)]
         {
             const CREATE_SUSPENDED: u32 = 0x4;
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             let job = crate::sys::Job::new()?;
-            job.kill_on_close(true)?;
+            if dies_with_us {
+                job.kill_on_close(true)?;
+            }
             // Suspended, so that nothing can be started before the child is in the job.
             command.creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW);
             let mut child = command.spawn()?;
@@ -107,7 +126,8 @@ impl ProcessTree {
         }
     }
 
-    /// Ends the tree, asking first where the system can, and waits for the child.
+    /// Ends the tree, asking first where the system can, and waits for the child; on Windows for all
+    /// of them, because each holds the folder it runs in until it is gone.
     pub async fn end(&self, child: &mut Child) {
         #[cfg(unix)]
         {
@@ -126,7 +146,14 @@ impl ProcessTree {
         #[cfg(windows)]
         let _ = FORCE_KILL_AFTER;
         self.kill();
-        let _ = tokio::time::timeout(RELEASE_AFTER, child.wait()).await;
+        let gone = async {
+            let _ = child.wait().await;
+            #[cfg(windows)]
+            while !self.job.pids().is_empty() {
+                tokio::time::sleep(GONE_EVERY).await;
+            }
+        };
+        let _ = tokio::time::timeout(RELEASE_AFTER, gone).await;
     }
 }
 
