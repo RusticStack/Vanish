@@ -137,7 +137,6 @@ fn row(timeline: &Timeline, r: &Row) -> Value {
             json!({
                 "runId": t.run_id.as_deref(),
                 "groupId": &*t.group_id,
-                "hiddenCount": t.hidden_count,
                 "expanded": t.expanded,
                 "summary": &*t.summary,
                 "summaryKind": match t.summary_kind {
@@ -145,7 +144,6 @@ fn row(timeline: &Timeline, r: &Row) -> Value {
                     kind => kebab(kind),
                 },
                 "icon": t.icon.as_ref().map(|_| true),
-                "surface": t.surface.map(camel),
                 "sourceKey": t.tool_source.as_ref().map(|s| s.key.to_string()),
                 "hasFailure": t.has_failure,
             }),
@@ -183,18 +181,14 @@ fn row(timeline: &Timeline, r: &Row) -> Value {
                 "label": &*f.label,
                 "expanded": f.expanded,
                 "agents": f.running_agents.map(|running| json!({"running": running})),
-                "deferred": (!f.deferred_work_item_ids.is_empty())
-                    .then(|| f.deferred_work_item_ids.iter().map(|id| id.to_string()).collect::<Vec<_>>()),
             }),
         ),
         RowKind::AttemptFold(f) => (
             "attempt-fold",
             json!({
-                "runId": &*f.run_id,
                 "attemptId": &*f.attempt_id,
                 "label": &*f.label,
                 "expanded": f.expanded,
-                "deferred": f.deferred_work_item_ids.iter().map(|id| id.to_string()).collect::<Vec<_>>(),
             }),
         ),
         RowKind::Compaction(c) => (
@@ -202,9 +196,7 @@ fn row(timeline: &Timeline, r: &Row) -> Value {
             json!({
                 "label": &*c.label,
                 "tokens": c.token_counts.as_ref().map(|(b, a)| json!({"before": &**b, "after": &**a})),
-                "active": c.active,
                 "title": c.title.as_deref(),
-                "compacted": c.compacted,
                 "failed": c.failed,
                 "failure": c.failure.as_deref(),
             }),
@@ -222,23 +214,16 @@ fn row(timeline: &Timeline, r: &Row) -> Value {
                 "stoppedBy": e.stopped_by.as_ref().map(|s| serde_json::to_value(&**s).unwrap()),
             }),
         ),
-        RowKind::ProposedPlan(p) => (
-            "proposed-plan",
-            json!({"planId": &*p.plan_id, "status": camel(p.status)}),
-        ),
+        RowKind::ProposedPlan(_) => ("proposed-plan", json!({})),
         RowKind::HtmlRender(h) => (
             "html-render",
             json!({"render": {
-                "attachmentId": &*h.attachment_id, "title": &*h.title, "height": h.height,
-                "heights": (!h.heights.is_empty()).then_some(&h.heights),
+                "attachmentId": &*h.attachment_id, "title": &*h.title,
                 "pictures": (!h.pictures.is_empty()).then_some(h.pictures.len()),
             }}),
         ),
         RowKind::SentMessage(text) => ("sent-message", json!({"text": &**text})),
-        RowKind::McpApp(a) => (
-            "mcp-app",
-            json!({"itemId": &*a.item_id, "revision": &*a.revision, "app": &*a.app}),
-        ),
+        RowKind::McpApp(a) => ("mcp-app", json!({"app": &*a.app})),
         RowKind::WorktreeSetup(_) => ("worktree-setup", json!({})),
     };
     let mut out = Map::new();
@@ -366,6 +351,23 @@ fn plain_threads(value: &Value) -> Value {
     }
 }
 
+/// A recorded row without what this app does not show.
+fn shown(mut row: Value) -> Value {
+    let kind = row["kind"].as_str().unwrap().to_owned();
+    let (fields, unused): (_, &[&str]) = match kind.as_str() {
+        "work-toggle" => (&mut row, &["hiddenCount", "surface"]),
+        "attempt-fold" => (&mut row, &["runId", "deferred"]),
+        "context-compaction" => (&mut row, &["active", "compacted"]),
+        "proposed-plan" => (&mut row, &["planId", "status"]),
+        "html-render" => (&mut row["render"], &["height", "heights"]),
+        "mcp-app" => (&mut row, &["itemId", "revision"]),
+        _ => return row,
+    };
+    let fields = fields.as_object_mut().unwrap();
+    fields.retain(|name, _| !unused.contains(&name.as_str()));
+    row
+}
+
 fn compare_rows(report: &mut Report, name: &str, expected: &[Value], found: &[Value]) {
     let kinds = |rows: &[Value]| {
         rows.iter()
@@ -449,6 +451,7 @@ fn rows_match_the_web_app() {
                 .unwrap()
                 .iter()
                 .map(plain_threads)
+                .map(shown)
                 .collect();
             let want = &want;
             compared += want.len();
@@ -488,74 +491,12 @@ fn rows_match_the_web_app() {
 }
 
 #[test]
-fn diffs_background_work_and_tasks_match() {
+fn background_work_matches() {
     let (cases, _) = common::cases();
     let mut report = Report::default();
     for case in &cases {
         let projection: Projection = serde_json::from_value(case.projection.clone()).unwrap();
         let timeline = timeline(&projection, &json!({}));
-        // The original reads a turn's answer from `messages`. A cut recording still
-        // lists all of them, and one hand-written recording lists ids that none of
-        // its items carry; the server writes both under one id.
-        let item_ids: Vec<&Value> = case.projection["visibleTurnItems"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|row| &row["item"]["messageId"])
-            .collect();
-        let whole = case.name.ends_with(" full")
-            && case.projection["messages"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .filter(|message| message["role"] == "assistant")
-                .all(|message| item_ids.contains(&&message["id"]));
-        let mut check = |what: &str, want: Value, got: Value| {
-            if let Some(path) = difference("", &want, &got) {
-                report.add(what, || format!("{}: {path}", case.name));
-            }
-        };
-        let diffs: Vec<Value> = timeline
-            .turn_diffs()
-            .iter()
-            .map(|d| {
-                json!({
-                    "checkpointId": d.checkpoint_id,
-                    "scopeId": d.scope_id,
-                    "runId": d.run_id,
-                    "checkpointTurnCount": d.turn_count,
-                    "checkpointRef": d.checkpoint_ref,
-                    "status": d.status,
-                    "repositories": (!d.repositories.is_empty()).then(|| {
-                        d.repositories.iter().map(|r| json!({
-                            "scopeId": r.scope_id,
-                            "name": r.name,
-                            "repositoryPath": r.repository_path,
-                            "cwd": r.cwd,
-                            "relativePath": r.relative_path,
-                            "files": serde_json::to_value(&r.files).unwrap(),
-                            "filesTotal": serde_json::to_value(&r.files_total).unwrap(),
-                            "baselineMissing": r.baseline_missing,
-                        })).collect::<Vec<_>>()
-                    }),
-                    "files": serde_json::to_value(&d.files).unwrap(),
-                    "filesTotal": serde_json::to_value(&d.files_total).unwrap(),
-                    "assistantMessageId": d.assistant_message_id,
-                    "completedAt": iso(d.completed_at),
-                })
-            })
-            .collect();
-        let mut want = case.expected["diffs"].clone();
-        let mut got = clean(diffs.into());
-        if !whole {
-            for diff in [&mut want, &mut got]
-                .into_iter()
-                .flat_map(|list| list.as_array_mut().into_iter().flatten())
-            {
-                diff.as_object_mut().unwrap().remove("assistantMessageId");
-            }
-        }
-        check("diffs", want, got);
         let background: Vec<Value> = timeline
             .background_work()
             .iter()
@@ -569,7 +510,6 @@ fn diffs_background_work_and_tasks_match() {
                         BackgroundKind::BackgroundTask => "background_task",
                     },
                     "description": t.description,
-                    "runId": t.run_id,
                     "nativeItemId": t.native_item_id,
                     "childThreadId": t.child_thread_id,
                     "providerInstanceId": t.provider_instance_id,
@@ -585,7 +525,6 @@ fn diffs_background_work_and_tasks_match() {
                     "taskId",
                     "kind",
                     "description",
-                    "runId",
                     "nativeItemId",
                     "childThreadId",
                     "providerInstanceId",
@@ -594,20 +533,9 @@ fn diffs_background_work_and_tasks_match() {
                 .contains(&key.as_str())
             });
         }
-        check("background", want, clean(background.into()));
-        let tasks = clean(timeline.latest_task_list().map_or(Value::Null, |list| {
-            json!({
-                "id": list.plan_id,
-                "runId": list.run_id,
-                "steps": serde_json::to_value(&list.steps).unwrap(),
-                "explanation": list.explanation,
-            })
-        }));
-        let mut want = case.expected["tasks"].clone();
-        if let Some(plan) = want.as_object_mut() {
-            plan.retain(|key, _| ["id", "runId", "steps", "explanation"].contains(&key.as_str()));
+        if let Some(path) = difference("", &want, &clean(background.into())) {
+            report.add("background", || format!("{}: {path}", case.name));
         }
-        check("tasks", want, tasks);
     }
     report.assert_empty();
 }
@@ -628,10 +556,11 @@ fn clock_formats_match() {
     let day = timeline(TimestampFormat::TwentyFourHour);
     for case in times.as_array().unwrap() {
         let millis = case[0].as_i64().unwrap();
-        assert_eq!(twelve.format_time(millis), case[1].as_str().unwrap());
-        assert_eq!(day.format_time(millis), case[2].as_str().unwrap());
-        let tooltip = twelve.format_time_with_date(millis);
-        assert_eq!(tooltip.split(", ").nth(1), case[3].as_str());
+        for (timeline, clock) in [(&twelve, &case[1]), (&day, &case[2])] {
+            let tooltip = timeline.format_time_with_date(millis);
+            let (clock, date) = (clock.as_str().unwrap(), case[3].as_str().unwrap());
+            assert_eq!(tooltip, format!("{clock}, {date}"));
+        }
     }
 }
 

@@ -6,18 +6,16 @@ use std::sync::Arc;
 
 use jiff::tz::TimeZone;
 use vanish_contracts::{
-    OrchestrationV2PlanArtifact, OrchestrationV2ProjectedTurnItem as ProjectedItem,
-    OrchestrationV2ThreadProjection, OrchestrationV2TurnItem as TurnItem, WorktreeSetupSnapshot,
+    OrchestrationV2ProjectedTurnItem as ProjectedItem, OrchestrationV2ThreadProjection,
+    OrchestrationV2TurnItem as TurnItem, WorktreeSetupSnapshot,
 };
 
 use crate::entry::{self, Attempt, Derived, Entry, Kind};
 use crate::input::{ChatContext, ClientState, Settings, ToolCallVisibility, View};
 use crate::item::head;
-use crate::row::{
-    PlanStatus, Role, Row, RowKind, Source, Text, WorkEntry, WorkingRow, WorktreeSetupRow,
-};
+use crate::row::{Role, Row, RowKind, Source, Text, WorkEntry, WorkingRow, WorktreeSetupRow};
 use crate::rows::{self, Built, Chat};
-use crate::state::{self, BackgroundTask, RunState, TaskList, TurnDiff, Working};
+use crate::state::{self, BackgroundTask, RunState, Working};
 use crate::text::wire;
 use crate::time;
 use crate::work::Paths;
@@ -360,15 +358,6 @@ impl Timeline {
         self.recompute()
     }
 
-    pub fn remove_item(&mut self, item_id: &str) -> Update {
-        let Some(&at) = self.slot_of.get(item_id) else {
-            return Update::default();
-        };
-        self.slots.remove(at);
-        self.reindex();
-        self.recompute()
-    }
-
     /// Appends streamed text to an answer, a thought or a plan.
     pub fn append_text(&mut self, item_id: &str, chunk: &str) -> Update {
         let Some(&at) = self.slot_of.get(item_id) else {
@@ -466,7 +455,7 @@ impl Timeline {
                     mcp_app: None,
                 },
             ) => Kind::Work(Arc::clone(work)),
-            (Kind::Plan(status), Derived::Plan) => Kind::Plan(*status),
+            (Kind::Plan, Derived::Plan) => Kind::Plan,
             _ => return None,
         };
         let entry = Entry {
@@ -607,14 +596,6 @@ impl Timeline {
         Some(update)
     }
 
-    pub fn set_context(&mut self, context: ChatContext) -> Update {
-        if self.context == context {
-            return Update::default();
-        }
-        self.apply_context(context);
-        self.recompute()
-    }
-
     /// Changes parts of the context in place. For a caller that knows what differs and would
     /// otherwise copy all of it.
     pub fn change_context(&mut self, change: impl FnOnce(&mut ChatContext)) -> Update {
@@ -661,12 +642,6 @@ impl Timeline {
         Ok(self.recompute())
     }
 
-    /// `3:42 PM` in the chat's time zone.
-    #[must_use]
-    pub fn format_time(&self, millis: i64) -> String {
-        time::clock(millis, &self.zone, self.settings.timestamp_format)
-    }
-
     /// The time for today, `yesterday at` it, or the date before it.
     #[must_use]
     pub fn format_day_aware_time(&self, millis: i64, now_millis: i64) -> String {
@@ -682,17 +657,6 @@ impl Timeline {
     #[must_use]
     pub fn format_time_with_date(&self, millis: i64) -> String {
         time::clock_with_date(millis, &self.zone, self.settings.timestamp_format)
-    }
-
-    /// Each turn's changed files, in capture order.
-    #[must_use]
-    pub fn turn_diffs(&self) -> Vec<TurnDiff> {
-        state::turn_diffs(&self.context, &self.sources())
-    }
-
-    #[must_use]
-    pub fn latest_task_list(&self) -> Option<TaskList> {
-        state::latest_task_list(&self.context)
     }
 
     #[must_use]
@@ -759,25 +723,6 @@ impl Timeline {
         self.context = context;
     }
 
-    fn plan_statuses(&self) -> HashMap<&str, PlanStatus> {
-        self.context
-            .plans
-            .iter()
-            .filter_map(|plan| {
-                let OrchestrationV2PlanArtifact::ProposedPlan(plan) = plan else {
-                    return None;
-                };
-                let status = match wire(&plan.status).as_str() {
-                    "draft" => PlanStatus::Draft,
-                    "completed" => PlanStatus::Completed,
-                    "superseded" => PlanStatus::Superseded,
-                    _ => PlanStatus::Active,
-                };
-                Some((plan.id.as_str(), status))
-            })
-            .collect()
-    }
-
     /// The items as entries, with their attempts, and the messages this client
     /// has sent that the server has not recorded.
     fn collect_entries(&self) -> Vec<Entry> {
@@ -838,7 +783,6 @@ impl Timeline {
                 _ => None,
             })
             .collect();
-        let plans = self.plan_statuses();
         let mut committed: HashSet<&str> = HashSet::new();
         let mut entries = Vec::with_capacity(self.slots.len());
         for slot in &self.slots {
@@ -865,17 +809,7 @@ impl Timeline {
                     app = mcp_app.as_ref();
                     Kind::Work(Arc::clone(work))
                 }
-                Derived::Plan => {
-                    let TurnItem::ProposedPlan(v) = item else {
-                        continue;
-                    };
-                    Kind::Plan(
-                        plans
-                            .get(v.plan_id.as_str())
-                            .copied()
-                            .unwrap_or(PlanStatus::Active),
-                    )
-                }
+                Derived::Plan => Kind::Plan,
                 Derived::HtmlRender(render) => Kind::HtmlRender(Arc::clone(render)),
                 Derived::Sent(text) => Kind::Sent(Arc::clone(text)),
                 Derived::Event => Kind::Event,

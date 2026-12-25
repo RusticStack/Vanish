@@ -390,10 +390,8 @@ pub(crate) fn question_card(item: &UserInput) -> Option<QuestionCard> {
                 .filter(|text| !text.is_empty())
                 .or(question.map(|question| &question.question));
             QuestionAnswer {
-                id: id.into(),
                 question: text.map(String::as_str).unwrap_or_default().into(),
                 answer: answer.into(),
-                attachments,
             }
         })
         .collect();
