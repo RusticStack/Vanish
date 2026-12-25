@@ -11,7 +11,6 @@ use vanish_setup::WorktreeSetups;
 use vanish_workflows::tasks::ScheduledTasks;
 use vanish_workspace::favicon::Favicons;
 use vanish_workspace::identity::RepositoryIdentities;
-use vanish_workspace::restore::Restorer;
 
 use super::source::GitHost;
 use crate::rpc::blocking;
@@ -19,7 +18,6 @@ use crate::rpc::blocking;
 pub(crate) struct ProjectsHost {
     pub(crate) identities: Arc<RepositoryIdentities>,
     pub(crate) favicons: Arc<Favicons>,
-    pub(crate) restorer: Arc<Restorer>,
     pub(crate) setups: WorktreeSetups,
     pub(crate) scheduled: ScheduledTasks,
     pub(crate) source: Arc<GitHost>,
@@ -48,10 +46,6 @@ impl Host for ProjectsHost {
             self.favicons.invalidate(root);
             self.identities.invalidate(root);
         }
-    }
-
-    fn is_managed_worktree(&self, path: &str) -> bool {
-        self.restorer.is_managed_worktree(path)
     }
 
     fn workspace_is_held(&self, thread: &ThreadId) -> bool {

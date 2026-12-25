@@ -51,8 +51,6 @@ pub trait Host: Send + Sync {
     fn enrich<'a>(&'a self, workspace_root: &'a str) -> BoxFuture<'a, Enrichment>;
     /// What [`enrich`](Self::enrich) answers for these folders may have changed.
     fn forget(&self, workspace_roots: &[&str]);
-    /// `Restorer::is_managed_worktree`. Blocks.
-    fn is_managed_worktree(&self, path: &str) -> bool;
     /// The thread's worktree is still being set up.
     fn workspace_is_held(&self, thread: &ThreadId) -> bool;
     /// Gives the scheduled tasks of these threads to `project`.

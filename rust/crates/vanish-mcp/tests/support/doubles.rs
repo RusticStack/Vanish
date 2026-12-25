@@ -282,10 +282,6 @@ impl vanish_projects::Host for Double {
 
     fn forget(&self, _workspace_roots: &[&str]) {}
 
-    fn is_managed_worktree(&self, _path: &str) -> bool {
-        false
-    }
-
     fn workspace_is_held(&self, _thread: &ThreadId) -> bool {
         false
     }

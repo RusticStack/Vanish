@@ -90,10 +90,6 @@ impl Host for Server {
 
     fn forget(&self, _: &[&str]) {}
 
-    fn is_managed_worktree(&self, path: &str) -> bool {
-        path.contains("worktrees")
-    }
-
     fn workspace_is_held(&self, thread: &ThreadId) -> bool {
         self.held.lock().unwrap().contains(thread)
     }
