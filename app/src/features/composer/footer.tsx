@@ -346,7 +346,7 @@ export function RoundButton(props: {
       tooltip={tooltip(props.hint, props.keys, "top")}
       testID="send"
       onPress={(event) => {
-        if (!props.disabled) props.onPress(event.modifiers.control || event.modifiers.platform);
+        if (!props.disabled) props.onPress(event.modifiers.control);
       }}
       onLongPress={onPhone() ? () => {
         if (props.disabled) return;

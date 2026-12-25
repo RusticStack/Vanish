@@ -11,34 +11,26 @@ import { TerminalPanel } from "../features/terminal";
 import { WorkflowRunPanel } from "../features/workflows";
 import { Button, DocumentTabs, fileIcon, Kbd, ListRow, Menu, toast, type MenuEntry } from "../ui";
 import type { PanelProps } from "./api";
-import { findThread } from "./client";
+import { findThread, type ChatRef } from "./client";
 import { followSide, SideThreadHeader } from "./family";
 import { command, registerCommands, runCommand } from "./commands";
 import { focusWithin, provideKeyContext } from "./keys/context";
 import { shortcutFor } from "./keys/engine";
 import { fullPath, openNewDiff } from "./files";
-import { route } from "./navigation";
 import { activateSurface, closeSurfaces, isUnsaved, keepSurface, moveSurface, openSurface, panel, panelChat, surfaceKinds, type Surface, type SurfaceKind } from "./panels";
 import { registerRegion } from "./regions";
 import { Reply } from "./Reply";
 import { Slot } from "./Slot";
 
-function SideChat(props: PanelProps) {
-  const chat = () => props.surface.chat ?? null;
-  const server = () => chat()?.server ?? props.chat?.server ?? "local";
-  const projectId = () => {
-    const shown = chat() ?? props.chat;
-    const at = route();
-    if (shown) return findThread(shown)?.projectId ?? null;
-    return at.name === "draft" ? at.projectId : null;
-  };
-  const side = followSide(chat);
+function SideChat(props: { chat: ChatRef; surface: string }) {
+  const projectId = () => findThread(props.chat)?.projectId ?? null;
+  const side = followSide(() => props.chat);
   const inside = focusWithin();
   return (
     <View class="min-h-0 flex-1" {...inside.handlers}>
-      <If when={chat()}>{(shown) => <SideThreadHeader chat={shown()} surface={props.surface.id} side={side} />}</If>
-      <Chat chat={chat()} server={server()} projectId={projectId()} embedded focused={inside.focused()} />
-      <Reply chat={chat()} server={server()} projectId={projectId()} embedded />
+      <SideThreadHeader chat={props.chat} surface={props.surface} side={side} />
+      <Chat chat={props.chat} server={props.chat.server} projectId={projectId()} embedded focused={inside.focused()} />
+      <Reply chat={props.chat} server={props.chat.server} projectId={projectId()} embedded />
     </View>
   );
 }
@@ -52,7 +44,7 @@ const bodies: Record<SurfaceKind, (props: PanelProps) => JSX.Element> = {
   diff: DiffPanel,
   device: DevicePanel,
   subagents: SubagentsPanel,
-  thread: SideChat,
+  thread: (props) => <If when={props.surface.chat}>{(chat) => <SideChat chat={chat()} surface={props.surface.id} />}</If>,
   "workflow-run": WorkflowRunPanel,
 };
 

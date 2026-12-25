@@ -31,8 +31,8 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("mod+shift+d", "terminal.splitVertical", "terminalFocus"),
     ("mod+n", "terminal.new", "terminalFocus"),
     ("mod+w", "terminal.close", "terminalFocus"),
-    ("ctrl+alt+[", "terminal.previous", "terminalFocus && !isMac"),
-    ("ctrl+alt+]", "terminal.next", "terminalFocus && !isMac"),
+    ("ctrl+alt+[", "terminal.previous", "terminalFocus"),
+    ("ctrl+alt+]", "terminal.next", "terminalFocus"),
     ("mod+w", "rightPanel.close", "!terminalFocus"),
     ("mod+shift+t", "view.reopenClosed", ""),
     ("mod+d", "diff.toggle", "!terminalFocus"),
@@ -88,7 +88,7 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     (
         "ctrl+enter",
         "thread.steerQueuedMessage",
-        "!terminalFocus && (!editableFocus || composerFocus) && (isMac || !composerFocus || composerEmpty)",
+        "!terminalFocus && (!editableFocus || composerFocus) && (!composerFocus || composerEmpty)",
     ),
     ("mod+n", "chat.new", "!terminalFocus"),
     ("mod+shift+o", "chat.new", "!terminalFocus"),
@@ -140,16 +140,8 @@ const USAGE_DEFAULTS: &[(&str, &str, &str)] = &[
     ("l", "usage.limits", "usagePageOpen"),
     ("mod+shift+1", "usage.period.day", "usagePageOpen"),
     ("mod+shift+2", "usage.period.week", "usagePageOpen"),
-    (
-        "mod+shift+3",
-        "usage.period.month",
-        "usagePageOpen && !isMac",
-    ),
-    (
-        "mod+shift+4",
-        "usage.period.quarter",
-        "usagePageOpen && !isMac",
-    ),
+    ("mod+shift+3", "usage.period.month", "usagePageOpen"),
+    ("mod+shift+4", "usage.period.quarter", "usagePageOpen"),
 ];
 
 fn default_specs() -> impl Iterator<Item = (String, String, Option<String>)> {
@@ -183,6 +175,23 @@ pub static DEFAULT_RULES: LazyLock<Vec<KeybindingRule>> = LazyLock::new(|| {
 
 pub static DEFAULT_RESOLVED: LazyLock<Vec<ResolvedKeybindingRule>> =
     LazyLock::new(|| compile_all(&DEFAULT_RULES));
+
+/// Version 0.1.0 wrote its defaults into the file with conditions about `isMac`, which is never so.
+/// Such an entry is the default of today.
+#[must_use]
+pub fn renewed(mut rule: KeybindingRule) -> KeybindingRule {
+    let when = rule.when.as_deref().unwrap_or_default();
+    let now = when.replace(" && !isMac", "").replace("isMac || ", "");
+    let is_default = |default: &KeybindingRule| {
+        default.key == rule.key
+            && default.command == rule.command
+            && default.when.as_deref() == Some(&*now)
+    };
+    if DEFAULT_RULES.iter().any(is_default) {
+        rule.when = Some(now);
+    }
+    rule
+}
 
 fn rule(key: &str, command: &str, when: Option<&str>) -> Option<KeybindingRule> {
     let mut value = json!({"key": key, "command": command});

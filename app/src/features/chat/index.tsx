@@ -156,7 +156,7 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
           const { control, alt, platform, altGraph } = event.modifiers;
           const types = event.key.length === 1 && !platform && (altGraph || (!control && !alt));
           if (types) focusRegion("composer", { text: event.key });
-          else if (event.key.toLowerCase() === "v" && (control || platform) && !alt) focusRegion("composer", "paste");
+          else if (event.key.toLowerCase() === "v" && control && !alt) focusRegion("composer", "paste");
         }}
         onSelectionChange={(event) => selected.selected.set(event.text ? event : null)}
       >

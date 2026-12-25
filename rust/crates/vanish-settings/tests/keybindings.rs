@@ -24,13 +24,36 @@ fn parse<T: serde::de::DeserializeOwned>(value: Value) -> T {
     serde_json::from_value(value).unwrap()
 }
 
+/// A recorded rule, or a condition in it, for a computer that is no Mac.
+fn without_mac(value: &mut Value) {
+    if let Some(when) = value["when"].as_str() {
+        value["when"] = when
+            .replace(" && !isMac", "")
+            .replace("isMac || ", "")
+            .into();
+    }
+    if value["right"]["node"]["name"] == "isMac" {
+        *value = value["left"].take();
+    } else if value["left"]["name"] == "isMac" {
+        *value = value["right"].take();
+    }
+    for part in ["whenAst", "left", "right"] {
+        if value.get(part).is_some() {
+            without_mac(&mut value[part]);
+        }
+    }
+}
+
 #[test]
 fn defaults_and_compiled_rules_match_the_recording() {
     let fixture = fixture();
-    // The recording has shortcuts for macOS too, which there is no Vanish for.
+    // The recording has shortcuts for macOS too, which there is no Vanish for, and the others say
+    // that they are not for it.
     let recorded = |name: &str, for_mac: fn(&Value) -> bool| {
         let mut rules = fixture[name].clone();
-        rules.as_array_mut().unwrap().retain(|rule| !for_mac(rule));
+        let list = rules.as_array_mut().unwrap();
+        list.retain(|rule| !for_mac(rule));
+        list.iter_mut().for_each(without_mac);
         rules
     };
     assert_eq!(
@@ -60,6 +83,43 @@ fn defaults_and_compiled_rules_match_the_recording() {
 
 fn upsert(value: Value) -> ServerUpsertKeybindingInput {
     parse(value)
+}
+
+/// Version 0.1.0 wrote its defaults with conditions about `isMac` into the file.
+#[test]
+fn a_file_that_names_the_mac_still_loads_and_its_defaults_are_defaults() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("keybindings.json");
+    let entries = json!([
+        {"key": "ctrl+alt+[", "command": "terminal.previous", "when": "terminalFocus && !isMac"},
+        {"key": "ctrl+enter", "command": "thread.steerQueuedMessage", "when": "!terminalFocus && (!editableFocus || composerFocus) && (isMac || !composerFocus || composerEmpty)"},
+        {"key": "mod+shift+3", "command": "usage.period.month", "when": "usagePageOpen && !isMac"},
+        {"key": "mod+y", "command": "chat.new", "when": "terminalFocus || isMac"},
+    ]);
+    std::fs::write(&path, entries.to_string()).unwrap();
+    let state = Keybindings::new(path.clone()).snapshot().unwrap();
+    assert!(state.issues.is_empty());
+    let conditions = |command: &str| -> Vec<String> {
+        let rules = serde_json::to_value(&state.keybindings).unwrap();
+        let own = rules.as_array().unwrap().iter();
+        own.filter(|rule| rule["command"] == command)
+            .map(|rule| rule["whenAst"].to_string())
+            .collect()
+    };
+    let named: Vec<&str> = [
+        "terminal.previous",
+        "thread.steerQueuedMessage",
+        "usage.period.month",
+    ]
+    .into_iter()
+    .filter(|command| {
+        conditions(command)
+            .iter()
+            .any(|when| when.contains("isMac"))
+    })
+    .collect();
+    assert!(named.is_empty(), "{named:?}");
+    assert!(conditions("chat.new")[0].contains("isMac"));
 }
 
 fn file(path: &std::path::Path) -> Vec<Value> {

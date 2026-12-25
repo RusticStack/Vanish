@@ -20,8 +20,6 @@ type KeyContext =
 
 const registry = scopedRegistry<() => boolean>();
 
-const fixed: Record<string, boolean> = { isDesktop: true, isMac: false };
-
 /** Provides a fact until the providing component goes away. */
 export function provideKeyContext(name: KeyContext, value: () => boolean, live?: () => boolean) {
   registry.add([[name, value]], live);
@@ -29,7 +27,7 @@ export function provideKeyContext(name: KeyContext, value: () => boolean, live?:
 
 /** Whether a fact holds now; unknown names are false. Reactive. */
 export function keyContext(name: string): boolean {
-  if (name in fixed) return fixed[name]!;
+  if (name === "isDesktop") return true;
   if (name === "editableFocus") return editableFocus();
   return registry.pick(name)?.() ?? false;
 }
