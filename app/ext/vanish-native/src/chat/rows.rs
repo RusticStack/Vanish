@@ -77,8 +77,6 @@ pub enum ChatIcon {
     CircleStop,
     #[prop(rename = "code-2")]
     Code,
-    #[prop(rename = "eraser")]
-    Eraser,
     #[prop(rename = "eye")]
     Eye,
     #[prop(rename = "git-fork")]
@@ -149,7 +147,6 @@ pub enum ChatAuthor {
 pub struct ChatFile {
     pub id: SharedString,
     pub name: SharedString,
-    pub mime: SharedString,
     pub kind: ChatFileKind,
     /// `1.2 MB`.
     pub size: SharedString,
@@ -167,8 +164,6 @@ pub struct ChatShot {
     pub icon: Option<SharedString>,
     /// What the window told screen readers.
     pub text: Option<SharedString>,
-    /// `text` is JSON: the window's elements.
-    pub tree: bool,
     /// The window told screen readers something.
     pub read: bool,
 }
@@ -1687,7 +1682,6 @@ pub(super) fn file(attachment: &impl Serialize) -> Option<ChatFile> {
     Some(ChatFile {
         id: shared(text("id")),
         name: shared(text("name")),
-        mime: shared(mime),
         kind: match mime.split('/').next() {
             Some("image") => ChatFileKind::Image,
             Some("video") => ChatFileKind::Video,
@@ -1724,7 +1718,6 @@ fn shot(source: &Value) -> Option<ChatShot> {
         icon: source.app_icon_data_url.as_ref().map(shared),
         read: told.is_some() || text.is_some(),
         text,
-        tree,
     })
 }
 

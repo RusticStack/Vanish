@@ -754,7 +754,6 @@ pub struct SideThread {
     pub row: FamilyRow,
     /// The chat it belongs to.
     pub parent: String,
-    pub parent_title: Option<String>,
     /// Somebody wrote in it.
     pub used: bool,
 }
@@ -798,7 +797,6 @@ fn side_thread(client: &Client, chat: &ChatKey, held: &RefCell<Belonging>) -> Op
     Some(SideThread {
         row: FamilyRow::new(&subject.row, &chat.server),
         parent: subject.parent.to_string(),
-        parent_title: subject.parent_title,
         used: subject.used,
     })
 }

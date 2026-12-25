@@ -35,8 +35,6 @@ pub struct ModelOption {
 pub struct ModelChoice {
     /// The account.
     pub instance_id: String,
-    /// The program behind it: `claude`, `codex` or `antigravity`.
-    pub provider: String,
     /// The account's name.
     pub account: String,
     /// What is saved.
@@ -74,17 +72,13 @@ fn read(client: &Client, at: &At, _: &()) -> Vec<ModelChoice> {
                     })
             })
         };
-        let provider = match account.driver {
-            Driver::Claude => "claude",
-            Driver::Codex => "codex",
-            Driver::Antigravity => "antigravity",
-            // It writes no titles.
-            Driver::Replay => continue,
-        };
+        // It writes no titles.
+        if account.driver == Driver::Replay {
+            continue;
+        }
         for model in account.models {
             all.push(ModelChoice {
                 instance_id: account.instance.clone(),
-                provider: provider.to_owned(),
                 account: account.label.clone(),
                 writes: writes(&model.slug),
                 model: model.slug,

@@ -1,7 +1,7 @@
 //! The one way live data reaches TSX. See README.md for how an area adds its own.
 //!
 //! `vanish-client` runs on its own thread and wakes the engine thread at most once per frame.
-//! There [`run`] takes what changed and asks each [`LiveValue`], [`LiveList`] and [`LiveText`]
+//! There [`run`] takes what changed and asks each [`LiveValue`] and [`LiveList`]
 //! it concerns to read its snapshot again; only what differs is posted to TSX. Nothing runs
 //! while nothing changes, and a part no screen listens to is not even read.
 
@@ -621,107 +621,6 @@ pub(crate) fn difference<R: PartialEq>(old: &Rows<R>, new: &Rows<R>) -> ListChan
     ListChange { splices, changed }
 }
 
-/// Text that mostly grows at its end.
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
-pub struct TextChange {
-    /// Everything from this UTF-16 offset on is replaced by `text`.
-    pub at: u32,
-    /// What is new.
-    pub text: String,
-}
-
-/// A text of the client's state that streams: TSX is given what was added, not the whole again.
-pub struct LiveText(Rc<Text>);
-
-struct Text {
-    touches: Touches,
-    read: Read<String>,
-    held: RefCell<Option<String>>,
-    stale: Cell<bool>,
-    listeners: Listeners<TextChange>,
-}
-
-impl LiveText {
-    pub fn new(
-        touches: impl Fn(&Changes) -> bool + 'static,
-        read: impl Fn(&Client) -> String + 'static,
-    ) -> Self {
-        Self(Rc::new(Text {
-            touches: Box::new(touches),
-            read: Box::new(read),
-            held: RefCell::new(None),
-            stale: Cell::new(false),
-            listeners: Listeners::default(),
-        }))
-    }
-
-    /// The whole text.
-    pub fn now(&self) -> String {
-        let part = &self.0;
-        let first = part.held.borrow().is_none();
-        if first || part.stale.replace(false) {
-            let Some(client) = client() else {
-                return String::new();
-            };
-            if first {
-                attach(Rc::downgrade(part) as Weak<dyn Part>);
-            }
-            let text = (part.read)(&client);
-            part.held.replace(Some(text));
-        }
-        part.held.borrow().clone().unwrap_or_default()
-    }
-
-    /// Calls `listener` with each later change until the returned function is called.
-    pub fn on_change(&self, listener: Callback<TextChange>) -> Stop {
-        self.now();
-        let id = self.0.listeners.add(listener);
-        let part = Rc::downgrade(&self.0);
-        Stop::new(move || {
-            if let Some(part) = part.upgrade() {
-                part.listeners.remove(id);
-            }
-        })
-    }
-}
-
-impl Part for Text {
-    fn changed(&self, client: &Client, changes: &Changes) {
-        if !(self.touches)(changes) {
-            return;
-        }
-        if self.listeners.is_empty() {
-            self.stale.set(true);
-            return;
-        }
-        let text = (self.read)(client);
-        let change = appended(self.held.borrow().as_deref().unwrap_or_default(), &text);
-        if let Some(change) = change {
-            self.listeners.post(&change);
-            self.held.replace(Some(text));
-        }
-    }
-}
-
-fn appended(old: &str, new: &str) -> Option<TextChange> {
-    if old == new {
-        return None;
-    }
-    let mut keep = old
-        .bytes()
-        .zip(new.bytes())
-        .take_while(|(a, b)| a == b)
-        .count();
-    while !old.is_char_boundary(keep) || !new.is_char_boundary(keep) {
-        keep -= 1;
-    }
-    let (kept, added) = new.split_at(keep);
-    Some(TextChange {
-        at: u32::try_from(kept.encode_utf16().count()).unwrap_or(u32::MAX),
-        text: added.to_owned(),
-    })
-}
-
 /// A subscription of the protocol, folded into a small state that TSX sees like a
 /// [`LiveValue`]. Dropping it unsubscribes.
 pub struct LiveFeed<S: 'static>(Rc<Folded<S>>);
@@ -882,17 +781,5 @@ mod tests {
         let change = difference(&rows(&["a", "b", "c"]), &new);
         assert!(change.splices.is_empty());
         assert_eq!(change.changed, vec![SharedString::from("b")]);
-    }
-
-    #[test]
-    fn text_that_grew_sends_the_end_and_counts_as_javascript_does() {
-        assert_eq!(appended("ab", "ab"), None);
-        let grown = appended("a😀", "a😀b").unwrap();
-        assert_eq!((grown.at, grown.text.as_str()), (3, "b"));
-        // Both start with the same three bytes; the character is replaced whole.
-        let replaced = appended("x😀", "x😁").unwrap();
-        assert_eq!((replaced.at, replaced.text.as_str()), (1, "😁"));
-        let shorter = appended("hello", "help").unwrap();
-        assert_eq!((shorter.at, shorter.text.as_str()), (3, "p"));
     }
 }

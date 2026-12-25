@@ -17,8 +17,6 @@ use crate::live;
 
 /// How the server says it; the folder follows.
 const GONE: &str = "This thread's workspace folder no longer exists or is not a directory: ";
-/// What older servers added.
-const RESTORE: &str = ". Restore the folder at this path before retrying.";
 
 /// A chat whose last turn did not find its folder.
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -34,8 +32,7 @@ pub struct ChatMissingFolder {
 
 /// The folder that a message says is gone.
 pub fn named(said: &str) -> Option<&str> {
-    let path = said.strip_prefix(GONE)?;
-    Some(path.strip_suffix(RESTORE).unwrap_or(path))
+    said.strip_prefix(GONE)
 }
 
 /// The folder of a chat, when the agent last failed because it is gone. A chat that got another
@@ -97,7 +94,6 @@ mod tests {
     #[test]
     fn a_message_names_the_folder_that_is_gone() {
         assert_eq!(named(&format!("{GONE}/w/orchard")), Some("/w/orchard"));
-        assert_eq!(named(&format!("{GONE}C:\\w{RESTORE}")), Some("C:\\w"));
         assert_eq!(named("The model is busy."), None);
     }
 }

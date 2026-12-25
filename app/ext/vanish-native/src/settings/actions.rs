@@ -135,8 +135,6 @@ pub enum ActionField {
     Command,
     /// The page it serves.
     Preview,
-    /// The shortcut.
-    Keys,
 }
 
 /// What is wrong in the editor.

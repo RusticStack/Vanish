@@ -11,8 +11,6 @@ use vanish_client::{CommandError, ServerKey};
 
 use crate::live;
 
-/// The invented answer that never comes.
-pub const SILENCE: &str = "silence";
 const REASON: char = '\u{1f}';
 
 /// An invented refusal with the reason a server would name.
@@ -66,8 +64,5 @@ where
         .iter()
         .find_map(|answer| answer(method, &input))
         .unwrap_or_else(|| Err(format!("The invented project has no {method}.")));
-    if answer.as_ref().is_err_and(|why| why == SILENCE) {
-        std::future::pending::<()>().await;
-    }
     serde_json::from_value(answer.map_err(|why| refused(&why))?).map_err(unreadable)
 }

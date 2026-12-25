@@ -12,7 +12,7 @@ use vanish_client::files::notebook::{self, Notebook};
 use vanish_client::files::table::Table;
 use vanish_client::files::viewer::{self, Viewer};
 use vanish_client::files::wire::{self, Failure};
-use vanish_client::files::{paths, picture, text};
+use vanish_client::files::{picture, text};
 
 use super::touched::{self, Touch};
 use super::{ATTACHED, Wanted, shared, small};
@@ -159,8 +159,6 @@ impl From<&notebook::Cell> for NotebookCell {
 pub struct FileState {
     pub phase: FilePhase,
     pub kind: FileKind,
-    /// The whole path.
-    pub path: SharedString,
     pub bytes: f64,
     pub lines: u32,
     /// Why it could not be loaded.
@@ -423,7 +421,6 @@ impl Shared {
             } else {
                 self.viewer.into()
             },
-            path: shared(paths::within(&self.folder, &self.path)),
             #[expect(clippy::cast_precision_loss, reason = "no file has that many bytes")]
             bytes: disk.bytes as f64,
             lines: small(self.lines.get()),

@@ -292,7 +292,6 @@ pub struct BrowserDownload {
     /// For `Browser.saveFile`.
     pub id: String,
     pub name: String,
-    pub bytes: f64,
 }
 
 /// The props of [`BrowserPageView`].
@@ -693,13 +692,8 @@ impl View {
                 })
             }
             TabEvent::Popup(tab) => BrowserPageViewEvent::Popup(tab),
-            #[expect(clippy::cast_precision_loss, reason = "exact up to 9 petabytes")]
-            TabEvent::Downloaded { id, name, bytes } => {
-                BrowserPageViewEvent::Download(BrowserDownload {
-                    id,
-                    name,
-                    bytes: bytes as f64,
-                })
+            TabEvent::Downloaded { id, name, .. } => {
+                BrowserPageViewEvent::Download(BrowserDownload { id, name })
             }
             TabEvent::Noted(note) => BrowserPageViewEvent::Note(finished(&note)),
             TabEvent::Shot(picture) => match STANDARD.decode(picture) {

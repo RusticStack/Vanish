@@ -85,7 +85,6 @@ pub struct ChatTask {
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ChatWatched {
     pub number: f64,
-    pub repository: SharedString,
     pub title: SharedString,
     pub state: ChatPullState,
     pub head: SharedString,
@@ -187,7 +186,6 @@ pub(super) fn watched(link: &ThreadPullRequestLink) -> Option<ChatWatched> {
     let flat = |value: Option<String>| value.filter(|_| is_open).map(shared);
     Some(ChatWatched {
         number: number(link.number),
-        repository: shared(&link.repository),
         title: shared(&now.title),
         state: match now.state {
             PullRequestState::Open if now.is_draft => ChatPullState::Draft,

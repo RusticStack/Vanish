@@ -32,13 +32,11 @@ pub async fn locate(
         return Ok(Some(Located {
             path: shared(path),
             folder: list(server, path, "").await.is_ok(),
-            outside: true,
         }));
     };
     let here = |path: &str, folder: bool| Located {
         path: shared(path),
         folder,
-        outside: false,
     };
     if inside.is_empty() {
         return Ok(Some(here("", true)));
@@ -59,7 +57,6 @@ pub async fn locate(
         None => Located {
             path: shared(whole),
             folder: false,
-            outside: true,
         },
     };
     let mut found = vec![own];

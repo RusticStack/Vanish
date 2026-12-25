@@ -21,8 +21,7 @@ use vanish_client::contracts::{
     ProviderInstallStatePhase as Installing, ProviderInstanceId, ProviderSetupInput, ServerConfig,
     ServerProvider, ServerProviderAuthStatus as Auth, ServerProviderState as State,
     ServerProviderUsageLimits, ServerProviderUsageLimitsUnavailableReason as Unavailable,
-    ServerRefreshProvidersInput, ServerSettingsFullWire, ServerUpdateSettingsInput,
-    UsageLimitWindowKind as Window, lit, methods,
+    ServerRefreshProvidersInput, ServerSettingsFullWire, ServerUpdateSettingsInput, lit, methods,
 };
 use vanish_client::{Client, FeedEvent, ServerKey};
 
@@ -63,20 +62,10 @@ pub struct AccountModel {
     pub notes: Vec<String>,
 }
 
-/// How long a limit lasts.
-#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
-pub enum LimitKind {
-    Session,
-    Weekly,
-    Monthly,
-    Other,
-}
-
 /// One limit of a plan.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct LimitWindow {
     pub id: String,
-    pub kind: LimitKind,
     pub label: String,
     /// From 0 to 100.
     pub used_percent: f64,
@@ -95,8 +84,6 @@ pub enum NoLimits {
 /// The limits as far as the vendor's program reports them.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct AccountLimits {
-    /// Epoch milliseconds.
-    pub checked_at: f64,
     pub windows: Vec<LimitWindow>,
     /// The user has not allowed reading what the limits need.
     pub needs_usage_access: bool,
@@ -340,18 +327,11 @@ fn model(model: rules::Model) -> AccountModel {
 fn limits(limits: &ServerProviderUsageLimits) -> AccountLimits {
     let unavailable = limits.unavailable.as_ref();
     AccountLimits {
-        checked_at: millis(&limits.checked_at).unwrap_or_default(),
         windows: limits
             .windows
             .iter()
             .map(|window| LimitWindow {
                 id: window.id.clone(),
-                kind: match window.kind {
-                    Window::Session => LimitKind::Session,
-                    Window::Weekly => LimitKind::Weekly,
-                    Window::Monthly => LimitKind::Monthly,
-                    Window::Other => LimitKind::Other,
-                },
                 label: window.label.clone(),
                 used_percent: window.used_percent,
                 resets_at: window.resets_at.as_deref().and_then(millis),
@@ -890,7 +870,6 @@ pub enum InstallPhase {
     #[default]
     Idle,
     Downloading,
-    Extracting,
     Verifying,
     Failed,
 }
@@ -901,24 +880,18 @@ pub struct InstallState {
     pub phase: InstallPhase,
     /// Names the running installation in the commands.
     pub operation: Option<String>,
-    pub downloaded_bytes: f64,
-    pub total_bytes: Option<f64>,
     pub message: Option<String>,
 }
 
-#[allow(clippy::cast_precision_loss)]
 fn installing(state: ProviderInstallState) -> InstallState {
     InstallState {
         phase: match state.phase {
             Installing::Idle | Installing::Succeeded | Installing::Cancelled => InstallPhase::Idle,
-            Installing::Downloading => InstallPhase::Downloading,
-            Installing::Extracting => InstallPhase::Extracting,
+            Installing::Downloading | Installing::Extracting => InstallPhase::Downloading,
             Installing::Verifying => InstallPhase::Verifying,
             Installing::Failed => InstallPhase::Failed,
         },
         operation: state.operation_id,
-        downloaded_bytes: state.downloaded_bytes as f64,
-        total_bytes: state.total_bytes.map(|bytes| bytes as f64),
         message: state.message,
     }
 }

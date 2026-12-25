@@ -6,7 +6,7 @@ What the TSX of the app gets from Rust. `vanish-client` holds the state of every
 
 1. The client applies what a server sent and, at most once per 16 ms, wakes NSH's thread.
 2. `live::run` takes the set of changes (which chats, which connections, not their content) and asks every part it concerns to read its snapshot again. A part nobody listens to is only marked, not read.
-3. A part compares with what TSX has and posts the difference: a value, the splices of a list, the new end of a text.
+3. A part compares with what TSX has and posts the difference: a value or the splices of a list.
 4. `src/shell/live.ts` turns that into signals. Only what reads a changed signal is drawn.
 
 While nothing changes, nothing runs. TSX never sees JSON and keeps no copy.
@@ -110,10 +110,6 @@ impl Terminals {
     // now() and on_change() as above
 }
 ```
-
-### A text that streams
-
-`LiveText` posts only what was added, `liveText(source)` puts it together. The reply of a chat has its own way, `chat.rs`.
 
 ### Anything else
 

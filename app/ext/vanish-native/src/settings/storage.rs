@@ -3,25 +3,13 @@
 use nsh_core::prelude::*;
 use vanish_client::FeedEvent;
 use vanish_client::contracts::{
-    DateTimeUtc, Empty, StorageCleanupReport, StorageCleanupReportEntryKind as ReportKind,
-    StorageCleanupReportEntryOutcome as ReportOutcome, methods,
+    DateTimeUtc, Empty, StorageCleanupReport, StorageCleanupReportEntryOutcome as ReportOutcome,
+    methods,
 };
 use vanish_client::settings::storage;
 
 use super::area::{self, Area, At};
 use crate::live;
-
-/// What was cleaned up.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
-pub enum CleanupKind {
-    /// The folder of a thread.
-    #[default]
-    Worktree,
-    /// Pictures and recordings of the browser.
-    BrowserArtifacts,
-    /// Old log files.
-    Logs,
-}
 
 /// What became of it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
@@ -40,8 +28,6 @@ pub enum CleanupOutcome {
 pub struct CleanupEntry {
     /// Names it in the list.
     pub key: String,
-    /// What it is.
-    pub kind: CleanupKind,
     /// What became of it.
     pub outcome: CleanupOutcome,
     /// Its name.
@@ -102,11 +88,6 @@ impl From<&StorageCleanupReport> for CleanupRun {
             entries: entries
                 .map(|(index, entry)| CleanupEntry {
                     key: index.to_string(),
-                    kind: match entry.kind {
-                        ReportKind::Worktree => CleanupKind::Worktree,
-                        ReportKind::BrowserArtifacts => CleanupKind::BrowserArtifacts,
-                        ReportKind::Logs => CleanupKind::Logs,
-                    },
                     outcome: match entry.outcome {
                         ReportOutcome::Removed => CleanupOutcome::Removed,
                         ReportOutcome::Kept => CleanupOutcome::Kept,

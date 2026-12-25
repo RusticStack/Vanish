@@ -87,23 +87,12 @@ impl ChatFileLink {
 }
 
 /// The environment and the id of the chat that a link names, as agents write them:
-/// `vanish-thread://v2/environment/thread`. Older ones name no environment.
-pub(super) fn thread(url: &str) -> Option<(Option<String>, String)> {
-    let (scheme, rest) = url.split_once("://")?;
-    if scheme != "vanish-thread" {
-        return None;
-    }
-    let (version, path) = rest.split_once('/')?;
-    let (environment, thread) = match version {
-        "v1" => (None, path),
-        "v2" => {
-            let (environment, thread) = path.split_once('/')?;
-            (Some(decoded(environment)), thread)
-        }
-        _ => return None,
-    };
+/// `vanish-thread://v2/environment/thread`.
+pub(super) fn thread(url: &str) -> Option<(String, String)> {
+    let path = url.strip_prefix("vanish-thread://v2/")?;
+    let (environment, thread) = path.split_once('/')?;
     let whole = !thread.is_empty() && !thread.contains('/');
-    whole.then(|| (environment, decoded(thread)))
+    whole.then(|| (decoded(environment), decoded(thread)))
 }
 
 pub(super) fn has_drive(text: &str) -> bool {

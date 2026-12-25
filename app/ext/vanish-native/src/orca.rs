@@ -28,7 +28,6 @@ pub struct OrcaAccount {
     pub needs_sign_in: bool,
     /// Its folder is in Orca's data: with that folder the account is gone too.
     pub in_orca_folder: bool,
-    pub selected: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -47,7 +46,6 @@ pub struct OrcaProject {
     pub key: String,
     pub name: String,
     pub path: String,
-    pub git: bool,
     pub hidden: bool,
     /// Not a project in Orca: a folder chats were held in.
     pub from_chats: bool,
@@ -112,7 +110,6 @@ impl From<contracts::OrcaScan> for OrcaFinding {
                     organization: account.organization,
                     needs_sign_in: account.needs_sign_in,
                     in_orca_folder: account.in_orca_folder,
-                    selected: account.selected,
                 })
                 .collect(),
             servers: scan
@@ -134,7 +131,6 @@ impl From<contracts::OrcaScan> for OrcaFinding {
                     key: project.key,
                     name: project.name,
                     path: project.path,
-                    git: project.git,
                     hidden: project.hidden,
                     from_chats: project.from_chats,
                     missing: project.missing,
@@ -221,9 +217,6 @@ pub struct OrcaPick {
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct OrcaPicks {
     pub items: Vec<OrcaPick>,
-    pub hidden_projects: bool,
-    pub history_only: bool,
-    pub copy_open_chats: bool,
 }
 
 impl From<OrcaPicks> for contracts::OrcaChoices {
@@ -241,9 +234,7 @@ impl From<OrcaPicks> for contracts::OrcaChoices {
                     (pick.key, choice)
                 })
                 .collect(),
-            hidden_projects: picks.hidden_projects,
-            history_only: picks.history_only,
-            copy_open_chats: picks.copy_open_chats,
+            ..Self::default()
         }
     }
 }
