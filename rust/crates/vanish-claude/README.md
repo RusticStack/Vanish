@@ -42,25 +42,20 @@ on the Claude Agent SDK." (https://code.claude.com/docs/en/agent-sdk/overview, r
 - Flow control per session: 1 MiB in flight. The SDK queues the CLI's output without bound whether
   it is read or not, so the worker drains it into a 32 MiB backlog and ends a session that exceeds
   it. Asks, results, cancels and the end of a session are never held back.
-- Sessions: new, resume (also at a message), fork, continue, interrupt, steer, the SDK's public
-  controls, permissions, questions, plans, elicitation, dialogs, hooks, in-process MCP servers.
+- Sessions: new, resume (also at a message), fork, interrupt, steer, the SDK's public controls,
+  permissions, questions, plans, elicitation, dialogs, hooks.
 - Events: text, thinking, tool calls with MCP display names, subagents (model, effort, resumed
-  after a restart), workflow progress, background tasks, todos, context use, limits (naming the
-  model), compaction, retries, notices, end of turn. Unknown messages are reported.
-- A CLI that leaves a request unanswered for 10 minutes; why auto mode is off; commands, skills,
-  plugins, models and agents (`Claude::catalog`).
-- Accounts: one folder each (`CLAUDE_CONFIG_DIR`), or an API key. Sign-in (here or on another
-  device), sign-out and status through `claude auth`.
+  after a restart), workflow progress, background tasks, todos, limits, compaction, retries,
+  notices, end of turn. Unknown messages are reported.
+- A CLI that leaves a request unanswered for 10 minutes; why auto mode is off.
+- Accounts: one folder each (`CLAUDE_CONFIG_DIR`). Sign-in with the code its page shows, sign-out
+  and status through `claude auth`.
 - Attachments within one request's limits, freed by compaction; finding `claude` on Windows.
 
 ## Private files read (`src/transcripts.rs` only; never login files)
 
-- `<config>/projects/**/*.jsonl`, for usage history: `type`, `timestamp`, `requestId`, `sessionId`,
-  `costUSD`, `message.id`, `message.model`, `message.usage.{input_tokens, output_tokens,
-  cache_read_input_tokens, cache_creation_input_tokens, output_tokens_details.thinking_tokens,
-  cache_creation.ephemeral_1h_input_tokens, speed, iterations}`.
-- `<config>/projects/*/<session>/subagents/agent-<task>.jsonl`, for a subagent's effort: `type`,
-  `isMeta`, `isApiErrorMessage`, `effort`.
+`<config>/projects/*/<session>/subagents/agent-<task>.jsonl`, for a subagent's effort: `type`,
+`isMeta`, `isApiErrorMessage`, `effort`.
 
 `src/modes.rs` also reads `<config>/remote-settings.json`.
 
@@ -76,7 +71,7 @@ The SDK's private control requests and hidden `getSettings` are not used:
 
 Also:
 
-- Usage limits are only what Claude Code reports; no reset credits, no CLIProxyAPI.
+- Usage limits are only what Claude Code reports; no reset credits.
 - Workflow members' own transcripts are not followed: no member replies or effort.
 - A hung CLI is closed without trying an interrupt first. The next message resumes.
 - Attachments sent while a turn runs are not counted again after a compaction.

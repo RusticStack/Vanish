@@ -49,8 +49,6 @@ pub enum Event {
     /// The `usage` object of the main agent's request that streams now; `start` marks a new
     /// request.
     Usage { usage: Value, start: bool },
-    /// What became of a prompt or steer sent with a `uuid`: the program started on it, or
-    /// dropped it unread. `before_result` when it said so before the turn's result.
     /// The result that follows ends a turn something else began; a sent prompt is still to be
     /// answered.
     OtherTurn,
@@ -67,6 +65,8 @@ pub enum Event {
     Session { id: String },
     /// The `Stop` hooks blocked too often, so the turn ends without their last check.
     StopHookGaveUp,
+    /// What became of a prompt or steer sent with a `uuid`: the program started on it, or
+    /// dropped it unread. `before_result` when it said so before the turn's result.
     PromptState {
         uuid: String,
         read: bool,
@@ -98,14 +98,12 @@ pub enum Event {
     },
     /// A message for the user that is not part of the reply.
     Notice { id: String, message: String },
-    /// The CLI is retrying an API request.
     Retry {
         attempt: u32,
         max_attempts: u32,
         delay_ms: u64,
         failure: Failure,
     },
-    /// The turn is over.
     TurnEnd {
         status: Status,
         failure: Option<Failure>,
@@ -268,7 +266,6 @@ pub struct Subagent {
     pub status: Status,
     pub model: Option<String>,
     pub effort: Option<String>,
-    /// Set for a workflow.
     pub workflow: Option<Workflow>,
 }
 

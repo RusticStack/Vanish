@@ -88,11 +88,9 @@ enum Pending {
     Other,
 }
 
-/// The user's answer to a [`PermissionRequest`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
     Allow,
-    /// Allow and stop asking for this session.
     AllowForSession,
     Deny {
         feedback: Option<String>,

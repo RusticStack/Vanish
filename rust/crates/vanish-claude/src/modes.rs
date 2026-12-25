@@ -100,10 +100,6 @@ fn availability(resolved: &Value, remote: &Value, flag: &Value) -> ModeAvailabil
 impl Claude {
     /// What the settings of `account` and of the project in `cwd` allow. `settings` are the
     /// flag settings a session would get.
-    ///
-    /// # Errors
-    ///
-    /// When the worker or the SDK fails.
     pub async fn mode_availability(
         &self,
         account: &Account,

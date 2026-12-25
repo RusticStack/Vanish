@@ -142,10 +142,6 @@ impl std::fmt::Debug for Out {
 
 impl Claude {
     /// Starts a `claude` session in the worker, starting the worker if needed.
-    ///
-    /// # Errors
-    ///
-    /// When the worker cannot be started.
     pub async fn open(&self, options: SessionOptions) -> Result<Session, SessionError> {
         let translator = Translator::new(&options);
         let link = self
@@ -234,10 +230,6 @@ impl Session {
     }
 
     /// Sends a user message built with [`crate::message::UserMessage`].
-    ///
-    /// # Errors
-    ///
-    /// When the session has ended.
     pub async fn send(&mut self, message: Value) -> Result<(), SessionError> {
         self.translator.prompted(&message);
         if !self.heard && self.start_by.is_none() {
@@ -248,10 +240,6 @@ impl Session {
     }
 
     /// Ends the input: the CLI finishes its work and exits.
-    ///
-    /// # Errors
-    ///
-    /// When the session has ended.
     pub async fn end_input(&mut self) -> Result<(), SessionError> {
         self.write(json!({ "op": "end" })).await
     }
@@ -457,7 +445,6 @@ impl Session {
             .closed(Some(message.to_owned()), &mut self.out);
     }
 
-    /// Ends the session in the worker.
     fn close(&mut self) {
         let Some(link) = self.link.take() else {
             return;

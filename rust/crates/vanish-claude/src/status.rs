@@ -74,10 +74,6 @@ impl ProbeOptions {
 
 impl Claude {
     /// Starts the user's `claude` to ask it about itself.
-    ///
-    /// # Errors
-    ///
-    /// When the worker cannot be started.
     pub async fn probe(&self, options: &ProbeOptions) -> Result<Probe, HostError> {
         let open = json!({ "op": "open", "options": options.to_sdk() });
         let link = self.attach(open).await?;

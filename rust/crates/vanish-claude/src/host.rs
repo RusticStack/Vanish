@@ -32,10 +32,9 @@ const STDERR_TAIL_BYTES: usize = 4 * 1024;
 const CHILDREN_END_WITHIN: Duration = Duration::from_secs(2);
 const CALL_TIMEOUT: Duration = Duration::from_secs(90);
 
-/// How to start the worker.
 #[derive(Debug, Clone)]
 pub struct WorkerConfig {
-    /// The JavaScript runtime: `node` or `bun`.
+    /// The JavaScript runtime, `node`.
     pub runtime: PathBuf,
     /// Arguments before the script.
     pub runtime_args: Vec<OsString>,
@@ -242,7 +241,6 @@ impl Claude {
         }
     }
 
-    /// Whether a worker process is currently running.
     pub async fn is_running(&self) -> bool {
         self.inner
             .worker
