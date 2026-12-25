@@ -40,7 +40,7 @@ const idOf = (instance: ProviderInstance, model: Model) => `${instance.instanceI
 
 /** Lower is better; null does not match. */
 function score(words: readonly string[], row: Row): number | null {
-  const fields = [row.model.name, row.model.subProvider ?? "", row.instance.label, row.model.slug].map((field) => field.toLowerCase());
+  const fields = [row.model.name, row.instance.label, row.model.slug].map((field) => field.toLowerCase());
   let sum = 0;
   for (const word of words) {
     const slot = fields.findIndex((field) => field.includes(word));
@@ -345,7 +345,6 @@ export function ModelPicker(props: {
                   <ProviderMark instance={row().instance} size="md" />
                   <Text class={cx("min-w-0 shrink truncate text-popover-foreground", onPhone() ? "text-base" : "text-sm")}>{row().model.name}</Text>
                   <If when={isChosen(row())}><Icon name="check" size="sm" tone="foreground" /></If>
-                  <If when={row().model.subProvider}><Text class="shrink truncate text-xs text-muted-foreground">{row().model.subProvider}</Text></If>
                   <If when={row().model.isNew}><Badge label="New" variant="info" size="sm" class="self-center" /></If>
                   <View class="flex-1" />
                   <If when={onPhone() || isFavorite(row()) || index() === at()}>

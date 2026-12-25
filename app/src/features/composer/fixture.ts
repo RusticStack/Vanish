@@ -55,7 +55,6 @@ const contextSize: ModelOption = {
 const model = (slug: string, name: string, options: ModelOption[], rest: Partial<Model> = {}): Model => ({
   slug,
   name,
-  subProvider: null,
   isNew: false,
   isLegacy: false,
   options,

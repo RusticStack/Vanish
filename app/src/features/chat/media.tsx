@@ -1,7 +1,7 @@
 // Pictures the agent looked at, and pages of its own that Vanish does not draw.
 import { Text, View } from "nsh";
 import type { ChatImages, ChatViewedImage } from "vanish-native";
-import { Button, type IconName } from "../../ui";
+import { Button } from "../../ui";
 import type { Asset } from "./assets";
 import { Picture } from "./images";
 import { LineIcon } from "./parts";
@@ -34,11 +34,11 @@ export function Images(props: { view: ChatView; images: ChatImages }) {
   );
 }
 
-/** Stands where the agent showed a page or an app inside the chat. */
-export const Leftover = (props: { icon: IconName; label: string; action?: string; onPress?: () => void }) => (
+/** Stands where the agent showed a page inside the chat. */
+export const Leftover = (props: { label: string; onPress: () => void }) => (
   <View class="min-h-6 w-full select-none flex-row items-center gap-1.5 px-0.5 py-0.5">
-    <LineIcon name={props.icon} />
+    <LineIcon name="globe" />
     <Text class="min-w-0 shrink truncate text-sm text-muted-foreground">{props.label}</Text>
-    <If when={props.action}>{(action) => <Button variant="ghost-muted" size="xs" trailingIcon="external-link" label={action()} onPress={() => props.onPress?.()} />}</If>
+    <Button variant="ghost-muted" size="xs" trailingIcon="external-link" label="Open" onPress={props.onPress} />
   </View>
 );

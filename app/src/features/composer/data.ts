@@ -34,7 +34,6 @@ export interface Model {
   slug: string;
   name: string;
   /** The vendor behind a model that a provider resells. */
-  subProvider: string | null;
   isNew: boolean;
   isLegacy: boolean;
   options: readonly ModelOption[];

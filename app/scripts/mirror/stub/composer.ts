@@ -70,7 +70,6 @@ interface ComposerModelOption {
 interface ComposerModel {
   slug: string;
   name: string;
-  subProvider?: string | null;
   isNew: boolean;
   isLegacy: boolean;
   options: (ComposerModelOption)[];

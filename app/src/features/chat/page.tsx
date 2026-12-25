@@ -20,7 +20,7 @@ export function Page(props: { view: ChatView; page: ChatPage }) {
     { label: "Open in Vanish", icon: "globe", onSelect: open },
     { label: "Open in your browser", icon: "external-link", onSelect: outside },
   ];
-  const line = () => <Leftover icon="globe" label={props.page.title} action="Open" onPress={open} />;
+  const line = () => <Leftover label={props.page.title} onPress={open} />;
   return (
     <If when={props.page.pictures.length > 0} else={line()}>
       <Shown view={view} page={props.page} items={items} else={line()} onPress={open} />
