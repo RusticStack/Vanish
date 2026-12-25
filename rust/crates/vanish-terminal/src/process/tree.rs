@@ -51,20 +51,18 @@ impl ProcessTree {
     fn start(command: &mut Command, dies_with_us: bool) -> io::Result<TreeChild> {
         #[cfg(windows)]
         {
-            const CREATE_SUSPENDED: u32 = 0x4;
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             let job = crate::sys::Job::new()?;
             if dies_with_us {
                 job.kill_on_close(true)?;
             }
-            // Suspended, so that nothing can be started before the child is in the job.
-            command.creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW);
+            // Not suspended until it is in the job: when this process dies meanwhile, it would stay
+            // like that for ever. What it starts before it is in the job, `end_early` finds.
+            command.creation_flags(CREATE_NO_WINDOW);
             let mut child = command.spawn()?;
-            let joined = match (child.raw_handle(), child.id()) {
-                (Some(handle), Some(pid)) => job
-                    .assign(handle)
-                    .and_then(|()| crate::sys::resume(handle, pid)),
-                _ => Err(io::Error::other("the process exited before it started")),
+            let joined = match child.raw_handle() {
+                Some(handle) => job.assign(handle),
+                None => Err(io::Error::other("the process exited before it started")),
             };
             if let Err(error) = joined {
                 let _ = child.start_kill();
@@ -123,15 +121,29 @@ impl ProcessTree {
         #[cfg(windows)]
         let _ = FORCE_KILL_AFTER;
         self.kill();
+        #[cfg(windows)]
+        let early = end_early(child);
         let gone = async {
             let _ = child.wait().await;
             #[cfg(windows)]
-            while !self.job.pids().is_empty() {
+            while !(self.job.pids().is_empty() && early.iter().all(crate::sys::Known::is_gone)) {
                 tokio::time::sleep(GONE_EVERY).await;
             }
         };
         let _ = tokio::time::timeout(RELEASE_AFTER, gone).await;
     }
+}
+
+/// Ends what the child, just ended with its job, had started before it was in the job. A child that
+/// ended by itself has nobody left who knows its id for sure, and is left out.
+#[cfg(windows)]
+fn end_early(child: &Child) -> Vec<crate::sys::Known> {
+    let Some(program) = child.id() else {
+        return Vec::new();
+    };
+    crate::sys::end_children(program)
+        .inspect_err(|error| tracing::debug!(%error, program, "failed to look for early children"))
+        .unwrap_or_default()
 }
 
 #[cfg(windows)]
@@ -205,6 +217,8 @@ impl OwnedChild {
     pub async fn kill(&mut self) {
         if let Some(tree) = &self.tree {
             tree.kill();
+            #[cfg(windows)]
+            end_early(&self.child);
         }
         let _ = tokio::time::timeout(RELEASE_AFTER, self.child.wait()).await;
     }
@@ -219,6 +233,8 @@ impl Drop for OwnedChild {
     fn drop(&mut self) {
         if let Some(tree) = &self.tree {
             tree.kill();
+            #[cfg(windows)]
+            end_early(&self.child);
         }
     }
 }
@@ -296,6 +312,30 @@ mod tests {
         assert!(pids.len() > 1, "{pids:?}");
         drop(shell);
         assert!(members.pids().is_empty());
+    }
+
+    #[tokio::test]
+    async fn what_was_started_before_the_job_was_there_ends_as_well() {
+        use tokio::io::AsyncBufReadExt;
+        let mut command = Command::new("cmd.exe");
+        command
+            .args(["/d", "/c", "ping", "-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::piped());
+        let mut child = command.spawn().unwrap();
+        // Only ping writes, so it runs once there is a line.
+        let mut lines = tokio::io::BufReader::new(child.stdout.take().unwrap()).lines();
+        lines.next_line().await.unwrap();
+        let program = child.id().unwrap();
+        let table = crate::sys::process_table().unwrap();
+        let (early, _, _) = table.iter().find(|(_, of, _)| *of == program).unwrap();
+
+        let job = crate::sys::Job::new().unwrap();
+        job.assign(child.raw_handle().unwrap()).unwrap();
+        let tree = ProcessTree { job: Arc::new(job) };
+        assert!(!tree.job.pids().contains(early), "ping came before the job");
+        tree.end(&mut child).await;
+        let left = crate::sys::process_table().unwrap();
+        assert!(!left.iter().any(|(pid, _, _)| pid == early));
     }
 
     #[tokio::test]
