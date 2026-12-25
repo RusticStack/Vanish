@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use unicode_normalization::UnicodeNormalization;
-use vanish_contracts::{ProjectId, ProjectScript, ThreadId};
+use vanish_contracts::{ProjectId, ThreadId};
 
 use crate::git::{Git, GitRequest};
 use crate::paths;
@@ -56,12 +56,7 @@ pub trait ProjectHost: Send + Sync {
     /// The one project titled "No project" at `root`, made if absent. A new one gets the
     /// lucide icon `message-square-dashed` in gray.
     fn scratch_project(&self, root: &str) -> Result<ProjectId, String>;
-    fn create_project(
-        &self,
-        title: &str,
-        root: &str,
-        scripts: Option<&[ProjectScript]>,
-    ) -> Result<ProjectId, CreateFailure>;
+    fn create_project(&self, title: &str, root: &str) -> Result<ProjectId, CreateFailure>;
     /// `git commit --message "Initial commit"` in `folder`; the error is its stderr.
     fn initial_commit(&self, folder: &str) -> Result<(), String>;
 }
@@ -453,11 +448,7 @@ impl ManagedFolders {
 
     /// A new project as a committed repository. A failed creation removes its folder unless
     /// a project owns it.
-    pub fn create_named_project(
-        &self,
-        name: &str,
-        scripts: Option<&[ProjectScript]>,
-    ) -> Result<NamedProject, ManagedError> {
+    pub fn create_named_project(&self, name: &str) -> Result<NamedProject, ManagedError> {
         let root = self.named_projects_root();
         let cannot = |cause: String| ManagedError::NamedFolder { cause };
         fs::create_dir_all(&root).map_err(|e| cannot(e.to_string()))?;
@@ -480,7 +471,7 @@ impl ManagedFolders {
         let commit_error = self
             .scaffold(&folder, name)
             .inspect_err(|_| remove(&folder))?;
-        match self.host.create_project(name, &folder, scripts) {
+        match self.host.create_project(name, &folder) {
             Ok(project_id) => Ok(NamedProject {
                 project_id,
                 workspace_root: folder,

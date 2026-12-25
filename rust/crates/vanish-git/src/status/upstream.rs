@@ -36,49 +36,9 @@ const FETCH_OPERATION: &str = "GitVcsDriver.fetchRemoteForStatus";
 type Key = (PathBuf, String);
 type Env = Vec<(OsString, Option<OsString>)>;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Phase {
-    Queued,
-    Running,
-    /// A pull took this fetch over before it started.
-    Claimed,
-}
-
 struct Pending {
-    phase: Mutex<Phase>,
-    claimed: CancellationToken,
-    /// What the pull that claimed the fetch achieved.
-    finished: watch::Sender<Option<bool>>,
     /// Whether the fetch succeeded, once its task ends.
     done: watch::Sender<Option<bool>>,
-}
-
-/// A queued background fetch a pull now stands in for. Dropping it unfinished makes the fetch
-/// run after all.
-#[must_use]
-pub struct FetchClaim {
-    pending: Arc<Pending>,
-}
-
-impl std::fmt::Debug for FetchClaim {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("FetchClaim").finish_non_exhaustive()
-    }
-}
-
-impl FetchClaim {
-    /// `fetched_all` when every remote-tracking ref of the remote is now current.
-    pub fn finish(self, fetched_all: bool) {
-        self.pending.finished.send_replace(Some(fetched_all));
-    }
-}
-
-impl Drop for FetchClaim {
-    fn drop(&mut self) {
-        self.pending
-            .finished
-            .send_if_modified(|outcome| outcome.get_or_insert(false) == &false);
-    }
 }
 
 pub(super) struct State {
@@ -109,6 +69,19 @@ fn cooldown(failures: u32) -> Duration {
     FAILURE_BASE_COOLDOWN
         .saturating_mul(2_u32.saturating_pow(failures.saturating_sub(1)))
         .min(FAILURE_MAX_COOLDOWN)
+}
+
+/// The environment of a network command nobody is there to answer a prompt for.
+fn silent_env() -> Env {
+    [
+        ("GCM_INTERACTIVE", "never"),
+        ("GIT_ASKPASS", ""),
+        ("GIT_TERMINAL_PROMPT", "0"),
+        ("SSH_ASKPASS", ""),
+        ("SSH_ASKPASS_REQUIRE", "never"),
+    ]
+    .map(|(name, value)| (name.into(), Some(value.into())))
+    .to_vec()
 }
 
 fn directory_error(cwd: &Path) -> GitCommandError {
@@ -380,38 +353,6 @@ impl Status {
         Ok(Some(remote))
     }
 
-    /// Lets a pull stand in for a status fetch of `remote` that has not started. One that is
-    /// running is waited for instead, since it can still hold ref locks.
-    ///
-    /// # Errors
-    /// If `cwd` is not in a repository.
-    pub async fn claim_status_fetch(
-        &self,
-        cwd: &Path,
-        remote: &str,
-        cancel: &CancellationToken,
-    ) -> Result<Option<FetchClaim>, GitCommandError> {
-        let key = (self.common_dir(cwd, cancel).await?, remote.to_owned());
-        let Some(pending) = lock(&self.inner.upstream.pending).get(&key).cloned() else {
-            return Ok(None);
-        };
-        {
-            let mut phase = lock(&pending.phase);
-            if *phase == Phase::Queued {
-                *phase = Phase::Claimed;
-                pending.claimed.cancel();
-                drop(phase);
-                return Ok(Some(FetchClaim { pending }));
-            }
-        }
-        let mut done = pending.done.subscribe();
-        tokio::select! {
-            _ = done.wait_for(Option::is_some) => {}
-            () = cancel.cancelled() => {}
-        }
-        Ok(None)
-    }
-
     /// Whether the refs may be taken as current: false only when a fetch just failed.
     async fn fetch_upstream(&self, key: &Key) -> bool {
         let cooling = lock(&self.inner.upstream.failures)
@@ -426,9 +367,6 @@ impl Status {
                 Some(pending) => Arc::clone(pending),
                 None => {
                     let pending = Arc::new(Pending {
-                        phase: Mutex::new(Phase::Queued),
-                        claimed: CancellationToken::new(),
-                        finished: watch::Sender::new(None),
                         done: watch::Sender::new(None),
                     });
                     running.insert(key.clone(), Arc::clone(&pending));
@@ -459,46 +397,13 @@ impl Status {
     }
 
     async fn run_fetch_task(self, key: Key, pending: Arc<Pending>) {
-        let processes = &self.inner.upstream.processes;
-        let shutdown = self.inner.shutdown.clone();
-        let outcome = tokio::select! {
-            permit = processes.acquire() => {
-                let started = {
-                    let mut phase = lock(&pending.phase);
-                    let queued = *phase == Phase::Queued;
-                    if queued {
-                        *phase = Phase::Running;
-                    }
-                    queued
-                };
-                let outcome = if started {
-                    Some(self.fetch_and_follow(&key).await)
-                } else {
-                    None
-                };
+        let fetched = tokio::select! {
+            permit = self.inner.upstream.processes.acquire() => {
+                let fetched = self.fetch_and_follow(&key).await;
                 drop(permit);
-                outcome
+                fetched
             }
-            () = pending.claimed.cancelled() => None,
-            () = shutdown.cancelled() => Some(false),
-        };
-        let fetched = match outcome {
-            Some(fetched) => fetched,
-            None => {
-                let mut finished = pending.finished.subscribe();
-                let claimed = tokio::select! {
-                    value = finished.wait_for(Option::is_some) => value.is_ok_and(|v| *v == Some(true)),
-                    () = shutdown.cancelled() => true,
-                };
-                if claimed {
-                    true
-                } else {
-                    let permit = processes.acquire().await;
-                    let fetched = self.fetch_and_follow(&key).await;
-                    drop(permit);
-                    fetched
-                }
-            }
+            () = self.inner.shutdown.cancelled() => false,
         };
         let mut running = lock(&self.inner.upstream.pending);
         if running
@@ -517,7 +422,7 @@ impl Status {
             Ok(ssh) => {
                 lock(&self.inner.upstream.failures).remove(key);
                 let cancel = self.inner.shutdown.clone();
-                self.follow_remote_head(common_dir, remote, Some(&ssh), &cancel)
+                self.follow_remote_head(common_dir, remote, &ssh, &cancel)
                     .await;
                 true
             }
@@ -667,25 +572,6 @@ impl Status {
         Ok(env)
     }
 
-    /// The environment of a network command nobody is there to answer a prompt for.
-    fn silent_env(&self) -> Env {
-        let preserve = self
-            .git()
-            .environment(&[], "VANISH_GIT_PRESERVE_ASKPASS")
-            .is_some_and(|value| value == "1");
-        let askpass = preserve
-            .then(|| self.git().environment(&[], "GIT_ASKPASS"))
-            .flatten()
-            .unwrap_or_default();
-        vec![
-            ("GCM_INTERACTIVE".into(), Some("never".into())),
-            ("GIT_ASKPASS".into(), Some(askpass)),
-            ("GIT_TERMINAL_PROMPT".into(), Some("0".into())),
-            ("SSH_ASKPASS".into(), Some("".into())),
-            ("SSH_ASKPASS_REQUIRE".into(), Some("never".into())),
-        ]
-    }
-
     async fn adopt(&self, private: &Path, objects: &Path) -> std::io::Result<()> {
         let (private, objects) = (private.to_path_buf(), objects.to_path_buf());
         tokio::task::spawn_blocking(move || adopt_objects(&private, &objects))
@@ -740,7 +626,7 @@ impl Status {
             let call = Call::new("GitVcsDriver.fetchRemoteForStatus.alternates", cwd, &args);
             alternates = hooks.apply(call).stdout(self.git(), cancel).await?;
         }
-        let mut environment = self.silent_env();
+        let mut environment = silent_env();
         environment.extend(ssh.iter().cloned());
 
         let fetch = |operation: &'static str, mode: &str, extra: &[String], writable: &Path| {
@@ -829,22 +715,20 @@ impl Status {
     }
 
     /// Fetch never moves an existing `<remote>/HEAD`, so a remote that changed its default branch
-    /// keeps the old one here. Only the background poll is throttled; after an explicit fetch,
-    /// which passes no `ssh` environment, the remote is always asked.
+    /// keeps the old one here.
     async fn follow_remote_head(
         &self,
         common_dir: &Path,
         remote: &str,
-        ssh: Option<&Env>,
+        ssh: &Env,
         cancel: &CancellationToken,
     ) {
         let key = (common_dir.to_path_buf(), remote.to_owned());
         {
             let mut refreshed = lock(&self.inner.upstream.head_refreshed);
-            if ssh.is_some()
-                && refreshed
-                    .get(&key)
-                    .is_some_and(|at| at.elapsed() < REMOTE_HEAD_INTERVAL)
+            if refreshed
+                .get(&key)
+                .is_some_and(|at| at.elapsed() < REMOTE_HEAD_INTERVAL)
             {
                 return;
             }
@@ -855,22 +739,11 @@ impl Status {
         }
     }
 
-    /// The explicit fetch's version of following a remote's default branch.
-    pub async fn refresh_remote_head(
-        &self,
-        common_dir: &Path,
-        remote: &str,
-        cancel: &CancellationToken,
-    ) {
-        self.follow_remote_head(common_dir, remote, None, cancel)
-            .await;
-    }
-
     async fn read_remote_head(
         &self,
         common_dir: &Path,
         remote: &str,
-        ssh: Option<&Env>,
+        ssh: &Env,
         cancel: &CancellationToken,
     ) -> Result<(), GitCommandError> {
         const OPERATION: &str = "GitVcsDriver.refreshRemoteHead";
@@ -884,11 +757,10 @@ impl Status {
             Call::new(OPERATION, cwd, args).allow_failure()
         };
         let network = |args: &[&str]| {
-            let mut call = call(args).envs(&self.silent_env()).timeout(REFRESH_TIMEOUT);
-            if let Some(ssh) = ssh {
-                call = call.envs(ssh);
-            }
-            call
+            call(args)
+                .envs(&silent_env())
+                .envs(ssh)
+                .timeout(REFRESH_TIMEOUT)
         };
         // Git's own opt-outs from moving `<remote>/HEAD` on fetch.
         let follow_key = format!("remote.{remote}.followRemoteHEAD");

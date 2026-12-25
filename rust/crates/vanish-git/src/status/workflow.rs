@@ -12,8 +12,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::exec::{self, Call, trim_ascii};
 use super::types::{
-    ChangeRequest, ChangeRequestState, FullStatus, LocalOptions, LocalStatus, RemoteDetails,
-    RemoteOptions, RemoteStatus, SourceControlProviderInfo,
+    ChangeRequest, ChangeRequestState, LocalOptions, LocalStatus, RemoteDetails, RemoteOptions,
+    RemoteStatus, SourceControlProviderInfo,
 };
 use super::{Cache, Status, cache_path};
 use crate::error::GitCommandError;
@@ -169,7 +169,6 @@ pub async fn auto_pull_blocker(
 #[derive(Debug, Clone, Default)]
 pub struct RemoteStatusOptions {
     pub without_refresh: bool,
-    pub refresh_missing_change_request: bool,
     /// Details the caller has just read.
     pub details: Option<RemoteDetails>,
 }
@@ -304,21 +303,6 @@ impl<H: StatusHost> StatusWorkflow<H> {
             .flatten())
     }
 
-    /// The root of the work tree `cwd` is in.
-    ///
-    /// # Errors
-    /// If detection fails.
-    pub async fn repository_root(
-        &self,
-        cwd: &Path,
-        cancel: &CancellationToken,
-    ) -> Result<Option<PathBuf>, StatusError> {
-        let repository = self
-            .detect("GitWorkflowService.repositoryRoot", cwd, cancel)
-            .await?;
-        Ok(repository.map(|repository| PathBuf::from(repository.root_path)))
-    }
-
     async fn read_local(
         &self,
         cwd: &Path,
@@ -408,7 +392,7 @@ impl<H: StatusHost> StatusWorkflow<H> {
                             upstream_ref: details.upstream_ref.as_deref(),
                             default_branch: details.default_branch.as_deref(),
                             is_default_branch: details.is_default_branch,
-                            refresh_missing: options.refresh_missing_change_request,
+                            refresh_missing: false,
                         },
                     )
                     .await
@@ -494,7 +478,7 @@ impl<H: StatusHost> StatusWorkflow<H> {
             return Ok(None);
         }
         let cwd = paths::real_path(cwd).await;
-        if options.without_refresh || options.refresh_missing_change_request {
+        if options.without_refresh {
             return self.read_remote(&cwd, options, cancel).await;
         }
         self.caches
@@ -505,22 +489,6 @@ impl<H: StatusHost> StatusWorkflow<H> {
                 self.read_remote(&cwd, options, cancel),
             )
             .await
-    }
-
-    /// Both halves at once.
-    ///
-    /// # Errors
-    /// As [`StatusWorkflow::local_status`] and [`StatusWorkflow::remote_status`].
-    pub async fn full_status(
-        &self,
-        cwd: &Path,
-        cancel: &CancellationToken,
-    ) -> Result<FullStatus, StatusError> {
-        let (local, remote) = tokio::try_join!(
-            self.local_status(cwd, true, cancel),
-            self.remote_status(cwd, RemoteStatusOptions::default(), cancel),
-        )?;
-        Ok(FullStatus::merge(local, remote))
     }
 
     pub async fn invalidate_local_status(&self, cwd: &Path) {

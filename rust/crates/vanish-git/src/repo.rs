@@ -1,4 +1,4 @@
-//! What a directory is to git: its repository, remotes, ignored and listed files.
+//! What a directory is to git: its repository and its ignored files.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -23,23 +23,6 @@ pub struct Repository {
     pub root_path: String,
     /// The common git directory, as Git spells it from the probed directory.
     pub metadata_path: Option<String>,
-}
-
-/// A configured remote.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Remote {
-    pub name: String,
-    pub url: String,
-    pub push_url: Option<String>,
-    pub is_primary: bool,
-}
-
-/// The files git knows about in a directory.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WorkspaceFiles {
-    pub paths: Vec<String>,
-    pub truncated: bool,
 }
 
 /// The work tree `cwd` belongs to, or `None` outside one.
@@ -133,137 +116,6 @@ pub async fn detect_repository(
         root_path: chomp(&root.stdout).to_owned(),
         metadata_path: common.filter(|path| !path.is_empty()),
     }))
-}
-
-/// Tracked and unignored files, relative to `cwd`.
-///
-/// # Errors
-/// If `git ls-files` fails.
-pub async fn list_workspace_files(
-    git: &Git,
-    cwd: &Path,
-    cancel: &CancellationToken,
-) -> Result<WorkspaceFiles, VcsError> {
-    const OPERATION: &str = "GitVcsDriver.listWorkspaceFiles";
-    let command = GitCommand::new(OPERATION, cwd)
-        .args(WORKSPACE_HARDENED_CONFIG_ARGS)
-        .args([
-            "ls-files",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-            "-z",
-        ])
-        .allow_failure()
-        .timeout(std::time::Duration::from_secs(20))
-        .max_output(WORKSPACE_FILES_MAX_OUTPUT_BYTES)
-        .mark_truncation();
-    let output = git.run(command, cancel).await?;
-    if output.exit_code != 0 {
-        let detail = output.stderr.trim();
-        return Err(VcsError::exit(
-            OPERATION,
-            "git ls-files",
-            cwd,
-            output.exit_code,
-            if detail.is_empty() {
-                "git ls-files failed"
-            } else {
-                detail
-            },
-        ));
-    }
-    Ok(WorkspaceFiles {
-        paths: split_nul(&output.stdout, output.stdout_truncated)
-            .into_iter()
-            .map(str::to_owned)
-            .collect(),
-        truncated: output.stdout_truncated,
-    })
-}
-
-/// The configured remotes that have a fetch URL.
-///
-/// # Errors
-/// If `git remote -v` fails.
-pub async fn list_remotes(
-    git: &Git,
-    cwd: &Path,
-    cancel: &CancellationToken,
-) -> Result<Vec<Remote>, VcsError> {
-    const OPERATION: &str = "GitVcsDriver.listRemotes";
-    let command = GitCommand::new(OPERATION, cwd)
-        .args(["remote", "-v"])
-        .allow_failure()
-        .timeout(std::time::Duration::from_secs(5))
-        .max_output(64 * 1024);
-    let output = git.run(command, cancel).await?;
-    if output.exit_code != 0 {
-        let detail = output.stderr.trim();
-        return Err(VcsError::exit(
-            OPERATION,
-            "git remote -v",
-            cwd,
-            output.exit_code,
-            if detail.is_empty() {
-                "git remote -v failed"
-            } else {
-                detail
-            },
-        ));
-    }
-    Ok(parse_remotes(&output.stdout))
-}
-
-/// Parses `git remote -v`, keeping the order remotes first appear in.
-fn parse_remotes(output: &str) -> Vec<Remote> {
-    let mut found: Vec<(&str, Option<&str>, Option<&str>)> = Vec::new();
-    for line in output.lines() {
-        // Git uses a tab before the URL and one space before the direction; both can occur in
-        // URLs. Partial clones append the promisor filter, e.g. `(fetch) [blob:none]`.
-        let Some((name, rest)) = line.split_once('\t') else {
-            continue;
-        };
-        let mut rest = rest;
-        if rest.ends_with(']')
-            && let Some(open) = rest.rfind(" [")
-        {
-            rest = rest[..open].trim_end();
-        }
-        let (url, fetch) = if let Some(url) = rest.strip_suffix(" (fetch)") {
-            (url, true)
-        } else if let Some(url) = rest.strip_suffix(" (push)") {
-            (url, false)
-        } else {
-            continue;
-        };
-        if name.is_empty() || url.is_empty() {
-            continue;
-        }
-        let at = match found.iter().position(|(existing, ..)| *existing == name) {
-            Some(at) => at,
-            None => {
-                found.push((name, None, None));
-                found.len() - 1
-            }
-        };
-        if fetch {
-            found[at].1 = Some(url);
-        } else {
-            found[at].2 = Some(url);
-        }
-    }
-    found
-        .into_iter()
-        .filter_map(|(name, url, push_url)| {
-            Some(Remote {
-                name: name.to_owned(),
-                url: url?.to_owned(),
-                push_url: push_url.map(str::to_owned),
-                is_primary: name == "origin",
-            })
-        })
-        .collect()
 }
 
 /// `relative_paths` without the ones git ignores.

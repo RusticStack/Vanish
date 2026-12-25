@@ -38,12 +38,6 @@ impl<K: Hash + Eq + Clone, V> Bounded<K, V> {
         self.entries.get(key).map(|(_, value)| value)
     }
 
-    pub(crate) fn each_mut(&mut self, mut change: impl FnMut(&mut V)) {
-        self.entries
-            .values_mut()
-            .for_each(|(_, value)| change(value));
-    }
-
     pub(crate) fn insert(&mut self, key: K, value: V) {
         self.sequence += 1;
         self.entries.insert(key, (self.sequence, value));

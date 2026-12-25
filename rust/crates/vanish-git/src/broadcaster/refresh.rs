@@ -135,13 +135,7 @@ impl<H: StatusHost> Broadcaster<H> {
         })
     }
 
-    fn update_local(
-        &self,
-        cwd: &Path,
-        local: CachedLocal,
-        observation: u64,
-        announce: bool,
-    ) -> Arc<LocalStatus> {
+    fn update_local(&self, cwd: &Path, local: CachedLocal, announce: bool) -> Arc<LocalStatus> {
         let value = Arc::clone(&local.value);
         let mut state = self.state();
         let previous = state.cached(cwd).unwrap_or_default();
@@ -161,13 +155,6 @@ impl<H: StatusHost> Broadcaster<H> {
                 remote,
                 used: 0,
             },
-        );
-        self.publish_branch(
-            &mut state,
-            cwd,
-            value.ref_name.as_deref(),
-            value.is_repo,
-            observation,
         );
         if announce && remote_cleared {
             publish(
@@ -230,9 +217,8 @@ impl<H: StatusHost> Broadcaster<H> {
         cwd: &Path,
         announce: bool,
     ) -> Result<Arc<LocalStatus>, StatusError> {
-        let observation = self.next_observation();
         let local = self.read_local(cwd).await?;
-        Ok(self.update_local(cwd, local, observation, announce))
+        Ok(self.update_local(cwd, local, announce))
     }
 
     /// The cached local status when its branch is still checked out, else a new read. Callers
@@ -313,40 +299,6 @@ impl<H: StatusHost> Broadcaster<H> {
         })
     }
 
-    /// The cached status, read first when there is none.
-    ///
-    /// # Errors
-    /// If git fails.
-    pub async fn get_status(&self, cwd: &str) -> Result<FullStatus, StatusError> {
-        let cwd = Self::normalize(cwd).await;
-        let _demand = self.demand_totals(&cwd);
-        self.get_or_load_local(&cwd, false).await?;
-        let complete = self.state().cached(&cwd).and_then(|cached| {
-            let remote = cached.remote?;
-            Some(FullStatus::merge(
-                cached.local?.value.as_ref().clone(),
-                remote.value,
-            ))
-        });
-        if let Some(status) = complete {
-            return Ok(status);
-        }
-        let _lock = self.lock_remote(&cwd).await;
-        let latest = self.state().cached(&cwd).and_then(|cached| cached.remote);
-        let remote = match latest {
-            Some(remote) => Some(remote),
-            None => {
-                let options = RemoteStatusOptions {
-                    without_refresh: !self.fetches(),
-                    ..RemoteStatusOptions::default()
-                };
-                self.read_remote(&cwd, options, false, None).await?.remote
-            }
-        };
-        self.update_remote(&cwd, remote, false);
-        Ok(self.parts(&cwd).await?.merge())
-    }
-
     fn fetches(&self) -> bool {
         !self.inner.workflow.status().fetch_interval().is_zero()
     }
@@ -374,7 +326,6 @@ impl<H: StatusHost> Broadcaster<H> {
             state.local_requests.get(cwd).copied().unwrap_or(requested)
         };
         self.inner.workflow.invalidate_local_status(cwd).await;
-        let observation = self.next_observation();
         let local = self.read_local(cwd).await?;
         self.state().local_results.insert(
             cwd.to_path_buf(),
@@ -383,7 +334,7 @@ impl<H: StatusHost> Broadcaster<H> {
                 local: local.clone(),
             },
         );
-        Ok(self.update_local(cwd, local, observation, true))
+        Ok(self.update_local(cwd, local, true))
     }
 
     /// Reads the local status again and, from git's own data, the counts against the upstream.
@@ -825,47 +776,16 @@ impl<H: StatusHost> Broadcaster<H> {
         let _ = local_done.wait_for(|done| *done).await;
     }
 
-    /// Follows a local refresh, reusing its upstream read. Callers hold the remote lock.
-    pub(super) async fn publish_remote_without_fetch(
-        &self,
-        cwd: &Path,
-        refresh_missing_change_request: bool,
-    ) -> Result<Option<RemoteStatus>, StatusError> {
+    /// Follows a local refresh, reusing its upstream read.
+    pub(super) async fn publish_remote_locked(&self, cwd: &Path) -> Result<(), StatusError> {
+        let _lock = self.lock_remote(cwd).await;
         let details = self.state().upstream_reads.remove(cwd);
         let options = RemoteStatusOptions {
             without_refresh: true,
-            refresh_missing_change_request,
             details,
         };
         let read = self.read_remote(cwd, options, false, None).await?;
-        Ok(self.update_remote(cwd, read.remote, true))
-    }
-
-    pub(super) async fn publish_remote_locked(&self, cwd: &Path) -> Result<(), StatusError> {
-        let _lock = self.lock_remote(cwd).await;
-        self.publish_remote_without_fetch(cwd, false).await?;
+        self.update_remote(cwd, read.remote, true);
         Ok(())
-    }
-
-    /// Reads the pull request again where a remote status is cached: a finished turn must update
-    /// it even while background polling is paused.
-    ///
-    /// # Errors
-    /// If git fails.
-    pub async fn refresh_pull_request_status(
-        &self,
-        cwd: &str,
-    ) -> Result<Option<RemoteStatus>, StatusError> {
-        let cwd = Self::normalize(cwd).await;
-        let _lock = self.lock_remote(&cwd).await;
-        let cached = self.state().cached(&cwd);
-        let known_none = match &cached {
-            None => true,
-            Some(cached) => cached.remote.as_ref().is_some_and(|r| r.value.is_none()),
-        };
-        if known_none {
-            return Ok(None);
-        }
-        self.publish_remote_without_fetch(&cwd, true).await
     }
 }

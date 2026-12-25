@@ -29,22 +29,11 @@ const IMAGE_EXTENSIONS: &[&str] = &[
     ".avif", ".bmp", ".gif", ".heic", ".heif", ".ico", ".jpeg", ".jpg", ".png", ".svg", ".tiff",
     ".webp",
 ];
-const TEXT_VERSIONS: &[(&str, u32)] = &[
-    (".docx", 37),
-    (".pptx", 30),
-    (".xlsx", 9),
-    (".epub", 27),
-    (".ipynb", 12),
-    (".odp", 13),
-    (".ods", 8),
-    (".odt", 25),
-    (".rtf", 21),
-];
+const TEXT_VERSIONS: &[(&str, u32)] = &[(".docx", 37), (".pptx", 30), (".xlsx", 9)];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AttachmentType {
-    #[default]
     Image,
     File,
 }
@@ -52,7 +41,6 @@ pub enum AttachmentType {
 /// The parts of a parsed attachment id.
 struct Id<'a> {
     segment: &'a str,
-    uuid: &'a str,
     extension: Option<&'a str>,
 }
 
@@ -83,12 +71,11 @@ fn parse_id(id: &str) -> Option<Id<'_>> {
         let start = id.len().checked_sub(length)?;
         let uuid = &id[start..];
         let segment = id[..start].strip_suffix('-')?;
-        (is_uuid(uuid) && is_segment(segment)).then_some((segment, uuid))
+        (is_uuid(uuid) && is_segment(segment)).then_some(segment)
     };
-    if let Some((segment, uuid)) = at_end(36) {
+    if let Some(segment) = at_end(36) {
         return Some(Id {
             segment,
-            uuid,
             extension: None,
         });
     }
@@ -102,7 +89,6 @@ fn parse_id(id: &str) -> Option<Id<'_>> {
     let segment = stem[..start].strip_suffix('-')?;
     (is_uuid(uuid) && is_segment(segment)).then_some(Id {
         segment,
-        uuid,
         extension: Some(extension),
     })
 }
@@ -111,11 +97,6 @@ fn parse_id(id: &str) -> Option<Id<'_>> {
 #[must_use]
 pub fn id_extension(id: &str) -> Option<String> {
     parse_id(id)?.extension.map(str::to_ascii_lowercase)
-}
-
-#[must_use]
-pub fn id_uuid(id: &str) -> Option<String> {
-    parse_id(id).map(|id| id.uuid.to_ascii_lowercase())
 }
 
 #[must_use]
@@ -323,7 +304,7 @@ const UPLOAD_KIND: &str = "attachment-upload";
 pub struct UploadClaims {
     pub version: u8,
     pub kind: String,
-    #[serde(default, rename = "type")]
+    #[serde(rename = "type")]
     pub attachment_type: AttachmentType,
     pub attachment_id: String,
     pub name: String,
@@ -332,8 +313,7 @@ pub struct UploadClaims {
     pub expires_at: u64,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct UploadUrl {
     pub attachment_id: String,
     pub relative_url: String,
@@ -416,10 +396,9 @@ impl Attachments {
         let mut stored = vec![path.to_owned()];
         let extension = crate::media::extension(path);
         if let Some((_, version)) = TEXT_VERSIONS.iter().find(|(e, _)| *e == extension) {
-            let base = format!("{}{extension}", &path[..path.len() - extension.len()]);
-            stored.extend((2..=*version).rev().map(|v| format!("{base}-v{v}.txt")));
+            let stem = &path[..path.len() - extension.len()];
+            stored.push(format!("{stem}{extension}-v{version}.txt"));
         }
-        stored.push(format!("{path}.txt"));
         stored
     }
 
@@ -456,15 +435,10 @@ impl Attachments {
             };
             let partial = name.ends_with(".part");
             if !partial {
-                // A text sidecar is named for the whole stored file.
-                let stored = name
-                    .strip_suffix(".txt")
-                    .filter(|rest| rest.contains('.'))
-                    .unwrap_or(&name);
-                let pending = stored
+                let pending = name
                     .rfind('.')
                     .filter(|&at| at > 0)
-                    .and_then(|at| id_thread_segment(&stored[..at]))
+                    .and_then(|at| id_thread_segment(&name[..at]))
                     .is_some_and(|segment| segment == PENDING);
                 if !pending {
                     continue;

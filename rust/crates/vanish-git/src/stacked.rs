@@ -1,7 +1,6 @@
 //! The commit and push steps of a stacked action, with the progress a client shows.
 //!
-//! What this crate does not own (status, refs, text generation, pull requests) comes from a
-//! [`StackedHost`].
+//! What this crate does not own (status, refs, text generation) comes from a [`StackedHost`].
 
 use std::future::Future;
 use std::path::Path;
@@ -16,7 +15,7 @@ use crate::branch_name::{feature_branch_name, unused_feature_branch_name};
 use crate::commit::{CommitOptions, CommitStage, PatchDetail};
 use crate::error::OutputStream;
 use crate::exec::{Call, CommandProgress, CommitDriver, DriverError};
-use crate::push::{PushOptions, PushState, PushStatus};
+use crate::push::{PushState, PushStatus};
 use crate::text::{grapheme_prefix, js_trim, js_trim_end, utf16_floor, utf16_len};
 
 const COMMIT_TIMEOUT: Duration = Duration::from_secs(10 * 60);
@@ -34,18 +33,12 @@ const INDEX_SYNC_FAILED: &str =
 pub enum StackedAction {
     Commit,
     Push,
-    CreatePr,
     CommitPush,
-    CommitPushPr,
 }
 
 impl StackedAction {
     fn commits(self) -> bool {
-        matches!(self, Self::Commit | Self::CommitPush | Self::CommitPushPr)
-    }
-
-    fn opens_pull_request(self) -> bool {
-        matches!(self, Self::CreatePr | Self::CommitPushPr)
+        matches!(self, Self::Commit | Self::CommitPush)
     }
 }
 
@@ -55,7 +48,6 @@ pub enum Phase {
     Branch,
     Commit,
     Push,
-    Pr,
 }
 
 /// What a client asks for.
@@ -156,48 +148,20 @@ pub struct PushStep {
     pub upstream_branch: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub set_upstream: Option<bool>,
-    /// For the pull request step; not on the wire.
-    #[serde(skip)]
-    pub push_remote: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PrStatus {
-    Created,
-    OpenedExisting,
-    #[default]
+/// No action opens a pull request, but the wire has the step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum PrStep {
     SkippedNotRequested,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PrStep {
-    pub status: PrStatus,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub url: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub number: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub base_branch: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub head_branch: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub title: Option<String>,
-}
-
-/// What the completion toast offers next.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// The wire has a next action, which no client shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ToastCta {
     None,
-    OpenPr { label: String, url: String },
-    RunAction { label: String, action: ToastAction },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct ToastAction {
-    pub kind: StackedAction,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -293,15 +257,6 @@ pub enum StackedError {
 pub struct CheckoutStatus {
     /// `None` on a detached HEAD.
     pub branch: Option<String>,
-    pub has_upstream: bool,
-    pub ahead_count: u64,
-}
-
-/// The checkout after the last step, for the completion toast.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct FinalCheckout {
-    pub is_default_branch: bool,
-    pub has_upstream: bool,
 }
 
 /// What a commit message is written from.
@@ -324,17 +279,6 @@ pub struct GeneratedCommitMessage {
     pub branch: Option<String>,
     /// Whether the writing style asks for Conventional Commits.
     pub conventional_commits: bool,
-}
-
-/// What the pull request step is told about the steps before it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PullRequestRequest<'a> {
-    pub cwd: &'a Path,
-    /// The branch that was pushed; the request must not follow a later checkout.
-    pub branch: Option<&'a str>,
-    pub push: &'a PushStep,
-    pub thread_id: Option<&'a str>,
-    pub project_id: Option<&'a str>,
 }
 
 /// The parts of a stacked action that live outside this crate.
@@ -384,42 +328,9 @@ pub trait StackedHost: Send + Sync {
         async { Ok(()) }
     }
 
-    /// What the forge calls a change request.
-    fn change_request_label(&self, _cwd: &Path) -> impl Future<Output = &'static str> + Send {
-        async { "PR" }
-    }
-
-    /// Fails before anything is committed when a pull request would be opened from its base.
-    fn check_pull_request_head(
-        &self,
-        _cwd: &Path,
-        _branch: &str,
-        _cancel: &CancellationToken,
-    ) -> impl Future<Output = Result<(), StackedError>> + Send {
-        async { Ok(()) }
-    }
-
-    /// The pull request step.
-    fn open_pull_request(
-        &self,
-        request: PullRequestRequest<'_>,
-        events: &(dyn Fn(Event) + Send + Sync),
-        cancel: &CancellationToken,
-    ) -> impl Future<Output = Result<PrStep, StackedError>> + Send;
-
     /// Runs after a push that sent commits.
     fn after_push(&self, _cwd: &Path, _branch: &str) -> impl Future<Output = ()> + Send {
         async {}
-    }
-
-    /// `None` when status cannot be read.
-    fn final_checkout(&self, _cwd: &Path) -> impl Future<Output = Option<FinalCheckout>> + Send {
-        async { None }
-    }
-
-    /// The URL of the branch's open pull request, if the forge knows one.
-    fn open_pull_request_url(&self, _cwd: &Path) -> impl Future<Output = Option<String>> + Send {
-        async { None }
     }
 
     /// The checkout changed; cached status is stale.
@@ -461,7 +372,7 @@ fn emit(events: Option<&ActionSink<'_>>, input: &StackedInput, event: Event) {
     }
 }
 
-/// Commits, pushes and opens a pull request, as far as the action asks.
+/// Commits and pushes, as far as the action asks.
 ///
 /// # Errors
 /// The first step that fails, after an `action_failed` event.
@@ -530,7 +441,6 @@ impl<H: StackedHost> Action<'_, H> {
     async fn run(&mut self) -> Result<StackedResult, StackedError> {
         let input = self.input;
         let action = input.action;
-        let wants_pr = action.opens_pull_request();
         // A feature branch moves the checkout on purpose; otherwise later steps keep the same one.
         let step_branch = input
             .expected_branch
@@ -539,11 +449,7 @@ impl<H: StackedHost> Action<'_, H> {
 
         let lease = self.host.lease_local_changes(self.cwd).await;
         let status = self.host.status(self.cwd, self.cancel).await?;
-        let wants_push = match action {
-            StackedAction::Push | StackedAction::CommitPush | StackedAction::CommitPushPr => true,
-            StackedAction::CreatePr => !status.has_upstream || self.needs_push(&status).await,
-            StackedAction::Commit => false,
-        };
+        let wants_push = action != StackedAction::Commit;
         if input.feature_branch && !action.commits() {
             return Err(self.refuse(
                 "runStackedAction",
@@ -554,22 +460,17 @@ impl<H: StackedHost> Action<'_, H> {
             (input.feature_branch, Phase::Branch),
             (action.commits(), Phase::Commit),
             (wants_push, Phase::Push),
-            (wants_pr, Phase::Pr),
         ]
         .into_iter()
         .filter_map(|(wanted, phase)| wanted.then_some(phase))
         .collect();
         self.emit(Event::ActionStarted { phases });
 
-        if !input.feature_branch && status.branch.is_none() {
-            let cannot = if wants_push {
-                Some("Cannot push from detached HEAD.")
-            } else {
-                wants_pr.then_some("Cannot create a pull request from detached HEAD.")
-            };
-            if let Some(detail) = cannot {
-                return Err(self.refuse("runStackedAction", detail.to_owned()));
-            }
+        if !input.feature_branch && status.branch.is_none() && wants_push {
+            return Err(self.refuse(
+                "runStackedAction",
+                "Cannot push from detached HEAD.".to_owned(),
+            ));
         }
         if let Some(expected) = &input.expected_branch
             && status.branch.as_ref() != Some(expected)
@@ -592,20 +493,6 @@ impl<H: StackedHost> Action<'_, H> {
             suggestion = Some(resolved);
         }
         let current_branch = branch_step.name.clone().or_else(|| status.branch.clone());
-        let label = if wants_pr {
-            self.host.change_request_label(self.cwd).await
-        } else {
-            "PR"
-        };
-        // Status can miss the default branch, so check before anything is committed to it.
-        if wants_pr
-            && !input.feature_branch
-            && let Some(branch) = &status.branch
-        {
-            self.host
-                .check_pull_request_head(self.cwd, branch, self.cancel)
-                .await?;
-        }
         let commit = if action.commits() {
             self.phase = Some(Phase::Commit);
             self.commit(current_branch.as_deref(), suggestion, step_branch)
@@ -624,38 +511,17 @@ impl<H: StackedHost> Action<'_, H> {
 
         let push = if wants_push {
             self.start(Phase::Push, "Pushing...");
-            // The request is opened for the pushed branch, so push it by name.
-            let expected = step_branch.or_else(|| current_branch.as_deref().filter(|_| wants_pr));
-            self.push(current_branch.as_deref(), expected).await?
+            self.push(current_branch.as_deref(), step_branch).await?
         } else {
             PushStep {
                 status: PushStepStatus::SkippedNotRequested,
                 branch: None,
                 upstream_branch: None,
                 set_upstream: None,
-                push_remote: None,
             }
         };
 
-        let pr = if wants_pr {
-            self.start(Phase::Pr, format!("Preparing {label}..."));
-            let request = PullRequestRequest {
-                cwd: self.cwd,
-                branch: current_branch.as_deref(),
-                push: &push,
-                thread_id: input.thread_id.as_deref(),
-                project_id: input.project_id.as_deref(),
-            };
-            let events = self.events;
-            let forward = move |event| emit(events, input, event);
-            self.host
-                .open_pull_request(request, &forward, self.cancel)
-                .await?
-        } else {
-            PrStep::default()
-        };
-
-        let mut toast = self.toast(&branch_step, &commit.step, &push, &pr).await;
+        let mut toast = toast(&commit.step, &push);
         if commit.index_sync_failed {
             toast.description = Some(INDEX_SYNC_FAILED.to_owned());
         }
@@ -664,30 +530,13 @@ impl<H: StackedHost> Action<'_, H> {
             branch: branch_step,
             commit: commit.step,
             push,
-            pr,
+            pr: PrStep::SkippedNotRequested,
             toast,
         };
         self.emit(Event::ActionFinished {
             result: Box::new(result.clone()),
         });
         Ok(result)
-    }
-
-    /// Whether opening a pull request has to push first although there is an upstream.
-    async fn needs_push(&self, status: &CheckoutStatus) -> bool {
-        let Some(branch) = &status.branch else {
-            return false;
-        };
-        if status.ahead_count > 0 {
-            return true;
-        }
-        // A current upstream says nothing about a separate push remote, which may lack HEAD.
-        self.driver
-            .resolve_push_target(self.cwd, branch, true, self.cancel)
-            .await
-            .ok()
-            .flatten()
-            .is_some_and(|target| target.via_push_remote)
     }
 
     /// The commit message, typed or generated; `None` when there is nothing to commit.
@@ -858,13 +707,9 @@ impl<H: StackedHost> Action<'_, H> {
         expected_branch: Option<&str>,
     ) -> Result<PushStep, StackedError> {
         let state = self.host.push_state(self.cwd, self.cancel).await?;
-        let options = PushOptions {
-            remote_name: None,
-            expected_branch,
-        };
         let pushed = self
             .driver
-            .push_current_branch(self.cwd, &state, branch, options, self.cancel)
+            .push_current_branch(self.cwd, &state, branch, expected_branch, self.cancel)
             .await?;
         let status = match pushed.status {
             PushStatus::Pushed => PushStepStatus::Pushed,
@@ -878,7 +723,6 @@ impl<H: StackedHost> Action<'_, H> {
             branch: Some(pushed.branch),
             upstream_branch: pushed.upstream_branch,
             set_upstream: pushed.set_upstream,
-            push_remote: pushed.push_remote,
         })
     }
 
@@ -965,104 +809,38 @@ impl<H: StackedHost> Action<'_, H> {
         switched?;
         Ok((name, suggestion))
     }
+}
 
-    async fn toast(
-        &self,
-        branch: &BranchStep,
-        commit: &CommitStep,
-        push: &PushStep,
-        pr: &PrStep,
-    ) -> Toast {
-        let action = self.input.action;
-        let label = self.host.change_request_label(self.cwd).await;
-        let short_sha = commit
-            .commit_sha
+fn toast(commit: &CommitStep, push: &PushStep) -> Toast {
+    let short_sha = commit
+        .commit_sha
+        .as_deref()
+        .map(|sha| sha.get(..7).unwrap_or(sha));
+    let (title, description) = if push.status == PushStepStatus::Pushed {
+        let commit_part = short_sha.map_or_else(String::new, |sha| format!(" {sha}"));
+        let branch_part = push
+            .upstream_branch
             .as_deref()
-            .map(|sha| sha.get(..7).unwrap_or(sha));
-        let opened = pr.status != PrStatus::SkippedNotRequested;
-        let pushed = push.status == PushStepStatus::Pushed;
-        let (title, description) = if opened {
-            let verb = if pr.status == PrStatus::Created {
-                "Created"
-            } else {
-                "Opened"
-            };
-            let number = pr
-                .number
-                .filter(|number| *number != 0)
-                .map_or_else(String::new, |number| format!(" #{number}"));
-            (format!("{verb} {label}{number}"), pr.title.as_deref())
-        } else if pushed {
-            let commit_part = short_sha.map_or_else(String::new, |sha| format!(" {sha}"));
-            let branch_part = push
-                .upstream_branch
-                .as_deref()
-                .or(push.branch.as_deref())
-                .filter(|branch| !branch.is_empty())
-                .map_or_else(String::new, |branch| format!(" to {branch}"));
-            (
-                format!("Pushed{commit_part}{branch_part}"),
-                commit.subject.as_deref(),
-            )
-        } else if commit.status == CommitStatus::Created {
-            let title = short_sha.map_or_else(
-                || "Committed changes".to_owned(),
-                |sha| format!("Committed {sha}"),
-            );
-            (title, commit.subject.as_deref())
-        } else {
-            ("Done".to_owned(), None)
-        };
-
-        let checkout = match action {
-            StackedAction::Commit => None,
-            _ => self.host.final_checkout(self.cwd).await,
-        };
-        let is_default = checkout.is_some_and(|checkout| checkout.is_default_branch);
-        let pushes_only = matches!(action, StackedAction::Push | StackedAction::CommitPush);
-        let pr_url = pr.url.clone().filter(|url| opened && !url.is_empty());
-        let looks_up = pushes_only
-            && pushed
-            && branch.status != BranchStatus::Created
-            && !is_default
-            && pr_url.is_none()
-            && checkout.is_some_and(|checkout| checkout.has_upstream);
-        let existing = if looks_up {
-            self.host.open_pull_request_url(self.cwd).await
-        } else {
-            None
-        };
-        let url = existing.or(pr_url).filter(|url| !url.is_empty());
-
-        let cta = if action == StackedAction::Commit && commit.status == CommitStatus::Created {
-            ToastCta::RunAction {
-                label: "Push".to_owned(),
-                action: ToastAction {
-                    kind: StackedAction::Push,
-                },
-            }
-        } else if let Some(url) =
-            url.filter(|_| action != StackedAction::Commit && (!is_default || opened))
-        {
-            ToastCta::OpenPr {
-                label: format!("View {label}"),
-                url,
-            }
-        } else if pushes_only && pushed && checkout.is_some() && !is_default {
-            ToastCta::RunAction {
-                label: format!("Create {label}"),
-                action: ToastAction {
-                    kind: StackedAction::CreatePr,
-                },
-            }
-        } else {
-            ToastCta::None
-        };
-        Toast {
-            title,
-            description: description.and_then(truncate),
-            cta,
-        }
+            .or(push.branch.as_deref())
+            .filter(|branch| !branch.is_empty())
+            .map_or_else(String::new, |branch| format!(" to {branch}"));
+        (
+            format!("Pushed{commit_part}{branch_part}"),
+            commit.subject.as_deref(),
+        )
+    } else if commit.status == CommitStatus::Created {
+        let title = short_sha.map_or_else(
+            || "Committed changes".to_owned(),
+            |sha| format!("Committed {sha}"),
+        );
+        (title, commit.subject.as_deref())
+    } else {
+        ("Done".to_owned(), None)
+    };
+    Toast {
+        title,
+        description: description.and_then(truncate),
+        cta: ToastCta::None,
     }
 }
 

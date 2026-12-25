@@ -174,47 +174,6 @@ fn relative(url: &Value) -> &str {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_page_has_a_new_revision_only_when_a_file_it_loads_changes() {
-    let world = world();
-    world.put("page.html", "<h1>one</h1>");
-    world.put("style.css", "a{}");
-    world.put("other.css", "b{}");
-    let resource = json!({"_tag": "workspace-file", "threadId": "thread-1", "path": "page.html"});
-    let first = world.url(resource.clone()).await.expect("an address");
-    let page = world.get(relative(&first)).await;
-    assert_eq!(page.status, StatusCode::OK);
-    assert!(page.text().starts_with("<h1>one</h1><script>"));
-    assert_eq!(page.header("cache-control"), "private, no-cache");
-    assert!(
-        page.header("content-security-policy")
-            .starts_with("sandbox")
-    );
-    let beside = |name: &str| relative(&first).replace("page.html", name);
-    assert_eq!(world.get(&beside("style.css")).await.text(), "a{}");
-    assert_eq!(
-        world.get(&beside("later.css")).await.status,
-        StatusCode::NOT_FOUND
-    );
-
-    let revision = |url: Value| url["fileRevision"].clone();
-    let before = revision(world.url(resource.clone()).await.expect("an address"));
-    assert!(before.is_string());
-    world.put("other.css", "b{color:red}");
-    assert_eq!(
-        revision(world.url(resource.clone()).await.expect("an address")),
-        before
-    );
-    world.put("style.css", "a{color:red}");
-    let edited = revision(world.url(resource.clone()).await.expect("an address"));
-    assert_ne!(edited, before);
-    world.put("later.css", "c{}");
-    assert_ne!(
-        revision(world.url(resource).await.expect("an address")),
-        edited
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn media_is_streamed_whole_and_in_ranges() {
     let world = world();
     let film: Vec<u8> = (0..400_000_u32).map(|n| (n % 251) as u8).collect();
@@ -385,7 +344,7 @@ async fn a_claimed_document_has_its_text_beside_it() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_agents_page_keeps_its_sandbox_and_its_proof_to_itself() {
+async fn an_agents_page_keeps_its_sandbox() {
     let world = world();
     let id = "thread-1-00000000-0000-4000-8000-000000000000-html";
     fs::write(
@@ -393,42 +352,16 @@ async fn an_agents_page_keeps_its_sandbox_and_its_proof_to_itself() {
         "<!doctype html><p>app</p>",
     )
     .expect("a page");
-    let plain = world
+    let url = world
         .url(json!({"_tag": "attachment", "attachmentId": id, "disposition": "inline"}))
         .await
         .expect("an address");
-    let full = world
-        .get(&format!("{}?vanish-fullscreen=1", relative(&plain)))
-        .await;
-    assert!(full.text().starts_with("<!doctype html><p>app</p><script>"));
-    assert_eq!(full.header("content-length"), full.body.len().to_string());
-    assert_eq!(full.header("etag"), "");
+    let page = world.get(relative(&url)).await;
+    assert_eq!(page.text(), "<!doctype html><p>app</p>");
     assert!(
-        full.header("content-security-policy")
+        page.header("content-security-policy")
             .starts_with("sandbox")
     );
-
-    let app = world
-        .url(
-            json!({"_tag": "attachment", "attachmentId": id, "disposition": "inline",
-            "renderIntent": "mcp-app", "mcpAppDocumentId": "11111111-1111-4111-8111-111111111111"}),
-        )
-        .await
-        .expect("an address");
-    let proof = app["mcpAppDocumentProof"].as_str().expect("a proof");
-    let opened = world.get(relative(&app)).await;
-    assert!(opened.text().contains(proof));
-    assert!(
-        opened
-            .header("content-security-policy")
-            .starts_with("sandbox")
-    );
-    assert_eq!(opened.header("cache-control"), "private, no-store");
-    let fetched = world
-        .request("GET", relative(&app), &[("origin", "null")])
-        .await;
-    assert_eq!(fetched.status, StatusCode::OK);
-    assert!(!fetched.text().contains(proof));
 }
 
 #[tokio::test(flavor = "multi_thread")]

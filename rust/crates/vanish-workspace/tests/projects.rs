@@ -254,9 +254,6 @@ fn the_project_file_is_lenient_about_comments_only() {
     ] {
         assert!(project::parse(broken).is_none(), "{broken}");
     }
-    let env = project::script_environment("/p", Some("/w"));
-    assert_eq!(env["VANISH_PROJECT_ROOT"], "/p");
-    assert_eq!(env["VANISH_WORKTREE_PATH"], "/w");
 }
 
 #[test]

@@ -1,7 +1,5 @@
 //! The wire shapes of this crate, from `vanish-contracts`, and what a search takes.
 
-use serde::Deserialize;
-
 pub use vanish_contracts::{
     FilesystemBrowseEntry as BrowseEntry, FilesystemBrowseResult as Browse,
     FilesystemEntryMetadata as FileMetadata, FilesystemEntryMetadataKind as MetadataKind,
@@ -34,8 +32,7 @@ pub struct ContentCursor {
     pub(crate) path: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct ContentQuery {
     pub query: String,
     pub limit: usize,

@@ -16,7 +16,6 @@ pub(crate) use crate::driver::DriverError;
 use crate::driver::{classify_git_failure, failure_detail};
 use crate::error::{GitCommandError, GitFailureReason, OutputStream, VcsError};
 use crate::git::{EnvChanges, Git, GitCommand, Lane};
-use crate::hooks::{HookLimits, HookPolicy};
 use crate::text::utf16_len;
 use crate::trace2::{HookEvent, HookFinished, Trace2};
 
@@ -62,7 +61,7 @@ pub(crate) struct Call {
     pub timeout: Option<Duration>,
     pub max_output: usize,
     pub limit: Limit,
-    /// The one kind of command an approved push lets run the repository's hooks.
+    /// Its trace tells whether a pre-push hook stopped it.
     pub pushes: bool,
     /// Ask for English messages even where hooks would otherwise inherit the user's language.
     pub english: bool,
@@ -197,9 +196,6 @@ impl Output {
 #[derive(Debug, Clone)]
 pub struct CommitDriver {
     pub(crate) git: Git,
-    /// Where the launchers of approved push hooks are written.
-    pub(crate) state_dir: Arc<Path>,
-    pub(crate) hooks: HookPolicy,
     /// A slot taken before the shared one, so this kind of work never fills them all.
     pub(crate) gate: Option<Arc<Semaphore>>,
     version: Arc<OnceCell<String>>,
@@ -207,29 +203,12 @@ pub struct CommitDriver {
 
 impl CommitDriver {
     #[must_use]
-    pub fn new(git: Git, state_dir: impl Into<PathBuf>) -> Self {
+    pub fn new(git: Git, _state_dir: impl Into<PathBuf>) -> Self {
         Self {
             git,
-            state_dir: state_dir.into().into(),
-            hooks: HookPolicy::All,
             gate: None,
             version: Arc::default(),
         }
-    }
-
-    /// The same driver, letting only these repository hooks run.
-    #[must_use]
-    pub fn with_hooks(&self, hooks: HookPolicy) -> Self {
-        Self {
-            hooks,
-            ..self.clone()
-        }
-    }
-
-    /// The hook policy in force.
-    #[must_use]
-    pub fn hook_policy(&self) -> &HookPolicy {
-        &self.hooks
     }
 
     /// Whether the user's git is at least 2.`minor`.
@@ -269,18 +248,7 @@ impl CommitDriver {
         self.run(call, cancel).await.map(|output| output.stdout)
     }
 
-    pub(crate) async fn run_with_progress(
-        &self,
-        call: Call,
-        progress: Option<&ProgressSink<'_>>,
-        cancel: &CancellationToken,
-    ) -> Result<Output, DriverError> {
-        // Boxed: reading the hooks runs git commands of its own through `spawn`.
-        let limits = Box::pin(self.hook_limits(&call, cancel)).await?;
-        self.spawn(&call, limits.as_ref(), progress, cancel).await
-    }
-
-    fn environment(&self, call: &Call, limits: Option<&HookLimits>) -> EnvChanges {
+    fn environment(&self, call: &Call) -> EnvChanges {
         let mut env: EnvChanges = Vec::new();
         if !call.english {
             // The runner asks for English everywhere; hooks of a commit keep the user's language.
@@ -289,35 +257,18 @@ impl CommitDriver {
         // Concurrent status polls must not take index.lock to save refreshed indexes.
         env.push(("GIT_OPTIONAL_LOCKS".into(), Some("0".into())));
         env.extend_from_slice(&call.env);
-        let off: Vec<String> = limits
-            .map(|limits| {
-                limits
-                    .off
-                    .iter()
-                    .map(|name| format!("hook.{name}.enabled"))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let mut config: Vec<(&str, &OsStr)> = off
-            .iter()
-            .map(|key| (key.as_str(), OsStr::new("false")))
-            .collect();
         // Git for Windows needs this past 260 characters; the system setting alone is not enough.
         if cfg!(windows) {
-            config.push(("core.longpaths", OsStr::new("true")));
-        }
-        if !config.is_empty() {
+            let config = [("core.longpaths", OsStr::new("true"))];
             let changes = self.git.config_env(&env, &config);
             env.extend(changes);
         }
         env
     }
 
-    /// Runs the command with the hooks `limits` leaves it.
-    pub(crate) async fn spawn(
+    pub(crate) async fn run_with_progress(
         &self,
-        call: &Call,
-        limits: Option<&HookLimits>,
+        call: Call,
         progress: Option<&ProgressSink<'_>>,
         cancel: &CancellationToken,
     ) -> Result<Output, DriverError> {
@@ -326,18 +277,11 @@ impl CommitDriver {
         } else {
             None
         };
-        let mut env = self.environment(call, limits);
+        let mut env = self.environment(&call);
         if let Some(trace) = &trace {
             env.push(("GIT_TRACE2_EVENT".into(), Some(trace.path().into())));
         }
-        let mut command = GitCommand::new(call.operation, &call.cwd);
-        if let Some(limits) = limits {
-            // On the command line, which every Git reads and which wins over all other config.
-            let mut hooks_path = OsString::from("core.hooksPath=");
-            hooks_path.push(&limits.hooks_path);
-            command = command.arg("-c").arg(hooks_path);
-        }
-        command = command
+        let mut command = GitCommand::new(call.operation, &call.cwd)
             .args(&call.args)
             .envs(&env)
             .allow_failure()
@@ -397,8 +341,8 @@ impl CommitDriver {
             }
         };
 
-        let mut stdout = Capture::new(OutputStream::Stdout, call, progress);
-        let mut stderr = Capture::new(OutputStream::Stderr, call, progress);
+        let mut stdout = Capture::new(OutputStream::Stdout, &call, progress);
+        let mut stderr = Capture::new(OutputStream::Stderr, &call, progress);
         let mut over_limit = None;
         let result = {
             let mut sink = |stream: OutputStream, chunk: &[u8]| {
@@ -456,7 +400,7 @@ impl CommitDriver {
             // Ending git there fails it; the read itself succeeded.
             (Ok(_) | Err(VcsError::Cancelled), Some(_)) if !cancel.is_cancelled() => 0,
             (Ok(output), _) => output.exit_code,
-            (Err(error), _) => return Err(run_error(call, &error)),
+            (Err(error), _) => return Err(run_error(&call, &error)),
         };
         let stdout = stdout.finish();
         let stderr = stderr.finish();
@@ -476,7 +420,7 @@ impl CommitDriver {
                 let pre_push = pre_push_failure
                     .into_inner()
                     .unwrap_or_else(PoisonError::into_inner);
-                return Err(exit_error(call, &output, pre_push).into());
+                return Err(exit_error(&call, &output, pre_push).into());
             }
         }
         Ok(output)

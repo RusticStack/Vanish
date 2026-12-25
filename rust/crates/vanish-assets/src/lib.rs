@@ -11,8 +11,6 @@
 mod body;
 mod http;
 mod images;
-mod revisions;
-mod scripts;
 mod store;
 mod token;
 
@@ -24,17 +22,17 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 use vanish_contracts::{
-    AssetAttachmentNotFoundError, AssetCreateUrlInput, AssetCreateUrlResult, AssetImageDimensions,
+    AssetAttachmentNotFoundError, AssetCreateUrlInput, AssetCreateUrlResult,
     AssetPreviewTypeValidationError, AssetProjectFaviconInspectionError,
     AssetProjectFaviconNotFoundError, AssetProjectFaviconResolutionError, AssetResource,
     AssetResourceAttachmentDisposition, AssetResourceToolOutputImage, AssetSigningKeyLoadError,
-    AssetSourceControlMediaUrlValidationError, AssetWorkspaceAssetInspectionError,
-    AssetWorkspaceAssetNotFoundError, AssetWorkspaceContextNotFoundError,
-    AssetWorkspaceContextResolutionError, AssetWorkspacePathValidationError,
-    AssetWorkspaceResolutionError, AssetWorkspaceRootNormalizationError, AssetsCreateUrlError,
-    AttachmentCreateUploadUrlInput, AttachmentCreateUploadUrlResult, AttachmentDeleteInput,
-    AttachmentUploadSigningKeyError, ChatAttachment, PersistChatAttachmentsError,
-    PersistChatAttachmentsInput, PersistChatAttachmentsResult, ThreadId, TurnItemId,
+    AssetWorkspaceAssetInspectionError, AssetWorkspaceAssetNotFoundError,
+    AssetWorkspaceContextNotFoundError, AssetWorkspaceContextResolutionError,
+    AssetWorkspacePathValidationError, AssetWorkspaceResolutionError,
+    AssetWorkspaceRootNormalizationError, AssetsCreateUrlError, AttachmentCreateUploadUrlInput,
+    AttachmentCreateUploadUrlResult, AttachmentDeleteInput, AttachmentUploadSigningKeyError,
+    ChatAttachment, PersistChatAttachmentsError, PersistChatAttachmentsInput,
+    PersistChatAttachmentsResult, ThreadId, TurnItemId,
 };
 use vanish_workspace::assets::{AssetError, IssueContext, IssuedUrl, ROUTE_PREFIX, Resource};
 use vanish_workspace::attachments::{AttachmentType, Attachments};
@@ -45,7 +43,6 @@ use vanish_workspace::signer::Signer;
 pub use body::FileBody;
 pub use store::{ClaimError, Claimed, extracted_text_path};
 
-use revisions::{Page, Revisions};
 use token::{Claims, Tokens};
 
 /// The name of the signing key in the server's secret store: 32 random bytes.
@@ -115,7 +112,6 @@ pub struct Assets {
     favicons: Arc<Favicons>,
     signer: Signer,
     tokens: Tokens,
-    revisions: Arc<Revisions>,
     host: Arc<dyn Host>,
 }
 
@@ -149,7 +145,7 @@ fn create_url_error(error: &AssetError, resource: AssetResource) -> AssetsCreate
         AssetError::MediaPreviewType | AssetError::WorkspacePreviewType => {
             failure!(AssetPreviewTypeValidationError { resource })
         }
-        AssetError::MediaInspection | AssetError::Inspection => {
+        AssetError::Inspection => {
             failure!(AssetWorkspaceAssetInspectionError { resource, cause })
         }
         AssetError::MediaNotFound { checked_path } => failure!(AssetWorkspaceAssetNotFoundError {
@@ -181,21 +177,14 @@ fn context_error(error: &HostError, resource: &AssetResource) -> AssetsCreateUrl
     })
 }
 
-fn url_result(issued: IssuedUrl, revision: Option<String>) -> AssetCreateUrlResult {
+fn url_result(issued: IssuedUrl) -> AssetCreateUrlResult {
     AssetCreateUrlResult {
         relative_url: issued.relative_url,
         expires_at: issued.expires_at as f64,
-        source_path: issued.source_path,
-        image_dimensions: issued.image_dimensions.and_then(|size| {
-            Some(AssetImageDimensions {
-                width: u64::try_from(size.width).ok().filter(|width| *width > 0)?,
-                height: u64::try_from(size.height)
-                    .ok()
-                    .filter(|height| *height > 0)?,
-            })
-        }),
-        file_revision: issued.file_revision.or(revision),
-        mcp_app_document_proof: issued.mcp_app_document_proof,
+        source_path: None,
+        image_dimensions: None,
+        file_revision: None,
+        mcp_app_document_proof: None,
     }
 }
 
@@ -222,7 +211,6 @@ impl Assets {
             favicons,
             signer,
             tokens: Tokens::new(signing_key),
-            revisions: Arc::new(Revisions::new()),
             host,
         })
     }
@@ -259,23 +247,12 @@ impl Assets {
             AssetResource::ToolOutputImage(image) => {
                 return self.tool_image_url(image, &resource).await;
             }
-            AssetResource::NativeAppIcon(_) | AssetResource::EnvironmentThemeBackground(_) => {
+            AssetResource::WorkspaceFile(_)
+            | AssetResource::NativeAppIcon(_)
+            | AssetResource::EnvironmentThemeBackground(_)
+            | AssetResource::GithubMedia(_) => {
                 let error = AssetError::NotFound { checked_path: None };
                 return Err(create_url_error(&error, resource));
-            }
-            // The client then loads the address itself, as it would without this server.
-            AssetResource::GithubMedia(_) => {
-                return Err(AssetsCreateUrlError::AssetGitHubMediaUrlValidationError(
-                    AssetSourceControlMediaUrlValidationError {
-                        tag: Default::default(),
-                    },
-                ));
-            }
-            AssetResource::WorkspaceFile(file) => {
-                context.workspace_root = Some(self.thread_root(&file.thread_id, &resource).await?);
-                Resource::WorkspaceFile {
-                    path: file.path.clone(),
-                }
             }
             AssetResource::MediaFile(file) => {
                 // A network path is served only from the thread's own folder: Windows signs in to
@@ -298,9 +275,6 @@ impl Assets {
                 attachment_id: file.attachment_id.clone(),
                 inline: file.disposition == Some(AssetResourceAttachmentDisposition::Inline),
                 file_name: file.file_name.clone(),
-                mime_type: file.mime_type.clone(),
-                mcp_app: file.render_intent.is_some(),
-                mcp_app_document_id: file.mcp_app_document_id.clone(),
             },
             AssetResource::ProjectFavicon(project) => {
                 let icon = self
@@ -321,30 +295,12 @@ impl Assets {
         };
         let this = self.clone();
         let issued = tokio::task::spawn_blocking(move || {
-            let now = now_ms();
-            let issued = this.files.issue(&named, &context, now)?;
-            let revision = this
-                .page_of(&issued.relative_url, now)
-                .and_then(|page| this.revisions.revision(&page));
-            Ok(url_result(issued, revision))
+            this.files.issue(&named, &context, now_ms()).map(url_result)
         });
         issued
             .await
             .unwrap_or(Err(AssetError::Inspection))
             .map_err(|error| create_url_error(&error, resource))
-    }
-
-    /// The HTML page an address opens, if it is one of a workspace.
-    fn page_of(&self, url: &str, now_ms: u64) -> Option<Page> {
-        let token = url
-            .strip_prefix(ROUTE_PREFIX)?
-            .strip_prefix('/')?
-            .split('/')
-            .next()?;
-        self.tokens
-            .verify(token, now_ms)?
-            .page()
-            .map(|(page, _)| page)
     }
 
     async fn tool_image_url(
@@ -381,17 +337,13 @@ impl Assets {
             })
             .ok_or_else(|| create_url_error(&AssetError::Signing, resource.clone()))?;
         let subtype = found.mime_type.trim_start_matches("image/");
-        Ok(AssetCreateUrlResult {
+        Ok(url_result(IssuedUrl {
             relative_url: format!(
                 "{ROUTE_PREFIX}/{token}/image-{}.{subtype}",
                 index.saturating_add(1)
             ),
-            expires_at: expires_at as f64,
-            source_path: None,
-            image_dimensions: images::dimensions(&found.bytes),
-            file_revision: None,
-            mcp_app_document_proof: None,
-        })
+            expires_at,
+        }))
     }
 
     async fn tool_image(

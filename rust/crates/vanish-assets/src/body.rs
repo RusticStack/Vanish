@@ -22,25 +22,23 @@ enum State {
     Done,
 }
 
-/// Part of a file, and then `tail`. Each piece is read when the client has taken the last one.
+/// Part of a file. Each piece is read when the client has taken the last one.
 pub struct FileBody {
     state: State,
     left: u64,
-    tail: Bytes,
 }
 
 impl FileBody {
     /// The first `size` bytes of a file.
     #[must_use]
     pub fn of(file: File, size: u64) -> Self {
-        Self::new(file.take(size), "")
+        Self::new(file.take(size))
     }
 
-    pub(crate) fn new(file: io::Take<File>, tail: &'static str) -> Self {
+    pub(crate) fn new(file: io::Take<File>) -> Self {
         Self {
             left: file.limit(),
             state: State::Idle(file),
-            tail: Bytes::from_static(tail.as_bytes()),
         }
     }
 }
@@ -85,17 +83,13 @@ impl Body for FileBody {
                     self.state = State::Idle(file);
                     return Poll::Ready(Some(Ok(Frame::data(piece))));
                 }
-                State::Done if self.tail.has_remaining() => {
-                    let tail = std::mem::take(&mut self.tail);
-                    return Poll::Ready(Some(Ok(Frame::data(tail))));
-                }
                 State::Done => return Poll::Ready(None),
             }
         }
     }
 
     fn size_hint(&self) -> SizeHint {
-        SizeHint::with_exact(self.left + self.tail.len() as u64)
+        SizeHint::with_exact(self.left)
     }
 }
 

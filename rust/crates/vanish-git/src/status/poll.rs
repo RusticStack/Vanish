@@ -26,9 +26,8 @@ const DEFAULT_CANDIDATES: [&str; 2] = ["main", "master"];
 const WORKTREES_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub(super) struct State {
-    /// The repository and last ref snapshot digest of each directory. No digest means the
-    /// shared listing failed, so the next snapshot must make clients reload.
-    snapshots: Mutex<Bounded<PathBuf, (PathBuf, Option<String>)>>,
+    /// The last ref snapshot digest of each directory.
+    snapshots: Mutex<Bounded<PathBuf, String>>,
 }
 
 impl State {
@@ -787,16 +786,7 @@ impl Status {
     ) -> Option<String> {
         let refs = self.picker_refs(cwd, cancel).await;
         if refs.is_none() {
-            {
-                let key = cache_path(cwd);
-                let mut snapshots = lock(&self.inner.poll.snapshots);
-                if snapshots
-                    .get(&key)
-                    .is_some_and(|(_, digest)| digest.is_some())
-                {
-                    snapshots.remove(&key);
-                }
-            }
+            lock(&self.inner.poll.snapshots).remove(&cache_path(cwd));
             if let Ok(common_dir) = self.common_dir(cwd, cancel).await {
                 self.inner.refs.bump(&common_dir);
             }
@@ -833,37 +823,18 @@ impl Status {
             .as_ref()
             .map(|snapshot| sha1_hex(&[snapshot.as_bytes()]));
         let key = cache_path(cwd);
-        let previous = {
+        {
             let mut snapshots = lock(&self.inner.poll.snapshots);
-            let previous = snapshots.get(&key).map(|(_, digest)| digest.clone());
-            match &digest {
-                Some(digest) if previous == Some(Some(digest.clone())) => return snapshot,
-                Some(digest) => {
-                    snapshots.insert(key, (common_dir.clone(), Some(digest.clone())));
-                }
+            match digest {
+                Some(digest) if snapshots.get(&key) == Some(&digest) => return snapshot,
+                Some(digest) => snapshots.insert(key, digest),
                 None => {
                     snapshots.remove(&key);
                 }
             }
-            previous
-        };
+        }
         // Clients reload the branch list when this changes or is missing.
         self.inner.refs.bump(&common_dir);
-        if previous == Some(None) {
-            None
-        } else {
-            snapshot
-        }
-    }
-
-    /// For the branch list, when the listing every worktree of `common_dir` shares failed: a
-    /// missing tip can be restored without moving a ref, so each must reload even if its digest
-    /// still matches.
-    pub fn forget_ref_snapshots(&self, common_dir: &Path) {
-        lock(&self.inner.poll.snapshots).each_mut(|(dir, digest)| {
-            if dir == common_dir {
-                *digest = None;
-            }
-        });
+        snapshot
     }
 }

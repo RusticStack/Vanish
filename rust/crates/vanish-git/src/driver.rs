@@ -9,12 +9,12 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use regex::Regex;
-use tokio::sync::{OnceCell, OwnedMutexGuard};
+use tokio::sync::OwnedMutexGuard;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{GitCommandError, GitFailureReason, VcsError};
 use crate::git::{ChunkSink, EnvChanges, Git, GitCommand, GitOutput, Lane, chomp};
-use crate::hooks::{HookPolicy, PushHooks};
+use crate::hooks::HookPolicy;
 use crate::paths;
 use crate::refs::SnapshotCache;
 use crate::status::RefsGenerations;
@@ -54,13 +54,6 @@ pub enum DriverError {
     /// The error clients see.
     #[error(transparent)]
     Git(Box<GitCommandError>),
-    /// The repository's push hooks are not the ones that were approved; nothing was pushed.
-    #[error("{error}")]
-    PushHooksUnapproved {
-        error: Box<GitCommandError>,
-        /// What would run now.
-        hooks: Box<PushHooks>,
-    },
     #[error("Nothing to commit in {operation} ({cwd}): {detail}")]
     NothingToCommit {
         operation: &'static str,
@@ -73,21 +66,11 @@ pub enum DriverError {
 }
 
 impl DriverError {
-    /// The `_tag` of this error on the wire.
-    #[must_use]
-    pub fn tag(&self) -> &'static str {
-        match self {
-            Self::Git(_) | Self::PushHooksUnapproved { .. } => "GitCommandError",
-            Self::NothingToCommit { .. } => "GitNothingToCommitError",
-            Self::Cancelled => "Interrupted",
-        }
-    }
-
     /// The wire form of a failed git command.
     #[must_use]
     pub fn command_error(&self) -> Option<&GitCommandError> {
         match self {
-            Self::Git(error) | Self::PushHooksUnapproved { error, .. } => Some(error),
+            Self::Git(error) => Some(error),
             Self::NothingToCommit { .. } | Self::Cancelled => None,
         }
     }
@@ -171,12 +154,9 @@ pub(crate) struct Shared {
     /// Keyed by common directory and branch.
     pub(crate) creation_locks: KeyedLocks<String>,
     pub(crate) pull_locks: KeyedLocks<PathBuf>,
-    pub(crate) fetch_locks: KeyedLocks<(PathBuf, String)>,
     paths: Mutex<HashMap<PathBuf, (Option<RepositoryPaths>, Instant)>>,
     pub(crate) snapshots: SnapshotCache,
     pub(crate) index_refreshes: Mutex<HashMap<PathBuf, IndexRefresh>>,
-    pub(crate) remote_head_refreshed: Mutex<HashMap<(PathBuf, String), Instant>>,
-    version: OnceCell<String>,
 }
 
 /// Refs, branches, worktrees, fetch and pull through the user's git. Clones share locks and caches.
@@ -249,11 +229,6 @@ impl Cmd {
     pub(crate) fn env(mut self, name: impl AsRef<OsStr>, value: impl AsRef<OsStr>) -> Self {
         self.env
             .push((name.as_ref().to_owned(), Some(value.as_ref().to_owned())));
-        self
-    }
-
-    pub(crate) fn envs(mut self, changes: &[(OsString, Option<OsString>)]) -> Self {
-        self.env.extend_from_slice(changes);
         self
     }
 
@@ -514,19 +489,6 @@ impl GitDriver {
             hooks,
             ..self.clone()
         }
-    }
-
-    /// The same driver, taking process slots from another lane.
-    #[must_use]
-    pub fn in_lane(&self, lane: Lane) -> Self {
-        Self {
-            git: self.git.in_lane(lane),
-            ..self.clone()
-        }
-    }
-
-    pub(crate) fn environment(&self, name: &str) -> Option<OsString> {
-        self.git.environment(&[], name)
     }
 
     /// Runs a command as given, with no hook limit, failing only if git itself could not.
@@ -825,24 +787,6 @@ impl GitDriver {
         Ok(())
     }
 
-    /// Whether the installed git is at least 2.`minor`.
-    pub(crate) async fn git_at_least(
-        &self,
-        cwd: &Path,
-        minor: u32,
-        cancel: &CancellationToken,
-    ) -> bool {
-        let version = self
-            .shared
-            .version
-            .get_or_try_init(|| async {
-                let cmd = Cmd::new("GitVcsDriver.version", cwd, ["version"]);
-                self.stdout(cmd, cancel).await
-            })
-            .await;
-        version.is_ok_and(|output| version_at_least(output, minor))
-    }
-
     // Repository layout.
 
     fn cached_paths(&self, key: &Path, max_age: Duration) -> Option<Option<RepositoryPaths>> {
@@ -1064,21 +1008,6 @@ pub(crate) fn same_path(left: &Path, right: &Path) -> bool {
     paths::is_within(left, right) && paths::is_within(right, left)
 }
 
-/// Parses "git version 2.24.3" or "git version 2.45.1.windows.1".
-fn version_at_least(output: &str, minor: u32) -> bool {
-    let Some(rest) = output.strip_prefix("git version ") else {
-        return false;
-    };
-    let mut parts = rest.split('.').map(|part| {
-        let digits = part.len() - part.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-        part[..digits].parse::<u32>().ok()
-    });
-    match (parts.next().flatten(), parts.next().flatten()) {
-        (Some(major), Some(found)) => major > 2 || (major == 2 && found >= minor),
-        _ => false,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1121,12 +1050,5 @@ mod tests {
             reason("fatal: not a git repository\n"),
             Some(GitFailureReason::NotARepository)
         );
-    }
-
-    #[test]
-    fn reads_git_versions() {
-        assert!(version_at_least("git version 2.45.1.windows.1\n", 45));
-        assert!(!version_at_least("git version 2.24.3 (x)\n", 25));
-        assert!(version_at_least("git version 3.0.0\n", 45));
     }
 }

@@ -4,11 +4,11 @@ mod common;
 
 use std::collections::HashMap;
 
-use common::{Fake, Test, check_run, detail_routes, pull, reference};
+use common::{Fake, Test, check_run, detail_routes, kind, pull, reference};
 use serde_json::{Value, json};
 use vanish_github::model::{CheckStatus, State};
 use vanish_github::pull::PullRef;
-use vanish_github::watch::{Change, Seen, WatchState, end_message, evaluate, plan_read};
+use vanish_github::watch::{Seen, WatchState, end_message, evaluate, plan_read};
 use vanish_github::{Error, GhProgram, GitHub, interactive};
 
 fn watch() -> WatchState {
@@ -220,7 +220,7 @@ async fn a_restart_does_not_wake_again() -> Test {
     let detail = fake.github.detail(&one).await?;
     let remarks = fake.github.remarks(&one).await?;
     let report = evaluate(&watch(), &detail.reading(), Some(&remarks), now);
-    let kinds: Vec<&str> = report.changes.iter().map(Change::kind).collect();
+    let kinds: Vec<&str> = report.changes.iter().map(kind).collect();
     assert_eq!(kinds, ["checks-failed", "remarks"]);
     let stored = serde_json::to_string(&report.next)?;
 

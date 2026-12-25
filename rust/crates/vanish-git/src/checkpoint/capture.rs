@@ -335,7 +335,7 @@ impl Checkpoints {
                 "config",
                 "--null",
                 "--get-regexp",
-                r"^(core\.(sparsecheckout|autocrlf|eol|filemode|symlinks|ignorecase|precomposeunicode|checkstat|trustctime|ignorestat|attributesfile|checkroundtripencoding)|filter\..*)$",
+                r"^(core\.(sparsecheckout|autocrlf|eol|filemode|symlinks|ignorecase|checkstat|trustctime|ignorestat|attributesfile|checkroundtripencoding)|filter\..*)$",
             ])
             .allow_failure();
         self.run(command, cancel).await

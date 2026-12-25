@@ -1,10 +1,13 @@
 //! The watch against recorded answers for the same random histories.
 
+mod common;
+
+use common::kind;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use vanish_github::model::{Check, Comment, MergeQueueRemoval, Mergeability};
 use vanish_github::watch::{
-    Change, Wake, WatchReading, WatchState, combine, end_message, evaluate, message,
+    Wake, WatchReading, WatchState, combine, end_message, evaluate, message,
 };
 
 #[derive(Deserialize)]
@@ -76,7 +79,7 @@ fn matches_the_recorded_watch() -> Result<(), serde_json::Error> {
                 merge_queue_removal: detail.merge_queue_removal.as_ref(),
             };
             let report = evaluate(&watch, &reading, step.remarks.as_deref(), step.now);
-            let kinds: Vec<&str> = report.changes.iter().map(Change::kind).collect();
+            let kinds: Vec<&str> = report.changes.iter().map(kind).collect();
             assert_eq!(kinds, step.kinds, "sequence {s} step {i}");
             assert_eq!(report.exhausted, step.exhausted, "sequence {s} step {i}");
             // The fixture leaves out what is undefined; both read as the default.

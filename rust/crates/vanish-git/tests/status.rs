@@ -463,7 +463,11 @@ async fn read(status: &Status, op: &str, cwd: &Path, options: &Value) -> Value {
                 .local_details(cwd, &local_options(options), &cancel)
                 .await,
         ),
-        "statusDetails" => answer(status.details(cwd, &local_options(options), &cancel).await),
+        "statusDetails" => answer(
+            status
+                .local_details(cwd, &local_options(options), &cancel)
+                .await,
+        ),
         "statusDetailsRemote" => {
             let options = RemoteOptions {
                 without_refresh: options["refreshUpstream"] == json!(false),

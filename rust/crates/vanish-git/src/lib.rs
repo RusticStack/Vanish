@@ -34,6 +34,6 @@ pub mod worktree;
 pub use driver::{DriverError, DriverPaths, GitDriver};
 pub use error::{GitCommandError, GitFailureReason, VcsError};
 pub use exec::CommitDriver;
-pub use git::{Git, GitCommand, GitOptions, GitOutput, Lane};
+pub use git::{Git, GitCommand, GitOptions, GitOutput};
 pub use hooks::HookPolicy;
 pub use paths::{quote_git_path, unquote_git_path};

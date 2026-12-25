@@ -188,23 +188,13 @@ fn claim_one(
             old.name
         ))
     })?;
-    // Text extracted from the document earlier. It can be extracted again.
-    let texts = Attachments::storage_paths(&claim.current_path)
-        .into_iter()
-        .zip(Attachments::storage_paths(&claim.final_path))
-        .skip(1);
-    for (from, to) in texts {
-        if fs::exists(&from).unwrap_or(false) && fs::copy(&from, &to).is_err() {
-            let _ = fs::remove_file(&to);
-        }
-    }
     extract_text(&claim.final_path);
     Ok(claimed)
 }
 
 /// Writes the text of an Office document beside it, where the prompt looks for it.
 fn extract_text(path: &str) {
-    let Some(target) = extracted_text_path(path).filter(|target| !target.exists()) else {
+    let Some(target) = extracted_text_path(path) else {
         return;
     };
     let document = Path::new(path);

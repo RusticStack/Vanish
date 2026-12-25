@@ -20,8 +20,6 @@ use crate::text::{js_trim, js_trim_end, trim_ascii, utf16_len};
 
 const METADATA_MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 const PREPARED_PATCH_MAX_OUTPUT_BYTES: usize = 49_000;
-const RANGE_SUMMARY_MAX_OUTPUT_BYTES: usize = 19_000;
-const RANGE_PATCH_MAX_OUTPUT_BYTES: usize = 59_000;
 /// Keeps `ls-files`, which takes no pathspecs on stdin, well below Windows' command-line limit.
 const PATHSPEC_CHUNK_UNITS: usize = 8_000;
 
@@ -105,15 +103,6 @@ pub struct CommitResult {
     pub commit_sha: String,
     /// The commit exists, but the index could not be brought up to date with it.
     pub index_sync_failed: bool,
-}
-
-/// The commits and changes between a base and HEAD.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RangeContext {
-    pub commit_summary: String,
-    pub diff_summary: String,
-    pub diff_patch: String,
 }
 
 /// Selected files as git arguments.
@@ -1426,66 +1415,6 @@ impl CommitDriver {
         .await?;
         tokio::fs::rename(&copy, &index).await.map_err(failed)?;
         Ok(committed.stdout_truncated || truncated)
-    }
-
-    /// What a pull request's text is written from: the commits and changes since `base_ref`.
-    ///
-    /// # Errors
-    /// If git fails.
-    pub async fn read_range_context(
-        &self,
-        cwd: &Path,
-        base_ref: &str,
-        cancel: &CancellationToken,
-    ) -> Result<RangeContext, DriverError> {
-        let two_dots = format!("{base_ref}..HEAD");
-        let three_dots = format!("{base_ref}...HEAD");
-        let log = Call::new(
-            "GitVcsDriver.readRangeContext.log",
-            cwd,
-            [
-                "log",
-                "--oneline",
-                "--no-color",
-                "--no-decorate",
-                "--no-show-signature",
-                "--encoding=UTF-8",
-                "--end-of-options",
-                &two_dots,
-            ],
-        )
-        .truncate_at(RANGE_SUMMARY_MAX_OUTPUT_BYTES);
-        let stat = Call::new(
-            "GitVcsDriver.readRangeContext.diffStat",
-            cwd,
-            COMMIT_DIFF
-                .iter()
-                .chain(&["--stat", "--no-color", "--end-of-options", &three_dots]),
-        )
-        .truncate_at(RANGE_SUMMARY_MAX_OUTPUT_BYTES);
-        let patch = Call::new(
-            "GitVcsDriver.readRangeContext.diffPatch",
-            cwd,
-            COMMIT_DIFF.iter().chain(&[
-                "--no-color",
-                "--submodule=short",
-                "--patch",
-                "--minimal",
-                "--end-of-options",
-                &three_dots,
-            ]),
-        )
-        .truncate_at(RANGE_PATCH_MAX_OUTPUT_BYTES);
-        let (log, stat, patch) = tokio::try_join!(
-            self.run(log, cancel),
-            self.run(stat, cancel),
-            self.run(patch, cancel)
-        )?;
-        Ok(RangeContext {
-            commit_summary: log.marked(),
-            diff_summary: stat.marked(),
-            diff_patch: collapse_binary_patches(patch.marked()),
-        })
     }
 }
 

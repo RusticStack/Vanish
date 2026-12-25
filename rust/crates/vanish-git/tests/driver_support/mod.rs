@@ -246,7 +246,13 @@ pub async fn dispatch(driver: &GitDriver, op: &str, args: &Value) -> Value {
         "deleteLocalBranch" => reply(void(
             driver.delete_local_branch(&input(first), cancel).await,
         )),
-        "initRepo" => reply(void(driver.init_repo(cwd(), cancel).await)),
+        "initRepo" => {
+            vanish_git::repo::init_repository(driver.git(), cwd(), cancel)
+                .await
+                .unwrap();
+            driver.invalidate_refs(cwd()).await;
+            json!({ "ok": null })
+        }
         "listLocalBranchNames" => reply(driver.list_local_branch_names(path(first), cancel).await),
         "createBranch" => reply(void(
             driver
@@ -294,16 +300,6 @@ pub async fn dispatch(driver: &GitDriver, op: &str, args: &Value) -> Value {
                 .ensure_remote(cwd(), field("preferredName"), field("url"), cancel)
                 .await,
         ),
-        "fetchRemote" => reply(void(
-            driver
-                .fetch_remote(
-                    cwd(),
-                    field("remoteName"),
-                    first["refName"].as_str(),
-                    cancel,
-                )
-                .await,
-        )),
         "fetchRemoteBranch" => reply(void(
             driver
                 .fetch_remote_branch(
