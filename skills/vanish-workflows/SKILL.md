@@ -106,11 +106,13 @@ of `limit` places shared by all runs; `limit: 1` is a lock).
 - id: review
   agent: Review the change for ${{ input.tag }}.
   project: C:/code/app             # or thread: ${{ steps.earlier.thread }}
+  environment: 7d0c2f1e-5b9a       # only for another of the user's computers: its id from
+                                   # vanish_environment_links. project and thread are then there
   model: { instanceId: claudeAgent, model: claude-sonnet-5-6 }   # or codex, antigravity
   returns: { type: object, required: [ok], properties: { ok: { type: boolean } } }
   timeout: 1h                      # then the turn is stopped and the step failed
   quiet: 10m                       # the agent may answer from a later turn
-  workspace: { type: worktree, baseRef: main }   # also title, environment, runtime_mode, interaction_mode
+  workspace: { type: worktree, baseRef: main }   # also title, runtime_mode, interaction_mode
   # A turn that dies is tried once more. Then the run pauses until someone resumes it.
 
 - id: ok

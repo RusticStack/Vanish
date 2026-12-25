@@ -2871,6 +2871,12 @@ impl ProviderSession for CodexSession {
         })
     }
 
+    /// Those of all chats of the account: they share the app-server.
+    fn processes(&self) -> BoxFuture<'_, Vec<u32>> {
+        let codex = self.process.codex();
+        Box::pin(async move { codex.map(|codex| codex.processes()).unwrap_or_default() })
+    }
+
     fn background_tasks_end_with_process(&self) -> bool {
         true
     }

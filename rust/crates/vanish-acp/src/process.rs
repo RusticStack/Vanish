@@ -100,6 +100,10 @@ pub(crate) fn spawn(launch: &Launch) -> Result<Spawned, Error> {
 }
 
 impl Process {
+    pub(crate) fn pids(&self) -> Vec<u32> {
+        self.0.members().pids()
+    }
+
     /// Waits for the agent to exit and returns its exit code.
     pub(crate) async fn wait(&mut self) -> Option<i32> {
         let status = self.0.child.wait().await;

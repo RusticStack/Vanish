@@ -4,14 +4,13 @@
 use std::collections::HashMap;
 use std::fs::{read, read_to_string};
 
+use super::DEVTOOLS_ARGUMENT;
 use super::stop::{Member, own_command};
 
 /// Set by the crates that start agents and terminals.
 const THREAD_ENV: &str = "VANISH_THREAD_ID";
 /// Set next to it on a tool server that an agent starts outside its own process group.
 const MCP_SERVER_ENV: &str = "VANISH_MCP_SERVER";
-/// A browser that an agent drives listens for its tools only.
-const DEVTOOLS_ARGUMENT: &str = "--remote-debugging-port=";
 
 /// The chat of each listening process, or `None`. A process keeps the environment it started with,
 /// so it is read once for as long as it listens.
@@ -64,6 +63,7 @@ fn thread_of(pid: u32) -> Option<String> {
     let thread = variable(&environ, THREAD_ENV).filter(|thread| !thread.is_empty())?;
     let command = read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
     let mut arguments = command.split(|byte| *byte == 0);
+    // A browser that an agent drives listens for its tools only.
     if arguments.any(|argument| argument.starts_with(DEVTOOLS_ARGUMENT.as_bytes())) {
         return None;
     }

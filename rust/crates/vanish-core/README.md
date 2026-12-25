@@ -26,9 +26,10 @@ one idle deadline.
 
 **When an idle session closes.** After its provider's idle time (Codex: 2 minutes, 8 while a client
 shows the thread, ended early by a new sign-in). It stays open while a turn, background work or a
-detached command runs, while a server the agent left behind listens on a port (Linux only: on
-Windows nothing leads from a detached server back to its chat), and for up to 4 hours while a
-parent agent still waits for its result. A delegated thread whose result was delivered is archived
+detached command runs, while a server the agent left behind listens on a port, and for up to 4
+hours while a parent agent still waits for its result. On Windows only the job object of the
+agent's program tells whose such a server is: the chats of a Codex account share one app-server, so
+there it keeps all of them open. A delegated thread whose result was delivered is archived
 at the provider as it closes, so that the vendor's own programs do not list it. On Linux an idle
 session whose network is gone (its card was unplugged, or a tunnel came up or went down) is closed
 before the next turn, because its connection would hang.

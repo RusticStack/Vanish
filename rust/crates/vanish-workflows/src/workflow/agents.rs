@@ -182,7 +182,8 @@ impl Workflows {
                             .thread_id
                             .clone()
                             .and_then(|t| wire::ThreadId::new(t).ok());
-                        (start.project, start.environment, start.model) = (None, None, None);
+                        start.environment.clone_from(&row.environment_id);
+                        (start.project, start.model) = (None, None);
                         start.workspace = None;
                         (start.runtime_mode, start.interaction_mode) = (None, None);
                     }
