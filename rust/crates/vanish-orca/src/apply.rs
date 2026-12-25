@@ -10,9 +10,9 @@ use vanish_contracts::{
     OrcaReportItem as ReportItem,
 };
 
+use crate::folders;
 use crate::transcript::{self, History};
 use crate::types::{Account, Chat, Continuation, Project, Provider, Scan};
-use crate::{Models, folders};
 
 /// Why the server could not look up or store an item.
 #[derive(Debug, thiserror::Error)]
@@ -92,8 +92,6 @@ pub trait Host: Sync {
         provider: Provider,
         session_id: &str,
     ) -> impl Future<Output = Result<Option<KnownChat>, HostError>> + Send;
-    /// The models that can be chosen now.
-    fn models(&self) -> &Models;
     /// Adds the chat, or brings an imported one up to date ([`Existing`]). What the user changed in
     /// Vanish, such as its title, stays.
     fn add_chat(&self, chat: NewChat<'_>) -> impl Future<Output = Result<(), HostError>> + Send;
@@ -365,12 +363,8 @@ async fn import_chat<H: Host>(
     if account_id.is_none() && needs_its_account(chat) {
         return Ok(Outcome::Skipped("Its account was not taken.".to_owned()));
     }
-    let (provider, path, models) = (
-        chat.provider,
-        chat.transcript.clone(),
-        host.models().clone(),
-    );
-    let read = move || transcript::read_history(provider, &path, &models);
+    let (provider, path) = (chat.provider, chat.transcript.clone());
+    let read = move || transcript::read_history(provider, &path);
     let history = tokio::task::spawn_blocking(read)
         .await
         .map_err(|error| HostError(error.to_string()))?

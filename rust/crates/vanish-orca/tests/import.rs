@@ -461,10 +461,6 @@ impl Host for Store {
             .map(KnownChat::Here))
     }
 
-    fn models(&self) -> &Models {
-        &self.models
-    }
-
     async fn add_chat(&self, new: NewChat<'_>) -> Result<(), HostError> {
         let key = chat_key(new.chat.provider, &new.chat.session_id);
         if !self.existing.lock().unwrap().contains_key(&key) {
@@ -479,13 +475,14 @@ impl Host for Store {
                 fork: new.fork,
             },
         );
+        let (model, reasoning) = new.history.choice(new.chat.provider, &self.models).unzip();
         self.chats.lock().unwrap().push(Added {
             session: new.chat.session_id.clone(),
             fork: new.fork,
             messages: new.history.messages.len(),
             account: new.account_id.map(str::to_owned),
-            model: new.history.model,
-            reasoning: new.history.reasoning,
+            model,
+            reasoning: reasoning.flatten(),
         });
         Ok(())
     }
@@ -522,7 +519,7 @@ fn choose(items: &[(&str, Choice)]) -> Choices {
 }
 
 fn texts(chat: &Chat) -> Vec<String> {
-    read_history(chat.provider, &chat.transcript, &models())
+    read_history(chat.provider, &chat.transcript)
         .unwrap()
         .messages
         .into_iter()

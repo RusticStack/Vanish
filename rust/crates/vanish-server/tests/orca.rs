@@ -225,6 +225,8 @@ impl Pc {
         )
         .unwrap();
 
+        codex_account(&home.join(".codex"), &json!({ "models": ["gpt-now"] }));
+
         let (root, log) = (folders.root.path(), folders.path("log"));
         std::fs::write(&log, "").unwrap();
         install_vendors(root, &log);
@@ -555,6 +557,95 @@ fn an_account_that_works_in_the_folder_anyway_is_not_added_again() {
         row["modelSelection"]["instanceId"], "antigravity",
         "{row:#}"
     );
+    program.end();
+}
+
+/// Tells the fake of Codex about the account in this folder.
+fn codex_account(folder: &Path, account: &Value) {
+    std::fs::create_dir_all(folder).unwrap();
+    std::fs::write(folder.join("fake.json"), account.to_string()).unwrap();
+}
+
+#[test]
+fn a_chat_keeps_its_model_only_when_its_own_account_has_it() {
+    let pc = Pc::new();
+    let other = pc.folders.path("other-codex");
+    codex_account(&other, &json!({ "models": ["gpt-now", "gpt-5-codex"] }));
+    let program = pc.start();
+    let peer = Peer::connect(&program);
+    let instances = json!({
+        "codex": { "driver": "codex" },
+        "other": { "driver": "codex", "config": { "homePath": other } },
+    });
+    let patch = json!({ "patch": { "providerInstances": instances } });
+    peer.call::<m::ServerUpdateSettings>(patch).unwrap();
+    wait("the other account has no models", || {
+        let config = peer.call::<m::ServerGetConfig>(json!({})).unwrap();
+        let mut accounts = config["providers"].as_array().unwrap().iter();
+        let account = accounts.find(|account| account["instanceId"] == "other")?;
+        (account["models"].as_array()?.len() == 2).then_some(())
+    });
+
+    let report = import(&peer, json!({}));
+    assert_eq!(
+        outcome(&report, &format!("chat:codex:{CODEX}")),
+        "added",
+        "{report:?}"
+    );
+    let (_, row) = wait("Ask Codex", || listed(&peer, "Ask Codex"));
+    let selection = json!({ "instanceId": "codex", "model": "gpt-now" });
+    assert_eq!(row["modelSelection"], selection, "{row:#}");
+    program.end();
+}
+
+#[test]
+fn a_chat_of_a_signed_out_account_waits_for_a_model_the_account_has() {
+    let pc = Pc::new();
+    let codex = pc.folders.path("home/.codex");
+    codex_account(&codex, &json!({ "signedOut": true }));
+    let program = pc.start();
+    let peer = Peer::connect(&program);
+    let report = import(&peer, json!({}));
+    assert_eq!(
+        outcome(&report, &format!("chat:codex:{CODEX}")),
+        "added",
+        "{report:?}"
+    );
+    let (id, _) = wait("Ask Codex", || listed(&peer, "Ask Codex"));
+
+    // Nobody can say yet which models there are, so nothing is sent.
+    peer.call::<m::DispatchCommand>(json!({
+        "type": "message.dispatch",
+        "commandId": "command:early",
+        "createdBy": "user",
+        "creationSource": "web",
+        "threadId": id,
+        "messageId": "message:early",
+        "text": "Too early",
+        "attachments": [],
+        "dispatchMode": { "type": "start_immediately" },
+    }))
+    .unwrap();
+    wait("the turn does not fail", || {
+        let (_, row) = listed(&peer, "Ask Codex")?;
+        (row["status"] == "failed").then_some(())
+    });
+    let resumed = || {
+        let mut opened = pc.opened();
+        opened.retain(|entry| entry["session"] == CODEX);
+        opened
+    };
+    assert_eq!(resumed(), Vec::<Value>::new());
+
+    codex_account(&codex, &json!({ "models": ["gpt-now"] }));
+    talk(&peer, &id, "Carry on, please", "codex");
+    let [entry] = &resumed()[..] else {
+        panic!("{:#?}", pc.opened());
+    };
+    assert_eq!(entry["model"], "gpt-now", "{entry:#}");
+    let (_, row) = wait("Ask Codex", || listed(&peer, "Ask Codex"));
+    let selection = json!({ "instanceId": "codex", "model": "gpt-now" });
+    assert_eq!(row["modelSelection"], selection, "{row:#}");
     program.end();
 }
 

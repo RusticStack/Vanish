@@ -1,7 +1,7 @@
 //! Where an import from Orca puts things: accounts in the settings, projects, and chats with their
 //! history in the core.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -22,6 +22,7 @@ use vanish_orca::{
 use vanish_settings::files::write_atomic;
 use vanish_workspace::paths;
 
+use crate::host::models;
 use crate::host::records::{now, project_settings};
 use crate::ids;
 use crate::rpc::blocking;
@@ -57,9 +58,8 @@ struct Ledger {
 
 pub(crate) struct OrcaHost {
     server: Arc<Server>,
-    /// The accounts with the models they offer.
-    offered: Arc<[ServerProvider]>,
-    models: Models,
+    /// The accounts of this import, each asked for its models once.
+    accounts: tokio::sync::Mutex<HashMap<String, Option<ServerProvider>>>,
     ledger: Mutex<Ledger>,
     ledger_path: PathBuf,
 }
@@ -382,19 +382,6 @@ fn records(
 
 impl OrcaHost {
     pub(crate) async fn open(server: Arc<Server>) -> Self {
-        let offered = server.providers.snapshots();
-        let mut models = Models::default();
-        for account in offered.iter() {
-            let provider = match account.driver.as_str() {
-                "claudeAgent" => Provider::Claude,
-                "codex" => Provider::Codex,
-                "antigravity" => Provider::Antigravity,
-                _ => continue,
-            };
-            for model in &account.models {
-                models.add(provider, &model.slug);
-            }
-        }
         let ledger_path = server.paths.state_dir.join("orca-import.json");
         let path = ledger_path.clone();
         let ledger = blocking(move || {
@@ -408,8 +395,7 @@ impl OrcaHost {
         Self {
             ledger: Mutex::new(ledger.await.unwrap_or_default()),
             ledger_path,
-            offered,
-            models,
+            accounts: tokio::sync::Mutex::default(),
             server,
         }
     }
@@ -539,39 +525,45 @@ impl OrcaHost {
             .await
     }
 
-    /// The model the chat ran on, else the account's usual one.
-    fn selection(&self, instance: &str, history: &History, provider: Provider) -> Value {
-        let driver = driver(provider);
-        let account = (self.offered.iter())
-            .find(|account| account.instance_id.as_str() == instance)
-            .or_else(|| {
-                self.offered
-                    .iter()
-                    .find(|account| account.driver.as_str() == driver)
-            });
-        let models = account.map_or(&[][..], |account| account.models.as_slice());
-        let slug = history.model.clone().or_else(|| {
-            let usual = models.iter().find(|model| model.is_default == Some(true));
-            usual.or(models.first()).map(|model| model.slug.clone())
-        });
-        let slug = slug.unwrap_or_else(|| {
-            // Before the program was ever asked.
+    /// The model the chat ran on when its own account has it, else the account's usual one.
+    async fn selection(
+        &self,
+        instance: &str,
+        history: &History,
+        provider: Provider,
+    ) -> Result<Value, HostError> {
+        let mut accounts = self.accounts.lock().await;
+        if !accounts.contains_key(instance) {
+            let id = ProviderInstanceId::new(instance).map_err(failed)?;
+            let account = models::account(&self.server.providers, &id).await;
+            accounts.insert(instance.to_owned(), account);
+        }
+        let account = accounts.get(instance).and_then(Option::as_ref);
+        let mut known = Models::default();
+        for model in account.iter().flat_map(|account| &account.models) {
+            known.add(provider, &model.slug);
+        }
+        if let Some((slug, level)) = history.choice(provider, &known) {
+            let mut selection = json!({ "instanceId": instance, "model": slug });
+            let mut models = account.iter().flat_map(|account| &account.models);
+            let model = models.find(|model| model.slug == slug);
+            let options = model.zip(level).and_then(|(m, level)| reasoning(m, &level));
+            if let Some(options) = options {
+                selection["options"] = options;
+            }
+            return Ok(selection);
+        }
+        let usual = account.and_then(models::usual);
+        // The first turn looks again when the account could not tell its models now.
+        let slug = usual.map_or(
             match provider {
                 Provider::Claude => "claude-opus-5-6",
                 Provider::Codex => "gpt-6.3-astra",
                 Provider::Antigravity => "antigravity-default",
-            }
-            .to_owned()
-        });
-        let mut selection = json!({ "instanceId": instance, "model": slug });
-        let options = history.reasoning.as_deref().and_then(|level| {
-            let model = models.iter().find(|model| model.slug == slug)?;
-            reasoning(model, level)
-        });
-        if let Some(options) = options {
-            selection["options"] = options;
-        }
-        selection
+            },
+            |model| model.slug.as_str(),
+        );
+        Ok(json!({ "instanceId": instance, "model": slug }))
     }
 }
 
@@ -696,10 +688,6 @@ impl Host for OrcaHost {
         known.await.map_err(failed)
     }
 
-    fn models(&self) -> &Models {
-        &self.models
-    }
-
     async fn add_chat(&self, chat: NewChat<'_>) -> Result<(), HostError> {
         let instance = self.account_for(&chat).await?;
         let project_id = ProjectId::new(chat.project_id).map_err(failed)?;
@@ -714,13 +702,16 @@ impl Host for OrcaHost {
         let mode = project_settings(&settings, &project_id)
             .and_then(|own| own.default_runtime_mode)
             .unwrap_or(settings.default_runtime_mode);
+        let selection = self
+            .selection(&instance, &chat.history, chat.chat.provider)
+            .await?;
         let imported = ImportedThread {
             origin: origin(chat.chat.provider, &chat.chat.session_id)?,
             fork: chat.fork,
             records: records(
                 &chat,
                 &instance,
-                &self.selection(&instance, &chat.history, chat.chat.provider),
+                &selection,
                 &json!(mode),
                 worktree(chat.chat, &project.workspace_root),
             )?,
