@@ -36,9 +36,6 @@ pub enum Resource {
         path: String,
         download: bool,
     },
-    WorkspaceFile {
-        path: String,
-    },
     DraftWorkspaceFile {
         cwd: String,
         path: String,
@@ -48,9 +45,6 @@ pub enum Resource {
         attachment_id: String,
         inline: bool,
         file_name: Option<String>,
-        mime_type: Option<String>,
-        mcp_app: bool,
-        mcp_app_document_id: Option<String>,
     },
     ProjectFavicon {
         cwd: String,
@@ -81,8 +75,6 @@ pub enum AssetError {
     MediaPreviewType,
     #[error("Only browser documents and images can be previewed.")]
     WorkspacePreviewType,
-    #[error("Failed to inspect the media file.")]
-    MediaInspection,
     #[error("Media file was not found.")]
     MediaNotFound { checked_path: String },
     #[error("Failed to inspect the workspace asset.")]
@@ -103,25 +95,16 @@ pub enum AssetError {
     Signing,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ImageDimensions {
     pub width: usize,
     pub height: usize,
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct IssuedUrl {
     pub relative_url: String,
     pub expires_at: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub source_path: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub image_dimensions: Option<ImageDimensions>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub file_revision: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mcp_app_document_proof: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -153,8 +136,6 @@ enum Claims {
         download: bool,
         file_name: Option<String>,
         mime_type: Option<String>,
-        mcp_app: bool,
-        mcp_app_document_id: Option<String>,
         expires_at: u64,
     },
     ProjectFavicon {
@@ -181,12 +162,6 @@ impl Claims {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RenderIntent {
-    McpApp,
-    FilePreview,
-}
-
 #[derive(Debug, Default)]
 pub struct ResolvedAsset {
     pub path: String,
@@ -195,16 +170,13 @@ pub struct ResolvedAsset {
     pub mime_type: Option<String>,
     /// Serve from this when present: it is the file that was checked.
     pub file: Option<File>,
-    pub render_intent: Option<RenderIntent>,
-    pub mcp_app_document_proof: Option<String>,
+    /// A page of a workspace, or a file it loads.
+    pub is_preview: bool,
 }
 
 struct Issued {
     claims: Claims,
     file_name: String,
-    dimensions: Option<ImageDimensions>,
-    revision: Option<String>,
-    source_path: Option<String>,
 }
 
 impl Issued {
@@ -212,9 +184,6 @@ impl Issued {
         Self {
             claims,
             file_name: file_name.into(),
-            dimensions: None,
-            revision: None,
-            source_path: None,
         }
     }
 }
@@ -274,32 +243,6 @@ fn open_media(path: &str) -> Option<Media> {
         } => format!("{volume_serial_number}:{file_id}"),
     };
     Some(Media { file, identity })
-}
-
-/// Changes whenever the file behind a media URL does.
-fn media_revision(media: &Media) -> Option<String> {
-    let info = media.file.metadata().ok()?;
-    let modified = info
-        .modified()
-        .ok()?
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?;
-    #[cfg(unix)]
-    let changed = {
-        use std::os::unix::fs::MetadataExt;
-        format!("{}.{}", info.ctime(), info.ctime_nsec())
-    };
-    #[cfg(windows)]
-    let changed = {
-        use std::os::windows::fs::MetadataExt;
-        info.last_write_time().to_string()
-    };
-    Some(format!(
-        "{}:{}:{}:{changed}",
-        media.identity,
-        info.len(),
-        modified.as_nanos()
-    ))
 }
 
 fn is_dependency_path(path: &str) -> bool {
@@ -419,11 +362,6 @@ impl Assets {
                 }
             }
         };
-        let inspection = if workspace_resource {
-            AssetError::Inspection
-        } else {
-            AssetError::MediaInspection
-        };
         let absolute = paths::absolute(requested).map_err(|_| not_found())?;
         // Only the thread's own network workspace may be reached over the network.
         if paths::is_network_path(requested)
@@ -445,10 +383,8 @@ impl Assets {
         if !download && preview_mime_type(&extension(&real)).is_none() {
             return Err(AssetError::MediaPreviewType);
         }
-        let mut media = open_media(&real).ok_or_else(not_found)?;
-        let revision = media_revision(&media).ok_or(inspection)?;
-        let dimensions = dimensions_of(&mut media.file, &real);
-        let mut issued = Issued::new(
+        let media = open_media(&real).ok_or_else(not_found)?;
+        Ok(Issued::new(
             Claims::MediaFileExact {
                 file_path: real.clone(),
                 download,
@@ -456,17 +392,14 @@ impl Assets {
                 expires_at,
             },
             paths::basename(&real),
-        );
-        issued.dimensions = dimensions;
-        issued.revision = Some(revision);
-        Ok(issued)
+        ))
     }
 
     fn workspace_claims(
         &self,
         root: &str,
         requested: &str,
-        draft_download: Option<bool>,
+        download: bool,
         expires_at: u64,
     ) -> Result<Issued, AssetError> {
         let relative = if paths::is_absolute(requested) {
@@ -477,13 +410,10 @@ impl Assets {
         };
         let resolved = resolve_within(root, &relative).map_err(|_| AssetError::PathValidation)?;
         let lower = extension(&resolved.relative);
-        let draft_media = draft_download.is_some_and(|download| {
-            download
-                || preview_mime_type(&lower)
-                    .is_some_and(|m| m.starts_with("audio/") || m.starts_with("video/"))
-        });
-        let download = draft_download == Some(true);
-        if !draft_media && !media::is_preview_entry_path(&resolved.relative) {
+        let media = download
+            || preview_mime_type(&lower)
+                .is_some_and(|m| m.starts_with("audio/") || m.starts_with("video/"));
+        if !media && !media::is_preview_entry_path(&resolved.relative) {
             return Err(AssetError::WorkspacePreviewType);
         }
         let workspace_resource = true;
@@ -501,7 +431,7 @@ impl Assets {
                 expires_at,
             );
         };
-        if draft_media {
+        if media {
             return self.media_claims(
                 &real,
                 Some(&real),
@@ -535,11 +465,7 @@ impl Assets {
                 expires_at,
             }
         };
-        let mut issued = Issued::new(claims, name);
-        issued.dimensions = File::open(&real)
-            .ok()
-            .and_then(|mut file| dimensions_of(&mut file, &resolved.relative));
-        Ok(issued)
+        Ok(Issued::new(claims, name))
     }
 
     fn favicon_claims(
@@ -613,9 +539,7 @@ impl Assets {
             }
             _ => FALLBACK_MARKER.to_owned(),
         };
-        let mut issued = Issued::new(claims, name);
-        issued.source_path = source;
-        Ok(issued)
+        Ok(Issued::new(claims, name))
     }
 
     fn attachment_claims(&self, resource: &Resource, now_ms: u64) -> Result<Issued, AssetError> {
@@ -623,9 +547,6 @@ impl Assets {
             attachment_id,
             inline,
             file_name,
-            mime_type,
-            mcp_app,
-            mcp_app_document_id,
         } = resource
         else {
             return Err(AssetError::AttachmentNotFound);
@@ -635,50 +556,28 @@ impl Assets {
             .find(attachment_id)
             .ok_or(AssetError::AttachmentNotFound)?;
         let generic = id_extension(attachment_id);
-        let video = mime_type
-            .as_deref()
-            .and_then(|mime| mime.split(';').next())
-            .map(str::trim)
-            .filter(|mime| {
-                mime.get(..6)
-                    .is_some_and(|p| p.eq_ignore_ascii_case("video/"))
-                    && mime.len() > 6
-            });
         let preview = generic
             .as_deref()
             .filter(|_| *inline)
             .and_then(|extension| preview_mime_type(&format!(".{extension}")));
-        let download = generic.is_some() && video.is_none() && preview.is_none();
-        let served = preview
-            .map(str::to_owned)
-            .or_else(|| video.map(str::to_owned))
-            .or_else(|| mime_type.clone().filter(|_| download));
-        let mcp_app = *mcp_app && preview == Some("text/html");
+        let download = generic.is_some() && preview.is_none();
         let mut expires_at = now_ms + TOKEN_TTL_MS;
-        if served.as_deref() == Some("text/html") {
+        if preview == Some("text/html") {
             expires_at = expires_at.div_ceil(BUCKET_MS) * BUCKET_MS;
         }
         let name = file_name
             .clone()
             .unwrap_or_else(|| paths::basename(&path).to_owned());
-        let mut issued = Issued::new(
+        Ok(Issued::new(
             Claims::Attachment {
                 attachment_id: attachment_id.clone(),
                 download,
                 file_name: file_name.clone(),
-                mime_type: served,
-                mcp_app,
-                mcp_app_document_id: mcp_app_document_id.clone().filter(|_| mcp_app),
+                mime_type: preview.map(str::to_owned),
                 expires_at,
             },
             name,
-        );
-        if generic.is_none() {
-            issued.dimensions = File::open(&path)
-                .ok()
-                .and_then(|mut file| dimensions_of(&mut file, &path));
-        }
-        Ok(issued)
+        ))
     }
 
     /// Makes a URL for a resource.
@@ -692,7 +591,6 @@ impl Assets {
             Resource::MediaFile { path, .. } => Some(path),
             Resource::DraftWorkspaceFile { cwd, .. } => Some(cwd),
             Resource::ProjectFavicon { cwd } => Some(cwd),
-            Resource::WorkspaceFile { .. } => context.workspace_root.as_ref(),
             Resource::Attachment { .. } => None,
         };
         let disk = named
@@ -739,29 +637,17 @@ impl Assets {
                     expires_at,
                 )?
             }
-            Resource::WorkspaceFile { path } => {
-                let root = normalized(workspace_root.ok_or(AssetError::ContextNotFound)?)?;
-                self.workspace_claims(&root, path, None, expires_at)?
-            }
             Resource::DraftWorkspaceFile {
                 cwd,
                 path,
                 download,
             } => {
-                let draft_root = workspace_root.unwrap_or(cwd);
                 let requested = host_path(path);
                 if paths::is_absolute(&requested) {
-                    self.media_claims(
-                        &requested,
-                        None,
-                        Some(draft_root),
-                        *download,
-                        false,
-                        expires_at,
-                    )?
+                    self.media_claims(&requested, None, Some(cwd), *download, false, expires_at)?
                 } else {
-                    let root = normalized(draft_root)?;
-                    self.workspace_claims(&root, path, Some(*download), expires_at)?
+                    let root = normalized(cwd)?;
+                    self.workspace_claims(&root, path, *download, expires_at)?
                 }
             }
             Resource::Attachment { .. } => self.attachment_claims(resource, now_ms)?,
@@ -771,30 +657,13 @@ impl Assets {
             .signer
             .token(&issued.claims)
             .ok_or(AssetError::Signing)?;
-        let proof = match &issued.claims {
-            Claims::Attachment {
-                mcp_app_document_id: Some(_),
-                ..
-            } => self.document_proof(&token),
-            _ => None,
-        };
         Ok(IssuedUrl {
             relative_url: format!(
                 "{ROUTE_PREFIX}/{token}/{}",
                 encode_component(&issued.file_name, URI_COMPONENT_KEEP)
             ),
             expires_at: issued.claims.expires_at(),
-            source_path: issued.source_path,
-            image_dimensions: issued.dimensions,
-            file_revision: issued.revision,
-            mcp_app_document_proof: proof,
         })
-    }
-
-    fn document_proof(&self, token: &str) -> Option<String> {
-        let payload = token.split('.').next()?;
-        let proof = self.signer.token(&format!("mcp-app-document:{payload}"))?;
-        proof.split_once('.').map(|(_, tag)| tag.to_owned())
     }
 
     /// What a request for `{token}/{relative_path}` serves, checked against the disk as it
@@ -814,18 +683,13 @@ impl Assets {
             Claims::Attachment { .. } => &self.server.state_dir,
         }
         .clone();
-        let (this, token, relative) = (self.clone(), token.to_owned(), relative_path.to_owned());
-        blocking::run(&disk, move || this.resolve_now(claims, &token, &relative))
+        let (this, relative) = (self.clone(), relative_path.to_owned());
+        blocking::run(&disk, move || this.resolve_now(claims, &relative))
             .inspect_err(|error| tracing::warn!(%error, "asset not served"))
             .ok()?
     }
 
-    fn resolve_now(
-        &self,
-        claims: Claims,
-        token: &str,
-        relative_path: &str,
-    ) -> Option<ResolvedAsset> {
+    fn resolve_now(&self, claims: Claims, relative_path: &str) -> Option<ResolvedAsset> {
         let plain = |path: String| ResolvedAsset {
             path,
             ..ResolvedAsset::default()
@@ -837,8 +701,6 @@ impl Assets {
                 download,
                 file_name,
                 mime_type,
-                mcp_app,
-                mcp_app_document_id,
                 ..
             } => {
                 let path = self.attachments.find(&attachment_id)?;
@@ -850,10 +712,7 @@ impl Assets {
                     download,
                     file_name,
                     mime_type,
-                    render_intent: mcp_app.then_some(RenderIntent::McpApp),
-                    mcp_app_document_proof: mcp_app_document_id
-                        .and_then(|_| self.document_proof(token)),
-                    file: None,
+                    ..ResolvedAsset::default()
                 })
             }
             Claims::ProjectFavicon {
@@ -920,7 +779,7 @@ impl Assets {
                 let entry = requested == entry_file_name;
                 self.workspace_file(&workspace_root, &joined, Some((&base_relative_path, entry)))
                     .map(|path| ResolvedAsset {
-                        render_intent: Some(RenderIntent::FilePreview),
+                        is_preview: true,
                         ..plain(path)
                     })
             }

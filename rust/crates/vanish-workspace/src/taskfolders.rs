@@ -523,23 +523,11 @@ fn is_hex_token(token: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn is_uuid_v4(token: &str) -> bool {
-    let parts: Vec<&str> = token.split('-').collect();
-    parts.iter().map(|p| p.len()).eq([8, 4, 4, 4, 12])
-        && parts.iter().all(|p| {
-            p.bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        })
-        && parts[2].starts_with('4')
-        && parts[3].starts_with(['8', '9', 'a', 'b'])
-}
-
 fn is_temporary_branch(name: &str) -> bool {
     let name = name.trim().to_lowercase();
-    name.strip_prefix("vanish").is_some_and(|rest| {
-        rest.strip_prefix(['-', '/']).is_some_and(is_hex_token)
-            || rest.strip_prefix('/').is_some_and(is_uuid_v4)
-    })
+    name.strip_prefix("vanish")
+        .and_then(|rest| rest.strip_prefix(['-', '/']))
+        .is_some_and(is_hex_token)
 }
 
 /// An existing `vanish` branch blocks nested refs.

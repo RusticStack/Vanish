@@ -1,12 +1,11 @@
 //! The checked-in `vanish.json` at a project's root, and what its scripts run with.
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::Path;
 
 use crate::blocking;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
 pub const FILE_NAME: &str = "vanish.json";
@@ -14,14 +13,14 @@ const MAX_SCRIPTS: usize = 50;
 const PATH_MAX: usize = 512;
 const COMMAND_MAX: usize = 4096;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum EnvMode {
     Local,
     Worktree,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Submodules {
     Recursive,
@@ -29,7 +28,7 @@ pub enum Submodules {
     None,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ScriptIcon {
     Play,
@@ -47,68 +46,35 @@ fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     T::deserialize(deserializer).map(Some)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Script {
     pub name: String,
     pub command: String,
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "present")]
     pub icon: Option<ScriptIcon>,
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "present")]
     pub run_on_worktree_create: Option<bool>,
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "present")]
     pub run_on_settle: Option<bool>,
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "present")]
     pub stop_on_settle: Option<bool>,
-    #[serde(
-        default,
-        rename = "async",
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, rename = "async", deserialize_with = "present")]
     pub run_async: Option<bool>,
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "present")]
     pub preview_url: Option<String>,
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "present")]
     pub auto_open_preview: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct WorktreeLayout {
     pub create: String,
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "present")]
     pub remove: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectFile {
     #[serde(default, rename = "$schema", deserialize_with = "present")]
@@ -285,17 +251,4 @@ pub fn load(workspace_root: &str) -> Option<ProjectFile> {
         tracing::warn!(path = %path.display(), "failed to decode vanish.json");
     }
     file
-}
-
-/// What a project script's process gets on top of the server's environment.
-#[must_use]
-pub fn script_environment(
-    project_root: &str,
-    worktree_path: Option<&str>,
-) -> BTreeMap<&'static str, String> {
-    let mut environment = BTreeMap::from([("VANISH_PROJECT_ROOT", project_root.to_owned())]);
-    if let Some(worktree) = worktree_path.filter(|path| !path.is_empty()) {
-        environment.insert("VANISH_WORKTREE_PATH", worktree.to_owned());
-    }
-    environment
 }

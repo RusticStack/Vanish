@@ -4,12 +4,10 @@ use base64::Engine as _;
 use base64::alphabet;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use serde_json::Value;
-use vanish_contracts::AssetImageDimensions;
 
 const MAX_IMAGES: usize = 8;
 /// 10 MiB of image, as base64.
 const MAX_BASE64: usize = (10 * 1024 * 1024_usize).div_ceil(3) * 4;
-const HEADER_BYTES: usize = 256 * 1024;
 /// As browsers and Node read it.
 pub(crate) const LENIENT: GeneralPurpose = GeneralPurpose::new(
     &alphabet::STANDARD,
@@ -64,25 +62,6 @@ pub(crate) fn tool_output_image(output: &Value, index: usize) -> Option<Image> {
     Some(Image {
         mime_type,
         bytes: LENIENT.decode(data).ok()?,
-    })
-}
-
-/// `None` also for an image with EXIF data: that may turn it on its side, and a client measures
-/// an image it is told nothing about.
-pub(crate) fn dimensions(bytes: &[u8]) -> Option<AssetImageDimensions> {
-    let header = bytes.get(..HEADER_BYTES).unwrap_or(bytes);
-    if header
-        .windows(4)
-        .any(|name| name == b"Exif" || name == b"eXIf")
-    {
-        return None;
-    }
-    let size = imagesize::blob_size(header).ok()?;
-    Some(AssetImageDimensions {
-        width: u64::try_from(size.width).ok().filter(|width| *width > 0)?,
-        height: u64::try_from(size.height)
-            .ok()
-            .filter(|height| *height > 0)?,
     })
 }
 

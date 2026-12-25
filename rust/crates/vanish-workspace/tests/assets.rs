@@ -66,12 +66,6 @@ impl World {
         })
     }
 
-    fn workspace(&self, path: &str) -> Result<IssuedUrl, AssetError> {
-        self.issue(&Resource::WorkspaceFile {
-            path: path.to_owned(),
-        })
-    }
-
     fn draft(&self, path: &str, download: bool) -> Result<IssuedUrl, AssetError> {
         self.issue(&Resource::DraftWorkspaceFile {
             cwd: self.project.path.clone(),
@@ -86,7 +80,7 @@ impl World {
             .strip_prefix("/api/assets/")?
             .split_once('/')?;
         let asset = self.assets.resolve(token, name.unwrap_or(named), NOW + 1)?;
-        Some(respond(asset, request, b"<script></script>").unwrap())
+        Some(respond(asset, request).unwrap())
     }
 
     fn body(&self, url: &IssuedUrl, name: Option<&str>) -> Option<Vec<u8>> {
@@ -172,22 +166,6 @@ fn downloads_take_any_linked_file_and_check_it_is_the_same_one() {
 }
 
 #[test]
-fn media_revisions_follow_the_file() {
-    let w = world();
-    put(&w.project.path, "a.png", "one");
-    let first = w.media("a.png", false).unwrap().file_revision.unwrap();
-    assert_eq!(
-        w.media("a.png", false).unwrap().file_revision.unwrap(),
-        first
-    );
-    put(&w.project.path, "a.png", "three");
-    assert_ne!(
-        w.media("a.png", false).unwrap().file_revision.unwrap(),
-        first
-    );
-}
-
-#[test]
 fn refuses_what_it_cannot_preview() {
     let w = world();
     put(&w.project.path, "notes.txt", "x");
@@ -205,15 +183,15 @@ fn refuses_what_it_cannot_preview() {
         Err(AssetError::MediaNotFound { .. })
     ));
     assert!(matches!(
-        w.workspace("notes.txt"),
+        w.draft("notes.txt", false),
         Err(AssetError::WorkspacePreviewType)
     ));
     assert!(matches!(
-        w.workspace("gone.html"),
+        w.draft("gone.html", false),
         Err(AssetError::NotFound { .. })
     ));
     assert!(matches!(
-        w.workspace("../a.html"),
+        w.draft("../a.html", false),
         Err(AssetError::PathValidation)
     ));
     // A link whose target is not previewable does not become so by its name.
@@ -221,7 +199,7 @@ fn refuses_what_it_cannot_preview() {
     let secret = put(&other.path, "key.pem", "x");
     if link_file(&secret, &at(&w.project.path, "disguised.png")) {
         assert!(w.media("disguised.png", false).is_err());
-        assert!(w.workspace("disguised.png").is_err());
+        assert!(w.draft("disguised.png", false).is_err());
     }
 }
 
@@ -238,7 +216,7 @@ fn server_state_gets_no_url() {
         &at(&w.project.path, "peek"),
     );
     assert!(w.media("peek/a.png", false).is_err());
-    assert!(w.workspace("peek/a.png").is_err());
+    assert!(w.draft("peek/a.png", false).is_err());
     assert!(w.draft("peek/a.png", true).is_err());
 }
 
@@ -279,7 +257,7 @@ fn a_folder_linked_from_outside_grants_only_its_target() {
     put(&other.path, "site/page.html", "<img src=a.png>");
     put(&other.path, "site/a.png", "png");
     link_dir(&at(&other.path, "site"), &at(&w.project.path, "linked"));
-    let url = w.workspace("linked/page.html").unwrap();
+    let url = w.draft("linked/page.html", false).unwrap();
     assert!(w.body(&url, None).is_some());
     assert!(w.body(&url, Some("a.png")).is_none());
 }
@@ -293,7 +271,7 @@ fn a_page_serves_its_dependencies_and_nothing_above_or_hidden() {
     put(p, "site/.env.js", "x");
     put(p, "site/notes.txt", "x");
     put(p, "above.js", "x");
-    let url = w.workspace("site/page.html").unwrap();
+    let url = w.draft("site/page.html", false).unwrap();
     let page = w.get(&url, None, Request::default()).unwrap();
     assert_eq!(
         page.header("Content-Type"),
@@ -304,7 +282,7 @@ fn a_page_serves_its_dependencies_and_nothing_above_or_hidden() {
         Some("sandbox allow-scripts allow-forms allow-popups allow-downloads")
     );
     assert_eq!(page.header("Cache-Control"), Some("private, no-cache"));
-    assert_eq!(read(page), b"<p><script></script>");
+    assert_eq!(read(page), b"<p>");
     let css = w.get(&url, Some("css/a.css"), Request::default()).unwrap();
     assert_eq!(css.header("Content-Type"), Some("text/css"));
     let etag = css.header("ETag").unwrap().to_owned();
@@ -324,7 +302,7 @@ fn a_page_serves_its_dependencies_and_nothing_above_or_hidden() {
     }
     // The page may be edited under the same URL; a swap for a link may not.
     put(p, "site/page.html", "<b>");
-    assert_eq!(w.body(&url, None).unwrap(), b"<b><script></script>");
+    assert_eq!(w.body(&url, None).unwrap(), b"<b>");
     let other = temp();
     put(&other.path, "css/a.css", "stolen");
     std::fs::remove_dir_all(at(p, "site/css")).unwrap();
@@ -337,7 +315,7 @@ fn a_url_stays_on_the_file_it_named() {
     let w = world();
     let p = &w.project.path;
     put(p, "art/logo.svg", "<svg/>");
-    let url = w.workspace("art/logo.svg").unwrap();
+    let url = w.draft("art/logo.svg", false).unwrap();
     let other = temp();
     put(&other.path, "art/logo.svg", "<stolen/>");
     std::fs::remove_dir_all(at(p, "art")).unwrap();
@@ -459,9 +437,6 @@ fn uploads_claims_and_attachment_urls() {
             attachment_id: claim.id.clone(),
             inline: true,
             file_name: Some("drawing.svg".to_owned()),
-            mime_type: None,
-            mcp_app: false,
-            mcp_app_document_id: None,
         })
         .unwrap();
     let response = w.get(&url, None, Request::default()).unwrap();
@@ -502,7 +477,6 @@ fn project_favicons_get_a_url_named_by_their_bytes() {
         cwd: other.project.path.clone(),
     };
     let found = other.issue(&resource).unwrap();
-    assert_eq!(found.source_path.as_deref(), Some("favicon.svg"));
     assert!(
         found.relative_url.ends_with("-favicon.svg"),
         "{}",

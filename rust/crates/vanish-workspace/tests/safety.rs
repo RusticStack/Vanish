@@ -243,11 +243,8 @@ fn large_and_binary_files() {
     assert_eq!(read.contents.len(), READ_MAX_BYTES as usize - 1);
     assert_eq!(read.byte_length, text.len() as u64);
     for name in ["zero.bin", "latin1.txt"] {
-        assert_eq!(
-            files.read(p, name, false).unwrap_err().failure(),
-            "binary_file",
-            "{name}"
-        );
+        let error = files.read(p, name, false).unwrap_err();
+        assert!(matches!(error, FileError::Binary { .. }), "{name}: {error}");
     }
 }
 
@@ -269,7 +266,7 @@ fn writes_need_a_known_workspace_and_a_relative_path() {
     assert!(matches!(error, FileError::UnknownWorkspace(_)), "{error}");
     let absolute = at(&project.path, "a.txt");
     let error = write(&files, &project.path, &absolute, "x").unwrap_err();
-    assert_eq!(error.failure(), "workspace_path_outside_root");
+    assert!(matches!(error, FileError::OutsideRoot(_)), "{error}");
     assert!(write(&files, &project.path, "deep/new.txt", "x").unwrap());
     assert!(!write(&files, &project.path, "deep/new.txt", "y").unwrap());
 }
@@ -283,12 +280,8 @@ fn revisions_guard_saves() {
         files.write(&roots(p), &git(), p, path, contents, Some(revisions))
     };
     put(p, "a.txt", "one");
-    assert_eq!(
-        save("a.txt", "two", &[content_revision("other")])
-            .unwrap_err()
-            .failure(),
-        "changed_on_disk"
-    );
+    let error = save("a.txt", "two", &[content_revision("other")]).unwrap_err();
+    assert!(matches!(error, FileError::Changed { .. }), "{error}");
     save("a.txt", "two", &[content_revision("one")]).unwrap();
     let revision = [content_revision("two")];
     let results: Vec<bool> = std::thread::scope(|scope| {
@@ -308,10 +301,8 @@ fn revisions_guard_saves() {
     put(p, "big.txt", &big);
     save("big.txt", "small", &[content_revision(&big)]).unwrap();
     std::fs::remove_file(at(p, "a.txt")).unwrap();
-    assert_eq!(
-        save("a.txt", "three", &revision).unwrap_err().failure(),
-        "changed_on_disk"
-    );
+    let error = save("a.txt", "three", &revision).unwrap_err();
+    assert!(matches!(error, FileError::Changed { .. }), "{error}");
 }
 
 #[test]
@@ -328,7 +319,10 @@ fn dot_dot_is_refused() {
         "a/..",
     ] {
         let error = write(&files, &project.path, path, "x").unwrap_err();
-        assert_eq!(error.failure(), "workspace_path_outside_root", "{path:?}");
+        assert!(
+            matches!(error, FileError::OutsideRoot(_)),
+            "{path:?}: {error}"
+        );
         assert!(resolve_within(&project.path, path).is_err(), "{path:?}");
     }
 }
@@ -363,7 +357,10 @@ fn windows_spellings_are_refused() {
     paths.push(format!("{drive}escape.md"));
     for path in paths {
         let error = write(&files, &project.path, &path, "x").unwrap_err();
-        assert_eq!(error.failure(), "workspace_path_outside_root", "{path:?}");
+        assert!(
+            matches!(error, FileError::OutsideRoot(_)),
+            "{path:?}: {error}"
+        );
     }
     // Case and drive letters name the same folder, not a way out or a second project.
     let upper = project.path.to_uppercase();
@@ -435,7 +432,10 @@ fn writes_do_not_follow_links_out() {
         "linked-dir/deep/er/new.md",
     ] {
         let error = write(&files, p, path, "x").unwrap_err();
-        assert_eq!(error.failure(), "resolved_path_outside_root", "{path}");
+        assert!(
+            matches!(error, FileError::ResolvedOutsideRoot { .. }),
+            "{path}: {error}"
+        );
     }
     assert!(!std::path::Path::new(&at(&other.path, "folder/new.md")).exists());
     assert!(!std::path::Path::new(&at(&other.path, "folder/deep")).exists());
