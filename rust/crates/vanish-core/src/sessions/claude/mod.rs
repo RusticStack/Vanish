@@ -283,7 +283,7 @@ impl ClaudeAdapter {
         let gone = |message: String| ProviderError::new(ProviderErrorKind::ResumeThread, message);
         match config
             .claude
-            .session_messages(&config.account, native_id, cwd.as_ref())
+            .session_messages(&config.account, native_id, Some(cwd.as_ref()))
             .await
         {
             Ok(Value::Array(messages)) if messages.is_empty() => Err(gone(format!(

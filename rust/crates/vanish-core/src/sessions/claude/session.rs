@@ -838,7 +838,9 @@ impl Actor {
             return true;
         };
         let config = &self.shared.config;
-        let read = config.claude.session_messages(&config.account, id, cwd);
+        let read = config
+            .claude
+            .session_messages(&config.account, id, Some(cwd));
         let messages = match read.await {
             Ok(messages) => messages,
             Err(cause) => {
@@ -892,7 +894,7 @@ impl Actor {
             // A history that ends on an interrupt resumes before it.
             at = config
                 .claude
-                .session_messages(&config.account, &self.native_id, cwd)
+                .session_messages(&config.account, &self.native_id, Some(cwd))
                 .await
                 .map_err(|cause| tracing::warn!("reading the session's history: {cause}"))
                 .ok()
@@ -2057,14 +2059,10 @@ impl Actor {
         if let Some(query) = &self.query {
             self.budget = query.session.attachments;
         }
-        let budget = OrchestrationV2ProviderThreadNativeMetadataClaudeAttachmentBudget {
-            bytes_used: self.budget.bytes_used,
-            pages_used: u64::from(self.budget.pages_used),
-        };
+        self.store_budget();
         let title = self.title.clone();
         let notes = std::mem::take(&mut self.sent_notes);
         let metadata = self.metadata();
-        metadata.claude_attachment_budget = Some(budget);
         metadata.title = title.map(Some);
         if turn.compacted {
             // The summary need not hold them any more.
@@ -2299,6 +2297,7 @@ impl Actor {
                         "Claude has no place to rewind to for this turn.",
                     )
                 })?;
+                self.count_attachments(&cursor).await;
                 self.record.native_conversation_head_ref = Some(weak_ref(&self.driver, &cursor));
                 self.record.status = OrchestrationV2ProviderThreadStatus::Idle;
                 self.record.last_run_ordinal = Some(app_run_ordinal);
@@ -2306,6 +2305,31 @@ impl Actor {
             }
         }
         Ok(self.record.clone())
+    }
+
+    /// The attachments of a conversation that goes on after `cursor`.
+    async fn count_attachments(&mut self, cursor: &str) {
+        let config = &self.shared.config;
+        let read = config
+            .claude
+            .session_messages(&config.account, &self.native_id, None);
+        match read.await {
+            Ok(messages) => {
+                let messages = messages.as_array().map_or(&[][..], Vec::as_slice);
+                self.budget = AttachmentBudget::rewound(messages, cursor);
+                self.store_budget();
+            }
+            // Counting too much only leaves files to their paths.
+            Err(cause) => tracing::warn!("reading the session's history: {cause}"),
+        }
+    }
+
+    fn store_budget(&mut self) {
+        let budget = OrchestrationV2ProviderThreadNativeMetadataClaudeAttachmentBudget {
+            bytes_used: self.budget.bytes_used,
+            pages_used: u64::from(self.budget.pages_used),
+        };
+        self.metadata().claude_attachment_budget = Some(budget);
     }
 
     async fn fork(&mut self, input: ForkInput) -> ProviderResult<OrchestrationV2ProviderThread> {
