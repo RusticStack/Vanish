@@ -101,12 +101,6 @@ impl TaskHost for Records {
     ) -> Result<Option<String>, String> {
         Ok(None)
     }
-    fn layout_commands_denied(&self) -> Option<String> {
-        None
-    }
-    fn full_access_denied(&self) -> Option<String> {
-        None
-    }
     fn run_layout_command(
         &self,
         _: &str,

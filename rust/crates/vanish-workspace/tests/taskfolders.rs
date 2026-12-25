@@ -202,12 +202,6 @@ impl TaskHost for Host {
     fn approved_command_hash(&self, _: &ProjectId, kind: Kind) -> Result<Option<String>, String> {
         Ok(self.0.lock().unwrap().approvals.get(&kind).cloned())
     }
-    fn layout_commands_denied(&self) -> Option<String> {
-        None
-    }
-    fn full_access_denied(&self) -> Option<String> {
-        None
-    }
     fn run_layout_command(
         &self,
         folder: &str,

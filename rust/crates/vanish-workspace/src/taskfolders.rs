@@ -174,10 +174,6 @@ pub trait TaskHost: Send + Sync {
         project: &ProjectId,
         kind: Kind,
     ) -> Result<Option<String>, String>;
-    /// The message when an administrator turned layout commands off.
-    fn layout_commands_denied(&self) -> Option<String>;
-    /// The message when an administrator's limit leaves no thread in Full access.
-    fn full_access_denied(&self) -> Option<String>;
     /// Runs `command` in the system shell in `folder` with the server's environment, without
     /// inherited repository variables, plus `env`; ten minutes at most.
     fn run_layout_command(
@@ -943,17 +939,11 @@ impl TaskFolders {
             ProjectCommands::RequestNotPermitted => {
                 Err("which this request is not permitted to run.".to_owned())
             }
-            ProjectCommands::AgentBelowFullAccess => Err(format!(
-                "which an agent can only have run from a thread in Full access. {}",
-                self.host.full_access_denied().map_or_else(
-                    || "Switch the calling thread to Full access, or start the worktree thread yourself.".to_owned(),
-                    |denied| format!("{denied} Start the worktree thread yourself."),
-                )
-            )),
+            ProjectCommands::AgentBelowFullAccess => {
+                Err("which an agent can only have run from a thread in Full access. Switch the calling thread to Full access, or start the worktree thread yourself.".to_owned())
+            }
             ProjectCommands::Permitted => {
-                if let Some(denied) = self.host.layout_commands_denied() {
-                    Err(format!("and {denied}"))
-                } else if self.is_approved(project_id, kind, &text) {
+                if self.is_approved(project_id, kind, &text) {
                     Ok(text)
                 } else {
                     Err("which nobody has approved as it is written now. Review and approve it in the web or desktop app, under Worktree layout in the project's settings or when starting a worktree thread there.".to_owned())
@@ -1978,50 +1968,6 @@ impl TaskFolders {
             Operation::Remove,
             format!("Kept {}.", kept.join(", ")),
         ))
-    }
-
-    /// The task folder an existing thread gets for a worktree of its project folder, and its
-    /// branch. `None` for a request that stays a single worktree.
-    pub fn create_for_project_folder(
-        &self,
-        cwd: &str,
-        ref_name: &str,
-        new_ref_name: Option<&str>,
-        base_ref_name: Option<&str>,
-        commands: Permission<'_>,
-        cancel: &Cancel,
-    ) -> Result<Option<(String, String)>, TaskError> {
-        let Some(branch) = new_ref_name else {
-            return Ok(None);
-        };
-        let projects = self
-            .host
-            .projects()
-            .map_err(failed(Operation::Plan, "Could not read the project"))?;
-        let Some(project) = projects.into_iter().find(|p| p.workspace_root == cwd) else {
-            return Ok(None);
-        };
-        let Some(mut plan) = self.plan(&project.id, None, false, false)? else {
-            return Ok(None);
-        };
-        // The result has no room for a warning, so no repository is left out unannounced.
-        plan.optional_repositories.clear();
-        let base = base_ref_name.unwrap_or(ref_name);
-        let created = self.create(&Create {
-            plan: &plan,
-            branch,
-            project_start: (ref_name, base),
-            base_branch: Some(base),
-            start_from_origin: self
-                .host
-                .start_from_origin(&project.id)
-                .map_err(failed(Operation::Create, "Could not read settings"))?,
-            commands,
-            on_claimed: &|_, _| {},
-            on_repository: &|_, _, _| {},
-            cancel,
-        })?;
-        Ok(Some((created.task_folder.project_path, created.branch)))
     }
 
     /// Gives a tracked repository its worktree in a thread's task folder, on the thread's
