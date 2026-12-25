@@ -50,7 +50,7 @@ const threads: Thread[] = [
   thread("notes", null, "Ideas for the release notes", { branch: null, updatedAt: hours(50), settled: true }),
 ];
 
-export interface FixtureOptions {
+interface FixtureOptions {
   /** Other servers beside the one of this computer. */
   servers?: Connection[];
   /** Why the server on this computer does not start. */

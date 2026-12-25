@@ -3,7 +3,7 @@ import type { IconName, MenuEntry } from "../../../ui";
 import { attempt } from "../accounts/parts";
 import type { ConnectionsData, Machine, MachineIcon } from "./data";
 
-export const machineIcons: Record<MachineIcon, { label: string; icon: IconName }> = {
+const machineIcons: Record<MachineIcon, { label: string; icon: IconName }> = {
   server: { label: "Server", icon: "server" },
   cloud: { label: "Cloud VM", icon: "cloud" },
   linux: { label: "Linux/WSL", icon: "linux" },

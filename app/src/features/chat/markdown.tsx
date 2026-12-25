@@ -18,7 +18,7 @@ import { once, type ChatView } from "./view";
 import { openWeb } from "./web";
 
 /** Who wrote it: people's text is shown closer to how it was typed. */
-export type Voice = "agent" | "user" | "thought";
+type Voice = "agent" | "user" | "thought";
 
 const inlineCode = "rounded-sm bg-foreground/10 px-[5px] py-0.5 font-mono text-[12px] text-foreground";
 const parts: TextViewClasses = {

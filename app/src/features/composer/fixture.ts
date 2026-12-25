@@ -181,7 +181,7 @@ const allowOptions = [
 ] as const;
 
 /** Everything an agent can ask, for the pictures and tests. */
-export const asks = {
+const asks = {
   command: (chat: ChatRef, id = "ask-command"): AgentRequest => ({
     ...none,
     id,
@@ -299,7 +299,7 @@ const idle: Turn = { phase: "idle", canSteer: false, stopTimedOut: false, canRes
 const running: Turn = { phase: "running", canSteer: true, stopTimedOut: false, canResume: false };
 
 /** One target's data as signals a test can set. */
-export interface FixtureComposing extends Composing {
+interface FixtureComposing extends Composing {
   target: Target;
   /** What the shell does with the files of a new chat that goes to another project. */
   moveTo(target: Target): void;
@@ -335,7 +335,7 @@ export interface FixtureChange {
 }
 
 /** The storage entry with every command that went out, for tests. */
-export const SENT = "fixture.composer.sent";
+const SENT = "fixture.composer.sent";
 const record: { command: string; value: unknown }[] = [];
 
 host.on("composer", (data) => {

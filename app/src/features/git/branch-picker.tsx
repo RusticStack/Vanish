@@ -26,7 +26,7 @@ const badges = { current: "current", worktree: "worktree", remote: "remote", def
 const FROM_REMOTE =
   "Uses the latest commit of the base branch's tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.";
 
-export interface BranchPopupProps {
+interface BranchPopupProps {
   place: GitPlace;
   /** Choosing what a new worktree starts from. */
   base: boolean;
@@ -40,7 +40,7 @@ export interface BranchPopupProps {
 }
 
 /** Search, the branches and what can be made from the typed name. Lives as long as the popup is open. */
-export function BranchPopup(props: BranchPopupProps) {
+function BranchPopup(props: BranchPopupProps) {
   const branches = new Branches(untracked(() => props.place), untracked(() => props.base));
   const { state, end } = instanceState({ onChange: (hear) => branches.onState(hear), dispose: () => branches.dispose() }, () => branches.now());
   cleanup(end);

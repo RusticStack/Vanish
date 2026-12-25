@@ -79,7 +79,7 @@ export function suggestions(data: () => Composing) {
   };
 }
 
-export type Suggestions = ReturnType<typeof suggestions>;
+type Suggestions = ReturnType<typeof suggestions>;
 
 export function SuggestionList(props: { suggestions: Suggestions; anchor: ViewRef | null; width: number; onChoose: (suggestion: Suggestion) => void }) {
   const list = props.suggestions;

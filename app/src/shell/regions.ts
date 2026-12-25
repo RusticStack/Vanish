@@ -6,7 +6,7 @@ const order = ["sidebar", "chat", "page", "composer", "panel", "terminal"] as co
 export type Region = (typeof order)[number];
 
 /** What the user did elsewhere that a field takes as well. */
-export type Typed = { text: string } | "paste";
+type Typed = { text: string } | "paste";
 type Focus = (typed?: Typed) => void;
 
 interface Target {

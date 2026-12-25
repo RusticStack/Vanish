@@ -16,7 +16,7 @@ export interface Target {
 
 // Models
 
-export interface OptionChoice {
+interface OptionChoice {
   id: string;
   label: string;
   description: string | null;
@@ -57,7 +57,7 @@ export interface ProviderInstance {
   limits: readonly UsageWindow[];
 }
 
-export interface OptionValue {
+interface OptionValue {
   id: string;
   value: string;
 }
@@ -84,7 +84,7 @@ export interface ContextUse {
 
 // The turn and what waits behind it
 
-export type TurnPhase = "idle" | "starting" | "running" | "stopping";
+type TurnPhase = "idle" | "starting" | "running" | "stopping";
 
 export interface Turn {
   phase: TurnPhase;
@@ -134,7 +134,7 @@ export interface Notice {
 
 export type ApprovalDecision = "accept" | "acceptForSession" | "acceptAlways" | "decline" | "cancel";
 
-export interface ApprovalOption {
+interface ApprovalOption {
   decision: ApprovalDecision;
   label: string;
   warning: string | null;
@@ -148,7 +148,7 @@ export interface TextMark {
   label: string;
 }
 
-export interface Approval {
+interface Approval {
   /** "Command approval". */
   title: string;
   /** The app or background task that asks. */
@@ -167,7 +167,7 @@ export interface Approval {
   supportsFeedback: boolean;
 }
 
-export interface QuestionChoice {
+interface QuestionChoice {
   label: string;
   description: string;
   value: string;
@@ -187,18 +187,18 @@ export interface Question {
   required: boolean | null;
 }
 
-export interface QuestionSet {
+interface QuestionSet {
   questions: readonly Question[];
   /** It can be closed without an answer. */
   dismissible: boolean;
 }
 
-export interface ProposedPlan {
+interface ProposedPlan {
   title: string;
   markdown: string;
 }
 
-export interface SecretField {
+interface SecretField {
   name: string;
   label: string;
   placeholder: string | null;
@@ -206,7 +206,7 @@ export interface SecretField {
   optional: boolean;
 }
 
-export interface SecretAsk {
+interface SecretAsk {
   label: string;
   reason: string;
   /** The page where the secret is made. */
@@ -227,7 +227,7 @@ export interface HandoffPlace {
   addTo: string | null;
 }
 
-export interface HandoffAsk {
+interface HandoffAsk {
   /** Null while the machines are being asked. */
   places: readonly HandoffPlace[] | null;
 }

@@ -80,7 +80,7 @@ export function Playable(props: { name: string; class: string; onPress: () => vo
 }
 
 /** The way to a picture of the web that cannot be shown here. */
-export const Original = (props: { view: ChatView; asset: Asset }) => (
+const Original = (props: { view: ChatView; asset: Asset }) => (
   <If when={isWebPage.test(props.asset.at)}><TextButton label="Open original" onPress={() => void openWeb(props.view, props.asset.at)} /></If>
 );
 

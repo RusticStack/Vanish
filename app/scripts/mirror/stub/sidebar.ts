@@ -96,7 +96,7 @@ export interface SidebarMark {
 }
 
 /** What an icon is drawn from. */
-export type SidebarMarkKind = "lucide" | "emoji" | "monogram";
+type SidebarMarkKind = "lucide" | "emoji" | "monogram";
 
 /** The heading of a thread group. */
 export interface SidebarGroup {
@@ -125,7 +125,7 @@ export interface SidebarGroup {
 }
 
 /** What the threads a folder hides want. */
-export type SidebarDot = "attention" | "failed" | "working" | "unread";
+type SidebarDot = "attention" | "failed" | "working" | "unread";
 
 /** The heading of a project. */
 export interface SidebarFolder {
@@ -144,7 +144,7 @@ export interface SidebarFolder {
 }
 
 /** The parts of the list that fold. */
-export type SidebarShelfKind = "working" | "snoozed" | "settled";
+type SidebarShelfKind = "working" | "snoozed" | "settled";
 
 /** The heading of the working, snoozed or settled threads. */
 export interface SidebarShelf {
@@ -185,7 +185,7 @@ export interface SidebarDraft {
 }
 
 /** What a row is. */
-export type SidebarRowKind = "thread" | "group" | "folder" | "shelf" | "more" | "draft" | "divider";
+type SidebarRowKind = "thread" | "group" | "folder" | "shelf" | "more" | "draft" | "divider";
 
 /** One line of the list. Exactly the part that `kind` names is there. */
 export interface SidebarRow {
@@ -219,7 +219,7 @@ export interface SidebarSummary {
 }
 
 /** One checkout of a project. */
-export interface SidebarMember {
+interface SidebarMember {
   /** The server it is on. */
   server: string;
   /** The project's id on that server. */
@@ -247,13 +247,13 @@ export interface SidebarProject {
 }
 
 /** The order of projects. */
-export type SidebarProjectOrder = "updated" | "created" | "manual";
+type SidebarProjectOrder = "updated" | "created" | "manual";
 
 /** Which checkouts are one project. */
 export type SidebarGrouping = "repository" | "repositoryPath" | "separate";
 
 /** An unsent new chat as the app keeps it. */
-export interface SidebarUnsent {
+interface SidebarUnsent {
   /** Its key among the drafts. */
   key: string;
   /** The server it would start on. */
@@ -327,7 +327,7 @@ export interface SidebarSnooze {
 }
 
 /** A thread group a menu offers. */
-export interface SidebarGroupChoice {
+interface SidebarGroupChoice {
   /** The group's id. */
   id: string;
   /** Its name. */
@@ -375,7 +375,7 @@ export interface SidebarMenu {
 }
 
 /** Why a thread stopped. */
-export type SidebarProblem = "limit" | "error";
+type SidebarProblem = "limit" | "error";
 
 /** The hover card of a thread. */
 export interface SidebarDetails {
@@ -425,7 +425,7 @@ export interface SidebarAction {
 }
 
 /** What a drop does to a thread besides moving it. */
-export type SidebarDropVerb = "none" | "pin" | "unpin" | "settle" | "unsettle" | "wake";
+type SidebarDropVerb = "none" | "pin" | "unpin" | "settle" | "unsettle" | "wake";
 
 /** Where a drop would put the dragged row. */
 export interface SidebarDrop {
@@ -439,7 +439,7 @@ export interface SidebarDrop {
 export type SidebarGroupVerb = "pin" | "settle" | "snooze" | "wake" | "dissolve";
 
 /** A stretch of a message. */
-export interface SidebarPart {
+interface SidebarPart {
   /** Its words. */
   text: string;
   /** The query found this. */
@@ -502,7 +502,7 @@ export interface PanelScript {
 }
 
 /** How fast a limit is used, measured by the time that has passed. */
-export type LimitPace = "ahead" | "on" | "under";
+type LimitPace = "ahead" | "on" | "under";
 
 /** How close to its end a limit is. */
 export type LimitTone = "warning" | "error";
@@ -604,7 +604,7 @@ export interface PanelPullRequest {
 }
 
 /** How far the agent is with a task. */
-export type PanelTaskProgress = "pending" | "running" | "done";
+type PanelTaskProgress = "pending" | "running" | "done";
 
 /** A task of the agent's own list. */
 export interface PanelTask {
@@ -637,7 +637,7 @@ export interface NewProjectListing {
 }
 
 /** A project that was just made. */
-export interface NewProjectMade {
+interface NewProjectMade {
   /** Its id. */
   projectId: string;
   /** Its folder. */
@@ -663,7 +663,7 @@ export interface ProjectClone {
 }
 
 /** How a clone stands. */
-export type ProjectCloneState = "running" | "done" | "failed" | "cancelled";
+type ProjectCloneState = "running" | "done" | "failed" | "cancelled";
 
 /** A pull request before a chat starts on it. */
 export interface FoundPullRequest {
@@ -680,7 +680,7 @@ export interface FoundPullRequest {
 }
 
 /** A checkout made for a pull request. */
-export interface PullRequestCheckout {
+interface PullRequestCheckout {
   /** The branch it is on. */
   branch: string;
   /** Its own folder; null when the project's folder was switched to the branch. */
@@ -690,7 +690,7 @@ export interface PullRequestCheckout {
 }
 
 /** The list of projects and threads. */
-export interface SidebarModule {
+interface SidebarModule {
   /** The key of every row, from top to bottom. */
   keys(): (string)[];
   /** One row, or null when it is not in the list. */
@@ -767,7 +767,7 @@ export interface SidebarModule {
 }
 
 /** Adds projects to a server. */
-export interface NewProjectsModule {
+interface NewProjectsModule {
   /** The server of this computer; null while it is not connected. */
   here(): string | null;
   /** Which of these paths of this computer are folders. */
@@ -793,7 +793,7 @@ export interface NewProjectsModule {
 }
 
 /** One of the ways to reach a repository. */
-export interface ElsewhereAddress {
+interface ElsewhereAddress {
   /** "SSH" or "HTTPS". */
   label: string;
   /** The address Git clones from. */
@@ -817,7 +817,7 @@ export interface ElsewhereStart {
 }
 
 /** A file that Git ignores. */
-export interface ElsewhereFile {
+interface ElsewhereFile {
   /** Its path in the project. */
   path: string;
   /** How large it is. */
@@ -836,7 +836,7 @@ export interface ElsewhereFiles {
 }
 
 /** How a project goes to another server. */
-export interface ElsewhereChoice {
+interface ElsewhereChoice {
   /** The address to clone from. */
   address: string;
   /** The folder on the other server. */
@@ -846,7 +846,7 @@ export interface ElsewhereChoice {
 }
 
 /** Adds a project of one server to another. */
-export interface ElsewhereModule {
+interface ElsewhereModule {
   /** What the dialog begins with. Null for a project without a Git remote. */
   start(server: string, project: string, to: string): ElsewhereStart | null;
   /** The files of a project that Git ignores one by one, or those whose path has `query` in it. Folders it ignores as a whole are left out. */
@@ -858,7 +858,7 @@ export interface ElsewhereModule {
 }
 
 /** Starts chats on pull requests. */
-export interface PullRequestChatsModule {
+interface PullRequestChatsModule {
   /** The pull request in what was typed or pasted: a number, its page on GitHub, or the command that checks it out. Null for anything else. */
   reference(typed: string): string | null;
   /** Looks a pull request up on GitHub. */
@@ -880,7 +880,7 @@ export class ThreadPanelFeed {
 }
 
 /** How a chat came from another one. */
-export type ThreadOriginKind = "sideChat" | "agent" | "fork" | "launched" | "workflow";
+type ThreadOriginKind = "sideChat" | "agent" | "fork" | "launched" | "workflow";
 
 /** Where a chat came from. */
 export interface ThreadOrigin {
@@ -940,10 +940,10 @@ export type FamilyKind = "parent" | "parentAgent" | "fork" | "sideChat" | "trans
 export type FamilyTone = "busy" | "failed" | "done" | "quiet";
 
 /** What the Stop of a row ends. */
-export type FamilyStop = "agent" | "workflow";
+type FamilyStop = "agent" | "workflow";
 
 /** Where an agent works, when that differs from its chat. */
-export interface FamilyPlace {
+interface FamilyPlace {
   /** "Project", "Branch" or "Worktree". */
   label: string;
   value: string;
@@ -996,7 +996,7 @@ export interface FamilyRow {
 }
 
 /** Merges a fork back into the chat it came from. */
-export interface FamilyMerge {
+interface FamilyMerge {
   /** The chat it came from. */
   thread: string;
   /** Its title, when it is known here. */
@@ -1135,7 +1135,7 @@ export class MachineLoad {
 }
 
 /** What a computer is short of. */
-export type Shortage = "memory" | "disk" | "cpu" | "io";
+type Shortage = "memory" | "disk" | "cpu" | "io";
 
 /** A warning that is hidden on this device. */
 export interface HiddenWarning {
@@ -1146,13 +1146,13 @@ export interface HiddenWarning {
 }
 
 /** One problem and what it means. */
-export interface WarningProblem {
+interface WarningProblem {
   title: string;
   text: string;
 }
 
 /** One of the largest agents of a computer. */
-export interface WarningAgent {
+interface WarningAgent {
   /** Its chat; null for a process that several chats share. */
   thread?: string | null;
   name: string;
@@ -1160,7 +1160,7 @@ export interface WarningAgent {
 }
 
 /** A computer that needs attention. */
-export interface WarningMachine {
+interface WarningMachine {
   server: string;
   label: string;
   /** Everything it is short of. */
@@ -1179,7 +1179,7 @@ export interface MachineWarning {
 }
 
 /** A chat whose agent is among the largest on a computer that is short. */
-export interface HeavyThread {
+interface HeavyThread {
   server: string;
   thread: string;
   note: string;

@@ -163,7 +163,7 @@ function Running(props: { view: ChatView; line: string; server: string; thread: 
 }
 
 /** A file's name: opens the file, and has its menu. */
-export function Path(props: { view: ChatView; path: string; line?: number | null }) {
+function Path(props: { view: ChatView; path: string; line?: number | null }) {
   const cut = () => Math.max(props.path.lastIndexOf("/"), props.path.lastIndexOf("\\")) + 1;
   const place = () => (props.line ? { line: props.line } : {});
   return (

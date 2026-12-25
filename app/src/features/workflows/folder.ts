@@ -4,7 +4,7 @@ import { workflows, type RunList, type WorkflowFiles, type WorkflowProblem } fro
 import { confirm } from "../../shell/api";
 
 /** What the last delete said, on the page it belongs to: the file, or the list once it is gone. */
-export interface Refusal {
+interface Refusal {
   at: string | null;
   problems: readonly WorkflowProblem[];
   deleted: boolean;

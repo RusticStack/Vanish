@@ -45,7 +45,7 @@ export interface FieldHandle {
 /** A trigger with its line. */
 export type OpenTrigger = Trigger & { line: number };
 
-export interface FieldProps {
+interface FieldProps {
   /** Where the text is kept. */
   textKey: string;
   placeholder: string;

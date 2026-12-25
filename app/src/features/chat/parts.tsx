@@ -113,7 +113,7 @@ function parts(seconds: number): string {
 }
 
 /** Time that still runs: "0s", "5s", "2m 5s", "1h 2m 5s". */
-export function elapsed(ms: number): string {
+function elapsed(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   return seconds < 60 ? `${seconds}s` : parts(seconds);
 }

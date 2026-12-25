@@ -9,7 +9,7 @@ import { folder, type Folder } from "./folder";
 import { openFile, place, serverLabel } from "./state";
 
 /** Problems with their lines, in the server's words. */
-export function Problems(props: { title: string; problems: readonly WorkflowProblem[]; onLine?: (line: number) => void }) {
+function Problems(props: { title: string; problems: readonly WorkflowProblem[]; onLine?: (line: number) => void }) {
   return (
     <View class="shrink-0 gap-1 border-b border-border bg-destructive/4 px-4 py-2" role="alert" accessibilityLabel={props.title}>
       <Text class="text-xs font-medium text-destructive-foreground">{props.title}</Text>

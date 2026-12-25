@@ -9,7 +9,7 @@ import { SettingRow } from "./row";
 import { scope } from "./scope";
 import { settingsData } from "./source";
 
-export interface Selection {
+interface Selection {
   instanceId: string;
   model: string;
   options?: { id: string; value: string | boolean }[];

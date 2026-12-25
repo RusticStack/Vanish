@@ -25,7 +25,7 @@ function Rows(props: { entries: readonly Entry[]; custom?: CustomRows }) {
   return props.entries.map((entry) => props.custom?.[entry.id]?.(entry) ?? <SettingRow entry={entry} />);
 }
 
-export function CatalogueSection(props: { section: Section; custom?: CustomRows; hidden?: (entry: Entry) => boolean }) {
+function CatalogueSection(props: { section: Section; custom?: CustomRows; hidden?: (entry: Entry) => boolean }) {
   const shown = () => props.section.entries.filter((entry) => !entry.advanced && !props.hidden?.(entry));
   const advanced = props.section.entries.filter((entry) => entry.advanced);
   const open = signal(false);
@@ -62,7 +62,7 @@ export function CatalogueSection(props: { section: Section; custom?: CustomRows;
   );
 }
 
-export interface CataloguePageProps {
+interface CataloguePageProps {
   page: SettingsPage;
   custom?: CustomRows;
   hidden?: (entry: Entry) => boolean;

@@ -46,7 +46,7 @@ async function rename(chat: ChatRef, title: string) {
   if (next) await act([chat], { verb: "rename", title: next });
 }
 
-export async function newGroup(chats: ChatRef[]) {
+async function newGroup(chats: ChatRef[]) {
   const name = await prompt({ title: "New group", label: "Name", confirmLabel: "Create" });
   if (!name) return;
   // A name that is there already means that group.

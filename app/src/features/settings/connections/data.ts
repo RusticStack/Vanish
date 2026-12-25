@@ -3,7 +3,7 @@
 // client's connection state. Times are epoch milliseconds.
 
 /** "wsl" is a distribution on this computer. */
-export type MachineKind = "local" | "tailscale" | "ssh" | "wsl";
+type MachineKind = "local" | "tailscale" | "ssh" | "wsl";
 
 /** What a computer is shown as. The names are the server's. */
 export type MachineIcon = "server" | "cloud" | "linux" | "desktop" | "laptop" | "mac-mini" | "mac-studio";

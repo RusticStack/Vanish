@@ -14,7 +14,7 @@ import { Repositories } from "./repositories";
 const icons: Record<GitActionKind, IconName> = { commit: "git-commit-horizontal", commitPush: "cloud-upload", push: "cloud-upload", pull: "cloud-download", sync: "info" };
 
 /** "8s", "1m 5s". */
-export const lasting = (from: number, to: number) => {
+const lasting = (from: number, to: number) => {
   const seconds = Math.max(0, Math.floor((to - from) / 1000));
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 };
@@ -138,7 +138,7 @@ function Breakdown(props: { place: GitPlace; changes: GitChanges }) {
 }
 
 /** How much changed; it opens the diff. */
-export function ChangesRow(props: { chat: ChatRef | null; place: GitPlace; state: CheckoutState }) {
+function ChangesRow(props: { chat: ChatRef | null; place: GitPlace; state: CheckoutState }) {
   const changes = () => props.state.changes;
   return (
     <HoverCard
@@ -176,7 +176,7 @@ export function ChangesRow(props: { chat: ChatRef | null; place: GitPlace; state
   );
 }
 
-export interface GitSectionProps {
+interface GitSectionProps {
   /** Null: the chat is new, and its folder is the one chosen for it. */
   chat: ChatRef | null;
   /** Needed for a new chat. */

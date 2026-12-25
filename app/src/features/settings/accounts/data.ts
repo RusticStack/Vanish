@@ -52,7 +52,7 @@ export interface ProgramUpdate {
   message: string | null;
 }
 
-export type AuthStatus = "authenticated" | "unauthenticated" | "unknown";
+type AuthStatus = "authenticated" | "unauthenticated" | "unknown";
 
 /** One account: one folder of the vendor's program, with the program's own sign-in in it. */
 export interface Account {
@@ -128,9 +128,9 @@ export interface AccountsState {
 }
 
 /** What the owner can change about an account; what is left out stays. */
-export type AccountChange = Partial<Pick<Account, "name" | "color" | "enabled" | "usageAccess" | "environment" | "config">>;
+type AccountChange = Partial<Pick<Account, "name" | "color" | "enabled" | "usageAccess" | "environment" | "config">>;
 
-export interface NewAccount {
+interface NewAccount {
   provider: Provider;
   name: string;
   color: string | null;

@@ -1,21 +1,21 @@
 // Stands in for ext/vanish-native/src/accounts.rs: only the shapes, because the pages show the
 // invented accounts of features/settings/accounts/fixture.ts.
 type Agent = "claude" | "codex" | "antigravity";
-export interface AccountVariable { name: string; value: string; sensitive: boolean }
-export interface AccountSetting { key: string; value: string }
-export interface AccountModel { slug: string; name: string; isCustom: boolean; hidden: boolean; favorite: boolean; optionsFrom?: string | null; notes: string[] }
-export interface LimitWindow { id: string; label: string; usedPercent: number; resetsAt?: number | null }
+interface AccountVariable { name: string; value: string; sensitive: boolean }
+interface AccountSetting { key: string; value: string }
+interface AccountModel { slug: string; name: string; isCustom: boolean; hidden: boolean; favorite: boolean; optionsFrom?: string | null; notes: string[] }
+interface LimitWindow { id: string; label: string; usedPercent: number; resetsAt?: number | null }
 export interface AccountLimits { checkedAt: number; windows: LimitWindow[]; needsUsageAccess: boolean; unavailable?: "unsupported" | "probeFailed" | null; message?: string | null }
-export interface ProgramUpdate { latestVersion?: string | null; canUpdate: boolean; command?: string | null; required: boolean; phase: "idle" | "running" | "failed"; message?: string | null }
+interface ProgramUpdate { latestVersion?: string | null; canUpdate: boolean; command?: string | null; required: boolean; phase: "idle" | "running" | "failed"; message?: string | null }
 export interface Account {
   id: string; provider: Agent; name?: string | null; color?: string | null; enabled: boolean; offIn: string[]; defaultModel?: string | null; builtIn: boolean; changed: boolean;
   installed: boolean; canInstall: boolean; version?: string | null; status: "checking" | "ready" | "warning" | "error"; auth: "authenticated" | "unauthenticated" | "unknown";
   email?: string | null; plan?: string | null; message?: string | null; usageAccess: boolean; models: AccountModel[]; environment: AccountVariable[]; settings: AccountSetting[];
   limits?: AccountLimits | null; update?: ProgramUpdate | null;
 }
-export interface ServerAccounts { server: string; loaded: boolean; failure?: string | null; checkedAt?: number | null; accounts: Account[] }
-export interface AccountEdit { name?: string | null; color?: string | null; enabled?: boolean | null; usageAccess?: boolean | null; environment?: AccountVariable[] | null; settings?: AccountSetting[] | null }
-export interface AccountsModule {
+interface ServerAccounts { server: string; loaded: boolean; failure?: string | null; checkedAt?: number | null; accounts: Account[] }
+interface AccountEdit { name?: string | null; color?: string | null; enabled?: boolean | null; usageAccess?: boolean | null; environment?: AccountVariable[] | null; settings?: AccountSetting[] | null }
+interface AccountsModule {
   now(): ServerAccounts[]; onChange(listener: (accounts: ServerAccounts[]) => void): () => void;
   refresh(server: string): Promise<void>; add(server: string, provider: Agent, name: string, color: string | null): Promise<string>;
   change(server: string, id: string, edit: AccountEdit): Promise<void>; remove(server: string, id: string): Promise<void>; useInProject(server: string, id: string, project: string, used: boolean): Promise<void>; setDefault(server: string, id: string | null): Promise<void>;
@@ -27,8 +27,8 @@ export interface AccountsModule {
   install(server: string, id: string): Promise<void>; cancelInstall(server: string, id: string, operation: string): Promise<void>; update(server: string, id: string): Promise<void>;
 }
 export interface SignInInteraction { step: "browser" | "deviceCode" | "credentials"; id: string; url: string; accepts?: "code" | "url" | null; code: string; fields: { name: string; label: string; secret: boolean }[] }
-export interface SignInState { phase: "idle" | "starting" | "waiting" | "verifying" | "succeeded" | "failed" | "cancelled"; flow?: string | null; message?: string | null; methods: { id: string; name: string; description?: string | null }[]; interaction?: SignInInteraction | null }
-export interface InstallState { phase: "idle" | "downloading" | "extracting" | "verifying" | "failed"; operation?: string | null; downloadedBytes: number; totalBytes?: number | null; message?: string | null }
+interface SignInState { phase: "idle" | "starting" | "waiting" | "verifying" | "succeeded" | "failed" | "cancelled"; flow?: string | null; message?: string | null; methods: { id: string; name: string; description?: string | null }[]; interaction?: SignInInteraction | null }
+interface InstallState { phase: "idle" | "downloading" | "extracting" | "verifying" | "failed"; operation?: string | null; downloadedBytes: number; totalBytes?: number | null; message?: string | null }
 
 export const Accounts = new Proxy({}, { get: () => { throw new Error("Accounts is not in the stand-in"); } }) as AccountsModule;
 declare class Followed<T> { constructor(server: string, id: string); now(): T; onChange(listener: (state: T) => void): () => void; dispose(): void }
@@ -43,12 +43,12 @@ export interface Machine {
   phase: "off" | "connecting" | "connected" | "reconnecting" | "failed" | "offline"; activity?: string | null; attempt: number; retryAt?: number | null; diagnosis?: MachineDiagnosis | null;
   version?: string | null; updateAvailable: boolean; managed: boolean; hint?: string | null; weight: number; icon?: string | null; seenAs?: string | null;
 }
-export interface MachinePrompt { id: string; destination: string; prompt: string; masked: boolean; attempt: number }
-export interface MachineList { machines: Machine[]; tailscale?: "on" | "off" | "missing" | null; tailscaleName?: string | null; loadBalancing: boolean; prompts: MachinePrompt[]; mcpUrl?: string | null; error?: string | null }
-export interface SshHost { alias: string; hostname: string; username?: string | null; port?: number | null; knownHost: boolean }
-export interface SshProbe { address: string; platform: string; installed?: string | null; running: boolean; sameAs?: string | null }
-export interface SavedSsh { added: boolean }
-export interface MachinesModule {
+interface MachinePrompt { id: string; destination: string; prompt: string; masked: boolean; attempt: number }
+interface MachineList { machines: Machine[]; tailscale?: "on" | "off" | "missing" | null; tailscaleName?: string | null; loadBalancing: boolean; prompts: MachinePrompt[]; mcpUrl?: string | null; error?: string | null }
+interface SshHost { alias: string; hostname: string; username?: string | null; port?: number | null; knownHost: boolean }
+interface SshProbe { address: string; platform: string; installed?: string | null; running: boolean; sameAs?: string | null }
+interface SavedSsh { added: boolean }
+interface MachinesModule {
   now(): MachineList; onChange(listener: (list: MachineList) => void): () => void; refresh(): Promise<void>; hosts(): Promise<SshHost[]>;
   probe(host: string, username: string, port: string): Promise<SshProbe>; cancelProbe(): void; addSsh(host: string, username: string, port: string, label: string): Promise<string>;
   save(alias: string, hostname: string, username: string, port: string, label: string): Promise<SavedSsh>;
@@ -66,11 +66,11 @@ export interface OrcaFinding {
   chats: { key: string; provider: Agent; title: string; project?: string | null; updatedAt: string; open: boolean; historyOnly?: number | null }[];
   reasons: string[]; leftOut: { what: string; reason: string }[]; warnings: string[]; present: string[]; removed: string[];
 }
-export interface OrcaPicks { items: { key: string; choice: "take" | "copy" | "skip" }[]; hiddenProjects: boolean; historyOnly: boolean; copyOpenChats: boolean }
-export interface OrcaMoveState { done: number; total: number; finished: boolean; failure?: string | null }
-export interface OrcaMoved { kind: "account" | "server" | "project" | "chat"; key: string; outcome: "added" | "refreshed" | "alreadyThere" | "skipped" | "failed"; detail?: string | null }
+interface OrcaPicks { items: { key: string; choice: "take" | "copy" | "skip" }[]; hiddenProjects: boolean; historyOnly: boolean; copyOpenChats: boolean }
+interface OrcaMoveState { done: number; total: number; finished: boolean; failure?: string | null }
+interface OrcaMoved { kind: "account" | "server" | "project" | "chat"; key: string; outcome: "added" | "refreshed" | "alreadyThere" | "skipped" | "failed"; detail?: string | null }
 export const Orca = new Proxy({}, { get: () => { throw new Error("Orca is not in the stand-in"); } }) as { scan(): Promise<OrcaFinding | null>; scanPrograms(): Promise<OrcaFinding | null> };
-export type OrcaSource = "orca" | "programs";
+type OrcaSource = "orca" | "programs";
 declare class Moving { constructor(from: OrcaSource, picks: OrcaPicks); now(): OrcaMoveState; onChange(listener: (state: OrcaMoveState) => void): () => void; items(): OrcaMoved[]; dispose(): void }
 export const OrcaMove = missing as unknown as typeof Moving;
 export type OrcaMove = Moving;

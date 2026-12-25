@@ -202,7 +202,7 @@ const folder = signal<readonly WorkflowFile[]>([
   { name: "review.yaml", source: yaml("review"), workflows: ["review", "watch"], problems: [] },
 ]);
 /** Changes the files as if somebody wrote them on the server. */
-export const writeFiles = (change: (files: readonly WorkflowFile[]) => readonly WorkflowFile[]) => {
+const writeFiles = (change: (files: readonly WorkflowFile[]) => readonly WorkflowFile[]) => {
   folder.set(change(untracked(folder)));
   revision.update((n) => n + 1);
 };

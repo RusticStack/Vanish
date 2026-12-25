@@ -11,7 +11,7 @@ import { show } from "./images";
 import { CopyButton, Quiet } from "./parts";
 import { once, type ChatView } from "./view";
 
-export interface CodeProps {
+interface CodeProps {
   view: ChatView;
   block: TextViewCodeBlock;
   /** The message it is part of. */

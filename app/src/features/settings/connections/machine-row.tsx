@@ -11,7 +11,7 @@ import { iconEntry, machineIcon } from "./machine-icon";
 import { connectionsData } from "./source";
 
 /** The connection in a word or two. */
-export function phaseLabel(machine: Machine) {
+function phaseLabel(machine: Machine) {
   if (!machine.enabled) return machine.phase === "offline" ? "Offline" : "Off";
   switch (machine.phase) {
     case "connected":
@@ -42,7 +42,7 @@ const marks = {
   unchecked: { icon: "minus", tone: "muted", words: "Not reached" },
 } as const;
 
-export const diagnosisText = (label: string, diagnosis: Diagnosis) =>
+const diagnosisText = (label: string, diagnosis: Diagnosis) =>
   [
     `${label}: ${diagnosis.headline}`,
     ...diagnosis.hops.map((hop) => `- ${hop.label}: ${{ ok: "ok", failed: "failed", unchecked: "not reached" }[hop.result]}`),

@@ -12,7 +12,7 @@ import { serversInView } from "./servers";
 import { settingsData } from "./source";
 
 /** A value in the words of its control. */
-export function valueText(entry: Entry, value: unknown): string {
+function valueText(entry: Entry, value: unknown): string {
   if (entry.kind === "choice") {
     const text = JSON.stringify(value);
     const choice = entry.choices.find((item) => JSON.stringify(item.value) === text);

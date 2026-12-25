@@ -44,7 +44,7 @@ const inTheWay = (rule: Compiled) => (rule.command === "sidebar.toggle" && keyCo
 const applies = (rule: Compiled) => (rule.when?.(keyContext) ?? false) && !inTheWay(rule);
 
 /** Which command each keystroke runs right now. */
-export function activeBindings(): Map<string, string> {
+function activeBindings(): Map<string, string> {
   const bound = new Map<string, string>();
   const list = rules();
   for (let index = list.length - 1; index >= 0; index--) {

@@ -3,8 +3,8 @@
 import { effect, Image, signal, untracked, View } from "nsh";
 import picture from "./device-screen.jpeg";
 
-export type DeviceKind = "emulator" | "phone";
-export type DevicePhase = "stopped" | "starting" | "ready" | "stopping" | "unauthorized" | "offline" | "noPermission";
+type DeviceKind = "emulator" | "phone";
+type DevicePhase = "stopped" | "starting" | "ready" | "stopping" | "unauthorized" | "offline" | "noPermission";
 export interface DeviceTrouble { message: string; details?: string | null }
 export interface Device { id: string; kind: DeviceKind; name: string; version?: string | null; phase: DevicePhase; trouble?: DeviceTrouble | null }
 export interface DeviceList {
@@ -12,20 +12,20 @@ export interface DeviceList {
   trouble?: DeviceTrouble | null; devices: Device[]; shown: string[];
 }
 export interface DeviceOpened { device: string; byAgent: boolean }
-export type DeviceTheme = "light" | "dark";
+type DeviceTheme = "light" | "dark";
 export type DeviceText = "small" | "default" | "large" | "extraLarge";
 export type DeviceTurn = "portrait" | "landscapeLeft" | "portraitUpsideDown" | "landscapeRight";
 export type DeviceRight = "camera" | "microphone" | "photos" | "contacts" | "calendar" | "location" | "notifications" | "motion";
 export interface DeviceFacts { theme?: DeviceTheme | null; text?: DeviceText | null; reduceMotion?: boolean | null; network?: boolean | null; app?: string | null }
 export interface DevicePlace { latitude: number; longitude: number }
-export interface DeviceGrant { app: string; right: DeviceRight; allow: boolean }
+interface DeviceGrant { app: string; right: DeviceRight; allow: boolean }
 export interface DeviceChange {
   theme?: DeviceTheme | null; text?: DeviceText | null; turn?: DeviceTurn | null; reduceMotion?: boolean | null; network?: boolean | null;
   place?: DevicePlace | null; grant?: DeviceGrant | null; url?: string | null; start?: string | null; end?: string | null;
 }
 export interface DevicePart { kind: string; label?: string | null; id?: string | null; traits: string[]; x: number; y: number; width: number; height: number }
 export interface DeviceParts { parts: DevicePart[]; cut: boolean }
-export type DeviceLink = "connecting" | "live" | "gone" | "unavailable";
+type DeviceLink = "connecting" | "live" | "gone" | "unavailable";
 export interface DeviceScreenState { link: DeviceLink; message?: string | null; drawn: boolean; late: boolean; ratio?: number | null }
 export type DeviceButton = "home" | "back" | "recents" | "power" | "volumeUp" | "volumeDown";
 export interface DeviceScreenViewRef { focus(): void; press(button: DeviceButton): void; retry(): void }

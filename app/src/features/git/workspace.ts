@@ -19,7 +19,7 @@ export interface WorkspaceChoice {
 }
 
 /** What the server says applies while the user chose nothing else. */
-export interface WorkspaceDefaults {
+interface WorkspaceDefaults {
   server: string;
   projectId: string | null;
   mode: "local" | "worktree";

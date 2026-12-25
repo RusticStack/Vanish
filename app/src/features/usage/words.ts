@@ -14,7 +14,7 @@ export function dollars(value: number): string {
 }
 
 /** "12,345" */
-export const count = (value: number) => `${value < 0 ? "-" : ""}${grouped(String(Math.abs(Math.round(value))))}`;
+const count = (value: number) => `${value < 0 ? "-" : ""}${grouped(String(Math.abs(Math.round(value))))}`;
 
 const units = ["K", "M", "B", "T"];
 

@@ -19,7 +19,7 @@ import { ConnectionLine } from "./connection";
 import { Frame } from "./page";
 import { SettingsList } from "./settings";
 
-export type HomeTab = "chats" | "workflows" | "usage" | "settings";
+type HomeTab = "chats" | "workflows" | "usage" | "settings";
 export const homeTab = signal<HomeTab>("chats");
 
 const tabs: BarTab[] = [

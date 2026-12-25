@@ -8,7 +8,7 @@ import { BottomSheet } from "./sheet";
 
 const widths = { sm: "w-96", md: "w-112", lg: "w-128", xl: "w-160" };
 
-export interface DialogProps {
+interface DialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
@@ -111,7 +111,7 @@ export function LargeDialog(props: { open: boolean; onClose: () => void; title: 
   );
 }
 
-export interface AlertDialogProps {
+interface AlertDialogProps {
   open: boolean;
   title: string;
   description?: string;

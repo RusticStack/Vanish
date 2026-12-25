@@ -1,26 +1,26 @@
 // Stand-in of src/files/diff.rs: a comparison of the invented project.
 import { invented, type InventedFile } from "./invented";
 export * from "./explorer";
-export type ComparisonKind = "branch" | "workingTree" | "commit" | "turn" | "toolCall";
+type ComparisonKind = "branch" | "workingTree" | "commit" | "turn" | "toolCall";
 export interface ComparisonInput { server: string; folder: string; thread?: string | null; kind: ComparisonKind; base?: string | null; commit?: string | null; turn?: number | null; item?: string | null; repository?: string | null; ignoreWhitespace: boolean; open: boolean; hideTests: boolean }
-export type ComparisonPhase = "loading" | "ready" | "failed" | "raw";
-export interface RepositoryPart { path: string; name: string; place: string }
+type ComparisonPhase = "loading" | "ready" | "failed" | "raw";
+interface RepositoryPart { path: string; name: string; place: string }
 export interface ComparisonState { phase: ComparisonPhase; message?: string | null; notice?: string | null; refreshing: boolean; files: number; added: number; deleted: number; tests: number; anyOpen: boolean; base?: string | null; head?: string | null; title?: string | null; repositories: RepositoryPart[]; drawing: number; listing: number }
-export type FileStatus = "modified" | "added" | "deleted" | "renamed";
+type FileStatus = "modified" | "added" | "deleted" | "renamed";
 export interface DiffHeader { path: string; previous?: string | null; status: FileStatus; added: number; deleted: number; open: boolean; cut: boolean; whole: boolean; expandable: boolean; failure?: string | null }
-export type GapSide = "both" | "up" | "down";
-export interface DiffRow { file: number; note?: string | null; image: boolean; lines?: number | null; opens?: GapSide | null; steps: boolean }
+type GapSide = "both" | "up" | "down";
+interface DiffRow { file: number; note?: string | null; image: boolean; lines?: number | null; opens?: GapSide | null; steps: boolean }
 export interface PathItem { id: string; label: string; children?: PathItem[]; expandable?: boolean }
-export type Side = "old" | "new";
+type Side = "old" | "new";
 export interface Quote { path: string; first: number; last: number; side: Side; line: number; label: string; chip: string; diff: string }
-export interface DiffHit { file: number; path: string; side: Side; line: number; start: number; end: number }
-export interface Found { hits: number; more: boolean; failure?: string | null }
-export type GapOpen = "all" | "up" | "down";
-export interface Commit { sha: string; subject: string; at: number; url?: string | null }
+interface DiffHit { file: number; path: string; side: Side; line: number; start: number; end: number }
+interface Found { hits: number; more: boolean; failure?: string | null }
+type GapOpen = "all" | "up" | "down";
+interface Commit { sha: string; subject: string; at: number; url?: string | null }
 export interface CommitList { commits: Commit[]; more: boolean }
-export interface TurnRow { number: number; at: number; files: number; lines: number }
+interface TurnRow { number: number; at: number; files: number; lines: number }
 export interface RefRow { name: string; remote?: string | null; remoteOnly: boolean }
-export interface ComparisonClass {
+interface ComparisonClass {
   state(): ComparisonState; onChange(listener: () => void): () => void; run(): Promise<void>; text(): string; tree(): PathItem[];
   header(index: number): DiffHeader | null; indexOf(path: string): number | null; row(index: number): DiffRow | null;
   setOpen(index: number, open: boolean): void; setAllOpen(open: boolean): void; setHideTests(hide: boolean): void; watch(on: boolean): void; setNear(index: number): void; reveal(path: string): number | null; retry(index: number): void; refresh(): void;

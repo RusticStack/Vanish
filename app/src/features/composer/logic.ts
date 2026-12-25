@@ -2,7 +2,7 @@
 import type { Answers, Delivery, Marker, ModelSelection, Model, ModelOption, Question, Turn } from "./data";
 
 /** The most characters one message can have. */
-export const MAX_LENGTH = 120_000;
+const MAX_LENGTH = 120_000;
 /** Pasted text from this length on becomes an attachment. */
 export const LARGE_PASTE = 32_768;
 /** A request that arrives this soon after a keystroke waits, so that typing never answers it. */
@@ -77,7 +77,7 @@ export function continueList(line: string): { insert: string; clear: number } {
 }
 
 /** A part of the text shown as what it means: the file of a link, a skill. */
-export interface Chip {
+interface Chip {
   line: number;
   start: number;
   end: number;
@@ -207,7 +207,7 @@ export function deliveryFor(turn: Turn, followUp: "steer" | "queue", alternate: 
 
 /** How much the controls under the text give way: with all their words, only the model with words, the model without
  *  its options, most of them in one menu, the usage meter there too. */
-export type FooterStep = 0 | 1 | 2 | 3 | 4;
+type FooterStep = 0 | 1 | 2 | 3 | 4;
 const STEPS = [450, 350, 295, 245];
 // Its buttons are bigger and never have words.
 const PHONE_STEPS = [Number.POSITIVE_INFINITY, 380, 355, 310];

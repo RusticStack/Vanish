@@ -118,7 +118,7 @@ export function UsageRows(props: { limits: PanelLimits }) {
 }
 
 /** "840", "84k", "1.2M". */
-export function tokens(count: number) {
+function tokens(count: number) {
   if (count < 1000) return `${count}`;
   if (count < 1_000_000) return `${Math.round(count / 1000)}k`;
   return `${Math.round(count / 100_000) / 10}M`;

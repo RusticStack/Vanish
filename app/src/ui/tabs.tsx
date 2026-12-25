@@ -7,7 +7,7 @@ import { Icon, type IconName } from "./icon";
 import { ContextMenu, type MenuEntry } from "./menu";
 import { tooltip } from "./tooltip";
 
-export interface TabOption {
+interface TabOption {
   value: string;
   label: string;
   icon?: IconName;
@@ -50,7 +50,7 @@ export function Tabs(props: {
 
 const DOUBLE_CLICK = 500;
 
-export interface DocumentTab {
+interface DocumentTab {
   id: string;
   label: string;
   icon?: IconName;

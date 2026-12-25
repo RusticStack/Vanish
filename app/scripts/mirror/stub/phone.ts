@@ -1,10 +1,10 @@
 // Stands in for ext/vanish-native/src/computers.rs: what an address answers follows from its name.
-export type ComputerPhase = "connecting" | "connected" | "reconnecting" | "failed";
-export type Way = "open" | "noNetwork" | "tailscaleOff";
+type ComputerPhase = "connecting" | "connected" | "reconnecting" | "failed";
+type Way = "open" | "noNetwork" | "tailscaleOff";
 export interface Computer { id: string; label: string; address: string; phase: ComputerPhase; problem?: string | null }
-export interface ComputerList { computers: Computer[]; way: Way; stayConnected: boolean }
+interface ComputerList { computers: Computer[]; way: Way; stayConnected: boolean }
 export type ComputerProblem = "address" | "noNetwork" | "tailscaleOff" | "unknownName" | "notTailscale" | "noServer" | "noAnswer" | "notVanish" | "otherName" | "notLetIn";
-export interface ComputerAnswer { problem?: ComputerProblem | null; said?: string | null; name?: string | null }
+interface ComputerAnswer { problem?: ComputerProblem | null; said?: string | null; name?: string | null }
 
 const problems: Record<string, ComputerProblem> = {
   "?": "address", offline: "noNetwork", untailed: "tailscaleOff", nowhere: "unknownName", "example.com": "notTailscale", empty: "noServer", asleep: "noAnswer", router: "notVanish", alias: "otherName", office: "notLetIn",
@@ -19,7 +19,7 @@ let made = 0;
 const address = (host: string, port: string) => (port && port !== "8264" ? `${host}:${port}` : host);
 
 /** Only here: what a test has saved and shared. */
-export const handed: { save: string[]; share: string[]; links: { title: string; link: string }[] } = { save: [], share: [], links: [] };
+const handed: { save: string[]; share: string[]; links: { title: string; link: string }[] } = { save: [], share: [], links: [] };
 export const OtherApps = {
   place: (name: string) => `copies/${name}`,
   takePhoto: async (): Promise<{ file: File; size: { width: number; height: number } } | null> => ({ file: new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" }), size: { width: 1, height: 1 } }),

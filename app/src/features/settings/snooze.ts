@@ -12,7 +12,7 @@ export const days = [
   { id: "sunday", label: "Sunday" },
 ] as const;
 
-export type SnoozeDay = (typeof days)[number]["id"];
+type SnoozeDay = (typeof days)[number]["id"];
 export type SnoozePreset = { kind: "after"; minutes: number } | { kind: "at"; day: SnoozeDay; /** "HH:MM" */ time: string };
 
 export const units = { minutes: 1, hours: 60, days: 24 * 60 } as const;
@@ -26,7 +26,7 @@ export function splitMinutes(minutes: number): { amount: number; unit: Unit } {
 const weekdays: readonly SnoozeDay[] = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
 /** When a choice made at `now` wakes the thread; null for a time of today that has passed. */
-export function wakeTime(preset: SnoozePreset, now: Date): number | null {
+function wakeTime(preset: SnoozePreset, now: Date): number | null {
   if (preset.kind === "after") return now.getTime() + preset.minutes * 60_000;
   const [hours, minutes] = preset.time.split(":").map(Number) as [number, number];
   let ahead = 0;

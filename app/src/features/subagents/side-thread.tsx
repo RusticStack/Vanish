@@ -12,7 +12,7 @@ import { Elapsed, inks, Mark, stopLabel, stopRow, timed } from "./parts";
 export type { SideThread } from "vanish-native";
 
 /** What a chat is to the one it belongs to; null for a chat of its own. */
-export interface Side {
+interface Side {
   state: Accessor<SideThread | null>;
   stop(): Promise<void>;
 }

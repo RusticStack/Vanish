@@ -8,7 +8,7 @@ import { choice, choose, hideTests, setHideTests, setTreeOpen, treeOpen, type Di
 
 const sha7 = (sha: string) => sha.slice(0, 7);
 
-export interface ToolbarProps {
+interface ToolbarProps {
   chat: ChatRef;
   folder: ChatFolderState;
   /** The folder Git is asked about. Null: there is none, or it is not known yet. */

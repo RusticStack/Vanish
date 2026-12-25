@@ -17,7 +17,7 @@ const swatches = [
 ];
 
 /** "#abc" and "abcdef" become "#aabbcc" and "#abcdef"; anything else is null. */
-export function readColor(text: string): string | null {
+function readColor(text: string): string | null {
   const hex = text.trim().replace(/^#/, "").toLowerCase();
   if (/^[0-9a-f]{6}$/.test(hex)) return `#${hex}`;
   return /^[0-9a-f]{3}$/.test(hex) ? `#${[...hex].map((digit) => digit + digit).join("")}` : null;

@@ -326,7 +326,7 @@ function NamedChip(props: { view: ChatView; kind: "skill" | "model"; label: stri
 }
 
 /** One thing the user attached. */
-export function ContextChip(props: { view: ChatView; context: ChatPromptContext; /** All that came with the message. */ beside?: readonly ChatPromptContext[] }) {
+function ContextChip(props: { view: ChatView; context: ChatPromptContext; /** All that came with the message. */ beside?: readonly ChatPromptContext[] }) {
   const { context, view } = props;
   const look = kinds[context.kind];
   const target = context.target;

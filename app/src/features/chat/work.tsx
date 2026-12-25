@@ -398,7 +398,7 @@ export const states: Record<ChatAgent["state"], string> = {
   failed: "Failed",
   stopped: "Stopped",
 };
-export const agentRuns = (agent: ChatAgent) => agent.state === "queued" || agent.state === "running" || agent.state === "waiting";
+const agentRuns = (agent: ChatAgent) => agent.state === "queued" || agent.state === "running" || agent.state === "waiting";
 
 export function AgentTime(props: { view: ChatView; agent: ChatAgent }) {
   const since = () => props.agent.startedAt ?? 0;

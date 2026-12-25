@@ -3,7 +3,7 @@ import { Radio as Base, RadioGroup as Group } from "nsh/base";
 import { cx, focusRing } from "./cx";
 import { onPhone } from "./form";
 
-export interface RadioOption {
+interface RadioOption {
   value: string;
   label: string;
   description?: string;

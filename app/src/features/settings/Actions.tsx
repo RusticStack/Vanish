@@ -4,7 +4,7 @@ import { Button } from "../../ui";
 import { catalogue } from "./catalogue";
 
 /** The settings of this device that are not at their default, by key, with the names people see. */
-export function changedDeviceSettings(): Map<keyof DeviceSettings, string> {
+function changedDeviceSettings(): Map<keyof DeviceSettings, string> {
   const changed = new Map<keyof DeviceSettings, string>();
   for (const { sections } of catalogue) {
     for (const { entries } of sections) {

@@ -18,7 +18,7 @@ export type ButtonVariant =
   | "ghost-warning"
   | "link";
 
-export type ButtonSize =
+type ButtonSize =
   | "default"
   | "sm"
   | "xs"
@@ -76,7 +76,7 @@ const phoneSizes: Record<ButtonSize, Size> = {
 
 const sizes = onPhone() ? phoneSizes : compactSizes;
 
-export interface ButtonProps {
+interface ButtonProps {
   /** The text. Leave out for an icon button and give `accessibilityLabel`. */
   label?: string;
   icon?: IconName;

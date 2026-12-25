@@ -60,7 +60,7 @@ export const rulesOf = (value: BackgroundActivity): Rules => ({ ...presets[baseO
 const preset = (profile: Profile): BackgroundActivity => ({ schemaVersion: 1, profile, overrides: {} });
 
 /** One rule changed. Rules that equal the profile's, or that no longer exist, are left out; with none left it is the profile again. */
-export function withRule(value: BackgroundActivity, change: Partial<Rules>): BackgroundActivity {
+function withRule(value: BackgroundActivity, change: Partial<Rules>): BackgroundActivity {
   const base = baseOf(value);
   const rules = { ...rulesOf(value), ...change };
   const overrides = Object.fromEntries(Object.entries(rules).filter(([key, rule]) => key in presets[base] && rule !== presets[base][key as keyof Rules])) as Partial<Rules>;

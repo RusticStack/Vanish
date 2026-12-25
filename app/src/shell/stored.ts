@@ -1,7 +1,7 @@
 // Values a panel remembers on this device, in one entry of the storage.
 import { signal, Storage, untracked } from "nsh";
 
-export interface Stored<T extends object> {
+interface Stored<T extends object> {
   now: () => T;
   /** Fulfilled once the change is stored. */
   change: (change: Partial<T>) => Promise<void>;

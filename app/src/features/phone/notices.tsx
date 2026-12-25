@@ -10,7 +10,7 @@ import { computers } from "./computers";
 const permission = signal<NotificationPermission | null>(null);
 
 /** Reads it again when the user comes back: the system's settings change it. */
-export function usePermission() {
+function usePermission() {
   effect(() => {
     if (lifecycle() !== "active") return;
     void Notifications.permission().then(permission.set).catch((error) => console.warn("the permission could not be read", error));
@@ -18,7 +18,7 @@ export function usePermission() {
 }
 
 /** Asks the system once, then keeps the connection when the app is closed. */
-export async function turnOn(): Promise<boolean> {
+async function turnOn(): Promise<boolean> {
   const answer = await Notifications.requestPermission().catch(() => "unavailable" as const);
   permission.set(answer);
   if (answer !== "granted") return false;

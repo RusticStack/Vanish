@@ -5,13 +5,13 @@ import { trackEditable } from "./focus";
 import { onPhone } from "./form";
 import { Icon, type IconName } from "./icon";
 
-export type InputSize = "sm" | "compact" | "default";
+type InputSize = "sm" | "compact" | "default";
 
 const boxes: Record<InputSize, string> = onPhone()
   ? { sm: "min-h-12 px-3.5 rounded-xl", compact: "min-h-11 px-3 rounded-lg", default: "min-h-12 px-3.5 rounded-xl" }
   : { sm: "min-h-7 px-2 rounded-lg", compact: "min-h-7 px-2 rounded-md", default: "min-h-8 px-2.5 rounded-lg" };
 
-export interface InputProps {
+interface InputProps {
   value?: string;
   defaultValue?: string;
   placeholder?: string;

@@ -4,7 +4,7 @@ import type { OrcaChat, OrcaChoices, OrcaOutcome, OrcaProject, OrcaReport, OrcaS
 /** Items the owner switched, by key; the others follow the rules below. */
 export type Switched = ReadonlyMap<string, boolean>;
 
-export interface Plan {
+interface Plan {
   /** What would be added. */
   taken: ReadonlySet<string>;
   present: ReadonlySet<string>;

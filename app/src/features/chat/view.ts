@@ -6,7 +6,7 @@ import { instanceState } from "../../shell/instance";
 import { chatKey, liveList, type ChatRef, type LiveList } from "../../shell/api";
 
 /** Pictures shown large, with the ones beside them. */
-export interface Gallery {
+interface Gallery {
   images: readonly Asset[];
   at: number;
 }

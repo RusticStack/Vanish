@@ -9,7 +9,7 @@ import { settingsLabel, settingsNav } from "./settings-nav";
 import { reveal, searchSettings } from "./settings-search";
 
 /** A page with things to choose from, for a command that needs an answer. */
-export interface PaletteChoices {
+interface PaletteChoices {
   placeholder: string;
   /** Reactive. What is typed filters them. */
   items: () => readonly PaletteItem[];

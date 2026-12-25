@@ -45,7 +45,7 @@ export function Line(props: { cols: readonly Col[]; label: string; cells: readon
   );
 }
 
-export interface Fact {
+interface Fact {
   label: string;
   value: () => string;
   tone?: () => "warning" | "danger" | null;

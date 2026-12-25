@@ -2,7 +2,7 @@
 import { signal, untracked } from "nsh";
 import type { LiveList } from "../shell/live";
 
-export interface FixtureList<R> extends LiveList<R> {
+interface FixtureList<R> extends LiveList<R> {
   all(): readonly R[];
   /** Replaces the rows; what Rust does with splices. */
   update(change: (rows: readonly R[]) => readonly R[]): void;

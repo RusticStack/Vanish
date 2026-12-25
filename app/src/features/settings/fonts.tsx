@@ -27,7 +27,7 @@ function installedFonts() {
   return installed();
 }
 
-export interface FontSize {
+interface FontSize {
   key: SizeKey;
   min: number;
   max: number;

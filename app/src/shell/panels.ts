@@ -40,7 +40,7 @@ export interface Surface {
   place?: { line?: number; endLine?: number; column?: number; request: number };
 }
 
-export interface PanelState {
+interface PanelState {
   open: boolean;
   maximized: boolean;
   terminal: boolean;

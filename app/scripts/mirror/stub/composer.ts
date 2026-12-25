@@ -3,26 +3,26 @@
 import type { SidebarMark } from "./sidebar";
 import type { Provider } from "./types";
 
-export type ComposerRuntimeMode = "approval-required" | "auto-accept-edits" | "auto" | "full-access";
+type ComposerRuntimeMode = "approval-required" | "auto-accept-edits" | "auto" | "full-access";
 
-export interface ComposerModeLimit {
+interface ComposerModeLimit {
   mode: ComposerRuntimeMode;
   why: string;
 }
 
-export interface ComposerPastedKey {
+interface ComposerPastedKey {
   name: string;
   value: string;
 }
 
-export type ComposerInteractionMode = "default" | "plan";
+type ComposerInteractionMode = "default" | "plan";
 
-export interface ComposerChat {
+interface ComposerChat {
   server: string;
   thread: string;
 }
 
-export interface ComposerStatus {
+interface ComposerStatus {
   connected: boolean;
   server: string;
   givenUp: boolean;
@@ -31,34 +31,34 @@ export interface ComposerStatus {
   started: boolean;
 }
 
-export interface ComposerChoice {
+interface ComposerChoice {
   selection?: ComposerModelSelection | null;
   runtimeMode: ComposerRuntimeMode;
   interactionMode: ComposerInteractionMode;
 }
 
-export interface ComposerOptionValue {
+interface ComposerOptionValue {
   id: string;
   value: string;
 }
 
-export interface ComposerModelSelection {
+interface ComposerModelSelection {
   instanceId: string;
   model: string;
   options: (ComposerOptionValue)[];
 }
 
-export interface ComposerOptionChoice {
+interface ComposerOptionChoice {
   id: string;
   label: string;
   description?: string | null;
 }
 
-export type ComposerOptionType = "select" | "boolean";
+type ComposerOptionType = "select" | "boolean";
 
-export type ComposerOptionRole = "reasoning" | "mode";
+type ComposerOptionRole = "reasoning" | "mode";
 
-export interface ComposerModelOption {
+interface ComposerModelOption {
   id: string;
   label: string;
   type: ComposerOptionType;
@@ -67,7 +67,7 @@ export interface ComposerModelOption {
   defaultValue?: string | null;
 }
 
-export interface ComposerModel {
+interface ComposerModel {
   slug: string;
   name: string;
   subProvider?: string | null;
@@ -76,14 +76,14 @@ export interface ComposerModel {
   options: (ComposerModelOption)[];
 }
 
-export interface ComposerUsageWindow {
+interface ComposerUsageWindow {
   id: string;
   label: string;
   usedPercent: number;
   resetsAt?: number | null;
 }
 
-export interface ComposerProvider {
+interface ComposerProvider {
   instanceId: string;
   driver?: Provider | null;
   label: string;
@@ -94,25 +94,25 @@ export interface ComposerProvider {
   limits: (ComposerUsageWindow)[];
 }
 
-export interface ComposerContextUse {
+interface ComposerContextUse {
   usedTokens: number;
   maxTokens?: number | null;
 }
 
-export type ComposerTurnPhase = "idle" | "starting" | "running" | "stopping";
+type ComposerTurnPhase = "idle" | "starting" | "running" | "stopping";
 
-export interface ComposerTurn {
+interface ComposerTurn {
   phase: ComposerTurnPhase;
   canSteer: boolean;
   stopTimedOut: boolean;
   canResume: boolean;
 }
 
-export type ComposerAttachmentKind = "image" | "file";
+type ComposerAttachmentKind = "image" | "file";
 
-export type ComposerAttachmentState = "preparing" | "uploading" | "ready" | "failed";
+type ComposerAttachmentState = "preparing" | "uploading" | "ready" | "failed";
 
-export interface ComposerAttachment {
+interface ComposerAttachment {
   id: string;
   name: string;
   kind: ComposerAttachmentKind;
@@ -124,12 +124,12 @@ export interface ComposerAttachment {
   problem?: string | null;
 }
 
-export interface ComposerFileText {
+interface ComposerFileText {
   text: string;
   cut: boolean;
 }
 
-export interface ComposerQueuedMessage {
+interface ComposerQueuedMessage {
   runId: string;
   text: string;
   attachments: (ComposerAttachment)[];
@@ -139,7 +139,7 @@ export interface ComposerQueuedMessage {
   saving: boolean;
 }
 
-export interface ComposerGoal {
+interface ComposerGoal {
   title: string;
   objective: string;
   progress: string;
@@ -148,16 +148,16 @@ export interface ComposerGoal {
   canClear: boolean;
 }
 
-export type ComposerGoalAction = "resume" | "clear";
+type ComposerGoalAction = "resume" | "clear";
 
-export type ComposerNoticeTone = "info" | "warning" | "error";
+type ComposerNoticeTone = "info" | "warning" | "error";
 
-export interface ComposerNoticeAction {
+interface ComposerNoticeAction {
   id: string;
   label: string;
 }
 
-export interface ComposerNotice {
+interface ComposerNotice {
   id: string;
   tone: ComposerNoticeTone;
   title: string;
@@ -166,22 +166,22 @@ export interface ComposerNotice {
   dismissible: boolean;
 }
 
-export type ComposerApprovalDecision = "accept" | "acceptForSession" | "acceptAlways" | "decline" | "cancel";
+type ComposerApprovalDecision = "accept" | "acceptForSession" | "acceptAlways" | "decline" | "cancel";
 
-export interface ComposerApprovalOption {
+interface ComposerApprovalOption {
   decision: ComposerApprovalDecision;
   label: string;
   warning?: string | null;
 }
 
-export interface ComposerTextMark {
+interface ComposerTextMark {
   line: number;
   start: number;
   end: number;
   label: string;
 }
 
-export interface ComposerApproval {
+interface ComposerApproval {
   title: string;
   appName?: string | null;
   text: string;
@@ -194,14 +194,14 @@ export interface ComposerApproval {
   supportsFeedback: boolean;
 }
 
-export interface ComposerQuestionChoice {
+interface ComposerQuestionChoice {
   label: string;
   description: string;
   value: string;
   preview?: string | null;
 }
 
-export interface ComposerQuestion {
+interface ComposerQuestion {
   id: string;
   header: string;
   question: string;
@@ -213,17 +213,17 @@ export interface ComposerQuestion {
   required?: boolean | null;
 }
 
-export interface ComposerQuestionSet {
+interface ComposerQuestionSet {
   questions: (ComposerQuestion)[];
   dismissible: boolean;
 }
 
-export interface ComposerProposedPlan {
+interface ComposerProposedPlan {
   title: string;
   markdown: string;
 }
 
-export interface ComposerSecretField {
+interface ComposerSecretField {
   name: string;
   label: string;
   placeholder?: string | null;
@@ -231,7 +231,7 @@ export interface ComposerSecretField {
   optional: boolean;
 }
 
-export interface ComposerSecretAsk {
+interface ComposerSecretAsk {
   label: string;
   reason: string;
   url?: string | null;
@@ -239,7 +239,7 @@ export interface ComposerSecretAsk {
   toFile: boolean;
 }
 
-export interface ComposerHandoffProject {
+interface ComposerHandoffProject {
   id: string;
   title: string;
   path: string;
@@ -253,11 +253,11 @@ export interface ComposerHandoffPlace {
   addTo?: string | null;
 }
 
-export interface ComposerHandoffAsk {
+interface ComposerHandoffAsk {
   places?: (ComposerHandoffPlace)[] | null;
 }
 
-export interface ComposerRequest {
+interface ComposerRequest {
   id: string;
   chat: ComposerChat;
   from?: string | null;
@@ -269,13 +269,13 @@ export interface ComposerRequest {
   handoff?: ComposerHandoffAsk | null;
 }
 
-export type ComposerSuggestionMarker = "@" | "$" | "/";
+type ComposerSuggestionMarker = "@" | "$" | "/";
 
-export type ComposerSuggestionKind = "file" | "folder" | "thread" | "model" | "skill" | "command" | "app";
+type ComposerSuggestionKind = "file" | "folder" | "thread" | "model" | "skill" | "command" | "app";
 
-export type ComposerSuggestionAction = "model" | "side" | "fork" | "clear" | "secret" | "limits";
+type ComposerSuggestionAction = "model" | "side" | "fork" | "clear" | "secret" | "limits";
 
-export interface ComposerSuggestion {
+interface ComposerSuggestion {
   id: string;
   kind: ComposerSuggestionKind;
   label: string;
@@ -286,11 +286,11 @@ export interface ComposerSuggestion {
   disabled?: string | null;
 }
 
-export type ComposerDelivery = "auto" | "queue" | "steer";
+type ComposerDelivery = "auto" | "queue" | "steer";
 
-export type ComposerWorkspaceMode = "local" | "worktree";
+type ComposerWorkspaceMode = "local" | "worktree";
 
-export interface ComposerWorkspace {
+interface ComposerWorkspace {
   mode: ComposerWorkspaceMode;
   branch?: string | null;
   worktreePath?: string | null;
@@ -299,7 +299,7 @@ export interface ComposerWorkspace {
   repositoriesBranch?: string | null;
 }
 
-export interface ComposerGroup {
+interface ComposerGroup {
   id: string;
   name: string;
   icon?: SidebarMark | null;
@@ -319,21 +319,21 @@ export interface ComposerMessage {
   group?: ComposerGroup | null;
 }
 
-export interface ComposerStashed {
+interface ComposerStashed {
   id: string;
   snippet: string;
   files: number;
   at: number;
 }
 
-export interface ComposerMachine {
+interface ComposerMachine {
   server: string;
   label: string;
   connected: boolean;
   projectId?: string | null;
 }
 
-export interface ComposerWindow {
+interface ComposerWindow {
   app: string;
   title: string;
   takenAt: string;
@@ -351,7 +351,7 @@ const idle = async (): Promise<never> => {
   throw new Error("Not connected to a server.");
 };
 
-export interface ComposerAnswerFiles {
+interface ComposerAnswerFiles {
   question: string;
   slot: string;
 }
@@ -375,7 +375,7 @@ export class ComposerFiles {
   moveToMessage: () => void = () => {};
 }
 
-export interface ComposerPlace {
+interface ComposerPlace {
   server: string;
   thread?: string;
   project?: string;

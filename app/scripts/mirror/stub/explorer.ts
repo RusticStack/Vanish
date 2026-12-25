@@ -5,26 +5,26 @@ import { invented } from "./invented";
 import type { PathItem } from "./files";
 
 export interface TreeState { loading: boolean; busy: boolean; problem?: string | null; searching: boolean; truncated: boolean; someClosed: boolean; folders: boolean; empty: boolean; listing: number }
-export interface TreeRow { folder: boolean; ignored: boolean; loading: boolean; changed: boolean; failure?: string | null }
-export type FileKind = "text" | "markdown" | "table" | "notebook" | "html" | "diagram" | "image" | "video" | "audio" | "archive" | "database" | "font" | "other";
-export type FilePhase = "loading" | "text" | "image" | "folder" | "none" | "failed";
+interface TreeRow { folder: boolean; ignored: boolean; loading: boolean; changed: boolean; failure?: string | null }
+type FileKind = "text" | "markdown" | "table" | "notebook" | "html" | "diagram" | "image" | "video" | "audio" | "archive" | "database" | "font" | "other";
+type FilePhase = "loading" | "text" | "image" | "folder" | "none" | "failed";
 export interface FileState { phase: FilePhase; kind: FileKind; bytes: number; lines: number; message?: string | null; generation: number; partial: boolean; offered: boolean; editable: boolean; readOnly: boolean; unsaved: boolean; saving: boolean; conflict: boolean; problem?: string | null; url?: string | null; table?: TableSize | null; notebook?: NotebookSize | null }
-export interface NotebookSize { language: string; cells: number }
-export type NotebookCellKind = "markdown" | "code" | "raw";
+interface NotebookSize { language: string; cells: number }
+type NotebookCellKind = "markdown" | "code" | "raw";
 export interface NotebookOutput { text?: string | null; image?: string | null }
 export interface NotebookCell { kind: NotebookCellKind; source: string; outputs: NotebookOutput[] }
-export interface TableSize { columns: string[]; rows: number; cut: boolean }
+interface TableSize { columns: string[]; rows: number; cut: boolean }
 export interface FoundPath { path: string; folder: boolean; ignored: boolean; hits: number[] }
-export interface FoundPaths { entries: FoundPath[]; more: boolean }
-export interface HitRange { start: number; end: number }
-export interface TextHit { path: string; line: number; column: number; text: string; ranges: HitRange[] }
+interface FoundPaths { entries: FoundPath[]; more: boolean }
+interface HitRange { start: number; end: number }
+interface TextHit { path: string; line: number; column: number; text: string; ranges: HitRange[] }
 export interface TextFound { hits: TextHit[]; files: number; more: boolean; failure?: string | null }
-export interface Located { path: string; folder: boolean }
+interface Located { path: string; folder: boolean }
 export interface EditorChoice { id: string; name: string }
-export interface TextQuote { text: string; language: string }
-export interface LineSpan { first: number; last: number }
+interface TextQuote { text: string; language: string }
+interface LineSpan { first: number; last: number }
 export interface FolderEntry { path: string; name: string; folder: boolean; ignored: boolean }
-export interface FolderList { entries: FolderEntry[]; more: boolean }
+interface FolderList { entries: FolderEntry[]; more: boolean }
 
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 type Content = { text?: string; base64?: string; bytes?: number };
@@ -159,7 +159,7 @@ export const Editors = {
   async reveal(_server: string, _path: string) { await wait(5); },
 };
 
-export type ArchivePhase = "ready" | "locked" | "failed";
+type ArchivePhase = "ready" | "locked" | "failed";
 export interface ArchiveInfo { phase: ArchivePhase; message?: string | null; files: number; bytes: number }
 export interface ArchiveRow { name: string; path: string; folder: boolean; bytes: number; changed?: string | null }
 export interface ArchiveEntry { text?: string | null; image?: string | null; cut: boolean }
@@ -175,9 +175,9 @@ export class ArchiveFile {
   async show(path: string): Promise<ArchiveEntry> { await wait(5); const { text, base64 } = packed[path] ?? {}; if (base64) return { image: "data:image/png;base64," + base64, cut: false }; if (text === undefined) throw new Error("Only UTF-8 text and images can be opened inside an archive."); return { text, cut: false }; }
   dispose() {}
 }
-export interface DatabaseTable { name: string; rows: number }
+interface DatabaseTable { name: string; rows: number }
 export interface DatabaseInfo { tables: DatabaseTable[]; bytes: number; page: number }
-export interface DatabaseCell { text: string; note: boolean }
+interface DatabaseCell { text: string; note: boolean }
 export interface DatabasePage { columns: string[]; rows: DatabaseCell[][] }
 /** An SQLite file of a folder on a server, only to read. */
 export class DatabaseFile {

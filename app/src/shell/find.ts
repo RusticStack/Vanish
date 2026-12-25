@@ -2,7 +2,7 @@
 import { signal } from "nsh";
 import type { ChatRef } from "./client";
 
-export interface FindWish {
+interface FindWish {
   chat: ChatRef;
   query: string;
   /** The message to start at. */

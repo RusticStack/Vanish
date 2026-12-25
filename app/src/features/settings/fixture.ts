@@ -54,7 +54,7 @@ const models: ModelChoice[] = [
   { instanceId: "antigravity", account: "Antigravity", model: "gemini-3.4-pro", name: "Gemini 3.4 Pro", options: [], writes: true, problem: "Not signed in" },
 ];
 
-export const signedInGitHub: GitHubState = { installed: true, version: "2.83.1", signedIn: "yes", account: "octocat", host: "github.com", detail: null, hint: null };
+const signedInGitHub: GitHubState = { installed: true, version: "2.83.1", signedIn: "yes", account: "octocat", host: "github.com", detail: null, hint: null };
 
 const run = (now: number): CleanupRun => ({
   finishedAt: now - 3 * HOUR,

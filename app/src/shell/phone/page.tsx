@@ -4,7 +4,7 @@ import { NavPage } from "nsh/base";
 import { Button, cx } from "../../ui";
 import { goBack } from "../navigation";
 
-export interface PageProps {
+interface PageProps {
   title: string;
   /** Muted, under the title. */
   subtitle?: string;

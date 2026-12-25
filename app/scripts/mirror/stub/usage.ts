@@ -3,8 +3,8 @@
 
 export type UsageProvider = "codex" | "claude" | "antigravity";
 export type UsageStanding = "none" | "unpicked" | "loading" | "failed" | "shown";
-export type UsageServerTone = "ready" | "busy" | "trouble";
-export type UsageSavings = "unavailable" | "partial" | "complete";
+type UsageServerTone = "ready" | "busy" | "trouble";
+type UsageSavings = "unavailable" | "partial" | "complete";
 
 export interface UsageFilter { days: number; servers?: string[] | null; hidden: UsageProvider[]; hour12: boolean; limits: boolean }
 export interface UsageServer { key: string; name: string; status: string; tone: UsageServerTone }
@@ -49,7 +49,7 @@ export class UsageView {
   model(_provider: UsageProvider, _model: string): UsageReport { return real(); }
 }
 
-export interface UsageModule {
+interface UsageModule {
   allow(server: string, instance: string, allowed: boolean): Promise<void>;
   useReset(server: string, instance: string): Promise<string>;
   prices(server: string): UsagePrice[];

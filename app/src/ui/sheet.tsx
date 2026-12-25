@@ -58,7 +58,7 @@ export function BottomSheet(props: {
   );
 }
 
-export interface SheetProps {
+interface SheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;

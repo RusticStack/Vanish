@@ -42,7 +42,7 @@ function VariableRow(props: { variable: McpVariable; header: boolean; problem: M
   );
 }
 
-export interface McpFormProps {
+interface McpFormProps {
   server: string;
   draft: McpDraft;
   onClose: () => void;

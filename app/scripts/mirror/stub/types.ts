@@ -59,7 +59,7 @@ export interface PullRequestState {
 export type PullRequestStatus = "draft" | "open" | "merged" | "closed";
 
 /** Keys put in place of others. */
-export interface Splice {
+interface Splice {
   /** Where, after the splices before this one. */
   at: number;
   /** How many keys go. */
@@ -69,7 +69,7 @@ export interface Splice {
 }
 
 /** What the app learns as it starts. */
-export interface StartReport {
+interface StartReport {
   /** The run before this one did not end normally. */
   uncleanEnd: boolean;
 }

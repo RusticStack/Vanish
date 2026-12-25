@@ -4,7 +4,7 @@ import { Composer } from "vanish-native";
 import { chatKey, type ChatRef } from "./client";
 import { draft, setDraft } from "./drafts";
 
-export interface DraggedChat {
+interface DraggedChat {
   chat: ChatRef;
   title: string;
 }

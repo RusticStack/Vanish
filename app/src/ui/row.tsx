@@ -4,7 +4,7 @@ import { cx, focusRing } from "./cx";
 import { onPhone } from "./form";
 import { Icon, type IconName } from "./icon";
 
-export interface ListRowProps {
+interface ListRowProps {
   title: string;
   subtitle?: string;
   icon?: IconName;

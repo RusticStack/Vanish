@@ -27,7 +27,7 @@ const sizes = onPhone()
   ? { xs: "min-h-9 px-2.5 text-sm", compact: "min-h-10 px-3 text-sm", default: "min-h-12 px-3.5 text-base" }
   : { xs: "min-h-6 px-1.5 text-xs", compact: "min-h-7 px-2 text-xs", default: "min-h-8 px-2.5 text-sm" };
 
-export interface SelectProps {
+interface SelectProps {
   options: readonly Option[];
   value: string | null;
   placeholder?: string;
@@ -109,7 +109,7 @@ export function Select(props: SelectProps) {
   );
 }
 
-export interface ComboboxProps {
+interface ComboboxProps {
   options: readonly Option[];
   value: string | null;
   placeholder?: string;

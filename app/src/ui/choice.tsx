@@ -3,7 +3,7 @@ import { Radio as Base, RadioGroup as Group } from "nsh/base";
 import { cx, focusRing } from "./cx";
 import { Icon } from "./icon";
 
-export interface Choice {
+interface Choice {
   value: string;
   label: string;
   description?: string;

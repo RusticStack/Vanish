@@ -3,40 +3,40 @@
 import { effect, Image, signal, untracked, View } from "nsh";
 import picture from "./browser-page.jpeg";
 
-export type BrowserPhase = "empty" | "loading" | "loaded" | "failed" | "file";
+type BrowserPhase = "empty" | "loading" | "loaded" | "failed" | "file";
 export type BrowserAppearance = "system" | "light" | "dark";
 export type BrowserSearch = "duckduckgo" | "google" | "bing" | "brave" | "kagi" | "ecosia" | "custom";
 export interface BrowserSize { width: number; height: number; device?: string | null }
-export interface BrowserFile { id: string; name: string }
-export interface BrowserFailure { code: number; name: string; file?: BrowserFile | null }
+interface BrowserFile { id: string; name: string }
+interface BrowserFailure { code: number; name: string; file?: BrowserFile | null }
 export interface BrowserTab {
   id: string; phase: BrowserPhase; url: string; title: string; failure?: BrowserFailure | null; back: boolean; forward: boolean;
   size?: BrowserSize | null; zoom: number; appearance: BrowserAppearance; profile: string; quiet: boolean;
 }
 export interface BrowserTabList { ready: boolean; current: boolean; error?: string | null; tabs: BrowserTab[] }
-export interface BrowserReveal { tab: string; force: boolean }
-export interface BrowserClosed { tab: string; opener?: string | null }
+interface BrowserReveal { tab: string; force: boolean }
+interface BrowserClosed { tab: string; opener?: string | null }
 export interface BrowserNews { revealed: BrowserReveal[]; closed: BrowserClosed[] }
 export interface BrowserStart { url?: string | null; size?: BrowserSize | null; zoom?: number | null; appearance?: BrowserAppearance | null; profile?: string | null; reveal: boolean }
 export interface BrowserAdjustment { zoom?: number | null; appearance?: BrowserAppearance | null; hardReload?: boolean | null; clear?: "cookies" | "cache" | null }
-export interface BrowserDevice { id: string; name: string; kind: "phone" | "tablet"; width: number; height: number }
-export interface BrowserVisit { url: string; key: string; label: string }
+interface BrowserDevice { id: string; name: string; kind: "phone" | "tablet"; width: number; height: number }
+interface BrowserVisit { url: string; key: string; label: string }
 export interface BrowserProfileRow { id: string; name: string; incognito: boolean }
-export interface BrowserServer { program?: string | null; place: string; url: string }
-export interface BrowserSetup { need: "sandbox" | "libraries"; command: string }
+interface BrowserServer { program?: string | null; place: string; url: string }
+interface BrowserSetup { need: "sandbox" | "libraries"; command: string }
 export interface BrowserDialog { id: string; kind: "alert" | "confirm" | "prompt" | "leave" | "signIn"; message: string; text: string }
-export interface BrowserAnswer { accept: boolean; text?: string | null; name?: string | null; password?: string | null }
-export interface BrowserChooser { id: string; multiple: boolean; endings: string[] }
+interface BrowserAnswer { accept: boolean; text?: string | null; name?: string | null; password?: string | null }
+interface BrowserChooser { id: string; multiple: boolean; endings: string[] }
 export interface BrowserMenu { id: string; options: { label: string; disabled: boolean }[]; selected: number; x: number; y: number; width: number; height: number }
 export type BrowserNoteTool = "select" | "region" | "draw" | "erase";
 export interface BrowserNoteMarks { tool: BrowserNoteTool; elements: number; regions: number; strokes: number; first?: string | null; style: { property: string; value: string }[] }
 export interface BrowserNote { pageUrl: string; pageTitle?: string | null; summary: string; details: unknown; picture?: Uint8Array | null }
-export interface BrowserFound { query: string; count: number; at: number; more: boolean }
+interface BrowserFound { query: string; count: number; at: number; more: boolean }
 export type BrowserConsoleLevel = "error" | "warning" | "info" | "debug";
 export interface BrowserConsoleLine { number: number; level: BrowserConsoleLevel; text: string; place?: string | null }
 export interface BrowserShot { name: string; bytes: Uint8Array }
 export interface BrowserPlace { x: number; y: number; link?: string | null; image?: string | null; selected: boolean; editable: boolean }
-export type BrowserEdit = "cut" | "copy" | "paste" | "selectAll";
+type BrowserEdit = "cut" | "copy" | "paste" | "selectAll";
 export interface BrowserPageState {
   link: "connecting" | "live" | "gone" | "unavailable" | "setup"; message?: string | null; setup?: BrowserSetup | null;
   controller?: "you" | "agent" | "other" | "nobody" | null; canOperate: boolean; dialog?: BrowserDialog | null; chooser?: BrowserChooser | null;

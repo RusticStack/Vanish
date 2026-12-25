@@ -4,7 +4,7 @@ import { effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 
 /** One terminal of a chat, as its server lists it. */
-export interface TerminalInfo {
+interface TerminalInfo {
   id: string;
   /** What runs in it, else its name. */
   label: string;
@@ -42,7 +42,7 @@ export interface TerminalLink {
   column: number | null;
 }
 
-export interface TerminalExcerpt {
+interface TerminalExcerpt {
   text: string;
   firstLine: number;
   lastLine: number;

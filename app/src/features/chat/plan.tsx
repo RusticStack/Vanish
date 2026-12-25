@@ -14,7 +14,7 @@ const FOLDED = 416;
 const devices = /^(con|prn|aux|nul|(com|lpt)[1-9¹²³])$/;
 
 /** A file name made of the plan's title. */
-export function planFile(title: string) {
+function planFile(title: string) {
   const words = title
     .normalize("NFKD")
     .toLowerCase()

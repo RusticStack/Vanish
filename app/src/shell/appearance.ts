@@ -36,7 +36,7 @@ const TEXT = [
 const LINES = ["border", "input", "accent", "sidebar-border", "sidebar-input", "sidebar-hover", "sidebar-active", "sidebar-selected"] as const;
 
 /** The colors at `percent` contrast: below 100 they fade into the background, above it text turns white. */
-export function contrastColors(percent: number): Record<string, string> {
+function contrastColors(percent: number): Record<string, string> {
   const dark: Record<string, string> = theme.cssVars.dark;
   const fade = 1 - Math.min(percent, 100) / 100;
   const boost = Math.max(percent - 100, 0) / 100;

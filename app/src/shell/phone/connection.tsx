@@ -8,7 +8,7 @@ import { navigate } from "../navigation";
 // A connection that is back sooner is not worth a word.
 const PATIENCE = 800;
 
-export interface Standing {
+interface Standing {
   text: string;
   busy: boolean;
 }

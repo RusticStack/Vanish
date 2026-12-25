@@ -8,7 +8,7 @@ import { resetText } from "./words";
 const tone = (percent: number) => (percent >= 90 ? "destructive" : percent >= 75 ? "warning" : "primary");
 
 /** One limit as a bar with its share and its reset time. */
-export function LimitRow(props: { window: UsageWindow; now: number }) {
+function LimitRow(props: { window: UsageWindow; now: number }) {
   const used = () => Math.min(100, Math.max(0, Math.round(props.window.usedPercent)));
   return (
     <View class="gap-1.5 px-4 py-2" accessibilityLabel={`${props.window.label}: ${used()}% used. ${resetText(props.window.resetsAt, props.now) ?? ""}`}>

@@ -22,7 +22,7 @@ const states: Record<Exclude<TaskRunState, "never">, { label: string; variant: B
 };
 
 /** "in 5m"; a time that has passed is "3m ago". */
-export function untilText(time: number, now: number) {
+function untilText(time: number, now: number) {
   if (time <= now) return ago(time, now);
   const minutes = Math.ceil((time - now) / 60_000);
   if (minutes < 2) return "in under a minute";

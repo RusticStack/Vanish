@@ -34,7 +34,7 @@ export function consoleLines(tab: string) {
 }
 
 /** The end of a place: `orders.js:18:11`. */
-export function shortPlace(place: string) {
+function shortPlace(place: string) {
   const [, address, at] = /^(.*?)((?::\d+){0,2})$/.exec(place)!;
   const file = address!.replace(/[?#].*$/, "").split("/").filter(Boolean).at(-1) ?? address!;
   return file + at!;

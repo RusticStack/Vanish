@@ -36,7 +36,7 @@ export const route = computed(() => state().entries[state().index]!);
 export const canGoBack = computed(() => state().index > 0);
 export const canGoForward = computed(() => state().index < state().entries.length - 1);
 
-export function sameRoute(a: Route, b: Route) {
+function sameRoute(a: Route, b: Route) {
   if (a.name !== b.name) return false;
   if (a.name === "chat") return sameChat(a.chat, (b as typeof a).chat);
   if (a.name === "draft") return a.server === (b as typeof a).server && a.projectId === (b as typeof a).projectId;

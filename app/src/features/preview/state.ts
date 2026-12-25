@@ -10,7 +10,7 @@ import { visited } from "./history";
  * Whose pages they are: those of the chat on screen, those of a side chat, which only float because the panel has
  * those of the other, or one that has a window of its own.
  */
-export type Role = "chat" | "beside" | "window";
+type Role = "chat" | "beside" | "window";
 
 export interface Session {
   home: ChatHome;
@@ -28,7 +28,7 @@ export interface Session {
 }
 
 export const KIND = "preview";
-export const surfaceId = (tab: string) => `${KIND}:${tab}`;
+const surfaceId = (tab: string) => `${KIND}:${tab}`;
 
 const sessions = signal<readonly Session[]>([]);
 /** The browser of the chat on screen. */
