@@ -68,8 +68,6 @@ pub struct SessionOptions {
     /// Appended to Claude Code's own system prompt.
     pub append_system_prompt: Option<String>,
     pub additional_directories: Vec<PathBuf>,
-    /// `None` offers Claude Code's full tool set.
-    pub tools: Option<Vec<String>>,
     pub allowed_tools: Vec<String>,
     /// MCP server configurations by name.
     pub mcp_servers: Map<String, Value>,
@@ -111,7 +109,6 @@ impl SessionOptions {
             prompt_suggestions: false,
             append_system_prompt: None,
             additional_directories: Vec::new(),
-            tools: None,
             allowed_tools: Vec::new(),
             mcp_servers: Map::new(),
             settings: Map::new(),
@@ -146,10 +143,7 @@ impl SessionOptions {
         }
         set(
             "tools",
-            self.tools.as_ref().map_or_else(
-                || json!({ "type": "preset", "preset": "claude_code" }),
-                |t| json!(t),
-            ),
+            json!({ "type": "preset", "preset": "claude_code" }),
         );
         set("includePartialMessages", json!(true));
         set("promptSuggestions", json!(self.prompt_suggestions));

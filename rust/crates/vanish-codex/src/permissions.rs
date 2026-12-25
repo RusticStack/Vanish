@@ -12,59 +12,48 @@ pub enum Access {
     FullAccess,
 }
 
-/// The permissions of a thread, with any explicit overrides.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Permissions {
     pub access: Access,
-    /// Replaces the mode's approval policy; `null` leaves the choice to Codex.
-    pub approval_policy: Option<Value>,
-    /// Replaces the mode's sandbox policy; `null` leaves the choice to Codex.
-    pub sandbox_policy: Option<Value>,
     /// More directories a `workspaceWrite` sandbox may write.
     pub extra_roots: Vec<String>,
+    read_only: bool,
 }
 
 impl Permissions {
     pub fn new(access: Access) -> Self {
         Self {
             access,
-            approval_policy: None,
-            sandbox_policy: None,
             extra_roots: Vec::new(),
+            read_only: false,
         }
     }
 
     /// For a computer whose organization allows no sandbox but the read-only one: Codex refuses
     /// a turn with another.
     pub fn keep_read_only(&mut self) {
-        if self.access == Access::ApprovalRequired && self.sandbox_policy.is_none() {
-            self.sandbox_policy = Some(json!({ "type": "readOnly" }));
-        }
+        self.read_only = self.access == Access::ApprovalRequired;
     }
 
     /// Full access still has Codex ask before commands it deems dangerous; those are
-    /// approved for the user unless they set a policy of their own.
+    /// approved for the user.
     pub(crate) fn approves_commands(&self) -> bool {
         self.access == Access::FullAccess
-            && self.approval_policy.is_none()
-            && self.sandbox_policy.is_none()
     }
 
     fn approval(&self) -> Value {
-        self.approval_policy
-            .clone()
-            .unwrap_or_else(|| match self.access {
-                Access::ApprovalRequired => "untrusted".into(),
-                Access::AutoAcceptEdits | Access::Auto => "on-request".into(),
-                // `never` also rejects browser and app access prompts before the client sees them.
-                Access::FullAccess => json!({ "granular": {
-                    "mcp_elicitations": true,
-                    "request_permissions": false,
-                    "rules": false,
-                    "sandbox_approval": false,
-                    "skill_approval": false,
-                }}),
-            })
+        match self.access {
+            Access::ApprovalRequired => "untrusted".into(),
+            Access::AutoAcceptEdits | Access::Auto => "on-request".into(),
+            // `never` also rejects browser and app access prompts before the client sees them.
+            Access::FullAccess => json!({ "granular": {
+                "mcp_elicitations": true,
+                "request_permissions": false,
+                "rules": false,
+                "sandbox_approval": false,
+                "skill_approval": false,
+            }}),
+        }
     }
 
     fn reviewer(&self) -> &'static str {
@@ -75,32 +64,26 @@ impl Permissions {
     }
 
     fn sandbox(&self) -> Value {
-        let mut policy = self.sandbox_policy.clone().unwrap_or_else(|| {
-            // Codex runs a command inside the sandbox even after the user allowed it. With
-            // `readOnly` an allowed write fails: on Windows for good, because Codex does not
-            // recognize PowerShell's "Access to the path is denied" as the sandbox's refusal, and
-            // elsewhere it asks again and then drops the sandbox. What asks first is
-            // `untrusted`, whatever the sandbox.
-            let mode = match self.access {
-                Access::ApprovalRequired | Access::AutoAcceptEdits | Access::Auto => {
-                    "workspaceWrite"
-                }
-                Access::FullAccess => "dangerFullAccess",
-            };
-            json!({ "type": mode })
-        });
-        if policy["type"] == "workspaceWrite" && !self.extra_roots.is_empty() {
-            let mut roots = policy["writableRoots"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default();
+        if self.read_only {
+            return json!({ "type": "readOnly" });
+        }
+        if self.access == Access::FullAccess {
+            return json!({ "type": "dangerFullAccess" });
+        }
+        // Codex runs a command inside the sandbox even after the user allowed it. With
+        // `readOnly` an allowed write fails: on Windows for good, because Codex does not
+        // recognize PowerShell's "Access to the path is denied" as the sandbox's refusal, and
+        // elsewhere it asks again and then drops the sandbox. What asks first is
+        // `untrusted`, whatever the sandbox.
+        let mut policy = json!({ "type": "workspaceWrite" });
+        if !self.extra_roots.is_empty() {
+            let mut roots: Vec<&String> = Vec::new();
             for root in &self.extra_roots {
-                let root = Value::from(root.as_str());
                 if !roots.contains(&root) {
                     roots.push(root);
                 }
             }
-            policy["writableRoots"] = roots.into();
+            policy["writableRoots"] = json!(roots);
         }
         policy
     }
@@ -117,19 +100,12 @@ impl Permissions {
     /// takes a sandbox mode only, so any sandbox but full access loads read-only.
     pub(crate) fn load_params(&self, params: &mut Map<String, Value>) {
         params.insert("approvalsReviewer".to_owned(), self.reviewer().into());
-        let approval = self.approval();
-        if !approval.is_null() {
-            params.insert("approvalPolicy".to_owned(), approval);
-        }
-        let sandbox = self.sandbox();
-        if !sandbox.is_null() {
-            let mode = if sandbox["type"] == "dangerFullAccess" {
-                "danger-full-access"
-            } else {
-                "read-only"
-            };
-            params.insert("sandbox".to_owned(), mode.into());
-        }
+        params.insert("approvalPolicy".to_owned(), self.approval());
+        let sandbox = match self.access {
+            Access::FullAccess => "danger-full-access",
+            _ => "read-only",
+        };
+        params.insert("sandbox".to_owned(), sandbox.into());
     }
 }
 
@@ -146,9 +122,7 @@ mod tests {
     #[test]
     fn extra_roots_join_a_workspace_sandbox_once() {
         let mut permissions = Permissions::new(Access::Auto);
-        permissions.sandbox_policy =
-            Some(json!({ "type": "workspaceWrite", "writableRoots": ["/a"] }));
-        permissions.extra_roots = vec!["/a".to_owned(), "/b".to_owned()];
+        permissions.extra_roots = ["/a", "/a", "/b"].map(str::to_owned).to_vec();
         let params = params(&permissions);
         assert_eq!(
             params["sandboxPolicy"]["writableRoots"],

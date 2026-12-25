@@ -169,30 +169,31 @@ fn thread_options(params: &Value) -> ThreadOptions {
     }
 }
 
-/// The permissions that make `turn/start` send what was recorded.
+/// The permissions with the recorded sandbox. The read-only one was that of "ask first" then.
 fn permissions(params: &Value) -> Permissions {
-    let sandbox = &params["sandboxPolicy"];
-    let access = match sandbox["type"].as_str() {
+    let mut permissions = Permissions::new(match params["sandboxPolicy"]["type"].as_str() {
         Some("dangerFullAccess") => Access::FullAccess,
         Some("readOnly") => Access::ApprovalRequired,
-        _ if params["approvalsReviewer"] == "auto_review" => Access::Auto,
         _ => Access::AutoAcceptEdits,
-    };
-    let mut permissions = Permissions::new(access);
-    let approval = &params["approvalPolicy"];
-    let default_approval = match access {
-        Access::ApprovalRequired => approval == "untrusted",
-        Access::AutoAcceptEdits | Access::Auto => approval == "on-request",
-        Access::FullAccess => approval.is_object(),
-    };
-    if !default_approval {
-        permissions.approval_policy = Some(approval.clone());
-    }
-    // Recordings of "ask first" still have the read-only sandbox it had then.
-    if sandbox.as_object().is_none_or(|fields| fields.len() > 1) || sandbox["type"] == "readOnly" {
-        permissions.sandbox_policy = Some(sandbox.clone());
-    }
+    });
+    permissions.keep_read_only();
     permissions
+}
+
+/// Leaves out the policies of a `turn/start` that no mode sends: most turns were recorded with
+/// `never`. What each mode sends is compared in `vanish-core/tests/codex_replay.rs`.
+fn without_old_policies(got: &mut Value, expected: &mut Value) {
+    if expected["params"]["approvalPolicy"] == "untrusted" {
+        return;
+    }
+    for frame in [got, expected] {
+        for policy in ["approvalPolicy", "sandboxPolicy"] {
+            frame["params"]
+                .as_object_mut()
+                .unwrap()
+                .shift_remove(policy);
+        }
+    }
 }
 
 fn inputs(params: &Value) -> Vec<Input> {
@@ -367,7 +368,7 @@ async fn replay(scenario: &str) -> Vec<Event> {
                     let client = open.client.as_ref().unwrap();
                     answer(client, request, &frame["result"], &log).await;
                 }
-                let got = open.server.recv(&what).await;
+                let mut got = open.server.recv(&what).await;
                 let mut expected = frame.clone();
                 if method == Some("initialize") {
                     expected["params"]["clientInfo"] = json!({
@@ -375,6 +376,9 @@ async fn replay(scenario: &str) -> Vec<Event> {
                         "title": "Vanish",
                         "version": env!("CARGO_PKG_VERSION"),
                     });
+                }
+                if method == Some("turn/start") {
+                    without_old_policies(&mut got, &mut expected);
                 }
                 assert_eq!(got, expected, "{what}");
             }

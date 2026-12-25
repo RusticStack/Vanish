@@ -681,13 +681,8 @@ impl State {
                     self.own_mcp_tools.as_ref(),
                 )
             };
-            let answer = match disposition {
-                Disposition::Allow => Some(selected(&params, &["allow_once", "allow_always"])),
-                Disposition::Deny => Some(selected(&params, &["reject_once"])),
-                Disposition::Ask => None,
-            };
-            if let Some(answer) = answer {
-                self.respond(&rpc, answer);
+            if disposition == Disposition::Allow {
+                self.respond(&rpc, selected(&params, &["allow_once", "allow_always"]));
                 return;
             }
         }

@@ -21,40 +21,11 @@ pub enum RuntimeMode {
     FullAccess,
 }
 
-/// Whether the user is asked before something with effects happens.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum ApprovalPolicy {
-    Never,
-    #[serde(other)]
-    Ask,
-}
-
-/// What the sandbox permits.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(
-    tag = "type",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
-pub enum Sandbox {
-    ReadOnly,
-    WorkspaceWrite {
-        #[serde(default)]
-        writable_roots: Vec<PathBuf>,
-    },
-    DangerFullAccess,
-    ExternalSandbox,
-}
-
 /// The rules of one turn.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct RuntimePolicy {
     pub runtime_mode: RuntimeMode,
-    pub approval_policy: Option<ApprovalPolicy>,
-    #[serde(rename = "sandboxPolicy")]
-    pub sandbox: Option<Sandbox>,
     pub cwd: Option<PathBuf>,
     /// The thread's other folders; they count like `cwd`.
     pub extra_roots: Vec<PathBuf>,
@@ -68,7 +39,6 @@ pub struct RuntimePolicy {
 pub enum Disposition {
     Allow,
     Ask,
-    Deny,
 }
 
 /// The files a tool call changes, each exactly as the agent sent it.
@@ -285,13 +255,6 @@ pub(crate) fn is_within(path: &Path, root: &Path) -> bool {
 }
 
 impl RuntimePolicy {
-    fn requires_approval(&self) -> bool {
-        match self.approval_policy {
-            None => self.runtime_mode == RuntimeMode::ApprovalRequired,
-            Some(policy) => policy != ApprovalPolicy::Never,
-        }
-    }
-
     /// `cwd` as an absolute folder.
     fn folder(&self) -> Option<PathBuf> {
         self.cwd
@@ -300,10 +263,9 @@ impl RuntimePolicy {
             .and_then(|cwd| absolute(cwd, std::env::current_dir().ok().as_deref()))
     }
 
-    fn keeps_in_workspace(&self, writable_roots: &[PathBuf], changed: &ChangedPaths) -> bool {
+    fn keeps_in_workspace(&self, changed: &ChangedPaths) -> bool {
         let cwd = self.folder();
-        let roots = cwd.iter().chain(writable_roots).chain(&self.extra_roots);
-        self.keeps_in(roots, changed)
+        self.keeps_in(cwd.iter().chain(&self.extra_roots), changed)
     }
 
     pub(crate) fn keeps_to_own_files(&self, changed: &ChangedPaths) -> bool {
@@ -347,32 +309,17 @@ impl RuntimePolicy {
         if matches!(kind, "read" | "search" | "think") {
             return Disposition::Allow;
         }
-        if self.requires_approval() {
-            return Disposition::Ask;
-        }
-        let mutation = matches!(kind, "edit" | "delete" | "move");
-        match &self.sandbox {
-            Some(Sandbox::ReadOnly) => Disposition::Deny,
-            Some(Sandbox::WorkspaceWrite { writable_roots }) => {
-                if mutation && self.keeps_in_workspace(writable_roots, changed) {
+        match self.runtime_mode {
+            RuntimeMode::ApprovalRequired => Disposition::Ask,
+            // Auto-accept covers file changes in the thread's own folders.
+            RuntimeMode::AutoAcceptEdits => {
+                if matches!(kind, "edit" | "delete" | "move") && self.keeps_in_workspace(changed) {
                     Disposition::Allow
                 } else {
-                    Disposition::Deny
+                    Disposition::Ask
                 }
             }
-            Some(Sandbox::DangerFullAccess | Sandbox::ExternalSandbox) => Disposition::Allow,
-            None => match self.runtime_mode {
-                RuntimeMode::ApprovalRequired => Disposition::Deny,
-                // Auto-accept covers file changes in the thread's own folders.
-                RuntimeMode::AutoAcceptEdits if self.approval_policy.is_none() => {
-                    if mutation && self.keeps_in_workspace(&[], changed) {
-                        Disposition::Allow
-                    } else {
-                        Disposition::Ask
-                    }
-                }
-                _ => Disposition::Allow,
-            },
+            RuntimeMode::Auto | RuntimeMode::FullAccess => Disposition::Allow,
         }
     }
 }

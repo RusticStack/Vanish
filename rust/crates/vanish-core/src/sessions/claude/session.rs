@@ -1671,17 +1671,6 @@ impl Actor {
             return None;
         };
         let policy = &query.launch.policy;
-        if policy.refuses {
-            return deny(
-                "This tool requires approval in Plan mode, but approvals are disabled for this thread.",
-            );
-        }
-        if !policy.asks {
-            return Some(ProgramReply::Permission(
-                request.id,
-                vanish_claude::Decision::Allow,
-            ));
-        }
         let bypass = policy.mode == PermissionMode::BypassPermissions;
         if bypass && let Some(message) = super::requests::removal_denial(request) {
             return deny(&message);

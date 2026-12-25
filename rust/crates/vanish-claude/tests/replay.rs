@@ -430,9 +430,6 @@ async fn play(
             Some("dontAsk") => PermissionMode::DontAsk,
             _ => PermissionMode::Default,
         };
-        options.tools = serde_json::from_value(recorded["tools"].clone()).ok();
-        options.allowed_tools =
-            serde_json::from_value(recorded["allowedTools"].clone()).unwrap_or_default();
 
         let rest = &entries[at + 1..];
         let outbound = |kind: &'static str| {

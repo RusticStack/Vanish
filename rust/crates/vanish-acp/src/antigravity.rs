@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::ask::{ApprovalOption, Decision, Question, QuestionOption};
 use crate::error::Error;
-use crate::policy::{ApprovalPolicy, ChangedPaths, Disposition, RuntimeMode, RuntimePolicy};
+use crate::policy::{ChangedPaths, Disposition, RuntimeMode, RuntimePolicy};
 use crate::process::Launch;
 
 /// Environment variables that would make `agy` use a key or project the user did not choose
@@ -405,14 +405,10 @@ pub fn permission_disposition(
     tool_call: &Value,
     own: Option<&OwnMcpTools>,
 ) -> Disposition {
-    if base == Disposition::Deny {
-        return Disposition::Deny;
-    }
     if matches!(
         policy.runtime_mode,
         RuntimeMode::Auto | RuntimeMode::AutoAcceptEdits
-    ) && matches!(policy.approval_policy, None | Some(ApprovalPolicy::Never))
-        && own.is_some_and(|own| own.requested_by(tool_call))
+    ) && own.is_some_and(|own| own.requested_by(tool_call))
     {
         return Disposition::Allow;
     }

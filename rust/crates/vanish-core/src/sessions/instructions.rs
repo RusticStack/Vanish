@@ -257,8 +257,6 @@ mod tests {
             runtime_mode: RuntimeMode::FullAccess,
             interaction_mode: ProviderInteractionMode::Default,
             cwd: value["cwd"].as_str().map(str::to_owned),
-            approval_policy: None,
-            sandbox_policy: None,
             workspace: value.get("workspace").cloned(),
             environment: Default::default(),
         }

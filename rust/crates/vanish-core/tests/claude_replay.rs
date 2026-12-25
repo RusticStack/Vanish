@@ -206,32 +206,17 @@ async fn env(dir: &std::path::Path) -> Env {
     }
 }
 
-/// The policy each scenario runs under.
+/// The policy each scenario runs under. Three were recorded with a policy of approval that asked, as
+/// supervised chats do.
 fn policy(name: &str, cwd: &str) -> Value {
-    let read_only = json!({ "type": "readOnly", "access": { "type": "fullAccess" } });
-    let workspace = json!({ "type": "workspaceWrite", "writableRoots": [] });
-    let (approval, sandbox) = match name {
-        "tool_call_denied_write" => (json!("on-request"), workspace),
-        "tool_call_read_only" => (json!("never"), read_only),
-        "tool_call_read_only_on_request" => (json!("on-request"), read_only),
-        "tool_call_restricted_granular" => (
-            json!({ "granular": { "rules": true } }),
-            json!({ "type": "readOnly", "access": { "type": "restricted", "readableRoots": [] } }),
-        ),
-        "tool_call_workspace_never" => (json!("never"), workspace),
-        _ => (Value::Null, Value::Null),
+    let mode = match name {
+        "tool_call_denied_write"
+        | "tool_call_read_only_on_request"
+        | "tool_call_restricted_granular" => "approval-required",
+        _ if name.starts_with("claude_auto_mode") => "auto",
+        _ => "full-access",
     };
-    let mode = if name.starts_with("claude_auto_mode") {
-        "auto"
-    } else {
-        "full-access"
-    };
-    let mut policy = json!({ "runtimeMode": mode, "interactionMode": "default", "cwd": cwd });
-    if !approval.is_null() {
-        policy["approvalPolicy"] = approval;
-        policy["sandboxPolicy"] = sandbox;
-    }
-    policy
+    json!({ "runtimeMode": mode, "interactionMode": "default", "cwd": cwd })
 }
 
 const AT: &str = "2026-01-01T00:00:00.000Z";
