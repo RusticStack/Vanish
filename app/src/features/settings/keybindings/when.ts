@@ -80,7 +80,6 @@ export const facts: readonly { name: string; text: string }[] = [
   { name: "modelPickerOpen", text: "The model list is open" },
   { name: "usagePageOpen", text: "The usage page is open" },
   { name: "isDesktop", text: "In the desktop app: always true here" },
-  { name: "isMac", text: "On a Mac" },
   { name: "true", text: "Always" },
   { name: "false", text: "Never" },
 ];

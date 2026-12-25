@@ -38,7 +38,7 @@ export function DraftInput(props: {
         onBlur={commit}
         onSubmit={commit}
         onKeyDown={(key) => {
-          if (key !== "escape") return;
+          if (key !== "Escape") return;
           typed.set(null);
           problem.set(null);
         }}

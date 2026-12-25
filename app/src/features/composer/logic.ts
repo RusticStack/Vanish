@@ -239,6 +239,10 @@ export interface AnswerDraft {
 
 export const EMPTY_ANSWER: AnswerDraft = { selected: [], text: "", files: false };
 
+/** How many choices a question wants, where one is not enough. */
+export const leastChoices = ({ multiSelect, minSelections, required }: Question) =>
+  multiSelect && minSelections !== null && minSelections > 1 ? `Choose at least ${minSelections}${required === false ? ", or none" : ""}` : null;
+
 /** The answer of a question; undefined leaves it out, null means it is not complete. */
 export function resolveAnswer(question: Question, draft: AnswerDraft): string | readonly string[] | null | undefined {
   const mustSelect = question.multiSelect && question.required === true && question.minSelections !== null;

@@ -498,7 +498,7 @@ export class ThreadPanelFeed {
   dispose() {}
 }
 
-type ThreadOriginKind = "sideChat" | "agent" | "fork" | "launched" | "workflow";
+type ThreadOriginKind = "side" | "subagent" | "fork" | "launched" | "workflow";
 
 export interface ThreadOrigin {
   kind: ThreadOriginKind;

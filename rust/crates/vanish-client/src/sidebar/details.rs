@@ -7,7 +7,7 @@ use super::list::account;
 use super::model::{ProjectGrouping, ProjectKey, PullRequestState};
 use super::model_name::{model_name, model_name_from_slug};
 use super::projects::Directory;
-use super::pull_requests;
+use super::pull_requests::{self, Checks};
 use super::world::World;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -51,6 +51,8 @@ pub struct LinkedPullRequest {
     pub url: String,
     /// None until the server has read it.
     pub state: Option<PullRequestState>,
+    /// None while nobody read them, or when the repository has none.
+    pub checks: Option<Checks>,
 }
 
 /// The hover card of a chat; None when the chat is gone.
@@ -112,6 +114,7 @@ pub fn details(
                     .snapshot
                     .as_ref()
                     .map(|snapshot| pull_requests::state_of(Some(snapshot))),
+                checks: pull_requests::link_checks(link),
             })
             .collect(),
     })

@@ -53,38 +53,44 @@ function DiagnosisPanel(props: { machine: Machine; diagnosis: Diagnosis }) {
   const { copied, copy } = useCopy();
   return (
     <View class="gap-3 rounded-lg border border-border bg-muted p-3">
-      <View class="gap-1" role="list" accessibilityLabel="What was tried">
-        <Each of={props.diagnosis.hops} key={(hop) => hop.label}>
-          {(hop) => (
-            <View class="flex-row items-center gap-2">
-              <Icon name={marks[hop().result].icon} size="xs" tone={marks[hop().result].tone} />
-              <Text class={cx("text-xs", hop().result === "failed" ? "text-destructive-foreground" : "text-foreground")}>{hop().label}</Text>
-              <Text class="text-xs text-muted-foreground">{marks[hop().result].words}</Text>
-            </View>
-          )}
-        </Each>
-      </View>
-      <View class="gap-1">
-        <Text class="text-xs font-medium text-foreground">What to try</Text>
-        <Each of={props.diagnosis.steps.map((text, index) => ({ text, number: index + 1 }))} key={(step) => step.number}>
-          {(step) => (
-            <View class="flex-row gap-2">
-              <Text class="text-xs text-muted-foreground">{`${step().number}.`}</Text>
-              <Text class="min-w-0 flex-1 text-xs text-muted-foreground">{step().text}</Text>
-            </View>
-          )}
-        </Each>
-      </View>
-      <View class="gap-1">
-        <Each of={props.diagnosis.facts} key={(fact) => fact.label}>
-          {(fact) => (
-            <View class="flex-row gap-2">
-              <Text class="w-20 shrink-0 text-xs text-muted-foreground">{fact().label}</Text>
-              <Text class="min-w-0 flex-1 font-mono text-xs text-foreground">{fact().value}</Text>
-            </View>
-          )}
-        </Each>
-      </View>
+      <If when={props.diagnosis.hops.length > 0}>
+        <View class="gap-1" role="list" accessibilityLabel="What was tried">
+          <Each of={props.diagnosis.hops} key={(hop) => hop.label}>
+            {(hop) => (
+              <View class="flex-row items-center gap-2">
+                <Icon name={marks[hop().result].icon} size="xs" tone={marks[hop().result].tone} />
+                <Text class={cx("text-xs", hop().result === "failed" ? "text-destructive-foreground" : "text-foreground")}>{hop().label}</Text>
+                <Text class="text-xs text-muted-foreground">{marks[hop().result].words}</Text>
+              </View>
+            )}
+          </Each>
+        </View>
+      </If>
+      <If when={props.diagnosis.steps.length > 0}>
+        <View class="gap-1">
+          <Text class="text-xs font-medium text-foreground">What to try</Text>
+          <Each of={props.diagnosis.steps.map((text, index) => ({ text, number: index + 1 }))} key={(step) => step.number}>
+            {(step) => (
+              <View class="flex-row gap-2">
+                <Text class="text-xs text-muted-foreground">{`${step().number}.`}</Text>
+                <Text class="min-w-0 flex-1 text-xs text-muted-foreground">{step().text}</Text>
+              </View>
+            )}
+          </Each>
+        </View>
+      </If>
+      <If when={props.diagnosis.facts.length > 0}>
+        <View class="gap-1">
+          <Each of={props.diagnosis.facts} key={(fact) => fact.label}>
+            {(fact) => (
+              <View class="flex-row gap-2">
+                <Text class="w-20 shrink-0 text-xs text-muted-foreground">{fact().label}</Text>
+                <Text class="min-w-0 flex-1 font-mono text-xs text-foreground">{fact().value}</Text>
+              </View>
+            )}
+          </Each>
+        </View>
+      </If>
       <View class="flex-row flex-wrap gap-2">
         <Button size="sm" variant="outline" icon="refresh-cw" label="Try now" onPress={() => void attempt("Could not connect", () => data.retry(props.machine.id))} />
         <Button size="sm" variant="outline" icon={copied() ? "check" : "copy"} label={copied() ? "Copied" : "Copy details"} onPress={() => copy(diagnosisText(props.machine.label, props.diagnosis))} />

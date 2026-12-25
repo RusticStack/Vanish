@@ -22,9 +22,8 @@ test("an agent is installed and signed in on the first step", async () => {
   await app.press("role:button[Install Codex]");
   await app.waitFor("role:button[Sign in]");
   await app.press("role:button[Sign in]");
-  await app.waitFor("label:Address of the last page");
-  await app.type("label:Address of the last page", "http://localhost:1455/callback?code=1");
-  await app.submit("label:Address of the last page");
+  // Codex hears by itself that the page is done.
+  await app.waitFor("role:button[Open browser]");
   await app.waitFor("role:button[Continue]");
 });
 
@@ -32,10 +31,10 @@ test("all agents are set up in one go, one sign-in after the other", async () =>
   const app = await start({ firstRun: true, accounts: "fresh", projects: false });
   await app.press("role:button[Set up all]");
   await app.waitFor("label:Code");
-  expect(app.shows("label:Address of the last page")).toBe(false);
+  expect(app.count("role:button[Open browser]")).toBe(1);
   await app.type("label:Code", "abc#def");
   await app.submit("label:Code");
-  await app.waitFor("label:Address of the last page");
+  await app.waitUntil(() => !app.shows("label:Code") && app.shows("role:button[Open browser]"));
   await app.waitFor("role:button[Turn on Antigravity]");
   await app.waitFor("role:button[Continue]");
 });

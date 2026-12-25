@@ -131,10 +131,12 @@ export function AddServer(props: { open: boolean; onClose: () => void }) {
     close();
     void attempt("Could not add the server", () => data.addSsh(wanted, name));
   };
-  const plan = (found: Probe) =>
-    found.running ? "It runs there already. Vanish only connects."
-    : found.installed ? `Version ${found.installed} is installed. Vanish starts it.`
-    : "Not installed. Vanish copies its program to ~/.vanish of this user and starts it. Nothing else on the server changes.";
+  const plan = (found: Probe) => {
+    if (found.running) return "It runs there already. Vanish only connects.";
+    if (!found.installed) return "Not installed. Vanish copies its program to ~/.vanish of this user and starts it. Nothing else on the server changes.";
+    const own = data.machines().find((machine) => machine.kind === "local")?.version;
+    return `Version ${found.installed} is installed, but not running. Vanish ${own && own !== found.installed ? `installs version ${own} and starts it` : "starts it"}.`;
+  };
   return (
     <Dialog
       open={props.open}

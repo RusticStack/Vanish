@@ -765,7 +765,7 @@ pub(crate) async fn probe(hub: Rc<Hub>, target: SshTarget) -> Result<Found, Mach
                     Platform::LinuxArm64 => "Linux, ARM64",
                 },
                 running: found.server.is_some(),
-                version: found.server.and_then(|server| server.version),
+                installed: found.installed,
                 same_as,
             })
         }

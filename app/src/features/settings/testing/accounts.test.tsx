@@ -25,16 +25,22 @@ test("an account is added with its own name and signs in with the code of the ve
   await app.waitFor("role:button[Night shift, Signed in]");
 });
 
-test("an account of Antigravity goes on to the vendor's page by itself, and the sign-in can be cancelled", async () => {
+test("an account of Antigravity goes on to the vendor's page by itself, can be cancelled, and signs in with the page's code", async () => {
   const app = await page("providers");
+  const dialog = "role:dialog[Sign in to “Antigravity 2”]";
   await app.press("role:button[Add account]");
   await app.press("role:dialog[Add account] >> role:radio[Antigravity]");
   await app.press("role:dialog[Add account] >> role:button[Add account]");
-  await app.waitFor("role:button[Open browser]");
-  await app.press("role:dialog[Sign in to “Antigravity 2”] >> role:button[Cancel sign-in]");
+  await app.waitFor(`${dialog} >> role:button[Open browser]`);
+  await app.press(`${dialog} >> role:button[Cancel sign-in]`);
   await app.waitUntil(() => !app.shows("role:button[Open browser]"));
-  await app.press("role:button[Later]");
-  await app.waitFor("role:button[Antigravity 2, Not signed in]");
+  await app.press(`${dialog} >> role:button[Sign in]`);
+  await app.waitFor(`${dialog} >> role:button[Open browser]`);
+  await app.press(`${dialog} >> role:button[Open browser]`);
+  await app.waitUntil(() => app.openedUrls().some((url) => url.startsWith("https://accounts.google.com/")));
+  await app.type(`${dialog} >> label:Code from the Antigravity page`, "4/0AbC");
+  await app.press(`${dialog} >> role:button[Continue]`);
+  await app.waitFor("Ready. It can be chosen in every new chat.");
 });
 
 test("a project does without an account, and uses it again", async () => {

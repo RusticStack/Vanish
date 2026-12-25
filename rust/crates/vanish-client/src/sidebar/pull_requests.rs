@@ -137,6 +137,7 @@ pub(crate) fn of_thread(shell: &ThreadShell) -> PullRequests {
             }),
             count: 1,
             state: state_of(branch.snapshot.as_ref()),
+            checks: checks_of(branch.snapshot.as_ref()),
         });
     };
     PullRequests {
@@ -146,6 +147,7 @@ pub(crate) fn of_thread(shell: &ThreadShell) -> PullRequests {
         }),
         count: u32::try_from(links.len()).unwrap_or(u32::MAX),
         state: overall_state(&links),
+        checks: link_checks(current),
     }
 }
 
@@ -176,7 +178,7 @@ fn checks_of(snapshot: Option<&Snapshot>) -> Option<Checks> {
 }
 
 /// The checks of a link: what its watch says, or else what the server last read.
-fn link_checks(link: &Link) -> Option<Checks> {
+pub(super) fn link_checks(link: &Link) -> Option<Checks> {
     match &link.watch {
         Some(watch) if !watch.failed_checks.is_empty() => Some(Checks::Failing),
         Some(watch) if watch.passed => Some(Checks::Passing),
@@ -503,7 +505,9 @@ mod tests {
     fn of(links: &[Value]) -> Option<(u64, PullRequestState, Option<Checks>)> {
         let mut server = home(&[("one", json!({ "pullRequests": links }))]);
         let threads = std::mem::take(&mut server.chats.threads);
-        let found = pull_request(threads.values().next()?)?;
+        let shell = threads.values().next()?;
+        let found = pull_request(shell)?;
+        assert_eq!(of_thread(shell).checks, found.checks);
         Some((found.shown.number, found.state, found.checks))
     }
 

@@ -40,7 +40,7 @@ fn entry(value: Value) -> Entry {
     let rule = serde_json::from_value::<KeybindingRule>(value.clone())
         .map_err(|error| error.to_string())
         .and_then(|rule| match rules::compile(&rule) {
-            Some(_) => Ok(rule),
+            Some(_) => Ok(rules::renewed(rule)),
             None => Err(format!(
                 "Invalid keybinding rule for {}.",
                 command_name(&rule.command)

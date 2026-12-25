@@ -173,7 +173,7 @@ pub struct SidebarPullRequest {
     pub url: String,
     /// Null until GitHub answered.
     pub state: Option<PullRequestStatus>,
-    /// Null when the server does not say.
+    /// Null while nobody read them, or when the repository has none.
     pub checks: Option<Checks>,
 }
 
@@ -455,7 +455,7 @@ fn thread(row: &side::ThreadRow, label: SharedString, providers: Vec<Provider>) 
                 number: number(shown.number),
                 url: shown.url.clone(),
                 state: Some(standing(row.pull_requests.state)),
-                checks: None,
+                checks: row.pull_requests.checks.map(Into::into),
             }),
         pull_requests: row.pull_requests.count,
         subagents: row.subagents,
@@ -1042,7 +1042,7 @@ impl From<side::Details> for SidebarDetails {
                     number: number(linked.number),
                     url: linked.url,
                     state: linked.state.map(standing),
-                    checks: None,
+                    checks: linked.checks.map(Into::into),
                 })
                 .collect(),
         }

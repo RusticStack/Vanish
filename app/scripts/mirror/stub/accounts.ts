@@ -26,7 +26,7 @@ interface AccountsModule {
   answerSignIn(server: string, id: string, flow: string, interaction: string, values: AccountSetting[]): Promise<void>; cancelSignIn(server: string, id: string, flow: string): Promise<void>; signOut(server: string, id: string): Promise<void>;
   install(server: string, id: string): Promise<void>; cancelInstall(server: string, id: string, operation: string): Promise<void>; update(server: string, id: string): Promise<void>;
 }
-export interface SignInInteraction { step: "browser" | "deviceCode" | "credentials"; id: string; url: string; accepts?: "code" | "url" | null; code: string; fields: { name: string; label: string; secret: boolean }[] }
+export interface SignInInteraction { step: "browser" | "deviceCode" | "credentials"; id: string; url: string; takesCode: boolean; code: string; fields: { name: string; label: string; secret: boolean }[] }
 interface SignInState { phase: "idle" | "starting" | "waiting" | "verifying" | "succeeded" | "failed" | "cancelled"; flow?: string | null; message?: string | null; methods: { id: string; name: string; description?: string | null }[]; interaction?: SignInInteraction | null }
 interface InstallState { phase: "idle" | "downloading" | "verifying" | "failed"; operation?: string | null; message?: string | null }
 

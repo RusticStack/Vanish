@@ -67,6 +67,16 @@ test("a command shows its output and its exit code", async () => {
   await app.waitFor("text:/expected 100, got 101/");
 });
 
+test("a change of one file names the file and not what was done", async () => {
+  const app = await chat(finished);
+  await app.press("role:button[Worked for 1m 4s]");
+  const words = () => app.texts().filter((text) => text === "edit").length;
+  const before = words();
+  await app.press("role:button[/^Edited /]");
+  await app.waitFor("role:button[Open diff]");
+  expect(words()).toBe(before);
+});
+
 test("find goes from match to match and opens what hides one", async () => {
   const app = await chat(finished);
   await app.keyboard.press("mod+f");

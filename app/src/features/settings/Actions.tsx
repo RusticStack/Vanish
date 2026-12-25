@@ -11,8 +11,11 @@ function changedDeviceSettings(): Map<keyof DeviceSettings, string> {
       for (const { device, title } of entries) if (device && setting(device) !== deviceDefaults[device]) changed.set(device, title);
     }
   }
-  const sizes = { fontSizePrompt: "Prompt font", fontSizeCode: "Code font", fontSizeTerminal: "Terminal font" } as const;
-  for (const key of Object.keys(sizes) as (keyof typeof sizes)[]) if (setting(key) !== deviceDefaults[key]) changed.set(key, sizes[key]);
+  // Those that the rows of other settings and the page Notifications of a phone change.
+  const others = {
+    fontSizePrompt: "Prompt font", fontSizeCode: "Code font", fontSizeTerminal: "Terminal font", browserDefaultProfileId: "Profile for new tabs", noticeSound: "Notification sound",
+  } as const;
+  for (const key of Object.keys(others) as (keyof typeof others)[]) if (setting(key) !== deviceDefaults[key]) changed.set(key, others[key]);
   return changed;
 }
 

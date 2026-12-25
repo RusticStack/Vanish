@@ -66,6 +66,8 @@ test("search finds a chat inside a closed project", async () => {
   await app.type("label:Search projects and chats", "importer");
   await app.waitFor("Flaky test in the importer");
   expect(app.shows("Login page keeps the old session")).toBe(false);
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => app.value("label:Search projects and chats") === "");
 });
 
 test("a long list keeps its rows apart while it is searched, scrolled and shown whole again", async () => {

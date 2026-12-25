@@ -3,7 +3,7 @@ import { Button as Press, TextView } from "nsh/base";
 import { Button, cx, focusRing, Icon, Kbd, phone, ScrollArea, toast } from "../../ui";
 import { draft, setDraft } from "../../shell/api";
 import type { AgentRequest, Composing } from "./data";
-import { resolveAnswer, resolveAnswers } from "./logic";
+import { leastChoices, resolveAnswer, resolveAnswers } from "./logic";
 import { prose } from "./plan";
 import { RequestFrame, useNumberKeys, type RequestCardProps } from "./request-frame";
 import {
@@ -127,6 +127,7 @@ export function QuestionCard(props: RequestCardProps) {
           {(question) => (
             <View class="gap-2">
               <TextView markdown={question().question} classes={prose} selectable class="text-sm" />
+              <If when={leastChoices(question())}>{(words) => <Text class="px-2 text-xs text-muted-foreground">{words()}</Text>}</If>
               <View
                 class="gap-0.5"
                 role={question().multiSelect ? "group" : "radiogroup"}

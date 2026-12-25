@@ -105,7 +105,7 @@ Import from `../../ui`. Screens use these and add no styled controls of their ow
 | `CodeBlock` | Highlighted code with copy | `<CodeBlock language="rust" code={source} />` |
 | `Marked` | One line with the found letters set off | `<Marked text={path} hits={[0, 4]} />` |
 | `FindBar` | Find, and with `replacement` also replace, over a text | `<FindBar query={query()} result="3 of 12" onChange={query.set} onNext={next} onPrevious={previous} onClose={close} />` |
-| `CommentForm`, `CommentCard` | A comment on lines, being written and written | `<CommentForm range="12 to 18" onCancel={close} onQuote={quote} onSubmit={add} />` |
+| `CommentForm`, `CommentCard` | A comment on lines, being written and written | `<CommentForm range="12 to 18" limit={16_000} tooMany={false} onCancel={close} onQuote={quote} onSubmit={add} />` |
 | `Icon` | A lucide glyph; add one with `node scripts/icon.mjs <name>` | `<Icon name="git-branch" size="sm" tone="muted" />` |
 | `CoversWindow` | In the content of a dialog of one's own, so that Escape closes it and does not stop the agent | `<CoversWindow />` |
 | `FittedImage` | A picture from an address in its own size, up to a limit. A plain `Image` without a size stays invisible | `<FittedImage src={src()} most={{ width: 320, height: 192 }} onError={failed} />` |

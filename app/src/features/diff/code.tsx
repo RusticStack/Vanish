@@ -3,7 +3,7 @@ import { computed, effect, signal, Text, untracked, View, type ViewRef } from "n
 import { DiffView, type DiffDecoration, type DiffFile, type DiffLineRange, type DiffSeparator, type DiffViewRef } from "nsh/base";
 import type { DiffHeader, Quote } from "vanish-native";
 import { Button, CommentCard, CommentForm, ContextMenu, cx, emptyQuery, FindBar, focusRing, Icon, onePage, onPhone, tooltip, type FindQuery, type IconName, type IconTone } from "../../ui";
-import { attempt, codeFont, contextId, diffColors, DiffStat, draftContexts, draftKey, putContext, focusRegion, removeContext, setting, type ChatRef, type ReviewComment } from "../../shell/api";
+import { attempt, codeFont, contextId, contextLimits, diffColors, DiffStat, draftContexts, draftKey, putContext, focusRegion, removeContext, setting, type ChatRef, type ReviewComment } from "../../shell/api";
 import { fileMenu, openFile } from "../../shell/files";
 import type { Shown } from "./comparison";
 import { CopyPath } from "./copy-path";
@@ -388,7 +388,7 @@ export function Code(props: {
         )}
         renderAnnotation={(annotation) => (
           <If when={annotation.id === "draft"} else={<Comment id={annotation.id} comments={comments()} onDelete={() => removeContext(key, annotation.id)} />}>
-            <CommentForm text={written} range={untracked(draft)?.label ?? ""} onCancel={() => writing.set(null)} onQuote={() => add("")} onSubmit={add} />
+            <CommentForm text={written} range={untracked(draft)?.label ?? ""} limit={contextLimits.comment} tooMany={(draft()?.diff.length ?? 0) > contextLimits.lines} onCancel={() => writing.set(null)} onQuote={() => add("")} onSubmit={add} />
           </If>
         )}
         onLineSelectionChange={(event) => (picked = event.range)}

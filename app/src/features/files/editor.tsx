@@ -2,7 +2,7 @@
 import { computed, effect, signal, untracked, View, type Signal } from "nsh";
 import { Editor, type EditorBlock, type EditorDecoration, type EditorRef } from "nsh/base";
 import { Button, CommentCard, CommentForm, cx, emptyQuery, FindBar, focusKeys, popupSurface, trackEditable, type FindQuery } from "../../ui";
-import { codeFont, contextId, draftContexts, draftKey, putContext, removeContext, type ReviewComment, type Surface } from "../../shell/api";
+import { codeFont, contextId, contextLimits, draftContexts, draftKey, putContext, removeContext, type ReviewComment, type Surface } from "../../shell/api";
 import type { Document } from "./documents";
 import type { Workspace } from "./open";
 import { fileName } from "./paths";
@@ -93,6 +93,7 @@ export function TextEditor(props: {
     return now && rust.relocate(now.diff, now.first, now.last);
   });
   const quoteOf = (lines: Lines) => rust.quote(lines.first, lines.last);
+  const tooMany = (quoted: string) => quoted.length > contextLimits.lines;
   const write = (lines: Lines) => {
     bar.set(null);
     writing.set({ ...lines, diff: quoteOf(lines).text, text: signal("") });
@@ -115,6 +116,8 @@ export function TextEditor(props: {
     writing.set(null);
     bar.set(null);
   };
+  /** The form says it when they are too many. */
+  const quoteAtOnce = (lines: Lines) => (tooMany(quoteOf(lines).text) ? write(lines) : add(lines, ""));
   const heights = signal<Readonly<Record<string, number>>>({});
   const blocks = computed<EditorBlock[]>(() => [
     ...placed().map(({ comment, lines }) => ({ id: comment.id, line: lines.last, height: heights()[comment.id] ?? 38 })),
@@ -138,6 +141,8 @@ export function TextEditor(props: {
             <CommentForm
               range={draft() ? rangeLabel(draft()!) : ""}
               text={untracked(writing)?.text}
+              limit={contextLimits.comment}
+              tooMany={tooMany(writing()?.diff ?? "")}
               onCancel={() => {
                 writing.set(null);
                 editor?.focus();
@@ -305,7 +310,7 @@ export function TextEditor(props: {
       <If when={bar()}>
         {(at) => (
           <View class={cx("absolute z-10 flex-row gap-0.5 p-1", popupSurface)} style={{ left: at().left, top: at().top }} role="toolbar" accessibilityLabel="Selection actions">
-            <Button variant="ghost" size="xs" icon="quote" label="Quote" accessibilityLabel="Quote selection in composer" onPress={() => add(at(), "")} />
+            <Button variant="ghost" size="xs" icon="quote" label="Quote" accessibilityLabel="Quote selection in composer" onPress={() => quoteAtOnce(at())} />
             <Button variant="ghost" size="xs" icon="message-circle" label="Comment" accessibilityLabel="Comment on selection" onPress={() => write(at())} />
           </View>
         )}

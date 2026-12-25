@@ -134,7 +134,7 @@ export function fixtureConnections(scenario: ConnectionsScenario = "content"): C
       }
       if (mine !== probing) throw new Error("Cancelled.");
       const same = untracked(machines).find((item) => item.kind === "ssh" && item.address === address);
-      return { address, platform: "Ubuntu 24.04, x64", installed: null, running: false, sameAs: same?.label ?? null } satisfies Probe;
+      return { address, platform: "Ubuntu 24.04, x64", installed: target.host === "orchard-staging" ? "0.0.9" : null, running: false, sameAs: same?.label ?? null } satisfies Probe;
     },
     cancelProbe: () => {
       probing += 1;

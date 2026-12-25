@@ -546,7 +546,7 @@ function lineOf(item: Json): ChatLine | null {
       return base(item, `${item.status === "running" ? "Running" : "Ran"} ${item.input}`, "terminal", { kind: "command", data: { item: item.id, command: item.input, output: outputOf(item.output ?? ""), exitCode: item.exitCode ?? null, running: item.status === "running", loading: false } }, failed);
     case "file_change": {
       const patch = item.diffStr ? `--- a/${item.fileName}\n+++ b/${item.fileName}\n${item.diffStr}` : null;
-      return base(item, `Edited ${item.fileName} +${item.additions} -${item.deletions}`, "square-pen", { kind: "edit", data: { item: item.id, files: [{ path: item.fileName, from: null, operation: "update" }], additions: item.additions, deletions: item.deletions, patch, rows: item.diffStr ? item.diffStr.trimEnd().split("\n").length : 0, cut: false, failure: null } });
+      return base(item, `Edited ${item.fileName} +${item.additions} -${item.deletions}`, "square-pen", { kind: "edit", data: { item: item.id, files: [{ path: item.fileName, from: null, operation: "edit" }], additions: item.additions, deletions: item.deletions, patch, rows: item.diffStr ? item.diffStr.trimEnd().split("\n").length : 0, cut: false, failure: null } });
     }
     case "file_search":
       return base(item, `Searched for ${item.pattern}`, "search", { kind: "search", data: { looked: item.pattern, more: 0, files: item.results.map((hit: Json) => ({ path: hit.fileName, lines: [{ line: hit.line, text: hit.preview }] })) } });

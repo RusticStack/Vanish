@@ -73,6 +73,19 @@ live("an account of Claude is added, signed in with a code, kept, signed out and
   await later.waitUntil(() => !later.shows("role:button[Night shift, Not signed in]"), slow);
 });
 
+live("Antigravity names the page to open and is signed in with the code from it", async () => {
+  const app = await providers();
+  await app.waitFor("role:button[Antigravity, Sign-in not checked]", slow);
+  await app.press("role:button[Antigravity, Sign-in not checked]");
+  await app.press("role:region[Antigravity] >> role:button[Sign in]");
+  await app.waitFor("role:button[Open browser]", slow);
+  await app.press("role:button[Open browser]");
+  await app.waitUntil(() => app.openedUrls().some((url) => url.startsWith("https://accounts.google.com/")), slow);
+  await app.type("label:Code from the Antigravity page", "good-code");
+  await app.press("role:button[Continue]");
+  await app.waitFor("role:button[Antigravity, Signed in]", slow);
+});
+
 live("a secret variable is saved and never comes back", async () => {
   const app = await providers();
   await app.waitFor("role:button[Codex, Signed in]", slow);

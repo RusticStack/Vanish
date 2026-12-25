@@ -132,6 +132,9 @@ impl RemoteServer {
 pub struct Probe {
     pub platform: Platform,
     pub server: Option<RemoteServer>,
+    /// The version whose program lies there, running or not. None for a server that somebody else
+    /// runs there.
+    pub installed: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -186,6 +189,9 @@ done
 say missing "$missing"
 [ -z "$missing" ] || exit 0
 file="$root/server/versions/$1/vanish-server"
+for there in "$root/server/versions"/*/vanish-server "$file"; do
+  if [ -x "$there" ]; then there=${there%/*}; say there "${there##*/}"; fi
+done
 if [ -x "$file" ] && sum=$(sha256sum < "$file" 2>/dev/null); then say installed "${sum%% *}"; fi
 say claude "$(cat "${file%/*}/claude/.archive-sha256" 2>/dev/null || true)"
 if [ -e /lib64/ld-linux-x86-64.so.2 ] || [ -e /lib/ld-linux-aarch64.so.1 ]; then say glibc yes; fi
@@ -465,7 +471,11 @@ impl Host<'_> {
         } else {
             None
         };
-        Ok(Probe { platform, server })
+        Ok(Probe {
+            platform,
+            server,
+            installed: report.get("there").map(str::to_owned),
+        })
     }
 
     /// Installs or updates the server as needed, starts it unless one runs, and says where it is.

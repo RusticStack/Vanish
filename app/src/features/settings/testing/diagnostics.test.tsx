@@ -14,6 +14,13 @@ test("a process folds its own, stops, and is killed only after a question", asyn
   expect(app.shows("role:button[Stop vanish-server.exe 4120]")).toBe(false);
 });
 
+test("with several servers the page is about one of them, whatever the project", async () => {
+  const servers = ["local", "studio"].map((server) => ({ server, settings: {}, away: false }));
+  const app = await page("diagnostics", { settings: { servers } });
+  await app.waitFor("role:combobox[Server]");
+  expect(app.shows("role:combobox[Project]")).toBe(false);
+});
+
 test("the history says when it cannot be read, and the folder of the logs when it cannot be opened", async () => {
   const app = await page("diagnostics", { settings: { diagnostics: { fails: "The log folder is locked." } } });
   await app.waitFor("Could not read the resource history");

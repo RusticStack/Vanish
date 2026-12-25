@@ -5,20 +5,31 @@ import { Icon } from "./icon";
 import { Input } from "./input";
 import { Kbd } from "./kbd";
 
+const count = new Intl.NumberFormat("en-US");
+
 /** Writes a comment on lines of a file or a diff. */
 export function CommentForm(props: {
   /** "+12", "12 to 18". */
   range: string;
   /** Holds what is written while its lines are out of view. */
   text?: Signal<string>;
+  /** The longest comment a message can carry. */
+  limit: number;
+  /** Its lines are more than a message can carry. */
+  tooMany: boolean;
   onCancel: () => void;
   /** Takes the lines without a comment. */
   onQuote: () => void;
   onSubmit: (text: string) => void;
 }) {
   const text = props.text ?? signal("");
+  const problem = () => {
+    if (props.tooMany) return "These are more lines than a message can carry. Select fewer.";
+    const { length } = text().trim();
+    return length > props.limit ? `A comment has at most ${count.format(props.limit)} characters. This one has ${count.format(length)}.` : null;
+  };
   const submit = () => {
-    if (text().trim()) props.onSubmit(text().trim());
+    if (text().trim() && !problem()) props.onSubmit(text().trim());
   };
   const keys = focusKeys({ "mod+enter": submit, escape: () => props.onCancel() });
   return (
@@ -28,16 +39,18 @@ export function CommentForm(props: {
         accessibilityLabel={`Comment on lines ${props.range}`}
         placeholder="Add a comment…"
         value={text()}
+        invalid={problem() !== null}
         onChange={text.set}
       />
+      <If when={problem()}>{(words) => <Text class="text-xs text-destructive-foreground" accessibilityLiveRegion="polite">{words()}</Text>}</If>
       <View class="flex-row flex-wrap items-center gap-1">
         <View class="flex-1 flex-row items-center gap-1.5">
           <Kbd keys="mod+enter" />
           <Text class="text-2xs text-muted-foreground">to add</Text>
         </View>
         <Button variant="ghost-muted" size="xs" label="Cancel" onPress={() => props.onCancel()} />
-        <Button variant="outline" size="xs" icon="quote" label="Quote" hint="Add only the lines to your message" onPress={() => props.onQuote()} />
-        <Button size="xs" label="Comment" disabled={text().trim() === ""} onPress={submit} />
+        <Button variant="outline" size="xs" icon="quote" label="Quote" hint="Add only the lines to your message" disabled={props.tooMany} onPress={() => props.onQuote()} />
+        <Button size="xs" label="Comment" disabled={text().trim() === "" || problem() !== null} onPress={submit} />
       </View>
     </View>
   );

@@ -155,6 +155,20 @@ test("a question takes a choice by key and a typed answer, and the draft comes b
   await app.waitUntil(() => text(app) === "my draft");
 });
 
+test("a question that wants two choices says so and waits for the second", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await change(app, { thread: "queue", ask: "question" });
+  await app.waitFor("id:request");
+  await app.press("role:radio[On this device]");
+  await app.waitFor("Choose at least 2");
+  await app.press("role:checkbox[Narrow]");
+  expect(app.accessibility("role:button[Submit answers]")?.disabled).toBe(true);
+  await app.press("role:checkbox[Wide]");
+  await app.press("role:button[Submit answers]");
+  await app.waitUntil(() => sentOf(app, "answer").length === 1);
+});
+
 test("a file alone answers a question and leaves the draft's files", async () => {
   const app = await start();
   await openChat(app, "Refactor the event queue");

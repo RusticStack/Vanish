@@ -247,7 +247,7 @@ const asks = {
             { label: "Wide", description: "1920 points", value: "1920", preview: null },
           ],
           multiSelect: true,
-          minSelections: null,
+          minSelections: 2,
           allowCustomAnswer: true,
           required: null,
         },

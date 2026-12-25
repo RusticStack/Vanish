@@ -270,7 +270,7 @@ export function Inbox(props: { server: string; list: RunList }) {
           </View>
         </If>
       </View>
-      <If when={wide() && facts().state === "shown"}>
+      <If when={wide() && !onPhone() && facts().state === "shown"}>
         <View class="shrink-0 flex-row flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-3 py-1.5" role="group" accessibilityLabel="Keyboard shortcuts">
           <Hint keys={["J", "K"]}>move</Hint>
           <If when={detail()?.question?.open}>
