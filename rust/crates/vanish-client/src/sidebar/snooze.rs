@@ -39,22 +39,6 @@ pub struct Preset {
     pub until: Millis,
 }
 
-/// A wake time someone typed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Custom<'a> {
-    /// `2026-12-24` and `09:30` on the wall clock.
-    At { date: &'a str, time: &'a str },
-    /// An amount such as `1.5` or `1,5`.
-    For { amount: &'a str, unit: Unit },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Unit {
-    Minutes,
-    Hours,
-    Days,
-}
-
 impl Zone {
     fn offset(self) -> Millis {
         Millis::from(self.utc_offset) * MINUTE
@@ -228,86 +212,6 @@ pub fn presets(now: Millis, zone: Zone, settings: &[Setting]) -> Vec<Preset> {
     presets
 }
 
-/// The wake time of a choice when it is picked. A duration counts from now; a set time keeps what
-/// the menu showed. None when that time has passed meanwhile.
-#[must_use]
-pub fn pick(shown: &[Preset], id: &str, now: Millis, settings: &[Setting]) -> Option<Millis> {
-    settings
-        .iter()
-        .find_map(|setting| match setting {
-            Setting::After(after) if preset_id(setting) == id => {
-                Some(now + Millis::try_from(after.minutes).ok()? * MINUTE)
-            }
-            _ => None,
-        })
-        .or_else(|| {
-            let shown = shown.iter().find(|preset| preset.id == id)?;
-            (shown.until > now).then_some(shown.until)
-        })
-}
-
-/// The wake time for what someone typed. None when it is no time, or not ahead.
-#[must_use]
-pub fn custom(input: &Custom<'_>, now: Millis, utc_offset: i32) -> Option<Millis> {
-    let until = match input {
-        Custom::For { amount, unit } => {
-            let amount: f64 = amount.trim().replacen(',', ".", 1).parse().ok()?;
-            if !amount.is_finite() || amount <= 0.0 {
-                return None;
-            }
-            let unit = match unit {
-                Unit::Minutes => MINUTE,
-                Unit::Hours => 60 * MINUTE,
-                Unit::Days => DAY,
-            };
-            (now as f64 + amount * unit as f64) as Millis
-        }
-        Custom::At { date, time } => {
-            let is = |text: &str, form: &str| {
-                text.len() == form.len()
-                    && text
-                        .bytes()
-                        .zip(form.bytes())
-                        .all(|(byte, form)| match form {
-                            b'0' => byte.is_ascii_digit(),
-                            mark => byte == mark,
-                        })
-            };
-            if !is(date, "0000-00-00") || !is(time, "00:00") {
-                return None;
-            }
-            let wall = DateTimeUtc::parse(&format!("{date}T{time}:00Z"))?;
-            // A date such as February 30 rolls over instead of failing.
-            if !wall.to_string().starts_with(&format!("{date}T{time}")) {
-                return None;
-            }
-            wall.epoch_millis() - Millis::from(utc_offset) * MINUTE
-        }
-    };
-    (until > now && DateTimeUtc::from_epoch_millis(until).is_ok()).then_some(until)
-}
-
-/// How long a thread still sleeps, for its row: `5m`, `3h`, `2d`.
-#[must_use]
-pub fn wake_label(until: Millis, now: Millis) -> String {
-    if until >= INDEFINITE {
-        return "∞".to_owned();
-    }
-    if until <= now {
-        return "now".to_owned();
-    }
-    // Clock minutes: `now` may stand still for a minute, and durations keep their seconds.
-    let minutes = (until.div_euclid(MINUTE) - now.div_euclid(MINUTE)).max(1);
-    let up = |unit: i64| (minutes + unit - 1) / unit;
-    if minutes < 60 {
-        format!("{minutes}m")
-    } else if minutes < 24 * 60 {
-        format!("{}h", up(60))
-    } else {
-        format!("{}d", up(24 * 60))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -346,41 +250,5 @@ mod tests {
         );
         let evening = presets(at("2026-12-23T17:00:00Z"), zone, &defaults());
         assert!(evening.iter().all(|preset| preset.label != "This evening"));
-    }
-
-    #[test]
-    fn typed_times_must_exist_and_lie_ahead() {
-        let now = at("2026-02-01T08:00:00Z");
-        let day = |date, time| custom(&Custom::At { date, time }, now, 60);
-        assert_eq!(day("2026-02-01", "09:01"), Some(at("2026-02-01T08:01:00Z")));
-        assert_eq!(day("2026-02-01", "09:00"), None);
-        assert_eq!(day("2026-02-30", "09:00"), None);
-        assert_eq!(day("2026-02-10", "24:00"), None);
-        let span = |amount, unit| custom(&Custom::For { amount, unit }, now, 60);
-        assert_eq!(span("1,5", Unit::Hours), Some(now + 90 * MINUTE));
-        assert_eq!(span("0", Unit::Days), None);
-        assert_eq!(span("soon", Unit::Days), None);
-    }
-
-    #[test]
-    fn a_duration_counts_from_the_click() {
-        let zone = Zone::default();
-        let shown = presets(at("2026-12-23T08:00:00Z"), zone, &defaults());
-        let later = at("2026-12-23T08:05:00Z");
-        assert_eq!(
-            pick(&shown, "after:60", later, &defaults()),
-            Some(later + 60 * MINUTE)
-        );
-        assert_eq!(
-            pick(
-                &shown,
-                "at:today:18:00",
-                at("2026-12-23T18:00:01Z"),
-                &defaults()
-            ),
-            None
-        );
-        assert_eq!(wake_label(later + 90 * MINUTE, later), "2h");
-        assert_eq!(wake_label(INDEFINITE, later), "∞");
     }
 }

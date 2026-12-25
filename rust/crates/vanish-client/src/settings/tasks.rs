@@ -86,7 +86,7 @@ pub struct Row {
     /// Epoch milliseconds.
     pub next: Option<i64>,
     pub run: Run,
-    /// Why the last run failed, or why the task may not run.
+    /// Why the last run failed.
     pub error: Option<String>,
     /// The thread every run goes to.
     pub chat: Option<Chat>,
@@ -157,12 +157,9 @@ fn row(task: &ScheduledTask, known: Known<'_>, clock: &dyn Clock, base: Option<&
         ),
         schedule: schedule_words(&task.schedule, next, clock),
         webhook: matches!(task.schedule, Schedule::Webhook(_)),
-        next: next.filter(|_| task.blocked_by_policy.is_none()),
+        next,
         run: run(task),
-        error: task
-            .blocked_by_policy
-            .clone()
-            .or_else(|| task.last_run_error.clone()),
+        error: task.last_run_error.clone(),
         chat: task
             .thread_id
             .as_ref()

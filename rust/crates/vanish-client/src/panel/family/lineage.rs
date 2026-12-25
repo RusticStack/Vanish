@@ -20,7 +20,6 @@ use super::text::{agent_title, card_preview, prompt_title};
 use super::workflow::{Below, Member, Workflow};
 use super::{
     Card, Kind, MergeBack, Missing, PREVIOUS, Related, Relation, Row, Stop, Toggled, Unlisted,
-    is_parked,
 };
 use crate::chat::{ChatData, Subagent};
 use crate::composer::session;
@@ -255,8 +254,6 @@ impl<'a> Rows<'a, '_> {
         } else {
             relative.status()
         };
-        let is_waiting = agent.is_some_and(is_parked);
-        let shown = if is_waiting { Some("waiting") } else { status };
         let own = chat.filter(|_| agent.is_some_and(|agent| agent.origin == Origin::AppOwned));
         let account = own
             .map(|chat| chat.model_selection.instance_id.as_str())
@@ -273,23 +270,18 @@ impl<'a> Rows<'a, '_> {
         } else {
             Kind::Chat(relative.relation())
         };
-        let hides_timing = is_waiting || status == Some("failed");
+        let hides_timing = status == Some("failed");
         rows.push(Row {
             thread: Some(relative.id.into()),
             account: account.map(str::to_owned),
             driver: driver.map(str::to_owned),
-            status: label(shown.unwrap_or_default()),
+            status: label(status.unwrap_or_default()),
             tone: tone(status.unwrap_or_default()),
             timing: progress
                 .filter(|_| !hides_timing)
                 .and_then(|progress| progress.timing()),
             detail: progress.and_then(|progress| {
-                let status = if is_waiting {
-                    Status::Waiting
-                } else {
-                    progress.status
-                };
-                card_preview(status, progress.result, progress.doing)
+                card_preview(progress.status, progress.result, progress.doing)
             }),
             card: agent
                 .map(|agent| self.card(agent, chat))

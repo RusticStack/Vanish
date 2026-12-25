@@ -44,7 +44,6 @@ impl Found {
 #[derive(Debug, Default)]
 pub(super) struct Matches {
     found: Vec<Found>,
-    more: bool,
 }
 
 impl Matches {
@@ -53,17 +52,13 @@ impl Matches {
         let start = self.found.len();
         self.found.extend(found);
         self.found[start..].reverse();
-        self.more = self.found.len() > MOST;
+        let more = self.found.len() > MOST;
         self.found.truncate(MOST);
-        !self.more
+        !more
     }
 
     pub fn len(&self) -> usize {
         self.found.len()
-    }
-
-    pub fn more(&self) -> bool {
-        self.more
     }
 
     pub fn get(&self, index: usize) -> Option<Found> {

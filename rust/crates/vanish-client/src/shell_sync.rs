@@ -119,13 +119,14 @@ async fn follow_sessions(core: &Rc<Core>, key: &ServerKey) {
 async fn follow(core: &Rc<Core>, key: &ServerKey, session: &Session) -> Outcome {
     let Some(after) = core.with(|state| {
         let (server, changes) = state.server(key)?;
-        let identity = server.config.as_deref().map(crate::config::resume_identity);
+        let config = server.config.as_deref();
+        let version = config.map(|config| &config.environment.server_version);
         // Rows from disk are resumed only under the server that wrote them.
         let usable = server
             .shell
-            .cached_identity
+            .cached_version
             .as_ref()
-            .is_none_or(|cached| Some(cached) == identity.as_ref());
+            .is_none_or(|cached| Some(cached) == version);
         if server.shell.view.status != SyncStatus::Live {
             server.shell.set_status(SyncStatus::Synchronizing, changes);
         }
@@ -180,7 +181,7 @@ async fn follow(core: &Rc<Core>, key: &ServerKey, session: &Session) -> Outcome 
             let applied = core.with(|state| {
                 let (server, changes) = state.server(key)?;
                 if matches!(item, Item::Synchronized(_)) {
-                    server.shell.cached_identity = None;
+                    server.shell.cached_version = None;
                 }
                 let applied = server.shell.apply(item, changes);
                 server.shell.current_at = crate::time::now().epoch_millis();

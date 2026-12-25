@@ -120,11 +120,6 @@ impl<T> Feed<T> {
         self.values.try_recv().ok()
     }
 
-    /// Whether nothing waits and nothing more will come.
-    pub fn is_over(&self) -> bool {
-        self.values.is_closed() && self.values.is_empty()
-    }
-
     /// Waits for the next value; `None` once the feed is over.
     pub async fn next(&mut self) -> Option<FeedEvent<T>> {
         self.values.recv().await

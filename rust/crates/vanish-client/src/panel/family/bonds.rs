@@ -9,7 +9,6 @@ use vanish_contracts::{
     OrchestrationV2ContextTransferType as TransferType, OrchestrationV2TurnItemStatus as Status,
 };
 
-use super::is_parked;
 use super::progress::{activity, chat_word, is_active, is_agent_chat};
 use crate::chat::{ChatData, Subagent};
 use crate::{ServerSnapshot, ThreadShell};
@@ -82,17 +81,12 @@ pub(super) fn origin<'a>(
 
 /// What an agent does, as its own chat knows it when that has had a turn.
 fn agent_word(agent: &Subagent, chat: Option<&ThreadShell>) -> &'static str {
-    let shown = if is_parked(agent) {
-        Status::Waiting
-    } else {
-        agent.status
-    };
     match chat {
         Some(chat) if activity(chat).is_some() => chat_word(chat),
         Some(chat) if chat.latest_run_id.is_some() && !is_active(agent.status) => {
             chat.status.as_str()
         }
-        _ => shown.as_str(),
+        _ => agent.status.as_str(),
     }
 }
 

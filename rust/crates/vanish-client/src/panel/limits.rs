@@ -34,8 +34,6 @@ pub struct Limit {
     /// Percent of the time that is left until it starts over.
     pub time_left: Option<u8>,
     pub pace: Option<Pace>,
-    /// At this pace it is used up before it starts over.
-    pub runs_out: bool,
     pub tone: Tone,
     /// Epoch milliseconds.
     pub resets_at: Option<i64>,
@@ -160,7 +158,6 @@ fn limit(window: &Window, now: i64) -> Limit {
         left,
         time_left,
         pace,
-        runs_out,
         tone: if left <= 10 {
             Tone::Error
         } else if left <= 20 || runs_out {
@@ -273,12 +270,11 @@ mod tests {
         assert_eq!((calm.left, calm.time_left), (60, Some(60)));
         assert_eq!((calm.pace, calm.tone), (Some(Pace::On), Tone::Plain));
         let hasty = timed(60.0, 3);
-        assert_eq!((hasty.pace, hasty.runs_out), (Some(Pace::Ahead), true));
-        assert_eq!(hasty.tone, Tone::Warning);
+        assert_eq!((hasty.pace, hasty.tone), (Some(Pace::Ahead), Tone::Warning));
         assert_eq!(timed(10.0, 1).pace, Some(Pace::Under));
         assert_eq!(timed(92.0, 1).tone, Tone::Error);
         let used_up = timed(100.0, 3);
-        assert_eq!((used_up.left, used_up.runs_out), (0, false));
+        assert_eq!((used_up.left, used_up.tone), (0, Tone::Error));
     }
 
     #[test]

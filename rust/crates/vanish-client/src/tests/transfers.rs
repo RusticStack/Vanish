@@ -5,7 +5,7 @@ use vanish_contracts::AssetResource;
 
 use super::*;
 use crate::composer::{FileKind, Prepared, upload};
-use crate::{CommandError, FeedEvent, Piece, SaveStep};
+use crate::{CommandError, Piece, SaveStep};
 
 const REPORT: &[u8] = b"line one\nline two\n";
 
@@ -103,15 +103,7 @@ fn a_file_comes_down_whole_or_not_at_all() {
         phase(&client) == Some(Phase::Connected)
     });
     let save = |to: &std::path::Path| {
-        let mut feed = client.save_asset(server_key(), resource(), to.to_owned());
-        let mut last = None;
-        until("the end of the transfer", || {
-            while let Some(event) = feed.try_next() {
-                last = Some(event);
-            }
-            feed.is_over()
-        });
-        last
+        events(client.save_asset(server_key(), resource(), to.to_owned())).pop()
     };
     let address = client
         .asset_address(server_key(), resource())
@@ -139,17 +131,7 @@ fn a_file_is_read_from_where_it_was_left() {
     let host = host(&fake);
     let client = Client::start(Options::default()).unwrap();
     client.add_server(target(host.address));
-    let read = |path: &str, from| {
-        let mut feed = client.read_path(server_key(), path.to_owned(), from);
-        let mut events = Vec::new();
-        until("the end of the file", || {
-            while let Some(event) = feed.try_next() {
-                events.push(event);
-            }
-            feed.is_over()
-        });
-        events
-    };
+    let read = |path: &str, from| events(client.read_path(server_key(), path.to_owned(), from));
     let total = Some(REPORT.len() as u64);
     for from in [0, 5] {
         let mut next = from;

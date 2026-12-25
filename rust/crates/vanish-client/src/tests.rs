@@ -19,8 +19,8 @@ use vanish_contracts::methods::SubscribeVcsStatus;
 use vanish_rpc::{Exit, Json, Request, ServeOptions, Service, Sink, ws};
 
 use crate::{
-    Attention, ChatKey, Client, Mode, Options, Phase, Quiet, ServerKey, ServerTarget, SyncStatus,
-    Wake,
+    Attention, ChatKey, Client, Feed, FeedEvent, Mode, Options, Phase, Quiet, ServerKey,
+    ServerTarget, SyncStatus, Wake,
 };
 
 const ATTENTION: &str = "orchestration.subscribeAttention";
@@ -314,6 +314,24 @@ fn until(what: &str, mut ready: impl FnMut() -> bool) {
         );
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// What a feed brings until it is over.
+fn events<T>(mut feed: Feed<T>) -> Vec<FeedEvent<T>> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap();
+    let all = async {
+        let mut events = Vec::new();
+        while let Some(event) = feed.next().await {
+            events.push(event);
+        }
+        events
+    };
+    runtime
+        .block_on(async { tokio::time::timeout(Duration::from_secs(120), all).await })
+        .expect("the feed ends")
 }
 
 fn phase(client: &Client) -> Option<Phase> {

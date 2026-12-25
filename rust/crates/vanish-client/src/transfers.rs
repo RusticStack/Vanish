@@ -29,8 +29,8 @@ const REASON: usize = 300;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SaveStep {
-    /// So many bytes arrived; `total` when the server says it.
-    Received { bytes: u64, total: Option<u64> },
+    /// More of it arrived.
+    Received,
     /// The last step: the whole file is where it was asked for.
     Saved,
 }
@@ -307,7 +307,6 @@ async fn receive(
         })
     };
     let mut steps = Steps::new(core, id, out);
-    let mut bytes = 0;
     loop {
         let frame = tokio::time::timeout(STALL, answer.body_mut().frame())
             .await
@@ -315,12 +314,11 @@ async fn receive(
         let Some(frame) = frame else { break };
         let frame = frame.map_err(|_| CommandError::ConnectionLost)?;
         if let Ok(piece) = frame.into_data() {
-            bytes += piece.len() as u64;
             // The writer stopped: it says why below.
             if pieces.send(piece).await.is_err() {
                 break;
             }
-            steps.progress(SaveStep::Received { bytes, total });
+            steps.progress(SaveStep::Received);
         }
     }
     drop(pieces);

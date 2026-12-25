@@ -6,6 +6,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use vanish_contracts::DateTimeUtc;
 
+use super::visible_text::visible_text;
 use super::*;
 use crate::chat::ChatData;
 use crate::shell::Threads;

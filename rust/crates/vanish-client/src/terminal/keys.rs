@@ -157,7 +157,6 @@ pub fn paste(text: &str, modes: Modes) -> String {
 pub enum MouseButton {
     Left,
     Middle,
-    Right,
     WheelUp,
     WheelDown,
 }
@@ -199,7 +198,6 @@ pub fn mouse(event: MouseEvent, modes: Modes) -> Option<String> {
     let mut code: u8 = match event.button {
         Some(MouseButton::Left) => 0,
         Some(MouseButton::Middle) => 1,
-        Some(MouseButton::Right) => 2,
         Some(MouseButton::WheelUp) => 64,
         Some(MouseButton::WheelDown) => 65,
         None => 3,

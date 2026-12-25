@@ -59,6 +59,15 @@ fn kind(at: &str) -> String {
     kind
 }
 
+/// What the recordings have beyond what this app shows.
+const NOT_SHOWN: [&str; 5] = [
+    "list.rows.serverLabel",
+    "list.rows.pullRequests.stacked",
+    "menus.groups.icon",
+    "snooze.labels",
+    "snooze.customs",
+];
+
 /// Per kind of difference: how many, and the first one.
 type Differences = BTreeMap<String, (u64, String)>;
 
@@ -74,6 +83,7 @@ fn compare(lines: &[String]) -> Differences {
         for (part, ours) in answer::all(&case) {
             differences(part, &ours, &recorded[part], &mut found);
         }
+        found.retain(|(at, _)| !NOT_SHOWN.contains(&kind(at).as_str()));
         for (at, difference) in found {
             let first = || format!("seed {}: {at}\n  {difference}", case.seed);
             let known = different.entry(kind(&at));

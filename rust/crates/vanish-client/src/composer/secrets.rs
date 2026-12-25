@@ -10,8 +10,6 @@ use regex::Regex;
 /// A longer line is no key.
 const MAX_LINE: usize = 512;
 const MAX_NAME: usize = 64;
-/// What the server takes for one secret.
-pub const MAX_SECRET: usize = 4_096;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Body {
@@ -259,35 +257,6 @@ pub fn without_keys(text: &str, keys: &[PastedKey], files: &[String]) -> String 
     safe
 }
 
-/// Checks a secret that the user typed under a name of their own.
-///
-/// # Errors
-/// What is wrong with it, in words for the user. The value is in none of them.
-pub fn check_secret(name: &str, value: &str) -> Result<(), &'static str> {
-    let word = name
-        .bytes()
-        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
-    if name.is_empty() || !word || name.as_bytes()[0].is_ascii_digit() {
-        return Err("Use letters, digits and underscores, starting with a letter or underscore.");
-    }
-    if name.len() > MAX_NAME {
-        return Err("The name can have up to 64 characters.");
-    }
-    if PATTERNS
-        .as_ref()
-        .is_some_and(|patterns| key_in_line(patterns, name).is_some())
-    {
-        return Err("The name looks like the key itself. Type a name for it.");
-    }
-    if value.trim().is_empty() {
-        return Err("Type the value to keep.");
-    }
-    if value.trim().encode_utf16().count() > MAX_SECRET {
-        return Err("The value can have up to 4,096 characters.");
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -334,19 +303,5 @@ mod tests {
         let text = format!("{}\n{}", key(), key());
         let names: Vec<String> = pasted_keys(&text).into_iter().map(|key| key.name).collect();
         assert_eq!(names, ["GITHUB_TOKEN", "GITHUB_TOKEN_2"]);
-    }
-
-    #[test]
-    fn a_typed_secret_needs_a_usable_name_and_a_value() {
-        assert!(check_secret("DB_PASSWORD", "x").is_ok());
-        for (name, value) in [
-            ("", "x"),
-            ("1A", "x"),
-            ("A-B", "x"),
-            ("A", " "),
-            (&key(), "x"),
-        ] {
-            assert!(check_secret(name, value).is_err(), "{name}");
-        }
     }
 }
