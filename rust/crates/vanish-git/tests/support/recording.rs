@@ -1,7 +1,7 @@
 //! What every step of a scenario answered and left behind, kept in `recorded/<test>.json.gz`.
 //!
-//! The recordings were once compared with the original. `VANISH_RENEW=1` writes them again from
-//! what this crate does now, so look at each difference before you do that.
+//! `VANISH_RENEW=1` writes the recordings again from what this crate does now, so look at each
+//! difference before you do that.
 
 use std::collections::BTreeMap;
 use std::fs::File;

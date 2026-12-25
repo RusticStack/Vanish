@@ -787,8 +787,6 @@ impl GitDriver {
         Ok(())
     }
 
-    // Repository layout.
-
     fn cached_paths(&self, key: &Path, max_age: Duration) -> Option<Option<RepositoryPaths>> {
         let cache = self
             .shared

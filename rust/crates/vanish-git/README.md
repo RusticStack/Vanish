@@ -7,12 +7,13 @@ The server's git layer, run through the user's `git` executable.
 | Module | Contents |
 | --- | --- |
 | `git` | The one runner for git processes: environment, process limits, timeouts, output caps, cancellation, error classes |
-| `repo` | Repository detection, file listing, remotes, ignored paths, init |
+| `repo` | Repository detection, ignored paths, init |
 | `checkpoint` | Capture, restore, diff, copy and delete of checkpoints in `refs/vanish/…`; paths a turn itself wrote |
 | `status`, `broadcaster` | Local and remote status, background upstream fetch, subscriber streams |
-| `refs`, `branches`, `sync`, `worktree` (`GitDriver`) | Branch list, create and switch, fetch, pull, worktree create and remove |
-| `commit`, `push`, `hooks`, `review` (`CommitDriver`) | Commit, push, hook approval and progress, review diffs |
-| `stacked` | The commit and push steps of the stacked action |
+| `refs`, `branches`, `sync`, `worktree`, `hooks` (`GitDriver`) | Branch list, create and switch, fetch, pull, worktree create and remove, with or without hooks |
+| `commit`, `push`, `review` (`CommitDriver`) | Commit, push, progress of hooks, review diffs |
+| `stacked` | Commit and push as one action, with progress |
+| `moves` | A chat's git work as one bundle for another computer, and the worktree made from it there |
 | `checkout_guard` | Whether another thread is busy in a checkout (the pure part) |
 
 The caller provides the traits `status::StatusHost`, `stacked::StackedHost` (commit message text among
@@ -23,10 +24,7 @@ repository.
 ## Good to know
 
 - No pull request or GitHub API work (`vanish-github`); git is the only kind of version control.
-- macOS paths are left out: clone-copied worktree checkouts, precomposed names, `F_FULLFSYNC`.
-- No Linux cache of index copies for status or review diffs.
 - A non-UTF-8 path in status is shown lossily.
-- On Windows, the capture index cache identifies a file by creation time, not inode. The cache is private.
 - The `GitDriver` operations are cancelled through their token; dropping the future skips their cleanup.
   Checkpoint capture and restore clean up either way.
 - `GitDriver`, `CommitDriver` and `status` each have their own small command wrapper over `git::Git`.

@@ -562,8 +562,6 @@ impl GitDriver {
         self.exec(cmd, cancel).await.map(drop)
     }
 
-    // Creation.
-
     /// Adds a worktree on an existing branch, or on a new one started at `ref_name`.
     ///
     /// # Errors
@@ -1071,8 +1069,6 @@ impl GitDriver {
         Ok(())
     }
 
-    // Submodules.
-
     /// Whether HEAD has a `.gitmodules`; sparse patterns can leave it out of the working tree.
     pub(crate) async fn has_gitmodules(
         &self,
@@ -1324,8 +1320,6 @@ impl GitDriver {
         Ok(())
     }
 
-    // The new index.
-
     async fn refresh_index(
         &self,
         worktree: &Path,
@@ -1500,8 +1494,6 @@ impl GitDriver {
             let _ = refresh.task.await;
         }
     }
-
-    // Removal.
 
     /// Removes a worktree and its folder. Without `force`, local changes, untracked files and
     /// populated submodules keep it; a locked worktree always stays. Ignored files do not count.

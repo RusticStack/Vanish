@@ -371,7 +371,7 @@ impl Checkpoints {
             &common_dir,
             format!("vanish-checkpoint-index-{}", unique_id()),
         );
-        // VcsProcess clears inherited object selectors, so every other command uses this store.
+        // `Git` clears inherited object selectors, so every other command uses this store.
         let shared_objects = paths::join(&common_dir, "objects");
         // Isolate bulk-checkin packs so cleanup cannot remove another Git writer's objects.
         let private = {

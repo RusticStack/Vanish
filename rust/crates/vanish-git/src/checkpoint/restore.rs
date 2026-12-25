@@ -1,5 +1,4 @@
-//! Restore: make the working tree and index match a checkpoint. It deletes files, so it follows
-//! the original command for command.
+//! Restore: make the working tree and index match a checkpoint.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
