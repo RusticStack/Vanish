@@ -34,7 +34,7 @@ export interface FieldHandle {
   insert(text: string): void;
   /** Takes what is in the clipboard, as its key does. */
   paste(): void;
-  /** The same, with a space on each side. */
+  /** As `insert`, with a space on each side. */
   insertWord(text: string): void;
   /** Puts a suggestion in the place of the word that asked for it. */
   accept(suggestion: Suggestion, trigger: OpenTrigger): void;
@@ -42,7 +42,6 @@ export interface FieldHandle {
   toEnd(): void;
 }
 
-/** A trigger with its line. */
 export type OpenTrigger = Trigger & { line: number };
 
 interface FieldProps {

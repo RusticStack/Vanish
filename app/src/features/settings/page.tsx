@@ -9,7 +9,6 @@ import { revealed } from "./reveal";
 import { SettingRow } from "./row";
 import { ScopeBar } from "./ScopeBar";
 
-/** The column every settings page is. */
 export function PageColumn(props: { children: JSX.Element; wide?: boolean }) {
   return (
     <ScrollArea contentClass="items-center px-5 pb-10 pt-4">

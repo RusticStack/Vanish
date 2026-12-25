@@ -48,7 +48,6 @@ export const titleOf = (tab: BrowserTab) => tab.title || (tab.phase === "empty" 
 /** A tab as another one is, for a new one like it. */
 export const like = (tab: BrowserTab): Partial<BrowserStart> => ({ url: tab.url || undefined, size: tab.size, zoom: tab.zoom, appearance: tab.appearance, profile: tab.profile });
 
-/** Shows a tab in the panel. */
 export const showInPanel = (home: ChatHome, tab: string, title: string, replaces?: string) => shell.showInPanel(home, KIND, tab, title, replaces);
 
 /** Follows the tabs of a chat for as long as its owner is there. */

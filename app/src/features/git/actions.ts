@@ -5,7 +5,6 @@ import { confirm, findProject, findThread, setDraft, type ChatRef } from "../../
 import { toast } from "../../ui";
 import { errorText } from "./data";
 
-/** What GitHost shows over the app. */
 export type GitDialog =
   | { kind: "commit"; place: GitPlace }
   | { kind: "question"; place: GitPlace; run: GitRun; question: GitQuestion }

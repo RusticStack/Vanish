@@ -8,10 +8,9 @@ import { once, type ChatView } from "./view";
 /** Shown while the pointer is over the row or something in it has the focus. It keeps its room. */
 export const onHover = "opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none";
 
-/** The text of the chat: 14 points with room between the lines. */
+/** The text of the chat. */
 export const prose = "text-sm leading-relaxed";
 
-/** The look of a work line's icon and words. */
 export const looks: Record<ChatLine["look"], { icon: string; text: string }> = {
   quiet: { icon: "tint-muted-foreground", text: "text-muted-foreground" },
   failedCall: { icon: "tint-tool-error-icon/60", text: "text-muted-foreground" },

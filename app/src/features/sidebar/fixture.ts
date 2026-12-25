@@ -6,7 +6,6 @@ import { rowKey, type Action, type Options, type PullRequestLink, type Row, type
 
 const inverse: Partial<Record<Verb, Verb>> = { settle: "unsettle", snooze: "wake", unpin: "pin", archive: "unarchive" };
 
-/** Every invented thread. */
 function threads(): Thread[] {
   const list = client().threads;
   return list.keys().flatMap((key) => list.row(key) ?? []);

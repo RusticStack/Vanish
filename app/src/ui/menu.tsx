@@ -125,7 +125,6 @@ interface MenuProps {
   onOpenChange?: (open: boolean) => void;
 }
 
-/** A list of actions under its trigger. */
 export function Menu(props: MenuProps) {
   return (
     <Base

@@ -271,7 +271,7 @@ export function addProjectAfter() {
   };
 }
 
-/** Answers "Add project" wherever it is asked: the sidebar, the palette, the first screen. */
+/** Answers "Add project" wherever it is asked. */
 export function AddProjectHost() {
   registerCommands([
     { id: "project.add", title: "Add project…", icon: "folder-plus", keywords: ["open folder", "new project", "browse"], run: () => addProject() },

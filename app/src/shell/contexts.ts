@@ -14,7 +14,7 @@ interface Base {
 /** A comment on lines of a file or a diff. Without `text` it is a quote. */
 export interface ReviewComment extends Base {
   kind: "review-comment";
-  /** What was on screen: "file", "branch", "unstaged", "commit:<sha>", "turn:<n>". */
+  /** What was on screen, such as "file:<path>", "unstaged" or "commit:<sha>". */
   sectionId: string;
   sectionTitle: string;
   filePath: string;
@@ -185,5 +185,4 @@ export function takeOfferedFiles(key: string): Offer | null {
   return offer;
 }
 
-/** After the message was sent. */
 export const clearContexts = (key: string) => change(key, (list) => (list.length > 0 ? NONE : list));

@@ -19,7 +19,6 @@ export interface LiveList<R> {
   find(key: string): R | undefined;
 }
 
-/** A value kept in Rust. */
 export function liveValue<T>(source: { now(): T; onChange: Listen<T> }): Accessor<T> {
   const value = signal(source.now());
   let over = false;

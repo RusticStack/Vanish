@@ -17,7 +17,6 @@ const shares = [
   { value: "0", label: "Manual only" },
 ];
 
-/** Pinned ones first; otherwise the order they came in. */
 const pinnedFirst = (machines: readonly Machine[]) => [...machines.filter((machine) => machine.pinned), ...machines.filter((machine) => !machine.pinned)];
 
 /** Its name is unknown until its server answered once. */

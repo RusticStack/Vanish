@@ -67,7 +67,7 @@ function Playing(props: { view: ChatView; asset: Asset; class: string }) {
   );
 }
 
-/** Stands for a video until it is played, in the large view. */
+/** Stands for a video until it is played. */
 export function Playable(props: { name: string; class: string; onPress: () => void }) {
   return (
     <View role="button" accessibilityLabel={`Play ${props.name}`} class={cx("items-center justify-center gap-2 bg-black focus-visible:ring-2 focus-visible:ring-ring", props.class)} onPress={props.onPress}>

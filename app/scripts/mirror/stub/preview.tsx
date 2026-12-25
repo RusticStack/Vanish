@@ -108,11 +108,9 @@ const consoleLines: BrowserConsoleLine[] = [
   { number: 4, level: "error", text: "Uncaught TypeError: Cannot read properties of undefined (reading 'crane')\n    at free (http://localhost:5173/src/berths.js:12:31)\n    at http://localhost:5173/src/orders.js:24:5", place: "http://localhost:5173/src/berths.js:12:31" },
   { number: 5, level: "error", text: "Failed to load resource: the server responded with a status of 404 (Not Found)", place: "http://localhost:5173/api/tides:1" },
 ];
-/** The tabs whose console was told. */
 const consoleTold = new Set<string>();
 
 const noMarks = { elements: 0, regions: 0, strokes: 0, first: null, style: [] };
-/** A press with a tool, wherever it is. */
 const mark = (marks: BrowserNoteMarks): BrowserNoteMarks => {
   if (marks.tool === "select") return { ...marks, elements: 1, first: "button.primary", style: [{ property: "color", value: "rgb(255, 255, 255)" }, { property: "font-size", value: "14px" }] };
   if (marks.tool === "region") return { ...marks, regions: marks.regions + 1 };

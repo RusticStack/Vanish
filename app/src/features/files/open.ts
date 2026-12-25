@@ -126,8 +126,6 @@ export function saveCopyOf(chat: ChatRef | null, path: string) {
   return saveCopy(at.server, folderNow(at).path ?? "", path);
 }
 
-// Editors
-
 const FILE_MANAGER = "file-manager";
 const found = new Map<string, Signal<readonly EditorChoice[]>>();
 

@@ -21,7 +21,6 @@ export interface RunList {
   forgetAnswers(): void;
 }
 
-/** One run as a story. */
 export interface RunStory {
   state: Accessor<WorkflowRunState>;
   lines: LiveList<WorkflowLine>;

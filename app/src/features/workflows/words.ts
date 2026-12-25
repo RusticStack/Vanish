@@ -14,7 +14,7 @@ export function duration(ms: number): string {
   return seconds > 0 ? `${hours}h ${seconds}s` : `${hours}h`;
 }
 
-/** The same for a column: always tenths below ten seconds. */
+/** The same for a column: tenths below ten seconds, except on a whole second. */
 export function stepTime(ms: number): string {
   if (ms < 9950 && ms % 1000 !== 0) return `${(Math.max(ms, 100) / 1000).toFixed(1)}s`;
   const seconds = Math.round(ms / 1000);

@@ -52,7 +52,6 @@ const keyOf = (chat: ChatRef | null) => (chat ? chatKey(chat) : "");
 
 export const choice = (chat: ChatRef | null): Choice => stored().chats[keyOf(chat)] ?? { scope: { kind: stored().scope }, base: null, repository: null };
 
-/** What this device shows first in a chat. */
 export const defaultScope = (): DiffScope => ({ kind: untracked(stored).scope });
 
 export function choose(chat: ChatRef | null, change: Partial<Choice>) {

@@ -1,7 +1,6 @@
 import { Text, View, type JSX } from "nsh";
 import { cx } from "./cx";
 
-/** A raised block of related things. */
 export function Card(props: { title?: string; footer?: JSX.Element; children?: JSX.Element; class?: string }) {
   return (
     <View class={cx("rounded-2xl border border-border bg-card text-card-foreground", props.class)}>

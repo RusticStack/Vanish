@@ -1,4 +1,3 @@
-// Making a scheduled task, or changing one.
 import { computed, signal, Text, untracked, View } from "nsh";
 import type { ScheduleKind, TaskDraft, TaskField, TaskPlace, TaskThread, WebhookFilter } from "vanish-native";
 import { attempt, client, confirm } from "../../../shell/api";

@@ -49,7 +49,7 @@ function Large(props: { view: ChatView; asset: Asset; onStep: (by: number) => vo
   );
 }
 
-/** On the dark backdrop, whatever the theme. */
+/** On the dark backdrop. */
 const Press = (props: { icon: IconName; label: string; onPress: () => void }) => (
   <View
     role="button"

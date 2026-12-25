@@ -30,7 +30,6 @@ function Environments(props: { small: boolean }) {
   };
   const pick = (key: string, on: boolean) => {
     const next = all().map((server) => server.key).filter((one) => (one === key ? on : picked(one)));
-    // All of them means those that come later too.
     servers.set(next.length === all().length ? null : next);
   };
   return (

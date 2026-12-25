@@ -1,7 +1,6 @@
 import { cleanup, Clipboard, signal } from "nsh";
 import { Button, toast } from "../../ui";
 
-/** Copies a path; the check stays for a second. */
 export function CopyPath(props: { path: string; windows: boolean }) {
   const copied = signal(false);
   let timer: number | null = null;

@@ -118,13 +118,12 @@ export function openHit(hit: SearchHit) {
   if (hit.find) askedToFind.set({ chat, query: hit.find, message: hit.message });
 }
 
-/** An unsent chat of the list. */
 export function openDraft(key: string) {
   clearSelection();
   void openUnsent(key);
 }
 
-/** The project of the chat or the new chat on screen. */
+/** The project of the chat or the new chat on screen, else the first. */
 function projectInUse(): { server: string; projectId: string | null } | null {
   const at = untracked(route);
   if (at.name === "draft") return at;

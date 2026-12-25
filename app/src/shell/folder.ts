@@ -1,4 +1,3 @@
-// The folder a chat works in.
 import { cleanup, computed, effect, untracked, type Accessor } from "nsh";
 import { ChatFolder, type ChatFolderState } from "vanish-native";
 import type { ChatRef } from "./client";

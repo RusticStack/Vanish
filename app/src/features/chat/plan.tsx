@@ -13,7 +13,6 @@ const FOLDED = 416;
 /** Windows keeps these names for devices, also with an ending. */
 const devices = /^(con|prn|aux|nul|(com|lpt)[1-9¹²³])$/;
 
-/** A file name made of the plan's title. */
 function planFile(title: string) {
   const words = title
     .normalize("NFKD")

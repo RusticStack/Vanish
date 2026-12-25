@@ -1,4 +1,4 @@
-// What features may use of the shell. Features never import each other.
+// What features may use of the shell. New code does not import another feature.
 export * from "./client";
 export { APP_KEYBINDINGS, DEFAULT_KEYBINDINGS } from "./keys/defaults";
 export { registerCommands, runCommand, type Command } from "./commands";

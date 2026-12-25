@@ -1,5 +1,5 @@
 // The vendor's own sign-in, shown as its program runs it: a page in the browser, a code to enter
-// there or to bring back, or a key. Used by the providers page, "Add account" and the first run.
+// there or to bring back, or a key.
 import { computed, effect, signal, Text, untracked, View } from "nsh";
 import { confirm } from "../../../shell/api";
 import { Button, Field, Icon, Input, Select, SettingsRow, Spinner } from "../../../ui";
@@ -24,7 +24,6 @@ export function Email(props: { email: string }) {
   );
 }
 
-/** One field, and a button that sends what is in it. */
 function Answer(props: { label: string; help: string; placeholder?: string; onSubmit: (text: string) => void }) {
   const text = signal("");
   const tried = signal(false);

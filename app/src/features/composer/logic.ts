@@ -1,4 +1,4 @@
-// The composer's rules, without anything drawn: they are the same on a phone.
+// The composer's rules, without anything drawn.
 import type { Answers, Delivery, Marker, ModelSelection, Model, ModelOption, Question, Turn } from "./data";
 
 /** The most characters one message can have. */
@@ -45,7 +45,6 @@ export function triggerAt(line: string, firstLine: boolean): Trigger | null {
   }
 }
 
-/** One line of a text, by its number. */
 export function lineOf(text: string, line: number): string {
   let start = 0;
   for (let passed = 0; passed < line; passed++) {

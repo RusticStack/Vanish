@@ -15,7 +15,6 @@ interface Selection {
   options?: { id: string; value: string | boolean }[];
 }
 
-/** The models a server offers. */
 function useModels(server: () => string | undefined) {
   const models = linkedSignal<readonly ModelChoice[]>(() => {
     const at = server();
@@ -91,7 +90,6 @@ export function ModelPicker(props: {
   selection: Selection | null;
   label: string;
   none?: string;
-  /** Shown while nothing is chosen. */
   placeholder?: string;
   /** Only models that can write titles and commit messages. */
   writes?: boolean;

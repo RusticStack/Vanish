@@ -1,4 +1,3 @@
-// One row of a chat, by its kind.
 import { computed, View, type JSX } from "nsh";
 import type { ChatRow, ChatRowBody } from "vanish-native";
 import { Answer, Meta, Sent } from "./answer";

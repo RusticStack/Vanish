@@ -37,7 +37,7 @@ export function AboveKeyboard(props: { children: JSX.Element }) {
   );
 }
 
-/** The same without a stack around it. */
+/** A `Page` without a stack around it. */
 export function Frame(props: PageProps) {
   const back = () => (props.onBack === undefined ? goBack : props.onBack);
   const title = () => (

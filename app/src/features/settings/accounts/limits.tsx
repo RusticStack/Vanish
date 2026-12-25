@@ -7,7 +7,6 @@ import { resetText } from "./words";
 
 const tone = (percent: number) => (percent >= 90 ? "destructive" : percent >= 75 ? "warning" : "primary");
 
-/** One limit as a bar with its share and its reset time. */
 function LimitRow(props: { window: UsageWindow; now: number }) {
   const used = () => Math.min(100, Math.max(0, Math.round(props.window.usedPercent)));
   return (

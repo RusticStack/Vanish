@@ -74,7 +74,6 @@ function Fetched(props: { view: ChatView; address: string }) {
   );
 }
 
-/** What can be done with the pull request at an address. */
 export function pullMenu(view: ChatView, address: string): MenuEntry[] {
   const chat = view.chat;
   const name = ChatPulls.name(address);
@@ -92,7 +91,6 @@ export function pullMenu(view: ChatView, address: string): MenuEntry[] {
   ];
 }
 
-/** A link of a message to a pull request. */
 export function PullLink(props: { view: ChatView; label: string; address: string }) {
   const known = () => linkedPullRequest(props.view.chat, props.address)?.now;
   const look = () => (known() ? pulls[known()!.state] : null);

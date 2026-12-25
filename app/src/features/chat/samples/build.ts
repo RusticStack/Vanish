@@ -18,7 +18,7 @@ export type Step =
 export interface Turn {
   user: string;
   steps: Step[];
-  /** The turn's own fields: `attachments`, `senderThreadId`, … */
+  /** The message's own fields: `attachments`, `senderThreadId`, … */
   message?: Json;
   status?: "completed" | "running" | "failed" | "interrupted";
   /** How long it took. */

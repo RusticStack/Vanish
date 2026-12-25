@@ -330,7 +330,6 @@ export function Failure(props: { view: ChatView; failure: ChatFailure }) {
 /** The colors of the vendors' own marks. */
 const providerInk = { claude: "text-[#d97757]", codex: "text-foreground", antigravity: "text-[#5b87bf]" } as const;
 
-/** A model with the picture of its provider. */
 const ModelName = (props: { model: ChatModel; more?: boolean }) => (
   <View class="shrink-0 flex-row items-center gap-1" tooltip={tooltip(props.model.hint)}>
     <If when={props.model.provider}>{(provider) => <ProviderIcon provider={provider()} size="sm" />}</If>

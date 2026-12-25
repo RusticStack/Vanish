@@ -46,5 +46,4 @@ export interface PageCatalogue {
   sections: readonly Section[];
 }
 
-/** `Entry` with the literal types of its values checked. */
 export const page = (page: SettingsPage, sections: readonly Section[]): PageCatalogue => ({ page, sections });

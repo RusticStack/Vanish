@@ -296,7 +296,7 @@ export function BranchPicker(props: GitPickerProps) {
   );
 }
 
-/** The branch new worktrees start from, for a form: the settings of scheduled tasks. */
+/** The branch new worktrees start from, for a form. */
 export function BaseBranchPicker(props: { server: string; projectId: string; value: string | null; onChange: (branch: string) => void }) {
   const open = signal(false);
   const place = () => ({ server: props.server, project: props.projectId });

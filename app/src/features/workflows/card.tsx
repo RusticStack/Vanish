@@ -81,7 +81,6 @@ function sub(server: string, card: WorkflowCard, now: number): string {
   }
 }
 
-/** What somebody answered. */
 function Answered(props: { card: WorkflowCard; now: number }) {
   return (
     <If when={props.card.answer}>

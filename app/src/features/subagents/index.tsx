@@ -1,4 +1,4 @@
-// The tab Subagents: every agent the chat started, newest first, with the agents of agents below them.
+// The tab Subagents: every agent the chat started, with the agents of agents below them.
 import { List, signal, Text, untracked, View } from "nsh";
 import { chatKey, timeAgo, type ChatRef, type PanelProps } from "../../shell/api";
 import { panel } from "../../shell/panels";

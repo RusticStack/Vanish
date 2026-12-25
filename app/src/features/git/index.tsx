@@ -1,5 +1,4 @@
-// Git in the app. The shell hands these to the thread panel, the composer, the chat and the
-// sidebar (../../shell/git).
+// Git in the app. The shell hands these to other features (../../shell/git).
 export { approveWorktreeCommands, askAboutWorktree } from "./actions";
 export { BaseBranchPicker, BranchPicker } from "./branch-picker";
 export { chatRepositories, keepRepositories } from "./data";

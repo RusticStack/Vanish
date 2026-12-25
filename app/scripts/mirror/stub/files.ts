@@ -115,7 +115,7 @@ export const Diffs = {
   async commits(_server: string, _folder: string, _base: string | null): Promise<CommitList> { await wait(5); return { commits: invented.commits.map((c) => ({ sha: c.sha, subject: c.subject, at: Date.parse(c.committedAt) })), more: false }; },
   async refs(_server: string, _folder: string, query: string): Promise<RefRow[]> { await wait(5); const has = (n: string) => n.toLowerCase().includes(query.trim().toLowerCase()); const remote = invented.refs.filter((r) => r.remote); return [...invented.refs.filter((r) => !r.remote && r.name !== invented.branch && has(r.name)).map((r) => ({ name: r.name, remote: remote.find((x) => x.name === "origin/" + r.name)?.name ?? null, remoteOnly: false })), ...remote.filter((r) => has(r.name) && !invented.refs.some((x) => !x.remote && "origin/" + x.name === r.name)).map((r) => ({ name: r.name, remote: null, remoteOnly: true }))]; },
 };
-export interface ChatFolderState { path?: string | null; repository?: boolean | null; branch?: string | null; local: boolean; windows: boolean; /** The chat was read: its turns are known. */ ready: boolean; turns: TurnRow[] }
+export interface ChatFolderState { path?: string | null; repository?: boolean | null; branch?: string | null; local: boolean; windows: boolean; ready: boolean; turns: TurnRow[] }
 export class ChatFolder {
   #listeners = new Set<() => void>();
   constructor(readonly server: string, readonly thread: string | null, readonly project: string | null) {}

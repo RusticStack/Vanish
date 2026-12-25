@@ -20,7 +20,6 @@ export function aloneChat(chat: () => ChatRef | null) {
   return computed(() => lone()?.state() ?? null);
 }
 
-/** Whether messages can be written to a chat. */
 export function takesMessages(chat: ChatRef) {
   const source = new ChatAlone(chat.server, chat.thread);
   const alone = source.now();

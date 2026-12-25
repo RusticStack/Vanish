@@ -1,4 +1,4 @@
-// The pages whose settings the servers keep.
+// The pages whose settings the servers keep, all or most of them.
 import { page, type Choice } from "./types";
 
 const permissions: readonly Choice[] = [

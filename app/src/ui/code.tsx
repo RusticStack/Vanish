@@ -3,7 +3,6 @@ import { TextView } from "nsh/base";
 import { Button } from "./button";
 import { cx } from "./cx";
 
-/** Highlighted code with its language and a copy button. */
 export function CodeBlock(props: { code: string; language?: string; title?: string; class?: string }) {
   const copied = signal(false);
   let timer: number | null = null;

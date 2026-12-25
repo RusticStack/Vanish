@@ -1,4 +1,4 @@
-// "Applying settings for [All projects] on [All servers]": whose settings the page shows.
+// "Applying settings for [All projects] across [All servers]": whose settings the page shows.
 import { Text, View } from "nsh";
 import { client, type Project } from "../../shell/api";
 import { Select } from "../../ui";

@@ -39,7 +39,6 @@ export interface SidebarData {
   project(key: string): SidebarProject | undefined;
   /** Asks for the picture of a project whose `pictureOpen` is set; `projects` follows. */
   lookForPicture(project: string): void;
-  /** The picture of a project did not load. */
   pictureFailed(project: string): void;
   setOptions(options: SidebarOptions): void;
   /** Null when all of them are gone. */

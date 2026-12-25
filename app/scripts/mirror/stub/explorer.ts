@@ -117,19 +117,15 @@ export class OpenFile {
   }
   #cells: NotebookCell[] = [];
   #notebook(text: string): NotebookSize | null { try { const all = JSON.parse(text) as { metadata: { language_info: { name: string } }; cells: { cell_type: NotebookCellKind; source: string | string[]; outputs?: { text?: string[]; data?: Record<string, string> }[] }[] }; this.#cells = all.cells.map((cell) => ({ kind: cell.cell_type, source: [cell.source].flat().join(""), outputs: (cell.outputs ?? []).map((output) => (output.data?.["image/png"] ? { image: "data:image/png;base64," + output.data["image/png"] } : { text: (output.text ?? []).join("") })) })); return { language: all.metadata.language_info.name, cells: this.#cells.length }; } catch { return null; } }
-  /** A cell of a notebook, from 0. */
   notebookCell(index: number): NotebookCell | null { return this.#cells[index] ?? null; }
   #table(text: string): TableSize { this.#rows = text.split("\n").filter(Boolean); const by = this.path.endsWith(".tsv") ? "\t" : ","; return { columns: cellsOf(this.#rows[0] ?? "", by), rows: Math.max(0, this.#rows.length - 1), cut: false }; }
   cells(row: number) { return cellsOf(this.#rows[row + 1] ?? "", this.path.endsWith(".tsv") ? "\t" : ","); }
   edit(text: string) { if (text === this.#text) return; this.#text = text; this.#post({ unsaved: text !== this.#base, problem: null }); if (this.#timer !== null) clearTimeout(this.#timer); this.#timer = setTimeout(() => this.save(), 500); }
   save() { if (this.#timer !== null) clearTimeout(this.#timer); this.#timer = null; if (this.#text === this.#base || this.#state.conflict) return; if (this.#text.includes("CONFLICT")) return this.#post({ conflict: true }); if (this.#text.includes("DISK FULL")) return this.#post({ problem: "There is not enough space on the disk." }); this.#write(); }
   #write() { disk(this.folder)[this.path] = { text: this.#text }; this.#base = this.#text; const table = this.#state.kind === "table" ? this.#table(this.#text) : null, notebook = this.#state.kind === "notebook" ? this.#notebook(this.#text) : null; this.#post({ unsaved: false, conflict: false, problem: null, bytes: this.#text.length, table, notebook }); }
-  /** The text without its front matter, for reading. */
   markdown() { const front = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(this.#text); return front ? this.#text.slice(front[0].length) : this.#text; }
-  /** Ticks the box of one task, counted from 0 over the document. */
   toggleTask(index: number, checked: boolean) { let at = -1, fenced = false; const lines = this.#text.split("\n").map((line) => { if (/^\s*(```|~~~)/.test(line)) fenced = !fenced; if (fenced || !/^\s*([-*+]|\d+[.)])\s+\[[ xX]\]\s/.test(line)) return line; at++; return at === index ? line.replace(/\[[ xX]\]/, checked ? "[x]" : "[ ]") : line; }); this.edit(lines.join("\n")); this.#post({ generation: this.#state.generation + 1 }); }
   quote(first: number, last: number): TextQuote { return { text: this.#text.split("\n").slice(first, last + 1).join("\n"), language: /\.([a-z0-9]+)$/i.exec(this.path)?.[1]?.toLowerCase() ?? "text" }; }
-  /** Where lines that were quoted are now, the nearest first. Null: they are gone. */
   relocate(text: string, first: number, last: number): LineSpan | null { const lines = this.#text.split("\n"), want = text.split("\n"), same = (at: number) => at >= 0 && want.every((line, n) => lines[at + n] === line); for (let away = 0; away < lines.length; away++) for (const at of [first - away, first + away]) if (same(at)) return { first: at, last: at + want.length - 1 }; return first < lines.length ? { first, last: Math.min(last, lines.length - 1) } : null; }
   overwrite() { this.#write(); }
   discard() { this.#text = this.#base; this.#post({ unsaved: false, conflict: false, generation: this.#state.generation + 1 }); }
@@ -141,16 +137,13 @@ export class OpenFile {
 
 const inside = (folder: string, path: string) => { const from = folder.replaceAll("\\", "/").toLowerCase() + "/", full = path.replaceAll("\\", "/"); return full.toLowerCase().startsWith(from) ? full.slice(from.length) : full; };
 export const Files = {
-  /** A Mermaid diagram as an image. The error says why there is none. */
   async diagram(source: string): Promise<string> { await wait(5); const names = [...new Set(source.match(/\b[A-Z][a-z]+\b/g))]; if (/\[[^\]]*$/m.test(source)) throw new Error("Parse error on line 2: a node is not closed."); return "data:image/svg+xml;base64," + btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="${names.length * 130}" height="60">${names.map((name, at) => `<rect x="${at * 130 + 1}" y="10" width="100" height="40" rx="6" fill="#161616" stroke="#5c5c5c"/><text x="${at * 130 + 51}" y="35" text-anchor="middle" font-family="Segoe UI" font-size="14" fill="#f5f5f5">${name}</text>`).join("")}</svg>`); },
   async find(_server: string, folder: string, query: string): Promise<FoundPaths> { await wait(5); const all = Object.keys(disk(folder)).flatMap((path) => { const hits = query.trim() ? fuzzy(path, query.trim()) : []; return hits ? [{ path, ignored: ignoredIn(path), hits }] : []; }); return { entries: all.slice(0, 200), more: all.length > 200 }; },
   async findText(_server: string, folder: string, text: string, matchCase: boolean, word: boolean, regex: boolean): Promise<TextFound> { await wait(5); let re: RegExp; try { const body = regex ? text : text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); re = new RegExp(word ? "\\b(?:" + body + ")\\b" : body, matchCase ? "g" : "gi"); } catch { return { hits: [], files: 0, more: false, failure: "Invalid regular expression" }; } const hits: TextHit[] = []; for (const [path, content] of Object.entries(disk(folder))) { if (ignoredIn(path) || !content.text) continue; content.text.split("\n").forEach((line, n) => { const ranges = [...line.matchAll(re)].filter((m) => m[0]).map((m) => ({ start: m.index, end: m.index + m[0].length })); if (ranges.length && hits.length < 500) hits.push({ path, line: n + 1, column: ranges[0]!.start + 1, text: line, ranges }); }); } return { hits, files: new Set(hits.map((hit) => hit.path)).size, more: hits.length >= 500 }; },
   async locate(_server: string, folder: string, path: string, _thread: string | null): Promise<Located | null> { await wait(5); const files = disk(folder), at = inside(folder, path).replace(/^\.\//, "").replace(/\/$/, ""); if (at in files) return { path: at, folder: false }; if (at === "" || at === "." || Object.keys(files).some((file) => file.startsWith(at + "/"))) return { path: at === "." ? "" : at, folder: true }; const near = Object.keys(files).filter((file) => file.endsWith("/" + at)); return near.length === 1 ? { path: near[0]!, folder: false } : null; },
   async picture(server: string, folder: string, path: string): Promise<string> { return Files.url(server, folder, path); },
   async save(_server: string, _folder: string, _path: string, _target: string) { await wait(5); },
-  /** One folder, for the menus of the path above a file. */
   async list(_server: string, folder: string, path: string): Promise<FolderList> { await wait(5); if (path === "deploy") throw new Error("The folder could not be read."); const { folders, leaves } = childrenOf(disk(folder), path ? path + "/" : ""); return { entries: [...folders.map((at) => ({ path: at, name: at.split("/").pop()!, folder: true, ignored: ignoredIn(at) })), ...leaves.map((at) => ({ path: at, name: at.split("/").pop()!, folder: false, ignored: ignoredIn(at) }))], more: false }; },
-  /** An address the app can load an image from. */
   async url(_server: string, folder: string, path: string): Promise<string> { await wait(5); if (path === "assets/harbor.ttf") return "asset:/assets/fonts/Inter-Bold.ttf"; if (path === "assets/horn.wav") return "file:///C:/Windows/Media/Alarm01.wav"; const content = disk(folder)[path]; if (!content?.base64) throw new Error("The file could not be loaded."); return "data:image/png;base64," + content.base64; },
 };
 export const Editors = {
@@ -164,14 +157,10 @@ export interface ArchiveInfo { phase: ArchivePhase; message?: string | null; fil
 export interface ArchiveRow { name: string; path: string; folder: boolean; bytes: number; changed?: string | null }
 export interface ArchiveEntry { text?: string | null; image?: string | null; cut: boolean }
 const packed: Record<string, Content> = { "docs/setup.md": { text: "# Setup\n\nCopy the folder and run `harbor start`.\n" }, "docs/logo.png": invented.files["assets/logo.png"] ?? { bytes: 1 }, "harbor.exe": { bytes: 4_120 }, "notes.txt": { text: "Harbor 1.4\n\n- Tides are read every ten minutes.\n- Moorings show who is late.\n" } };
-/** An archive of a folder on a server. */
 export class ArchiveFile {
   constructor(readonly server: string, readonly folder: string, readonly path: string) {}
-  /** Loads it and reads what is inside, with a password when it asked for one. */
   async open(password: string | null): Promise<ArchiveInfo> { await wait(5); if (this.path.endsWith("private.zip") && password !== "harbor") return { phase: "locked", message: password === null ? "This file requires a password." : "Incorrect password. Try again.", files: 0, bytes: 277 }; if (!(this.path in disk(this.folder))) return { phase: "failed", message: "This is not a readable ZIP archive.", files: 0, bytes: 0 }; return { phase: "ready", files: this.path.endsWith("private.zip") ? 1 : Object.keys(packed).length, bytes: disk(this.folder)[this.path]!.bytes ?? 0 }; }
-  /** What is in a folder of it; the top is an empty path. */
   list(folder: string): ArchiveRow[] { const all = this.path.endsWith("private.zip") ? { "notes.txt": packed["notes.txt"]! } : packed, { folders, leaves } = childrenOf(all, folder ? folder + "/" : ""); const name = (path: string) => path.split("/").pop()!, size = (path: string) => packed[path]!.bytes ?? packed[path]!.text?.length ?? 320; return [...folders.map((path) => ({ name: name(path), path, folder: true, bytes: Object.keys(all).filter((file) => file.startsWith(path + "/")).reduce((sum, file) => sum + size(file), 0), changed: null })), ...leaves.map((path) => ({ name: name(path), path, folder: false, bytes: size(path), changed: "2026-12-20" }))]; }
-  /** A text or a picture inside it. */
   async show(path: string): Promise<ArchiveEntry> { await wait(5); const { text, base64 } = packed[path] ?? {}; if (base64) return { image: "data:image/png;base64," + base64, cut: false }; if (text === undefined) throw new Error("Only UTF-8 text and images can be opened inside an archive."); return { text, cut: false }; }
   dispose() {}
 }
@@ -179,12 +168,9 @@ interface DatabaseTable { name: string; rows: number }
 export interface DatabaseInfo { tables: DatabaseTable[]; bytes: number; page: number }
 interface DatabaseCell { text: string; note: boolean }
 export interface DatabasePage { columns: string[]; rows: DatabaseCell[][] }
-/** An SQLite file of a folder on a server, only to read. */
 export class DatabaseFile {
   constructor(readonly server: string, readonly folder: string, readonly path: string) {}
-  /** Loads it and says what it holds. */
   async open(): Promise<DatabaseInfo> { await wait(5); return { tables: [{ name: "berths", rows: 120 }, { name: "visits", rows: 0 }], bytes: 12_288, page: 50 }; }
-  /** The rows of one page of a table, counted from 0. */
   async page(table: string, page: number): Promise<DatabasePage> { await wait(5); const cell = (text: string, note = false) => ({ text, note }); if (table === "visits") return { columns: ["id", "ship"], rows: [] }; return { columns: ["id", "name", "ship", "plan"], rows: Array.from({ length: Math.min(50, 120 - page * 50) }, (_, n) => { const id = page * 50 + n + 1; return [cell(String(id)), cell("Berth " + id), id % 4 === 0 ? cell("NULL", true) : cell("ship " + (id * 7) % 30), cell("[blob: " + (8 + (id % 5)) + " bytes]", true)]; }) }; }
   dispose() {}
 }

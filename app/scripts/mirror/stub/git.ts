@@ -2,46 +2,33 @@
 import type { ListChange } from "./types";
 import { changes, menu, NO_ORIGIN, notices, question, quickAction, quiet, type Status } from "./git-logic";
 
-/** Where Git works: the folder of a chat, or of the new chat of a project. */
 export interface GitPlace {
   server: string;
-  /** A chat; null for the new chat of a project. */
   thread?: string | null;
   project?: string | null;
-  /** The worktree a new chat shares. */
   worktree?: string | null;
-  /** Another repository than the one the chat works in. */
   folder?: string | null;
 }
 export type GitActionKind = "commit" | "commitPush" | "push" | "pull" | "sync";
-export interface GitAction { kind: GitActionKind; label: string; /** Why it cannot be pressed now. */ reason?: string | null }
+export interface GitAction { kind: GitActionKind; label: string; reason?: string | null }
 export interface GitMenuLine { kind: GitActionKind; label: string; reason?: string | null }
 export interface GitNotice { error: boolean; text: string }
 export interface GitLines { label: string; insertions: number; deletions: number }
-export interface GitChanges { /** "Uncommitted" or "vs main". */ label: string; insertions: number; deletions: number; /** The lines can be told apart by what the files are: `Git.readFiles` has them read. */ byKind: boolean; /** Empty until they were read. */ breakdown: GitLines[] }
-interface GitRunning { text: string; /** The last line a hook wrote. */ output?: string | null; startedAt?: number | null; cancellable: boolean }
+export interface GitChanges { /** "Uncommitted" or "vs main". */ label: string; insertions: number; deletions: number; byKind: boolean; breakdown: GitLines[] }
+interface GitRunning { text: string; output?: string | null; startedAt?: number | null; cancellable: boolean }
 interface GitDone { title: string; description?: string | null }
 export interface CheckoutState {
   folder?: string | null;
-  /** The folder's own name. */
   name: string;
-  /** Its status was read. */
   ready: boolean;
-  /** False once it is known that there is none. */
   repository: boolean;
-  /** Null: no branch is checked out, or not known yet. */
   branch?: string | null;
-  /** The branch the chat last ran on, when the folder is on another one now. */
   movedFrom?: string | null;
   uncommitted: boolean;
-  /** Not a repository itself, but the project has others in it: none is made here. */
   holdsRepositories: boolean;
-  /** Nothing to do yet: a chat that never ran in a clean folder. */
   quiet: boolean;
-  /** The changes are counted, also while it is quiet. */
   counts: boolean;
   initializing: boolean;
-  /** A branch is being checked out. */
   switching: boolean;
   action: GitAction;
   menu: GitMenuLine[];
@@ -53,13 +40,11 @@ export interface CheckoutState {
 }
 export interface GitRun {
   action: GitActionKind;
-  /** Null: written from the changes. */
   message?: string | null;
   newBranch: boolean;
-  /** Only the files chosen in the commit dialog. */
   chosenFiles: boolean;
 }
-export interface GitQuestion { title: string; text: string; go: string; /** Why no new branch can be made for it. */ noBranch?: string | null }
+export interface GitQuestion { title: string; text: string; go: string; noBranch?: string | null }
 interface CommitState {
   name: string; branch?: string | null; isDefault: boolean; loading: boolean; error?: string | null;
   total: number; chosen: number; insertions: number; deletions: number;
@@ -67,44 +52,33 @@ interface CommitState {
 export interface CommitFile { path: string; insertions: number; deletions: number; chosen: boolean }
 interface BranchesState {
   loading: boolean; error?: string | null;
-  /** The line under the list. */
   line?: string | null;
-  /** The name a new branch would get from what is typed. */
   create?: string | null;
-  /** Some cannot be chosen while the agent runs. */
   held: boolean;
 }
 export interface Branch { name: string; badge?: "current" | "worktree" | "remote" | "default" | null; remote: boolean; held: boolean }
-/** What a new chat works on after a branch was picked. */
 export interface PickedBranch { worktreePath?: string | null }
 interface PreviousWorktree { branch?: string | null; path: string }
-interface TrackedRepository { name: string; path: string; /** Where it lies in the project, when the name does not say that. */ place?: string | null }
+interface TrackedRepository { name: string; path: string; place?: string | null }
 export interface WorkspaceState {
   ready: boolean;
-  /** A new chat may choose where it works. */
   offered: boolean;
-  /** The project's own folder is a repository. */
   repository: boolean;
-  /** The branch that is checked out where the chat would work. */
   branch?: string | null;
-  /** Where a chat works that has begun. */
   fixedName?: string | null;
   fixedPath?: string | null;
   previous?: PreviousWorktree | null;
   worktreeByDefault: boolean;
   fromOriginByDefault: boolean;
-  /** What a new worktree starts from unless another branch is chosen. */
   base?: string | null;
   repositories: TrackedRepository[];
-  /** Its repositories are being read. */
   reading: boolean;
 }
-export interface ChatRepository { path: string; name: string; /** Its branch, or what is wrong. */ detail: string; failed: boolean; insertions: number; deletions: number; pinned: boolean }
-interface RepositoriesState { shown: ChatRepository[]; others: TrackedRepository[]; /** Others can be added at all. */ open: boolean; /** There is none yet, and the chat's own folder is no repository either. */ explains: boolean; reading: boolean; /** The chat has a folder of its own with a worktree of each. */ ownFolder: boolean; adding?: string | null; /** Whether there is anything to list. */ offered: boolean }
+export interface ChatRepository { path: string; name: string; detail: string; failed: boolean; insertions: number; deletions: number; pinned: boolean }
+interface RepositoriesState { shown: ChatRepository[]; others: TrackedRepository[]; open: boolean; explains: boolean; reading: boolean; ownFolder: boolean; adding?: string | null; offered: boolean }
 export interface WorktreeCommand { kind: "create" | "remove"; command: string; approved: boolean }
-export interface LeftWorktree { folder: string; path: string; /** Deleting it loses changes. */ uncommitted: boolean }
+export interface LeftWorktree { folder: string; path: string; uncommitted: boolean }
 
-// Invented data
 export interface SampleFile { path: string; insertions: number; deletions: number }
 export interface SampleBranch { name: string; remote: boolean; worktree?: string | null }
 export interface SampleRepository {
@@ -112,15 +86,11 @@ export interface SampleRepository {
   files: SampleFile[]; comparedWith?: string | null; insertions: number; deletions: number; branches: SampleBranch[];
 }
 export interface SampleChat { server: string; thread: string; project: string; worktree?: string | null; branch?: string | null; running: boolean; ran: boolean; updatedAt: number }
-interface SampleProject { server: string; project: string; folder: string; repositories: TrackedRepository[]; worktreeByDefault: boolean; fromOriginByDefault: boolean; /** It holds the chats without a project. */ scratch?: boolean | null; commands: WorktreeCommand[] }
-/** Repositories, chats and projects take the place of those with the same name; what is left out stays. */
+interface SampleProject { server: string; project: string; folder: string; repositories: TrackedRepository[]; worktreeByDefault: boolean; fromOriginByDefault: boolean; scratch?: boolean | null; commands: WorktreeCommand[] }
 export interface GitSample {
   repositories?: SampleRepository[]; chats?: SampleChat[]; projects?: SampleProject[];
-  /** The next command fails with this. */
   fail?: string | null;
-  /** Commands stop at this step until it is taken away with "". */
   pauseAt?: string | null; pauseOutput?: string | null;
-  /** The status stays unread, or cannot be read. */
   unread?: boolean | null; statusError?: string | null; away?: boolean | null;
 }
 
@@ -276,7 +246,6 @@ export class ChatRepositories {
     };
   }
   onChange(listener: (state: RepositoriesState) => void): () => void { return watch(() => this.now(), listener); }
-  /** Shows it with the chat. */
   async add(path: string) { pins.set(this.key, new Set([...(pins.get(this.key) ?? []), path])); post(); }
   remove(path: string) { pins.set(this.key, new Set([...(pins.get(this.key) ?? [])].filter((item) => item !== path))); post(); }
 }
@@ -300,7 +269,6 @@ export const Git = {
     const key = keyOf(place); initializing.add(key); post(); await paused("Initializing", key); initializing.delete(key); const why = taken(); post(); if (why) throw why;
     repositories.set(key, { server: place.server, folder: folderOf(place)!, repository: true, branch: "main", defaultBranch: "main", origin: false, upstream: false, ahead: 0, behind: 0, files: [], insertions: 0, deletions: 0, branches: [{ name: "main", remote: false }] }); post();
   },
-  /** False when it was cancelled. */
   async run(place: GitPlace, run: GitRun): Promise<boolean> {
     const key = keyOf(place), all = statusOf(place)?.files ?? [], files = run.chosenFiles ? chosenOf(place) : all, at = () => repositories.get(key)!, branch = at().branch!;
     sent.push({ command: "run", value: { action: run.action, message: run.message ?? null, newBranch: run.newBranch, files: files.length === all.length ? null : files.map((file) => file.path), branch } });
@@ -327,7 +295,6 @@ export const Git = {
     const added = pins.get(a!); pins.delete(a!); if (added) { pins.set(b!, added); post(); }
   },
   cancel(place: GitPlace): void { canceled.add(keyOf(place)); },
-  /** Has everything on screen looked at again, when the user comes back to the window. */
   lookAgain(): void { sent.push({ command: "lookAgain", value: null }); },
   refresh(place: GitPlace): void { sent.push({ command: "refresh", value: folderOf(place) }); },
   /** Reads which files changed, for the summary by kind of file. Here they are always known. */
@@ -345,14 +312,12 @@ export const Git = {
     return pick(place, name, picked.remote, false);
   },
   async createBranch(place: GitPlace, name: string): Promise<PickedBranch> { sent.push({ command: "createBranch", value: { name, folder: folderOf(place) } }); return pick(place, name, false, true); },
-  /** Puts the chat's folder back on the branch the chat last ran on. */
   async restoreBranch(place: GitPlace): Promise<void> { await pick(place, chatOf(place)!.branch!, false, false); },
   async layoutCommands(server: string, project: string): Promise<WorktreeCommand[]> { return projects.get(server + "/" + project)?.commands ?? []; },
   async approveLayoutCommands(server: string, project: string, commands: WorktreeCommand[]): Promise<void> {
     sent.push({ command: "approve", value: commands }); const why = taken(); if (why) throw why;
     const at = projects.get(server + "/" + project)!; projects.set(server + "/" + project, { ...at, commands: at.commands.map((item) => ({ ...item, approved: true })) });
   },
-  /** The worktree that no chat uses once this one is gone. */
   async leftWorktree(server: string, thread: string): Promise<LeftWorktree | null> {
     const chat = chats.get(server + "/" + thread); if (!chat?.worktree) return null;
     return [...chats.values()].some((item) => item !== chat && samePath(item.worktree, chat.worktree)) ? null : { folder: nameOf(chat.worktree), path: chat.worktree, uncommitted: (repositories.get(server + "/" + chat.worktree)?.files.length ?? 0) > 0 };
@@ -366,6 +331,5 @@ export const Git = {
     if (next.unread != null) unread = next.unread; if (next.away != null) away = next.away; if (next.statusError !== undefined) statusError = next.statusError || null;
     post();
   },
-  /** The commands that went out since the last call, as JSON. Only with invented data. */
   sent(): string { return JSON.stringify(sent.splice(0)); },
 };

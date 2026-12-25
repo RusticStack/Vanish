@@ -212,7 +212,6 @@ export const keepSurface = (id: string) =>
       : state,
   );
 
-/** Puts a tab at another place in the row. */
 export const moveSurface = (id: string, to: number) =>
   here((state) => {
     const surface = state.surfaces.find((item) => item.id === id);

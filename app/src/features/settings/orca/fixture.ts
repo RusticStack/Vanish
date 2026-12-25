@@ -1,5 +1,4 @@
-// An invented Orca, for tests and pictures and until the server's import is wired in. No folder of
-// anybody is read.
+// An invented Orca, for tests and pictures. No folder of anybody is read.
 import { signal, untracked } from "nsh";
 import type { Provider } from "../../../shell/api";
 import type { OrcaChat, OrcaChoices, OrcaData, OrcaOutcome, OrcaProject, OrcaReport, OrcaScan } from "./data";

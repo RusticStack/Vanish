@@ -14,8 +14,6 @@ export interface Target {
   projectId: string | null;
 }
 
-// Models
-
 interface OptionChoice {
   id: string;
   label: string;
@@ -81,8 +79,6 @@ export interface ContextUse {
   maxTokens: number | null;
 }
 
-// The turn and what waits behind it
-
 type TurnPhase = "idle" | "starting" | "running" | "stopping";
 
 export interface Turn {
@@ -128,8 +124,6 @@ export interface Notice {
   actions: readonly { id: string; label: string }[];
   dismissible: boolean;
 }
-
-// What the agent asks
 
 export type ApprovalDecision = "accept" | "acceptForSession" | "acceptAlways" | "decline" | "cancel";
 
@@ -248,8 +242,6 @@ export interface AgentRequest {
 /** Answers by question id. A question left out was not answered. */
 export type Answers = Record<string, string | readonly string[]>;
 
-// What is written
-
 export interface Attachment {
   id: string;
   name: string;
@@ -361,9 +353,8 @@ export interface Reach {
   remote: boolean;
 }
 
-/** Everything the composer needs of one target. Reads are signals; a command rejects with the
- *  text to show. */
-/** The composer of one chat, or of a new one, with the files of its next message. */
+/** Everything the composer needs of one target, with the files of its next message. Reads are
+ *  signals; a command rejects with the text to show. */
 export interface Composing extends Files {
   /** False while the server cannot be reached. */
   connected(): boolean;

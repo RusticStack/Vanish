@@ -1,6 +1,5 @@
 // The computers this app works with: this one, the owner's others over Tailscale, and servers over
-// SSH. Shapes follow vanish-ssh (TunnelState, DiscoveredHost, Probe, PasswordPrompt) and the
-// client's connection state. Times are epoch milliseconds.
+// SSH. Times are epoch milliseconds.
 
 /** "wsl" is a distribution on this computer. */
 type MachineKind = "local" | "tailscale" | "ssh" | "wsl";

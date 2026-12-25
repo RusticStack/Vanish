@@ -1,4 +1,3 @@
-// Everything about one account.
 import { computed, Text, View } from "nsh";
 import { confirm, findProject } from "../../../shell/api";
 import { Button, Icon, Select, SettingsRow, Spinner, Switch } from "../../../ui";

@@ -20,6 +20,6 @@ export const popupSurface = "rounded-lg border border-border bg-popover text-pop
 /** What popups keep from the edges of the window: without it NSH lets them touch these, whatever `setSnapToWindowMargin` says. */
 export const popupMargin = 8;
 
-/** How popups come and go: 180 ms in, fade and a 4 px rise. */
+/** How popups come and go: a fade and a small rise. */
 export const popupTransition = "transition duration-150 motion-reduce:transition-none";
 export const popupFrom = "opacity-0 translate-y-1";

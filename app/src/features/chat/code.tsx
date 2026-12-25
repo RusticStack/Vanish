@@ -46,7 +46,6 @@ interface Choice {
 
 const frontmatter = /^---\n[\s\S]*?\n---\n/;
 
-/** The language of a block: its mark, or its name where it has none. */
 function Language(props: { name: string }) {
   return (
     <View class="min-w-0 flex-1 flex-row items-center">

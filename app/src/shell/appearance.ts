@@ -51,7 +51,7 @@ function contrastColors(percent: number): Record<string, string> {
 
 const family = (name: string, fallback: string) => (name ? `'${name.replaceAll("'", "")}', ${fallback}` : fallback);
 
-/** Applies the two settings while the caller lives. */
+/** Applies the contrast and the fonts while the caller lives. */
 export function useAppearance() {
   const contrast = computed(() => setting("appearanceContrast"));
   const sans = computed(() => setting("fontFamilySans"));

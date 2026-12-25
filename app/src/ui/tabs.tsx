@@ -14,7 +14,6 @@ interface TabOption {
   disabled?: boolean;
 }
 
-/** Switches what one area shows. */
 export function Tabs(props: {
   tabs: readonly TabOption[];
   value: string;
@@ -71,7 +70,6 @@ export function DocumentTabs(props: {
   onKeep?: (id: string) => void;
   /** Tabs can be dragged to another place in the row. */
   onMove?: (id: string, to: number) => void;
-  /** The menu of a tab. */
   menu?: (id: string) => readonly MenuEntry[];
 }) {
   let strip: ScrollRef | undefined;

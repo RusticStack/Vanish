@@ -1,5 +1,5 @@
-// Invented accounts, for tests and pictures and until the server's answers are wired in. Nothing
-// here reads the computer. Sign-ins and downloads run on short timers.
+// Invented accounts, for tests and pictures. Nothing here reads the computer. Sign-ins and
+// downloads run on short timers.
 import { signal, untracked, type Signal } from "nsh";
 import type { Provider } from "../../../shell/api";
 import type {
@@ -131,7 +131,6 @@ function interaction(provider: Provider, method: string | null): AuthInteraction
   return { type: "browser", id: "link", url: "https://accounts.google.com/o/oauth2/v2/auth?state=example", accepts: null };
 }
 
-/** Some commands refuse, as a server would. */
 const refuse = (message: string) => Promise.reject(new Error(message));
 
 export function fixtureAccounts(scenario: AccountsScenario = "content"): AccountsData {

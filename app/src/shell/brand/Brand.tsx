@@ -17,7 +17,7 @@ function drawMark(cx: CanvasRenderingContext2D) {
   }
 }
 
-// The word sits 34 units right of the mark's left edge, its baseline 25 units down.
+// From the mark's left edge and its top, in its units.
 const WORD_X = 34;
 const WORD_BASELINE = 25;
 

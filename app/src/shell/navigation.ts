@@ -10,7 +10,6 @@ export const settingsPages = [
   "projects", "source-control", "worktrees",
   "connections", "orca",
   "maintenance", "labs", "about", "archive",
-  // Reached from Maintenance and About, not from the list.
   "diagnostics", "licenses",
 ] as const;
 export type SettingsPage = (typeof settingsPages)[number];

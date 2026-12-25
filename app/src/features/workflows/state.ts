@@ -33,7 +33,7 @@ export const shown = signal<Shown | null>(null);
 /** The run of the shown question lies over it. */
 export const runOpen = signal(false);
 
-/** The list of the page while it is mounted, for the bar above it. */
+/** The list of the page while it is mounted: it is told what was answered. */
 export const list = signal<RunList | null>(null);
 
 export function pickServer(key: string) {

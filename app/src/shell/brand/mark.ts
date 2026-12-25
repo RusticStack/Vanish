@@ -1,4 +1,4 @@
-// The Vanish mark (confirmed by the user): its shape, its colors and the geometry the
+// The Vanish mark: its shape, its colors and the geometry the
 // intro breaks it apart with. `scripts/icon.mjs` reads the object below as JSON to
 // make the app icon, so keep it JSON.
 export const mark = {

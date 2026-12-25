@@ -114,7 +114,6 @@ export interface ChatFailure {
   verifyUrl?: string | null;
   retryRun?: string | null;
 }
-/** The script of an agent's workflow. */
 export interface ChatScript { id: string; text: string; modelSwitch: string | null; fresh: boolean }
 
 interface ChatTakenBack { text: string; parts: string[]; kept: string[] }
@@ -169,9 +168,7 @@ export interface ChatFold {
   open: boolean;
   agents: number;
 }
-/** A provider that has not answered yet. */
 interface ChatStarting { label: string; provider?: Provider | null }
-/** An account and its model, as one side of a handoff. */
 export interface ChatModel { provider?: Provider | null; name: string; hint: string }
 export interface ChatNamed { label: string; detail: string | null; path: string | null; provider: "claude" | "codex" | "antigravity" | null }
 export interface ChatHandoff { from: ChatModel[]; to: ChatModel }
@@ -522,7 +519,6 @@ export interface ChatRest {
   at?: number | null;
 }
 
-// --- stand-ins: enough of the timeline to look at the screen, not its rules ---
 type Json = Record<string, any>;
 type Listen<T> = (value: T) => void;
 

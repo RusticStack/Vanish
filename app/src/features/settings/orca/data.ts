@@ -1,5 +1,5 @@
 // Moving over from Orca, and without it from Claude Code and Codex themselves. Shapes follow
-// vanish-orca (`wire.rs`, `apply.rs`): what a scan found, what the owner chose, and what became of
+// vanish-contracts (`orca.rs`): what a scan found, what the owner chose, and what became of
 // each item. No path of a login file and no secret is in here.
 import type { Provider } from "../../../shell/api";
 

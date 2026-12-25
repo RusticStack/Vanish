@@ -2,7 +2,6 @@ import { Text, View, type JSX, type ViewRef } from "nsh";
 import { cx } from "./cx";
 import { onPhone, phone } from "./form";
 
-/** A titled box of settings rows. */
 export function SettingsGroup(props: { title?: string; description?: string; actions?: JSX.Element; children: JSX.Element }) {
   return (
     <View class="gap-3">
@@ -47,7 +46,6 @@ export function SettingsRow(props: {
         props.highlighted && "bg-primary/16",
       )}
     >
-      {/* A wide control moves under the text where the row is narrow. */}
       <View class="flex-row flex-wrap items-center gap-x-4 gap-y-2">
         <View class="min-w-40 flex-1 gap-0.5">
           <View class="min-h-6 flex-row items-center gap-1.5">

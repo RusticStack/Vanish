@@ -50,7 +50,7 @@ const allowed = signal<ReadonlySet<string>>(new Set());
 const resetsLeft = signal(2);
 const table = signal<readonly UsagePrice[]>([{ model: "gpt-6-mini", countsAs: "", input: "0.4", output: "1.6", cacheRead: "0.04", cacheWrite: "" }]);
 
-/** How busy a period was: weeks have weekends, and some days nothing happens. */
+/** How busy a period was: weeks have weekends, days have nights. */
 function busy(at: number, shift: number, hourly: boolean): number {
   if (hourly) return Math.max(0, Math.sin(((at + shift) / 24) * Math.PI * 2 - 1.2)) * 0.12 + (at > 18 ? 0.04 : 0);
   const day = (at + shift) % 7;
@@ -231,7 +231,7 @@ export const invented: UsageData = {
     return "Reset applied. Your windows have cleared.";
   },
   prices: () => table(),
-  // The rules are Rust's; one of them is enough to see how a problem looks.
+  // The rules are Rust's; some of them are enough to see how a problem looks.
   priceProblems: (rows) =>
     rows.flatMap((row, index): UsagePriceProblem[] => {
       const typed = Object.values(row).some((text: string) => text.trim() !== "");

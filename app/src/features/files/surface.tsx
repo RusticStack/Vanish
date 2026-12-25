@@ -27,7 +27,6 @@ export function FileSurface(props: {
   dialog?: boolean;
   onOpen: (path: string, how: { preview: boolean; focus: boolean } & FilePlace) => void;
   onFolder: (path: string) => void;
-  /** The file was changed. */
   onEdit: () => void;
   control?: (control: FileSurfaceControl) => void;
 }) {

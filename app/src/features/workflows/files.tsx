@@ -101,7 +101,6 @@ function NewFile(props: { onCreate: (name: string) => void }) {
   );
 }
 
-/** The files of one server. */
 export function Files(props: { server: string; list: RunList; grouped?: boolean }) {
   const server = untracked(() => props.server);
   const here = folder(server, untracked(() => props.list));
@@ -335,7 +334,6 @@ function Editing(props: { folder: Folder; list: RunList; name: string }) {
   );
 }
 
-/** One file, once the folder was read. */
 export function File(props: { server: string; list: RunList; name: string }) {
   const here = folder(untracked(() => props.server), untracked(() => props.list));
   return (

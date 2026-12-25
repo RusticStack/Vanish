@@ -26,7 +26,7 @@ export function ShortcutInput(props: {
         focusRing,
         props.class,
       )}
-      // Ctrl is saved as the key that is Cmd on a Mac, so that a shortcut works on every computer.
+      // The defaults and the servers call Ctrl "mod".
       onChange={(event) => props.onChange(event.value.replace(/\bctrl\b/, "mod"))}
       onFocus={() => props.onFocus?.()}
       onBlur={() => props.onBlur?.()}

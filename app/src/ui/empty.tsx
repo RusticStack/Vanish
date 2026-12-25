@@ -2,7 +2,6 @@ import { Text, View, type JSX } from "nsh";
 import { cx } from "./cx";
 import { Icon, type IconName } from "./icon";
 
-/** What an area says when it has nothing to show, and what to do about it. */
 export function EmptyState(props: { title: string; description?: string; icon?: IconName; actions?: JSX.Element; class?: string }) {
   return (
     <View class={cx("flex-1 items-center justify-center gap-3 p-6", props.class)}>

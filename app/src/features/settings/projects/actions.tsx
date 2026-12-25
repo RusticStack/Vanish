@@ -151,7 +151,6 @@ function ActionForm(props: ActionDialogProps & { first: ActionDraft }) {
   );
 }
 
-/** Makes or changes one action. */
 export function ActionDialog(props: ActionDialogProps) {
   const list = projectValue(settingsData().ProjectActions, () => ({ server: props.server, project: props.project }));
   const first = () => (props.id === null ? (props.draft ?? empty) : list()?.rows.find((row) => row.id === props.id));

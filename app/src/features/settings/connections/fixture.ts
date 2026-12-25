@@ -1,4 +1,4 @@
-// Invented computers and servers, for tests and pictures and until the client's are wired in.
+// Invented computers and servers, for tests and pictures.
 // Nothing here reads the ssh config, starts ssh or asks Tailscale.
 import { signal, untracked } from "nsh";
 import type { ConnectionsData, DiscoveredHost, LoadBalancing, Machine, Probe, SshPrompt, SshTarget, TailscaleState } from "./data";

@@ -119,7 +119,6 @@ export async function openOutside(view: ChatView, asset: Asset) {
   if (!(await openUrl(url)).opened) throw new Error("The browser could not be started.");
 }
 
-/** The name of its file. */
 function fileName(asset: Asset) {
   if (/\.\w{2,5}$/.test(asset.name)) return asset.name;
   const last = isWebPage.test(asset.at) ? decoded(asset.at.replace(/[?#].*$/, "").split("/").at(-1)!) : "";
@@ -147,14 +146,12 @@ export async function addToChat(view: ChatView, asset: Asset) {
   else await view.feed.attach(asset.kind, asset.at, asset.index ?? null, asset.name || (asset.media ? "Media" : "image.png"));
 }
 
-/** Puts the picture itself on the clipboard. */
 async function copyPicture(view: ChatView, asset: Asset) {
   const source = () => (asset.kind === "web" ? load(asset).then((bytes) => ChatFeed.pictureOf(bytes)) : view.feed.picture(asset.kind, asset.at, asset.index ?? null));
   await Clipboard.writeImage(await source());
   toast({ type: "success", title: "Image copied" });
 }
 
-/** What a right click on a picture or video offers. */
 export function mediaMenu(view: ChatView, asset: Asset): MenuEntry[] {
   const what = asset.media ?? "image";
   const inside = asset.kind === "file" ? relativePath(view.chat, asset.at) : null;

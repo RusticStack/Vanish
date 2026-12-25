@@ -21,7 +21,6 @@ const guess = (machine: Machine): MachineIcon => ({ local: "desktop", tailscale:
 
 export const machineIcon = (machine: Machine): IconName => machineIcons[machine.icon ?? machine.seenAs ?? guess(machine)].icon;
 
-/** The line "Icon" of a computer's menu. */
 export function iconEntry(machine: Machine, data: ConnectionsData): MenuEntry {
   const found = machine.seenAs ?? guess(machine);
   return {

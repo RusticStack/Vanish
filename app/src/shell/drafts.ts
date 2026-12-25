@@ -128,7 +128,7 @@ async function save() {
   ).catch((error) => console.warn("a draft could not be saved", error));
 }
 
-/** Writes what is not yet written: before the app quits. */
+/** Writes what is not yet written. */
 export const flushDrafts = save;
 
 function entry(key: string) {

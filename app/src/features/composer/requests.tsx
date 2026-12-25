@@ -23,7 +23,6 @@ function RequestBody(props: RequestCardProps): JSX.Element {
 const kindName = (request: AgentRequest) =>
   request.approval?.title ?? (request.question ? "Question" : request.plan ? "Plan" : request.secret ? "Secret request" : "Move request");
 
-/** Every request that waits, one at a time. */
 export function Requests(props: {
   data: Composing;
   state: ComposerState;

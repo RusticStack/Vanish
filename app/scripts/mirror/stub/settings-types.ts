@@ -25,7 +25,7 @@ export interface FontsModule { installed(): Promise<InstalledFont[]> }
 
 interface ModelValue { id: string; label: string }
 interface ModelOption { id: string; label: string; toggle: boolean; choices: ModelValue[]; defaultValue?: string | null }
-export interface ModelChoice { instanceId: string; account: string; model: string; name: string; options: ModelOption[]; /** It can write titles and commit messages. */ writes: boolean; problem?: string | null }
+export interface ModelChoice { instanceId: string; account: string; model: string; name: string; options: ModelOption[]; writes: boolean; problem?: string | null }
 export interface ModelChoicesModule {
   now(server: string): ModelChoice[];
   onChange(server: string, listener: (models: ModelChoice[]) => void): () => void;
@@ -64,7 +64,6 @@ export interface SettingsFileModule {
   open(server: string): Promise<void>;
 }
 
-// MCP servers, with the texts to show.
 type McpGroup = "signedIn" | "needsSignIn" | "other";
 export type McpTone = "ready" | "muted" | "warning" | "error";
 interface McpNote { label: string; detail: string; tone: McpTone }
@@ -74,13 +73,10 @@ export interface FoundServer { name: string; address?: string | null; command: b
 export interface McpFailure { key: string; name: string; agent: string; project?: string | null; chat?: string | null; needsSignIn: boolean; origin: "server" | "project" | "agent"; removable: boolean }
 interface ToolApproval { key: string; tool: string; project: string; agent: string }
 export interface McpState {
-  /** Null while the server looks at them for the first time. */
   servers?: McpServerRow[] | null;
-  /** The ones of the project asked for, and no other. */
   own: McpServerRow[];
   checking: boolean;
   error?: string | null;
-  /** Why the sign-ins are not used, while the gateway is off. */
   gatewayOff?: string | null;
   found?: FoundServer[] | null;
   foundError?: string | null;
@@ -108,14 +104,11 @@ export interface McpModule {
   revoke(server: string, approvals: string[]): Promise<void>;
 }
 
-// Prompts that run on a schedule or when another program calls.
 export type TaskRunState = "never" | "queued" | "running" | "succeeded" | "failed";
 interface TaskChat { thread: string; title: string }
 export interface TaskRow {
   id: string; title: string; prompt: string; enabled: boolean; project: string; projectTitle: string;
-  /** "Weekdays at 09:30". */
   schedule: string; webhook: boolean; next?: number | null; run: TaskRunState; error?: string | null; chat?: TaskChat | null; madeIn?: TaskChat | null;
-  /** The address other programs call, once the task is saved. */
   address?: string | null; addressNote?: string | null;
 }
 export interface TaskList { tasks: TaskRow[]; zone?: string | null; error?: string | null }
@@ -143,7 +136,6 @@ interface DeliveryDetail { label: string; tone: DeliveryTone; method: string; at
 export interface TasksModule {
   now(server: string): TaskList | null;
   onChange(server: string, listener: (list: TaskList | null) => void): () => void;
-  /** The form for a saved task, or for a new one in the project. */
   draft(server: string, id: string | null, project: string | null): TaskDraft | null;
   problem(server: string, draft: TaskDraft): TaskProblem | null;
   save(server: string, draft: TaskDraft): Promise<void>;
@@ -155,52 +147,43 @@ export interface TasksModule {
   delivery(server: string, id: string, delivery: string): Promise<DeliveryDetail>;
 }
 
-// What a server's processes use, which version it is and where its log is.
 export interface ProcessRow { key: string; pid: number; depth: number; name: string; command: string; kind: string; cpu: number; memory: number; read: number; write: number; children: boolean; canStop: boolean }
 export interface ProcessView { cpu: number; memory: number; read: number; write: number; serverPid: number; error?: string | null; rows: ProcessRow[] }
 export interface UseBucket { at: number; cpu: number; peak: number; read: number; write: number }
 interface UseRow { key: string; pid: number; name: string; command: string; kind: string; cpuSeconds: number; peakCpu: number; peakMemory: number; read: number; write: number }
 export interface UseHistory { at: number; error?: string | null; buckets: UseBucket[]; rows: UseRow[] }
 export interface ServerDiagnosticsModule {
-  /** Measured only while somebody listens. */
   now(server: string): ProcessView | null;
   onChange(server: string, listener: (view: ProcessView | null) => void): () => void;
-  /** Resolves to a text when the process had ended before. */
   stop(server: string, key: string, force: boolean): Promise<string | null>;
   history(server: string, minutes: number): Promise<UseHistory>;
   openLogs(server: string): Promise<void>;
 }
-interface ServerFacts { version: string; /** Such as "Windows x64". */ system: string; /** The folder of its log, on that server. */ logs: string }
+interface ServerFacts { version: string; system: string; logs: string }
 export interface ServerInfoModule {
   now(server: string): ServerFacts | null;
   onChange(server: string, listener: (facts: ServerFacts | null) => void): () => void;
   service(server: string): Promise<ServerService>;
   setService(server: string, enabled: boolean): Promise<ServerService>;
 }
-export interface ServerService { state: "unavailable" | "off" | "on" | "broken"; /** Why this computer cannot do it, or what helps. */ problem?: string | null }
+export interface ServerService { state: "unavailable" | "off" | "on" | "broken"; problem?: string | null }
 
-// A project's name and mark, the folders that belong to it, and its actions.
 type MarkKind = "lucide" | "emoji" | "monogram";
 interface ChosenMark { kind: MarkKind; value: string; color?: string | null }
-export interface ProjectInfo { title: string; path: string; mark?: ChosenMark | null; /** A picture file in the project, when one was chosen. */ file?: string | null; /** The address of the picture that shows. */ picture?: string | null; pinned: boolean; archived: boolean; threads: number }
-/** One of the folders a project is in. The same repository can be a project on several servers. */
-export interface ProjectCheckout { server: string; project: string; path: string; /** What a grouping rule names it by. */ checkout: string; threads: number }
-/** A project as the sidebar shows it: one entry for all its checkouts. */
-interface ProjectGroup { title: string; pinned: boolean; archived: boolean; /** The one that stands for them comes first. */ checkouts: ProjectCheckout[] }
-export interface ProjectFolder { path: string; /** Short, below the project's own folder. */ shown: string; name: string; state: "git" | "plain" | "missing"; /** Found inside the project: there as long as it is on the disk. */ fixed: boolean; /** Named in the project's workspace file, not added yet. */ offered: boolean }
+export interface ProjectInfo { title: string; path: string; mark?: ChosenMark | null; file?: string | null; picture?: string | null; pinned: boolean; archived: boolean; threads: number }
+export interface ProjectCheckout { server: string; project: string; path: string; checkout: string; threads: number }
+interface ProjectGroup { title: string; pinned: boolean; archived: boolean; checkouts: ProjectCheckout[] }
+export interface ProjectFolder { path: string; shown: string; name: string; state: "git" | "plain" | "missing"; fixed: boolean; offered: boolean }
 export interface LayoutCommand { kind: "create" | "remove"; title: string; about: string; command: string; approved: boolean }
 export interface PictureFile { path: string; name: string }
 interface FolderChoices { folders: { name: string; path: string }[]; up?: string | null; missing: boolean }
 export interface ProjectDetailsModule {
   now(server: string, project: string): ProjectInfo | null;
   onChange(server: string, project: string, listener: (details: ProjectInfo | null) => void): () => void;
-  /** The project with all its checkouts, by the grouping of the sidebar. */
   group(server: string, project: string, all: SidebarGrouping, rules: SidebarGroupingRule[]): ProjectGroup | null;
   rename(server: string, project: string, title: string): Promise<void>;
-  /** Null: the picture the project brings along, or its letters. */
   setMark(server: string, project: string, mark: ChosenMark | null): Promise<void>;
   setPicture(server: string, project: string, path: string): Promise<void>;
-  /** What is wrong with typed letters or a typed emoji. */
   markProblem(kind: MarkKind, value: string): string | null;
   pictures(server: string, project: string, query: string): Promise<PictureFile[]>;
   setPinned(server: string, project: string, pinned: boolean): Promise<void>;
@@ -209,32 +192,27 @@ export interface ProjectDetailsModule {
   folders(server: string, project: string): Promise<ProjectFolder[]>;
   addFolder(server: string, project: string, path: string): Promise<ProjectFolder[]>;
   removeFolder(server: string, project: string, path: string): Promise<ProjectFolder[]>;
-  /** The folder that holds the project's own one, with a separator at its end. */
   beside(server: string, project: string): string;
   browse(server: string, path: string): Promise<FolderChoices>;
   layout(server: string, project: string): Promise<LayoutCommand[]>;
-  /** Sends the text on screen, so that a command that changed since is not approved unseen. */
   approve(server: string, project: string, kind: "create" | "remove", command: string, approved: boolean): Promise<LayoutCommand[]>;
 }
 export type ActionIcon = "play" | "test" | "lint" | "configure" | "build" | "debug";
 export interface ActionDraft { name: string; command: string; icon: ActionIcon; keys: string; onWorktree: boolean; waits: boolean; onSettle: boolean; stopOnSettle: boolean; preview: string; openPreview: boolean }
 export interface ActionRow extends ActionDraft { id: string }
-export interface ActionList { rows: ActionRow[]; /** The project has a list of its own instead of the default one. */ own: boolean; /** Declared in the project's file and not in the list. */ declared: ActionRow[]; fileProblem?: string | null }
+export interface ActionList { rows: ActionRow[]; own: boolean; declared: ActionRow[]; fileProblem?: string | null }
 export type ActionField = "name" | "command" | "preview" | "keys";
 export interface ProjectActionsModule {
   now(server: string, project: string | null): ActionList | null;
   onChange(server: string, project: string | null, listener: (list: ActionList | null) => void): () => void;
   problem(draft: ActionDraft): { field: ActionField; text: string } | null;
-  /** `id` null makes a new one. */
   save(server: string, project: string | null, id: string | null, draft: ActionDraft): Promise<void>;
   remove(server: string, project: string | null, id: string): Promise<void>;
-  /** The project uses the default list again. */
   reset(server: string, project: string): Promise<void>;
 }
 
-// Archived threads, in the order the page shows them.
-export interface ArchivedRow { key: string; server: string; /** Null: the heading of a project. */ thread?: string | null; title: string; /** The server, when there are several. */ place?: string | null; mark?: ChosenMark | null; picture?: string | null; archivedAt: number; createdAt: number; /** The last one of its project. */ last: boolean }
-export interface ArchiveView { rows: ArchivedRow[]; /** How many there are without the search. */ total: number; loading: boolean; /** Servers whose list did not come, and why. */ problems: string[] }
+export interface ArchivedRow { key: string; server: string; thread?: string | null; title: string; place?: string | null; mark?: ChosenMark | null; picture?: string | null; archivedAt: number; createdAt: number; last: boolean }
+export interface ArchiveView { rows: ArchivedRow[]; total: number; loading: boolean; problems: string[] }
 export interface ArchiveModule {
   onChange(scope: SettingsScope, query: string, listener: (view: ArchiveView) => void): () => void;
   retry(): void;
@@ -242,7 +220,6 @@ export interface ArchiveModule {
   remove(server: string, thread: string): Promise<void>;
 }
 
-// The notices of what Vanish is built from. They are part of the app.
-export interface LicenseRow { key: string; name: string; version: string; license: string; url: string; /** "App", "Server" or both. */ parts: string }
+export interface LicenseRow { key: string; name: string; version: string; license: string; url: string; parts: string }
 interface LicenseList { rows: LicenseRow[]; total: number }
 export interface LicensesModule { find(query: string): LicenseList; text(key: string): string }

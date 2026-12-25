@@ -92,12 +92,10 @@ export function Input(props: InputProps) {
   );
 }
 
-/** A field with the search icon. */
 export function SearchInput(props: Omit<InputProps, "icon">) {
   return <Input {...props} icon="search" />;
 }
 
-/** A caption above a control, with help or error text below it. */
 export function Field(props: { label: string; help?: string; error?: string; children?: JSX.Element; class?: string }) {
   return (
     <View class={cx("gap-1.5", props.class)}>

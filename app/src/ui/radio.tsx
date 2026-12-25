@@ -10,7 +10,6 @@ interface RadioOption {
   disabled?: boolean;
 }
 
-/** One choice of a few, all in view. */
 export function RadioGroup(props: {
   options: readonly RadioOption[];
   value: string;

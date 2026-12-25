@@ -326,7 +326,6 @@ export function UsageMeter(props: { data: Composing; words: boolean }) {
   );
 }
 
-/** The round button at the end: send, queue, steer, save, or go on. */
 export function RoundButton(props: {
   icon: IconName;
   label: string;

@@ -180,7 +180,6 @@ const allowOptions = [
   { decision: "cancel", label: "Decline and stop", warning: null },
 ] as const;
 
-/** Everything an agent can ask, for the pictures and tests. */
 const asks = {
   command: (chat: ChatRef): AgentRequest => ({
     ...none,
@@ -314,7 +313,6 @@ interface FixtureComposing extends Composing {
     compaction: Signal<number | null>;
     attachments: Signal<readonly Attachment[]>;
   };
-  /** The next command fails with this text; `away`: because the computer goes away. */
   failNext(text: string, away?: boolean): void;
 }
 

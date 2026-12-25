@@ -1,13 +1,13 @@
 # Building a screen
 
-Each screen belongs to one folder, `src/features/<name>/`. Change only that folder, and several people or agents can work at once. A feature never imports another feature; what it needs from the app comes from two places: `../../ui` (the controls below) and `../../shell/api`.
+Each screen belongs to one folder, `src/features/<name>/`. Change only that folder, and several people or agents can work at once. New code does not import another feature; what it needs from the app comes from two places: `../../ui` (the controls below) and `../../shell/api`.
 
 | Folder | What the shell mounts (keep these exports) | Where |
 | --- | --- | --- |
 | `sidebar` | `Sidebar()` | the sidebar, between its header and footer |
 | `chat` | `Chat(props: ChatProps)` | the main area and side chats |
 | `composer` | `Composer(props: ChatProps)` | under the chat |
-| `thread-panel` | `ThreadPanel({ chat })` | the card over the chat's top right |
+| `thread-panel` | `ThreadPanel({ chat, server, projectId })` | the card over the chat's top right |
 | `terminal` | `TerminalPanel(props: PanelProps)`, `TerminalDrawer({ chat })` | right panel; drawer |
 | `diff`, `files`, `preview`, `device`, `subagents` | `DiffPanel`, `FilesPanel`, `PreviewPanel`, `DevicePanel`, `SubagentsPanel` `(props: PanelProps)` | right panel |
 | `workflows` | `WorkflowsPage()`, `WorkflowRunPanel(props: PanelProps)` | main area; right panel |
@@ -29,7 +29,7 @@ A feature may add files, tests and data of its own inside its folder, and never 
 | Shortcut conditions | `provideKeyContext("terminalFocus", area.focused)` with `const area = focusWithin()` |
 | F6 between areas | `registerRegion("chat", () => ref?.focus())` |
 | Questions | `await confirm({ title, confirmLabel, destructive })`, `await prompt({ title, label })` |
-| Notices | `toast(...)` from `../../ui`; `notify(chat, title, body)` for the system |
+| Notices | `toast(...)` from `../../ui` |
 | Device settings | `setting(key)`, `setSetting(key, value)` (the keys are in `src/shell/settings.ts`) |
 | Text being typed | `draft(key)`, `setDraft(key, text)`: saved as typed |
 | Pull request state | `<PullRequestBadge pullRequest={thread.pullRequest} />` |

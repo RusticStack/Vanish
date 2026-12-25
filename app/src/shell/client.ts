@@ -5,13 +5,11 @@ import type { LiveList } from "./live";
 
 export type { Attention, Connection, Project, Provider, PullRequestState, Thread, ThreadStatus } from "vanish-native";
 
-/** A thread on one server. */
 export interface ChatRef {
   server: string;
   thread: string;
 }
 
-/** A map key for a chat. */
 export const chatKey = (chat: ChatRef) => `${chat.server}/${chat.thread}`;
 export const sameChat = (a: ChatRef | null | undefined, b: ChatRef | null | undefined) =>
   a?.server === b?.server && a?.thread === b?.thread;

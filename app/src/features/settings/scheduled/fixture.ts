@@ -1,4 +1,3 @@
-// Invented scheduled tasks.
 import type { TaskDraft, TaskList, TaskRow, TasksModule } from "vanish-native";
 
 const HOUR = 3_600_000;
