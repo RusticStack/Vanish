@@ -774,10 +774,7 @@ pub(crate) fn attempt_folds<'a>(
         let kept = retained_attempts.contains(&*attempt.id)
             || unfolded.contains(&*attempt.run_id)
             || match &entry.kind {
-                Kind::Message(Role::User)
-                | Kind::HtmlRender(_)
-                | Kind::McpApp(_)
-                | Kind::Sent(_) => true,
+                Kind::Message(Role::User) | Kind::HtmlRender(_) | Kind::Sent(_) => true,
                 Kind::Event => matches!(entry.item(), TurnItem::Handoff(_)),
                 Kind::Work(_) => matches!(entry.item(), TurnItem::SystemNotice(_)),
                 _ => false,

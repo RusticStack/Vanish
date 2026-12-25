@@ -201,7 +201,6 @@ async fn deliver(core: &Rc<Core>, chat: ChatKey, message: Outgoing) -> Result<()
     }
     let send = SendMessage {
         thread: chat.thread,
-        message_id: None,
         text: message.text,
         attachments: message.attachments,
         context: message.context,

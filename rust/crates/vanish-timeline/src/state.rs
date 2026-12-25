@@ -202,7 +202,7 @@ pub(crate) fn run_state(context: &ChatContext, client: &ClientState, items: &[So
             turn_ended: is_activity(run) && turn_ended(context, run),
         }),
         working: Working {
-            is_working: busy || client.sending || client.compacting || runless.is_some(),
+            is_working: busy || client.sending || runless.is_some(),
             started_at: started.or(client.send_started_at).or(runless),
             running_run_id: running,
         },
@@ -405,29 +405,12 @@ pub(crate) fn revert_counts<'a>(
             })
             }));
     let mut targets: HashMap<&str, Option<u64>> = HashMap::new();
-    let mut gap = 0;
     let mut previous: Option<&str> = None;
     for entry in entries {
         if !matches!(entry.kind, Kind::Message(_) | Kind::Work(_))
             || wire(&entry.source.visibility) == "inherited"
         {
             continue;
-        }
-        if let Some(ordinal) = entry.ordinal()
-            && client
-                .history_gaps
-                .get(gap)
-                .is_some_and(|&at| ordinal >= at)
-        {
-            while client
-                .history_gaps
-                .get(gap)
-                .is_some_and(|&at| ordinal >= at)
-            {
-                gap += 1;
-            }
-            previous = None;
-            targets.clear();
         }
         let run = match entry.kind {
             Kind::Message(_) => entry.run_id(),
@@ -439,7 +422,7 @@ pub(crate) fn revert_counts<'a>(
         };
         let target = *targets.entry(run).or_insert_with(|| {
             let target = match previous {
-                None => (gap == 0 && repositories_free_start).then_some(0),
+                None => repositories_free_start.then_some(0),
                 Some(previous) => available.get(&Some(previous)).copied(),
             };
             previous = Some(run);

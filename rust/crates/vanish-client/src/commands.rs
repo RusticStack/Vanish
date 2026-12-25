@@ -367,8 +367,6 @@ pub enum Delivery {
 pub struct SendMessage {
     /// The chat's thread id; [`crate::new_id`] for a new one.
     pub thread: Id,
-    /// Made here when `None`.
-    pub message_id: Option<Id>,
     pub text: String,
     pub attachments: Vec<ChatAttachment>,
     /// The composer's context block, passed through.

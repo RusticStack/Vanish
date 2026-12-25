@@ -88,8 +88,6 @@ impl From<&io::Error> for Trouble {
 pub struct Found {
     /// The name the computer has given itself.
     pub label: String,
-    #[serde(default)]
-    pub server_version: Option<String>,
 }
 
 /// Opens `authority`, a `host:port`, if it may be opened.

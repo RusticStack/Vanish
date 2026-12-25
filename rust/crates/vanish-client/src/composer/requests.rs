@@ -85,7 +85,6 @@ pub struct Question {
     pub multi_select: bool,
     pub min_selections: Option<u64>,
     pub allow_custom_answer: bool,
-    pub initial_answer: Option<String>,
     pub required: Option<bool>,
 }
 
@@ -283,7 +282,6 @@ fn questions(item: &OrchestrationV2TurnItemUserInputRequest, dismissible: bool) 
             multi_select: question.multi_select == Some(true),
             min_selections: question.min_selections,
             allow_custom_answer: question.allow_custom_answer != Some(false),
-            initial_answer: question.initial_answer.clone(),
             required: question.required,
         })
         .collect();

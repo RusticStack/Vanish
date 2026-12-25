@@ -60,10 +60,15 @@ fn kind(at: &str) -> String {
 }
 
 /// What the recordings have beyond what this app shows.
-const NOT_SHOWN: [&str; 5] = [
+const NOT_SHOWN: [&str; 10] = [
     "list.rows.serverLabel",
+    "list.rows.branch",
+    "list.rows.unread",
     "list.rows.pullRequests.stacked",
     "menus.groups.icon",
+    "drags.drop.section",
+    "drags.drop.group",
+    "snooze.presets.id",
     "snooze.labels",
     "snooze.customs",
 ];
@@ -74,7 +79,13 @@ type Differences = BTreeMap<String, (u64, String)>;
 fn compare(lines: &[String]) -> Differences {
     let mut different = Differences::new();
     for line in lines {
-        let recorded: Value = serde_json::from_str(line).unwrap();
+        let mut recorded: Value = serde_json::from_str(line).unwrap();
+        // A group does not say how many pull requests it has; a thread's keep their check.
+        for row in recorded["list"]["rows"].as_array_mut().unwrap() {
+            if row["kind"] == "group" {
+                row.as_object_mut().unwrap().remove("pullRequests");
+            }
+        }
         let case = Case::read(&recorded);
         let mut found = Vec::new();
         if let Some(early) = answer::changed_early(&case) {

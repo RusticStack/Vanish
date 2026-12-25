@@ -214,7 +214,6 @@ pub struct Subject {
     /// The chat it belongs to.
     pub parent: Id,
     /// `None` when that chat is not known here.
-    pub parent_title: Option<String>,
     /// The user wrote in it.
     pub used: bool,
 }

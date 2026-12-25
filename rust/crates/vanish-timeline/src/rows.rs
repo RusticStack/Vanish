@@ -742,7 +742,7 @@ pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
     let zen = chat.settings.tool_call_visibility == ToolCallVisibility::Zen;
     let embedded: HashSet<&str> = entries
         .iter()
-        .filter(|e| matches!(e.kind, Kind::HtmlRender(_) | Kind::McpApp(_)))
+        .filter(|e| matches!(e.kind, Kind::HtmlRender(_)))
         .filter_map(Entry::run_id)
         .collect();
     let terminal = folds::terminal_assistant_ids(entries);
@@ -1244,11 +1244,6 @@ pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
                 Arc::clone(&entry.id),
                 history,
                 RowKind::SentMessage(Arc::clone(text)),
-            )),
-            Kind::McpApp(app) => builder.rows.push(row(
-                Arc::clone(&entry.id),
-                history,
-                RowKind::McpApp(Box::new((**app).clone())),
             )),
             Kind::Event => {
                 let item = entry.item();

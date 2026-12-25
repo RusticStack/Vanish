@@ -6,10 +6,10 @@ use std::sync::Arc;
 use crate::row::Source;
 use vanish_contracts::{
     OrchestrationV2AppThread, OrchestrationV2Checkpoint, OrchestrationV2CheckpointScope,
-    OrchestrationV2ContextHandoff, OrchestrationV2ExecutionNode, OrchestrationV2PlanArtifact,
-    OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn,
-    OrchestrationV2Run, OrchestrationV2RunAttempt, OrchestrationV2RuntimeRequest,
-    OrchestrationV2ThreadProjection, WorktreeSetupSnapshot,
+    OrchestrationV2ContextHandoff, OrchestrationV2ExecutionNode, OrchestrationV2ProviderSession,
+    OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn, OrchestrationV2Run,
+    OrchestrationV2RunAttempt, OrchestrationV2RuntimeRequest, OrchestrationV2ThreadProjection,
+    WorktreeSetupSnapshot,
 };
 
 /// The parts of a thread projection, other than its items, that shape the rows.
@@ -19,7 +19,6 @@ pub struct ChatContext {
     pub runs: Vec<OrchestrationV2Run>,
     pub attempts: Vec<OrchestrationV2RunAttempt>,
     pub nodes: Vec<OrchestrationV2ExecutionNode>,
-    pub plans: Vec<OrchestrationV2PlanArtifact>,
     pub checkpoints: Vec<OrchestrationV2Checkpoint>,
     pub runtime_requests: Vec<OrchestrationV2RuntimeRequest>,
     pub provider_threads: Vec<OrchestrationV2ProviderThread>,
@@ -39,7 +38,6 @@ impl ChatContext {
             runs: projection.runs.clone(),
             attempts: projection.attempts.clone(),
             nodes: projection.nodes.clone(),
-            plans: projection.plans.clone(),
             checkpoints: projection.checkpoints.clone(),
             runtime_requests: projection.runtime_requests.clone(),
             provider_threads: projection.provider_threads.clone(),
@@ -64,16 +62,12 @@ pub enum SubagentRequest {
 pub struct ClientState {
     /// A send is on its way to the server.
     pub sending: bool,
-    /// A compaction this client asked for is in progress.
-    pub compacting: bool,
     /// When the send was started, until the server's run has a start time.
     pub send_started_at: Option<i64>,
     /// The provider can rewind a conversation and the user may operate the thread.
     pub can_rollback: bool,
     /// Child thread ids that wait for the user.
     pub subagent_requests: Vec<(String, SubagentRequest)>,
-    /// First ordinals after history that is not loaded.
-    pub history_gaps: Vec<u64>,
     pub worktree_setup: Option<Arc<WorktreeSetupSnapshot>>,
     /// User messages sent but not yet recorded, as the items they will become.
     pub optimistic_messages: Vec<Source>,
@@ -83,11 +77,9 @@ impl Default for ClientState {
     fn default() -> Self {
         Self {
             sending: false,
-            compacting: false,
             send_started_at: None,
             can_rollback: true,
             subagent_requests: Vec::new(),
-            history_gaps: Vec::new(),
             worktree_setup: None,
             optimistic_messages: Vec::new(),
         }

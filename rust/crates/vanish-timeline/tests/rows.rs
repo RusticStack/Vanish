@@ -223,7 +223,6 @@ fn row(timeline: &Timeline, r: &Row) -> Value {
             }}),
         ),
         RowKind::SentMessage(text) => ("sent-message", json!({"text": &**text})),
-        RowKind::McpApp(a) => ("mcp-app", json!({"app": &*a.app})),
         RowKind::WorktreeSetup(_) => ("worktree-setup", json!({})),
     };
     let mut out = Map::new();
@@ -360,12 +359,27 @@ fn shown(mut row: Value) -> Value {
         "context-compaction" => (&mut row, &["active", "compacted"]),
         "proposed-plan" => (&mut row, &["planId", "status"]),
         "html-render" => (&mut row["render"], &["height", "heights"]),
-        "mcp-app" => (&mut row, &["itemId", "revision"]),
         _ => return row,
     };
     let fields = fields.as_object_mut().unwrap();
     fields.retain(|name, _| !unused.contains(&name.as_str()));
     row
+}
+
+/// Recorded rows without the page of an MCP app, which no server sends, and what it did to the
+/// answers beside it. None when it ends the chat: there it also changed the row before it.
+fn without_app(rows: &[Value]) -> Option<Vec<Value>> {
+    let is_app = |row: &Value| row["kind"] == "mcp-app";
+    if rows.last().is_some_and(is_app) {
+        return None;
+    }
+    let mut left: Vec<Value> = rows.iter().filter(|row| !is_app(row)).cloned().collect();
+    if left.len() < rows.len() {
+        for row in &mut left {
+            row.as_object_mut().unwrap().remove("suppressEmpty");
+        }
+    }
+    Some(left)
 }
 
 fn compare_rows(report: &mut Report, name: &str, expected: &[Value], found: &[Value]) {
@@ -431,6 +445,9 @@ fn rows_match_the_web_app() {
     for case in &cases {
         let projection: Projection = serde_json::from_value(case.projection.clone()).unwrap();
         for expected in case.expected["expected"].as_array().unwrap() {
+            let Some(recorded) = without_app(expected["rows"].as_array().unwrap()) else {
+                continue;
+            };
             let view = &expected["view"];
             let timeline = timeline(&projection, view);
             let name = format!(
@@ -446,13 +463,7 @@ fn rows_match_the_web_app() {
                 }
             );
             let found: Vec<Value> = timeline.rows().iter().map(|r| row(&timeline, r)).collect();
-            let want: Vec<Value> = expected["rows"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(plain_threads)
-                .map(shown)
-                .collect();
+            let want: Vec<Value> = recorded.iter().map(plain_threads).map(shown).collect();
             let want = &want;
             compared += want.len();
             compare_rows(&mut report, &name, want, &found);

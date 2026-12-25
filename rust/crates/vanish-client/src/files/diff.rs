@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use regex::{Regex, RegexBuilder};
 
-use super::kind::{self, Kind};
+use super::kind;
 use super::order;
 use super::patch::{Drawing, Drawn, Excerpt, FileDiff, Open, Place, Row, Side, Status};
 
@@ -80,14 +80,6 @@ pub struct Answer {
     pub path: String,
     pub diff: FileDiff,
     pub cut: bool,
-}
-
-/// Lines of one kind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Part {
-    pub kind: Kind,
-    pub added: u32,
-    pub deleted: u32,
 }
 
 /// What to look for.
@@ -683,12 +675,6 @@ impl Diff {
         }
         Ok((hits, false))
     }
-
-    /// Lines by the kind of their file, only the kinds there are.
-    #[must_use]
-    pub fn parts(&self) -> Vec<Part> {
-        parts(self.files.iter().map(|file| &file.listed))
-    }
 }
 
 const GONE: &str = "Diff no longer available. Refresh the comparison.";
@@ -710,27 +696,6 @@ fn nothing(diff: &FileDiff) -> &'static str {
     } else {
         "No lines to show"
     }
-}
-
-/// Counts changed lines by the kind of their file.
-#[must_use]
-pub fn parts<'a>(files: impl IntoIterator<Item = &'a Listed>) -> Vec<Part> {
-    let mut parts = Kind::ALL.map(|kind| Part {
-        kind,
-        added: 0,
-        deleted: 0,
-    });
-    for file in files {
-        let kind = kind::of(&file.path);
-        if let Some(part) = parts.iter_mut().find(|part| part.kind == kind) {
-            part.added += file.added;
-            part.deleted += file.deleted;
-        }
-    }
-    parts
-        .into_iter()
-        .filter(|part| part.added + part.deleted > 0)
-        .collect()
 }
 
 #[cfg(test)]
@@ -845,7 +810,6 @@ mod tests {
         assert!(diff.header(0).unwrap().open);
         diff.set_hide_tests(true);
         assert_eq!(diff.len(), 1);
-        assert_eq!(diff.parts().len(), 2);
     }
 
     #[test]

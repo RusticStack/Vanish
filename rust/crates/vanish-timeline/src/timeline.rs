@@ -448,13 +448,7 @@ impl Timeline {
             .iter()
             .rposition(|e| !e.optimistic && e.source.source_item_id.as_str() == id)?;
         let kind = match (&self.entries[index].kind, &slot.derived) {
-            (
-                Kind::Work(_),
-                Derived::Work {
-                    work,
-                    mcp_app: None,
-                },
-            ) => Kind::Work(Arc::clone(work)),
+            (Kind::Work(_), Derived::Work(work)) => Kind::Work(Arc::clone(work)),
             (Kind::Plan, Derived::Plan) => Kind::Plan,
             _ => return None,
         };
@@ -801,14 +795,10 @@ impl Timeline {
             {
                 continue;
             }
-            let mut app = None;
             let kind = match &slot.derived {
                 Derived::Skip => continue,
                 Derived::Message(role) => Kind::Message(*role),
-                Derived::Work { work, mcp_app } => {
-                    app = mcp_app.as_ref();
-                    Kind::Work(Arc::clone(work))
-                }
+                Derived::Work(work) => Kind::Work(Arc::clone(work)),
                 Derived::Plan => Kind::Plan,
                 Derived::HtmlRender(render) => Kind::HtmlRender(Arc::clone(render)),
                 Derived::Sent(text) => Kind::Sent(Arc::clone(text)),
@@ -817,21 +807,14 @@ impl Timeline {
             if let Some(id) = message_id {
                 committed.insert(id);
             }
-            let entry = Entry {
+            entries.push(Entry {
                 id: Arc::clone(&slot.id),
                 source: Arc::clone(source),
                 created_at: head.created_at(),
                 attempt: attempt_of(head.node_id, head.run_id),
                 optimistic: false,
                 kind,
-            };
-            let extra = app.map(|app| Entry {
-                id: format!("mcp-app:{}", head.id).into(),
-                kind: Kind::McpApp(Arc::clone(app)),
-                ..entry.clone()
             });
-            entries.push(entry);
-            entries.extend(extra);
         }
         for source in &self.client.optimistic_messages {
             let TurnItem::UserMessage(v) = &source.item else {

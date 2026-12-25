@@ -100,7 +100,6 @@ pub fn subject(
             ..Row::new(key, 0, kind, agent_title(about.title))
         }
     };
-    let listed_parent = threads.get(above).map(|parent| parent.title.clone());
     Some(Subject {
         row: Row {
             thread: Some(thread.into()),
@@ -108,7 +107,6 @@ pub fn subject(
             ..row
         },
         parent: above.into(),
-        parent_title: listed_parent.or_else(|| Some(parent?.thread.title.clone())),
         used: listed.is_some_and(|chat| chat.latest_user_message_at.is_some()),
     })
 }

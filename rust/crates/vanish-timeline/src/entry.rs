@@ -8,7 +8,7 @@ use vanish_contracts::{
 };
 
 use crate::item::head;
-use crate::row::{HtmlRenderRow, McpAppRow, PagePicture, Role, Source, Text};
+use crate::row::{HtmlRenderRow, PagePicture, Role, Source, Text};
 use crate::tool::{output, own};
 use crate::work::{Paths, Work};
 
@@ -32,7 +32,6 @@ pub(crate) enum Kind {
     Plan,
     HtmlRender(Arc<HtmlRenderRow>),
     Sent(Text),
-    McpApp(Arc<McpAppRow>),
     /// Forks, handoffs, interrupts, requests and subagents.
     Event,
 }
@@ -54,10 +53,7 @@ pub(crate) struct Entry {
 pub(crate) enum Derived {
     Skip,
     Message(Role),
-    Work {
-        work: Arc<Work>,
-        mcp_app: Option<Arc<McpAppRow>>,
-    },
+    Work(Arc<Work>),
     Plan,
     HtmlRender(Arc<HtmlRenderRow>),
     Sent(Text),
@@ -143,57 +139,6 @@ fn sent_message(tool_name: &str, result: &Value) -> Option<String> {
         .flatten()
 }
 
-fn claude_name_part(name: &str) -> String {
-    let mut part = String::with_capacity(name.len());
-    for c in name.chars() {
-        if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
-            part.push(c);
-        } else {
-            (0..c.len_utf16()).for_each(|_| part.push('_'));
-        }
-    }
-    part
-}
-
-/// Claude Code's name for a server's tool.
-fn claude_tool_name(server: &str, tool: &str) -> String {
-    let mut prefix = claude_name_part(server);
-    if server.starts_with("claude.ai ") {
-        let mut collapsed = String::with_capacity(prefix.len());
-        for c in prefix.chars() {
-            if c != '_' || !collapsed.ends_with('_') {
-                collapsed.push(c);
-            }
-        }
-        let trimmed = collapsed.strip_prefix('_').unwrap_or(&collapsed);
-        prefix = trimmed.strip_suffix('_').unwrap_or(trimmed).to_owned();
-    }
-    format!("mcp__{prefix}__{}", claude_name_part(tool))
-}
-
-/// The app a tool result opens. Server and tool must match the call, so a tool
-/// cannot pose as another app's source.
-fn mcp_app(tool_name: &str, result: &Value) -> Option<Value> {
-    if !tool_name.contains('.') && !tool_name.starts_with("mcp__") {
-        return None;
-    }
-    let mut data = output::envelope(result, false).data?;
-    let app = data.remove("vanishMcpApp")?;
-    bounded(app.get("attachmentId")?)?;
-    let server = bounded(app.get("server")?)?;
-    let tool = bounded(app.get("tool")?)?;
-    let uri = app.get("resourceUri")?.as_str()?;
-    if uri.len() > 4096 || !uri.starts_with("ui://") {
-        return None;
-    }
-    (tool_name
-        .strip_prefix(server)
-        .and_then(|rest| rest.strip_prefix('.'))
-        == Some(tool)
-        || tool_name == claude_tool_name(server, tool))
-    .then_some(app)
-}
-
 pub(crate) fn derive(source: &Source, paths: Paths<'_>) -> Derived {
     let item = &source.item;
     if skipped(item) {
@@ -213,25 +158,19 @@ pub(crate) fn derive(source: &Source, paths: Paths<'_>) -> Derived {
         | TurnItem::Subagent(_) => return Derived::Event,
         _ => {}
     }
-    let mut app = None;
     if let TurnItem::DynamicTool(v) = item
         && let Some(name) = v.tool_name.as_deref()
         && let Some(result) = &v.output
+        && v.status == Status::Completed
     {
-        if v.status == Status::Completed {
-            if let Some(render) = html_render(name, result) {
-                return Derived::HtmlRender(Arc::new(render));
-            }
-            if let Some(text) = sent_message(name, result) {
-                return Derived::Sent(text.into());
-            }
+        if let Some(render) = html_render(name, result) {
+            return Derived::HtmlRender(Arc::new(render));
         }
-        app = mcp_app(name, result).map(|app| Arc::new(McpAppRow { app: Arc::new(app) }));
+        if let Some(text) = sent_message(name, result) {
+            return Derived::Sent(text.into());
+        }
     }
-    Derived::Work {
-        work: Arc::new(Work::new(source, paths)),
-        mcp_app: app,
-    }
+    Derived::Work(Arc::new(Work::new(source, paths)))
 }
 
 impl Entry {
@@ -253,7 +192,6 @@ impl Entry {
                 (Kind::Work(a), Kind::Work(b)) => Arc::ptr_eq(a, b),
                 (Kind::HtmlRender(a), Kind::HtmlRender(b)) => Arc::ptr_eq(a, b),
                 (Kind::Sent(a), Kind::Sent(b)) => Arc::ptr_eq(a, b),
-                (Kind::McpApp(a), Kind::McpApp(b)) => Arc::ptr_eq(a, b),
                 (Kind::Plan, Kind::Plan) | (Kind::Event, Kind::Event) => true,
                 _ => false,
             }

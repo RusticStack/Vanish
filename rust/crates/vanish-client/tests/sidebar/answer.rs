@@ -68,7 +68,6 @@ fn status(status: RowStatus) -> &'static str {
         RowStatus::Connecting => "connecting",
         RowStatus::Reconnecting => "reconnecting",
         RowStatus::Offline => "offline",
-        RowStatus::Pending => "pending",
         RowStatus::Preparing => "preparing",
         RowStatus::Working => "working",
         RowStatus::Goal => "goal",
@@ -105,7 +104,6 @@ fn row(row: &Row) -> Value {
             "collapsed": group.collapsed,
             "active": group.active,
             "status": status(group.status),
-            "pullRequests": group.pull_requests,
             "wakesAt": group.wakes_at,
         }),
         RowBody::Folder(folder) => json!({
@@ -151,13 +149,11 @@ fn thread(row: &ThreadRow) -> Value {
         "project": row.project.as_deref(),
         "projectTitle": row.project_title.as_deref(),
         "thisMachine": row.this_machine,
-        "branch": row.branch,
         "inWorktree": row.in_worktree,
         "accounts": row.accounts.iter().map(|account| &**account).collect::<Vec<_>>(),
         "status": status(row.status),
         "since": row.status_since,
         "recedes": row.recedes,
-        "unread": row.unread,
         "time": row.time,
         "wakesAt": row.wakes_at,
         "pinned": row.pinned,
@@ -296,9 +292,7 @@ fn drags(case: &Case, list: &List) -> Value {
                 "dragged": seen.dragged,
                 "over": seen.over,
                 "lower": seen.lower,
-                "drop": target.map(|target| json!({
-                    "section": section(target.section),
-                    "group": target.group.as_deref(),
+                "drop": target.map(|_| json!({
                     "commands": sent(&plan.commands),
                     "undo": sent(&plan.undo),
                 })),
@@ -359,7 +353,6 @@ fn snoozes(case: &Case) -> Value {
         .iter()
         .map(|preset| {
             json!({
-                "id": preset.id,
                 "label": preset.label,
                 "when": preset.when,
                 "until": preset.until,

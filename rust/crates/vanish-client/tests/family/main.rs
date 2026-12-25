@@ -380,10 +380,7 @@ fn a_tab_knows_the_chat_it_shows() {
     assert!(!aside.used);
 
     let reader = subject("reader").unwrap();
-    assert_eq!(
-        (&*reader.parent, reader.parent_title.as_deref()),
-        ("me", Some("me"))
-    );
+    assert_eq!(&*reader.parent, "me");
     assert!(reader.used);
     // Its own chat had a turn after the task had ended.
     assert_eq!(reader.row.status, "Done");

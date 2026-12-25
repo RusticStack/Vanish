@@ -390,10 +390,6 @@ impl<'a> Builder<'a> {
         let wakes_at = wake.filter(|_| {
             section == Section::Snoozed && threads().all(|thread| thread.snoozed_until() == wake)
         });
-        let mut keys = HashSet::new();
-        for thread in threads() {
-            pull_requests::collect(thread.shell, &mut keys);
-        }
         let icon = self.icon(&group.id).or(group.icon.as_ref()).cloned();
         self.push(
             format!("group:{}:{id}", name(section)),
@@ -412,7 +408,6 @@ impl<'a> Builder<'a> {
                 } else {
                     RowStatus::None
                 },
-                pull_requests: count(keys.len()),
                 wakes_at,
             }),
         );
@@ -478,7 +473,6 @@ impl<'a> Builder<'a> {
                     .and_then(|place| self.directory.title_at(place))
                     .cloned(),
                 this_machine: world.servers[thread.server].this_machine,
-                branch: shell.branch.clone(),
                 in_worktree: shell.worktree_path.is_some(),
                 accounts: accounts(thread),
                 status: display.status,
@@ -486,7 +480,6 @@ impl<'a> Builder<'a> {
                     .since
                     .map(|since| since - world.servers[thread.server].clock_ahead),
                 recedes: display.recedes,
-                unread: display.unread,
                 time: Some(if section == Section::Settled {
                     thread.settled_time()
                 } else {
