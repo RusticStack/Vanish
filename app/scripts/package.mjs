@@ -181,7 +181,7 @@ if (!windows) {
 
 // nsh packed the folder before the server was in it.
 for (const file of readdirSync(out)) {
-  if (/\.(zip|gz)$|-setup\.exe$/.test(file) && (file.startsWith(`${name}.`) || file.startsWith(`${name}-`))) rmSync(join(out, file));
+  if ((windows ? /\.zip$|-setup\.exe$/ : /\.tar\.gz$/).test(file) && (file.startsWith(`${name}.`) || file.startsWith(`${name}-`))) rmSync(join(out, file));
 }
 const machine = process.arch === "arm64" ? "aarch64" : "x86_64";
 const results = [];
