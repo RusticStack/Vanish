@@ -26,7 +26,7 @@ use http_body_util::{BodyExt as _, Full};
 use hyper::body::Incoming;
 use serde_json::Value;
 
-pub use conditional::{matches_conditional_headers, matches_if_none_match, weak_file_etag};
+pub use conditional::matches_if_none_match;
 pub use server::{ListenError, OnTailnet, Server, ServerOptions};
 pub use socket::websocket;
 pub use tailscale::{Cli, Run, Tailscale};
@@ -77,9 +77,7 @@ pub struct Limits {
     pub header_timeout: Duration,
     /// For a kept-alive connection waiting for its next request.
     pub idle_timeout: Duration,
-    pub body_timeout: Duration,
     pub max_head_bytes: usize,
-    pub max_body_bytes: usize,
     /// Counted apart for this PC and for Tailscale, so that others cannot use up this PC's.
     pub max_connections: usize,
 }
@@ -89,9 +87,7 @@ impl Default for Limits {
         Self {
             header_timeout: Duration::from_secs(60),
             idle_timeout: Duration::from_secs(95),
-            body_timeout: Duration::from_secs(300),
             max_head_bytes: 16 * 1024,
-            max_body_bytes: 1024 * 1024,
             max_connections: 1024,
         }
     }
