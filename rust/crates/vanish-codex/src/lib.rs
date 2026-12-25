@@ -15,7 +15,6 @@ mod launch;
 mod models;
 #[cfg(test)]
 mod parity;
-mod patch;
 mod permissions;
 pub mod protocol;
 mod rpc;
@@ -24,25 +23,22 @@ mod skill;
 mod stderr;
 mod usage;
 
-pub use client::StartedTurn;
 pub use client::{
-    Codex, Config, Events, Input, Login, LoginFlow, Mode, Received, Thread, ThreadOptions, Trigger,
-    TurnOptions,
+    Codex, Config, Events, Input, Login, LoginFlow, Mode, Received, StartedTurn, Thread,
+    ThreadOptions, Trigger, TurnOptions,
 };
-pub use compatibility::{Compatibility, RECOMMENDED_VERSIONS, broken_version, compatibility};
+pub use compatibility::broken_version;
 pub use error::{Error, METHOD_NOT_FOUND};
 pub use event::{
-    ApprovalKind, ApprovalOption, ApprovalRequest, Decision, Event, EventKind, Failure,
-    FailureClass, FileChange, FileOperation, McpTool, NoticeLevel, Question, QuestionOption,
-    QuestionRequest, StepStatus, TodoStep, TokenUsage, Tool, ToolCall, ToolStatus, TurnStatus,
-    UsageWindow, UsageWindowKind,
+    ApprovalKind, ApprovalOption, ApprovalRequest, Decision, Event, EventKind, FailureClass,
+    McpTool, Question, QuestionOption, QuestionRequest, UsageWindow, UsageWindowKind,
 };
 pub use home::{HomeError, HomeLayout};
 pub use items::{
     error_code, failure_class, http_status, needs_evidence, retry_progress, usage_limit,
 };
 pub use launch::{Launch, at_least, tokenize};
-pub use models::{Capabilities, Choice, Model, OptionDescriptor};
+pub use models::Model;
 pub use permissions::{Access, Permissions};
 pub use usage::{
     AccountUsage, ResetCredits, active_limit, changed_windows, merge as merge_rate_limits,

@@ -3,8 +3,6 @@
 use std::io;
 use std::sync::Arc;
 
-use serde_json::Value;
-
 /// JSON-RPC code for a method the peer does not implement.
 pub const METHOD_NOT_FOUND: i64 = -32601;
 
@@ -43,7 +41,6 @@ pub enum Error {
         method: String,
         code: i64,
         message: String,
-        data: Option<Box<Value>>,
     },
     #[error("Codex app-server did not answer initialize within 30 seconds.")]
     InitializeTimeout,
