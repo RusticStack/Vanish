@@ -239,7 +239,7 @@ impl Preview {
         socket: WebSocket<S>,
         stopped: impl Future<Output = ()>,
     ) {
-        crate::viewer::serve(&self.0, open, true, socket, stopped).await;
+        crate::viewer::serve(&self.0, open, socket, stopped).await;
     }
 
     /// A file a page downloaded, with its name.

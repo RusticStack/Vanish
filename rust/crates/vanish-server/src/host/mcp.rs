@@ -170,7 +170,6 @@ impl Host for ToolHost {
             scale: page.scale,
             max_height: page.max_height,
             transparent: page.transparent,
-            fragment: String::new(),
             limit: page.limit,
             install: page.install,
         };

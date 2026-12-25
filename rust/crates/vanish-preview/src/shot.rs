@@ -1,7 +1,6 @@
 //! Pictures of pages that agents write into a chat. They are drawn by a browser apart from the
 //! tabs, whose requests all go through a proxy that reaches public addresses only.
 
-use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -63,8 +62,6 @@ pub struct PageShot {
     pub max_height: u32,
     /// Without the white that lies behind every page.
     pub transparent: bool,
-    /// What the page finds after the `#` of its address.
-    pub fragment: String,
     /// How long it may take, with the wait for other pictures and without an installation.
     pub limit: Duration,
     /// Whether to install the browser when it is not there yet.
@@ -361,13 +358,7 @@ async fn draw(connection: &Connection, shot: &PageShot) -> Result<PagePicture, P
         answer.await?;
     }
 
-    let address = match shot.fragment.trim_start_matches('#') {
-        "" => Cow::Borrowed(PAGE),
-        fragment => format!("{PAGE}#{fragment}").into(),
-    };
-    let opened: Opened = page
-        .call("Page.navigate", json!({ "url": address }))
-        .await?;
+    let opened: Opened = page.call("Page.navigate", json!({ "url": PAGE })).await?;
     if let Some(error) = opened.error_text {
         return Err(PictureError::Page(error));
     }
