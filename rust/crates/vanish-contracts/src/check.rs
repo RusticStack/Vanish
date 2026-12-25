@@ -29,7 +29,6 @@ impl std::error::Error for Invalid {}
 /// The result of one rule or a list of rules.
 pub type Checked = Result<(), Invalid>;
 
-/// Returns `Ok` when `ok`, else an [`Invalid`] with `message`.
 pub(crate) fn require(ok: bool, message: impl Into<Cow<'static, str>>) -> Checked {
     if ok {
         Ok(())

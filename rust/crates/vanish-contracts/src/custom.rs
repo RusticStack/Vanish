@@ -416,7 +416,6 @@ pub(crate) fn accessibility(value: &SnapShotAccessibility) -> Checked {
     )
 }
 
-/// The whole-value limit on `payload` of a context record this build does not know.
 /// The records of a message context: both limits apply before unreadable records are dropped.
 pub(crate) fn composer_context_records<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
