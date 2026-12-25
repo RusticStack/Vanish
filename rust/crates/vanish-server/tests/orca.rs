@@ -440,7 +440,7 @@ fn chats_from_orca_go_on_in_their_own_programs() {
             "{key}: {present}"
         );
     }
-    let settings = peer.call::<m::ServerGetSettings>(json!({})).unwrap();
+    let settings = peer.call::<m::ServerGetConfig>(json!({})).unwrap()["settings"].clone();
     assert_eq!(
         settings["providerInstances"].as_object().unwrap().len(),
         2,
@@ -544,7 +544,7 @@ fn an_account_that_works_in_the_folder_anyway_is_not_added_again() {
 
     let report = import(&peer, json!({}));
     assert_eq!(outcome(&report, "account:claude:a1"), "alreadyThere");
-    let settings = peer.call::<m::ServerGetSettings>(json!({})).unwrap();
+    let settings = peer.call::<m::ServerGetConfig>(json!({})).unwrap()["settings"].clone();
     let held = settings["providerInstances"].as_object().unwrap();
     assert_eq!(held.len(), 2, "{settings:#}");
     let (_, row) = wait("Ask Antigravity", || listed(&peer, "Ask Antigravity"));
@@ -593,7 +593,7 @@ fn chats_of_the_programs_themselves_go_on_without_orca() {
     assert_eq!(found["projects"].as_array().unwrap().len(), 1, "{found:#}");
     assert_eq!(found["accounts"], json!([]));
 
-    let choices = json!({ "copyOpenChats": true });
+    let choices = json!({ "items": { chat("claude", OPEN): "copy" } });
     let first = import_by::<m::ProgramsImport>(&peer, choices.clone());
     let second = import_by::<m::ProgramsImport>(&peer, choices);
     for key in &taken {

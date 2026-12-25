@@ -17,8 +17,8 @@ use vanish_contracts::{ServerSettingsPatch, StorageCleanupReport};
 use vanish_git::Git;
 use vanish_http::secrets::SecretStore;
 use vanish_settings::cleanup::{
-    CheckpointScope, Hold, Host, HostResult, PendingDeletion, Project, PullRequest,
-    PullRequestQuery, Snapshot, StorageCleanup, Terminal, Thread,
+    CheckpointScope, Host, HostResult, PendingDeletion, Project, PullRequest, PullRequestQuery,
+    Snapshot, StorageCleanup, Terminal, Thread,
 };
 use vanish_settings::paths::{DataPaths, ForeignFolders};
 use vanish_settings::settings::Settings;
@@ -43,7 +43,7 @@ impl Host for Stand {
         Ok(self.0.snapshot.lock().unwrap().clone())
     }
 
-    async fn hold(&self, _hold: Hold<'_>) -> HostResult<()> {
+    async fn hold(&self, _folder: &Path) -> HostResult<()> {
         if let Some(run) = self.0.on_hold.lock().unwrap().take() {
             run(&mut self.0.snapshot.lock().unwrap());
         }
@@ -560,7 +560,6 @@ async fn merged_work_is_removed_and_unmerged_work_is_not() {
         head_ref: "feature".into(),
         base_ref: "main".into(),
         head_sha: Some(head_sha.into()),
-        checked_out: false,
     };
     // Merged, but an older head: the later commit is only here.
     *world.core.pull_request.lock().unwrap() = Some(merged(&"0".repeat(40)));
@@ -623,8 +622,6 @@ async fn only_old_rotated_logs_and_artifacts_are_removed() {
         logs.join("server.log"),
         logs.join("server.log.1"),
         logs.join("fresh.log.1"),
-        logs.join("provider/live.log"),
-        logs.join("provider/gone.log"),
         world.paths.browser_artifacts_dir.join("shot.png"),
         outside.join("other.log.1"),
     ];
@@ -634,21 +631,9 @@ async fn only_old_rotated_logs_and_artifacts_are_removed() {
     }
     write(&logs.join("fresh.log.1"), "x");
     link_folder(&logs.join("linked"), &outside);
-    let log_of = |id: &str, name: &str, deleted: bool| Thread {
-        id: id.into(),
-        deleted,
-        provider_log: Some(name.into()),
-        ..Thread::default()
-    };
-    world.edit(|s| {
-        s.threads = vec![
-            log_of("live", "live.log", false),
-            log_of("gone", "gone.log", true),
-        ];
-    });
     world.sweep().await;
     let left: Vec<bool> = files.iter().map(|file| file.exists()).collect();
-    assert_eq!(left, [true, false, true, true, false, false, true]);
+    assert_eq!(left, [true, false, true, false, true]);
 }
 
 #[tokio::test]

@@ -59,11 +59,6 @@ impl CallError {
     fn lost(error: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Self {
         Self::Unreachable(error.into())
     }
-
-    #[must_use]
-    pub fn is_unreachable(&self) -> bool {
-        matches!(self, Self::Off(_) | Self::Unreachable(_))
-    }
 }
 
 /// What a refusal says.

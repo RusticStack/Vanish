@@ -945,7 +945,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
                 .to_string();
             let state = RuntimeState {
                 origin: address.clone(),
-                ..RuntimeState::current(None, 0, Some(VERSION))
+                ..RuntimeState::current(0, Some(VERSION))
             };
             (door, address, state)
         }
@@ -962,7 +962,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
                     limits: Limits::default(),
                 },
             )?;
-            let state = RuntimeState::current(None, door.port(), Some(VERSION));
+            let state = RuntimeState::current(door.port(), Some(VERSION));
             let address = state.origin.clone();
             // Nobody could ask for it before.
             let _ = server.files_origin.set(address.clone());

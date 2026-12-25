@@ -1,13 +1,10 @@
 //! Keybinding rules: parsing, the defaults, and what is sent to clients.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use serde_json::{Value, json};
-use vanish_contracts::{
-    KeybindingCommand, KeybindingRule, KeybindingShortcut, ResolvedKeybindingRule,
-    canonical_json_digest,
-};
+use vanish_contracts::{KeybindingCommand, KeybindingRule, ResolvedKeybindingRule};
 
 pub const MAX_KEYBINDINGS: usize = 256;
 const MAX_WHEN_DEPTH: usize = 64;
@@ -17,7 +14,6 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("mod+b", "sidebar.toggle", ""),
     ("f6", "workspace.focusNext", ""),
     ("shift+f6", "workspace.focusPrevious", ""),
-    // Some browsers keep plain F6 for their own toolbars.
     ("mod+f6", "workspace.focusNext", ""),
     ("mod+shift+f6", "workspace.focusPrevious", ""),
     ("mod+[", "navigation.back", "!terminalFocus"),
@@ -130,8 +126,6 @@ const DEFAULTS: &[(&str, &str, &str)] = &[
     ("mod+o", "editor.openFavorite", ""),
     ("mod+shift+[", "thread.previous", ""),
     ("mod+shift+]", "thread.next", ""),
-    ("cmd+shift+[", "terminal.previous", "terminalFocus && isMac"),
-    ("cmd+shift+]", "terminal.next", "terminalFocus && isMac"),
     ("ctrl+tab", "thread.next", "isDesktop"),
     ("ctrl+shift+tab", "thread.previous", "isDesktop"),
     ("mod+shift+c", "thread.copyReference", "!terminalFocus"),
@@ -146,7 +140,6 @@ const USAGE_DEFAULTS: &[(&str, &str, &str)] = &[
     ("l", "usage.limits", "usagePageOpen"),
     ("mod+shift+1", "usage.period.day", "usagePageOpen"),
     ("mod+shift+2", "usage.period.week", "usagePageOpen"),
-    // macOS keeps Cmd+Shift+3 and 4 for screenshots.
     (
         "mod+shift+3",
         "usage.period.month",
@@ -156,12 +149,6 @@ const USAGE_DEFAULTS: &[(&str, &str, &str)] = &[
         "mod+shift+4",
         "usage.period.quarter",
         "usagePageOpen && !isMac",
-    ),
-    ("mod+alt+3", "usage.period.month", "usagePageOpen && isMac"),
-    (
-        "mod+alt+4",
-        "usage.period.quarter",
-        "usagePageOpen && isMac",
     ),
 ];
 
@@ -196,18 +183,6 @@ pub static DEFAULT_RULES: LazyLock<Vec<KeybindingRule>> = LazyLock::new(|| {
 
 pub static DEFAULT_RESOLVED: LazyLock<Vec<ResolvedKeybindingRule>> =
     LazyLock::new(|| compile_all(&DEFAULT_RULES));
-
-/// Says which defaults a client has, so only overrides need to be sent.
-#[must_use]
-pub fn defaults_digest() -> &'static str {
-    static DIGEST: LazyLock<String> = LazyLock::new(|| {
-        canonical_json_digest(&json!({
-            "maxCount": MAX_KEYBINDINGS,
-            "defaults": *DEFAULT_RESOLVED,
-        }))
-    });
-    &DIGEST
-}
 
 fn rule(key: &str, command: &str, when: Option<&str>) -> Option<KeybindingRule> {
     let mut value = json!({"key": key, "command": command});
@@ -518,73 +493,4 @@ pub fn shortcut_context(rule: &KeybindingRule) -> Option<(String, Option<String>
         .as_ref()
         .map(|when| parse_when(when).map_or_else(|| when.clone(), |node| node.encode()));
     Some((key, when))
-}
-
-type Grouped<'a> = HashMap<String, Vec<&'a ResolvedKeybindingRule>>;
-
-fn group<'a>(
-    rules: &'a [ResolvedKeybindingRule],
-    key: impl Fn(&ResolvedKeybindingRule) -> String,
-) -> Grouped<'a> {
-    let mut grouped = Grouped::new();
-    for rule in rules {
-        grouped.entry(key(rule)).or_default().push(rule);
-    }
-    grouped
-}
-
-/// The modifiers a rule is pressed with. A send shortcut gains Shift when the composer already
-/// uses Mod+Enter to send.
-fn modifiers(rule: &ResolvedKeybindingRule, mac: bool, composer_modifier: bool) -> String {
-    let shortcut: &KeybindingShortcut = &rule.shortcut;
-    let mut shift = shortcut.shift_key;
-    if composer_modifier
-        && matches!(
-            command_name(&rule.command).as_str(),
-            "composer.sendAlternate" | "composer.sendBackground" | "composer.sendAndNextThread"
-        )
-        && shortcut.key == "enter"
-        && shortcut.mod_key
-        && !(shortcut.meta_key || shortcut.ctrl_key || shortcut.alt_key)
-    {
-        shift = true;
-    }
-    let meta = shortcut.meta_key || (mac && shortcut.mod_key);
-    let ctrl = shortcut.ctrl_key || (!mac && shortcut.mod_key);
-    format!("{meta}|{ctrl}|{shift}|{}", shortcut.alt_key)
-}
-
-/// The rules of `resolved` that a client holding the defaults cannot work out itself, or all of
-/// them when merging those back would change which shortcut wins.
-#[must_use]
-pub fn extract_overrides(resolved: &[ResolvedKeybindingRule]) -> Vec<ResolvedKeybindingRule> {
-    let by_command = |rule: &ResolvedKeybindingRule| command_name(&rule.command);
-    let defaults = group(&DEFAULT_RESOLVED, by_command);
-    let current = group(resolved, by_command);
-    let overridden: HashSet<&String> = current
-        .iter()
-        .filter(|(command, rules)| defaults.get(*command) != Some(*rules))
-        .map(|(command, _)| command)
-        .collect();
-    if overridden.is_empty() && resolved == DEFAULT_RESOLVED.as_slice() {
-        return Vec::new();
-    }
-    let overrides: Vec<_> = resolved
-        .iter()
-        .filter(|rule| overridden.contains(&command_name(&rule.command)))
-        .cloned()
-        .collect();
-    if overrides.len() >= resolved.len() {
-        return resolved.to_vec();
-    }
-    let merged = merge_with_defaults(overrides.clone());
-    let same = merged.len() == resolved.len()
-        && group(&merged, by_command) == current
-        && [(true, false), (true, true), (false, false), (false, true)]
-            .into_iter()
-            .all(|(mac, composer)| {
-                let key = |rule: &ResolvedKeybindingRule| modifiers(rule, mac, composer);
-                group(&merged, key) == group(resolved, key)
-            });
-    if same { overrides } else { resolved.to_vec() }
 }

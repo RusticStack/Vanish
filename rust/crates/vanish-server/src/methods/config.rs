@@ -10,11 +10,11 @@ use vanish_contracts::{
     Empty, KeybindingsConfigError, Never, ServerGetConfigError, ServerProvider,
     ServerRemoveKeybindingInput, ServerRemoveKeybindingResult, ServerSettings, ServerSettingsError,
     ServerSettingsOperation, ServerSettingsPatch, ServerUpdateSettingsInput,
-    ServerUpsertKeybindingInput, SubscribeServerConfigInput, lit, methods as m,
+    ServerUpsertKeybindingInput, SubscribeServerConfigInput, methods as m,
 };
 use vanish_machine::InstalledEditors;
 use vanish_providers::view::ConfigView;
-use vanish_settings::keybindings::{ConfigState, rules};
+use vanish_settings::keybindings::ConfigState;
 use vanish_settings::ownership::iso_now;
 
 use crate::rpc::{End, Out, blocking};
@@ -60,12 +60,9 @@ fn load(
         .get()
         .and_then(|settings| server.settings.for_client(&settings))
         .map_err(ServerGetConfigError::ServerSettingsError)?;
-    let home = server.environment.home.to_string_lossy();
     let mut config = json!({
         "environment": server.environment.descriptor(),
-        "cwd": home,
-        "hostname": server.environment.hostname,
-        "homeDirectory": home,
+        "cwd": server.environment.home.to_string_lossy(),
         "keybindingsConfigPath": server.paths.keybindings_path.to_string_lossy(),
         "keybindings": keybindings.keybindings,
         "issues": keybindings.issues,
@@ -78,15 +75,6 @@ fn load(
             "otlpMetricsEnabled": false,
         },
         "settings": settings,
-        "shellResumeCompletionMarker": true,
-        "shellThreadFamilies": true,
-        "threadLinkMetadata": true,
-        "shellOlderSettled": true,
-        "threadResumeCompletionMarker": true,
-        "threadSnapshotPagination": true,
-        "threadFind": true,
-        "threadFindProgressive": true,
-        "pastedSecretFiles": true,
         "serverTime": iso_now(),
     });
     if let Some(failure) = settings_file_failure(server) {
@@ -112,10 +100,6 @@ fn load(
             }
             config["remoteOpenTargets"] = json!([target]);
         }
-    }
-    if let Some(kind) = installed.reveal_kind {
-        config["shellRevealInFileManager"] = true.into();
-        config["shellRevealInFileManagerKind"] = json!(kind);
     }
     Ok(config)
 }
@@ -207,25 +191,14 @@ pub(super) async fn subscribe(
         (input.host_pressure == Some(true)).then(|| server.machine.resources.watch_pressure());
     let installed = server.machine.editors.installed().await;
     let mut on_tailnet = server.on_tailnet.get().cloned();
-    let known = input.known_config_digest;
     let first = blocking({
         let server = Arc::clone(&server);
-        move || {
-            let config = load(&server, omit_keybindings, &installed, &providers)?;
-            let unchanged = known.and_then(|known| {
-                let typed: vanish_contracts::ServerConfig =
-                    serde_json::from_value(config.clone()).ok()?;
-                (typed.snapshot_digest().ok()? == known).then(|| typed.snapshot_unchanged())
-            });
-            Ok::<_, ServerGetConfigError>(match unchanged {
-                Some(event) => json!(event),
-                None => json!({ "version": 1, "type": "snapshot", "config": config }),
-            })
-        }
+        move || load(&server, omit_keybindings, &installed, &providers)
     })
     .await
     .map_err(End::Failed)?;
-    out.send(&first).await?;
+    out.send(&json!({ "version": 1, "type": "snapshot", "config": first }))
+        .await?;
 
     let mut label = server.environment.label();
     let mut late_scratch = std::pin::pin!(scratch_answered(&server));
@@ -266,18 +239,6 @@ pub(super) async fn subscribe(
     }
 }
 
-pub(super) async fn settings(
-    server: Arc<Server>,
-    _: Empty,
-) -> Result<ServerSettings, ServerSettingsError> {
-    blocking(move || {
-        let settings = server.settings.get()?;
-        server.settings.for_client(&settings)
-    })
-    .await
-    .map_err(|error| *error)
-}
-
 pub(super) async fn update_settings(
     server: Arc<Server>,
     input: ServerUpdateSettingsInput,
@@ -310,21 +271,11 @@ pub(super) async fn update_settings(
     .map_err(|error| *error)
 }
 
-/// Only the user's own shortcuts, for a client that has the same defaults.
-fn keybindings_result(
-    state: &ConfigState,
-    overrides_only: Option<bool>,
-    digest: Option<&str>,
-) -> ServerRemoveKeybindingResult {
-    let compact = overrides_only == Some(true) && digest == Some(rules::defaults_digest());
+fn keybindings_result(state: &ConfigState) -> ServerRemoveKeybindingResult {
     ServerRemoveKeybindingResult {
-        keybindings: if compact {
-            rules::extract_overrides(&state.keybindings)
-        } else {
-            state.keybindings.clone()
-        },
+        keybindings: state.keybindings.clone(),
         issues: state.issues.clone(),
-        overrides_only: compact.then_some(lit::True),
+        overrides_only: None,
     }
 }
 
@@ -335,8 +286,7 @@ pub(super) async fn upsert_keybinding(
     let _turn = CHANGES.lock().await;
     blocking(move || {
         let state = server.keybindings.upsert(&input).map_err(|error| *error)?;
-        let digest = input.keybindings_defaults_digest.as_deref();
-        Ok(keybindings_result(&state, input.overrides_only, digest))
+        Ok(keybindings_result(&state))
     })
     .await
 }
@@ -348,8 +298,7 @@ pub(super) async fn remove_keybinding(
     let _turn = CHANGES.lock().await;
     blocking(move || {
         let state = server.keybindings.remove(&input).map_err(|error| *error)?;
-        let digest = input.keybindings_defaults_digest.as_deref();
-        Ok(keybindings_result(&state, input.overrides_only, digest))
+        Ok(keybindings_result(&state))
     })
     .await
 }

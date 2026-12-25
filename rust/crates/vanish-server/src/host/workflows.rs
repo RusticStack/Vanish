@@ -191,8 +191,6 @@ impl WorkflowHost {
         };
         let settings = self.records.settings.settings();
         let own = project_settings(&settings, &project);
-        // The account chosen for when this one has no usage left is not taken: Vanish does not
-        // change accounts by itself.
         let of_project = own.and_then(|own| own.default_model_selection.clone());
         let model = match &start.model {
             Some(model) => Some(serde_json::from_value(model.clone()).map_err(failed)?),

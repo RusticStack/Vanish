@@ -39,10 +39,7 @@ folder on Linux, the user profile's access list on Windows.
 
 ## Missing
 
-- Response compression, and a "still starting" 503. Files are served by `vanish-assets` (the helpers
-  for conditional requests are here).
-- On Linux only run in WSL (static musl build). Real address changes and a real stop of Tailscale
-  were not tried; tests use a stand-in.
+- Response compression, and a "still starting" 503.
 - A forwarder on this PC to the port (`tailscale serve --tcp`, an SSH forward) makes its users
   look local. A web proxy that keeps the `Host` name is refused.
 
