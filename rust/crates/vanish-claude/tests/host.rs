@@ -106,6 +106,20 @@ async fn one_worker_serves_accounts_side_by_side() {
     );
 }
 
+#[cfg(windows)]
+#[tokio::test]
+async fn each_session_knows_its_own_processes() {
+    let claude = common::fake_worker(Duration::from_secs(60));
+    let mut first = open(&claude, common::account(&[]), |_| {}).await;
+    let mut second = open(&claude, common::account(&[]), |_| {}).await;
+    assert!(first.processes().is_empty());
+    for session in [&mut first, &mut second] {
+        let program: u32 = run(session, "program").await.parse().expect("its id");
+        assert_eq!(session.processes().first(), Some(&program));
+    }
+    assert_ne!(first.processes(), second.processes());
+}
+
 #[tokio::test]
 async fn a_program_that_says_nothing_after_starting_is_given_up() {
     let claude = common::fake_worker(Duration::from_secs(60));

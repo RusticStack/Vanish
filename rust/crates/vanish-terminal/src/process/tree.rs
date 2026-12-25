@@ -2,6 +2,8 @@
 //! elsewhere.
 
 use std::io;
+#[cfg(windows)]
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use tokio::process::{Child, Command};
@@ -20,7 +22,7 @@ const GONE_EVERY: Duration = Duration::from_millis(5);
 #[derive(Debug)]
 pub struct ProcessTree {
     #[cfg(windows)]
-    job: crate::sys::Job,
+    job: Arc<crate::sys::Job>,
     #[cfg(unix)]
     group: rustix::process::Pid,
 }
@@ -70,7 +72,7 @@ impl ProcessTree {
             }
             Ok(TreeChild {
                 child,
-                tree: Self { job },
+                tree: Self { job: Arc::new(job) },
             })
         }
         #[cfg(unix)]
@@ -133,6 +135,16 @@ impl ProcessTree {
 }
 
 #[cfg(windows)]
+impl ProcessTree {
+    fn members(&self, program: u32) -> Members {
+        Members {
+            job: Arc::downgrade(&self.job),
+            program,
+        }
+    }
+}
+
+#[cfg(windows)]
 impl Drop for ProcessTree {
     fn drop(&mut self) {
         if let Err(error) = self.job.kill_on_close(false) {
@@ -168,13 +180,25 @@ impl OwnedChild {
             let part = self.tree.as_ref()?.job.part(pid);
             part.inspect_err(|error| tracing::debug!(%error, pid, "no part of the process tree"))
                 .ok()
-                .map(|job| Branch(ProcessTree { job }))
+                .map(|job| Branch {
+                    tree: ProcessTree { job: Arc::new(job) },
+                    program: pid,
+                })
         }
         #[cfg(unix)]
         {
             let _ = pid;
             None
         }
+    }
+
+    #[must_use]
+    pub fn members(&self) -> Members {
+        #[cfg(windows)]
+        if let (Some(tree), Some(program)) = (&self.tree, self.child.id()) {
+            return tree.members(program);
+        }
+        Members::default()
     }
 
     /// Ends every process of the tree at once and waits for the program.
@@ -201,11 +225,48 @@ impl Drop for OwnedChild {
 
 /// See [`OwnedChild::branch`]. Dropping it ends its processes.
 #[derive(Debug)]
-pub struct Branch(ProcessTree);
+pub struct Branch {
+    tree: ProcessTree,
+    #[cfg(windows)]
+    program: u32,
+}
+
+impl Branch {
+    #[must_use]
+    pub fn members(&self) -> Members {
+        #[cfg(windows)]
+        return self.tree.members(self.program);
+        #[cfg(unix)]
+        Members::default()
+    }
+}
 
 impl Drop for Branch {
     fn drop(&mut self) {
-        self.0.kill();
+        self.tree.kill();
+    }
+}
+
+/// Tells which processes a program has, without keeping any of them. A process stays one of them
+/// when what started it has ended. Always empty on Linux, where no system object tells.
+#[derive(Debug, Clone, Default)]
+pub struct Members {
+    #[cfg(windows)]
+    job: Weak<crate::sys::Job>,
+    #[cfg(windows)]
+    program: u32,
+}
+
+impl Members {
+    /// The program itself first, also when it has ended, and then the others that run now.
+    #[must_use]
+    pub fn pids(&self) -> Vec<u32> {
+        #[cfg(windows)]
+        if let Some(job) = self.job.upgrade() {
+            let others = job.pids().into_iter().filter(|pid| *pid != self.program);
+            return std::iter::once(self.program).chain(others).collect();
+        }
+        Vec::new()
     }
 }
 
@@ -219,6 +280,22 @@ mod tests {
             .args(["-n", "30", "127.0.0.1"])
             .stdout(std::process::Stdio::null());
         command
+    }
+
+    #[tokio::test]
+    async fn what_a_program_left_running_is_still_one_of_its_processes() {
+        let mut command = Command::new("cmd.exe");
+        command
+            .args(["/d", "/c", "start", "/b", "ping", "-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null());
+        let mut shell = OwnedChild::spawn(&mut command).unwrap();
+        let (members, program) = (shell.members(), shell.child.id().unwrap());
+        shell.child.wait().await.unwrap();
+        let pids = members.pids();
+        assert_eq!(pids[0], program);
+        assert!(pids.len() > 1, "{pids:?}");
+        drop(shell);
+        assert!(members.pids().is_empty());
     }
 
     #[tokio::test]

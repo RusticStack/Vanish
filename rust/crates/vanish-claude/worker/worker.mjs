@@ -2,6 +2,7 @@
 // JSON lines on stdin/stdout. It only passes options, messages and permission answers through;
 // every decision is made by the Rust side, which also sets the limits.
 import * as sdk from "@anthropic-ai/claude-agent-sdk";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { subscribe } from "node:diagnostics_channel";
 import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -11,6 +12,8 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 const sessions = new Map();
+// The id of the session whose code runs now.
+const current = new AsyncLocalStorage();
 let asked = 0;
 let maxLine = Infinity;
 process.stdout.setMaxListeners(0);
@@ -40,7 +43,8 @@ const send = (frame) => write(encode(frame));
 
 // The SDK does not tell which programs it starts. Rust ends what they leave behind.
 subscribe("child_process", ({ process: program }) => {
-  program.once("spawn", () => send({ ev: "started", pid: program.pid }));
+  const session = current.getStore();
+  program.once("spawn", () => send({ ev: "started", pid: program.pid, session }));
   program.once("exit", () => send({ ev: "exited", pid: program.pid }));
 });
 
@@ -187,7 +191,7 @@ function open({ session: id, options, hooks, elicitation, userDialog, ...limits 
     ];
   }
   sessions.set(id, session);
-  void run(session, full);
+  void current.run(id, () => run(session, full));
 }
 
 async function run(session, options) {

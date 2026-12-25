@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdout, Command};
 use tokio::sync::{mpsc, oneshot};
-use vanish_terminal::process::{Branch, OwnedChild};
+use vanish_terminal::process::{Branch, Members, OwnedChild};
 
 use crate::runtime;
 
@@ -134,9 +134,10 @@ pub(crate) enum Frame {
         value: Option<Value>,
         error: Option<String>,
     },
-    /// The worker started a program.
+    /// The worker started a program, for a session or for a call without one.
     Started {
         pid: u32,
+        session: Option<u64>,
     },
     /// A program of the worker ended.
     Exited {
@@ -164,6 +165,8 @@ struct Routes {
     /// Unbounded so the reader never waits for one session; [`CREDIT`] bounds what can queue.
     sessions: HashMap<u64, (u64, mpsc::UnboundedSender<Inbound>)>,
     calls: HashMap<u64, (u64, Reply)>,
+    /// The processes of each session's `claude`.
+    programs: HashMap<u64, Members>,
     /// Bumped by every use, so an idle timer knows whether it is stale.
     activity: u64,
 }
@@ -279,8 +282,21 @@ impl Claude {
 
     /// Forgets a session and arms the idle timer.
     pub(crate) fn detach(&self, session: u64) {
-        lock(&self.inner.routes).sessions.remove(&session);
+        {
+            let mut routes = lock(&self.inner.routes);
+            routes.sessions.remove(&session);
+            routes.programs.remove(&session);
+        }
         self.arm_idle_timer();
+    }
+
+    pub(crate) fn processes(&self, session: u64) -> Vec<u32> {
+        let routes = lock(&self.inner.routes);
+        routes
+            .programs
+            .get(&session)
+            .map(Members::pids)
+            .unwrap_or_default()
     }
 
     /// Sends one call and returns the receiver of its result.
@@ -514,8 +530,14 @@ async fn read(
             }
         };
         match frame {
-            Frame::Started { pid } => {
-                programs.extend(worker.branch(pid).map(|program| (pid, program)));
+            Frame::Started { pid, session } => {
+                if let Some(program) = worker.branch(pid) {
+                    let mut routes = lock(&routes);
+                    if let Some(session) = session.filter(|id| routes.sessions.contains_key(id)) {
+                        routes.programs.insert(session, program.members());
+                    }
+                    programs.insert(pid, program);
+                }
                 continue;
             }
             Frame::Exited { pid } => {

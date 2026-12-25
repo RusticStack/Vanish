@@ -361,6 +361,12 @@ pub trait ProviderSession: Send + Sync {
         Box::pin(async { None })
     }
 
+    /// The agent's program, first, and every process it started that still runs, also when what
+    /// started that one has ended. Empty where the system does not tell.
+    fn processes(&self) -> BoxFuture<'_, Vec<u32>> {
+        Box::pin(async { Vec::new() })
+    }
+
     /// Starts the program's own sign-in to one of its MCP servers: the page to approve it on, or
     /// `None` when the server needs none any more.
     fn start_mcp_sign_in(&self, server: String) -> BoxFuture<'_, ProviderResult<Option<String>>> {

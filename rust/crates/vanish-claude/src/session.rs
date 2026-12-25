@@ -254,6 +254,14 @@ impl Session {
         self.query("interrupt", json!([])).await.map(drop)
     }
 
+    /// The processes of the program, see [`vanish_terminal::process::Members::pids`].
+    #[must_use]
+    pub fn processes(&self) -> Vec<u32> {
+        let link = self.link.as_ref();
+        link.map(|link| self.claude.processes(link.id))
+            .unwrap_or_default()
+    }
+
     /// Whether the program is in plan mode, which it can also enter by itself.
     #[must_use]
     pub fn planning(&self) -> bool {

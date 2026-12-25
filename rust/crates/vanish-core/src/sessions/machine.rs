@@ -10,8 +10,12 @@ use crate::model::BoxFuture;
 /// started, and none is closed because the network changed.
 pub trait Machine: Send + Sync {
     /// Whether the agent of this thread left a program behind that listens on a port, such as a
-    /// dev server.
-    fn has_agent_server<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, bool>;
+    /// dev server. `processes` are those of [`crate::model::ProviderSession::processes`].
+    fn has_agent_server<'a>(
+        &'a self,
+        thread_id: &'a ThreadId,
+        processes: Vec<u32>,
+    ) -> BoxFuture<'a, bool>;
 
     /// The address new connections to the internet leave from; `None` offline, and where asking
     /// is not possible.

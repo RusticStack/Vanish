@@ -462,6 +462,11 @@ impl ProviderSession for ClaudeSession {
         Box::pin(async move { pending })
     }
 
+    fn processes(&self) -> BoxFuture<'_, Vec<u32>> {
+        let processes = self.ask(Command::Processes);
+        Box::pin(async move { processes.await.unwrap_or_default() })
+    }
+
     fn releases_on_network_change(&self) -> bool {
         !self.going_on.load(Ordering::Relaxed)
     }

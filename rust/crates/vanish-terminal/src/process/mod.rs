@@ -12,4 +12,4 @@ pub use run::{OutputMode, RunError, RunInput, RunOutput, Stream, TimeoutBehavior
 #[cfg(target_os = "linux")]
 pub use scope::{AgentScopes, ControlGroup, ControlGroups, WrapInput, Wrapped};
 pub use table::{ProcessEntry, foreground_group, process_table};
-pub use tree::{Branch, OwnedChild, ProcessTree, TreeChild};
+pub use tree::{Branch, Members, OwnedChild, ProcessTree, TreeChild};
