@@ -140,14 +140,14 @@ fn of_runs(
          WHERE i.thread_id = ?1 AND i.type = 'user_input_request'
            AND COALESCE((SELECT ordinal FROM runs WHERE id = i.run_id), -1) BETWEEN ?2 AND ?3",
     )?);
-    // Pages and apps are shown in place; a stopped recording is a few short fields. The other
+    // Pages are shown in place; a stopped recording is a few short fields. The other
     // tool results, which can be large, stay unread. CASE keeps SQLite to that order.
     let results = ids("SELECT json_extract(body, '$.output') FROM items
          WHERE thread_id = ?1 AND type = 'dynamic_tool' AND json_type(body, '$.output') IS NOT NULL
            AND CASE WHEN COALESCE((SELECT ordinal FROM runs WHERE id = items.run_id), -1)
                     BETWEEN ?2 AND ?3
              THEN CASE
-               WHEN inline_output = 1 THEN body LIKE '%htmlRender%' OR body LIKE '%vanishMcpApp%'
+               WHEN inline_output = 1 THEN body LIKE '%htmlRender%'
                  OR body LIKE '%preview_recording_stop%'
                WHEN octet_length(body) <= 65536 THEN body LIKE '%preview_recording_stop%'
                ELSE 0 END

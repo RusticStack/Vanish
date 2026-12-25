@@ -266,18 +266,13 @@ pub(super) fn set_item_ordinal(item: &mut OrchestrationV2TurnItem, ordinal: u64)
     any_item!(item, i => i.ordinal = ordinal);
 }
 
-/// Dynamic tool output the client renders in place (HTML, MCP apps, viewed images, delegated
-/// tasks, messages to the user), so the work group around it never loads later.
+/// Dynamic tool output the client renders in place (HTML, viewed images, delegated tasks, messages
+/// to the user), so the work group around it never loads later.
 fn is_inline_output(body: &str) -> bool {
     let body = body.to_ascii_lowercase();
-    if [
-        "htmlrender",
-        "vanishmcpapp",
-        "\"viewedimagepath\"",
-        "sentmessage",
-    ]
-    .iter()
-    .any(|marker| body.contains(marker))
+    if ["htmlrender", "\"viewedimagepath\"", "sentmessage"]
+        .iter()
+        .any(|marker| body.contains(marker))
     {
         return true;
     }

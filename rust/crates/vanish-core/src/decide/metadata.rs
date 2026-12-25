@@ -220,7 +220,6 @@ fn visit(
         opens::record(
             thread.opens.as_ref().and_then(Option::as_ref),
             plan.decision().now,
-            command.search_query.as_deref().unwrap_or_default(),
         )
     });
     if !forward && opens.is_none() {

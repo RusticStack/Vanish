@@ -1,7 +1,7 @@
 //! What leaves a record on its way to a client: tool output, diffs and other large bodies are cut
 //! or left out, and `getTurnItem` reads them on demand.
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use vanish_contracts::{
     OrchestrationV2Checkpoint, OrchestrationV2CheckpointFileSummary,
     OrchestrationV2CheckpointFileTotals, OrchestrationV2ContextHandoff,
@@ -282,87 +282,6 @@ fn bounded_result(output: &Value) -> Value {
     parts.into()
 }
 
-fn json_len(value: &Value) -> usize {
-    serde_json::to_string(value).map_or(0, |text| text.len())
-}
-
-/// An MCP app receives this result, so it stays an object: only the model facing text is cut.
-fn bounded_app_result(result: &Value) -> Value {
-    if bounded_value(result) == *result {
-        return result.clone();
-    }
-    let content = result.get("content").and_then(Value::as_array);
-    let (Some(object), Some(content)) = (result.as_object(), content) else {
-        return bounded_result(result);
-    };
-    let mut rest: Map<String, Value> = object.clone();
-    rest.insert("content".to_owned(), Value::Array(Vec::new()));
-    let Some(mut remaining) = MAX_ON_DEMAND_BYTES.checked_sub(json_len(&rest.clone().into()))
-    else {
-        let text =
-            format!("Tool result is too large to show here (over {MAX_ON_DEMAND_BYTES} bytes).");
-        return json!({ "content": [{ "type": "text", "text": text }], "isError": true });
-    };
-    let mut kept = Vec::new();
-    let content = without_image_data(&Value::Array(content.clone()));
-    for block in content.as_array().into_iter().flatten() {
-        // A comma separates every block after the first.
-        if !kept.is_empty() {
-            remaining = remaining.saturating_sub(1);
-        }
-        let bytes = json_len(block);
-        if bytes <= remaining {
-            kept.push(block.clone());
-            remaining -= bytes;
-            continue;
-        }
-        if block.get("type").and_then(Value::as_str) == Some("text")
-            && let Some(text) = block.get("text").and_then(Value::as_str)
-        {
-            // JSON escaping can grow text sixfold: find the longest cut whose encoding fits.
-            let cut = |limit: usize| {
-                let mut block = block.clone();
-                if let Some(block) = block.as_object_mut() {
-                    block.insert("text".to_owned(), truncate_detail(text, limit).into());
-                }
-                block
-            };
-            let (mut low, mut high) = (TRUNCATION_MARKER.len(), remaining.min(text.len()));
-            let mut fitting = None;
-            while low <= high {
-                let middle = usize::midpoint(low, high);
-                let shorter = cut(middle);
-                if json_len(&shorter) <= remaining {
-                    fitting = Some(shorter);
-                    low = middle + 1;
-                } else {
-                    high = middle - 1;
-                }
-            }
-            kept.extend(fitting);
-        }
-        break;
-    }
-    rest.insert("content".to_owned(), kept.into());
-    rest.into()
-}
-
-fn bounded_output(output: &Value) -> Value {
-    let app = output
-        .get(tool::MCP_APP_OUTPUT_KEY)
-        .filter(|_| output.get("result").is_some())
-        .and_then(|app| {
-            let wrapped = json!({ tool::MCP_APP_OUTPUT_KEY: app });
-            tool::compact_output(&wrapped, None)?.remove(tool::MCP_APP_OUTPUT_KEY)
-        });
-    match (app, output.get("result")) {
-        (Some(app), Some(result)) => {
-            json!({ tool::MCP_APP_OUTPUT_KEY: app, "result": bounded_app_result(result) })
-        }
-        _ => bounded_result(output),
-    }
-}
-
 /// The item a client asks for when it opens a row, or `None` when its output has expired.
 pub(crate) fn turn_item_detail(mut item: TurnItem) -> Option<TurnItem> {
     let cut = |text: &str| truncate_detail(text, MAX_ON_DEMAND_BYTES);
@@ -384,7 +303,7 @@ pub(crate) fn turn_item_detail(mut item: TurnItem) -> Option<TurnItem> {
                 return None;
             }
             call.input = bounded_value(&call.input);
-            call.output = call.output.as_ref().map(bounded_output);
+            call.output = call.output.as_ref().map(bounded_result);
         }
         TurnItem::Reasoning(reasoning) => reasoning.text_omitted = None,
         TurnItem::Checkpoint(card) => card.files_omitted = None,

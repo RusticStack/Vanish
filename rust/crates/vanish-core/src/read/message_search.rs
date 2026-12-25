@@ -37,8 +37,6 @@ const SNIPPET_LENGTH: usize = 240;
 const SNIPPET_LEAD: usize = 24;
 const DAY_MILLIS: f64 = 86_400_000.0;
 const HALF_LIFE: f64 = 14.0 * DAY_MILLIS;
-const PICK_WINDOW: f64 = 21.0 * DAY_MILLIS;
-const PICK_QUERY_LENGTH: usize = 32;
 
 fn is_accent(c: char) -> bool {
     matches!(c, '\u{300}'..='\u{36f}' | '\u{1ab0}'..='\u{1aff}' | '\u{1dc0}'..='\u{1dff}'
@@ -769,22 +767,12 @@ fn hits(
     Ok(best)
 }
 
-/// What ranking knows of a thread beside its matches: how much the user uses it.
-struct Usage {
-    boost: f64,
-    picked_at: f64,
-}
-
 fn decay(age: f64) -> f64 {
     (-age.max(0.0) / HALF_LIFE).exp2()
 }
 
-fn usage(
-    conn: &Connection,
-    thread: &OrchestrationV2AppThread,
-    query: &str,
-    now: f64,
-) -> Result<Usage, Error> {
+/// What ranking adds for a thread the user uses much.
+fn usage(conn: &Connection, thread: &OrchestrationV2AppThread, now: f64) -> Result<f64, Error> {
     let last_message: Option<String> = conn
         .prepare_cached(
             "SELECT json_extract(body, '$.updatedAt') FROM messages
@@ -810,17 +798,6 @@ fn usage(
                 )?
                 .query_row([thread.id.as_str()], |row| row.get(0))?
     };
-    let picked_at = opens
-        .into_iter()
-        .flat_map(|opens| &opens.picks)
-        .filter(|pick| now - pick.at <= PICK_WINDOW)
-        .filter(|pick| {
-            pick.query == query || (query.chars().count() >= 3 && pick.query.starts_with(query))
-        })
-        .map(|pick| (pick.query == query, pick.at))
-        // The latest exact pick, else the latest the query starts.
-        .max_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
-        .map_or(0.0, |(_, at)| at);
     let boost = if untouched {
         0.65
     } else {
@@ -844,10 +821,7 @@ fn usage(
         let lifecycle = if pinned { 0.15 } else { 0.0 } - if settled { 0.15 } else { 0.0 };
         1.0 + decay(now - active) + opened + lifecycle
     };
-    Ok(Usage {
-        boost: boost.min(2.5),
-        picked_at,
-    })
+    Ok(boost.min(2.5))
 }
 
 /// The best message of each matching thread, best threads first.
@@ -867,26 +841,13 @@ pub(super) fn search(
     if query.long.is_empty() {
         return Ok(result);
     }
-    let picked: String = query_text
-        .trim_matches(is_quote_or_space)
-        .nfc()
-        .map(fold)
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(PICK_QUERY_LENGTH)
-        .collect::<String>()
-        .trim()
-        .to_owned();
     let now = now as f64;
     let mut ranked = Vec::new();
     for hit in hits(conn, &query, projects)? {
         let Some(thread) = reads::thread(conn, &hit.message.thread_id)? else {
             continue;
         };
-        let usage = usage(conn, &thread, &picked, now)?;
+        let boost = usage(conn, &thread, now)?;
         let tier = if hit.quality >= 1.0 + PHRASE_BONUS {
             2
         } else {
@@ -898,17 +859,16 @@ pub(super) fn search(
             1.0
         };
         #[allow(clippy::cast_precision_loss)]
-        let score = (1.0 + (1.0 + hit.hits as f64).log2()) * usage.boost * source;
-        ranked.push((tier, usage.picked_at, score, hit));
+        let score = (1.0 + (1.0 + hit.hits as f64).log2()) * boost * source;
+        ranked.push((tier, score, hit));
     }
     ranked.sort_by(|a, b| {
         b.0.cmp(&a.0)
+            .then_with(|| b.2.quality.total_cmp(&a.2.quality))
             .then_with(|| b.1.total_cmp(&a.1))
-            .then_with(|| b.3.quality.total_cmp(&a.3.quality))
-            .then_with(|| b.2.total_cmp(&a.2))
-            .then_with(|| b.3.message.created_at.cmp(&a.3.message.created_at))
+            .then_with(|| b.2.message.created_at.cmp(&a.2.message.created_at))
     });
-    for (_, _, _, hit) in ranked.into_iter().take(limit) {
+    for (_, _, hit) in ranked.into_iter().take(limit) {
         let created = serde_json::to_value(hit.message.created_at)
             .ok()
             .and_then(|value| value.as_str().map(str::to_owned));
