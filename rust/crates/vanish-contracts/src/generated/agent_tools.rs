@@ -215,23 +215,6 @@ pub struct AgentMcpServers {
     pub servers: Vec<AgentMcpServer>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ThreadToolOverrides {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_index_map_string_bool"
-    )]
-    pub mcp_servers: Option<IndexMap<String, bool>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_index_map_string_bool"
-    )]
-    pub skills: Option<IndexMap<String, bool>>,
-}
-
 pub type McpServers = IndexMap<String, McpServerConfig>;
 
 fn default_mcp_server_project_override_enabled() -> bool {
@@ -281,20 +264,5 @@ fn check_option_string(v: &mut Option<String>) -> check::Checked {
 fn de_option_string<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     let mut value = de::some(d)?;
     check_option_string(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_index_map_string_bool(v: &mut Option<IndexMap<String, bool>>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::map_keys(x0, &[Rule::Trim, Rule::NonBlank])?;
-    }
-    Ok(())
-}
-
-fn de_option_index_map_string_bool<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Option<IndexMap<String, bool>>, D::Error> {
-    let mut value = de::some(d)?;
-    check_option_index_map_string_bool(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }

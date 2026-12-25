@@ -443,7 +443,6 @@ impl World {
             )?,
             runtime_mode: serde_json::from_value(json!("full-access"))?,
             interaction_mode: serde_json::from_value(json!("default"))?,
-            tool_overrides: None,
             group: None,
             workspace_strategy: serde_json::from_value(strategy)?,
             initial_message: message

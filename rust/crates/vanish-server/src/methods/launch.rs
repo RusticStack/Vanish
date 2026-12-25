@@ -57,7 +57,6 @@ async fn start(
             model_selection: input.model_selection,
             runtime_mode: input.runtime_mode,
             interaction_mode: input.interaction_mode,
-            tool_overrides: None,
             group: input.group,
             workspace_strategy,
             initial_message: input.initial_message.map(|message| InitialMessage {

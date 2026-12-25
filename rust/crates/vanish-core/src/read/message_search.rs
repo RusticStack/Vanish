@@ -835,8 +835,6 @@ pub(super) fn search(
     let query = Query::new(query_text);
     let mut result = SearchResult {
         matches: Vec::new(),
-        snapshot_sequence: None,
-        threads: None,
     };
     if query.long.is_empty() {
         return Ok(result);

@@ -156,7 +156,6 @@ fn new_chat(
         model_selection,
         runtime_mode: RuntimeMode::ApprovalRequired,
         interaction_mode: ProviderInteractionMode::Default,
-        tool_overrides: None,
         group: None,
         workspace_strategy,
         initial_message: Some(message),

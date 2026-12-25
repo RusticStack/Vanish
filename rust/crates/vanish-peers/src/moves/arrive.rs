@@ -829,13 +829,10 @@ impl Arrivals {
                 interaction_mode: manifest.interaction_mode,
                 branch: workspace.branch,
                 worktree_path: workspace.path,
-                tool_overrides: None,
                 review_pull_request: None,
                 group: manifest.group.filter(|_| groups),
-                link_origin: None,
                 delegated_from: None,
                 workflow_run: None,
-                imported_native_thread: None,
                 initial_message: None,
             },
             subagent_branches: manifest

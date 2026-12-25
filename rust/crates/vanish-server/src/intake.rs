@@ -131,7 +131,6 @@ fn from_a_person(command: &mut Client) {
     match command {
         Client::ThreadCreate(create) => {
             create.created_by = person;
-            create.link_origin = None;
             create.delegated_from = None;
             create.launched_from = None;
             create.initial_message = None;

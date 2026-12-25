@@ -6,7 +6,6 @@ use std::sync::LazyLock;
 use regex::{Captures, Regex};
 use vanish_contracts::{
     McpServerConfig, McpServerTransport, McpServerVariable, McpServers, ProjectId, ServerSettings,
-    ThreadToolOverrides,
 };
 use vanish_core::sessions::mcp::McpServer;
 
@@ -92,24 +91,6 @@ fn project_skills(settings: &ServerSettings, project: Option<&ProjectId>) -> Vec
     }
 }
 
-fn chat_servers(servers: &mut McpServers, overrides: Option<&ThreadToolOverrides>) {
-    let own = overrides.and_then(|own| own.mcp_servers.as_ref());
-    for (name, on) in own.into_iter().flatten() {
-        if let Some(server) = servers.get_mut(name) {
-            server.enabled = *on;
-        }
-    }
-}
-
-fn chat_skills(disabled: Vec<String>, overrides: Option<&ThreadToolOverrides>) -> Vec<String> {
-    match overrides.and_then(|own| own.skills.as_ref()) {
-        Some(own) if !own.is_empty() => {
-            switched(&disabled, own.iter().map(|(name, on)| (name, !on)))
-        }
-        _ => disabled,
-    }
-}
-
 /// Vanish itself gives agents a server of this name, here or in some project.
 fn is_own(settings: &ServerSettings, name: &str) -> bool {
     settings.mcp_servers.contains_key(name)
@@ -123,16 +104,10 @@ fn is_own(settings: &ServerSettings, name: &str) -> bool {
 }
 
 impl UserTools {
-    /// The tools of the environment, with what the project and then the chat change.
+    /// The tools of the environment, with what the project changes.
     #[must_use]
-    pub fn of(
-        settings: &ServerSettings,
-        project: Option<&ProjectId>,
-        overrides: Option<&ThreadToolOverrides>,
-    ) -> Self {
-        let mut servers = project_servers(settings, project);
-        chat_servers(&mut servers, overrides);
-        let mut servers: Vec<McpServer> = servers
+    pub fn of(settings: &ServerSettings, project: Option<&ProjectId>) -> Self {
+        let mut servers: Vec<McpServer> = project_servers(settings, project)
             .into_iter()
             .filter(|(_, server)| server.enabled)
             .map(|(name, server)| McpServer {
@@ -155,7 +130,7 @@ impl UserTools {
             .filter(|name| !is_own(settings, name));
         Self {
             servers,
-            disabled_skills: sorted(chat_skills(project_skills(settings, project), overrides)),
+            disabled_skills: sorted(project_skills(settings, project)),
             disabled_agent_servers: sorted(off.cloned().collect()),
         }
     }

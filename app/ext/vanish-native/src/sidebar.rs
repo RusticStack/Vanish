@@ -695,10 +695,7 @@ impl Sidebar {
         let input = contracts::OrchestrationV2SearchThreadsInput {
             query: query.trim().to_owned(),
             limit: Some(MESSAGES),
-            older_settled_before: None,
             project_ids: None,
-            environment_label: None,
-            titles_only: None,
         };
         let asked: Vec<_> = client
             .servers()

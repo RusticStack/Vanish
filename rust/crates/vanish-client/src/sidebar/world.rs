@@ -31,7 +31,7 @@ pub(crate) struct World<'a> {
     starts: Vec<Index>,
 }
 
-/// Whether a thread is out of sight by its tags, or its copy elsewhere shows instead.
+/// Whether a thread is out of sight because its copy elsewhere shows instead.
 pub fn is_hidden(server: &ServerSnapshot, thread: &str) -> bool {
     let world = World::new(std::slice::from_ref(server));
     world
@@ -254,9 +254,6 @@ impl<'a> World<'a> {
 
     fn mark_listed(&mut self) {
         let mut visible = vec![true; self.threads.len()];
-        for index in self.hidden_by_tags() {
-            visible[index] = false;
-        }
         let mut moved_to = vec![None; self.threads.len()];
         for (index, thread) in self.threads.iter().enumerate() {
             let Some(Handoff::Departed(moved)) = &thread.shell.handoff else {
@@ -298,67 +295,6 @@ impl<'a> World<'a> {
             self.delegator(thread),
             Some((_, Some(parent))) if self.threads[parent].shell.archived_at.is_none()
         )
-    }
-
-    fn hidden_by_tags(&self) -> HashSet<Index> {
-        let tags: Vec<Vec<&str>> = self
-            .servers
-            .iter()
-            .map(|server| match &server.config {
-                Some(config) if config.settings.hide_tagged_threads => config
-                    .settings
-                    .hidden_thread_tags
-                    .iter()
-                    .map(|tag| tag.trim())
-                    .filter(|tag| !tag.is_empty())
-                    .collect(),
-                _ => Vec::new(),
-            })
-            .collect();
-        if tags.iter().all(Vec::is_empty) {
-            return HashSet::new();
-        }
-        let mut known: Vec<Option<bool>> = vec![None; self.threads.len()];
-        for start in 0..self.threads.len() {
-            let mut chain = Vec::new();
-            let mut index = start;
-            let hidden = loop {
-                if let Some(hidden) = known[index] {
-                    break hidden;
-                }
-                // A thread met again on the way up ends the search: a broken circle stays visible.
-                known[index] = Some(false);
-                chain.push(index);
-                let thread = &self.threads[index];
-                let above =
-                    if thread.has_own_row() || thread.shell.lineage.parent_thread_id.is_none() {
-                        let from = thread.shell.delegated_from.as_ref();
-                        from.map(|_| self.delegator(thread).and_then(|(_, parent)| parent))
-                    } else {
-                        Some(self.parent(thread))
-                    };
-                match above {
-                    Some(Some(parent)) => index = parent,
-                    // Its parent is not here to ask, so it stays out of sight.
-                    Some(None) => break true,
-                    None => {
-                        break thread.shell.tags.as_ref().is_some_and(|own| {
-                            own.0
-                                .iter()
-                                .any(|tag| tags[thread.server].contains(&tag.as_str()))
-                        });
-                    }
-                }
-            };
-            for index in chain {
-                known[index] = Some(hidden);
-            }
-        }
-        known
-            .into_iter()
-            .enumerate()
-            .filter_map(|(index, hidden)| (hidden == Some(true)).then_some(index))
-            .collect()
     }
 
     /// The row that stands for a chat: its own, or that of the nearest thread above it. A chain

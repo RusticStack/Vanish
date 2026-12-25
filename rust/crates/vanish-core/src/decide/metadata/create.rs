@@ -83,7 +83,6 @@ pub(crate) fn new_thread(
         branch_pull_request: None,
         active_provider_thread_id: None,
         history_origin: None,
-        link_origin: command.link_origin.clone(),
         launched_from: command
             .launched_from
             .clone()
@@ -116,11 +115,9 @@ pub(crate) fn new_thread(
         pin_order_key: None,
         active_order_key: None,
         active_order_at: None,
-        tags: None,
         // Clients hide groups while the setting is off: a thread one still asks to group starts
         // without.
         group: command.group.clone().filter(|_| groups_enabled).map(Some),
-        tool_overrides: command.tool_overrides.clone(),
         last_visited_at: None,
         opens: None,
         title_regeneration: None,

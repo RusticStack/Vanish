@@ -132,7 +132,7 @@ impl Rows {
 
     /// A server that was removed, changed or switched off does not start again to say so.
     fn settings_changed(&mut self, before: &ServerSettings, now: &ServerSettings) {
-        let off = UserTools::of(now, None, None).disabled_agent_servers;
+        let off = UserTools::of(now, None).disabled_agent_servers;
         self.0.retain(|row| match &row.project {
             _ if row.defined_by == DefinedBy::Agent => !off.contains(&row.name),
             Some(project) => {
@@ -160,7 +160,7 @@ fn defined_by(
     name: &str,
 ) -> (DefinedBy, Option<ProjectId>) {
     let project = &thread.project_id;
-    let tools = UserTools::of(settings, Some(project), thread.tool_overrides.as_ref());
+    let tools = UserTools::of(settings, Some(project));
     if !tools.servers.iter().any(|server| server.name == name) {
         (DefinedBy::Agent, Some(project.clone()))
     } else if of_project(settings, project, name).is_some() {

@@ -823,9 +823,6 @@ impl Call<'_> {
         if request.title.is_some_and(|title| !title.trim().is_empty()) {
             create["titleRenamed"] = json!(true);
         }
-        if let Some(overrides) = &parent.tool_overrides {
-            create["toolOverrides"] = json!(overrides);
-        }
         if let Some(message) = &message {
             create["initialMessage"] = message.clone();
         }

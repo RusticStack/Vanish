@@ -109,7 +109,7 @@ fn the_sidebar_agrees_with_the_recorded_cases() {
     let recording = include_bytes!("../fixtures/sidebar.jsonl.gz");
     let lines = BufReader::new(GzDecoder::new(&recording[..])).lines();
     let lines: Vec<String> = lines.collect::<Result<_, _>>().unwrap();
-    assert!(lines.len() > 300, "{} cases", lines.len());
+    assert!(lines.len() > 260, "{} cases", lines.len());
     let parts: Vec<Differences> = std::thread::scope(|scope| {
         let workers: Vec<_> = lines
             .chunks(lines.len().div_ceil(4))

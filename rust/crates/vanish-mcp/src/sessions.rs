@@ -7,8 +7,7 @@ use tokio::sync::SetOnce;
 use vanish_contracts::{
     OrchestrationV2AppThread, OrchestrationV2DelegatedCompletionCohortDisposition as Disposition,
     OrchestrationV2DelegatedCompletionTaskDeliveryState as State,
-    OrchestrationV2SubagentOrigin as Origins, ProviderInstanceId, Redacted, ServerSettings,
-    ThreadId,
+    OrchestrationV2SubagentOrigin as Origins, ProviderInstanceId, Redacted, ThreadId,
 };
 use vanish_core::decide::View;
 use vanish_core::model::{self, BoxFuture};
@@ -106,16 +105,7 @@ impl ChatSessions {
             .ok();
         let tools = match &settings {
             Some(settings) => mcp.user_tools(settings, &thread),
-            None => UserTools {
-                // What the chat itself switched off stays off.
-                disabled_skills: UserTools::of(
-                    &ServerSettings::default(),
-                    None,
-                    thread.tool_overrides.as_ref(),
-                )
-                .disabled_skills,
-                ..UserTools::default()
-            },
+            None => UserTools::default(),
         };
         let origin = Origin {
             thread_id: thread_id.clone(),

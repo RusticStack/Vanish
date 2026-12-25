@@ -279,23 +279,6 @@ impl<'de> Deserialize<'de> for ReceivedProjectIcon {
     }
 }
 
-/// Stored tags. A damaged value reads as no tags.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct StoredThreadTags(pub Vec<String>);
-
-impl Serialize for StoredThreadTags {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.0.serialize(serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for StoredThreadTags {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = Value::deserialize(deserializer)?;
-        Ok(Self(Vec::deserialize(value).unwrap_or_default()))
-    }
-}
-
 /// What woke an agent.
 #[derive(Debug, Clone, PartialEq)]
 pub enum OrchestrationV2NotificationSource {

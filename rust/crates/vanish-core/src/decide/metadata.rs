@@ -1,4 +1,4 @@
-//! Thread creation and thread metadata: archive, delete, pins, tags, groups, modes, titles, pull
+//! Thread creation and thread metadata: archive, delete, pins, groups, modes, titles, pull
 //! requests, watches and workspace moves.
 
 mod archive;
@@ -16,7 +16,7 @@ use vanish_contracts::{
     OrchestrationV2AppThreadSettledOverride as Settled, OrchestrationV2Command as Client,
     OrchestrationV2CommandThreadTitleRegenerationComplete, OrchestrationV2CommandThreadVisit,
     OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, OrchestrationV2RunStatus,
-    OrchestrationV2ThreadVisit, RuntimeMode, StoredThreadTags, ThreadToolOverrides,
+    OrchestrationV2ThreadVisit, RuntimeMode,
 };
 
 pub(crate) use cascade::cascade;
@@ -93,9 +93,6 @@ fn decide_client(
         Client::ThreadRuntimeModeSet(command) => {
             set_runtime_mode(plan, change, &command.runtime_mode)
         }
-        Client::ThreadToolOverridesSet(command) => {
-            set_tool_overrides(plan, change, &command.tool_overrides)
-        }
         Client::ThreadTitleRegenerationComplete(command) => complete_title(plan, change, command),
         Client::ThreadPullRequestLink(command) => pull_requests::link(plan, change, command),
         Client::ThreadPullRequestUnlink(command) => pull_requests::unlink(plan, change, command),
@@ -114,7 +111,7 @@ fn decide_client(
     }
 }
 
-/// Pins, order, tags and the interaction mode: changes of the thread alone.
+/// Pins, order and the interaction mode: changes of the thread alone.
 fn place(
     change: &Change,
     command: &Client,
@@ -178,15 +175,6 @@ fn place(
             thread.active_order_key = Some(Some(command.order_key.clone()));
             thread.active_order_at = Some(Some(now));
             ThreadEvent::ThreadActiveReordered
-        }
-        Client::ThreadTagSet(command) => {
-            let StoredThreadTags(tags) = thread.tags.get_or_insert_default();
-            if !command.tagged {
-                tags.retain(|tag| *tag != command.tag);
-            } else if !tags.contains(&command.tag) {
-                tags.push(command.tag.clone());
-            }
-            ThreadEvent::ThreadTagsUpdated
         }
         Client::ThreadInteractionModeSet(command) => {
             thread.interaction_mode = command.interaction_mode;
@@ -296,41 +284,6 @@ fn set_runtime_mode(
     thread.updated_at = plan.decision().now;
     change.commit(plan, ThreadEvent::ThreadRuntimeModeUpdated, thread)?;
     change.detach(plan, &replaced, "Runtime mode changed.", false)
-}
-
-/// Whether both turn the same tools on and off. An empty list says what an absent one does.
-fn same_tools(left: &ThreadToolOverrides, right: Option<&ThreadToolOverrides>) -> bool {
-    let empty = indexmap::IndexMap::new();
-    let lists = |tools: Option<&ThreadToolOverrides>| {
-        let tools = tools.cloned();
-        let (servers, skills) =
-            tools.map_or((None, None), |tools| (tools.mcp_servers, tools.skills));
-        (
-            servers.unwrap_or_else(|| empty.clone()),
-            skills.unwrap_or_else(|| empty.clone()),
-        )
-    };
-    lists(Some(left)) == lists(right)
-}
-
-/// `thread.tool-overrides.set`: a session's tools are fixed when it opens.
-fn set_tool_overrides(
-    plan: &mut PlanBuilder<'_>,
-    change: &Change,
-    tools: &ThreadToolOverrides,
-) -> Result<(), Error> {
-    let mut replaced = Vec::new();
-    if !same_tools(tools, change.thread.tool_overrides.as_ref()) {
-        replaced = change.live_sessions(plan)?;
-        change.ensure_no_background_work(plan, &replaced)?;
-        if change.has_unfinished_work(plan)? {
-            return Err(change.refuse("Tools can change once the thread's current work finishes."));
-        }
-    }
-    let mut thread = (*change.thread).clone();
-    thread.tool_overrides = Some(tools.clone());
-    change.commit(plan, ThreadEvent::ThreadToolOverridesUpdated, thread)?;
-    change.detach(plan, &replaced, "Tools changed.", false)
 }
 
 /// `thread.title.regeneration.complete`. An answer to an older request changes nothing.

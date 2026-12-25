@@ -470,7 +470,6 @@ impl Call<'_> {
                 runtime_mode,
                 interaction_mode,
                 // A worker gets its caller's tools as they are now.
-                tool_overrides: caller.chat().and_then(|chat| chat.tool_overrides.clone()),
                 group: None,
                 workspace_strategy: strategy,
                 initial_message: message,

@@ -394,7 +394,6 @@ literal!(StartImmediately, "start_immediately");
 literal!(Started, "started");
 literal!(Stdio, "stdio");
 literal!(SteerActive, "steer_active");
-literal!(Strong, "strong");
 literal!(Subagent, "subagent");
 literal!(SubagentStop, "subagent.stop");
 literal!(SubagentUpdated, "subagent.updated");
@@ -460,12 +459,10 @@ literal!(ThreadRuntimeModeSet, "thread.runtime-mode.set");
 literal!(ThreadSettle, "thread.settle");
 literal!(ThreadSnooze, "thread.snooze");
 literal!(ThreadStop, "thread.stop");
-literal!(ThreadTagSet, "thread.tag.set");
 literal!(
     ThreadTitleRegenerationComplete,
     "thread.title.regeneration.complete"
 );
-literal!(ThreadToolOverridesSet, "thread.tool-overrides.set");
 literal!(ThreadUnarchive, "thread.unarchive");
 literal!(ThreadUnpin, "thread.unpin");
 literal!(ThreadUnsettle, "thread.unsettle");

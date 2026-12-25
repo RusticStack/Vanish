@@ -79,7 +79,7 @@ impl Fixture {
             let mut value: Value = serde_json::from_str(&line).map_err(|error| fail(&error))?;
             match value["k"].as_str() {
                 Some("row") => {
-                    drop_issue_links(&mut value);
+                    drop_what_went(&mut value);
                     let id = value["id"]
                         .as_u64()
                         .ok_or_else(|| fail(&"a row without id"))?;
@@ -87,15 +87,21 @@ impl Fixture {
                     fixture.rows.insert(id, (table, value["row"].take()));
                 }
                 Some("schema") => {}
-                // The recordings hold thread issue links, which were dropped: their commands
-                // are skipped and the links are taken out of everything else. No agent here asks
-                // for a link to another machine, and no chat is fenced off from the project's code.
+                // Commands Vanish does not have: a chat has no issue links, no tags and no tools of
+                // its own, no agent asks for a link to another machine, and no chat is fenced off
+                // from the project's code.
                 _ => {
                     let kind = value["command"]["type"].as_str().unwrap_or_default();
                     if !kind.starts_with("thread.issue.")
-                        && !matches!(kind, "link_request.record" | "thread.link-origin.adopt")
+                        && !matches!(
+                            kind,
+                            "link_request.record"
+                                | "thread.link-origin.adopt"
+                                | "thread.tag.set"
+                                | "thread.tool-overrides.set"
+                        )
                     {
-                        drop_issue_links(&mut value);
+                        drop_what_went(&mut value);
                         fixture.cases.push(value);
                     }
                 }
@@ -332,13 +338,22 @@ fn cancelled_task(
     }
 }
 
-fn drop_issue_links(value: &mut Value) {
+/// Members of recorded values that Vanish does not have.
+const GONE: [&str; 5] = [
+    "importedNativeThread",
+    "issues",
+    "linkOrigin",
+    "tags",
+    "toolOverrides",
+];
+
+fn drop_what_went(value: &mut Value) {
     match value {
         Value::Object(members) => {
-            members.remove("issues");
-            members.values_mut().for_each(drop_issue_links);
+            members.retain(|name, _| !GONE.contains(&name.as_str()));
+            members.values_mut().for_each(drop_what_went);
         }
-        Value::Array(items) => items.iter_mut().for_each(drop_issue_links),
+        Value::Array(items) => items.iter_mut().for_each(drop_what_went),
         _ => {}
     }
 }

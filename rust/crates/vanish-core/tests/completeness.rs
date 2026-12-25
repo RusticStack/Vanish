@@ -35,7 +35,7 @@ const INCOMPLETE: [&str; 4] = [
 ];
 
 /// Types whose every otherwise complete case has a thread without its project row.
-const WITHOUT_PROJECT: [&str; 37] = [
+const WITHOUT_PROJECT: [&str; 35] = [
     "checkpoint.rollback.fail",
     "delegated_task.completion-delivery.acknowledge",
     "delegated_task.completion-delivery.dispose",
@@ -66,8 +66,6 @@ const WITHOUT_PROJECT: [&str; 37] = [
     "thread.pull-request.watch",
     "thread.runtime-mode.set",
     "thread.settle",
-    "thread.tag.set",
-    "thread.tool-overrides.set",
     "thread.unarchive",
     "thread.unsettle",
     "thread.unsnooze",
@@ -288,7 +286,7 @@ fn every_recorded_command_type_has_a_case_that_loads_completely() {
         println!("{kind}: {:?}", types[*kind].gaps);
     }
     println!("without a project row: {without_project:?}");
-    assert_eq!(types.len(), 63);
+    assert_eq!(types.len(), 61);
     assert!(NEVER_RECORDED.iter().all(|kind| !types.contains_key(*kind)));
     assert_eq!(incomplete, INCOMPLETE, "see the list above");
     assert_eq!(without_project, WITHOUT_PROJECT, "see the list above");

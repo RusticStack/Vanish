@@ -90,13 +90,7 @@ fn server(value: &Value, config: &Value) -> ServerSnapshot {
     let mut config = config.clone();
     config["environment"]["environmentId"] = value["key"].clone();
     config["scratchWorkspaceRoot"] = value["scratchWorkspaceRoot"].clone();
-    for setting in [
-        "threadGroupsEnabled",
-        "hideTaggedThreads",
-        "hiddenThreadTags",
-    ] {
-        config["settings"][setting] = value[setting].clone();
-    }
+    config["settings"]["threadGroupsEnabled"] = value["threadGroupsEnabled"].clone();
     if value["scratchWorkspaceRoot"].is_null() {
         config
             .as_object_mut()

@@ -895,18 +895,6 @@ pub struct ClientServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub hidden_thread_tags: Option<Vec<String>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub hide_tagged_threads: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub thread_groups_enabled: Option<bool>,
     #[serde(
         default,
@@ -1496,10 +1484,6 @@ pub struct ServerSettings {
         deserialize_with = "de_vec_snooze_preset_setting"
     )]
     pub snooze_presets: Vec<SnoozePresetSetting>,
-    #[serde(default, deserialize_with = "de_null_default_vec_string")]
-    pub hidden_thread_tags: Vec<String>,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub hide_tagged_threads: bool,
     #[serde(default, deserialize_with = "de_null_default_bool")]
     pub thread_groups_enabled: bool,
     #[serde(default, deserialize_with = "de_null_default_bool")]
@@ -1678,8 +1662,6 @@ impl Default for ServerSettings {
                     time: "09:00".to_owned(),
                 }),
             ],
-            hidden_thread_tags: Vec::new(),
-            hide_tagged_threads: false,
             thread_groups_enabled: false,
             workflows_enabled: false,
             workflow_skipped_runs_kept: 500,
@@ -1953,18 +1935,6 @@ pub struct ServerSettingsPatch {
         deserialize_with = "de_option_vec_snooze_preset_setting"
     )]
     pub snooze_presets: Option<Vec<SnoozePresetSetting>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub hidden_thread_tags: Option<Vec<String>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub hide_tagged_threads: Option<bool>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -2381,12 +2351,6 @@ fn de_vec_snooze_preset_setting<'de, D: Deserializer<'de>>(
         Option::deserialize(d)?.unwrap_or_else(default_server_settings_full_wire_snooze_presets);
     check_vec_snooze_preset_setting(&mut value).map_err(D::Error::custom)?;
     Ok(value)
-}
-
-fn de_null_default_vec_string<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
-    Ok(Option::<de::Readable<String>>::deserialize(d)?
-        .map(|v| v.0)
-        .unwrap_or_default())
 }
 
 fn default_server_settings_full_wire_workflow_skipped_runs_kept() -> u64 {

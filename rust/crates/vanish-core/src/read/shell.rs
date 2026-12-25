@@ -1372,7 +1372,6 @@ pub(crate) fn derive(
             "forkedFrom",
             "activeProviderThreadId",
             "historyOrigin",
-            "linkOrigin",
             "delegatedFrom",
             "workflowRun",
             "handoff",
@@ -1381,7 +1380,6 @@ pub(crate) fn derive(
             "archivedAt",
             "settledOverride",
             "settledAt",
-            "toolOverrides",
             "lastVisitedAt",
             "deletedAt",
         ],
@@ -1410,13 +1408,6 @@ pub(crate) fn derive(
     }
     if stored.get("group").is_some_and(|group| !group.is_null()) {
         copy(&mut row, &["group"]);
-    }
-    if stored
-        .get("tags")
-        .and_then(Value::as_array)
-        .is_some_and(|tags| !tags.is_empty())
-    {
-        copy(&mut row, &["tags"]);
     }
     put(&mut row, "latestRunId", &latest.as_ref().map(|run| &run.id))?;
     put(

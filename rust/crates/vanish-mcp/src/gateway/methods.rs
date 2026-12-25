@@ -133,7 +133,7 @@ impl Mcp {
         settings: &ServerSettings,
         project: Option<&ProjectId>,
     ) -> Vec<Configured> {
-        let on: HashSet<String> = UserTools::of(settings, project, None)
+        let on: HashSet<String> = UserTools::of(settings, project)
             .servers
             .into_iter()
             .map(|server| server.name)

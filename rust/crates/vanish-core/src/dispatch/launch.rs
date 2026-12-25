@@ -20,7 +20,6 @@ use vanish_contracts::{
     OrchestrationV2DelegatedFrom, OrchestrationV2LinkedSender, OrchestrationV2Run,
     OrchestrationV2RunStatus as RunStatus, OrchestrationV2ThreadReference, ProjectId,
     ProviderInteractionMode, RunId, RuntimeMode, ScheduledTaskId, ThreadGroup, ThreadId,
-    ThreadToolOverrides,
 };
 use vanish_setup::WorktreeSetups;
 
@@ -68,7 +67,6 @@ pub struct LaunchInput {
     pub model_selection: ModelSelection,
     pub runtime_mode: RuntimeMode,
     pub interaction_mode: ProviderInteractionMode,
-    pub tool_overrides: Option<ThreadToolOverrides>,
     pub group: Option<ThreadGroup>,
     pub workspace_strategy: WorkspaceStrategy,
     pub initial_message: Option<InitialMessage>,
@@ -435,7 +433,6 @@ impl Launches {
                 "reviewPullRequest",
                 input.review_pull_request.as_ref(),
             );
-            set(&mut claim, "toolOverrides", input.tool_overrides.as_ref());
             set(&mut claim, "group", input.group.as_ref());
             set(&mut claim, "delegatedFrom", input.delegated_from.as_ref());
             set(&mut claim, "launchedFrom", input.launched_from.as_ref());

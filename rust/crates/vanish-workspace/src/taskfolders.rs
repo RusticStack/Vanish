@@ -190,7 +190,6 @@ pub trait TaskHost: Send + Sync {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectCommands {
     Permitted,
-    RequestNotPermitted,
     AgentBelowFullAccess,
 }
 
@@ -936,9 +935,6 @@ impl TaskFolders {
             Kind::Remove => layout.remove?,
         };
         Some(match commands() {
-            ProjectCommands::RequestNotPermitted => {
-                Err("which this request is not permitted to run.".to_owned())
-            }
             ProjectCommands::AgentBelowFullAccess => {
                 Err("which an agent can only have run from a thread in Full access. Switch the calling thread to Full access, or start the worktree thread yourself.".to_owned())
             }

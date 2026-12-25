@@ -168,22 +168,16 @@ fn view(state: &State, client: &Client, scope: &SettingsScope, query: &str) -> A
     }
     let live: Vec<_> = seen
         .iter()
-        .map(|(server, _)| {
-            let tags = archive::hidden_tags(server.config.as_deref());
-            let is_hidden = move |thread: &str| has_tag(server, thread, &tags);
-            (move |thread: &str| is_live(server, thread), is_hidden)
-        })
+        .map(|(server, _)| move |thread: &str| is_live(server, thread))
         .collect();
     let places: Vec<_> = seen
         .iter()
         .zip(&live)
-        .map(|((server, archived), (is_live, is_hidden))| Place {
+        .map(|((server, archived), is_live)| Place {
             server: server.key.as_str(),
             label: several.then_some(server.label.as_str()),
-            config: server.config.as_deref(),
             archived,
             is_live,
-            is_hidden,
         })
         .collect();
     let (rows, total) = archive::rows(&places, scope.project.as_deref(), query);
@@ -195,12 +189,6 @@ fn view(state: &State, client: &Client, scope: &SettingsScope, query: &str) -> A
 fn is_live(server: &ServerSnapshot, thread: &str) -> bool {
     let row = server.chats.threads.get(thread);
     row.is_some_and(|row| row.archived_at.is_none())
-}
-
-fn has_tag(server: &ServerSnapshot, thread: &str, tags: &std::collections::HashSet<&str>) -> bool {
-    let row = server.chats.threads.get(thread);
-    row.and_then(|row| row.tags.as_ref())
-        .is_some_and(|own| own.0.iter().any(|tag| tags.contains(tag.trim())))
 }
 
 #[allow(clippy::cast_precision_loss)]

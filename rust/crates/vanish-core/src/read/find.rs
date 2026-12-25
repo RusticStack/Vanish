@@ -10,7 +10,6 @@ use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 use vanish_contracts::{
     OrchestrationV2SearchThreadInput as Input, OrchestrationV2SearchThreadResult as Output,
-    OrchestrationV2SearchThreadResultNavigationItem as Navigation,
     OrchestrationV2ThreadFindMatch as Match, OrchestrationV2TurnItem as TurnItem,
     OrchestrationV2UserInputQuestion as Question, RunId, ThreadId,
     UserInputAttachmentAnswerPayload as Answers,
@@ -20,9 +19,6 @@ use vanish_db::rusqlite::Connection;
 use super::timeline;
 use crate::model::Error;
 use crate::store::reads;
-
-/// Entries with a match that one answer names.
-const NAVIGATION: usize = 17;
 
 // What a message shows.
 
@@ -220,7 +216,7 @@ fn answer_text(value: &serde_json::Value, question: Option<&Question>) -> String
 }
 
 /// What an answered question card shows.
-fn card_segments(answers: &Answers, questions: &[Question], none_selected: &str) -> Vec<String> {
+fn card_segments(answers: &Answers, questions: &[Question]) -> Vec<String> {
     let mut ids: Vec<&str> = Vec::new();
     let mut seen = HashSet::new();
     let texts = answers
@@ -249,7 +245,7 @@ fn card_segments(answers: &Answers, questions: &[Question], none_selected: &str)
             .is_some_and(|q| q.multi_select == Some(true) && q.required != Some(true))
             && value.and_then(|v| v.as_array()).is_some_and(Vec::is_empty);
         let text = if none {
-            none_selected.to_owned()
+            "None selected".to_owned()
         } else {
             value.map_or_else(String::new, |value| answer_text(value, question))
         };
@@ -384,47 +380,6 @@ fn occurrences(text: &[char], needle: &[char]) -> Vec<(usize, usize)> {
     found
 }
 
-/// How many letters and digits two texts share walking away from a match, skipping the rest.
-fn shared(a: impl Iterator<Item = char>, b: impl Iterator<Item = char>) -> usize {
-    let a = a.filter(|c| c.is_alphanumeric());
-    let b = b.filter(|c| c.is_alphanumeric());
-    a.zip(b).take_while(|(a, b)| a == b).count()
-}
-
-/// Which of a message's matches a search snippet shows. The snippet is cut from the source, which
-/// differs from the shown text, so the match sharing the most letters on both sides is it.
-fn near_occurrence(segments: &[String], needle: &[char], before: &str, after: &str) -> usize {
-    let (before, after) = (fold(before), fold(after));
-    let mut whole: Vec<char> = Vec::new();
-    let mut best = (0, 0);
-    let mut occurrence = 0;
-    let mut matches = Vec::new();
-    for segment in segments {
-        if !whole.is_empty() {
-            whole.push('\n');
-        }
-        let base = whole.len();
-        let folded = fold(segment);
-        matches.extend(
-            occurrences(&folded, needle)
-                .into_iter()
-                .map(|(start, end)| (base + start, base + end)),
-        );
-        whole.extend(folded);
-    }
-    for (start, end) in matches {
-        let score = shared(
-            before.iter().rev().copied(),
-            whole[..start].iter().rev().copied(),
-        ) + shared(after.iter().copied(), whole[end..].iter().copied());
-        if score > best.1 {
-            best = (occurrence, score);
-        }
-        occurrence += 1;
-    }
-    best.0
-}
-
 // The thread.
 
 struct Document {
@@ -453,10 +408,6 @@ pub(crate) fn search_thread(conn: &Connection, input: &Input) -> Result<Output, 
         .filter(|e| e.kind == "compaction")
         .filter_map(|e| e.run())
         .collect();
-    let none_selected = input
-        .none_selected_label
-        .as_deref()
-        .unwrap_or("None selected");
     // A question's answer sent during its run is part of the card, not a message of its own.
     let mut folded_answers: HashMap<String, Option<RunId>> = HashMap::new();
     let mut shown: Vec<(Document, bool)> = Vec::new();
@@ -511,7 +462,7 @@ pub(crate) fn search_thread(conn: &Connection, input: &Input) -> Result<Output, 
                 if replaced {
                     continue;
                 }
-                let segments = card_segments(answers, &item.questions, none_selected);
+                let segments = card_segments(answers, &item.questions);
                 (item.id.as_str().to_owned(), item.run_id, segments)
             }
             _ => continue,
@@ -542,30 +493,23 @@ pub(crate) fn search_thread(conn: &Connection, input: &Input) -> Result<Output, 
             document
         })
         .collect();
-    Ok(select(input, &needle, &documents, sequence))
+    Ok(select(input, &documents, sequence))
 }
 
-fn select(input: &Input, needle: &[char], documents: &[Document], sequence: u64) -> Output {
+fn select(input: &Input, documents: &[Document], sequence: u64) -> Output {
     let total: usize = documents.iter().map(|d| d.count).sum();
     let as_index = |n: u64| usize::try_from(n).unwrap_or(usize::MAX);
-    let mut requested = input.index.map_or(0, as_index);
-    if input.index.is_none()
-        && let Some(start) = &input.start
+    let mut requested = 0;
+    if let Some(start) = &input.start
         && let Some(at) = documents.iter().position(|d| d.entry == start.entry_id)
     {
-        let occurrence = match &start.near {
-            Some(near) => {
-                near_occurrence(&documents[at].segments, needle, &near.before, &near.after)
-            }
-            None => as_index(start.occurrence),
-        };
         let before: usize = documents[..at].iter().map(|d| d.count).sum();
-        requested = before.saturating_add(occurrence.min(documents[at].count));
+        requested = before.saturating_add(as_index(start.occurrence).min(documents[at].count));
         if requested >= total {
             requested = 0;
         }
     }
-    let active = if input.index.is_none() && total > 0 {
+    let active = if total > 0 {
         let total = i64::try_from(total).unwrap_or(i64::MAX);
         let at = i64::try_from(requested).unwrap_or(i64::MAX);
         let moved = at
@@ -573,7 +517,7 @@ fn select(input: &Input, needle: &[char], documents: &[Document], sequence: u64)
             .rem_euclid(total);
         usize::try_from(moved).unwrap_or(0)
     } else {
-        requested.min(total.saturating_sub(1))
+        0
     };
     let mut left = active;
     let mut selected = None;
@@ -584,30 +528,7 @@ fn select(input: &Input, needle: &[char], documents: &[Document], sequence: u64)
         }
         left -= document.count;
     }
-    let mut entries = Vec::new();
-    let mut start_index = 0;
-    let mut selected_entry = 0;
-    for document in documents.iter().filter(|d| d.count > 0) {
-        if selected.is_some_and(|s| s.entry == document.entry) {
-            selected_entry = entries.len();
-        }
-        entries.push(Navigation {
-            entry_id: document.entry.clone(),
-            run_id: document.run.clone(),
-            count: document.count as u64,
-            start_index,
-        });
-        start_index += document.count as u64;
-    }
-    if entries.len() > NAVIGATION {
-        // The entries around the selected one, as a ring.
-        let from = (selected_entry + entries.len() - NAVIGATION / 2) % entries.len();
-        entries = (0..NAVIGATION)
-            .map(|i| entries[(from + i) % entries.len()].clone())
-            .collect();
-    }
     Output {
-        complete: None,
         snapshot_sequence: sequence,
         total_matches: total as u64,
         active_index: active as u64,
@@ -616,7 +537,6 @@ fn select(input: &Input, needle: &[char], documents: &[Document], sequence: u64)
             run_id: document.run.clone(),
             occurrence: left as u64,
         }),
-        navigation: Some(entries),
     }
 }
 

@@ -16,13 +16,6 @@ pub(crate) fn mcp_server_name(name: &str) -> Checked {
     )
 }
 
-pub(crate) fn single_line(value: &str) -> Checked {
-    require(
-        !value.chars().any(char::is_control),
-        "A thread tag must be a single line of text.",
-    )
-}
-
 pub(crate) fn non_empty(value: &str) -> Checked {
     require(!value.is_empty(), "expected a non-empty string")
 }

@@ -2,9 +2,9 @@
 //!
 //! They are not part of a client's live state. The page asks for them and lets go of them.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-use vanish_contracts::{OrchestrationV2ArchivedShellSnapshot, ProjectIconOverride, ServerConfig};
+use vanish_contracts::{OrchestrationV2ArchivedShellSnapshot, ProjectIconOverride};
 
 /// What one server has archived, no more of each thread than the page needs.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -30,8 +30,6 @@ struct Thread {
     title: String,
     /// The title to search in.
     folded: String,
-    parent: Option<String>,
-    tags: Vec<String>,
     /// Epoch milliseconds.
     archived_at: i64,
     created_at: i64,
@@ -51,11 +49,6 @@ impl Archived {
                 id: thread.id.as_str().to_owned(),
                 folded: thread.title.to_lowercase(),
                 title: thread.title,
-                parent: thread
-                    .lineage
-                    .parent_thread_id
-                    .map(|parent| parent.as_str().to_owned()),
-                tags: thread.tags.map(|tags| tags.0).unwrap_or_default(),
                 archived_at: thread
                     .archived_at
                     .map_or(created_at, |at| at.epoch_millis()),
@@ -93,41 +86,6 @@ impl Archived {
             of_project.retain(|kept| kept.id != thread);
         }
     }
-
-    /// The threads with one of these tags, and those that came out of them.
-    fn hidden(&self, tags: &HashSet<&str>, live: impl Fn(&str) -> bool) -> HashSet<&str> {
-        if tags.is_empty() {
-            return HashSet::new();
-        }
-        let by_id: HashMap<&str, &Thread> = self
-            .threads
-            .values()
-            .flatten()
-            .map(|thread| (thread.id.as_str(), thread))
-            .collect();
-        let is_hidden = |thread: &Thread| {
-            let mut at = thread;
-            // A chain is never longer than there are threads, even if it is a ring.
-            for _ in 0..=by_id.len() {
-                if at.tags.iter().any(|tag| tags.contains(tag.trim())) {
-                    return true;
-                }
-                let Some(parent) = at.parent.as_deref() else {
-                    return false;
-                };
-                match by_id.get(parent) {
-                    Some(parent) => at = parent,
-                    None => return live(parent),
-                }
-            }
-            false
-        };
-        by_id
-            .values()
-            .filter(|thread| is_hidden(thread))
-            .map(|thread| thread.id.as_str())
-            .collect()
-    }
 }
 
 /// One server in view.
@@ -135,12 +93,9 @@ pub struct Place<'a> {
     pub server: &'a str,
     /// Its name, when more than one server is in view.
     pub label: Option<&'a str>,
-    pub config: Option<&'a ServerConfig>,
     pub archived: &'a Archived,
     /// Whether a thread is live again: brought back somewhere else.
     pub is_live: &'a dyn Fn(&str) -> bool,
-    /// Whether a live thread has a hidden tag.
-    pub is_hidden: &'a dyn Fn(&str) -> bool,
 }
 
 /// A line of the page.
@@ -174,8 +129,6 @@ pub fn rows(places: &[Place<'_>], project: Option<&str>, query: &str) -> (Vec<Ro
     let mut rows = Vec::new();
     let mut total = 0;
     for place in places {
-        let tags = hidden_tags(place.config);
-        let hidden = place.archived.hidden(&tags, place.is_hidden);
         for of in &place.archived.projects {
             if project.is_some_and(|project| project != of.id) {
                 continue;
@@ -183,7 +136,7 @@ pub fn rows(places: &[Place<'_>], project: Option<&str>, query: &str) -> (Vec<Ro
             let title = of.title.to_lowercase();
             let mut found = Vec::new();
             for thread in place.archived.threads.get(&of.id).into_iter().flatten() {
-                if hidden.contains(thread.id.as_str()) || (place.is_live)(&thread.id) {
+                if (place.is_live)(&thread.id) {
                     continue;
                 }
                 total += 1;
@@ -225,20 +178,6 @@ pub fn rows(places: &[Place<'_>], project: Option<&str>, query: &str) -> (Vec<Ro
     (rows, total)
 }
 
-/// The tags whose threads the server's settings keep out of every list.
-#[must_use]
-pub fn hidden_tags(config: Option<&ServerConfig>) -> HashSet<&str> {
-    let settings = config
-        .map(|config| &config.settings)
-        .filter(|settings| settings.hide_tagged_threads);
-    settings
-        .into_iter()
-        .flat_map(|settings| &settings.hidden_thread_tags)
-        .map(|tag| tag.trim())
-        .filter(|tag| !tag.is_empty())
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,8 +187,6 @@ mod tests {
             id: id.to_owned(),
             title: title.to_owned(),
             folded: title.to_lowercase(),
-            parent: None,
-            tags: Vec::new(),
             archived_at,
             created_at: 0,
         }
@@ -282,10 +219,8 @@ mod tests {
         let place = Place {
             server: "pc",
             label: None,
-            config: None,
             archived,
             is_live: &|id| id == live,
-            is_hidden: &|_| false,
         };
         let (rows, total) = rows(&[place], None, query);
         let ids = rows.into_iter().map(|row| match row {
@@ -312,17 +247,5 @@ mod tests {
             found(&archived, "", "c"),
             (vec!["api".into(), "b".into(), "a".into()], 2)
         );
-    }
-
-    #[test]
-    fn threads_with_a_hidden_tag_hide_those_that_came_out_of_them() {
-        let mut archived = archived();
-        let of_api = archived.threads.get_mut("api").map(Vec::as_mut_slice);
-        if let Some([newer, older]) = of_api {
-            newer.parent = Some("a".to_owned());
-            older.tags = vec!["private".to_owned()];
-        }
-        let hidden = archived.hidden(&HashSet::from(["private"]), |_| false);
-        assert_eq!(hidden, HashSet::from(["a", "b"]));
     }
 }

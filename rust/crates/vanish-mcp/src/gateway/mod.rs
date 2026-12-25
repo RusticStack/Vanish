@@ -111,17 +111,13 @@ impl Mcp {
             .filter(|thread| thread.deleted_at.is_none())
     }
 
-    /// What the settings, the project and the chat give its programs, the variables filled in.
+    /// What the settings and the project give its programs, the variables filled in.
     pub(crate) fn user_tools(
         &self,
         settings: &ServerSettings,
         thread: &OrchestrationV2AppThread,
     ) -> UserTools {
-        let mut tools = UserTools::of(
-            settings,
-            Some(&thread.project_id),
-            thread.tool_overrides.as_ref(),
-        );
+        let mut tools = UserTools::of(settings, Some(&thread.project_id));
         let missing = tools.fill_in(|name| self.host.variable(name));
         if !missing.is_empty() {
             tracing::warn!(
