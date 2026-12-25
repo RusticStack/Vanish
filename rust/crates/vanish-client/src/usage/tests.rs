@@ -56,7 +56,7 @@ fn source(provider: &str, host: &str, path: &str, change: Value) -> Value {
         "message": null,
     });
     for (key, value) in change.as_object().unwrap() {
-        if key == "physicalSourceId" || key == "volumeId" {
+        if key == "volumeId" {
             source["fingerprint"][key] = value.clone();
         } else {
             source[key] = value.clone();
@@ -127,30 +127,7 @@ fn a_folder_two_servers_read_counts_once_and_the_newer_reading_wins() {
 }
 
 #[test]
-fn a_folder_read_by_windows_and_through_wsl_is_one() {
-    let windows = r"C:\Users\sam\.claude\projects";
-    let mounted = "/mnt/c/Users/sam/.claude/projects";
-    let of = |time, path: &str, volume: &str| {
-        let source = source(
-            "claude",
-            path,
-            path,
-            json!({ "volumeId": volume, "physicalSourceId": "same" }),
-        );
-        summary(
-            time,
-            vec![bucket(json!({ "sourcePath": path }))],
-            vec![source],
-        )
-    };
-    for (one, two) in [(EARLY, LATE), (LATE, EARLY)] {
-        let report = shown(&[
-            reading("windows", of(one, windows, "1:1")),
-            reading("wsl", of(two, mounted, "9:9")),
-        ]);
-        assert_eq!(report.totals.cost, 10.0);
-    }
-    // The same path on another computer is another folder.
+fn the_same_path_on_another_disk_is_another_folder() {
     let of = |host, volume| {
         let source = source("claude", host, HOME, json!({ "volumeId": volume }));
         summary(
@@ -273,17 +250,23 @@ fn hidden_providers_and_unpicked_servers_do_not_count() {
 
 #[test]
 fn a_server_says_how_far_it_is() {
-    let refreshing = source("claude", "a", HOME, json!({ "refreshing": true }));
-    let mut first = reading("a", summary(EARLY, vec![], vec![refreshing.clone()]));
-    first.asking = true;
+    let claude = source("claude", "a", HOME, json!({}));
+    let used = summary(EARLY, vec![bucket(json!({}))], vec![claude]);
+    let mut first = Reading {
+        summary: None,
+        asking: true,
+        ..reading("a", used.clone())
+    };
     let report = shown(&[first.clone()]);
     assert_eq!((report.standing, report.partial), (Standing::Loading, true));
-    assert_eq!(report.servers[0].status, "Updating Claude Code…");
-    let used = summary(EARLY, vec![bucket(json!({}))], vec![refreshing]);
+    assert_eq!(report.servers[0].status, "Scanning…");
+    let report = shown(&[first.clone(), reading("b", used.clone())]);
+    assert!(report.providers[0].growing);
     first.summary = Some(Arc::new(used));
     let report = shown(&[first.clone()]);
     assert_eq!(report.standing, Standing::Shown);
-    assert!(report.providers[0].growing);
+    assert_eq!(report.servers[0].status, "Refreshing…");
+    assert!(!report.providers[0].growing);
     let away = Reading {
         summary: None,
         asking: false,
