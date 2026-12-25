@@ -199,7 +199,6 @@ pub enum ComposerOptionType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum ComposerOptionRole {
     Reasoning,
-    Mode,
 }
 
 /// Something a model lets one choose.
@@ -225,7 +224,6 @@ impl From<logic::ModelOption> for ComposerModelOption {
             },
             role: option.role.map(|role| match role {
                 logic::OptionRole::Reasoning => ComposerOptionRole::Reasoning,
-                logic::OptionRole::Mode => ComposerOptionRole::Mode,
             }),
             choices: choices
                 .map(|choice| ComposerOptionChoice {
@@ -244,7 +242,6 @@ impl From<logic::ModelOption> for ComposerModelOption {
 pub struct ComposerModel {
     pub slug: String,
     pub name: String,
-    pub sub_provider: Option<String>,
     pub is_new: bool,
     pub is_legacy: bool,
     pub options: Vec<ComposerModelOption>,
@@ -255,7 +252,6 @@ impl From<logic::Model> for ComposerModel {
         Self {
             slug: model.slug,
             name: model.name,
-            sub_provider: model.sub_provider,
             is_new: model.is_new,
             is_legacy: model.is_legacy,
             options: all(model.options),
@@ -699,7 +695,6 @@ pub struct ComposerQuestion {
     pub multi_select: bool,
     pub min_selections: Option<f64>,
     pub allow_custom_answer: bool,
-    pub initial_answer: Option<String>,
     pub required: Option<bool>,
 }
 
@@ -721,7 +716,6 @@ impl From<logic::Question> for ComposerQuestion {
             multi_select: question.multi_select,
             min_selections: question.min_selections.map(count),
             allow_custom_answer: question.allow_custom_answer,
-            initial_answer: question.initial_answer,
             required: question.required,
         }
     }

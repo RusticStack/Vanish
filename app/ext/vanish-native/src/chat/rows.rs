@@ -54,7 +54,6 @@ pub enum ChatRowBody {
     Agents(ChatAgents),
     Plan(ChatPlan),
     Page(ChatPage),
-    App(ChatApp),
     Setup(ChatSetup),
 }
 
@@ -77,8 +76,6 @@ pub enum ChatIcon {
     CircleStop,
     #[prop(rename = "code-2")]
     Code,
-    #[prop(rename = "eraser")]
-    Eraser,
     #[prop(rename = "eye")]
     Eye,
     #[prop(rename = "git-fork")]
@@ -111,8 +108,6 @@ pub enum ChatIcon {
     Terminal,
     #[prop(rename = "wrench")]
     Wrench,
-    #[prop(rename = "x")]
-    X,
     #[prop(rename = "zap")]
     Zap,
 }
@@ -149,7 +144,6 @@ pub enum ChatAuthor {
 pub struct ChatFile {
     pub id: SharedString,
     pub name: SharedString,
-    pub mime: SharedString,
     pub kind: ChatFileKind,
     /// `1.2 MB`.
     pub size: SharedString,
@@ -167,8 +161,6 @@ pub struct ChatShot {
     pub icon: Option<SharedString>,
     /// What the window told screen readers.
     pub text: Option<SharedString>,
-    /// `text` is JSON: the window's elements.
-    pub tree: bool,
     /// The window told screen readers something.
     pub read: bool,
 }
@@ -528,13 +520,6 @@ pub struct ChatPagePicture {
     pub height: f64,
 }
 
-/// An app of an MCP server.
-#[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct ChatApp {
-    pub server: SharedString,
-    pub tool: SharedString,
-}
-
 /// How a worktree setup stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum ChatSetupPhase {
@@ -632,7 +617,6 @@ pub fn turn(data: &ChatData, latest: Option<&(String, String)>) -> Option<(ChatT
     Some((turn, run.clone()))
 }
 
-/// What the server's find and the rows call an item: a message by its own id.
 fn marker(label: &str) -> ChatMarker {
     ChatMarker {
         icon: ChatIcon::MessageSquare,
@@ -693,6 +677,7 @@ fn link_request(
     }
 }
 
+/// What the server's find and the rows call an item: a message by its own id.
 pub fn entry_id(source: &timeline::Source) -> &str {
     match &source.item {
         Item::UserMessage(message) => message.message_id.as_str(),
@@ -928,15 +913,6 @@ impl Context<'_> {
                 title: shared(&page.title),
                 pictures: pictures_of(page),
             }),
-            Kind::McpApp(app) => {
-                let word = |key: &str| {
-                    shared(app.app.get(key).and_then(Value::as_str).unwrap_or_default())
-                };
-                ChatRowBody::App(ChatApp {
-                    server: word("server"),
-                    tool: word("tool"),
-                })
-            }
             Kind::WorktreeSetup(setup) => ChatRowBody::Setup(ChatSetup {
                 can_go_local: self.can_go_local && !setup.embedded,
                 ..setup_row(&setup.snapshot, setup.embedded)
@@ -1687,7 +1663,6 @@ pub(super) fn file(attachment: &impl Serialize) -> Option<ChatFile> {
     Some(ChatFile {
         id: shared(text("id")),
         name: shared(text("name")),
-        mime: shared(mime),
         kind: match mime.split('/').next() {
             Some("image") => ChatFileKind::Image,
             Some("video") => ChatFileKind::Video,
@@ -1724,7 +1699,6 @@ fn shot(source: &Value) -> Option<ChatShot> {
         icon: source.app_icon_data_url.as_ref().map(shared),
         read: told.is_some() || text.is_some(),
         text,
-        tree,
     })
 }
 
@@ -1815,7 +1789,6 @@ fn icon(icon: timeline::Icon) -> ChatIcon {
         Icon::Terminal => ChatIcon::Terminal,
         Icon::PullRequest => ChatIcon::PullRequest,
         Icon::Wrench => ChatIcon::Wrench,
-        Icon::X => ChatIcon::X,
         Icon::Zap => ChatIcon::Zap,
     }
 }
@@ -1915,7 +1888,6 @@ fn gap(row: &timeline::Row) -> f64 {
         | Kind::WorktreeSetup(_)
         | Kind::ViewedImages(_)
         | Kind::HtmlRender(_)
-        | Kind::SentMessage(_)
-        | Kind::McpApp(_) => 8.0,
+        | Kind::SentMessage(_) => 8.0,
     }
 }

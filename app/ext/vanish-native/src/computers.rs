@@ -283,9 +283,6 @@ pub struct ComputerAnswer {
     pub said: Option<String>,
     /// The computer's own name.
     pub name: Option<String>,
-    pub version: Option<String>,
-    /// The id of the saved computer that has this address.
-    pub known: Option<String>,
 }
 
 thread_local! {
@@ -346,11 +343,6 @@ pub struct Computers;
 
 #[module]
 impl Computers {
-    /// Whether this app is a phone's, which has only other computers.
-    pub fn on_phone() -> bool {
-        on_phone()
-    }
-
     /// The port a server uses unless told otherwise.
     pub fn usual_port() -> u32 {
         u32::from(PORT)
@@ -382,18 +374,11 @@ impl Computers {
             Way::TailscaleOff => return refused(ComputerProblem::TailscaleOff),
         }
         let url = format!("ws://{address}");
-        let known = saved()
-            .computers
-            .into_iter()
-            .find(|computer| computer.address == address)
-            .map(|computer| computer.id);
         match live::command(|client| client.look(url, Reach::Tailnet)).await {
             Ok(Ok(found)) => ComputerAnswer {
                 problem: None,
                 said: None,
                 name: Some(found.label),
-                version: found.server_version,
-                known,
             },
             Ok(Err(trouble)) => ComputerAnswer {
                 said: matches!(trouble, Trouble::NotLetIn(_)).then(|| trouble.to_string()),

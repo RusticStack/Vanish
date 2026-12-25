@@ -204,8 +204,6 @@ pub struct WarningMachine {
     pub problems: String,
     /// The largest first.
     pub agents: Vec<WarningAgent>,
-    /// An agent there can be ended.
-    pub can_stop: bool,
 }
 
 /// What the notice about the computers says.
@@ -265,7 +263,6 @@ fn warning(warning: machine::Warning) -> MachineWarning {
                 label: machine.label,
                 problems: machine.problems,
                 agents: machine.agents.into_iter().map(agent).collect(),
-                can_stop: machine.can_stop,
             })
             .collect(),
         ends: warning.ends,

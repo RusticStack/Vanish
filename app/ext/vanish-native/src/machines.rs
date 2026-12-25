@@ -79,8 +79,6 @@ pub struct Machine {
     pub id: String,
     pub kind: MachineKind,
     pub label: String,
-    /// `windows`, `linux` or `android`.
-    pub os: String,
     /// For this computer the name its other devices show, once its server said it.
     pub address: String,
     pub enabled: bool,
@@ -169,7 +167,6 @@ pub struct SshProbe {
 /// A server that `save` was asked to keep.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SavedSsh {
-    pub id: String,
     /// False: the same server was in the list already, and nothing changed.
     pub added: bool,
 }
@@ -534,7 +531,6 @@ fn read(client: &Client) -> MachineList {
                 machines::MachineKind::Wsl => MachineKind::Wsl,
             },
             label: machine.label.clone(),
-            os: machine.os.clone(),
             address: match machine.kind {
                 machines::MachineKind::Local => {
                     config.as_deref().map_or_else(String::new, server_name)
@@ -695,8 +691,8 @@ impl Machines {
         if !alias.trim().is_empty() {
             alias.trim().clone_into(&mut target.alias);
         }
-        let (id, added) = ask(|all| all.save_ssh(target, label)).await?;
-        Ok(SavedSsh { id, added })
+        let (_, added) = ask(|all| all.save_ssh(target, label)).await?;
+        Ok(SavedSsh { added })
     }
 
     /// Off: no connection, and its projects and chats are not shown.

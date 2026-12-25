@@ -578,9 +578,8 @@ fn word_length(text: &str) -> usize {
 }
 
 /// Folders at the root of a Linux machine. Any other path that starts with a slash may be a route.
-const ROOTS: [&str; 14] = [
+const ROOTS: [&str; 11] = [
     "home",
-    "Users",
     "tmp",
     "var",
     "etc",
@@ -590,8 +589,6 @@ const ROOTS: [&str; 14] = [
     "root",
     "srv",
     "media",
-    "private",
-    "Volumes",
     "workspace",
 ];
 
@@ -912,10 +909,10 @@ mod tests {
                 &["terminal|Terminal 1|vanish-context://v1/terminal/7"],
             ),
             (
-                r"See [Fix \*the\* C:&#92;parser](vanish-thread://v2/home/thread%3A1) or <vanish-thread://v1/7>.",
+                r"See [Fix \*the\* C:&#92;parser](vanish-thread://v2/home/thread%3A1) or <vanish-thread://v2/home/7>.",
                 &[
                     r"chat|Fix *the* C:\parser|vanish-thread://v2/home/thread%3A1",
-                    "chat||vanish-thread://v1/7",
+                    "chat||vanish-thread://v2/home/7",
                 ],
             ),
             ("See [x](vanish-thread://v3/a/b) and <b>.", &[]),

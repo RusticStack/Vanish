@@ -255,8 +255,6 @@ pub struct BrowserStart {
     pub zoom: Option<f64>,
     pub appearance: Option<BrowserAppearance>,
     pub profile: Option<String>,
-    /// Every client shows it, as for a link opened in a chat.
-    pub reveal: bool,
 }
 
 /// What the panel changes about a tab.
@@ -415,7 +413,7 @@ impl BrowserTabs {
             runtime: Some(PreviewRuntime::Server),
             color_scheme: start.appearance.map(Into::into),
             zoom_factor: start.zoom,
-            reveal: start.reveal.then_some(true),
+            reveal: None,
         };
         let opened = if live::client().is_none() {
             sample::open(&shared.thread, &input)

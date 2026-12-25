@@ -7,7 +7,7 @@ use vanish_client::{Changes, Client, Phase, ServerKey};
 
 use crate::live::{self, Listening};
 
-/// Where a chat of a server works, and whether that server runs on this computer.
+/// Where a chat of a server works.
 pub fn folder_of(client: &Client, server: &ServerKey, thread: &str) -> Option<String> {
     let server = client.server(server)?;
     let shell = server.chats.threads.get(thread)?;

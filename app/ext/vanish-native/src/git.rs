@@ -130,8 +130,6 @@ pub struct GitRunning {
 pub struct GitDone {
     pub title: String,
     pub description: Option<String>,
-    /// Epoch milliseconds.
-    pub at: f64,
 }
 
 /// The Git controls of a folder.
@@ -146,8 +144,6 @@ pub struct CheckoutState {
     pub repository: bool,
     /// Null: no branch is checked out, or not known yet.
     pub branch: Option<String>,
-    pub detached: bool,
-    pub is_default: bool,
     /// The branch the chat last ran on, when the folder is on another one now.
     pub moved_from: Option<String>,
     pub uncommitted: bool,
@@ -251,7 +247,6 @@ pub struct Branch {
 /// What a new chat works on after a branch was picked.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct PickedBranch {
-    pub branch: String,
     /// Null: the project's own folder.
     pub worktree_path: Option<String>,
 }
@@ -465,8 +460,6 @@ fn controls(at: &At, state: &State, connected: bool) -> CheckoutState {
             .switching
             .clone()
             .or_else(|| state.branch().map(Into::into)),
-        detached: status.is_some_and(|status| status.detached()),
-        is_default: local.is_some_and(|local| local.is_default),
         moved_from: moved.map(Into::into),
         uncommitted: local.is_some_and(|local| local.changed),
         holds_repositories: !repository && several(),
@@ -497,10 +490,9 @@ fn controls(at: &At, state: &State, connected: bool) -> CheckoutState {
             started_at: Some(millis(running.since)),
             cancellable: running.cancellable,
         }),
-        done: state.done.as_ref().map(|(done, at)| GitDone {
+        done: state.done.as_ref().map(|(done, _)| GitDone {
             title: done.title.clone(),
             description: done.description.clone(),
-            at: millis(*at),
         }),
     }
 }

@@ -27,22 +27,15 @@ pub struct DevServer {
 }
 
 #[allow(clippy::cast_precision_loss)]
-fn shown(found: &DiscoveredLocalServer, stops: bool) -> DevServer {
+fn shown(found: &DiscoveredLocalServer) -> DevServer {
     DevServer {
         key: format!("{}:{}", found.pid.unwrap_or_default(), found.port),
         port: u32::try_from(found.port).unwrap_or_default(),
         url: found.url.clone(),
         process: found.process_name.clone(),
         by_agent: found.terminal.is_none(),
-        pid: found.pid.filter(|_| stops).map(|pid| pid as f64),
+        pid: found.pid.map(|pid| pid as f64),
     }
-}
-
-fn can_stop(server: &ServerKey) -> bool {
-    live::client()
-        .and_then(|client| client.server(server))
-        .and_then(|server| server.config.clone())
-        .is_some_and(|config| config.environment.capabilities.local_server_stop == Some(true))
 }
 
 fn started_by(found: &DiscoveredLocalServer, thread: &str) -> bool {
@@ -62,20 +55,18 @@ pub struct DevServers(LiveFeed<Vec<DevServer>>);
 impl DevServers {
     /// Follows a chat.
     pub fn new(server: String, thread: String) -> Self {
-        let key = ServerKey::new(server);
         Self(LiveFeed::new::<methods::SubscribeDiscoveredLocalServers>(
-            key.clone(),
+            ServerKey::new(server),
             &SubscribeDiscoveredLocalServersInput {
                 configured_urls: None,
             },
             move |state: &mut Vec<DevServer>, event| match event {
                 FeedEvent::Value(list) => {
-                    let stops = can_stop(&key);
                     *state = list
                         .servers
                         .iter()
                         .filter(|found| started_by(found, &thread))
-                        .map(|found| shown(found, stops))
+                        .map(shown)
                         .collect();
                 }
                 // What ran stays until the server speaks again.

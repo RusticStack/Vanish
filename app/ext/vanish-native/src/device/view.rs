@@ -487,11 +487,6 @@ pub struct DeviceScreenViewApi {
 
 #[methods]
 impl DeviceScreenViewApi {
-    /// Gives the device the keyboard.
-    pub fn focus(&self) {
-        self.view.keys.focus();
-    }
-
     /// Presses a button of the device.
     pub fn press(&self, button: DeviceButton) {
         let button = match button {

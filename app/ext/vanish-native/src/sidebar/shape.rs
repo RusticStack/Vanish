@@ -119,7 +119,6 @@ pub enum SidebarStatus {
     Connecting,
     Reconnecting,
     Offline,
-    Pending,
     Preparing,
     Working,
     Goal,
@@ -141,7 +140,6 @@ impl From<side::RowStatus> for SidebarStatus {
             From::Connecting => Self::Connecting,
             From::Reconnecting => Self::Reconnecting,
             From::Offline => Self::Offline,
-            From::Pending => Self::Pending,
             From::Preparing => Self::Preparing,
             From::Working => Self::Working,
             From::Goal => Self::Goal,
@@ -202,8 +200,6 @@ pub struct SidebarThread {
     pub server_label: SharedString,
     /// The server is this computer.
     pub this_machine: bool,
-    /// The git branch it works on.
-    pub branch: Option<String>,
     /// It works in a folder of its own.
     pub in_worktree: bool,
     /// The agent it runs, then those it was handed off from, newest first.
@@ -214,8 +210,6 @@ pub struct SidebarThread {
     pub status_since: Option<f64>,
     /// Nothing here needs a look.
     pub recedes: bool,
-    /// Finished since it was last looked at.
-    pub unread: bool,
     /// The last activity, or when it was settled.
     pub time: Option<f64>,
     /// When it wakes.
@@ -275,7 +269,6 @@ pub enum SidebarMarkKind {
     Monogram,
 }
 
-/// Null for a kind this version does not know.
 fn mark(icon: Option<&ProjectIconOverride>) -> Option<SidebarMark> {
     let made = |kind, value: &str, color| {
         Some(SidebarMark {
@@ -296,8 +289,6 @@ fn mark(icon: Option<&ProjectIconOverride>) -> Option<SidebarMark> {
             &icon.text,
             Some(icon.color.as_str().to_owned()),
         ),
-        #[allow(unreachable_patterns)]
-        _ => None,
     }
 }
 
@@ -324,8 +315,6 @@ pub struct SidebarGroup {
     pub active: bool,
     /// The most urgent status of its threads, while collapsed.
     pub status: SidebarStatus,
-    /// How many pull requests its threads have.
-    pub pull_requests: u32,
     /// All its threads wake at this time.
     pub wakes_at: Option<f64>,
 }
@@ -450,13 +439,11 @@ fn thread(row: &side::ThreadRow, label: SharedString, providers: Vec<Provider>) 
         project_title: row.project_title.clone().map(Into::into),
         server_label: label,
         this_machine: row.this_machine,
-        branch: row.branch.clone(),
         in_worktree: row.in_worktree,
         providers,
         status: row.status.into(),
         status_since: row.status_since.map(millis),
         recedes: row.recedes,
-        unread: row.unread,
         time: row.time.map(millis),
         wakes_at: row.wakes_at.map(millis),
         pinned: row.pinned,
@@ -516,7 +503,6 @@ impl SidebarRow {
                     collapsed: row.collapsed,
                     active: row.active,
                     status: row.status.into(),
-                    pull_requests: row.pull_requests,
                     wakes_at: row.wakes_at.map(millis),
                 });
             }
@@ -887,8 +873,6 @@ impl Default for SidebarOptions {
 /// One choice of the snooze menu.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SidebarSnooze {
-    /// Its id in the settings.
-    pub id: String,
     /// Its words.
     pub label: String,
     /// When that is, such as "Tue 9:00 AM".
@@ -900,7 +884,6 @@ pub struct SidebarSnooze {
 impl From<snooze::Preset> for SidebarSnooze {
     fn from(preset: snooze::Preset) -> Self {
         Self {
-            id: preset.id,
             label: preset.label,
             when: preset.when,
             until: millis(preset.until),
@@ -1117,12 +1100,8 @@ pub enum SidebarDropVerb {
 /// Where a drop would put the dragged row.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SidebarDrop {
-    /// The part of the list.
-    pub section: SidebarSection,
     /// The row the line is drawn before; null at the end of the section.
     pub before: Option<SharedString>,
-    /// The group it would be in.
-    pub group: Option<SharedString>,
     /// What happens to it besides.
     pub verb: SidebarDropVerb,
 }
@@ -1130,9 +1109,7 @@ pub struct SidebarDrop {
 impl From<drop::Target> for SidebarDrop {
     fn from(target: drop::Target) -> Self {
         Self {
-            section: target.section.into(),
             before: target.before.map(Into::into),
-            group: target.group.map(Into::into),
             verb: match target.verb {
                 drop::Verb::None => SidebarDropVerb::None,
                 drop::Verb::Pin => SidebarDropVerb::Pin,

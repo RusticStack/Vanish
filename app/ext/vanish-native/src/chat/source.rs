@@ -6,7 +6,7 @@ use indexmap::IndexMap;
 use serde::Deserialize as _;
 use serde_json::Value;
 use vanish_client::chat::{
-    ChatData, Checkpoint, CheckpointScope, ContextHandoff, ExecutionNode, Plan, ProviderSession,
+    ChatData, Checkpoint, CheckpointScope, ContextHandoff, ExecutionNode, ProviderSession,
     ProviderThread, ProviderTurn, Records, Row, Run, RunAttempt, RuntimeRequest, Thread,
 };
 use vanish_client::contracts::{
@@ -96,7 +96,6 @@ seen! {
     runs: Run,
     attempts: RunAttempt,
     nodes: ExecutionNode,
-    plans: Plan,
     checkpoints: Checkpoint,
     runtime_requests: RuntimeRequest,
     provider_threads: ProviderThread,
@@ -136,12 +135,10 @@ pub fn client_state(
     let oldest = chat.pending.first();
     ClientState {
         sending: oldest.is_some(),
-        compacting: false,
         send_started_at: oldest.map(|message| message.created_at.epoch_millis()),
         can_rollback: provider.and_then(|provider| provider.supports_conversation_rollback)
             != Some(false),
         subagent_requests: subagent_requests.collect(),
-        history_gaps: Vec::new(),
         worktree_setup: setup,
         optimistic_messages: chat
             .pending

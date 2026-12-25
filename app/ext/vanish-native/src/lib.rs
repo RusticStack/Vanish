@@ -61,11 +61,8 @@ use std::sync::Mutex;
 
 use nsh_core::prelude::*;
 #[cfg(not(target_os = "android"))]
-use vanish_client::{Mode, Quiet};
+use vanish_client::Mode;
 use vanish_client::{Options, Wake};
-
-/// How many log lines TSX is given.
-const RECENT: usize = 100;
 
 /// What the nshm exports to TSX, imported from `vanish-native`.
 #[native_module("vanish-native")]
@@ -185,8 +182,6 @@ impl Live {
         if let Some(client) = live::client() {
             client.set_mode(if visible {
                 Mode::Foreground
-            } else if cfg!(target_os = "ios") {
-                Mode::Background(Quiet::default())
             } else {
                 Mode::Minimized
             });
@@ -235,13 +230,6 @@ impl Live {
 pub struct StartReport {
     /// The run before this one did not end normally.
     pub unclean_end: bool,
-}
-
-/// The newest lines of the log, oldest first.
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
-pub struct LogLines {
-    /// One entry or backtrace line each.
-    pub lines: Vec<String>,
 }
 
 /// The local log of starts, ends and crashes.
@@ -321,18 +309,10 @@ impl Diagnostics {
         }
     }
 
-    /// The newest lines of the log; changes as lines are added with `note`.
-    pub fn recent(_cx: &mut ModuleCx) -> Signal<LogLines> {
-        let lines = global::<LogLines>();
-        lines.set(read());
-        lines
-    }
-
     /// Adds a short line of the app's own words. Never pass text from a chat.
-    pub fn note(line: String, _cx: &mut ModuleCx) {
+    pub fn note(line: String) {
         if let Some(dir) = log::default_dir() {
             write(&dir, &word(&line));
-            global::<LogLines>().set(read());
         }
     }
 }
@@ -345,16 +325,5 @@ fn word(text: &str) -> String {
 fn write(dir: &std::path::Path, entry: &str) {
     if let Err(error) = log::append(dir, entry) {
         eprintln!("vanish: the log could not be written: {error}");
-    }
-}
-
-fn read() -> LogLines {
-    let lines = log::default_dir().map(|dir| log::recent(&dir, RECENT));
-    LogLines {
-        lines: match lines {
-            Some(Ok(lines)) => lines,
-            Some(Err(error)) => vec![format!("the log could not be read: {error}")],
-            None => Vec::new(),
-        },
     }
 }

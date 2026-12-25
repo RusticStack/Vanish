@@ -330,7 +330,6 @@ pub fn recording() -> BrowserDownload {
     BrowserDownload {
         id: "recording_1".to_owned(),
         name: "recording.webm".to_owned(),
-        bytes: 184_320.0,
     }
 }
 

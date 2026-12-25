@@ -106,8 +106,6 @@ pub struct PanelContext {
     pub max: Option<f64>,
     /// The used share.
     pub percent: Option<u32>,
-    /// Where the provider summarizes by itself.
-    pub compact_at: Option<f64>,
     /// What the last turn sent.
     pub input: Option<f64>,
     /// How much of that the provider still knew.
@@ -258,7 +256,6 @@ fn panel_context(client: &Client, chat: &ChatKey) -> Option<PanelContext> {
         used: tokens(used.used),
         max,
         percent: max.map(|max| (tokens(used.used) / max * 100.0).min(100.0).round() as u32),
-        compact_at: used.compact_at.map(tokens),
         input: used.input.map(tokens),
         cached: used.cached.map(tokens),
         output: used.output.map(tokens),
