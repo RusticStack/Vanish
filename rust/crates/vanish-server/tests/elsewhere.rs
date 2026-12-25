@@ -307,6 +307,8 @@ fn a_workflow_step_on_an_unknown_computer_is_refused() {
         detail.contains("None of your computers has the id nowhere"),
         "{detail}"
     );
+    // The run can be refused before the list of chats arrives.
+    wait("the chat is not listed", || (chats(&world.here) > 0).then_some(()));
     assert_eq!(chats(&world.here), 1, "only the chat of the test");
 }
 
