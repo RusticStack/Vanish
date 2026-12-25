@@ -125,10 +125,10 @@ const authMethods: Record<Provider, readonly AuthMethod[]> = {
 
 function interaction(provider: Provider, method: string | null): AuthInteraction {
   if (method === "device") return { type: "deviceCode", id: "code", url: "https://auth.openai.com/codex/device", userCode: "KX4F-92QD" };
-  if (method === "api-key") return { type: "credentials", id: "key", fields: [{ name: "apiKey", label: "API key", secret: true }] };
-  if (provider === "claude") return { type: "browser", id: "link", url: "https://claude.ai/oauth/authorize?client_id=example&state=example", accepts: "code" };
-  if (provider === "codex") return { type: "browser", id: "link", url: "https://auth.openai.com/oauth/authorize?state=example", accepts: "url" };
-  return { type: "browser", id: "link", url: "https://accounts.google.com/o/oauth2/v2/auth?state=example", accepts: null };
+  if (method === "api-key") return { type: "credentials", id: "key", url: null, fields: [{ name: "apiKey", label: "API key", secret: true }] };
+  if (provider === "claude") return { type: "browser", id: "link", url: "https://claude.ai/oauth/authorize?client_id=example&state=example", takesCode: true };
+  if (provider === "codex") return { type: "browser", id: "link", url: "https://auth.openai.com/oauth/authorize?state=example", takesCode: false };
+  return { type: "credentials", id: "code", url: "https://accounts.google.com/o/oauth2/v2/auth?state=example", fields: [{ name: "code", label: "Code from the Antigravity page", secret: false }] };
 }
 
 const refuse = (message: string) => Promise.reject(new Error(message));
@@ -260,7 +260,13 @@ export function fixtureAccounts(scenario: AccountsScenario = "content"): Account
     startSignIn: async (_server, id, method) => {
       step(id, "starting");
       await wait(2 * STEP);
-      if (untracked(authOf(id)).phase === "starting") step(id, "waiting", { interaction: interaction(find(id).provider, method) });
+      if (untracked(authOf(id)).phase !== "starting") return;
+      const asked = interaction(find(id).provider, method);
+      step(id, "waiting", { interaction: asked });
+      if (asked.type !== "browser" || asked.takesCode) return;
+      // The program hears from the browser itself.
+      await wait(12 * STEP);
+      if (untracked(authOf(id)).interaction === asked) finish(id);
     },
     finishSignIn: async (_server, id, _flow, pasted) => {
       step(id, "verifying");

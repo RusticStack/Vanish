@@ -15,13 +15,13 @@ use tokio::sync::Mutex;
 use vanish_client::accounts::{self as rules, AccountError, Agent, Change, ModelChange};
 use vanish_client::contracts::{
     DateTimeUtc, ProviderAuthCancelInput, ProviderAuthCompleteInput, ProviderAuthInteraction,
-    ProviderAuthInteractionBrowserCallbackKind, ProviderAuthRespondInput, ProviderAuthResponse,
-    ProviderAuthResponseCredentials, ProviderAuthStartInput, ProviderAuthState,
-    ProviderAuthStatePhase as Signing, ProviderInstallCancelInput, ProviderInstallState,
-    ProviderInstallStatePhase as Installing, ProviderInstanceId, ProviderSetupInput, ServerConfig,
-    ServerProvider, ServerProviderAuthStatus as Auth, ServerProviderState as State,
-    ServerProviderUsageLimits, ServerProviderUsageLimitsUnavailableReason as Unavailable,
-    ServerRefreshProvidersInput, ServerSettingsFullWire, ServerUpdateSettingsInput, lit, methods,
+    ProviderAuthRespondInput, ProviderAuthResponse, ProviderAuthResponseCredentials,
+    ProviderAuthStartInput, ProviderAuthState, ProviderAuthStatePhase as Signing,
+    ProviderInstallCancelInput, ProviderInstallState, ProviderInstallStatePhase as Installing,
+    ProviderInstanceId, ProviderSetupInput, ServerConfig, ServerProvider,
+    ServerProviderAuthStatus as Auth, ServerProviderState as State, ServerProviderUsageLimits,
+    ServerProviderUsageLimitsUnavailableReason as Unavailable, ServerRefreshProvidersInput,
+    ServerSettingsFullWire, ServerUpdateSettingsInput, lit, methods,
 };
 use vanish_client::{Client, FeedEvent, ServerKey};
 
@@ -706,19 +706,12 @@ pub struct SignInMethod {
 /// What the program wants from the user.
 #[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
 pub enum SignInStep {
-    /// Open `url` and paste what `accepts` says.
+    /// Open `url`, and paste the code it shows when `takes_code`.
     Browser,
     /// Open `url` and type `code` there.
     DeviceCode,
-    /// Fill in `fields`.
+    /// Fill in `fields`; what goes in is on the page at `url`, if there is one.
     Credentials,
-}
-
-/// What a page hands back.
-#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
-pub enum Pasted {
-    Code,
-    Url,
 }
 
 /// One field to fill in.
@@ -735,7 +728,7 @@ pub struct SignInInteraction {
     pub step: SignInStep,
     pub id: String,
     pub url: String,
-    pub accepts: Option<Pasted>,
+    pub takes_code: bool,
     pub code: String,
     pub fields: Vec<SignInField>,
 }
@@ -751,12 +744,13 @@ pub struct SignInState {
     pub interaction: Option<SignInInteraction>,
 }
 
-fn interaction(asked: ProviderAuthInteraction) -> Option<SignInInteraction> {
+/// `page` is the one the user has to open, whatever the program asks for beside it.
+fn interaction(asked: ProviderAuthInteraction, page: Option<String>) -> Option<SignInInteraction> {
     let empty = SignInInteraction {
         step: SignInStep::Browser,
         id: String::new(),
         url: String::new(),
-        accepts: None,
+        takes_code: false,
         code: String::new(),
         fields: Vec::new(),
     };
@@ -764,10 +758,7 @@ fn interaction(asked: ProviderAuthInteraction) -> Option<SignInInteraction> {
         ProviderAuthInteraction::Browser(page) => SignInInteraction {
             id: page.id,
             url: page.url,
-            accepts: (page.accepts_callback == Some(true)).then_some(match page.callback_kind {
-                Some(ProviderAuthInteractionBrowserCallbackKind::Code) => Pasted::Code,
-                _ => Pasted::Url,
-            }),
+            takes_code: page.accepts_callback == Some(true),
             ..empty
         },
         ProviderAuthInteraction::DeviceCode(device) => SignInInteraction {
@@ -782,6 +773,7 @@ fn interaction(asked: ProviderAuthInteraction) -> Option<SignInInteraction> {
         ProviderAuthInteraction::Credentials(form) => SignInInteraction {
             step: SignInStep::Credentials,
             id: form.id,
+            url: page.unwrap_or_default(),
             fields: form
                 .fields
                 .into_iter()
@@ -819,7 +811,10 @@ fn sign_in(state: ProviderAuthState) -> SignInState {
                 description: method.description,
             })
             .collect(),
-        interaction: state.interaction.flatten().and_then(interaction),
+        interaction: state
+            .interaction
+            .flatten()
+            .and_then(|asked| interaction(asked, state.authorization_url)),
     }
 }
 
@@ -940,4 +935,28 @@ pub fn register(registry: &mut Registry) {
         .module::<Accounts>()
         .class::<SignIn>()
         .class::<ProgramInstall>();
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    /// Antigravity asks for the code of a page that its state names beside the question.
+    #[test]
+    fn a_form_comes_with_the_page_that_shows_what_goes_in() {
+        let page = "https://accounts.google.com/o/oauth2/v2/auth?state=x";
+        let state = serde_json::json!({
+            "instanceId": "antigravity", "phase": "waiting", "flowId": "f", "authorizationUrl": page,
+            "expiresAt": null, "message": null,
+            "interaction": {
+                "type": "credentials", "id": "f",
+                "fields": [{ "name": "code", "label": "Code from the Antigravity page", "secret": false }],
+            },
+        });
+        let asked = sign_in(serde_json::from_value(state).unwrap())
+            .interaction
+            .unwrap();
+        assert_eq!((asked.step, &*asked.url), (SignInStep::Credentials, page));
+    }
 }

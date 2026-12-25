@@ -88,9 +88,9 @@ export interface Account {
 }
 
 export type AuthInteraction =
-  | { type: "browser"; id: string; url: string; /** What the page hands back to paste here. */ accepts: "code" | "url" | null }
+  | { type: "browser"; id: string; url: string; /** The page shows a code that is pasted here. */ takesCode: boolean }
   | { type: "deviceCode"; id: string; url: string; userCode: string }
-  | { type: "credentials"; id: string; fields: readonly { name: string; label: string; secret: boolean }[] };
+  | { type: "credentials"; id: string; /** The page where the user gets what goes into the fields. */ url: string | null; fields: readonly { name: string; label: string; secret: boolean }[] };
 
 export interface AuthMethod {
   id: string;

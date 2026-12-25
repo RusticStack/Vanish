@@ -24,7 +24,7 @@ export function Email(props: { email: string }) {
   );
 }
 
-function Answer(props: { label: string; help: string; placeholder?: string; onSubmit: (text: string) => void }) {
+function Answer(props: { label: string; help: string; onSubmit: (text: string) => void }) {
   const text = signal("");
   const tried = signal(false);
   const submit = () => {
@@ -35,10 +35,19 @@ function Answer(props: { label: string; help: string; placeholder?: string; onSu
   return (
     <Field label={props.label} help={props.help} error={tried() && !text().trim() ? "Paste it here first." : undefined}>
       <View class="flex-row gap-2">
-        <Input class="min-w-0 flex-1" accessibilityLabel={props.label} placeholder={props.placeholder} value={text()} onChange={text.set} onSubmit={submit} invalid={tried() && !text().trim()} />
+        <Input class="min-w-0 flex-1" accessibilityLabel={props.label} value={text()} onChange={text.set} onSubmit={submit} invalid={tried() && !text().trim()} />
         <Button label="Continue" onPress={submit} />
       </View>
     </Field>
+  );
+}
+
+function VendorPage(props: { program: string; url: string }) {
+  return (
+    <>
+      <Text class="text-sm text-muted-foreground">{`${props.program} opens its own sign-in page. Sign in there, then come back.`}</Text>
+      <LinkButtons url={props.url} />
+    </>
   );
 }
 
@@ -56,21 +65,16 @@ function Step(props: { interaction: AuthInteraction; program: string; onPasted: 
   const at = () => props.interaction;
   // The program sends its state again and again: a branch is built anew only when its kind changes, so that what is typed stays.
   const kind = computed(() => props.interaction.type);
-  const accepts = computed(() => (props.interaction.type === "browser" ? props.interaction.accepts : null));
+  const takesCode = computed(() => props.interaction.type === "browser" && props.interaction.takesCode);
+  const fields = () => (props.interaction.type === "credentials" ? props.interaction : null);
   const values = signal<Record<string, string>>({});
   const code = useCopy();
   return (
     <View class="gap-3">
       {kind() === "browser" ? (
         <>
-          <Text class="text-sm text-muted-foreground">{`${props.program} opens its own sign-in page. Sign in there, then come back.`}</Text>
-          <LinkButtons url={(at() as { url: string }).url} />
-          {accepts() === "code" ? (
-            <Answer label="Code" help="The page shows a code at the end. Paste it here." onSubmit={props.onPasted} />
-          ) : null}
-          {accepts() === "url" ? (
-            <Answer label="Address of the last page" help="Only needed when the last page does not load: copy its whole address." placeholder="http://localhost:1455/…" onSubmit={props.onPasted} />
-          ) : null}
+          <VendorPage program={props.program} url={(at() as { url: string }).url} />
+          {takesCode() ? <Answer label="Code" help="The page shows a code at the end. Paste it here." onSubmit={props.onPasted} /> : null}
         </>
       ) : null}
       {kind() === "deviceCode" ? (
@@ -85,7 +89,8 @@ function Step(props: { interaction: AuthInteraction; program: string; onPasted: 
       ) : null}
       {kind() === "credentials" ? (
         <>
-          <Each of={(at() as Partial<Extract<AuthInteraction, { type: "credentials" }>>).fields ?? []} key={(field) => field.name}>
+          <If when={fields()?.url}>{(url) => <VendorPage program={props.program} url={url()} />}</If>
+          <Each of={fields()?.fields ?? []} key={(field) => field.name}>
             {(field) => (
               <Field label={field().label} help={field().secret ? `${props.program} keeps it. Vanish does not save it.` : undefined}>
                 <Input accessibilityLabel={field().label} masked={field().secret} value={values()[field().name] ?? ""} onChange={(text) => values.set({ ...values(), [field().name]: text })} />

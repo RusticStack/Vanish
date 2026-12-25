@@ -46,11 +46,11 @@ function account(value: NativeAccount): Account {
 function interaction(value: SignInInteraction): AuthInteraction {
   switch (value.step) {
     case "browser":
-      return { type: "browser", id: value.id, url: value.url, accepts: value.accepts ?? null };
+      return { type: "browser", id: value.id, url: value.url, takesCode: value.takesCode };
     case "deviceCode":
       return { type: "deviceCode", id: value.id, url: value.url, userCode: value.code };
     case "credentials":
-      return { type: "credentials", id: value.id, fields: value.fields };
+      return { type: "credentials", id: value.id, url: value.url || null, fields: value.fields };
   }
 }
 
