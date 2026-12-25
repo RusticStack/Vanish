@@ -86,11 +86,6 @@ impl Connection {
     }
 
     #[must_use]
-    pub fn http_base_url(&self) -> String {
-        format!("http://127.0.0.1:{}/", self.inner.local_port)
-    }
-
-    #[must_use]
     pub fn ws_base_url(&self) -> String {
         format!("ws://127.0.0.1:{}/", self.inner.local_port)
     }

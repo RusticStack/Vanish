@@ -48,7 +48,7 @@ the server look at its accounts again after `Sent`.
 
 `Connection` (cheap to clone):
 
-- `local_port()`, `http_base_url()`, `ws_base_url()`: `127.0.0.1`, the same port across reconnects.
+- `local_port()`, `ws_base_url()`: `127.0.0.1`, the same port across reconnects.
   Persist the port and pass it back with `SshServers::prefer_port` to keep saved URLs valid.
 - `state() -> watch::Receiver<TunnelState>`: `Connected(RemoteServer)`, `Reconnecting { attempt, error }`,
   `Failed(error)` (needs the person: call `connect` again), `Closed`.

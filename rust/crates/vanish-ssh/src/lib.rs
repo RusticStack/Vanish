@@ -23,7 +23,7 @@ mod tunnel;
 mod wsl;
 
 pub use askpass::{Askpass, PasswordPrompt};
-pub use discover::{DiscoveryError, default_home, discover_hosts};
+pub use discover::{DiscoveryError, discover_hosts};
 pub use error::SshError;
 #[cfg(unix)]
 pub use relay::serve as relay;
