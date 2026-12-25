@@ -27,13 +27,6 @@ pub enum IdRequest<'a> {
         command_name: &'a str,
     },
     Event,
-    RawEvent {
-        provider_session_id: &'a ProviderSessionId,
-        method: Option<&'a str>,
-    },
-    Project {
-        fixture_name: &'a str,
-    },
     Thread {
         fixture_name: Option<&'a str>,
         project_id: Option<&'a ProjectId>,
@@ -85,8 +78,6 @@ impl IdRequest<'_> {
         match self {
             Self::Command { .. } => "command",
             Self::Event => "event",
-            Self::RawEvent { .. } => "rawEvent",
-            Self::Project { .. } => "project",
             Self::Thread { .. } => "thread",
             Self::Message { .. } => "message",
             Self::ProviderSession { .. } => "providerSession",
@@ -140,7 +131,7 @@ pub struct SessionFacts {
     pub reports_steer_acceptance: bool,
 }
 
-/// The policy a turn runs under (`ProviderAdapterRuntimePolicy`).
+/// The policy a turn runs under.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimePolicy {
@@ -151,7 +142,7 @@ pub struct RuntimePolicy {
     pub approval_policy: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox_policy: Option<Value>,
-    /// The thread's tracked folders (`ProviderAdapterRuntimeWorkspace`).
+    /// The thread's tracked folders.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<Value>,
     /// Variables for the agent's processes. Secrets: never log or store them.
@@ -181,9 +172,6 @@ pub struct Facts {
     pub sessions: BTreeMap<ProviderSessionId, SessionFacts>,
     /// Folders the command names that are not directories. Others are.
     pub missing_directories: BTreeSet<String>,
-    /// Threads with a run that waits for a usage limit to reset and will go on by itself
-    /// (`crate::react::held_for_limit_reset`): their worktrees must stay.
-    pub held_for_limit_reset: BTreeSet<ThreadId>,
     pub runtime_policy: Arc<dyn ResolveRuntimePolicy>,
 }
 

@@ -23,7 +23,7 @@ const ROOT_CHECKPOINT_SCOPE_NAME: &str = "root";
 /// A schema travels with the run to every client, and into the prompt of every turn that owes it.
 const MAX_SCHEMA_CHARS: usize = 32_000;
 
-/// Why a message cannot be asked for a result under this schema (`outputRequestProblem`).
+/// Why a message cannot be asked for a result under this schema.
 pub fn output_request_problem(
     schema: &IndexMap<String, Value>,
     text: &str,
@@ -81,7 +81,6 @@ pub fn root_run_scope(
     }
 }
 
-/// Plans the commands [`super::decide`] sends here.
 pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<(), Error> {
     match command {
         Command::Client(command) => match command.as_ref() {

@@ -254,8 +254,7 @@ fn is_windows_absolute(path: &str) -> bool {
             if drive.is_ascii_alphabetic() && matches!(rest.first(), None | Some(b'/' | b'\\')))
 }
 
-/// A path without its trailing separators, a Windows one in one spelling
-/// (`normalizeProjectPathForComparison`).
+/// A path without its trailing separators, a Windows one in one spelling.
 fn comparable(path: &str) -> Cow<'_, str> {
     let path = path.trim();
     if !is_windows_absolute(path) {

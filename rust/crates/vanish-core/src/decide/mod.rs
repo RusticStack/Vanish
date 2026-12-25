@@ -134,13 +134,11 @@ fn route(command: &Command) -> Planner {
             S::RunOutputSubmit { .. } | S::CheckpointRollbackFail { .. } => runs::decide,
             S::RuntimeRequestDeliveryFail { .. }
             | S::SecretRequestRecord { .. }
-            | S::HandoffRequestRecord { .. }
-            | S::LinkRequestRecord { .. } => requests::decide,
+            | S::HandoffRequestRecord { .. } => requests::decide,
             S::ThreadInterruptUnresponsive { .. }
             | S::ThreadBackgroundWorkSettle { .. }
             | S::InterruptIfRunning(_) => stop::decide,
-            S::ThreadLinkOriginAdopt { .. }
-            | S::DelegatedTaskRemoteRequest { .. }
+            S::DelegatedTaskRemoteRequest { .. }
             | S::DelegatedTaskRemoteStart { .. }
             | S::DelegatedTaskRemoteComplete { .. }
             | S::DelegatedTaskRemoteStop { .. }

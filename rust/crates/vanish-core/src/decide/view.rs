@@ -149,8 +149,7 @@ impl<'c> View<'c> {
     }
 
     /// The runs as commands see them: the latest started run still reads `waiting` until its
-    /// turn-end capture commits, so steers and queued turns line up behind it
-    /// (`holdRunAwaitingCapture`).
+    /// turn-end capture commits, so steers and queued turns line up behind it.
     pub fn command_runs(&self, thread_id: &ThreadId) -> Result<Rc<[OrchestrationV2Run]>, Error> {
         let runs = self.runs(thread_id)?;
         let Some(latest) = queue::latest_started_run(&runs) else {

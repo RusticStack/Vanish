@@ -24,8 +24,7 @@ use crate::store::reads;
 /// Entries with a match that one answer names.
 const NAVIGATION: usize = 17;
 
-// ---------------------------------------------------------------------------------------------
-// What a message shows
+// What a message shows.
 
 /// A reply that ends in Codex's question block, without the block's first and last line.
 fn without_question_fences(text: &str) -> std::borrow::Cow<'_, str> {
@@ -282,8 +281,7 @@ fn asked_to_compact(answers: &Answers) -> bool {
     })
 }
 
-// ---------------------------------------------------------------------------------------------
-// Matching
+// Matching.
 
 /// Text as find compares it: lower case, straight quotes, accents apart from their letters.
 fn fold(text: &str) -> Vec<char> {
@@ -427,8 +425,7 @@ fn near_occurrence(segments: &[String], needle: &[char], before: &str, after: &s
     best.0
 }
 
-// ---------------------------------------------------------------------------------------------
-// The thread
+// The thread.
 
 struct Document {
     entry: String,

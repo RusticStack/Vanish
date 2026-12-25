@@ -178,13 +178,6 @@ fn needs_stop(conn: &Connection, thread_id: &ThreadId) -> Result<bool, Error> {
         return Ok(true);
     }
     let items = view.open_turn_items(thread_id)?;
-    let asks = items.iter().any(|item| {
-        matches!(item, OrchestrationV2TurnItem::LinkRequest(item)
-            if item.link_status.as_str() == "pending")
-    });
-    if asks {
-        return Ok(true);
-    }
     // Only an ended turn leaves work behind.
     let Some(latest) = latest else {
         return Ok(false);

@@ -55,7 +55,6 @@ pub(super) fn is_refused(error: &Error) -> bool {
             | Error::ProviderAdapter { .. }
             | Error::CommandPreviouslyRejected { .. }
             | Error::CommandIdConflict { .. }
-            | Error::CommandTypeConflict { .. }
             | Error::SubagentThreadReadOnly { .. }
             | Error::ThreadMoved { .. }
             | Error::ThreadAboveModeLimit { .. }

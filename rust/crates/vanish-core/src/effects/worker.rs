@@ -397,7 +397,7 @@ impl Worker {
         let peek = options.clone();
         let waiting = self
             .store
-            .read(move |conn| reads::next_claimable_at(conn, &peek, now))
+            .read(move |conn| reads::next_claimable_at(conn, &peek))
             .await?;
         if waiting.is_none_or(|at| at > now) {
             return Ok(None);
@@ -409,10 +409,9 @@ impl Worker {
 
     /// When the next row these options could take becomes available.
     async fn due(&self, options: ClaimOptions) -> Option<Instant> {
-        let now = self.clock.now();
         let next = self
             .store
-            .read(move |conn| reads::next_claimable_at(conn, &options, now))
+            .read(move |conn| reads::next_claimable_at(conn, &options))
             .await;
         match next {
             Ok(Some(at)) => {

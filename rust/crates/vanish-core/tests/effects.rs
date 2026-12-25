@@ -630,7 +630,7 @@ async fn serve(dir: &Path, crash: Option<String>) -> Failed<Server> {
         sessions,
         double.clone(),
         double.clone(),
-        Arc::new(LiveRuntimePolicy::new(settings)),
+        Arc::new(LiveRuntimePolicy::new()),
         Checkpoints::new(git.clone()),
         git,
         Launches::new(Arc::new(NoAccounts::default()), Arc::new(Now)),

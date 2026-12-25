@@ -1,6 +1,6 @@
-//! Starting the next queued run, and failing one that cannot start (`startNextQueuedRun`,
-//! `failQueuedRunStart`). These are the server's own writes: no command and no receipt. The
-//! dispatcher writes each step's plan and asks again, inside one transaction.
+//! Starting the next queued run, and failing one that cannot start. These are the server's own
+//! writes: no command and no receipt. The dispatcher writes each step's plan and asks again, inside
+//! one transaction.
 
 use std::collections::HashSet;
 
@@ -48,8 +48,6 @@ const CHANGED_DETACH_REASON: &str = "Provider or model selection changed.";
 /// Why the queue is asked, as the run that just ended or the person waiting tells it.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct QueueStart {
-    pub ended_run_id: Option<RunId>,
-    pub failed_run_id: Option<RunId>,
     /// Start this queued run, not the next one.
     pub queued_run_id: Option<RunId>,
     pub latest_run_ended: bool,
@@ -119,7 +117,7 @@ impl Queue {
     }
 }
 
-/// One step of starting the thread's queue (`startNextQueuedRunOnce`).
+/// One step of starting the thread's queue.
 pub(crate) fn step(
     decision: &Decision<'_>,
     thread_id: &ThreadId,
@@ -146,14 +144,7 @@ pub(crate) fn step(
     {
         return nothing();
     }
-    let keep: Vec<&RunId> = [
-        &start.failed_run_id,
-        &start.ended_run_id,
-        &start.queued_run_id,
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
+    let keep: Vec<&RunId> = start.queued_run_id.iter().collect();
     let queue = Queue::read(decision, thread_id, &keep)?;
     if queue.runs.iter().any(is_active) {
         return nothing();
@@ -1186,26 +1177,15 @@ fn hold_after_failure(
     let view = decision.view;
     let thread_id = &thread.id;
     let failed_run = thread_state::latest_executed_run(&queue.runs);
-    let ended_run_id = if start.latest_run_ended {
-        failed_run.map(|run| run.id.clone())
-    } else {
-        start.ended_run_id.clone()
-    };
-    let failed_run_id = match failed_run {
-        Some(run) if start.latest_run_ended && run.status == RunStatus::Failed => {
-            Some(run.id.clone())
-        }
-        _ => start.failed_run_id.clone(),
-    };
     let failure_class = match failed_run {
-        Some(run) if Some(&run.id) == failed_run_id.as_ref() => {
+        Some(run) if start.latest_run_ended && run.status == RunStatus::Failed => {
             let items = view.run_items_of_type(thread_id, &run.id, "error")?;
             thread_state::latest_root_provider_failure(run, &items).map(|failure| failure.class)
         }
         _ => None,
     };
     let worktree_missing = failed_run.is_some_and(|run| {
-        Some(&run.id) == ended_run_id.as_ref()
+        start.latest_run_ended
             && run.started_at.is_none()
             && matches!(run.workspace_preparation, Some(Workspace::Worktree(_)))
             && thread.worktree_path.is_none()
@@ -1218,7 +1198,11 @@ fn hold_after_failure(
     let provider_failed = failure_class.is_some_and(|class| class != FailureClass::ValidationError)
         && failed_run.is_some_and(|run| run.provider_instance_id == queued.provider_instance_id);
     if !(worktree_missing || disabled || provider_failed) {
-        return Ok(Held::Go { ended_run_id });
+        return Ok(Held::Go {
+            ended_run_id: failed_run
+                .filter(|_| start.latest_run_ended)
+                .map(|run| run.id.clone()),
+        });
     }
     // Holding the next fresh occurrence blocks every later tick of the same task.
     let failed_task = match failed_run {
@@ -1271,8 +1255,7 @@ fn hold_after_failure(
     }))
 }
 
-/// Ends the queued run that could not start, with the reason in the transcript
-/// (`failQueuedRunStart`).
+/// Ends the queued run that could not start, with the reason in the transcript.
 pub(crate) fn fail(
     decision: &Decision<'_>,
     thread_id: &ThreadId,

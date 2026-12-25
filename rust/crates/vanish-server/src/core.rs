@@ -94,13 +94,12 @@ impl Core {
         policy: Arc<dyn PolicyHost>,
     ) -> Effects {
         self.dispatcher.use_policy_host(Arc::clone(&policy));
-        let settings = Arc::clone(&self.env.settings);
         Effects::new(
             self.env.clone(),
             Arc::clone(&self.sessions),
             Arc::clone(&self.dispatcher) as _,
             host,
-            Arc::new(LiveRuntimePolicy::new(settings).with_host(policy)),
+            Arc::new(LiveRuntimePolicy::new().with_host(policy)),
             Checkpoints::new(disk.git.clone()),
             disk.git.clone(),
             Arc::clone(&self.launches),

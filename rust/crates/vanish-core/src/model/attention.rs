@@ -2,7 +2,7 @@
 //! does not have these types.
 
 use serde::{Deserialize, Serialize};
-use vanish_contracts::{DateTimeUtc, EnvironmentId, ThreadId};
+use vanish_contracts::{EnvironmentId, ThreadId};
 
 pub const SUBSCRIBE_ATTENTION_METHOD: &str = "orchestration.subscribeAttention";
 /// Longest `text`, in characters.
@@ -59,18 +59,4 @@ pub enum AttentionItem {
     Gap { sequence: u64 },
     /// The replay is over; live rows follow.
     Synchronized { sequence: u64 },
-}
-
-/// One row of the `attention` table.
-#[derive(Debug, Clone, PartialEq)]
-pub struct AttentionRow {
-    /// The sequence of the event that made it.
-    pub seq: u64,
-    pub thread_id: ThreadId,
-    pub kind: AttentionKind,
-    /// The run or request id; unique together with `kind`.
-    pub ref_id: String,
-    pub title: String,
-    pub text: String,
-    pub at: DateTimeUtc,
 }

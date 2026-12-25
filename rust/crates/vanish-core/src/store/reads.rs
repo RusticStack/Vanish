@@ -11,8 +11,8 @@ use vanish_contracts::{
     OrchestrationV2ConversationMessage, OrchestrationV2ExecutionNode, OrchestrationV2PlanArtifact,
     OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn,
     OrchestrationV2Run, OrchestrationV2RunAttempt, OrchestrationV2RuntimeRequest,
-    OrchestrationV2Subagent, OrchestrationV2TurnItem, PlanId, ProjectId, ProviderSessionId,
-    ProviderThreadId, ProviderTurnId, RunId, RuntimeRequestId, ThreadId, TurnItemId,
+    OrchestrationV2Subagent, OrchestrationV2TurnItem, PlanId, ProjectId, ProviderThreadId,
+    ProviderTurnId, RunId, RuntimeRequestId, ThreadId, TurnItemId,
 };
 use vanish_db::rusqlite::{Connection, OptionalExtension as _, Row, params};
 
@@ -20,7 +20,7 @@ use super::outbox;
 use super::rows::{self, many, one};
 use crate::model::{
     ClaimOptions, CommandReceipt, Effect, EffectLane, Error, ImportOrigin, ImportedChat,
-    ProjectRecord, ReceiptStatus, SessionBinding, StoredEvent,
+    ProjectRecord, ReceiptStatus, StoredEvent,
 };
 
 pub fn thread(
@@ -174,24 +174,6 @@ pub fn provider_sessions(
          WHERE b.thread_id = ?1 ORDER BY s.updated_at, s.id",
         [thread_id.as_str()],
     )
-}
-
-pub fn session_bindings(
-    conn: &Connection,
-    session_id: &ProviderSessionId,
-) -> Result<Vec<SessionBinding>, Error> {
-    let mut statement = conn.prepare_cached(
-        "SELECT thread_id FROM session_threads WHERE session_id = ?1 ORDER BY thread_id",
-    )?;
-    let mut found = statement.query([session_id.as_str()])?;
-    let mut bindings = Vec::new();
-    while let Some(row) = found.next()? {
-        bindings.push(SessionBinding {
-            provider_session_id: session_id.clone(),
-            thread_id: thread_id_at(row, 0)?,
-        });
-    }
-    Ok(bindings)
 }
 
 /// The thread's own, and those its nodes and subagents run.
@@ -540,58 +522,6 @@ pub fn context_transfers(
     )
 }
 
-/// Side chats and subagent threads.
-pub fn child_threads(
-    conn: &Connection,
-    parent_id: &ThreadId,
-) -> Result<Vec<OrchestrationV2AppThread>, Error> {
-    many(
-        conn,
-        "thread",
-        "SELECT body FROM threads WHERE parent_id = ?1 ORDER BY rowid",
-        [parent_id.as_str()],
-    )
-}
-
-/// Threads with unfinished work (`getRecoveryThreadIds`), the longest untouched first.
-pub fn recovery_thread_ids(conn: &Connection) -> Result<Vec<ThreadId>, Error> {
-    let mut statement = conn.prepare_cached(
-        "SELECT id FROM threads WHERE deleted_at IS NULL AND id IN (
-           SELECT thread_id FROM runs
-             WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
-           UNION ALL SELECT thread_id FROM runs WHERE owes = 1
-           UNION ALL SELECT thread_id FROM items
-             WHERE status IN ('pending', 'running', 'waiting')
-               AND type IN ('user_message', 'notification', 'command_execution', 'dynamic_tool',
-                            'subagent')
-           UNION ALL SELECT thread_id FROM records WHERE kind = 'request' AND status = 'pending'
-           UNION ALL SELECT thread_id FROM records
-             WHERE status IN ('pending', 'starting', 'running', 'waiting', 'active')
-               AND kind IN ('provider_thread', 'node')
-           UNION ALL SELECT thread_id FROM records WHERE pending = 1
-           UNION ALL SELECT owner_thread FROM records
-             WHERE owner_thread IS NOT NULL AND (status = 'active' OR pending = 1)
-           UNION ALL SELECT b.thread_id FROM provider_sessions AS s
-             JOIN session_threads AS b ON b.session_id = s.id
-             WHERE s.status NOT IN ('stopped', 'error')
-           UNION ALL SELECT thread_id FROM subagents
-             WHERE status IN ('pending', 'running', 'waiting')
-           UNION ALL SELECT child_thread_id FROM subagents WHERE owes = 1
-           UNION ALL SELECT s.child_thread_id FROM subagents AS s
-             WHERE s.child_thread_id IS NOT NULL AND NOT EXISTS (
-               SELECT 1 FROM transfers AS t
-               WHERE t.source_thread_id = s.child_thread_id AND t.type = 'subagent_result')
-           UNION ALL SELECT thread_id FROM outbox WHERE status IN ('pending', 'running'))
-         ORDER BY updated_at, id",
-    )?;
-    let mut found = statement.query([])?;
-    let mut thread_ids = Vec::new();
-    while let Some(row) = found.next()? {
-        thread_ids.push(thread_id_at(row, 0)?);
-    }
-    Ok(thread_ids)
-}
-
 fn thread_id_at(row: &Row<'_>, column: usize) -> Result<ThreadId, Error> {
     ThreadId::new(row.get::<_, String>(column)?).map_err(|error| Error::StoredRecord {
         table: "thread",
@@ -865,7 +795,6 @@ pub fn has_unsettled_checkpoint_capture(
 pub fn next_claimable_at(
     conn: &Connection,
     options: &ClaimOptions,
-    _now: DateTimeUtc,
 ) -> Result<Option<DateTimeUtc>, Error> {
     outbox::next_available_at(conn, options)
 }

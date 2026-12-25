@@ -12,7 +12,8 @@ A command takes this way: `dispatch` checks its receipt, takes the thread's lock
 - `model` holds the shared types: commands, events, effects, `Facts`, errors with the tag and
   message clients know, the provider traits. Contract types are used as they are.
 - `testing` (feature `testing`) reads the recordings in `tests/fixtures` into the crate's types and
-  compares a result with its recording (`compare`, `diff`).
+  compares a result with its recording (`compare`, `diff`). `folder()` gives a test its folder and
+  deletes it when the test's thread ends.
 - A commit calls `read::apply_derived` and `streams::attention::record`, so what lists and the
   notifications need is written with the events and never computed later.
 
@@ -235,9 +236,9 @@ index, so the thread list is read, not computed.
 
 `streams::CoreStreams` is a `vanish_rpc::Service`: forward the tags in `CoreStreams::METHODS` to it
 and use its `pacing`. It answers the subscriptions (shell, thread, command output, prompt
-suggestion, attention) and the reads that answer once (projection, one item, search, older settled,
-archived, family, titles). `Live` is the same `Arc` the provider sessions write into. The HTTP
-history page is `read::history_page`, errors have the tags clients know.
+suggestion, attention) and the reads that answer once (projection, one item, search, archived,
+family, titles). `Live` is the same `Arc` the provider sessions write into. The HTTP history page
+is `read::history_page`, errors have the tags clients know.
 
 Nothing runs for a thread nobody looks at: no task, no timer, no memory. A subscription reads the
 table it needs and then follows the publications of the store; one that falls more than 1,000
@@ -256,7 +257,6 @@ Differences from the original:
 - A shell snapshot's sequence may be higher than the original's for the same rows.
 - Find matches what a chat shows, except labels of file links, skill names and themed images
   beyond bare paths.
-- `searchThreads` does not return rows of older settled threads: no client leaves them out.
 - Pruning events must write `meta.events_pruned_through`, or a resume over pruned events replays
   too little.
 

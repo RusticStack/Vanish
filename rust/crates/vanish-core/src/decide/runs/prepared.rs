@@ -21,7 +21,7 @@ use crate::model::{EffectRequest, Error, EventBody, EventMeta};
 
 const FAILURE_CODE: &str = "workspace_preparation_failed";
 
-/// The records of a run whose workspace is being prepared (`preparedRunState`).
+/// The records of a run whose workspace is being prepared.
 struct Prepared {
     run: OrchestrationV2Run,
     attempt: OrchestrationV2RunAttempt,

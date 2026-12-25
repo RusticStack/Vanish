@@ -120,7 +120,7 @@ async fn perform(store: &Store, op: &Value) -> Result<Value, Error> {
     if name == "nextClaimableAt" {
         let options = options(&args);
         return store
-            .read(move |conn| Ok(json!(reads::next_claimable_at(conn, &options, now)?)))
+            .read(move |conn| Ok(json!(reads::next_claimable_at(conn, &options)?)))
             .await;
     }
     store

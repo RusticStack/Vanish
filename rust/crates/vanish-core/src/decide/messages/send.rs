@@ -1,5 +1,5 @@
-//! What one `message.dispatch` does (`dispatchMessage`): validation, the thread's changes and the
-//! choice between steering, queueing and starting.
+//! What one `message.dispatch` does: validation, the thread's changes and the choice between
+//! steering, queueing and starting.
 
 use super::*;
 

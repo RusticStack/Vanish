@@ -30,21 +30,17 @@ pub type ProviderResult<T> = Result<T, ProviderError>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderErrorKind {
-    Capabilities,
     OpenSession,
     /// The provider's program is not signed in. A start is not retried: only the user can fix it.
     SignInRequired,
     CloseSession,
     ResumeThread,
     ThreadInUse,
-    ResumeUnsupported,
     CompactionUnsupported,
     EnsureThread,
-    ReadThreadSnapshot,
     RollbackThread,
     ForkThread,
     TurnStart,
-    SteerRunUnsupported,
     SteerDeclined,
     SteerRun,
     Interrupt,
@@ -60,23 +56,19 @@ pub enum ProviderErrorKind {
 }
 
 impl ProviderErrorKind {
-    /// Today's `_tag`.
+    /// The error's name for clients and logs.
     #[must_use]
     pub const fn tag(self) -> &'static str {
         match self {
-            Self::Capabilities => "ProviderAdapterCapabilitiesError",
             Self::OpenSession | Self::SignInRequired => "ProviderAdapterOpenSessionError",
             Self::CloseSession => "ProviderAdapterCloseSessionError",
             Self::ResumeThread => "ProviderAdapterResumeThreadError",
             Self::ThreadInUse => "ProviderAdapterThreadInUseError",
-            Self::ResumeUnsupported => "ProviderResumeUnsupportedError",
             Self::CompactionUnsupported => "ProviderCompactionUnsupportedError",
             Self::EnsureThread => "ProviderAdapterEnsureThreadError",
-            Self::ReadThreadSnapshot => "ProviderAdapterReadThreadSnapshotError",
             Self::RollbackThread => "ProviderAdapterRollbackThreadError",
             Self::ForkThread => "ProviderAdapterForkThreadError",
             Self::TurnStart => "ProviderAdapterTurnStartError",
-            Self::SteerRunUnsupported => "ProviderAdapterSteerRunUnsupportedError",
             Self::SteerDeclined => "ProviderAdapterSteerDeclinedError",
             Self::SteerRun => "ProviderAdapterSteerRunError",
             Self::Interrupt | Self::NothingToInterrupt => "ProviderAdapterInterruptError",
@@ -151,7 +143,6 @@ pub struct OpenSession {
     pub provider_session_id: ProviderSessionId,
     pub model_selection: ModelSelection,
     pub runtime_policy: RuntimePolicy,
-    pub title: Option<String>,
     /// The native thread to resume.
     pub provider_thread: Option<Box<OrchestrationV2ProviderThread>>,
     pub resume_from_session: Option<Box<OrchestrationV2ProviderSession>>,
@@ -539,7 +530,7 @@ pub struct ContinuationRequest {
     pub notification: Option<OrchestrationV2Notification>,
 }
 
-/// `ProviderAdapterV2Event`. Its JSON is what the `ingest` recordings feed in.
+/// Its JSON is what the `ingest` recordings feed in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum Update {
@@ -679,7 +670,7 @@ pub enum Update {
     TurnTerminal(Box<TurnTerminal>),
 }
 
-/// An update on its way into the store (`ingestNormalized`).
+/// An update on its way into the store.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IngestInput {

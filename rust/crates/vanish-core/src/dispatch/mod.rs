@@ -57,8 +57,6 @@ struct State {
     threads: KeyedLocks,
     /// Messages to one thread keep their order while the first reads its lineage.
     intake: KeyedLocks,
-    /// Threads that share one native provider thread are imported one at a time.
-    imports: KeyedLocks,
     /// Held around anything that decides which threads' files are still needed.
     deletion: Arc<tokio::sync::Mutex<()>>,
     /// Project commands read every project.
@@ -109,7 +107,7 @@ impl Dispatcher {
     }
 
     fn runtime_policy(&self) -> Arc<dyn ResolveRuntimePolicy> {
-        let policy = LiveRuntimePolicy::new(Arc::clone(&self.env.settings));
+        let policy = LiveRuntimePolicy::new();
         Arc::new(match self.state.host.get() {
             Some(host) => policy.with_host(Arc::clone(host)),
             None => policy,
@@ -124,7 +122,6 @@ impl Dispatcher {
             providers,
             sessions,
             missing_directories: Default::default(),
-            held_for_limit_reset: Default::default(),
             runtime_policy: self.runtime_policy(),
         }
     }

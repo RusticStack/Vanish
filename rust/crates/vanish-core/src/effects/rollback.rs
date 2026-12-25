@@ -596,7 +596,6 @@ impl Effects {
                     provider_session_id: session_id,
                     model_selection: context.thread.model_selection.clone(),
                     runtime_policy: policy,
-                    title: Some(context.thread.title.clone()),
                     provider_thread: Some(Box::new(provider_thread.clone())),
                     resume_from_session: context.session.clone().map(Box::new),
                     initial_native_thread_id: native_thread_id(provider_thread),

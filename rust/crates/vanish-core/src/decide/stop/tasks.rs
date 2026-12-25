@@ -44,7 +44,7 @@ pub(super) struct Open {
     pub child_items: Vec<OrchestrationV2TurnItem>,
 }
 
-/// Ends as interrupted what `run` owns (`cascadeTerminalizeRunOwnedSubagents`).
+/// Ends as interrupted what `run` owns.
 pub(super) fn cascade(
     plan: &mut PlanBuilder<'_>,
     run: &OrchestrationV2Run,

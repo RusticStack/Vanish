@@ -19,7 +19,6 @@ const MAX_ENVELOPE_NODES: usize = 128;
 const SENT_MESSAGE_LIMIT: usize = 4_000;
 const HTML_TITLE_LIMIT: usize = 200;
 const TERMINAL_OUTPUT_MARKER: &str = "\nCommand output:\n";
-pub(crate) const MCP_APP_OUTPUT_KEY: &str = "vanishMcpApp";
 
 pub(crate) fn utf16_len(text: &str) -> usize {
     text.chars().map(char::len_utf16).sum()
@@ -282,69 +281,6 @@ fn html_render(value: Option<&Value>) -> Option<Value> {
     Some(reference)
 }
 
-regex!(
-    DOMAIN,
-    r"(?i)^(?:https?|wss?)://(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::\d{1,5})?$"
-);
-
-fn mcp_app(value: Option<&Value>) -> Option<Value> {
-    let value = value?.as_object()?;
-    let name = |key: &str, limit: usize| {
-        value
-            .get(key)?
-            .as_str()
-            .filter(|text| !text.trim().is_empty() && utf16_len(text) <= limit)
-    };
-    let resource = value.get("resourceUri")?.as_str()?;
-    if utf16_len(resource) > 4096 || !resource.starts_with("ui://") {
-        return None;
-    }
-    let mut app = Map::new();
-    for key in ["attachmentId", "server", "tool"] {
-        app.insert(key.to_owned(), name(key, 256)?.into());
-    }
-    app.insert("resourceUri".to_owned(), resource.into());
-    if let Some(csp) = value.get("csp").and_then(Value::as_object) {
-        let mut kept = Map::new();
-        for key in [
-            "connectDomains",
-            "resourceDomains",
-            "frameDomains",
-            "baseUriDomains",
-        ] {
-            let domains: Vec<&str> = csp
-                .get(key)
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .filter(|domain| utf16_len(domain) <= 256 && matches(&DOMAIN, domain))
-                .take(32)
-                .collect();
-            if !domains.is_empty() {
-                kept.insert(key.to_owned(), json!(domains));
-            }
-        }
-        if !kept.is_empty() {
-            app.insert("csp".to_owned(), kept.into());
-        }
-    }
-    if let Some(permissions) = value.get("permissions").and_then(Value::as_object) {
-        let kept: Map<String, Value> = ["camera", "microphone", "geolocation", "clipboardWrite"]
-            .into_iter()
-            .filter(|key| permissions.get(*key).is_some_and(Value::is_object))
-            .map(|key| (key.to_owned(), json!({})))
-            .collect();
-        if !kept.is_empty() {
-            app.insert("permissions".to_owned(), kept.into());
-        }
-    }
-    if let Some(border) = value.get("prefersBorder").and_then(Value::as_bool) {
-        app.insert("prefersBorder".to_owned(), border.into());
-    }
-    Some(app.into())
-}
-
 /// The part of a Vanish tool result clients show; `None` when there is nothing of it.
 pub(crate) fn compact_output(value: &Value, tool_name: Option<&str>) -> Option<Map<String, Value>> {
     let tool = vanish_tool(tool_name);
@@ -372,21 +308,6 @@ pub(crate) fn compact_output(value: &Value, tool_name: Option<&str>) -> Option<M
                 put(key, id.into());
             }
         }
-        let acts_on_thread = matches!(
-            tool,
-            Some(
-                "vanish_thread_send"
-                    | "vanish_thread_send_attachments"
-                    | "vanish_thread_launch"
-                    | "vanish_thread_interrupt"
-            )
-        );
-        if acts_on_thread
-            && let Some(link) = data.get("link").and_then(Value::as_str)
-            && utf16_len(link) <= 2048
-        {
-            put("link", link.into());
-        }
         if data.get("status").and_then(Value::as_str) == Some("rolled_back") {
             put("status", "rolled_back".into());
         }
@@ -398,27 +319,6 @@ pub(crate) fn compact_output(value: &Value, tool_name: Option<&str>) -> Option<M
                 put(key, count.clone());
             }
         }
-        if let Some(created) = data.get("created").and_then(Value::as_bool) {
-            put("created", created.into());
-        }
-        if let Some(state) = data.get("state").and_then(Value::as_str)
-            && matches!(state, "open" | "closed" | "merged")
-        {
-            put("state", state.into());
-        }
-        if let Some(guides) = read_entries(data.get("guides"), |entry| {
-            let outcome = entry.get("outcome")?.as_str()?;
-            matches!(outcome, "started" | "running" | "failed")
-                .then(|| json!({ "outcome": outcome }))
-        }) {
-            put("guides", guides);
-        }
-        if let Some(checks) = read_entries(data.get("checks"), |entry| {
-            let rerun = entry.get("rerun")?.as_bool()?;
-            Some(json!({ "rerun": rerun }))
-        }) {
-            put("checks", checks);
-        }
         if let Some(sent) = data.get("sentMessage").and_then(Value::as_str)
             && !sent.trim().is_empty()
             && utf16_len(sent) <= SENT_MESSAGE_LIMIT
@@ -428,31 +328,11 @@ pub(crate) fn compact_output(value: &Value, tool_name: Option<&str>) -> Option<M
         if let Some(render) = html_render(data.get("htmlRender")) {
             put("htmlRender", render);
         }
-        if let Some(app) = mcp_app(data.get(MCP_APP_OUTPUT_KEY)) {
-            put(MCP_APP_OUTPUT_KEY, app);
-        }
         let thread = data.get("thread").filter(|thread| thread.is_object());
         if let Some(thread) = thread
             && let Some(id) = bounded_id(thread.get("threadId"))
         {
-            let mut nested = Map::new();
-            nested.insert("threadId".to_owned(), id.into());
-            if reads_thread && !result.failed {
-                let title = thread
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .trim();
-                if !title.is_empty() && utf16_len(title) <= 1024 {
-                    nested.insert("title".to_owned(), title.into());
-                }
-                if let Some(link) = thread.get("link").and_then(Value::as_str)
-                    && utf16_len(link) <= 2048
-                {
-                    nested.insert("link".to_owned(), link.into());
-                }
-            }
-            put("thread", nested.into());
+            put("thread", json!({ "threadId": id }));
         }
         if let Some(entries) = data.get("threads").and_then(Value::as_array) {
             let threads: Option<Vec<Value>> = (entries.len() <= MAX_ENTRIES)
@@ -486,10 +366,10 @@ pub(crate) fn compact_output(value: &Value, tool_name: Option<&str>) -> Option<M
             }
         }
     }
-    shrink(output, reads_thread)
+    shrink(output)
 }
 
-fn shrink(mut output: Map<String, Value>, reads_thread: bool) -> Option<Map<String, Value>> {
+fn shrink(mut output: Map<String, Value>) -> Option<Map<String, Value>> {
     let oversized = |output: &Map<String, Value>| {
         serde_json::to_string(output).is_ok_and(|text| text.len() > MAX_METADATA_BYTES)
     };
@@ -499,24 +379,8 @@ fn shrink(mut output: Map<String, Value>, reads_thread: bool) -> Option<Map<Stri
     if !oversized(&output) {
         return Some(output);
     }
-    for key in ["threads", "threadId", "link", "status", "guides", "checks"] {
+    for key in ["threads", "threadId", "status"] {
         output.shift_remove(key);
-    }
-    if oversized(&output)
-        && let Some(app) = output
-            .get_mut(MCP_APP_OUTPUT_KEY)
-            .and_then(Value::as_object_mut)
-    {
-        app.shift_remove("csp");
-    }
-    if oversized(&output) {
-        output.shift_remove(MCP_APP_OUTPUT_KEY);
-    }
-    if reads_thread
-        && oversized(&output)
-        && let Some(thread) = output.get_mut("thread").and_then(Value::as_object_mut)
-    {
-        thread.retain(|key, _| key == "threadId");
     }
     (!output.is_empty()).then_some(output)
 }

@@ -729,7 +729,7 @@ pub fn provider_threads_retired_by_compaction(
         .collect()
 }
 
-/// Which turn items belong to the conversation (`createOrchestrationV2TurnItemVisibility`).
+/// Which turn items belong to the conversation.
 pub struct Visibility<'a> {
     /// Rolled-back runs, and runs whose queued input was never delivered.
     hidden_runs: HashMap<&'a RunId, OrchestrationV2RunStatus>,

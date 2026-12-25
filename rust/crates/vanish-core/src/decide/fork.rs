@@ -19,10 +19,9 @@ use super::{PlanBuilder, policy, text};
 use crate::model::{Command, Error, EventBody, IdRequest};
 use crate::store::reads;
 
-/// Longest name of a group made for a fork, in UTF-16 code units (`NAME_MAX_LENGTH`).
+/// Longest name of a group made for a fork, in UTF-16 code units.
 const GROUP_NAME_MAX: usize = 80;
 
-/// Plans the commands [`super::decide`] sends here.
 pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<(), Error> {
     match command {
         Command::Client(client) => match client.as_ref() {
@@ -53,7 +52,7 @@ fn read_thread(
     })
 }
 
-/// The run a fork or merge back starts from (`runForSourcePoint`).
+/// The run a fork or merge back starts from.
 fn source_run(
     plan: &PlanBuilder<'_>,
     thread_id: &ThreadId,
@@ -140,7 +139,7 @@ impl SourceProvider {
     }
 }
 
-/// The name of a group made for a thread and its fork (`groupName`).
+/// The name of a group made for a thread and its fork.
 fn group_name(title: &str) -> String {
     let spaced: String = title
         .chars()
@@ -155,7 +154,7 @@ fn group_name(title: &str) -> String {
     }
 }
 
-/// Whether a thread is listed on its own, so it can share a group (`canShareGroup`).
+/// Whether a thread is listed on its own, so it can share a group.
 fn can_share_group(thread: &OrchestrationV2AppThread) -> bool {
     thread_state::is_listed_lineage(&thread.lineage)
         && thread.delegated_from.is_none()
@@ -170,7 +169,7 @@ fn new_group(plan: &PlanBuilder<'_>, source: &OrchestrationV2AppThread) -> Threa
     }
 }
 
-/// The new thread of a fork (`ThreadForkService.plan`).
+/// The new thread of a fork.
 fn forked_thread(
     source: &OrchestrationV2AppThread,
     command: &OrchestrationV2CommandThreadFork,

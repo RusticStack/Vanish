@@ -13,9 +13,8 @@ use super::thread_state;
 use crate::model::{Command, EffectRequest, Error, EventBody, PendingEffect, ServerCommand};
 use crate::recovery::notes::continuation_start_retry_delay_ms;
 
-/// A hold waits for a person to review what they queued. Nobody reviews messages from agents,
-/// the server or scheduled tasks, so a later completed run releases those unless it was stopped
-/// (`releaseUnattendedHolds`).
+/// A hold waits for a person to review what they queued. Nobody reviews messages from agents, the
+/// server or scheduled tasks, so a later completed run releases those unless it was stopped.
 fn release_holds(
     plan: &mut PlanBuilder<'_>,
     thread_id: &ThreadId,
@@ -72,8 +71,8 @@ fn release_holds(
     Ok(())
 }
 
-/// Under load a resumed provider can time out before taking the prompt; the restart still owes
-/// the turn (`retryContinuationStart`).
+/// Under load a resumed provider can time out before taking the prompt; the restart still owes the
+/// turn.
 fn retry_continuation(
     plan: &mut PlanBuilder<'_>,
     command: &Command,

@@ -768,7 +768,7 @@ impl Disk {
             Arc::clone(&sessions),
             Arc::clone(&dispatcher) as _,
             Arc::new(Rest),
-            Arc::new(LiveRuntimePolicy::new(Arc::clone(&self.settings) as _)),
+            Arc::new(LiveRuntimePolicy::new()),
             Checkpoints::new(git.clone()),
             git,
             launches,
