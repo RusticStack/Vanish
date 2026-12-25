@@ -509,7 +509,6 @@ async fn drive(
             workspace: None,
             environment: Default::default(),
         },
-        app_context: Vec::new(),
         app_thread: Box::new(thread),
     };
     let failure = records.turn_items.iter().find_map(|item| match item {

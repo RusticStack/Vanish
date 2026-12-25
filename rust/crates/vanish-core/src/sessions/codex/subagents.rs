@@ -79,13 +79,6 @@ impl Subagents {
             .map(|child| child.parent_turn.as_str())
     }
 
-    /// Whether the native thread is a subagent of this session.
-    pub(super) fn serves(&self, thread_id: &str, session: u64) -> bool {
-        self.children
-            .get(thread_id)
-            .is_some_and(|child| child.session == session)
-    }
-
     pub(super) fn is_parent(&self, turn_id: &str) -> bool {
         self.children
             .values()

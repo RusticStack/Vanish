@@ -553,7 +553,6 @@ fn background_events(tx: &mut Tx<'_>, ingest: &Ingest, released: &Released) -> R
                     provider_turns: &[],
                 },
                 &subagent.id,
-                None,
                 ended,
             )?);
             if !parked && let Some(child) = &subagent.child_thread_id {

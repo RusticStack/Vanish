@@ -97,14 +97,12 @@ fn read_all(
         reads::checkpoints(conn, id)?;
         reads::context_handoffs(conn, id)?;
         reads::context_transfers(conn, id)?;
-        reads::child_threads(conn, id)?;
         reads::events_after(conn, Some(id), 0, None, 10)?;
         reads::latest_sequence(conn, Some(id))?;
         reads::unsettled_steer_ids(conn, id, None)?;
         reads::has_unsettled_checkpoint_capture(conn, id)?;
         reads::import_fork_pending(conn, id, &origin)?;
     }
-    reads::recovery_thread_ids(conn)?;
     reads::projects(conn)?;
     reads::latest_sequence(conn, None)?;
     Ok(())

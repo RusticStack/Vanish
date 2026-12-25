@@ -81,7 +81,6 @@ fn plan_run_id(plan: &OrchestrationV2PlanArtifact) -> Option<&RunId> {
 impl Routing {
     pub fn new(
         identity: Identity,
-        provider_turn_id: Option<ProviderTurnId>,
         related_threads: impl IntoIterator<Item = ThreadId>,
         related_provider_threads: impl IntoIterator<Item = ProviderThreadId>,
         inherited: HashMap<TurnItemId, RunId>,
@@ -91,19 +90,15 @@ impl Routing {
         let mut provider_threads: HashSet<ProviderThreadId> =
             related_provider_threads.into_iter().collect();
         provider_threads.insert(identity.provider_thread_id.clone());
-        let provider_turns = provider_turn_id
-            .iter()
-            .map(|turn| (turn.clone(), identity.provider_thread_id.clone()))
-            .collect();
         Self {
             identity,
             threads,
             root_turn_ended: false,
             workflow_member_parents: HashMap::new(),
             provider_threads,
-            provider_turns,
+            provider_turns: HashMap::new(),
             inherited,
-            root_provider_turn_id: provider_turn_id,
+            root_provider_turn_id: None,
         }
     }
 

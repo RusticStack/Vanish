@@ -343,7 +343,6 @@ fn turn_input(
         inline_context_length: 0,
         model_selection: serde_json::from_value(selection).unwrap(),
         runtime_policy: serde_json::from_value(policy.clone()).unwrap(),
-        app_context: Vec::new(),
     }
 }
 
@@ -545,7 +544,6 @@ async fn play(
                         provider_turn_id: turn.expect("a turn to steer"),
                         message: message(n + 100, &prompt, false),
                         model_selection: None,
-                        app_context: Vec::new(),
                         requeued_if_unread: false,
                     })
                     .await
@@ -573,10 +571,8 @@ async fn play(
             });
             if let Some(turn) = target {
                 let target = RollbackTarget::ProviderTurn {
-                    checkpoint_id: serde_json::from_value(json!("checkpoint-1")).unwrap(),
                     app_run_ordinal: 1,
                     provider_turn: turn.clone().into(),
-                    message: None,
                 };
                 match run.session.rollback(target, seen.turns.clone()).await {
                     Ok(thread) => seen.provider_thread = Some(thread),
@@ -782,7 +778,6 @@ async fn a_message_that_calls_a_skill_waits_for_a_turn_of_its_own() {
         provider_turn_id: seen.turns.last().expect("a turn to steer").id.clone(),
         message: message(100, text, false),
         model_selection: None,
-        app_context: Vec::new(),
         requeued_if_unread: false,
     };
     let declined = run.session.steer(steer(&seen, CALLS)).await.unwrap_err();
@@ -1051,7 +1046,6 @@ async fn a_message_moves_the_command_it_waits_on_to_the_background() {
             provider_turn_id: chat.seen.turns[0].id.clone(),
             message: message(2, "read me", false),
             model_selection: None,
-            app_context: Vec::new(),
             requeued_if_unread: false,
         })
         .await

@@ -709,10 +709,6 @@ fn turn_input(args: &Value) -> Result<TurnInput, String> {
         inline_context_length: 0,
         model_selection: read(&args["modelSelection"], "modelSelection")?,
         runtime_policy: read(&args["runtimePolicy"], "runtimePolicy")?,
-        app_context: match &args["appContext"] {
-            Value::Null => Vec::new(),
-            notes => read(notes, "appContext")?,
-        },
     })
 }
 
@@ -869,10 +865,6 @@ impl Replay<'_> {
                     provider_turn_id: read(&args["providerTurnId"], "providerTurnId")?,
                     message: turn_message(&args["message"], &args["threadId"])?,
                     model_selection: read(&args["modelSelection"], "modelSelection")?,
-                    app_context: match &args["appContext"] {
-                        Value::Null => Vec::new(),
-                        notes => read(notes, "appContext")?,
-                    },
                     requeued_if_unread: args["requeuedIfUnread"].as_bool().unwrap_or_default(),
                 };
                 let session = self.session(s).await?;
@@ -897,9 +889,7 @@ impl Replay<'_> {
                 Outcome::Unit(tokio::spawn(async move { session.respond(answer).await }))
             }
             "rollbackThread" => {
-                let target = RollbackTarget::ThreadStart {
-                    checkpoint_id: read(&args["target"]["checkpointId"], "checkpointId")?,
-                };
+                let target = RollbackTarget::ThreadStart;
                 let turns = read(&args["providerThreadTurns"], "providerThreadTurns")?;
                 let session = self.session(s).await?;
                 Outcome::Value(tokio::spawn(async move {
@@ -908,15 +898,11 @@ impl Replay<'_> {
             }
             "forkThread" => {
                 let source = &args["sourceProviderThread"];
-                let recorded = self.recorded(s, &Value::Null);
-                let _ = recorded;
                 let input = ForkInput {
                     source_provider_thread: read(source, "source")?,
                     target_thread_id: read(&args["targetThreadId"], "targetThreadId")?,
                     source_turns: read(&args["sourceProviderTurns"], "sourceProviderTurns")?,
                     provider_turn_id: read(&args["providerTurnId"], "providerTurnId")?,
-                    message: None,
-                    owner_node_id: None,
                     model_selection: self.selection(s)?,
                     runtime_policy: self.policy(s)?,
                 };
@@ -1021,10 +1007,6 @@ impl Replay<'_> {
                 brief(&value),
                 brief(failed)
             )),
-            // The core takes this one for a success, as the adapter did.
-            Err(error) if failed.is_null() && error.kind.tag() == "ProviderNothingToInterrupt" => {
-                Ok(())
-            }
             Err(error) if failed.is_null() => Err(format!("{name} failed: {}", error_json(&error))),
             Err(error) => {
                 if failed["tag"] == error.kind.tag() {
@@ -1589,6 +1571,10 @@ const LEFT_OUT: &[(&str, &str)] = &[
     (
         "negotiates native goals (true)",
         "no goals of other ACP agents",
+    ),
+    (
+        "notes for the agent are sent once",
+        "notes of MCP apps, which are dropped",
     ),
     ("serves confined reads and leaves edits", PARTIAL),
     ("a silent prompt whose session log", PRIVATE_FILES),

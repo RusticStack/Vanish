@@ -11,8 +11,7 @@ use vanish_contracts::{
     OrchestrationV2DelegatedCompletionCohortDisposition, OrchestrationV2Run,
     OrchestrationV2RunStatus as RunStatus, OrchestrationV2RuntimeRequest,
     OrchestrationV2RuntimeRequestResponseCapability as Capability, OrchestrationV2Subagent,
-    OrchestrationV2SubagentOrigin, OrchestrationV2TurnItem,
-    OrchestrationV2TurnItemStatus as ItemStatus, RunId, ThreadId,
+    OrchestrationV2SubagentOrigin, OrchestrationV2TurnItemStatus as ItemStatus, RunId, ThreadId,
 };
 
 use super::{Reactors, Timer, Waited, Waiting, command_id, read_view, warned};
@@ -370,10 +369,7 @@ fn child_needs_stop(view: &View<'_>, child: &OrchestrationV2AppThread) -> Result
     Ok(view
         .open_turn_items(&child.id)?
         .iter()
-        .any(|item| match item {
-            OrchestrationV2TurnItem::LinkRequest(item) => item.link_status.as_str() == "pending",
-            _ => crate::decide::background::BACKGROUND_ITEM_TYPES.contains(&item.item_type()),
-        }))
+        .any(|item| crate::decide::background::BACKGROUND_ITEM_TYPES.contains(&item.item_type())))
 }
 
 /// What to do with one delegated task when its parent stops.

@@ -242,13 +242,6 @@ pub enum TextKind {
     Reasoning,
 }
 
-impl TextKind {
-    pub const ANSWER: Self = Self::Assistant {
-        phase: None,
-        is_async: false,
-    };
-}
-
 impl TurnScope {
     /// A node of this turn. `native` names the provider's item it stands for.
     #[must_use]
@@ -570,12 +563,6 @@ impl TextBuffer {
                 std::mem::take(&mut part.dirty).then(|| (key.clone(), part.text.clone()))
             })
             .collect()
-    }
-
-    /// The text of a part so far.
-    #[must_use]
-    pub fn text(&self, key: &str) -> Option<&str> {
-        self.parts.get(key).map(|part| part.text.as_str())
     }
 
     /// Ends a part: `final_text` when the provider sends the whole text, else what was

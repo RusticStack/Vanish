@@ -3,7 +3,7 @@
 
 use vanish_contracts::{ModelSelection, OrchestrationV2AppThread, ProviderInstanceId, ThreadId};
 
-use crate::model::{AppContextNote, BoxFuture, Error, ProjectRecord};
+use crate::model::{BoxFuture, Error, ProjectRecord};
 use vanish_contracts::{ChatAttachment, ProjectId};
 
 /// A lease held until it is dropped.
@@ -95,9 +95,6 @@ pub trait Host: Send + Sync + 'static {
         text: &'a str,
         sent_by_person: bool,
     ) -> BoxFuture<'a, Option<PromptCommandResult>>;
-
-    /// Context apps attached to the next message of this thread.
-    fn app_context<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, Vec<AppContextNote>>;
 
     /// The tracked Git folders and submodules the thread reaches besides its own; `None` when
     /// they cannot be read.

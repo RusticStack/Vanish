@@ -126,7 +126,6 @@ pub(super) struct Turn {
     todo_tool: Option<String>,
     plan_ids: IndexMap<String, PlanId>,
     answer: Option<(String, String, Position)>,
-    notices: u64,
 }
 
 pub(super) fn program_failure(
@@ -230,7 +229,6 @@ impl Turn {
             todo_tool: None,
             plan_ids: IndexMap::new(),
             answer: None,
-            notices: 0,
         }
     }
 
@@ -675,7 +673,6 @@ impl Turn {
         now: DateTimeUtc,
         out: &mut Vec<Update>,
     ) {
-        self.notices += 1;
         if let Some(feedback) = message
             .strip_prefix(STOP_HOOK)
             .and_then(|rest| rest.strip_prefix(": "))

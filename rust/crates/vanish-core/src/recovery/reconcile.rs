@@ -935,7 +935,6 @@ impl Pass<'_> {
                 self.ids,
                 &of_thread,
                 &task.id,
-                None,
                 ended_now(&self.events, now),
             )?;
             self.events.extend(ended);

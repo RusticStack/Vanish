@@ -148,16 +148,13 @@ async fn open_a_large_database() {
         let start = Instant::now();
         let store = Store::open(Database::open(&path).unwrap()).await.unwrap();
         let opened = start.elapsed();
-        let unfinished = store.read(reads::recovery_thread_ids).await.unwrap();
-        let recovered = start.elapsed();
         let id = vanish_contracts::ThreadId::new("thread-999").unwrap();
         let items = store
             .read(move |conn| reads::turn_items(conn, &id))
             .await
             .unwrap();
         println!(
-            "open {attempt}: {opened:?}, recovery list ({}) at {recovered:?}, one chat of {} items at {:?}",
-            unfinished.len(),
+            "open {attempt}: {opened:?}, one chat of {} items at {:?}",
             items.len(),
             start.elapsed()
         );

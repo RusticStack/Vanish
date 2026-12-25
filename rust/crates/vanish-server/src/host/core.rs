@@ -15,7 +15,7 @@ use vanish_core::decide::policy::PolicyHost;
 use vanish_core::effects::{
     Hold, Host, PromptCommandResult, RepositoryFolder, TitleRequest, WorkspaceFailure,
 };
-use vanish_core::model::{AppContextNote, BoxFuture, Error, ProjectRecord, SettingsSource as _};
+use vanish_core::model::{BoxFuture, Error, ProjectRecord, SettingsSource as _};
 use vanish_device::Devices;
 use vanish_git::broadcaster::Broadcaster;
 use vanish_git::status::StatusHost as _;
@@ -364,10 +364,6 @@ impl Host for CoreHost {
             let done = self.providers.sign_out(instance_id).await;
             Some(done.map(|_| ()).map_err(|error| error.detail))
         })
-    }
-
-    fn app_context<'a>(&'a self, _thread_id: &'a ThreadId) -> BoxFuture<'a, Vec<AppContextNote>> {
-        Box::pin(std::future::ready(Vec::new()))
     }
 
     fn repository_folders<'a>(

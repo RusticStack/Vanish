@@ -19,14 +19,14 @@ use vanish_core::Env;
 use vanish_core::decide::policy::LiveRuntimePolicy;
 use vanish_core::dispatch::CommandSink;
 use vanish_core::effects::launches::{AccountFacts, Accounts};
-use vanish_core::effects::worker::{Execute, Worker, default_limits};
+use vanish_core::effects::worker::{Execute, Worker};
 use vanish_core::effects::{
     Effects, Failure, Hold, Host, LaneLimits, LaunchSlot, Launches, PromptCommandResult,
-    RepositoryFolder, TitleRequest, WorkspaceFailure,
+    RepositoryFolder, TitleRequest, WorkspaceFailure, lane_limits,
 };
 use vanish_core::model::{
-    AppContextNote, BoxFuture, ClaimOptions, Clock, Command, Commit, DispatchResult, DomainEvent,
-    Effect, EffectLane, EffectRequest, Error, ForkInput, OpenSession, Opened, PendingEffect, Plan,
+    BoxFuture, ClaimOptions, Clock, Command, Commit, DispatchResult, DomainEvent, Effect,
+    EffectLane, EffectRequest, Error, ForkInput, OpenSession, Opened, PendingEffect, Plan,
     ProjectRecord, ProviderAdapter, ProviderError, ProviderErrorKind, ProviderResult,
     ProviderSession, Records, RequestAnswer, RollbackTarget, SteerInput, TerminalStatus,
     ThreadDisposition, TitleKind, TurnInput, TurnTerminal, Update,
@@ -146,10 +146,6 @@ impl Host for Double {
         _: bool,
     ) -> BoxFuture<'a, Option<PromptCommandResult>> {
         Box::pin(async { None })
-    }
-
-    fn app_context<'a>(&'a self, _: &'a ThreadId) -> BoxFuture<'a, Vec<AppContextNote>> {
-        Box::pin(async { Vec::new() })
     }
 
     fn repository_folders<'a>(
@@ -915,7 +911,7 @@ async fn a_lane_that_panics_goes_on_with_what_it_ran_and_what_waits() -> Outcome
     // The other lanes stand still, or one that still looks around after the start could take the
     // panic, and nothing would end the first effect.
     let only_this = |lane| match lane {
-        EffectLane::Housekeeping => default_limits(lane),
+        EffectLane::Housekeeping => lane_limits(lane),
         _ => LaneLimits {
             running: 0,
             hard_cap: 0,

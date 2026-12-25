@@ -4,7 +4,6 @@
 //! One app-server process serves every Codex thread of an instance. A task owns its state and
 //! its event stream ([`process`]), routes each message by native thread id and ends the
 //! process once no session is open.
-#![warn(unused_variables, dead_code)]
 
 mod config;
 mod errors;
@@ -87,13 +86,6 @@ pub trait CodexHost: McpSessions + 'static {
     /// Whether an organization's rules allow no sandbox but the read-only one.
     fn only_reads(&self) -> bool {
         false
-    }
-
-    /// Native thread ids with a live shell worker, for a host that ends the app-server with
-    /// everything it started: `Start-Process` can end while such a worker still runs, and closing
-    /// the app-server would kill it. The server here ends only the app-server, so it names none.
-    fn shell_worker_threads(&self) -> BoxFuture<'_, Vec<String>> {
-        Box::pin(std::future::ready(Vec::new()))
     }
 
     /// Allowance windows Codex reported.

@@ -122,7 +122,6 @@ fn every_read(conn: &Connection) -> Result<(), Error> {
     reads::subagent(conn, id!(NodeId))?;
     reads::subagent_of_child(conn, &thread)?;
     reads::provider_sessions(conn, &thread)?;
-    reads::session_bindings(conn, id!(ProviderSessionId))?;
     reads::provider_threads(conn, &thread)?;
     reads::provider_thread(conn, id!(ProviderThreadId))?;
     reads::provider_turns(conn, &thread)?;
@@ -143,8 +142,6 @@ fn every_read(conn: &Connection) -> Result<(), Error> {
     reads::context_handoffs(conn, &thread)?;
     reads::context_transfers(conn, &thread)?;
     reads::run_shown_by_live_fork(conn, &thread, id!(RunId))?;
-    reads::child_threads(conn, &thread)?;
-    reads::recovery_thread_ids(conn)?;
     reads::project(conn, id!(ProjectId))?;
     reads::projects(conn)?;
     reads::receipt(conn, id!(CommandId))?;

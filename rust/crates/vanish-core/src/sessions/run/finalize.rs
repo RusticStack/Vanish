@@ -50,8 +50,6 @@ pub(super) struct Ending {
     /// Ingesting the terminal already stored its failure row.
     pub failure_item_stored: bool,
     pub open: OpenSubagents,
-    /// The status that ends the open subagents, when the terminal stands in for another.
-    pub subagent_status: Option<TerminalStatus>,
     /// The root turn's last snapshot, written with the run when we end it ourselves.
     pub abandoned_turn: Option<Box<OrchestrationV2ProviderTurn>>,
     /// Open root tool calls of a lost process; nothing else ends them.
@@ -380,9 +378,8 @@ pub(super) fn finalize(
     let status = terminal.status;
     let at = out.at;
 
-    let subagents = ending.subagent_status.unwrap_or(ending.terminal.status);
     if !child_turns_continue(&ending.terminal)
-        && let Some(cut) = cut(subagents)
+        && let Some(cut) = cut(ending.terminal.status)
     {
         for ended in ending.open.ended(&run.thread_id, &run.run_id, cut, at) {
             out.ended(ended)?;

@@ -36,10 +36,6 @@ use vanish_contracts::{
 };
 use vanish_git::driver::GitDriver;
 
-// The bridges use these crates.
-use vanish_claude as _;
-use vanish_codex as _;
-
 pub use self::batch::Viewed;
 pub use self::machine::Machine;
 

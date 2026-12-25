@@ -7,9 +7,8 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use vanish_contracts::{
     ChatAttachment, ContextTransferId, MessageId, OrchestrationV2ContextHandoff,
-    OrchestrationV2ContextTransfer, OrchestrationV2ConversationMessage,
-    OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn, OrchestrationV2Run,
-    OrchestrationV2TurnItem, RunId,
+    OrchestrationV2ContextTransfer, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn,
+    OrchestrationV2Run, OrchestrationV2TurnItem, RunId,
 };
 
 use crate::decide::handoff::history::{BudgetInput, handoff_budget};
@@ -53,7 +52,6 @@ pub(super) struct ForkSource {
     pub turn: Option<OrchestrationV2ProviderTurn>,
     /// Rolled-back turns are no longer in the source conversation, so they cannot bound a fork.
     pub kept_turns: Vec<OrchestrationV2ProviderTurn>,
-    pub message: Option<OrchestrationV2ConversationMessage>,
 }
 
 /// Puts the prompt's added references into its history row, so the handoff keeps the item ids.
@@ -431,14 +429,12 @@ impl Effects {
                     })
                     .cloned()
                     .collect();
-                let message = reads::message(conn, &run.user_message_id)?;
                 Ok(Some(Arc::new(ForkSource {
                     runs,
                     run,
                     provider_thread,
                     turn,
                     kept_turns,
-                    message,
                 })))
             })
             .await

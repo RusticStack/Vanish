@@ -477,20 +477,11 @@ impl Effects {
         self.run_start(start, handoffs, request, admission).await
     }
 
-    /// The row that ends a start without a provider turn, or notes something before it.
-    async fn write_before_start(
-        &self,
-        loaded: &Loaded,
-        outcome: Outcome<'_>,
-    ) -> Result<bool, Error> {
+    /// The row that ends a start without a provider turn.
+    async fn write_before_start(&self, loaded: &Loaded, outcome: Outcome<'_>) -> Result<(), Error> {
         let now = self.inner.env.clock.now();
         let run = &loaded.run;
         let status = outcome.status;
-        let item_status = if status == "starting" {
-            "completed"
-        } else {
-            status
-        };
         let mut item = json!({
             "id": signal_item_id(&run.id, outcome.signal),
             "threadId": run.thread_id,
@@ -501,7 +492,7 @@ impl Effects {
             "nativeItemRef": null,
             "parentItemId": null,
             "ordinal": after_run_rows(&loaded.run_items, &run.id),
-            "status": item_status,
+            "status": status,
             "startedAt": now,
             "completedAt": now,
             "updatedAt": now,
@@ -518,25 +509,23 @@ impl Effects {
             Ok(meta)
         };
         let mut events = vec![meta()?.event(EventBody::TurnItemUpdated(Box::new(item)))];
-        if status != "starting" {
-            let mut settled = run.clone();
-            settled.status = record(Value::from(status))?;
-            settled.completed_at = Some(now);
-            let mut attempt = loaded.attempt.clone();
-            attempt.status = record(Value::from(status))?;
-            attempt.completed_at = Some(now);
-            let mut node = loaded.root.clone();
-            node.status = record(Value::from(status))?;
-            node.completed_at = Some(now);
-            if outcome.started {
-                settled.started_at = Some(now);
-                attempt.started_at = Some(now);
-                node.started_at = Some(now);
-            }
-            events.push(meta()?.event(EventBody::RunUpdated(Box::new(settled))));
-            events.push(meta()?.event(EventBody::RunAttemptUpdated(Box::new(attempt))));
-            events.push(meta()?.event(EventBody::NodeUpdated(Box::new(node))));
+        let mut settled = run.clone();
+        settled.status = record(Value::from(status))?;
+        settled.completed_at = Some(now);
+        let mut attempt = loaded.attempt.clone();
+        attempt.status = record(Value::from(status))?;
+        attempt.completed_at = Some(now);
+        let mut node = loaded.root.clone();
+        node.status = record(Value::from(status))?;
+        node.completed_at = Some(now);
+        if outcome.started {
+            settled.started_at = Some(now);
+            attempt.started_at = Some(now);
+            node.started_at = Some(now);
         }
+        events.push(meta()?.event(EventBody::RunUpdated(Box::new(settled))));
+        events.push(meta()?.event(EventBody::RunAttemptUpdated(Box::new(attempt))));
+        events.push(meta()?.event(EventBody::NodeUpdated(Box::new(node))));
         if let Some(thread) = outcome.provider_thread {
             events.push(meta()?.event(EventBody::ProviderThreadUpdated(Box::new(thread))));
         }
@@ -550,10 +539,10 @@ impl Effects {
                 None,
             )
             .await?;
-        if written && status != "starting" {
+        if written {
             self.inner.launches.finish(&loaded.attempt.id, false);
         }
-        Ok(written)
+        Ok(())
     }
 
     async fn refuse(&self, loaded: &Loaded, refusal: Refusal<'_>) -> Result<(), Error> {
@@ -1331,8 +1320,6 @@ impl Effects {
                     target_thread_id: loaded.thread.id.clone(),
                     source_turns: source.kept_turns.clone(),
                     provider_turn_id: source.turn.as_ref().map(|turn| turn.id.clone()),
-                    message: source.message.clone().map(Box::new),
-                    owner_node_id: None,
                     model_selection: Some(loaded.run.model_selection.clone()),
                     runtime_policy: Some(start.policy.clone()),
                 })

@@ -63,15 +63,7 @@ fn already_stopped(failure: &Failure) -> bool {
     {
         return true;
     }
-    let text = failure.describe().to_lowercase();
-    [
-        "is not active",
-        "hard teardown is already in progress",
-        "treating as already interrupted",
-        "treating as already stopped",
-    ]
-    .iter()
-    .any(|phrase| text.contains(phrase))
+    failure.describe().to_lowercase().contains("is not active")
 }
 
 impl Effects {
@@ -554,7 +546,6 @@ impl Effects {
         };
         let codex = target.provider_thread.driver.as_str() == "codex";
         let text = provider_text(&message, &message.text, codex, false);
-        let app_context = self.inner.host.app_context(thread_id).await;
         let requeued_if_unread = prompt::is_launch_completion(&message);
         let steered = session
             .steer(SteerInput {
@@ -568,7 +559,6 @@ impl Effects {
                     origin: Box::new(message),
                 },
                 model_selection: model_selection.cloned(),
-                app_context,
                 requeued_if_unread,
             })
             .await;

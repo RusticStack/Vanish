@@ -22,8 +22,8 @@ use vanish_core::effects::{
     Effects, Hold, Host, PromptCommandResult, RepositoryFolder, TitleRequest, WorkspaceFailure,
 };
 use vanish_core::model::{
-    AppContextNote, BoxFuture, Clock, Command, DispatchResult, Error, ForkInput, OpenSession,
-    Opened, ProjectCommand, ProjectRecord, ProviderAdapter, ProviderError, ProviderErrorKind,
+    BoxFuture, Clock, Command, DispatchResult, Error, ForkInput, OpenSession, Opened,
+    ProjectCommand, ProjectRecord, ProviderAdapter, ProviderError, ProviderErrorKind,
     ProviderResult, ProviderSession, RequestAnswer, RollbackTarget, SettingsSource, SteerInput,
     TerminalStatus, TurnInput, Update,
 };
@@ -112,10 +112,6 @@ impl Host for Rest {
         _: bool,
     ) -> BoxFuture<'a, Option<PromptCommandResult>> {
         Box::pin(async { None })
-    }
-
-    fn app_context<'a>(&'a self, _: &'a ThreadId) -> BoxFuture<'a, Vec<AppContextNote>> {
-        Box::pin(async { Vec::new() })
     }
 
     fn repository_folders<'a>(
