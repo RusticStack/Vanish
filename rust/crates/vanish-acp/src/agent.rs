@@ -89,43 +89,25 @@ impl Agent {
     }
 
     /// Sends a request and returns the id of its [`Incoming::Response`].
-    ///
-    /// # Errors
-    ///
-    /// When the agent no longer takes input.
     pub fn request(&mut self, method: &str, params: Value) -> Result<i64, Error> {
         self.writer.request(method, params)
     }
 
-    /// # Errors
-    ///
-    /// When the agent no longer takes input.
     pub fn notify(&self, method: &str, params: Value) -> Result<(), Error> {
         self.writer.notify(method, params)
     }
 
     /// Answers a request of the agent.
-    ///
-    /// # Errors
-    ///
-    /// When the agent no longer takes input.
     pub fn respond(&self, id: &Value, result: Value) -> Result<(), Error> {
         self.writer.respond(id, result)
     }
 
-    /// # Errors
-    ///
-    /// When the agent no longer takes input.
     pub fn respond_error(&self, id: &Value, code: i64, message: &str) -> Result<(), Error> {
         self.writer.respond_error(id, code, message)
     }
 
     /// Whether the agent asks before each change, whatever its own settings allow. It does until
     /// this says otherwise, when [`Launch::gates`](crate::Launch::gates) is set.
-    ///
-    /// # Errors
-    ///
-    /// When its folder cannot be written.
     pub fn ask_first(&self, asks: bool) -> Result<(), Error> {
         match &self.gate {
             Some(gate) => Ok(gate.set(asks)?),

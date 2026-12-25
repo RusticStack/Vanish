@@ -27,7 +27,6 @@ impl Default for ClientInfo {
     }
 }
 
-/// How to open a session.
 #[derive(Debug, Clone)]
 pub struct SessionOptions {
     pub launch: Launch,
@@ -75,7 +74,6 @@ impl SessionOptions {
     }
 }
 
-/// A model the session offers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Model {
     pub id: String,
