@@ -12,6 +12,7 @@ use tracing_subscriber::filter::Targets;
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::{Layer as _, SubscriberExt as _};
 use tracing_subscriber::util::SubscriberInitExt as _;
+use vanish_settings::paths::{SERVER_LOG, old_server_log};
 
 const MAX_BYTES: u64 = 5 * 1024 * 1024;
 /// Older files beside the one being written.
@@ -58,7 +59,7 @@ impl RollingFile {
     }
 
     fn old(&self, number: usize) -> PathBuf {
-        self.path.with_extension(format!("{number}.log"))
+        self.path.with_file_name(old_server_log(number))
     }
 
     fn roll(&self) -> io::Result<Open> {
@@ -106,7 +107,7 @@ impl<'a> MakeWriter<'a> for Log {
 /// Starts the log of this process. A second call changes nothing.
 pub(crate) fn start(folder: &Path) -> io::Result<()> {
     let log = Log(Arc::new(RollingFile::new(
-        folder.join("server.log"),
+        folder.join(SERVER_LOG),
         MAX_BYTES,
     )?));
     let levels = std::env::var(LEVEL_ENV)
@@ -154,7 +155,7 @@ mod tests {
     #[test]
     fn keeps_a_few_files_of_limited_size() {
         let folder = tempfile::tempdir().unwrap();
-        let log = RollingFile::new(folder.path().join("server.log"), 100).unwrap();
+        let log = RollingFile::new(folder.path().join(SERVER_LOG), 100).unwrap();
         for number in 0..60 {
             log.append(format!("line {number:04} ........\n").as_bytes())
                 .unwrap();
