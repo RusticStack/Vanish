@@ -5,8 +5,7 @@ of a worktree's setup as clients see it. Built on `vanish-terminal`.
 
 ## Covers
 
-- **Which script runs** (`resolve_scripts`, `setup_script`, `settle_script`) and its variables
-  `VANISH_PROJECT_ROOT` and `VANISH_WORKTREE_PATH`.
+- **Which script runs**, and its variables `VANISH_PROJECT_ROOT` and `VANISH_WORKTREE_PATH`.
 - **Running it** (`SetupScripts`): opens a terminal, waits until the shell reads commands, asks
   whether the command is still allowed, types it, and reports the exit code and the lines it
   prints. A script that ends with 0 has its terminal closed.
