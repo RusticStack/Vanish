@@ -79,7 +79,7 @@ only threads with unfinished work, one transaction each, and a second run change
 
 | What the crash left | What brings it right |
 |---|---|
-| Run preparing or starting, prompt never sent | An agent's or a scheduled prompt is sent (again). A prompt the user wrote goes back to the queue, which is held until the user looks at it; only a first prompt that a planned restart held up for less than 5 minutes is sent by itself. Three resends that a restart cut are the limit |
+| Run preparing or starting, prompt never sent | An agent's or a scheduled prompt, or that of a workflow step, is sent (again). A prompt the user wrote goes back to the queue, which is held until the user looks at it; only a first prompt that a planned restart held up for less than 5 minutes is sent by itself. Three resends that a restart cut are the limit |
 | The same, but the app itself wrote it (a child's result, a notification, "continue"), or an agent wrote it and the thread is archived or snoozed, or a stop was asked for, or the provider may have seen the prompt | Cancelled. A child's result and a "continue" are made again |
 | Worktree that was being made | The run ends as interrupted and can be tried again |
 | Run running, but the provider never took the prompt | As if it had not started: see above |

@@ -262,6 +262,25 @@ fn a_workflow_step_goes_on_after_both_servers_were_gone() {
     });
 }
 
+/// However far the turn there had come.
+#[test]
+fn a_workflow_step_is_not_lost_when_both_servers_go_as_it_begins() {
+    let mut world = World::new();
+    let id = world.step("Count to three", "");
+    world.run(&id, "the step does not start", |run| {
+        run["steps"][0]["threadId"].is_string()
+    });
+    world.here.kill();
+    world.there.kill();
+    world.there.start("Laptop");
+    world.here.knows(&world.there);
+    world.here.start("Desk");
+    let run = world.run(&id, "the run does not end", |run| {
+        !["running", "waiting"].contains(&run["run"]["status"].as_str().unwrap())
+    });
+    assert_eq!(run["run"]["status"], "completed", "{run:#}");
+}
+
 #[test]
 fn a_workflow_that_is_cancelled_stops_its_step_on_the_other_computer() {
     let world = World::new();

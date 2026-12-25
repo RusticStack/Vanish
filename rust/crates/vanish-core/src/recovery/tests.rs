@@ -108,6 +108,45 @@ async fn a_crash_before_the_resends_are_queued_keeps_the_prompts() {
     }
 }
 
+/// Its run waits for the turn, and one that is cancelled waits for a person.
+#[tokio::test]
+async fn the_prompt_of_a_workflow_step_is_sent_again_unless_it_was_taken() {
+    let fixture = Fixture::load("recovery").unwrap();
+    let states = [
+        ("starting: a delegated prompt / crash", "run starting", 1),
+        (
+            "running: a delegated prompt the provider never accepted / crash",
+            "run starting",
+            1,
+        ),
+        (
+            "starting: a provider turn exists / crash",
+            "run cancelled",
+            0,
+        ),
+        ("running: a turn at work / crash", "run cancelled", 0),
+    ];
+    for (name, run, starts) in states {
+        let mut case = case(&fixture, name).clone();
+        for event in case["events"].as_array_mut().unwrap() {
+            if event["type"] == "message.updated" {
+                event["payload"]["createdBy"] = "system".into();
+                event["payload"]["creationSource"] = "server".into();
+            }
+        }
+        let dir = folder().unwrap();
+        let (env, clock) = lost_process(&dir, &case).await.unwrap();
+        for _ in 0..2 {
+            clock.advance(1000);
+            at_start(&env).await.unwrap();
+        }
+        let summary = summary(&env).await;
+        assert_eq!(summary.get(run), Some(&1), "{name}: {summary:?}");
+        let pending = summary.get("provider-turn.start pending").copied();
+        assert_eq!(pending.unwrap_or(0), starts, "{name}: {summary:?}");
+    }
+}
+
 #[tokio::test]
 async fn one_damaged_thread_does_not_keep_the_others_from_recovering() {
     let fixture = Fixture::load("recovery").unwrap();

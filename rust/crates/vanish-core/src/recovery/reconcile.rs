@@ -405,8 +405,11 @@ impl Pass<'_> {
                 && run.queue_held != Some(true)
                 && self.state.requests.is_empty()
         } else {
-            // Nobody reviews a delegated, agent-sent or scheduled prompt.
-            message.scheduled_task_id.is_some() || message.creation_source == CreationSource::Mcp
+            // Nobody reviews a delegated, agent-sent or scheduled prompt, nor that of a workflow
+            // step, which is the only one the system writes.
+            message.scheduled_task_id.is_some()
+                || message.creation_source == CreationSource::Mcp
+                || message.created_by == Actor::System
         };
         if !wanted
             || continuation::is_blocked(self.state, run, self.now, false)
