@@ -505,28 +505,18 @@ impl<H: Host> Sweep<'_, H> {
                 .modified()
                 .is_ok_and(|at| epoch_millis(at) < before)
         };
-        let mut pending = vec![real];
-        while let Some(directory) = pending.pop() {
-            for target in inspect::read_dir(&directory)? {
-                let name = target.file_name().unwrap_or_default().to_string_lossy();
-                let eligible = !logs || is_rotated(&name);
-                let metadata =
-                    std::fs::symlink_metadata(&target).map_err(|error| error.to_string())?;
-                if metadata.is_symlink()
-                    || (metadata.is_file() && !eligible)
-                    || files::dunce_canonicalize(&target).ok().as_ref() != Some(&target)
-                {
-                    continue;
-                }
-                if metadata.is_dir() && logs {
-                    pending.push(target);
-                } else if metadata.is_file()
-                    && eligible
-                    && expired(&metadata)
-                    && !self.remove_file(&target, &metadata, days, logs, removed)?
-                {
-                    return Ok(());
-                }
+        for target in inspect::read_dir(&real)? {
+            let name = target.file_name().unwrap_or_default().to_string_lossy();
+            if logs && !paths::is_old_server_log(&name) {
+                continue;
+            }
+            let metadata = std::fs::symlink_metadata(&target).map_err(|error| error.to_string())?;
+            if metadata.is_file()
+                && files::dunce_canonicalize(&target).ok().as_ref() == Some(&target)
+                && expired(&metadata)
+                && !self.remove_file(&target, &metadata, days, logs, removed)?
+            {
+                return Ok(());
             }
         }
         Ok(())
@@ -555,13 +545,4 @@ impl<H: Host> Sweep<'_, H> {
         removed.1 += metadata.len();
         Ok(true)
     }
-}
-
-/// Ends in `.log.N` or `.ndjson.N`.
-fn is_rotated(name: &str) -> bool {
-    name.rsplit_once('.').is_some_and(|(stem, number)| {
-        !number.is_empty()
-            && number.bytes().all(|b| b.is_ascii_digit())
-            && (stem.ends_with(".log") || stem.ends_with(".ndjson"))
-    })
 }

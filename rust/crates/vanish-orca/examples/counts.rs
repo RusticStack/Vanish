@@ -97,12 +97,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !std::env::args().any(|arg| arg == "--history") {
         return Ok(());
     }
-    let models = Models::from_manifest(&std::fs::read_to_string(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../vanish-providers/model-manifest.json"
-    ))?)?;
     for provider in [Provider::Antigravity, Provider::Codex, Provider::Claude] {
-        let (mut named, mut leveled) = (0, 0);
         let started = Instant::now();
         let (mut messages, mut bytes, mut truncated, mut empty, mut failed) = (0, 0, 0, 0, 0);
         let mut slowest = Duration::ZERO;
@@ -113,10 +108,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .collect();
         for chat in &chats {
             let one = Instant::now();
-            match read_history(chat.provider, &chat.transcript, &models) {
+            match read_history(chat.provider, &chat.transcript, &Models::default()) {
                 Ok(history) => {
-                    named += usize::from(history.model.is_some());
-                    leveled += usize::from(history.reasoning.is_some());
                     messages += history.messages.len();
                     bytes += history.messages.iter().map(|m| m.text.len()).sum::<usize>();
                     truncated += usize::from(history.truncated);
@@ -128,8 +121,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         println!(
             "history of {} {}: {:.1} s, slowest {:.2} s, {messages} messages, {} KiB text, \
-             {truncated} truncated, {empty} empty, {failed} failed, {named} with a model, \
-             {leveled} with a level",
+             {truncated} truncated, {empty} empty, {failed} failed",
             chats.len(),
             provider.as_str(),
             started.elapsed().as_secs_f64(),
