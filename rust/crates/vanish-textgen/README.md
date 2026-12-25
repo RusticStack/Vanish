@@ -36,7 +36,7 @@ is ever used.
 
 ## Decisions
 
-- There are no direct requests to model APIs, no pull request texts and no review guides.
+- There are no direct requests to model APIs.
 - Antigravity: whether a saved session is ours is decided by when its files were created, not by
   reading `agy`'s database; an old model name selects its current family.
 
