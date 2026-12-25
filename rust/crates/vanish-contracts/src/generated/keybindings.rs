@@ -201,29 +201,12 @@ pub struct KeybindingsConfigError {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct PreviewForwardedShortcut {
-    pub command: KeybindingCommand,
-    pub shortcut: KeybindingShortcut,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct ResolvedKeybindingRule {
     pub command: KeybindingCommand,
     pub shortcut: KeybindingShortcut,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub when_ast: Option<KeybindingWhenNode>,
 }
-
-pub type KeybindingValue = String;
-
-pub type KeybindingWhen = String;
-
-pub type KeybindingsConfig = Vec<KeybindingRule>;
-
-pub type ResolvedKeybindingsConfig = Vec<ResolvedKeybindingRule>;
-
-pub type ScriptRunCommandPattern = String;
 
 fn check_string(v: &mut String) -> check::Checked {
     check::text(

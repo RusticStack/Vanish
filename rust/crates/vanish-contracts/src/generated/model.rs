@@ -3,16 +3,8 @@ use crate::de;
 use crate::lit;
 #[allow(unused_imports)]
 use crate::*;
-use indexmap::IndexMap;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
-
-string_enum! {
-pub enum ProviderOptionDescriptorType {
-Select = "select",
-Boolean = "boolean",
-}
-}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
@@ -146,8 +138,6 @@ pub enum ProviderOptionSelectionValue {
     Text(String),
     Flag(bool),
 }
-
-pub type ModelCapabilityProfiles = IndexMap<String, Vec<ProviderOptionDescriptor>>;
 
 fn check_string(v: &mut String) -> check::Checked {
     check::text(v, &[Rule::Trim, Rule::NonBlank])?;

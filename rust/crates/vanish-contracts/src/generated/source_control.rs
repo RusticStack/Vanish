@@ -206,17 +206,6 @@ pub struct SourceControlProviderAuthAccountsItem {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct SourceControlRepositoryCloneUrls {
-    #[serde(deserialize_with = "de_string")]
-    pub name_with_owner: String,
-    #[serde(deserialize_with = "de_string")]
-    pub url: String,
-    #[serde(deserialize_with = "de_string")]
-    pub ssh_url: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct SourceControlRepositoryError {
     #[serde(rename = "_tag")]
     pub tag: lit::SourceControlRepositoryError,
@@ -229,16 +218,6 @@ pub struct SourceControlRepositoryError {
         deserialize_with = "de::some"
     )]
     pub cause: Option<Value>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct SourceControlStarredInput {
-    pub provider: SourceControlProviderKind,
-    #[serde(deserialize_with = "de_string")]
-    pub host: String,
-    #[serde(deserialize_with = "de_string")]
-    pub repository: String,
 }
 
 fn check_string(v: &mut String) -> check::Checked {

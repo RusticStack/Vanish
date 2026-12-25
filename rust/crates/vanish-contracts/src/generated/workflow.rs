@@ -77,8 +77,6 @@ pub struct WorkflowDefinitionFiles {
     pub problem: Option<String>,
 }
 
-pub type WorkflowDefinitionGetInput = AgentSessionScanInput;
-
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowDefinitionSaveInput {
@@ -297,25 +295,6 @@ pub type WorkflowRunResumeInput = WorkflowRunGetInput;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct WorkflowRunsAbout {
-    pub runs: Vec<WorkflowRun>,
-    pub questions: Vec<WorkflowQuestion>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkflowRunsAboutInput {
-    pub subject: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub pull_request: Option<PullRequestRef>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct WorkflowRunsChange {
     #[serde(rename = "_tag")]
     pub tag: lit::Changed,
@@ -390,5 +369,3 @@ pub enum WorkflowRunsUpdate {
     WorkflowRunsSnapshot(WorkflowRunsSnapshot),
     WorkflowRunsChange(WorkflowRunsChange),
 }
-
-pub type WorkflowPullRequestAddress = PullRequestRef;

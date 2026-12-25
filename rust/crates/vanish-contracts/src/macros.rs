@@ -318,56 +318,6 @@ macro_rules! text_newtype {
     };
 }
 
-/// A non-negative integer with its own type.
-macro_rules! int_newtype {
-    ($name:ident, $rules:expr) => {
-        #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-        pub struct $name(u64);
-
-        impl $name {
-            /// Validates a number.
-            ///
-            /// # Errors
-            /// Returns [`crate::check::Invalid`] when the value breaks the rules of this type.
-            pub fn new(value: u64) -> Result<Self, crate::check::Invalid> {
-                use crate::check::Rule;
-                crate::check::int(value, $rules)?;
-                Ok(Self(value))
-            }
-
-            /// For values written in this crate.
-            #[allow(dead_code)]
-            pub(crate) const fn trusted(value: u64) -> Self {
-                Self(value)
-            }
-
-            #[must_use]
-            pub const fn get(self) -> u64 {
-                self.0
-            }
-        }
-
-        impl std::fmt::Display for $name {
-            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                self.0.fmt(f)
-            }
-        }
-
-        impl serde::Serialize for $name {
-            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-                serializer.serialize_u64(self.0)
-            }
-        }
-
-        impl<'de> serde::Deserialize<'de> for $name {
-            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-                let value = u64::deserialize(deserializer)?;
-                Self::new(value).map_err(serde::de::Error::custom)
-            }
-        }
-    };
-}
-
 /// Serializes through the compact form when the type has one.
 macro_rules! wire_serialize {
     ($name:ident; $this:ident, $serializer:ident) => {
