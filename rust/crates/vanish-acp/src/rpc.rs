@@ -40,7 +40,6 @@ pub enum Incoming {
 pub struct RpcError {
     pub code: i64,
     pub message: String,
-    pub data: Option<Value>,
 }
 
 impl From<RpcError> for Error {
@@ -48,7 +47,6 @@ impl From<RpcError> for Error {
         Self::Rpc {
             code: error.code,
             message: error.message,
-            data: error.data,
         }
     }
 }
@@ -196,7 +194,6 @@ fn parse(line: &[u8]) -> Result<Option<Incoming>, String> {
                 .as_str()
                 .unwrap_or("Internal error")
                 .to_owned(),
-            data: error.get("data").cloned(),
         }),
         _ => Ok(object.remove("result").unwrap_or(Value::Null)),
     };
