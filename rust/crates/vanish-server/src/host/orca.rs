@@ -512,7 +512,6 @@ impl OrcaHost {
             .map_err(failed)
     }
 
-    /// The account a chat runs on.
     async fn account_for(&self, chat: &NewChat<'_>) -> Result<String, HostError> {
         if let Some(id) = chat.account_id {
             return Ok(id.to_owned());

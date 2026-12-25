@@ -41,5 +41,4 @@ mod wrong_tokens;
 
 pub use server::{Options, Running, StartError, start};
 
-/// The version of the server program.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

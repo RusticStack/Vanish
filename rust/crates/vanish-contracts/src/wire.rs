@@ -39,11 +39,6 @@ macro_rules! id_table {
     };
 }
 
-shell!(SHELL_HTTP_SNAPSHOT, |_| Some(Target::Snapshot {
-    key: None,
-    empty_arrays: &["projects", "threads", "archivedThreads"],
-}));
-
 shell!(SHELL_STREAM_ITEM, |item| match kind(item)? {
     "snapshot" => Some(Target::Snapshot {
         key: Some("snapshot"),
@@ -68,12 +63,6 @@ shell!(OLDER_SETTLED_THREADS_PAGE, |_| Some(Target::Snapshot {
     key: None,
     empty_arrays: &["threads", "counts"],
 }));
-
-pub(crate) use crate::sparse::UPDATE_RESULT as SERVER_SETTINGS_UPDATE_RESULT;
-
-id_table!(THREAD_BOUNDED_SNAPSHOT, |_| id_table::Container::Field(
-    "projection"
-));
 
 id_table!(THREAD_HISTORY_PAGE, |_| id_table::Container::Whole);
 

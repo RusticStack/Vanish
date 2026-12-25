@@ -61,25 +61,6 @@ pub struct OrchestrationSearchThreadsError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationSearchThreadsInput {
-    #[serde(deserialize_with = "de_string_3")]
-    pub query: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_u64"
-    )]
-    pub limit: Option<u64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationSearchThreadsResult {
-    pub matches: Vec<OrchestrationThreadSearchMatch>,
-}
-
 fn check_string(v: &mut String) -> check::Checked {
     check::text(v, &[Rule::Max(240)])?;
     Ok(())
@@ -112,29 +93,5 @@ fn check_string_2(v: &mut String) -> check::Checked {
 fn de_string_2<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let mut value = <String>::deserialize(d)?;
     check_string_2(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_string_3(v: &mut String) -> check::Checked {
-    check::text(v, &[Rule::Trim, Rule::Min(2), Rule::Max(200)])?;
-    Ok(())
-}
-
-fn de_string_3<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = <String>::deserialize(d)?;
-    check_string_3(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_u64(v: &mut Option<u64>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::int(*x0, &[Rule::SafeInt, Rule::Ge(1.0), Rule::Le(50.0)])?;
-    }
-    Ok(())
-}
-
-fn de_option_u64<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
-    let mut value = de::some(d)?;
-    check_option_u64(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }

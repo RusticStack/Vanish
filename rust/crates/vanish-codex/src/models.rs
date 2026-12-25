@@ -179,7 +179,7 @@ fn cyber_access(model: &p::Model) -> Option<OptionDescriptor> {
         .as_ref()?
         .cyber
         .iter()
-        .map(p::CyberAccessProgram::as_str)
+        .map(String::as_str)
         .collect();
     let default = if programs.contains(&"standard") {
         "standard"
@@ -271,7 +271,7 @@ pub(crate) fn map(listed: Vec<p::Model>, configured: &Configured) -> Vec<Model> 
                 supports_audio_input: model
                     .input_modalities
                     .iter()
-                    .any(|modality| modality.as_str() == "audio"),
+                    .any(|modality| modality == "audio"),
                 slug: model.model,
                 name: model.display_name,
                 is_custom: false,

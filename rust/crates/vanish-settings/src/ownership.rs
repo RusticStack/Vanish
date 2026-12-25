@@ -9,7 +9,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use vanish_contracts::DateTimeUtc;
-pub use vanish_db::{LockError, OwnerLock};
 
 use crate::files;
 
@@ -21,8 +20,6 @@ pub struct RuntimeState {
     pub pid: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub host: Option<String>,
     pub port: u16,
     pub origin: String,
     pub started_at: String,
@@ -31,22 +28,15 @@ pub struct RuntimeState {
 }
 
 impl RuntimeState {
-    /// This process, listening on `host` (none or a wildcard means loopback) and `port`.
+    /// This process, listening on `port`.
     #[must_use]
-    pub fn current(host: Option<&str>, port: u16, server_version: Option<&str>) -> Self {
-        let named = host.filter(|host| !host.is_empty());
-        let address = match named {
-            None | Some("0.0.0.0" | "::" | "[::]") => "127.0.0.1".to_owned(),
-            Some(host) if host.contains(':') && !host.starts_with('[') => format!("[{host}]"),
-            Some(host) => host.to_owned(),
-        };
+    pub fn current(port: u16, server_version: Option<&str>) -> Self {
         Self {
             version: 1,
             pid: std::process::id(),
             owner_id: Some(uuid::Uuid::new_v4().to_string()),
-            host: named.map(str::to_owned),
             port,
-            origin: format!("http://{address}:{port}"),
+            origin: format!("http://127.0.0.1:{port}"),
             started_at: iso_now(),
             server_version: server_version.map(str::to_owned),
         }
@@ -80,7 +70,7 @@ pub struct Published {
     owner_id: Option<String>,
 }
 
-/// Writes the record. Only the holder of the folder's [`OwnerLock`] may call this.
+/// Writes the record. Only the holder of the folder's `vanish_db::OwnerLock` may call this.
 ///
 /// # Errors
 /// If it cannot be written.
@@ -95,7 +85,7 @@ pub fn publish(path: &Path, state: &RuntimeState) -> io::Result<Published> {
 }
 
 /// The record, or none when it is missing, empty or unreadable. The process that wrote it may be
-/// gone: ask [`OwnerLock::is_held`] before trusting the origin.
+/// gone: ask `OwnerLock::is_held` before trusting the origin.
 #[must_use]
 pub fn read(path: &Path) -> Option<RuntimeState> {
     let text = match std::fs::read_to_string(path) {

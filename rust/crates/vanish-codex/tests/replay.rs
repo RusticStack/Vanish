@@ -1,7 +1,7 @@
 //! Replays recorded transcripts of real app-server sessions (`fixtures/transcripts`).
 //!
 //! Every frame the client writes must equal the recorded one (bar `clientInfo`, which names
-//! this app), and the events must tell what `fixtures/projected` shows for the same transcript.
+//! this app), and the client must ask the user what `fixtures/projected` shows for it.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -17,18 +17,13 @@ use serde_json::{Map, Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, ReadHalf, WriteHalf};
 use tokio::task::JoinHandle;
 use vanish_codex::{
-    Access, ApprovalKind, Codex, Decision, Error, Event, EventKind, Events, Input, Mode,
-    Permissions, ThreadOptions, Tool, Trigger, TurnOptions, TurnStatus,
+    Access, Codex, Decision, Error, Event, EventKind, Events, Input, Mode, Permissions,
+    ThreadOptions, Trigger, TurnOptions,
 };
 
 const STEP: Duration = Duration::from_secs(10);
 /// Requests the client makes on its own, inside a call or after an event.
-const AUTOMATIC: [&str; 4] = [
-    "initialized",
-    "thread/revert",
-    "thread/backgroundTerminals/terminate",
-    "thread/backgroundTerminals/list",
-];
+const AUTOMATIC: [&str; 2] = ["initialized", "thread/revert"];
 
 async fn within<T>(what: &str, future: impl Future<Output = T>) -> T {
     match tokio::time::timeout(STEP, future).await {
@@ -279,7 +274,7 @@ fn call(client: &Codex, frame: &Value, rest: &[Value]) -> Call {
                     .set_thread_name(&thread, &text(&params["name"]))
                     .await
             }
-            "thread/read" => client.read_thread(&thread).await.map(drop),
+            "thread/read" => client.request(&method, params).await.map(drop),
             "thread/turns/list" => {
                 let limit = params["limit"].as_u64().unwrap() as usize;
                 match kept.flatten() {
@@ -290,7 +285,10 @@ fn call(client: &Codex, frame: &Value, rest: &[Value]) -> Call {
                     None => client.revert_turns(&thread, limit).await,
                 }
             }
-            "turn/start" => client.start_turn(turn_options(&params)).await.map(drop),
+            "turn/start" => client
+                .start_turn_reported(turn_options(&params))
+                .await
+                .map(drop),
             "turn/steer" => {
                 client
                     .steer(
@@ -301,7 +299,14 @@ fn call(client: &Codex, frame: &Value, rest: &[Value]) -> Call {
                     )
                     .await
             }
-            "turn/interrupt" => client.interrupt(&thread, &text(&params["turnId"])).await,
+            "turn/interrupt" => {
+                client
+                    .request_interrupt(&thread, &text(&params["turnId"]))
+                    .await
+            }
+            "thread/backgroundTerminals/terminate" => {
+                client.terminate(&thread, &text(&params["processId"])).await
+            }
             other => panic!("no call makes the client send {other}"),
         }
     })
@@ -422,137 +427,37 @@ async fn replay(scenario: &str) -> Vec<Event> {
     log.lock().unwrap().clone()
 }
 
-/// The recorded items, reduced to what this crate reports.
-fn recorded_items(dump: &Value) -> Vec<Value> {
-    let mut items = Vec::new();
+/// What the user was asked in the recording.
+fn recorded_requests(dump: &Value) -> Vec<Value> {
+    let mut requests = Vec::new();
     for thread in dump["threads"].as_array().unwrap() {
         for item in thread["items"].as_array().unwrap() {
             let keys: &[&str] = match item["type"].as_str().unwrap() {
-                "assistant_message" => &["text", "phase"],
-                "reasoning" => &["text"],
-                "command_execution" => &["status", "input", "output", "exitCode"],
-                "file_change" => &["status", "diffStr"],
-                "web_search" => &["patterns"],
-                "todo_list" => &["steps"],
-                "proposed_plan" => &["markdown"],
                 "approval_request" => &["requestKind", "prompt", "reason"],
-                "user_input_request" => &["questions"],
-                // Turns, checkpoints and subagent cards are built by the orchestrator.
+                "user_input_request" => &["nativeThreadId", "questions"],
                 _ => continue,
             };
             let mut kept = Map::new();
-            for key in ["type", "nativeItemId", "nativeThreadId"]
-                .iter()
-                .chain(keys)
-            {
-                // A subagent's approval is filed under its parent thread.
-                if *key == "nativeThreadId" && item["type"] == "approval_request" {
-                    continue;
-                }
+            for key in ["type", "nativeItemId"].iter().chain(keys) {
                 if let Some(value) = item.get(*key).filter(|value| !value.is_null()) {
                     kept.insert((*key).to_owned(), value.clone());
                 }
             }
-            items.push(Value::from(kept));
+            requests.push(Value::from(kept));
         }
     }
-    items
+    requests
 }
 
-/// The same projection of our events: one entry per item, updated in place.
-fn our_items(events: &[Event]) -> Vec<Value> {
-    let mut items: Vec<(String, Value)> = Vec::new();
-    let mut put = |key: String, item: Value| match items.iter_mut().find(|(k, _)| *k == key) {
-        Some((_, known)) => *known = item,
-        None => items.push((key, item)),
-    };
+/// The same of our events.
+fn our_requests(events: &[Event]) -> Vec<Value> {
+    let mut requests = Vec::new();
     for event in events {
-        let thread = event.thread_id.clone().unwrap_or_default();
         match &event.kind {
-            EventKind::Text {
-                item_id,
-                text,
-                phase,
-            } => {
-                let mut item = json!({
-                    "type": "assistant_message", "nativeItemId": item_id,
-                    "nativeThreadId": thread, "text": text,
-                });
-                if let Some(phase) = phase {
-                    item["phase"] = phase.as_str().into();
-                }
-                put(format!("text {item_id}"), item);
-            }
-            EventKind::Reasoning {
-                item_id,
-                part,
-                text,
-            } => put(
-                format!("reasoning {item_id} {part}"),
-                json!({ "type": "reasoning", "nativeItemId": item_id, "nativeThreadId": thread,
-                        "text": text }),
-            ),
-            EventKind::ToolStarted(call) | EventKind::ToolFinished(call) => {
-                let mut item = json!({ "nativeItemId": call.item_id, "nativeThreadId": thread });
-                match &call.tool {
-                    Tool::Command {
-                        command,
-                        output,
-                        exit_code,
-                        ..
-                    } => {
-                        item["type"] = "command_execution".into();
-                        item["status"] = serde_json::to_value(call.status).unwrap();
-                        item["input"] = command.as_str().into();
-                        if let Some(output) = output {
-                            item["output"] = output.as_str().into();
-                        }
-                        if let Some(code) = exit_code {
-                            item["exitCode"] = (*code).into();
-                        }
-                    }
-                    Tool::FileChange { patch, .. } => {
-                        item["type"] = "file_change".into();
-                        item["status"] = serde_json::to_value(call.status).unwrap();
-                        item["diffStr"] = patch.as_str().into();
-                    }
-                    Tool::WebSearch { queries } => {
-                        item["type"] = "web_search".into();
-                        item["patterns"] = json!(queries);
-                    }
-                    _ => continue,
-                }
-                put(format!("tool {thread} {}", call.item_id), item);
-            }
-            EventKind::TodoList { steps, .. } => {
-                let turn = event.turn_id.clone().unwrap_or_default();
-                let steps: Vec<Value> = steps
-                    .iter()
-                    .enumerate()
-                    .map(|(index, step)| {
-                        json!({ "id": format!("step-{}", index + 1), "text": step.text,
-                                "status": step.status })
-                    })
-                    .collect();
-                put(
-                    format!("todo {turn}"),
-                    json!({ "type": "todo_list", "nativeItemId": format!("turn-plan:{turn}"),
-                            "nativeThreadId": thread, "steps": steps }),
-                );
-            }
-            EventKind::Plan { item_id, markdown } => put(
-                format!("plan {item_id}"),
-                json!({ "type": "proposed_plan", "nativeItemId": item_id,
-                        "nativeThreadId": thread, "markdown": markdown }),
-            ),
             EventKind::ApprovalRequested(approval) => {
-                let kind = match approval.kind {
-                    ApprovalKind::McpElicitation => json!("mcp-elicitation"),
-                    kind => serde_json::to_value(kind).unwrap(),
-                };
                 let mut item = json!({
                     "type": "approval_request", "nativeItemId": approval.item_id,
-                    "requestKind": kind,
+                    "requestKind": approval.kind,
                 });
                 if let Some(prompt) = &approval.prompt {
                     item["prompt"] = prompt.as_str().into();
@@ -560,7 +465,7 @@ fn our_items(events: &[Event]) -> Vec<Value> {
                 if let Some(reason) = &approval.reason {
                     item["reason"] = reason.as_str().into();
                 }
-                put(format!("approval {}", approval.request_id), item);
+                requests.push(item);
             }
             EventKind::QuestionsAsked(request) => {
                 let questions: Vec<Value> = request
@@ -571,122 +476,51 @@ fn our_items(events: &[Event]) -> Vec<Value> {
                                 "question": question.question, "options": question.options })
                     })
                     .collect();
-                put(
-                    format!("questions {}", request.request_id),
-                    json!({ "type": "user_input_request", "nativeItemId": request.item_id,
-                            "nativeThreadId": thread, "questions": questions }),
-                );
+                requests.push(json!({
+                    "type": "user_input_request", "nativeItemId": request.item_id,
+                    "nativeThreadId": event.thread_id, "questions": questions,
+                }));
             }
             _ => {}
         }
     }
-    items.into_iter().map(|(_, item)| item).collect()
+    requests
 }
 
-/// Per thread, in the order the items appeared.
-fn by_thread(items: Vec<Value>) -> BTreeMap<String, Vec<Value>> {
-    let mut threads: BTreeMap<String, Vec<Value>> = BTreeMap::new();
-    for item in items {
-        threads
-            .entry(text(&item["nativeThreadId"]))
-            .or_default()
-            .push(item);
-    }
-    threads
-}
-
-fn recorded_turns(dump: &Value) -> BTreeMap<String, Value> {
-    let mut turns = BTreeMap::new();
-    for thread in dump["threads"].as_array().unwrap() {
-        for turn in thread["providerTurns"].as_array().unwrap() {
-            turns.insert(
-                text(&turn["nativeTurnId"]),
-                json!({ "status": turn["status"], "usage": turn["tokenUsage"] }),
-            );
-        }
-    }
-    turns
-}
-
-fn our_turns(events: &[Event]) -> BTreeMap<String, Value> {
-    let mut turns: BTreeMap<String, Value> = BTreeMap::new();
-    for event in events {
-        let Some(turn) = &event.turn_id else {
-            continue;
-        };
-        let entry = turns
-            .entry(turn.clone())
-            .or_insert_with(|| json!({ "status": "running", "usage": null }));
-        match &event.kind {
-            EventKind::TurnEnded { status, .. } => {
-                entry["status"] = match status {
-                    TurnStatus::Completed => "completed",
-                    TurnStatus::Interrupted => "interrupted",
-                    TurnStatus::Failed => "failed",
-                }
-                .into();
-            }
-            EventKind::Usage(usage) => {
-                let mut usage = serde_json::to_value(usage).unwrap();
-                usage
-                    .as_object_mut()
-                    .unwrap()
-                    .remove("totalProcessedTokens");
-                entry["usage"] = usage;
-            }
-            _ => {}
-        }
-    }
-    turns
-}
-
-async fn matches_the_recording(scenario: &str) {
+async fn asks_what_was_recorded(scenario: &str) {
     let events = replay(scenario).await;
     let path = fixtures().join(format!("projected/{scenario}.json"));
     let dump: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     assert_eq!(
-        by_thread(our_items(&events)),
-        by_thread(recorded_items(&dump)),
-        "{scenario} items"
+        our_requests(&events),
+        recorded_requests(&dump),
+        "{scenario}"
     );
-    let expected = recorded_turns(&dump);
-    let mut ours = our_turns(&events);
-    ours.retain(|turn, _| expected.contains_key(turn));
-    assert_eq!(ours, expected, "{scenario} turns");
+}
+
+async fn asks_nothing(scenario: &str) {
+    let events = replay(scenario).await;
+    assert_eq!(our_requests(&events), Vec::<Value>::new(), "{scenario}");
 }
 
 macro_rules! scenarios {
-    ($($name:ident)*) => {$(
+    ($check:ident: $($name:ident)*) => {$(
         #[tokio::test]
         async fn $name() {
-            matches_the_recording(stringify!($name)).await;
+            $check(stringify!($name)).await;
         }
     )*};
 }
 
-scenarios! {
-    codex_model_reroute command_output_streaming message_steering multi_turn plan_questions
-    proposed_plan queued_turn simple subagent subagent_continue subagent_v2 subagent_v2_approval
-    subagent_v2_nested subagent_v2_nested_approval thread_rollback thread_rollback_after_restart
-    thread_rollback_to_stopped_turn todo_list tool_call_read_only_on_request
-    tool_call_restricted_granular tool_call_workspace_never turn_interrupt
-    turn_interrupt_mid_tool web_search
+scenarios! { asks_what_was_recorded:
+    plan_questions subagent_v2_approval subagent_v2_nested_approval tool_call_read_only_on_request
+    tool_call_restricted_granular
 }
 
-/// These have no recorded projection; the client must still send the recorded frames.
-#[tokio::test]
-async fn resume_and_delegated_transcripts_send_the_recorded_frames() {
-    for scenario in ["provider_thread_resume", "delegated_task_status"] {
-        let events = replay(scenario).await;
-        assert!(
-            events.iter().any(|event| matches!(
-                event.kind,
-                EventKind::TurnEnded {
-                    status: TurnStatus::Completed,
-                    ..
-                }
-            )),
-            "{scenario}"
-        );
-    }
+scenarios! { asks_nothing:
+    codex_model_reroute command_output_streaming delegated_task_status message_steering multi_turn
+    proposed_plan provider_thread_resume queued_turn simple subagent subagent_continue subagent_v2
+    subagent_v2_nested thread_rollback thread_rollback_after_restart
+    thread_rollback_to_stopped_turn todo_list tool_call_workspace_never turn_interrupt
+    turn_interrupt_mid_tool web_search
 }

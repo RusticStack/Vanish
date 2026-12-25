@@ -390,36 +390,6 @@ pub struct OrchestratorMcpDeleteScheduledTaskInput {
     pub scheduled_task_id: ScheduledTaskId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestratorMcpDeleteScheduledTaskResult {
-    pub scheduled_task_id: ScheduledTaskId,
-    pub deleted: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestratorMcpEnvironmentUnlinkInput {
-    pub environment_id: EnvironmentId,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestratorMcpEnvironmentUnlinkResult {
-    pub environment_id: EnvironmentId,
-    pub removed: bool,
-    pub ended_there: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestratorMcpFailure {
-    #[serde(rename = "_tag")]
-    pub tag: lit::OrchestratorMcpFailure,
-    pub code: OrchestratorMcpFailureCode,
-    pub message: String,
-}
-
 string_enum! {
 pub enum OrchestratorMcpFailureCode {
 CapabilityDenied = "capability_denied",
@@ -441,15 +411,6 @@ TargetRequired = "target_required",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestratorMcpImportedMessage {
-    pub role: OrchestrationThreadSearchSource,
-    #[serde(deserialize_with = "de_string_2")]
-    pub text: String,
-    pub created_at: String,
-}
-
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestratorMcpListScheduledTasksInput {
@@ -459,12 +420,6 @@ pub struct OrchestratorMcpListScheduledTasksInput {
     pub project_id: Option<ProjectId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scheduled_task_id: Option<ScheduledTaskId>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestratorMcpListScheduledTasksResult {
-    pub tasks: Vec<OrchestratorMcpScheduleTaskResult>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -576,52 +531,6 @@ pub struct OrchestratorMcpRequestSecretInputFieldsItem {
     pub optional: Option<bool>,
 }
 
-tagged_union! {
-pub enum OrchestratorMcpRequestSecretResult: "status" {
-Saved(OrchestratorMcpRequestSecretResultSaved) = Some("saved"),
-Saved2(OrchestratorMcpRequestSecretResultSaved2) = Some("saved"),
-Saved3(OrchestratorMcpRequestSecretResultSaved3) = Some("saved"),
-Declined(OrchestratorMcpRequestSecretResultDeclined) = Some("declined") | Some("cancelled") | Some("timed_out"),
-}
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestratorMcpRequestSecretResultSaved {
-    pub status: lit::Saved,
-    pub secret_ref: SecretRef,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestratorMcpRequestSecretResultSaved2 {
-    pub status: lit::Saved,
-    pub file: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestratorMcpRequestSecretResultSaved3 {
-    pub status: lit::Saved,
-    pub files: IndexMap<String, String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestratorMcpRequestSecretResultDeclined {
-    pub status: OrchestratorMcpRequestSecretResultDeclinedStatus,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub note: Option<String>,
-}
-
-string_enum! {
-pub enum OrchestratorMcpRequestSecretResultDeclinedStatus {
-Declined = "declined",
-Cancelled = "cancelled",
-TimedOut = "timed_out",
-}
-}
-
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestratorMcpSaveScheduledTaskInput {
@@ -659,38 +568,6 @@ pub struct OrchestratorMcpSaveScheduledTaskInput {
     pub client_request_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scheduled_task_id: Option<ScheduledTaskId>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestratorMcpScheduleTaskInput {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub environment_id: Option<EnvironmentId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub project_id: Option<ProjectId>,
-    #[serde(deserialize_with = "de_string")]
-    pub prompt: String,
-    pub schedule: JsonText<ScheduledTaskUpsertSchedule>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_3"
-    )]
-    pub title: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub enabled: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bind_to_current_thread: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fresh_session: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub send_mode: Option<ScheduledTaskSendMode>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_5"
-    )]
-    pub client_request_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -874,15 +751,6 @@ pub struct OrchestratorMcpThreadDetailMovedTo {
     pub thread_id: ThreadId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestratorMcpThreadForceStopInput {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub environment_id: Option<EnvironmentId>,
-    pub thread_id: ThreadId,
-    pub run_id: RunId,
-}
-
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestratorMcpThreadHandoffInput {
@@ -896,98 +764,6 @@ pub struct OrchestratorMcpThreadHandoffInput {
         deserialize_with = "de_option_string_2"
     )]
     pub continuation_prompt: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestratorMcpThreadHandoffResult {
-    pub state: lit::Proposed,
-    #[serde(deserialize_with = "de::required")]
-    pub environment_id: Option<EnvironmentId>,
-    #[serde(deserialize_with = "de::required")]
-    pub label: Option<String>,
-    pub message: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestratorMcpThreadImportInput {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub group: Option<ThreadGroup>,
-    pub source: OrchestratorMcpThreadImportInputSource,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub project_id: Option<ProjectId>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_5"
-    )]
-    pub scratch: Option<String>,
-    #[serde(deserialize_with = "de_string_5")]
-    pub title: String,
-    pub model_selection: ModelSelection,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub runtime_mode: Option<RuntimeMode>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub interaction_mode: Option<ProviderInteractionMode>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_4"
-    )]
-    pub worktree_path: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_9"
-    )]
-    pub branch: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bundle: Option<OrchestratorMcpThreadImportInputBundle>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_vec_orchestrator_mcp_thread_impor"
-    )]
-    pub subagent_branches: Option<Vec<OrchestratorMcpThreadImportInputSubagentBranchesItem>>,
-    #[serde(deserialize_with = "de_vec_orchestrator_mcp_imported_message")]
-    pub messages: Vec<OrchestratorMcpImportedMessage>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2"
-    )]
-    pub continuation_prompt: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestratorMcpThreadImportInputSource {
-    pub environment_id: EnvironmentId,
-    pub thread_id: ThreadId,
-    #[serde(deserialize_with = "de_string_6")]
-    pub handoff_id: String,
-}
-
-pub type OrchestratorMcpThreadImportInputBundle = OrchestrationV2ThreadHandoffDepartingSentBundle;
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestratorMcpThreadImportInputSubagentBranchesItem {
-    #[serde(deserialize_with = "de_string_9")]
-    pub branch: String,
-    #[serde(deserialize_with = "de_string_8")]
-    pub commit: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestratorMcpThreadImportResult {
-    pub thread_id: ThreadId,
-    pub project_id: ProjectId,
-    pub created: bool,
-    #[serde(deserialize_with = "de::required")]
-    pub run_id: Option<RunId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -1412,45 +1188,7 @@ pub struct OrchestratorMcpThreadWaitResultResultRun {
     pub status: OrchestrationV2RunStatus,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestratorMcpUpdateScheduledTaskInput {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub environment_id: Option<EnvironmentId>,
-    pub scheduled_task_id: ScheduledTaskId,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2"
-    )]
-    pub prompt: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_3"
-    )]
-    pub title: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub schedule: Option<JsonText<ScheduledTaskUpsertSchedule>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub enabled: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bind_to_current_thread: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fresh_session: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub send_mode: Option<ScheduledTaskSendMode>,
-}
-
 pub type OrchestratorMcpScheduledTask = OrchestratorMcpScheduleTaskResult;
-
-pub type OrchestratorMcpClientRequestId = String;
-
-pub type OrchestratorMcpEnvironmentTarget = EnvironmentId;
-
-pub type OrchestratorMcpModelSelection = ModelSelection;
-
-pub type OrchestratorMcpSchedule = JsonText<ScheduledTaskUpsertSchedule>;
 
 fn check_option_string(v: &mut Option<String>) -> check::Checked {
     if let Some(x0) = v.as_mut() {
@@ -1554,17 +1292,6 @@ fn check_string(v: &mut String) -> check::Checked {
 fn de_string<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let mut value = <String>::deserialize(d)?;
     check_string(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_string_2(v: &mut String) -> check::Checked {
-    check::text(v, &[Rule::Max(200000)])?;
-    Ok(())
-}
-
-fn de_string_2<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = <String>::deserialize(d)?;
-    check_string_2(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }
 
@@ -1705,96 +1432,6 @@ fn check_u64_2(v: &mut u64) -> check::Checked {
 fn de_u64_2<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
     let mut value = <u64>::deserialize(d)?;
     check_u64_2(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_string_5(v: &mut String) -> check::Checked {
-    check::text(v, &[Rule::Trim, Rule::NonBlank, Rule::Max(512)])?;
-    Ok(())
-}
-
-fn de_string_5<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = <String>::deserialize(d)?;
-    check_string_5(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_string_9(v: &mut Option<String>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::text(x0, &[Rule::TrimAscii, Rule::NonBlank])?;
-    }
-    Ok(())
-}
-
-fn de_option_string_9<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = <Option<String>>::deserialize(d)?;
-    check_option_string_9(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_vec_orchestrator_mcp_thread_impor(
-    v: &mut Option<Vec<OrchestratorMcpThreadImportInputSubagentBranchesItem>>,
-) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::max_items(x0.len(), 500)?;
-    }
-    Ok(())
-}
-
-fn de_option_vec_orchestrator_mcp_thread_impor<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Option<Vec<OrchestratorMcpThreadImportInputSubagentBranchesItem>>, D::Error> {
-    let mut value =
-        <Option<Vec<OrchestratorMcpThreadImportInputSubagentBranchesItem>>>::deserialize(d)?;
-    check_option_vec_orchestrator_mcp_thread_impor(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_vec_orchestrator_mcp_imported_message(
-    v: &mut [OrchestratorMcpImportedMessage],
-) -> check::Checked {
-    check::max_items(v.len(), 2000)?;
-    Ok(())
-}
-
-fn de_vec_orchestrator_mcp_imported_message<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Vec<OrchestratorMcpImportedMessage>, D::Error> {
-    let mut value = <Vec<OrchestratorMcpImportedMessage>>::deserialize(d)?;
-    check_vec_orchestrator_mcp_imported_message(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_string_6(v: &mut String) -> check::Checked {
-    check::text(v, &[Rule::Trim, Rule::NonBlank, Rule::Max(128)])?;
-    Ok(())
-}
-
-fn de_string_6<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = <String>::deserialize(d)?;
-    check_string_6(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_string_8(v: &mut String) -> check::Checked {
-    check::text(v, &[Rule::Trim, Rule::NonBlank, Rule::Max(64)])?;
-    Ok(())
-}
-
-fn de_string_8<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = <String>::deserialize(d)?;
-    check_string_8(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_string_9(v: &mut String) -> check::Checked {
-    check::text(v, &[Rule::Trim, Rule::NonBlank, Rule::Max(255)])?;
-    Ok(())
-}
-
-fn de_string_9<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = <String>::deserialize(d)?;
-    check_string_9(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }
 

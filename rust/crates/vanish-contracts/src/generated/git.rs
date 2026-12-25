@@ -9,18 +9,6 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 string_enum! {
-pub enum GitActionProgressKind {
-ActionStarted = "action_started",
-PhaseStarted = "phase_started",
-HookStarted = "hook_started",
-HookOutput = "hook_output",
-HookFinished = "hook_finished",
-ActionFinished = "action_finished",
-ActionFailed = "action_failed",
-}
-}
-
-string_enum! {
 pub enum GitActionProgressPhase {
 Branch = "branch",
 Commit = "commit",
@@ -457,16 +445,6 @@ pub struct GitManagerError {
     pub cause: Option<Value>,
 }
 
-tagged_union! {
-pub enum GitManagerServiceError: "_tag" {
-GitManagerError(GitManagerError) = Some("GitManagerError"),
-GitPullRequestMaterializationError(GitPullRequestMaterializationError) = Some("GitPullRequestMaterializationError"),
-GitCommandError(GitCommandError) = Some("GitCommandError"),
-SourceControlProviderError(Box<SourceControlProviderError>) = Some("SourceControlProviderError"),
-TextGenerationError(TextGenerationError) = Some("TextGenerationError"),
-}
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitPullRequestMaterializationError {
@@ -604,29 +582,6 @@ pub struct VcsCreateRefInput {
 pub struct VcsCreateRefResult {
     #[serde(deserialize_with = "de_string_3")]
     pub ref_name: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct VcsCreateWorktreeInput {
-    #[serde(deserialize_with = "de_string_2")]
-    pub cwd: String,
-    #[serde(deserialize_with = "de_string_3")]
-    pub ref_name: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub new_ref_name: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub base_ref_name: Option<String>,
-    #[serde(deserialize_with = "de_option_string_3")]
-    pub path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -932,47 +887,6 @@ pub struct VcsStatusLocalResult {
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsStatusRemoteResult {
-    pub has_upstream: bool,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub ahead_count: u64,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub behind_count: u64,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_u64_3"
-    )]
-    pub ahead_of_default_count: Option<u64>,
-    #[serde(deserialize_with = "de::required")]
-    pub pr: Option<VcsRefreshStatusResultPr>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_u64_3"
-    )]
-    pub refs_revision: Option<u64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct VcsStatusResult {
-    pub is_repo: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_control_provider: Option<SourceControlProviderInfo>,
-    pub has_primary_remote: bool,
-    pub is_default_ref: bool,
-    #[serde(deserialize_with = "de_option_string_6")]
-    pub ref_name: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2_2"
-    )]
-    pub head_sha: Option<String>,
-    pub has_working_tree_changes: bool,
-    pub working_tree: VcsRefreshStatusResultWorkingTree,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub branch_changes: Option<VcsRefreshStatusResultBranchChanges>,
     pub has_upstream: bool,
     #[serde(deserialize_with = "de_u64_2")]
     pub ahead_count: u64,

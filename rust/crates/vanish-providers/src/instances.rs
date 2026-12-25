@@ -6,8 +6,8 @@ use indexmap::IndexMap;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use vanish_contracts::{
-    AntigravitySettings, ClaudeSettings, CodexSettings, CustomModelSetting, ProviderDriverKind,
-    ProviderInstanceConfig, ProviderInstanceId, ServerSettings,
+    AntigravitySettings, ClaudeSettings, CodexSettings, ProviderDriverKind, ProviderInstanceConfig,
+    ProviderInstanceId, ServerSettings,
 };
 
 /// The kinds of accounts Vanish knows.
@@ -89,16 +89,6 @@ impl DriverSettings {
             Driver::Antigravity => Self::Antigravity(Deserialize::deserialize(config)?),
             Driver::Replay => Self::Replay(Replay::deserialize(config)?.command_args),
         })
-    }
-
-    #[must_use]
-    pub fn custom_models(&self) -> &[CustomModelSetting] {
-        match self {
-            Self::Codex(settings) => &settings.custom_models,
-            Self::Claude(settings) => &settings.custom_models,
-            Self::Antigravity(settings) => &settings.custom_models,
-            Self::Replay(_) => &[],
-        }
     }
 
     fn enabled(&self) -> bool {

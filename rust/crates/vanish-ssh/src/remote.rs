@@ -412,7 +412,7 @@ impl Host<'_> {
         Ok(Report::parse(&output))
     }
 
-    /// The pid of the server started over SSH, or the port of one somebody else runs, if any does.
+    /// Whether a server runs there, started over SSH or by somebody else.
     pub(crate) async fn runs(&self, version: &str) -> Result<bool, SshError> {
         let (_, report) = self.look(version).await?;
         Ok(report.get("running").or(report.get("external")).is_some())

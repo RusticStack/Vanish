@@ -717,13 +717,6 @@ pub struct OrchestrationV2AppThreadRollbackUnrestored {
     pub repositories: Vec<String>,
 }
 
-pub type OrchestrationV2AppThreadJson = OrchestrationV2AppThread;
-
-pub type OrchestrationV2AppThreadJsonTitleRegeneration = OrchestrationV2AppThreadTitleRegeneration;
-
-pub type OrchestrationV2AppThreadJsonLastTitleRegeneration =
-    OrchestrationV2AppThreadLastTitleRegeneration;
-
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ApprovalCapabilities {
@@ -1353,8 +1346,6 @@ pub struct OrchestrationV2CheckpointCapabilities {
     pub provider_can_read_conversation_snapshot: bool,
 }
 
-pub type OrchestrationV2CheckpointJson = OrchestrationV2Checkpoint;
-
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2CheckpointRollbackRequest {
@@ -1362,8 +1353,6 @@ pub struct OrchestrationV2CheckpointRollbackRequest {
     pub checkpoint_id: CheckpointId,
     pub requested_at: DateTimeUtc,
 }
-
-pub type OrchestrationV2CheckpointRollbackRequestJson = OrchestrationV2CheckpointRollbackRequest;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
@@ -1406,17 +1395,6 @@ Tool = "tool",
 ProviderThread = "provider_thread",
 Manual = "manual",
 }
-}
-
-pub type OrchestrationV2CheckpointScopeJson = OrchestrationV2CheckpointScope;
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2CheckpointUnavailableError {
-    #[serde(rename = "_tag")]
-    pub tag: lit::OrchestrationV2CheckpointUnavailableError,
-    pub thread_id: ThreadId,
-    pub target: String,
 }
 
 tagged_union! {
@@ -2859,8 +2837,6 @@ Inline = "inline",
 }
 }
 
-pub type OrchestrationV2ContextHandoffJson = OrchestrationV2ContextHandoff;
-
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ContextSourcePoint {
@@ -3036,8 +3012,6 @@ pub struct OrchestrationV2ContextTransferResolutionMember4 {
     pub context_handoff_id: ContextHandoffId,
 }
 
-pub type OrchestrationV2ContextTransferJson = OrchestrationV2ContextTransfer;
-
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ConversationMessage {
@@ -3079,8 +3053,6 @@ pub struct OrchestrationV2ConversationMessage {
 
 pub type OrchestrationV2ConversationMessageDelegatedCompletion =
     OrchestrationV2CommandMessageDispatchDelegatedCompletion;
-
-pub type OrchestrationV2ConversationMessageJson = OrchestrationV2ConversationMessage;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
@@ -5807,13 +5779,6 @@ pub struct OrchestrationV2TurnItemFork {
 
 pub type OrchestrationV2TurnItemForkSource = OrchestrationV2AppThreadForkedFrom;
 
-pub type OrchestrationV2TurnItemForkSourceRun = OrchestrationV2AppThreadForkedFromRun;
-
-pub type OrchestrationV2TurnItemForkSourceNode = OrchestrationV2AppThreadForkedFromNode;
-
-pub type OrchestrationV2TurnItemForkSourceProviderThread =
-    OrchestrationV2AppThreadForkedFromProviderThread;
-
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2TurnItemThreadCreated {
@@ -6406,238 +6371,6 @@ pub struct OrchestrationV2DomainEventContextTransferUpdated {
     pub payload: OrchestrationV2ContextTransfer,
 }
 
-tagged_union! {
-pub enum OrchestrationV2DomainEventJson: "type" {
-ThreadCreated(Box<OrchestrationV2DomainEventJsonThreadCreated>) = Some("thread.created"),
-ThreadArchived(Box<OrchestrationV2DomainEventJsonThreadArchived>) = Some("thread.archived") | Some("thread.unarchived") | Some("thread.deleted") | Some("thread.settled") | Some("thread.unsettled") | Some("thread.snoozed") | Some("thread.unsnoozed") | Some("thread.pinned") | Some("thread.auto-settle-set") | Some("thread.unpinned") | Some("thread.pin-reordered") | Some("thread.active-reordered") | Some("thread.tags-updated") | Some("thread.tool-overrides-updated") | Some("thread.visited") | Some("thread.marked-unread") | Some("thread.pull-request-synced") | Some("thread.issue-synced") | Some("thread.metadata-updated") | Some("thread.runtime-mode-updated") | Some("thread.interaction-mode-updated") | Some("thread.model-selection-updated") | Some("thread.provider-switched"),
-ThreadPullRequestLinkUpdated(Box<OrchestrationV2DomainEventJsonThreadPullRequestLinkUpdated>) = Some("thread.pull-request-link-updated"),
-ThreadVisitRecorded(Box<OrchestrationV2DomainEventJsonThreadVisitRecorded>) = Some("thread.visit-recorded"),
-RunCreated(Box<OrchestrationV2DomainEventJsonRunCreated>) = Some("run.created"),
-RunUpdated(Box<OrchestrationV2DomainEventJsonRunUpdated>) = Some("run.updated"),
-RunBackgroundWorkCancelled(Box<OrchestrationV2DomainEventJsonRunBackgroundWorkCancelled>) = Some("run.background-work-cancelled"),
-RunOutputSubmitted(Box<OrchestrationV2DomainEventJsonRunOutputSubmitted>) = Some("run.output-submitted"),
-RunAttemptCreated(Box<OrchestrationV2DomainEventJsonRunAttemptCreated>) = Some("run-attempt.created"),
-RunAttemptUpdated(Box<OrchestrationV2DomainEventJsonRunAttemptUpdated>) = Some("run-attempt.updated"),
-NodeUpdated(Box<OrchestrationV2DomainEventJsonNodeUpdated>) = Some("node.updated"),
-SubagentUpdated(Box<OrchestrationV2DomainEventJsonSubagentUpdated>) = Some("subagent.updated"),
-ProviderSessionAttached(Box<OrchestrationV2DomainEventJsonProviderSessionAttached>) = Some("provider-session.attached") | Some("provider-session.updated"),
-ProviderSessionDetached(Box<OrchestrationV2DomainEventJsonProviderSessionDetached>) = Some("provider-session.detached"),
-ProviderThreadUpdated(Box<OrchestrationV2DomainEventJsonProviderThreadUpdated>) = Some("provider-thread.updated"),
-ProviderTurnUpdated(Box<OrchestrationV2DomainEventJsonProviderTurnUpdated>) = Some("provider-turn.updated"),
-RuntimeRequestUpdated(Box<OrchestrationV2DomainEventJsonRuntimeRequestUpdated>) = Some("runtime-request.updated"),
-MessageUpdated(Box<OrchestrationV2DomainEventJsonMessageUpdated>) = Some("message.updated"),
-TurnItemUpdated(Box<OrchestrationV2DomainEventJsonTurnItemUpdated>) = Some("turn-item.updated"),
-PlanUpdated(Box<OrchestrationV2DomainEventJsonPlanUpdated>) = Some("plan.updated"),
-CheckpointScopeCreated(Box<OrchestrationV2DomainEventJsonCheckpointScopeCreated>) = Some("checkpoint-scope.created"),
-CheckpointCaptured(Box<OrchestrationV2DomainEventJsonCheckpointCaptured>) = Some("checkpoint.captured"),
-CheckpointRollbackRequested(Box<OrchestrationV2DomainEventJsonCheckpointRollbackRequested>) = Some("checkpoint.rollback-requested"),
-ContextHandoffUpdated(Box<OrchestrationV2DomainEventJsonContextHandoffUpdated>) = Some("context-handoff.updated"),
-ContextTransferCreated(Box<OrchestrationV2DomainEventJsonContextTransferCreated>) = Some("context-transfer.created"),
-ContextTransferUpdated(Box<OrchestrationV2DomainEventJsonContextTransferUpdated>) = Some("context-transfer.updated"),
-}
-}
-
-pub type OrchestrationV2DomainEventJsonThreadCreated = OrchestrationV2DomainEventThreadCreated;
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2DomainEventJsonThreadArchived {
-    pub id: EventId,
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<RunId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<NodeId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<ProviderDriverKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw_event_id: Option<RawEventId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup: Option<lit::True>,
-    pub occurred_at: DateTimeUtc,
-    pub r#type: OrchestrationV2DomainEventJsonThreadArchivedType,
-    pub payload: OrchestrationV2AppThreadJson,
-}
-
-string_enum! {
-pub enum OrchestrationV2DomainEventJsonThreadArchivedType {
-ThreadArchived = "thread.archived",
-ThreadUnarchived = "thread.unarchived",
-ThreadDeleted = "thread.deleted",
-ThreadSettled = "thread.settled",
-ThreadUnsettled = "thread.unsettled",
-ThreadSnoozed = "thread.snoozed",
-ThreadUnsnoozed = "thread.unsnoozed",
-ThreadPinned = "thread.pinned",
-ThreadAutoSettleSet = "thread.auto-settle-set",
-ThreadUnpinned = "thread.unpinned",
-ThreadPinReordered = "thread.pin-reordered",
-ThreadActiveReordered = "thread.active-reordered",
-ThreadTagsUpdated = "thread.tags-updated",
-ThreadToolOverridesUpdated = "thread.tool-overrides-updated",
-ThreadVisited = "thread.visited",
-ThreadMarkedUnread = "thread.marked-unread",
-ThreadPullRequestSynced = "thread.pull-request-synced",
-ThreadIssueSynced = "thread.issue-synced",
-ThreadMetadataUpdated = "thread.metadata-updated",
-ThreadRuntimeModeUpdated = "thread.runtime-mode-updated",
-ThreadInteractionModeUpdated = "thread.interaction-mode-updated",
-ThreadModelSelectionUpdated = "thread.model-selection-updated",
-ThreadProviderSwitched = "thread.provider-switched",
-}
-}
-
-pub type OrchestrationV2DomainEventJsonThreadPullRequestLinkUpdated =
-    OrchestrationV2DomainEventThreadPullRequestLinkUpdated;
-
-pub type OrchestrationV2DomainEventJsonThreadVisitRecorded =
-    OrchestrationV2DomainEventThreadVisitRecorded;
-
-pub type OrchestrationV2ThreadVisitJson = OrchestrationV2ThreadVisit;
-
-pub type OrchestrationV2DomainEventJsonRunCreated = OrchestrationV2DomainEventRunCreated;
-
-pub type OrchestrationV2RunJson = OrchestrationV2Run;
-
-pub type OrchestrationV2DomainEventJsonRunUpdated = OrchestrationV2DomainEventRunUpdated;
-
-pub type OrchestrationV2DomainEventJsonRunBackgroundWorkCancelled =
-    OrchestrationV2DomainEventRunBackgroundWorkCancelled;
-
-pub type OrchestrationV2DomainEventJsonRunOutputSubmitted =
-    OrchestrationV2DomainEventRunOutputSubmitted;
-
-pub type OrchestrationV2DomainEventJsonRunAttemptCreated =
-    OrchestrationV2DomainEventRunAttemptCreated;
-
-pub type OrchestrationV2RunAttemptJson = OrchestrationV2RunAttempt;
-
-pub type OrchestrationV2DomainEventJsonRunAttemptUpdated =
-    OrchestrationV2DomainEventRunAttemptUpdated;
-
-pub type OrchestrationV2DomainEventJsonNodeUpdated = OrchestrationV2DomainEventNodeUpdated;
-
-pub type OrchestrationV2ExecutionNodeJson = OrchestrationV2ExecutionNode;
-
-pub type OrchestrationV2DomainEventJsonSubagentUpdated = OrchestrationV2DomainEventSubagentUpdated;
-
-pub type OrchestrationV2SubagentJson = OrchestrationV2Subagent;
-
-pub type OrchestrationV2DomainEventJsonProviderSessionAttached =
-    OrchestrationV2DomainEventProviderSessionAttached;
-
-pub type OrchestrationV2ProviderSessionJson = OrchestrationV2ProviderSession;
-
-pub type OrchestrationV2DomainEventJsonProviderSessionDetached =
-    OrchestrationV2DomainEventProviderSessionDetached;
-
-pub type OrchestrationV2ProviderSessionDetachedJson = OrchestrationV2ProviderSessionDetached;
-
-pub type OrchestrationV2DomainEventJsonProviderThreadUpdated =
-    OrchestrationV2DomainEventProviderThreadUpdated;
-
-pub type OrchestrationV2ProviderThreadJson = OrchestrationV2ProviderThread;
-
-pub type OrchestrationV2DomainEventJsonProviderTurnUpdated =
-    OrchestrationV2DomainEventProviderTurnUpdated;
-
-pub type OrchestrationV2ProviderTurnJson = OrchestrationV2ProviderTurn;
-
-pub type OrchestrationV2DomainEventJsonRuntimeRequestUpdated =
-    OrchestrationV2DomainEventRuntimeRequestUpdated;
-
-pub type OrchestrationV2RuntimeRequestJson = OrchestrationV2RuntimeRequest;
-
-pub type OrchestrationV2DomainEventJsonMessageUpdated = OrchestrationV2DomainEventMessageUpdated;
-
-pub type OrchestrationV2DomainEventJsonTurnItemUpdated = OrchestrationV2DomainEventTurnItemUpdated;
-
-pub type OrchestrationV2TurnItemJson = OrchestrationV2TurnItem;
-
-pub type OrchestrationV2TurnItemJsonNotification = OrchestrationV2TurnItemNotification;
-
-pub type OrchestrationV2TurnItemJsonUserMessage = OrchestrationV2TurnItemUserMessage;
-
-pub type OrchestrationV2TurnItemJsonAssistantMessage = OrchestrationV2TurnItemAssistantMessage;
-
-pub type OrchestrationV2TurnItemJsonReasoning = OrchestrationV2TurnItemReasoning;
-
-pub type OrchestrationV2TurnItemJsonProposedPlan = OrchestrationV2TurnItemProposedPlan;
-
-pub type OrchestrationV2TurnItemJsonTodoList = OrchestrationV2TurnItemTodoList;
-
-pub type OrchestrationV2TurnItemJsonUserInputRequest = OrchestrationV2TurnItemUserInputRequest;
-
-pub type OrchestrationV2TurnItemJsonFileChange = OrchestrationV2TurnItemFileChange;
-
-pub type OrchestrationV2TurnItemJsonCommandExecution = OrchestrationV2TurnItemCommandExecution;
-
-pub type OrchestrationV2TurnItemJsonFileSearch = OrchestrationV2TurnItemFileSearch;
-
-pub type OrchestrationV2TurnItemJsonWebSearch = OrchestrationV2TurnItemWebSearch;
-
-pub type OrchestrationV2TurnItemJsonApprovalRequest = OrchestrationV2TurnItemApprovalRequest;
-
-pub type OrchestrationV2TurnItemJsonCheckpoint = OrchestrationV2TurnItemCheckpoint;
-
-pub type OrchestrationV2TurnItemJsonRunInterruptRequest =
-    OrchestrationV2TurnItemRunInterruptRequest;
-
-pub type OrchestrationV2TurnItemJsonRunInterruptResult = OrchestrationV2TurnItemRunInterruptResult;
-
-pub type OrchestrationV2TurnItemJsonSystemNotice = OrchestrationV2TurnItemSystemNotice;
-
-pub type OrchestrationV2TurnItemJsonError = OrchestrationV2TurnItemError;
-
-pub type OrchestrationV2TurnItemJsonCompaction = OrchestrationV2TurnItemCompaction;
-
-pub type OrchestrationV2TurnItemJsonHandoff = OrchestrationV2TurnItemHandoff;
-
-pub type OrchestrationV2TurnItemJsonFork = OrchestrationV2TurnItemFork;
-
-pub type OrchestrationV2TurnItemJsonForkSource = OrchestrationV2AppThreadForkedFrom;
-
-pub type OrchestrationV2TurnItemJsonForkSourceRun = OrchestrationV2AppThreadForkedFromRun;
-
-pub type OrchestrationV2TurnItemJsonForkSourceNode = OrchestrationV2AppThreadForkedFromNode;
-
-pub type OrchestrationV2TurnItemJsonForkSourceProviderThread =
-    OrchestrationV2AppThreadForkedFromProviderThread;
-
-pub type OrchestrationV2TurnItemJsonThreadCreated = OrchestrationV2TurnItemThreadCreated;
-
-pub type OrchestrationV2TurnItemJsonSecretRequest = OrchestrationV2TurnItemSecretRequest;
-
-pub type OrchestrationV2TurnItemJsonLinkRequest = OrchestrationV2TurnItemLinkRequest;
-
-pub type OrchestrationV2TurnItemJsonHandoffRequest = OrchestrationV2TurnItemHandoffRequest;
-
-pub type OrchestrationV2TurnItemJsonSubagent = OrchestrationV2TurnItemSubagent;
-
-pub type OrchestrationV2TurnItemJsonDynamicTool = OrchestrationV2TurnItemDynamicTool;
-
-pub type OrchestrationV2DomainEventJsonPlanUpdated = OrchestrationV2DomainEventPlanUpdated;
-
-pub type OrchestrationV2DomainEventJsonCheckpointScopeCreated =
-    OrchestrationV2DomainEventCheckpointScopeCreated;
-
-pub type OrchestrationV2DomainEventJsonCheckpointCaptured =
-    OrchestrationV2DomainEventCheckpointCaptured;
-
-pub type OrchestrationV2DomainEventJsonCheckpointRollbackRequested =
-    OrchestrationV2DomainEventCheckpointRollbackRequested;
-
-pub type OrchestrationV2DomainEventJsonContextHandoffUpdated =
-    OrchestrationV2DomainEventContextHandoffUpdated;
-
-pub type OrchestrationV2DomainEventJsonContextTransferCreated =
-    OrchestrationV2DomainEventContextTransferCreated;
-
-pub type OrchestrationV2DomainEventJsonContextTransferUpdated =
-    OrchestrationV2DomainEventContextTransferUpdated;
-
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ForceStopThreadError {
@@ -6921,9 +6654,6 @@ pub struct OrchestrationV2GetWorktreeThreadIdsInput {
     pub worktree_path: String,
 }
 
-pub type OrchestrationV2LatestVisibleMessageSummaryJson =
-    OrchestrationV2LatestVisibleMessageSummary;
-
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2OlderSettledCount {
@@ -6967,9 +6697,6 @@ wire_form!(
     wire::OLDER_SETTLED_THREADS_PAGE
 );
 
-pub type OrchestrationV2PendingRuntimeRequestSummaryJson =
-    OrchestrationV2PendingRuntimeRequestSummary;
-
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ProjectedTurnItem {
@@ -6987,17 +6714,6 @@ Local = "local",
 Inherited = "inherited",
 Synthetic = "synthetic",
 }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2ProjectedTurnItemJson {
-    #[serde(deserialize_with = "de_u64_2")]
-    pub position: u64,
-    pub visibility: OrchestrationV2ProjectedTurnItemVisibility,
-    pub source_thread_id: ThreadId,
-    pub source_item_id: TurnItemId,
-    pub item: OrchestrationV2TurnItemJson,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -7214,50 +6930,6 @@ pub struct OrchestrationV2SearchThreadsResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(remote = "Self")]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2ShellHttpSnapshot {
-    #[serde(deserialize_with = "de_u64")]
-    pub schema_version: u64,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub snapshot_sequence: u64,
-    pub threads: Vec<OrchestrationV2ThreadShell>,
-    pub archived_threads: Vec<OrchestrationV2ThreadShell>,
-    pub projects: Vec<OrchestrationProjectShell>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub older_settled: Option<OrchestrationV2OlderSettledThreads>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub project_identities: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub compact_shell: Option<lit::True>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub id_table: Option<lit::True>,
-}
-wire_form!(OrchestrationV2ShellHttpSnapshot, wire::SHELL_HTTP_SNAPSHOT);
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2ShellResumable {
-    pub resumable: lit::True,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ShellSnapshot {
     #[serde(deserialize_with = "de_u64")]
@@ -7274,285 +6946,6 @@ pub struct OrchestrationV2ShellSnapshot {
     )]
     pub older_settled: Option<OrchestrationV2OlderSettledThreads>,
 }
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2ShellSnapshotJson {
-    #[serde(deserialize_with = "de_u64")]
-    pub schema_version: u64,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub snapshot_sequence: u64,
-    pub threads: Vec<OrchestrationV2ThreadShellJson>,
-    pub archived_threads: Vec<OrchestrationV2ThreadShellJson>,
-    pub projects: Vec<OrchestrationProjectShell>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub older_settled: Option<OrchestrationV2OlderSettledThreads>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2ThreadShellJson {
-    pub created_by: OrchestrationV2Actor,
-    pub creation_source: OrchestrationV2CreationSource,
-    pub id: ThreadId,
-    pub project_id: ProjectId,
-    pub title: String,
-    pub provider_instance_id: ProviderInstanceId,
-    pub model_selection: ModelSelection,
-    pub runtime_mode: RuntimeMode,
-    pub interaction_mode: ProviderInteractionMode,
-    #[serde(deserialize_with = "de_option_string_2")]
-    pub branch: Option<String>,
-    #[serde(deserialize_with = "de_option_string_3")]
-    pub worktree_path: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub linked_pull_request: Option<Option<ThreadLinkedPullRequest>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pull_requests: Option<Vec<ThreadPullRequestLink>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub branch_pull_request: Option<Option<ThreadLinkedPullRequest>>,
-    pub lineage: OrchestrationV2AppThreadLineage,
-    #[serde(deserialize_with = "de::required")]
-    pub forked_from: Option<Option<OrchestrationV2AppThreadForkedFrom>>,
-    #[serde(deserialize_with = "de::required")]
-    pub active_provider_thread_id: Option<ProviderThreadId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub history_origin: Option<OrchestrationV2ThreadHistoryOrigin>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub link_origin: Option<OrchestrationV2LinkOrigin>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub delegated_from: Option<OrchestrationV2DelegatedFrom>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub workflow_run: Option<OrchestrationV2WorkflowOrigin>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub handoff: Option<OrchestrationV2ThreadHandoff>,
-    #[serde(deserialize_with = "de::required")]
-    pub latest_run_id: Option<RunId>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub latest_run_requested_at: Option<Option<DateTimeUtc>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub latest_run_started_at: Option<Option<DateTimeUtc>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub latest_run_completed_at: Option<Option<DateTimeUtc>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub latest_run_stop_requested: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub latest_run_background_wake: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub latest_run_quiet: Option<bool>,
-    #[serde(deserialize_with = "de::required")]
-    pub active_run_id: Option<RunId>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub activity_run_started_at: Option<Option<DateTimeUtc>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub activity_run_status: Option<Option<OrchestrationV2ThreadShellActivityRunStatus>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub blocked_on_thread_wait: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub handoff_blocked: Option<lit::True>,
-    pub status: OrchestrationV2ShellThreadStatus,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub last_error: Option<Option<String>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub last_error_class: Option<Option<OrchestrationV2ProviderFailureClass>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub last_error_code: Option<Option<String>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub usage_limit_reset_at: Option<Option<String>>,
-    #[serde(deserialize_with = "de::required")]
-    pub pending_runtime_request: Option<OrchestrationV2PendingRuntimeRequestSummaryJson>,
-    #[serde(deserialize_with = "de::required")]
-    pub latest_visible_message: Option<OrchestrationV2LatestVisibleMessageSummaryJson>,
-    #[serde(deserialize_with = "de::required")]
-    pub latest_user_message_at: Option<DateTimeUtc>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub latest_user_authored_message_at: Option<Option<DateTimeUtc>>,
-    pub has_actionable_proposed_plan: bool,
-    #[serde(
-        default,
-        deserialize_with = "de_null_default_vec_orchestration_v2_pending_background_"
-    )]
-    pub pending_background_tasks: Vec<OrchestrationV2PendingBackgroundTask>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_u64_2"
-    )]
-    pub running_subagent_count: Option<u64>,
-    #[serde(default, deserialize_with = "de_null_default_vec_provider_instance_id")]
-    pub provider_instance_history: Vec<ProviderInstanceId>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub goal: Option<Option<OrchestrationV2ProviderGoal>>,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub item_count: u64,
-    #[serde(deserialize_with = "de_u64_2")]
-    pub visible_item_count: u64,
-    pub created_at: DateTimeUtc,
-    pub updated_at: DateTimeUtc,
-    #[serde(deserialize_with = "de::required")]
-    pub archived_at: Option<DateTimeUtc>,
-    #[serde(deserialize_with = "de::required")]
-    pub settled_override: Option<OrchestrationV2AppThreadSettledOverride>,
-    #[serde(deserialize_with = "de::required")]
-    pub settled_at: Option<DateTimeUtc>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub unsettled_at: Option<Option<DateTimeUtc>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub snoozed_until: Option<Option<DateTimeUtc>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub snoozed_at: Option<Option<DateTimeUtc>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub limit_recovery: Option<Option<OrchestrationV2LimitRecovery>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub pinned_at: Option<Option<DateTimeUtc>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub auto_settle_disabled_at: Option<Option<DateTimeUtc>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_option_string"
-    )]
-    pub pin_order_key: Option<Option<String>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_option_string"
-    )]
-    pub active_order_key: Option<Option<String>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub active_order_at: Option<Option<DateTimeUtc>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub tags: Option<StoredThreadTags>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub group: Option<Option<ThreadGroup>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_overrides: Option<ThreadToolOverrides>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub last_visited_at: Option<Option<DateTimeUtc>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_lenient_option_option_orchestration_v2_thread_op"
-    )]
-    pub opens: Option<Option<OrchestrationV2ThreadOpens>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub title_regeneration: Option<Option<OrchestrationV2ThreadShellJsonTitleRegeneration>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub last_title_regeneration:
-        Option<Option<OrchestrationV2ThreadShellJsonLastTitleRegeneration>>,
-    #[serde(deserialize_with = "de::required")]
-    pub deleted_at: Option<DateTimeUtc>,
-}
-
-pub type OrchestrationV2ThreadShellJsonTitleRegeneration =
-    OrchestrationV2AppThreadTitleRegeneration;
-
-pub type OrchestrationV2ThreadShellJsonLastTitleRegeneration =
-    OrchestrationV2AppThreadLastTitleRegeneration;
 
 tagged_union! {
 pub enum OrchestrationV2ShellStreamItem: "kind" {
@@ -8260,42 +7653,6 @@ pub struct OrchestrationV2SubscribeThreadInput {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(remote = "Self")]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2ThreadBoundedSnapshot {
-    #[serde(deserialize_with = "de_u64_2")]
-    pub snapshot_sequence: u64,
-    pub projection: OrchestrationV2ThreadProjection,
-    #[serde(deserialize_with = "de_option_string")]
-    pub history_cursor: Option<String>,
-    pub has_more_history: bool,
-    #[serde(deserialize_with = "de_option_u64_2_2")]
-    pub latest_local_turn_ordinal: Option<u64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_6"
-    )]
-    pub history_gap_cursor: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub turn_items_omit_local_visible: Option<lit::True>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub id_table: Option<lit::True>,
-}
-wire_form!(
-    OrchestrationV2ThreadBoundedSnapshot,
-    wire::THREAD_BOUNDED_SNAPSHOT
-);
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadProjection {
     pub thread: OrchestrationV2AppThread,
@@ -8321,38 +7678,6 @@ pub struct OrchestrationV2ThreadProjection {
 }
 
 pub type OrchestrationV2ThreadProjectionTurnItemsItem = OrchestrationV2TurnItem;
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2ThreadDetailSnapshot {
-    #[serde(deserialize_with = "de_u64_2")]
-    pub snapshot_sequence: u64,
-    pub projection: OrchestrationV2ThreadProjection,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_option_string"
-    )]
-    pub history_cursor: Option<Option<String>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub has_more_history: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_option_u64"
-    )]
-    pub latest_local_turn_ordinal: Option<Option<u64>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_6"
-    )]
-    pub history_gap_cursor: Option<String>,
-}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
@@ -8547,33 +7872,6 @@ pub struct OrchestrationV2ThreadLinkMetadata {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2ThreadProjectionJson {
-    pub thread: OrchestrationV2AppThreadJson,
-    pub runs: Vec<OrchestrationV2RunJson>,
-    pub attempts: Vec<OrchestrationV2RunAttemptJson>,
-    pub nodes: Vec<OrchestrationV2ExecutionNodeJson>,
-    pub subagents: Vec<OrchestrationV2SubagentJson>,
-    pub provider_sessions: Vec<OrchestrationV2ProviderSessionJson>,
-    pub provider_threads: Vec<OrchestrationV2ProviderThreadJson>,
-    pub provider_turns: Vec<OrchestrationV2ProviderTurnJson>,
-    pub runtime_requests: Vec<OrchestrationV2RuntimeRequestJson>,
-    pub messages: Vec<OrchestrationV2ConversationMessageJson>,
-    pub plans: Vec<OrchestrationV2PlanArtifact>,
-    #[serde(deserialize_with = "de_plain_vec_orchestration_v2_thread_projection_j")]
-    pub turn_items: Vec<OrchestrationV2ThreadProjectionJsonTurnItemsItem>,
-    pub checkpoint_scopes: Vec<OrchestrationV2CheckpointScopeJson>,
-    pub checkpoints: Vec<OrchestrationV2CheckpointJson>,
-    pub context_handoffs: Vec<OrchestrationV2ContextHandoffJson>,
-    pub context_transfers: Vec<OrchestrationV2ContextTransferJson>,
-    #[serde(deserialize_with = "de_plain_vec_orchestration_v2_projected_turn_item_2")]
-    pub visible_turn_items: Vec<OrchestrationV2ProjectedTurnItemJson>,
-    pub updated_at: DateTimeUtc,
-}
-
-pub type OrchestrationV2ThreadProjectionJsonTurnItemsItem = OrchestrationV2TurnItem;
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2ThreadShellSnapshot {
     #[serde(deserialize_with = "de_u64")]
     pub schema_version: u64,
@@ -8754,143 +8052,6 @@ pub struct OrchestrationV2ThreadStreamItemTextDelta3 {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2ThreadTranscript {
-    pub thread_id: ThreadId,
-    pub title: String,
-    pub updated_at: DateTimeUtc,
-    pub items: Vec<OrchestrationV2ProjectedTurnItem>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationWorkflowFileError {
-    #[serde(rename = "_tag")]
-    pub tag: lit::OrchestrationWorkflowFileError,
-    pub reason: OrchestrationWorkflowFileErrorReason,
-    pub path: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub cause: Option<Value>,
-}
-
-string_enum! {
-pub enum OrchestrationWorkflowFileErrorReason {
-InvalidPath = "invalid-path",
-RootUnavailable = "root-unavailable",
-NotFound = "not-found",
-OutsideRoot = "outside-root",
-WrongExtension = "wrong-extension",
-NotRegularFile = "not-regular-file",
-ChangedDuringRead = "changed-during-read",
-ReadFailed = "read-failed",
-}
-}
-
-tagged_union! {
-pub enum ProviderReplayEntry: "type" {
-ExpectOutbound(ProviderReplayEntryExpectOutbound) = Some("expect_outbound"),
-EmitInbound(ProviderReplayEntryEmitInbound) = Some("emit_inbound"),
-RuntimeExit(ProviderReplayEntryRuntimeExit) = Some("runtime_exit"),
-}
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderReplayEntryExpectOutbound {
-    pub r#type: lit::ExpectOutbound,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_5"
-    )]
-    pub label: Option<String>,
-    pub frame: Value,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderReplayEntryEmitInbound {
-    pub r#type: lit::EmitInbound,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_5"
-    )]
-    pub label: Option<String>,
-    pub frame: Value,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_u64_2"
-    )]
-    pub after_ms: Option<u64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderReplayEntryRuntimeExit {
-    pub r#type: lit::RuntimeExit,
-    pub status: ProviderReplayEntryRuntimeExitStatus,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub error: Option<Value>,
-}
-
-string_enum! {
-pub enum ProviderReplayEntryRuntimeExitStatus {
-Success = "success",
-Error = "error",
-Cancelled = "cancelled",
-}
-}
-
-tagged_union! {
-pub enum ProviderReplayNdjsonRecord: "type" {
-TranscriptStart(ProviderReplayTranscriptHeader) = Some("transcript_start"),
-ProviderReplayEntry(ProviderReplayEntry) = Some("expect_outbound") | Some("emit_inbound") | Some("runtime_exit"),
-}
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderReplayTranscriptHeader {
-    pub r#type: lit::TranscriptStart,
-    #[serde(deserialize_with = "de_string_2")]
-    pub provider: String,
-    #[serde(deserialize_with = "de_string_2")]
-    pub protocol: String,
-    #[serde(deserialize_with = "de_string_2")]
-    pub version: String,
-    #[serde(deserialize_with = "de_string_2")]
-    pub scenario: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub metadata: Option<IndexMap<String, Value>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderReplayTranscript {
-    #[serde(deserialize_with = "de_string_2")]
-    pub provider: String,
-    #[serde(deserialize_with = "de_string_2")]
-    pub protocol: String,
-    #[serde(deserialize_with = "de_string_2")]
-    pub version: String,
-    #[serde(deserialize_with = "de_string_2")]
-    pub scenario: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub metadata: Option<IndexMap<String, Value>>,
-    pub entries: Vec<ProviderReplayEntry>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct SubagentNotificationSource {
     pub kind: lit::Subagent,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -8905,13 +8066,7 @@ pub struct SystemNotificationSource {
     pub launched_thread_id: Option<ThreadId>,
 }
 
-pub type GoogleAccountVerificationUrl = String;
-
-pub type LenientThreadOpens = Option<OrchestrationV2ThreadOpens>;
-
 pub type OrchestrationV2MessageMediaSizes = IndexMap<String, AssetImageDimensions>;
-
-pub type OrchestrationV2ThreadTitles = IndexMap<ThreadId, String>;
 
 fn check_option_u64(v: &mut Option<u64>) -> check::Checked {
     if let Some(x0) = v.as_mut() {
@@ -9642,16 +8797,4 @@ fn de_option_string_2_3<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String
     let mut value = de::some(d)?;
     check_option_string_2(&mut value).map_err(D::Error::custom)?;
     Ok(value)
-}
-
-fn de_plain_vec_orchestration_v2_thread_projection_j<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Vec<OrchestrationV2ThreadProjectionJsonTurnItemsItem>, D::Error> {
-    Ok(<de::KnownTags<OrchestrationV2ThreadProjectionJsonTurnItemsItem>>::deserialize(d)?.0)
-}
-
-fn de_plain_vec_orchestration_v2_projected_turn_item_2<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Vec<OrchestrationV2ProjectedTurnItemJson>, D::Error> {
-    Ok(<de::KnownRows<OrchestrationV2ProjectedTurnItemJson>>::deserialize(d)?.0)
 }

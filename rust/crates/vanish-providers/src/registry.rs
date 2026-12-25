@@ -193,12 +193,6 @@ impl Account {
         }
     }
 
-    /// How to start `codex` for this account in a folder.
-    #[must_use]
-    pub fn codex_launch(&self, cwd: &Path) -> Option<vanish_codex::Launch> {
-        Some(self.codex()?.launch(cwd))
-    }
-
     #[must_use]
     pub fn antigravity(&self) -> Option<&AntigravityAccount> {
         if let Kind::Antigravity(account) = &self.kind {

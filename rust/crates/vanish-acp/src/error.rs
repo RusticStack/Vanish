@@ -20,11 +20,7 @@ pub enum Error {
     Protocol(String),
     /// The agent answered a request with an error.
     #[error("{message}")]
-    Rpc {
-        code: i64,
-        message: String,
-        data: Option<serde_json::Value>,
-    },
+    Rpc { code: i64, message: String },
     /// The agent is not signed in. Signing in is agy's own job: see [`crate::login`].
     #[error("{0}")]
     AuthRequired(String),

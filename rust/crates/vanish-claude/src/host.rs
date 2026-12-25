@@ -122,11 +122,6 @@ pub(crate) enum Frame {
         session: u64,
         id: u64,
     },
-    Mcp {
-        session: u64,
-        server: String,
-        message: Value,
-    },
     Stderr {
         session: u64,
         data: String,
@@ -156,7 +151,6 @@ impl Frame {
             Self::Message { session, .. }
             | Self::Ask { session, .. }
             | Self::Cancel { session, .. }
-            | Self::Mcp { session, .. }
             | Self::Stderr { session, .. }
             | Self::End { session, .. } => Some(session),
             Self::Result { .. } | Self::Started { .. } | Self::Exited { .. } => None,
