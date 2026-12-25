@@ -188,6 +188,7 @@ impl Pc {
             )),
             &[
                 json!({ "type": "session_meta", "payload": { "id": CODEX, "cwd": worktree, "thread_source": "user" } }),
+                json!({ "type": "turn_context", "payload": { "model": "gpt-5-codex", "effort": "high" } }),
                 json!({ "type": "event_msg", "payload": { "type": "user_message", "message": "Ask Codex" } }),
                 json!({ "type": "response_item", "payload": { "type": "message", "role": "assistant",
                 "content": [{ "type": "output_text", "text": "Sure" }] } }),
@@ -457,6 +458,8 @@ fn chats_from_orca_go_on_in_their_own_programs() {
     ] {
         let (id, row) = start(title);
         assert_eq!(row["settledOverride"], "settled", "{row:#}");
+        // The account no longer offers the model it ran on: it goes on with the usual one.
+        assert_ne!(row["modelSelection"]["model"], "gpt-5-codex", "{row:#}");
         let said = talk(&peer, &id, "Carry on, please", name);
         assert!(said.iter().any(|text| text == title), "{said:?}");
         assert!(said.iter().any(|text| text == "Sure"), "{said:?}");
