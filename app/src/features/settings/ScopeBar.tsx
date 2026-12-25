@@ -26,30 +26,32 @@ export function ScopeBar(props: { projects?: boolean; one?: boolean }) {
     <If when={!fixed()}>
       <View class="flex-row flex-wrap items-center gap-2 px-4" role="group" accessibilityLabel="Whose settings these are">
         <Text class="text-sm text-muted-foreground">{props.one ? "Showing" : "Applying settings for"}</Text>
-        <If
-          when={props.one ? null : props.projects === false}
-          else={
-            <Select
-              size="compact"
-              class="max-w-64"
-              accessibilityLabel="Project"
-              value={scope().project ? `${scope().server}/${scope().project}` : ALL}
-              options={[
-                { value: ALL, label: "All projects" },
-                ...projects().map((project) => ({
-                  value: `${project.server}/${project.id}`,
-                  label: project.title,
-                  description: place(project),
-                })),
-              ]}
-              onChange={(value) => {
-                const project = projects().find((entry) => `${entry.server}/${entry.id}` === value);
-                setScope(project ? { server: project.server, project: project.id } : {});
-              }}
-            />
-          }
-        >
-          <Text class="text-sm text-foreground">all projects</Text>
+        <If when={!props.one}>
+          <If
+            when={props.projects === false}
+            else={
+              <Select
+                size="compact"
+                class="max-w-64"
+                accessibilityLabel="Project"
+                value={scope().project ? `${scope().server}/${scope().project}` : ALL}
+                options={[
+                  { value: ALL, label: "All projects" },
+                  ...projects().map((project) => ({
+                    value: `${project.server}/${project.id}`,
+                    label: project.title,
+                    description: place(project),
+                  })),
+                ]}
+                onChange={(value) => {
+                  const project = projects().find((entry) => `${entry.server}/${entry.id}` === value);
+                  setScope(project ? { server: project.server, project: project.id } : {});
+                }}
+              />
+            }
+          >
+            <Text class="text-sm text-foreground">all projects</Text>
+          </If>
         </If>
         <If when={several()}>
           <View class="flex-row items-center gap-2">

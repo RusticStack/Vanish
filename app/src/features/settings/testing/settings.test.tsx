@@ -36,11 +36,12 @@ test("a setting of this device applies at once, shows that it was changed and go
 });
 
 test("restoring the defaults names what it resets and asks first", async () => {
-  const app = await page("general");
+  const kept = { introSeen: true, browserCustomSearchUrl: "https://example.com/?q=%s", browserDefaultViewport: { width: 390, height: 844 }, browserDefaultProfileId: "work" };
+  const app = await page("general", {}, { storage: { scenario: "{}", "vanish.settings": JSON.stringify(kept) } });
   await app.press("role:switch[Delete confirmation]");
   await app.press("role:switch[Archive confirmation]");
   await app.press("role:button[Restore device defaults]");
-  await app.waitFor("This resets on this device: Archive confirmation, Delete confirmation. Settings of your servers stay.");
+  await app.waitFor("This resets on this device: Archive confirmation, Delete confirmation, Custom search URL, Default viewport, Profile for new tabs. Settings of your servers stay.");
   await app.press("role:button[Restore defaults]");
   await app.waitUntil(() => !app.shows("label:Reset Delete confirmation") && !app.shows("label:Reset Archive confirmation"));
 });

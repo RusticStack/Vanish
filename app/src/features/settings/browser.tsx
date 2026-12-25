@@ -7,7 +7,6 @@ import {
   client,
   confirm,
   DEFAULT_PROFILE,
-  deviceDefaults,
   firstBrowserProfile,
   PageSizeFields,
   pageSizeOf,
@@ -18,7 +17,7 @@ import {
   turnedPage,
 } from "../../shell/api";
 import { Badge, Button, Input, Menu, Select } from "../../ui";
-import type { Bound } from "./bound";
+import { bind } from "./bound";
 import type { Entry } from "./catalogue/types";
 import { CataloguePage, type CustomRows } from "./page";
 import { SettingRow } from "./row";
@@ -29,22 +28,13 @@ const FILL = "fill";
 /** What "Responsive" starts with. */
 const FREE = { width: 1024, height: 768 };
 
-const kept = (key: "browserDefaultViewport" | "browserCustomSearchUrl"): Bound => ({
-  value: () => setting(key),
-  changed: () => setting(key) !== deviceDefaults[key],
-  set: (value) => setSetting(key, value as never),
-  reset: () => setSetting(key, deviceDefaults[key]),
-  locked: () => false,
-  server: () => null,
-});
-
 function ViewportRow(props: { entry: Entry }) {
   const size = () => setting("browserDefaultViewport");
   const choose = (option: string) => setSetting("browserDefaultViewport", option === FILL ? null : pageSizeOf(option, untracked(size) ?? FREE));
   return (
     <SettingRow
       entry={props.entry}
-      bound={kept("browserDefaultViewport")}
+      bound={bind(props.entry)}
       below={
         <If when={size()}>
           {(size) => (
@@ -80,7 +70,7 @@ function SearchRow(props: { entry: Entry }) {
   return (
     <SettingRow
       entry={props.entry}
-      bound={kept("browserCustomSearchUrl")}
+      bound={bind(props.entry)}
       description={wrong() ? "Enter an http or https URL with %s in its path or query." : undefined}
     >
       <Input class="w-60" size="sm" accessibilityLabel={props.entry.title} placeholder="https://example.com/search?q=%s" value={now()} invalid={wrong()} onChange={typed.set} onSubmit={commit} onBlur={commit} />

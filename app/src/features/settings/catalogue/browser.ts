@@ -71,6 +71,7 @@ export const browser = page("browser", [
         description: "Use %s where the search terms go.",
         terms: "search engine template",
         kind: "custom",
+        device: "browserCustomSearchUrl",
       },
       {
         id: "browser-default-viewport",
@@ -78,6 +79,7 @@ export const browser = page("browser", [
         description: "Tab size for you and agents. Fill fits the panel; other sizes show the device toolbar.",
         terms: "device phone tablet responsive width height size",
         kind: "custom",
+        device: "browserDefaultViewport",
       },
       {
         id: "browser-default-zoom",

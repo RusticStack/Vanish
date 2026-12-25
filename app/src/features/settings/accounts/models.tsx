@@ -102,7 +102,7 @@ export function Models(props: { server: string; account: Account }) {
       description={models().length > 0 ? count() : undefined}
       actions={
         <View class="flex-row flex-wrap items-center gap-2">
-          <If when={filterable()}><SearchInput class="w-48" size="sm" accessibilityLabel="Filter models" placeholder="Filter models" value={query()} onChange={query.set} onKeyDown={(key) => key === "escape" && query.set("")} /></If>
+          <If when={filterable()}><SearchInput class="w-48" size="sm" accessibilityLabel="Filter models" placeholder="Filter models" value={query()} onChange={query.set} onKeyDown={(key) => key === "Escape" && query.set("")} /></If>
           {hasOwn() ? (
             <Button
               size="sm"
@@ -122,7 +122,7 @@ export function Models(props: { server: string; account: Account }) {
         {adding() ? (
           <View class="gap-1 px-2 py-2">
             <View class="flex-row gap-2">
-              <Input class="min-w-0 flex-1" size="sm" accessibilityLabel="Model id" placeholder={examples[props.account.provider]} value={slug()} invalid={problem() !== null} onChange={slug.set} onSubmit={() => void add()} onKeyDown={(key) => key === "escape" && closeAdd()} autoFocus />
+              <Input class="min-w-0 flex-1" size="sm" accessibilityLabel="Model id" placeholder={examples[props.account.provider]} value={slug()} invalid={problem() !== null} onChange={slug.set} onSubmit={() => void add()} onKeyDown={(key) => key === "Escape" && closeAdd()} autoFocus />
               <Button size="sm" label="Add" onPress={() => void add()} />
               <Button size="sm" variant="outline" label="Cancel" onPress={closeAdd} />
             </View>
