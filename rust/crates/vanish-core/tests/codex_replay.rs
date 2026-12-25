@@ -681,7 +681,6 @@ fn open_request(open: &Value, thread: &Value) -> Result<OpenSession, String> {
         model_selection: read(&thread["modelSelection"], "modelSelection")
             .or_else(|_| read(&open["modelSelection"], "modelSelection"))?,
         runtime_policy: read(&thread["runtimePolicy"], "runtimePolicy")?,
-        title: read(&thread["title"], "title")?,
         provider_thread: read(provider_thread, "providerThread")?,
         resume_from_session: None,
         initial_native_thread_id: read(&thread["initialNativeThreadId"], "initialNativeThreadId")?,

@@ -281,7 +281,6 @@ impl Fixture {
             providers,
             sessions,
             missing_directories: BTreeSet::new(),
-            held_for_limit_reset: BTreeSet::new(),
             runtime_policy: Arc::new(policy),
         };
         let cancelled_task = cancelled_task(case)?;

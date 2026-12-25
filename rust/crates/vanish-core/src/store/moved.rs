@@ -388,7 +388,7 @@ impl Tx<'_> {
         let event = meta.event(EventBody::ThreadCreated(Box::new(thread)));
         let stored = commit::append(self.conn, None, vec![event])?;
         self.record(stored, now)?;
-        crate::read::rebuild_derived(self.conn, std::slice::from_ref(&thread_id), now)?;
+        crate::read::rebuild_derived(self.conn, std::slice::from_ref(&thread_id))?;
         Ok(true)
     }
 }

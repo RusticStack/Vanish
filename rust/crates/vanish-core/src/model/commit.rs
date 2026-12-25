@@ -1,16 +1,12 @@
 //! What goes into one database transaction and what comes out of it.
 
-use std::fmt;
-
 use vanish_contracts::{
-    ApplicationProjectEvent, CommandId, DateTimeUtc, OrchestrationV2ProviderRef,
-    OrchestrationV2ProviderThread, OrchestrationV2RunStatus, OrchestrationV2Subagent,
-    OrchestrationV2TurnItem, ProjectId, ProviderDriverKind, ProviderInstanceId,
-    ProviderInteractionMode, ProviderThreadId, RunAttemptId, RunId, RuntimeMode, ThreadId,
-    TurnItemId,
+    ApplicationProjectEvent, CommandId, DateTimeUtc, OrchestrationV2RunStatus,
+    OrchestrationV2Subagent, ProjectId, ProviderDriverKind, ProviderInteractionMode,
+    ProviderThreadId, RunAttemptId, RunId, RuntimeMode, ThreadId, TurnItemId,
 };
 
-use super::{DomainEvent, EffectCancellation, Error, PendingEffect, Records, StoredEvent};
+use super::{DomainEvent, EffectCancellation, PendingEffect, Records, StoredEvent};
 
 /// What a decision wants to happen.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -82,11 +78,8 @@ pub struct ProjectCommit {
     pub event: ApplicationProjectEvent,
 }
 
-/// A check against the database inside the write transaction.
-pub type Condition =
-    Box<dyn FnOnce(&vanish_db::rusqlite::Connection) -> Result<bool, Error> + Send>;
-
 /// A condition checked inside the transaction of a [`Write`]. All must hold.
+#[derive(Debug)]
 pub enum Guard {
     /// The run still has this attempt and status (`writeIfRunCurrent`).
     RunCurrent {
@@ -94,8 +87,6 @@ pub enum Guard {
         run_id: RunId,
         active_attempt_id: RunAttemptId,
         expected_status: OrchestrationV2RunStatus,
-        /// Refuse while this request item is stored without this result item.
-        unless_interrupt_requested: Option<(TurnItemId, TurnItemId)>,
     },
     ProviderThreadOwner {
         provider_thread_id: ProviderThreadId,
@@ -103,32 +94,6 @@ pub enum Guard {
         active_attempt_id: RunAttemptId,
         expected_last_run_ordinal: u64,
     },
-    ProviderThreadUnchanged(Box<OrchestrationV2ProviderThread>),
-    TurnItemUnchanged(Box<OrchestrationV2TurnItem>),
-    SubagentUnchanged(Box<OrchestrationV2Subagent>),
-    /// No other app thread owns this native session (`unlessNativeThreadOwned`).
-    NativeThreadUnowned {
-        driver: ProviderDriverKind,
-        provider_instance_id: ProviderInstanceId,
-        app_thread_id: Option<ThreadId>,
-        native_thread_ref: Option<OrchestrationV2ProviderRef>,
-    },
-    /// Any other condition (`onlyIf`).
-    Holds(Condition),
-}
-
-impl fmt::Debug for Guard {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::RunCurrent { .. } => "RunCurrent",
-            Self::ProviderThreadOwner { .. } => "ProviderThreadOwner",
-            Self::ProviderThreadUnchanged(_) => "ProviderThreadUnchanged",
-            Self::TurnItemUnchanged(_) => "TurnItemUnchanged",
-            Self::SubagentUnchanged(_) => "SubagentUnchanged",
-            Self::NativeThreadUnowned { .. } => "NativeThreadUnowned",
-            Self::Holds(_) => "Holds",
-        })
-    }
 }
 
 /// Events no command asked for: reactions, provider updates, recovery. No receipt.
@@ -141,7 +106,6 @@ pub struct Write {
     /// The thread `cancel_effects` means when it names none.
     pub thread_id: Option<ThreadId>,
     pub guards: Vec<Guard>,
-    pub skip_unchanged_node: bool,
     pub guard_pending_request_cancellations: bool,
     /// Gives this turn item a new position after all others.
     pub move_turn_item_to_end: Option<TurnItemId>,
@@ -149,8 +113,6 @@ pub struct Write {
     pub run_start_item: Option<TurnItemId>,
     /// Every `provider-thread.updated` keeps the stored `contextUsage`.
     pub keep_stored_context_usage: bool,
-    /// Every `run.updated` replaces only the stored row's `delegatedCompletion`.
-    pub delegated_completion_only: bool,
     /// Written while reconciling after a restart: run reactions only start held queued runs.
     pub restart_reconcile: bool,
     /// The writer's clock, for effects queued without any event.

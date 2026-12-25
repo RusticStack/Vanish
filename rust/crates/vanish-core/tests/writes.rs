@@ -22,27 +22,11 @@ async fn open(records: Records) -> Store {
     store
 }
 
-/// The recording keeps the run guard only. Two options that other writers pass are put back
-/// by hand, for the cases whose result shows they were on.
-const DELEGATED_COMPLETION_ONLY: [usize; 1] = [131];
-
-/// `unlessNativeThreadOwned`, which the session importer passes with every import.
-fn ownership_guard(case: &Value, events: &[DomainEvent]) -> Option<Guard> {
-    if case["from"]["file"] != "project/AgentSessionImporter.ts" {
-        return None;
-    }
-    events.iter().find_map(|event| {
-        let DomainEvent::ProviderThreadUpdated(event) = event else {
-            return None;
-        };
-        Some(Guard::NativeThreadUnowned {
-            driver: event.payload.driver.clone(),
-            provider_instance_id: event.payload.provider_instance_id.clone(),
-            app_thread_id: event.payload.app_thread_id.clone(),
-            native_thread_ref: event.payload.native_thread_ref.clone(),
-        })
-    })
-}
+/// Writes whose result depends on an option that no writer here has. The first three were refused by
+/// the importer's own check: here an import looks by itself for a chat that has the session
+/// (`tests/import.rs`). The last one changed only the delegated completion of the stored run: here
+/// only commands do that.
+const OTHER_OPTIONS: [usize; 4] = [0, 1, 2, 131];
 
 fn guard(case: &Value, records: &Records) -> Option<Guard> {
     let guard = &case["guard"];
@@ -62,7 +46,6 @@ fn guard(case: &Value, records: &Records) -> Option<Guard> {
         active_attempt_id: decode::<RunAttemptId>(&guard["activeAttemptId"], "attempt").unwrap(),
         expected_status: decode::<OrchestrationV2RunStatus>(&guard["expectedStatus"], "status")
             .unwrap(),
-        unless_interrupt_requested: None,
     })
 }
 
@@ -113,6 +96,9 @@ async fn recorded_writes_store_the_recorded_events() {
     let fixture = Fixture::load("writes").unwrap();
     let mut failures = Vec::new();
     for (index, case) in fixture.cases.iter().enumerate() {
+        if OTHER_OPTIONS.contains(&index) {
+            continue;
+        }
         let records = fixture.state(&case["state"]).unwrap();
         let events: Vec<DomainEvent> = decode(&case["events"], "events").unwrap();
         let effects: Vec<PendingEffect> = decode(&case["effects"], "effects").unwrap();
@@ -120,10 +106,7 @@ async fn recorded_writes_store_the_recorded_events() {
             .get("cancelEffects")
             .filter(|value| !value.is_null())
             .map(|value| decode(value, "cancelEffects").unwrap());
-        let guards = guard(case, &records)
-            .into_iter()
-            .chain(ownership_guard(case, &events))
-            .collect();
+        let guards = guard(case, &records).into_iter().collect();
         let thread_ids: Vec<ThreadId> = events
             .iter()
             .map(|event| event.event_thread_id().clone())
@@ -135,7 +118,6 @@ async fn recorded_writes_store_the_recorded_events() {
             effects,
             cancel_effects,
             guards,
-            delegated_completion_only: DELEGATED_COMPLETION_ONLY.contains(&index),
             now: Some(now),
             ..Write::default()
         };

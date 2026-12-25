@@ -21,9 +21,6 @@ pub(crate) struct Cursor {
     /// The item's place in its thread, for a row of the thread itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub o: Option<u64>,
-    /// The row itself belongs to the page.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub inclusive: bool,
 }
 
 impl Cursor {

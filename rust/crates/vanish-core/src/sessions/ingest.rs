@@ -124,7 +124,6 @@ fn write_for(input: &IngestInput, events: Vec<DomainEvent>) -> Write {
             run_id: run.run_id.clone(),
             active_attempt_id: run.active_attempt_id.clone(),
             expected_status: run.expected_status,
-            unless_interrupt_requested: None,
         });
     } else if let Update::SteerUpdated {
         status: SteerStatus::Completed,

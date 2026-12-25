@@ -107,7 +107,7 @@ impl Dispatcher {
     }
 
     fn runtime_policy(&self) -> Arc<dyn ResolveRuntimePolicy> {
-        let policy = LiveRuntimePolicy::new(Arc::clone(&self.env.settings));
+        let policy = LiveRuntimePolicy::new();
         Arc::new(match self.state.host.get() {
             Some(host) => policy.with_host(Arc::clone(host)),
             None => policy,
@@ -122,7 +122,6 @@ impl Dispatcher {
             providers,
             sessions,
             missing_directories: Default::default(),
-            held_for_limit_reset: Default::default(),
             runtime_policy: self.runtime_policy(),
         }
     }

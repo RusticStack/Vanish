@@ -137,7 +137,6 @@ impl LaunchError {
                     | Error::ProviderAdapter { .. }
                     | Error::CommandPreviouslyRejected { .. }
                     | Error::CommandIdConflict { .. }
-                    | Error::CommandTypeConflict { .. }
                     | Error::SubagentThreadReadOnly { .. }
                     | Error::ThreadMoved { .. }
                     | Error::ThreadAboveModeLimit { .. }

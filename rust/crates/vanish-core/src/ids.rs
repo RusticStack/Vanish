@@ -145,17 +145,6 @@ impl IdSource for RandomIds {
                 command_name,
             } => random("command", &["fixture", fixture_name, command_name]),
             IdRequest::Event => format!("event:{}", self.uuid_v7()),
-            IdRequest::RawEvent {
-                provider_session_id,
-                method,
-            } => {
-                let mut parts = vec!["provider-session", provider_session_id.as_str()];
-                if let Some(method) = method {
-                    parts.extend(["method", method]);
-                }
-                random("raw-event", &parts)
-            }
-            IdRequest::Project { fixture_name } => random("project", &["fixture", fixture_name]),
             // `randomUUID()`: a thread taken out of a group never rejoins the ones left there.
             IdRequest::ThreadGroup => uuid_v4(),
             IdRequest::Thread {
@@ -275,18 +264,6 @@ fn native_thread(
     }
     parts.extend(["native-thread", native_thread_id]);
     join(prefix, &parts)
-}
-
-#[must_use]
-pub fn thread_from_provider_thread(
-    driver: &ProviderDriverKind,
-    provider_instance_id: Option<&ProviderInstanceId>,
-    native_thread_id: &str,
-) -> ThreadId {
-    id!(
-        ThreadId,
-        native_thread("thread", driver, provider_instance_id, native_thread_id)
-    )
 }
 
 /// Hashed: agents quote these ids back to tools.
@@ -522,7 +499,7 @@ mod tests {
             "run:thread:thread%3Aa%20b%2F%C3%A7:ordinal:2"
         );
         assert_eq!(
-            thread_from_provider_thread(&driver, Some(&instance), "n'1").as_str(),
+            native_thread("thread", &driver, Some(&instance), "n'1"),
             "thread:provider:codex:provider-instance:codex:native-thread:n'1"
         );
     }

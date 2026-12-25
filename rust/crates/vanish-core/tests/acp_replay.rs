@@ -830,7 +830,6 @@ impl Replay<'_> {
                     provider_session_id: read(&args["providerSessionId"], "providerSessionId")?,
                     model_selection: read(&args["modelSelection"], "modelSelection")?,
                     runtime_policy: read(&args["runtimePolicy"], "runtimePolicy")?,
-                    title: None,
                     provider_thread: match known {
                         Some(thread) => read(thread, "providerThread")?,
                         None => None,
@@ -1484,7 +1483,6 @@ async fn play(rows: &[Value], scene: &str) -> Result<Vec<Value>, String> {
         provider_session_id: read(&args("openSession")["providerSessionId"], "session")?,
         model_selection: read(&selection, "modelSelection")?,
         runtime_policy: read(&args("openSession")["runtimePolicy"], "runtimePolicy")?,
-        title: None,
         provider_thread: None,
         resume_from_session: None,
         initial_native_thread_id: None,

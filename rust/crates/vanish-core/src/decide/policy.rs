@@ -15,7 +15,7 @@ use vanish_contracts::{
 
 use super::Decision;
 use crate::model::{
-    EffectStatus, Error, ModeKind, PolicyInput, ResolveRuntimePolicy, RuntimePolicy, SettingsSource,
+    EffectStatus, Error, ModeKind, PolicyInput, ResolveRuntimePolicy, RuntimePolicy,
 };
 use crate::store::reads;
 
@@ -35,22 +35,15 @@ pub trait PolicyHost: Send + Sync {
     ) -> (Option<Value>, BTreeMap<String, Redacted<String>>);
 }
 
+#[derive(Default)]
 pub struct LiveRuntimePolicy {
-    #[expect(
-        dead_code,
-        reason = "the managed mode limit is gone; callers still pass them"
-    )]
-    settings: Arc<dyn SettingsSource>,
     host: Option<Arc<dyn PolicyHost>>,
 }
 
 impl LiveRuntimePolicy {
     #[must_use]
-    pub fn new(settings: Arc<dyn SettingsSource>) -> Self {
-        Self {
-            settings,
-            host: None,
-        }
+    pub fn new() -> Self {
+        Self::default()
     }
 
     #[must_use]

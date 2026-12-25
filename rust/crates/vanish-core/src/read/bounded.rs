@@ -218,7 +218,6 @@ pub(crate) fn bound(
                 p: oldest.position,
                 o: (oldest.visibility == Shown::Local)
                     .then(|| any_item!(&oldest.item, i => i.ordinal)),
-                inclusive: false,
             }
             .encode()?,
         ),

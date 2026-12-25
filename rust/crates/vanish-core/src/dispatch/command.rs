@@ -370,7 +370,7 @@ impl Dispatcher {
             return Ok(());
         }
         let started = async {
-            self.requeue_locked(&message.thread_id, None).await?;
+            self.requeue_locked(&message.thread_id).await?;
             let why = StartQueued {
                 latest_run_ended: true,
                 ..StartQueued::default()
@@ -640,7 +640,7 @@ impl Dispatcher {
                 ..StartQueued::default()
             };
             let started = async {
-                self.requeue_locked(thread_id, None).await?;
+                self.requeue_locked(thread_id).await?;
                 self.start_queued_locked(thread_id, why).await
             };
             if let Err(error) = started.await {

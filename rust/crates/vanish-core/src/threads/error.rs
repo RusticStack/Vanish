@@ -75,27 +75,6 @@ pub enum ThreadError {
     Core(#[from] Error),
 }
 
-impl ThreadError {
-    /// Today's `_tag`.
-    #[must_use]
-    pub fn tag(&self) -> &'static str {
-        match self {
-            Self::NotFound { .. } => "ThreadManagementThreadNotFoundError",
-            Self::RunNotFound { .. } => "ThreadManagementRunNotFoundError",
-            Self::Archived { .. } => "ThreadManagementThreadArchivedError",
-            Self::NoSteerableRun { .. } => "ThreadManagementNoSteerableRunError",
-            Self::OutputRejected { .. } => "ThreadManagementRunOutputRejectedError",
-            Self::NotInterruptible { .. } => "ThreadManagementThreadNotInterruptibleError",
-            Self::NoDurableRun { .. } => "ThreadManagementDurableRunProjectionError",
-            Self::WorktreeRestore { .. } => "ThreadManagementWorktreeRestoreError",
-            Self::InstanceDisabled { .. } => "ThreadManagementProviderInstanceDisabledError",
-            Self::BackgroundWait { .. } => "ThreadManagementBackgroundWaitError",
-            Self::StopWorkflow { .. } => "OrchestrationV2StopWorkflowError",
-            Self::Core(error) => error.tag(),
-        }
-    }
-}
-
 fn not_found(thread_id: &ThreadId, project_id: Option<&ProjectId>) -> String {
     match project_id {
         Some(project_id) => format!("Thread {thread_id} was not found in project {project_id}."),

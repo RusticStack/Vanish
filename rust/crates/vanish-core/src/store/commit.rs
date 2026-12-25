@@ -119,31 +119,11 @@ fn holds(conn: &Connection, guard: Guard) -> Result<bool, Error> {
             run_id,
             active_attempt_id,
             expected_status,
-            unless_interrupt_requested,
-        } => {
-            let current = reads::run(conn, &run_id)?.is_some_and(|run| {
-                run.thread_id == thread_id
-                    && run.status == expected_status
-                    && run.active_attempt_id.as_ref() == Some(&active_attempt_id)
-            });
-            if !current {
-                return Ok(false);
-            }
-            match unless_interrupt_requested {
-                Some((request_id, result_id)) => {
-                    let stored = |id: &vanish_contracts::TurnItemId| -> Result<bool, Error> {
-                        Ok(conn
-                            .prepare_cached(
-                                "SELECT EXISTS (SELECT 1 FROM items
-                                   WHERE id = ?1 AND thread_id = ?2)",
-                            )?
-                            .query_row([id.as_str(), thread_id.as_str()], |row| row.get(0))?)
-                    };
-                    !(stored(&request_id)? && !stored(&result_id)?)
-                }
-                None => true,
-            }
-        }
+        } => reads::run(conn, &run_id)?.is_some_and(|run| {
+            run.thread_id == thread_id
+                && run.status == expected_status
+                && run.active_attempt_id.as_ref() == Some(&active_attempt_id)
+        }),
         Guard::ProviderThreadOwner {
             provider_thread_id,
             run_id,
@@ -160,45 +140,6 @@ fn holds(conn: &Connection, guard: Guard) -> Result<bool, Error> {
                         && run.active_attempt_id.as_ref() == Some(&active_attempt_id)
                 })
         }
-        Guard::ProviderThreadUnchanged(expected) => {
-            reads::provider_thread(conn, &expected.id)?.as_ref() == Some(&*expected)
-        }
-        Guard::TurnItemUnchanged(expected) => {
-            let id = rows::item_columns(&expected).id.to_owned();
-            let stored = rows::text(conn, "SELECT body FROM items WHERE id = ?1", [id])?;
-            stored == Some(rows::encode("turn item", &*expected)?)
-        }
-        Guard::SubagentUnchanged(expected) => {
-            reads::subagent(conn, &expected.id)?.as_ref() == Some(&*expected)
-        }
-        Guard::NativeThreadUnowned {
-            driver,
-            provider_instance_id,
-            app_thread_id,
-            native_thread_ref,
-        } => {
-            let Some(native_id) = native_thread_ref.and_then(|native| native.native_id) else {
-                return Ok(true);
-            };
-            let owned: bool = conn
-                .prepare_cached(
-                    "SELECT EXISTS (SELECT 1 FROM records
-                       WHERE native_id = ?1 AND kind = 'provider_thread' AND thread_id IS NOT ?2
-                         AND json_extract(body, '$.driver') = ?3
-                         AND json_extract(body, '$.providerInstanceId') = ?4)",
-                )?
-                .query_row(
-                    [
-                        native_id.as_str(),
-                        app_thread_id.as_ref().map_or("", |id| id.as_str()),
-                        driver.as_str(),
-                        provider_instance_id.as_str(),
-                    ],
-                    |row| row.get(0),
-                )?;
-            !owned
-        }
-        Guard::Holds(condition) => condition(conn)?,
     })
 }
 
@@ -210,7 +151,7 @@ impl Tx<'_> {
         now: DateTimeUtc,
     ) -> Result<(), Error> {
         let counts = apply::apply(self.conn, &stored)?;
-        crate::read::apply_derived(self.conn, &stored, &counts, now)?;
+        crate::read::apply_derived(self.conn, &stored, &counts)?;
         if crate::streams::attention::record(self.conn, &stored, now)? {
             self.signals.publication.attention = true;
         }
@@ -273,7 +214,7 @@ impl Tx<'_> {
         }
         let mut events = plan.events;
         if let Some(run_id) = &plan.delegated_completion_only_run_id {
-            apply::delegated_completion_only(self.conn, &mut events, Some(run_id))?;
+            apply::delegated_completion_only(self.conn, &mut events, run_id)?;
         }
         apply::normalize(self.conn, &mut events, None, None, false)?;
         let stored = append(self.conn, Some(&command_id), events)?;
@@ -427,21 +368,6 @@ impl Tx<'_> {
             }
         }
         let mut events = write.events;
-        if write.skip_unchanged_node
-            && let [DomainEvent::NodeUpdated(event)] = events.as_slice()
-        {
-            let stored = rows::text(
-                self.conn,
-                "SELECT body FROM records WHERE id = ?1 AND kind = 'node'",
-                [event.payload.id.as_str()],
-            )?;
-            if stored == Some(rows::encode("node", &event.payload)?) {
-                return Ok(Some(Vec::new()));
-            }
-        }
-        if write.delegated_completion_only {
-            apply::delegated_completion_only(self.conn, &mut events, None)?;
-        }
         if write.guard_pending_request_cancellations {
             apply::guard_request_cancellations(self.conn, &mut events)?;
         }

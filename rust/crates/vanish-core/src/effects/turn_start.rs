@@ -141,7 +141,6 @@ impl Effects {
             run_id: run_id.clone(),
             active_attempt_id: attempt_id.clone(),
             expected_status: record(Value::from(status))?,
-            unless_interrupt_requested: None,
         };
         self.inner.sessions.barrier(thread_id).await;
         let write = Write {
@@ -906,7 +905,6 @@ impl Effects {
             provider_session_id: start.session_id.clone(),
             model_selection: loaded.run.model_selection.clone(),
             runtime_policy: start.policy.clone(),
-            title: Some(thread.title.clone()),
             provider_thread: provider_thread.map(Box::new),
             resume_from_session: loaded.session.clone().map(Box::new),
             initial_native_thread_id,

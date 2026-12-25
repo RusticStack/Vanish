@@ -31,7 +31,7 @@ const MAX_TURN_STARTS: usize = 152;
 #[derive(Clone, Copy)]
 pub(crate) struct Limits {
     pub row_limit: usize,
-    pub user_turns: Option<usize>,
+    pub user_turns: usize,
     /// Leave out messages that no loaded row or live run refers to.
     pub prune_messages: bool,
 }
@@ -189,11 +189,8 @@ fn boundary(
     conn: &Connection,
     thread_id: &ThreadId,
     eligible: &Eligible<'_>,
-    user_turns: Option<usize>,
+    user_turns: usize,
 ) -> Result<(u64, Option<u64>), Error> {
-    let Some(user_turns) = user_turns else {
-        return Ok((0, None));
-    };
     let wanted = user_turns + 2;
     // Turn starts, newest first: messages that begin a turn, and notifications that woke a run.
     let mut starts: Vec<(u64, bool)> = Vec::new();
@@ -1130,22 +1127,18 @@ fn with_history(
     }
     let user_turns = local.iter().filter(|row| is_user_turn(&row.item)).count();
     // A page full of the fork's own rows reads no ancestor: its turns, or one long run of work.
-    if limits.user_turns.is_some() {
-        let own: i64 = conn
-            .prepare_cached(
-                "SELECT COUNT(*) FROM (SELECT 1 FROM items WHERE thread_id = ?1 LIMIT ?2)",
-            )?
-            .query_row(
-                params![
-                    thread.id.as_str(),
-                    i64::try_from(limits.row_limit).unwrap_or(i64::MAX)
-                ],
-                |row| row.get(0),
-            )?;
-        let full = limits.row_limit > 0 && usize::try_from(own).unwrap_or(0) >= limits.row_limit;
-        if (user_turns == 0 && full) || (user_turns > 0 && local.len() > TURN_ITEMS) {
-            return Ok(local);
-        }
+    let own: i64 = conn
+        .prepare_cached("SELECT COUNT(*) FROM (SELECT 1 FROM items WHERE thread_id = ?1 LIMIT ?2)")?
+        .query_row(
+            params![
+                thread.id.as_str(),
+                i64::try_from(limits.row_limit).unwrap_or(i64::MAX)
+            ],
+            |row| row.get(0),
+        )?;
+    let full = limits.row_limit > 0 && usize::try_from(own).unwrap_or(0) >= limits.row_limit;
+    if (user_turns == 0 && full) || (user_turns > 0 && local.len() > TURN_ITEMS) {
+        return Ok(local);
     }
     let Some(source) = reads::thread(conn, &fork.thread_id)? else {
         return Ok(local);
@@ -1155,8 +1148,7 @@ fn with_history(
         Some(cut) => {
             let limits = Limits {
                 // The source may hold one long turn; together with ours it must fill a page.
-                row_limit: if limits.user_turns.is_some() && limits.row_limit > 0 && user_turns > 0
-                {
+                row_limit: if limits.row_limit > 0 && user_turns > 0 {
                     limits
                         .row_limit
                         .max(TURN_PAGE_ROWS.saturating_sub(local.len()))

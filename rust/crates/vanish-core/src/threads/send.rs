@@ -9,10 +9,10 @@ use vanish_contracts::{
     OrchestrationV2CommandMessageDispatchDispatchModeRestartActive as RestartActive,
     OrchestrationV2CommandMessageDispatchDispatchModeStartImmediately as StartImmediately,
     OrchestrationV2CommandMessageDispatchDispatchModeSteerActive as SteerActive,
-    OrchestrationV2CommandQueuedMessagePromoteToSteer, OrchestrationV2ConversationMessage,
-    OrchestrationV2CreationSource, OrchestrationV2LinkedSender, OrchestrationV2ProviderTurn,
-    OrchestrationV2ProviderTurnStatus, OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus,
-    OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus, OrchestrationV2TurnItemUserMessage,
+    OrchestrationV2CommandQueuedMessagePromoteToSteer, OrchestrationV2CreationSource,
+    OrchestrationV2LinkedSender, OrchestrationV2ProviderTurn, OrchestrationV2ProviderTurnStatus,
+    OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus, OrchestrationV2TurnItem,
+    OrchestrationV2TurnItemStatus, OrchestrationV2TurnItemUserMessage,
     OrchestrationV2UserMessageInputIntent as InputIntent, RunId, ScheduledTaskId, ThreadId, lit,
 };
 use vanish_db::rusqlite::Connection;
@@ -66,25 +66,11 @@ pub enum Delivery {
     Restarted,
 }
 
-impl Delivery {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Started => "started",
-            Self::Queued => "queued",
-            Self::Steered => "steered",
-            Self::Restarted => "restarted",
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct Sent {
     pub dispatch: DispatchResult,
-    pub message: OrchestrationV2ConversationMessage,
     /// The run that carries the message.
     pub run: OrchestrationV2Run,
-    pub turn_item: Option<Box<OrchestrationV2TurnItemUserMessage>>,
     pub delivery: Delivery,
     /// For a steer: whether the provider has read it.
     pub read: Option<bool>,
@@ -148,17 +134,15 @@ fn joinable_run(
 }
 
 type SentRecords = (
-    Option<OrchestrationV2ConversationMessage>,
     Option<OrchestrationV2Run>,
     Option<Box<OrchestrationV2TurnItemUserMessage>>,
 );
 
 fn sent_records(conn: &Connection, message_id: &MessageId) -> Result<SentRecords, Error> {
     let view = View::new(conn);
-    let message = view.message(message_id)?;
-    let run = match message
-        .as_ref()
-        .and_then(|message| Some((message.thread_id.clone(), message.run_id.clone()?)))
+    let run = match view
+        .message(message_id)?
+        .and_then(|message| Some((message.thread_id, message.run_id?)))
     {
         Some((thread_id, run_id)) => view.run(&thread_id, &run_id)?,
         None => None,
@@ -167,7 +151,7 @@ fn sent_records(conn: &Connection, message_id: &MessageId) -> Result<SentRecords
         Some(OrchestrationV2TurnItem::UserMessage(item)) => Some(item),
         _ => None,
     };
-    Ok((message, run, item))
+    Ok((run, item))
 }
 
 impl Threads {
@@ -347,7 +331,7 @@ impl Threads {
             )))
             .await?;
         let id = message_id.clone();
-        let (message, run, turn_item) = self
+        let (run, turn_item) = self
             .env
             .store
             .read(move |conn| sent_records(conn, &id))
@@ -356,7 +340,6 @@ impl Threads {
             thread_id: thread_id.clone(),
             message_id: message_id.clone(),
         };
-        let message = message.ok_or_else(missing)?;
         let run = run.ok_or_else(missing)?;
         if turn_item.is_none() && run.status != RunStatus::Queued {
             return Err(missing());
@@ -375,9 +358,7 @@ impl Threads {
             });
         Ok(Sent {
             dispatch,
-            message,
             run,
-            turn_item,
             delivery,
             read,
         })

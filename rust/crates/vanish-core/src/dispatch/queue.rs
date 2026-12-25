@@ -77,7 +77,6 @@ impl Dispatcher {
             queued_run_id: why.queued_run_id.clone(),
             latest_run_ended: why.latest_run_ended,
             user_started: why.user_started,
-            ..QueueStart::default()
         };
         match self.run_queue(thread_id, why, start).await {
             Ok(()) => Ok(()),
@@ -244,20 +243,15 @@ impl Dispatcher {
     /// The store. A steer that cannot be queued again is logged.
     pub async fn requeue_unread_steers(&self, thread_id: &ThreadId) -> Result<(), Error> {
         let _lock = self.lock_thread(thread_id).await;
-        self.requeue_locked(thread_id, None).await
+        self.requeue_locked(thread_id).await
     }
 
-    /// Only those of `run_ids` when given.
-    pub(super) async fn requeue_locked(
-        &self,
-        thread_id: &ThreadId,
-        run_ids: Option<Vec<RunId>>,
-    ) -> Result<(), Error> {
+    pub(super) async fn requeue_locked(&self, thread_id: &ThreadId) -> Result<(), Error> {
         let id = thread_id.clone();
         let unread = self
             .env
             .store
-            .read(move |conn| unread_steers(&View::new(conn), &id, run_ids.as_deref()))
+            .read(move |conn| unread_steers(&View::new(conn), &id))
             .await?;
         if unread.is_empty() {
             return Ok(());
@@ -337,11 +331,7 @@ impl Dispatcher {
     }
 }
 
-fn unread_steers(
-    view: &View<'_>,
-    thread_id: &ThreadId,
-    run_ids: Option<&[RunId]>,
-) -> Result<Vec<Unread>, Error> {
+fn unread_steers(view: &View<'_>, thread_id: &ThreadId) -> Result<Vec<Unread>, Error> {
     let mut found = Vec::new();
     for item in view.open_turn_items(thread_id)? {
         if !is_unread_steer(&item) {
@@ -350,9 +340,6 @@ fn unread_steers(
         let Some(run_id) = item.item_run_id() else {
             continue;
         };
-        if run_ids.is_some_and(|wanted| !wanted.contains(run_id)) {
-            continue;
-        }
         let Some(run) = view.run(thread_id, run_id)? else {
             continue;
         };

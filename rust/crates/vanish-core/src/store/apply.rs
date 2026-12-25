@@ -79,18 +79,18 @@ pub(super) fn guard_request_cancellations(
     Ok(())
 }
 
-/// Each run update changes only the stored run's `delegatedCompletion`: a checkpoint may have
-/// completed the run after the writer read it. With `only`, the others are left as they are.
+/// An update of the run changes only the stored `delegatedCompletion`: a checkpoint may have
+/// completed the run after the writer read it.
 pub(super) fn delegated_completion_only(
     conn: &Connection,
     events: &mut [DomainEvent],
-    only: Option<&RunId>,
+    run_id: &RunId,
 ) -> Result<(), Error> {
     for event in events {
         let DomainEvent::RunUpdated(event) = event else {
             continue;
         };
-        if only.is_some_and(|only| *only != event.payload.id) {
+        if *run_id != event.payload.id {
             continue;
         }
         let stored = reads::run(conn, &event.payload.id)?;
