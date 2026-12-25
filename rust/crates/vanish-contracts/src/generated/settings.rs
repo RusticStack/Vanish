@@ -57,15 +57,6 @@ Custom = "custom",
 }
 
 string_enum! {
-pub enum DefaultAppearancePreference {
-Empty = "",
-Light = "light",
-Dark = "dark",
-System = "system",
-}
-}
-
-string_enum! {
 pub enum IdleCompactionMode {
 OnReturn = "onReturn",
 BeforeCacheExpires = "beforeCacheExpires",
@@ -83,19 +74,13 @@ Paragraph = "paragraph",
 string_enum! {
 pub enum ServerSettingsOperation {
 Normalize = "normalize",
-CheckExists = "check-exists",
 CreateProviderInstance = "create-provider-instance",
 ReadFile = "read-file",
-ReadProviderHistory = "read-provider-history",
-ReadProjectSettings = "read-project-settings",
 ReadSecret = "read-secret",
 RemoveSecret = "remove-secret",
-RemoveStaleSecret = "remove-stale-secret",
 WriteSecret = "write-secret",
 WriteFile = "write-file",
 PrepareDirectory = "prepare-directory",
-WriteManagedSetting = "write-managed-setting",
-UseDisallowedProvider = "use-disallowed-provider",
 }
 }
 
@@ -153,437 +138,7 @@ TrackedChanges = "tracked-changes",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerSettingsFullWire {
-    #[serde(default)]
-    pub favorites: Option<Vec<ModelFavorite>>,
-    #[serde(default)]
-    pub provider_model_preferences:
-        Option<IndexMap<ProviderInstanceId, ServerSettingsFullWireProviderModelPreferencesValue>>,
-    #[serde(default)]
-    pub worktree_cleanup: Option<ServerSettingsFullWireWorktreeCleanup>,
-    #[serde(
-        default = "default_server_settings_full_wire_storage_cleanup",
-        deserialize_with = "de_null_default_storage_cleanup_settings"
-    )]
-    pub storage_cleanup: StorageCleanupSettings,
-    #[serde(default, deserialize_with = "de_string")]
-    pub worktrees_directory: String,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub fast_worktree_checkout: bool,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub delete_old_tool_calls: bool,
-    #[serde(default, deserialize_with = "de_vec_string")]
-    pub previous_worktrees_directories: Vec<String>,
-    #[serde(
-        default = "default_server_settings_full_wire_response_streaming_mode",
-        deserialize_with = "de_null_default_response_streaming_mode"
-    )]
-    pub response_streaming_mode: ResponseStreamingMode,
-    #[serde(
-        default = "default_server_settings_full_wire_enable_provider_update_checks",
-        deserialize_with = "de_null_default_bool_2"
-    )]
-    pub enable_provider_update_checks: bool,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub auto_update_providers: bool,
-    #[serde(
-        default = "default_server_settings_full_wire_enable_provider_update_checks",
-        deserialize_with = "de_null_default_bool_2"
-    )]
-    pub continue_threads_after_server_update: bool,
-    #[serde(
-        default = "default_server_settings_full_wire_enable_provider_update_checks",
-        deserialize_with = "de_null_default_bool_2"
-    )]
-    pub keep_awake_while_agents_work: bool,
-    #[serde(
-        default = "default_server_settings_full_wire_enable_provider_update_checks",
-        deserialize_with = "de_null_default_bool_2"
-    )]
-    pub enable_agent_browser_access: bool,
-    #[serde(
-        default,
-        deserialize_with = "de_null_default_index_map_project_id_bool"
-    )]
-    pub project_agent_browser_access_overrides: IndexMap<ProjectId, bool>,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub default_auto_pull: bool,
-    #[serde(default, deserialize_with = "de_null_default_vec_project_script")]
-    pub default_project_scripts: Vec<ProjectScript>,
-    #[serde(
-        default,
-        deserialize_with = "de_null_default_index_map_project_id_option_vec_project_"
-    )]
-    pub project_script_overrides: IndexMap<ProjectId, Option<Vec<ProjectScript>>>,
-    #[serde(
-        default,
-        deserialize_with = "de_null_default_index_map_project_id_bool"
-    )]
-    pub project_auto_pull_overrides: IndexMap<ProjectId, bool>,
-    #[serde(default)]
-    pub default_model_selection: Option<ModelSelection>,
-    #[serde(default)]
-    pub fallback_model_selection: Option<ModelSelection>,
-    #[serde(
-        default = "default_server_settings_full_wire_default_runtime_mode",
-        deserialize_with = "de_null_default_runtime_mode"
-    )]
-    pub default_runtime_mode: RuntimeMode,
-    #[serde(
-        default,
-        deserialize_with = "de_null_default_index_map_project_id_server_settings_ful"
-    )]
-    pub project_settings_overrides:
-        IndexMap<ProjectId, ServerSettingsFullWireProjectSettingsOverridesValue>,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub project_settings_folded: bool,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub enable_agent_device_access: bool,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub enable_device_support: bool,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub device_onboarding_completed: bool,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub github_star_prompt_dismissed: bool,
-    #[serde(
-        default = "default_server_settings_full_wire_sidebar_auto_settle_after_days",
-        deserialize_with = "de_option_f64",
-        serialize_with = "json::numbers"
-    )]
-    pub sidebar_auto_settle_after_days: Option<f64>,
-    #[serde(
-        default = "default_server_settings_full_wire_compact_idle_threads",
-        deserialize_with = "de_null_default_server_settings_full_wire_compact_idle_t"
-    )]
-    pub compact_idle_threads: ServerSettingsFullWireCompactIdleThreads,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub idle_compaction: Option<IdleCompactionMode>,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub snooze_limited_threads: bool,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub auto_resume_limited_threads: bool,
-    #[serde(
-        default = "default_server_settings_full_wire_snooze_presets",
-        deserialize_with = "de_vec_snooze_preset_setting"
-    )]
-    pub snooze_presets: Vec<SnoozePresetSetting>,
-    #[serde(default, deserialize_with = "de_null_default_vec_string")]
-    pub hidden_thread_tags: Vec<String>,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub hide_tagged_threads: bool,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub thread_groups_enabled: bool,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub workflows_enabled: bool,
-    #[serde(
-        default = "default_server_settings_full_wire_workflow_skipped_runs_kept",
-        deserialize_with = "de_u64"
-    )]
-    pub workflow_skipped_runs_kept: u64,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub prompt_suggestions_enabled: bool,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub background_compaction_enabled: bool,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub mcp_gateway_enabled: bool,
-    #[serde(default, deserialize_with = "de_null_default_vec_string_2")]
-    pub dismissed_mcp_sign_ins: Vec<String>,
-    #[serde(default, deserialize_with = "de_null_default_vec_string_2")]
-    pub disabled_agent_mcp_servers: Vec<String>,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub sidebar_auto_settle_keep_pull_requests: bool,
-    #[serde(
-        default = "default_server_settings_full_wire_enable_provider_update_checks",
-        deserialize_with = "de_null_default_bool_2"
-    )]
-    pub sidebar_auto_settle_on_merge: bool,
-    #[serde(
-        default = "default_server_settings_full_wire_background_activity",
-        deserialize_with = "de_null_default_background_activity_settings"
-    )]
-    pub background_activity: BackgroundActivitySettings,
-    #[serde(
-        default = "default_server_settings_full_wire_automatic_git_fetch_interval",
-        deserialize_with = "de_null_default_duration_millis"
-    )]
-    pub automatic_git_fetch_interval: DurationMillis,
-    #[serde(
-        default = "default_server_settings_full_wire_provider_health_refresh_interval",
-        deserialize_with = "de_null_default_duration_millis_2"
-    )]
-    pub provider_health_refresh_interval: DurationMillis,
-    #[serde(
-        default = "default_server_settings_full_wire_background_activity_profile",
-        deserialize_with = "de_null_default_background_activity_profile"
-    )]
-    pub background_activity_profile: BackgroundActivityProfile,
-    #[serde(default, deserialize_with = "de_string_2")]
-    pub default_theme: String,
-    #[serde(default, deserialize_with = "de_string_2")]
-    pub default_theme_set_at: String,
-    #[serde(
-        default = "default_server_settings_full_wire_default_appearance",
-        deserialize_with = "de_null_default_default_appearance_preference"
-    )]
-    pub default_appearance: DefaultAppearancePreference,
-    #[serde(default, deserialize_with = "de_string_2")]
-    pub default_appearance_set_at: String,
-    #[serde(
-        default,
-        deserialize_with = "de_lenient_option_environment_machine_kind"
-    )]
-    pub environment_icon: Option<EnvironmentMachineKind>,
-    #[serde(default, deserialize_with = "de_string_3")]
-    pub environment_name: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_lenient_option_thread_env_mode"
-    )]
-    pub default_thread_env_mode: Option<ThreadEnvMode>,
-    #[serde(
-        default = "default_server_settings_full_wire_enable_provider_update_checks",
-        deserialize_with = "de_null_default_bool_2"
-    )]
-    pub new_worktrees_start_from_origin: bool,
-    #[serde(default, deserialize_with = "de_lenient_option_worktree_submodules")]
-    pub worktree_submodules: Option<WorktreeSubmodules>,
-    #[serde(default, deserialize_with = "de_string")]
-    pub add_project_base_directory: String,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub ghq_clone_layout: bool,
-    #[serde(
-        default = "default_server_settings_full_wire_text_generation_model_selection",
-        deserialize_with = "de_null_default_model_selection"
-    )]
-    pub text_generation_model_selection: ModelSelection,
-    #[serde(default, deserialize_with = "de_string")]
-    pub thread_title_instructions: String,
-    #[serde(
-        default = "default_server_settings_full_wire_branch_naming_mode",
-        deserialize_with = "de_null_default_branch_naming_mode"
-    )]
-    pub branch_naming_mode: BranchNamingMode,
-    #[serde(
-        default = "default_server_settings_full_wire_branch_name_prefix",
-        deserialize_with = "de_string_4"
-    )]
-    pub branch_name_prefix: String,
-    #[serde(default, deserialize_with = "de_string")]
-    pub branch_name_instructions: String,
-    #[serde(
-        default = "default_server_settings_full_wire_source_control_writing_style",
-        deserialize_with = "de_null_default_source_control_writing_style_settings"
-    )]
-    pub source_control_writing_style: SourceControlWritingStyleSettings,
-    #[serde(default)]
-    pub source_control_writer_model_selection: Option<ModelSelection>,
-    #[serde(
-        default,
-        deserialize_with = "de_null_default_index_map_provider_instance_id_provider_"
-    )]
-    pub provider_instances: IndexMap<ProviderInstanceId, ProviderInstanceConfig>,
-    #[serde(
-        default = "default_server_settings_full_wire_observability",
-        deserialize_with = "de_null_default_observability_settings"
-    )]
-    pub observability: ObservabilitySettings,
-    #[serde(
-        default,
-        deserialize_with = "de_null_default_index_map_string_index_map_string_value"
-    )]
-    pub source_control_hosts: IndexMap<String, IndexMap<String, Value>>,
-    #[serde(default, deserialize_with = "de_null_default_index_map_string_bool")]
-    pub offered_source_control_providers: IndexMap<String, bool>,
-    #[serde(
-        default,
-        deserialize_with = "de_null_default_index_map_provider_instance_id_text_gene"
-    )]
-    pub text_generators: IndexMap<ProviderInstanceId, TextGeneratorConfig>,
-    #[serde(
-        default = "default_server_settings_full_wire_usage_history_retention_days",
-        deserialize_with = "de_null_default_server_settings_full_wire_usage_history_"
-    )]
-    pub usage_history_retention_days: ServerSettingsFullWireUsageHistoryRetentionDays,
-    #[serde(
-        default,
-        deserialize_with = "de_index_map_string_usage_model_price_overr"
-    )]
-    pub usage_price_overrides: IndexMap<String, UsageModelPriceOverride>,
-    #[serde(default, deserialize_with = "de_index_map_string_string")]
-    pub usage_model_aliases: IndexMap<String, String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_lenient_option_usage_model_filter"
-    )]
-    pub usage_model_filter: Option<UsageModelFilter>,
-    #[serde(default, deserialize_with = "de_index_map_string_mcp_server_config")]
-    pub mcp_servers: IndexMap<String, McpServerConfig>,
-    #[serde(
-        default,
-        deserialize_with = "de_null_default_vec_codex_mcp_tool_approval"
-    )]
-    pub codex_mcp_tool_approvals: Vec<CodexMcpToolApproval>,
-    #[serde(default, deserialize_with = "de_vec_string_2")]
-    pub disabled_skills: Vec<String>,
-}
-impl Default for ServerSettingsFullWire {
-    fn default() -> Self {
-        Self {
-            favorites: None,
-            provider_model_preferences: None,
-            worktree_cleanup: None,
-            storage_cleanup: StorageCleanupSettings {
-                worktree_keep_when: WorktreeKeepWhen::UncommittedChanges,
-                worktree_after_days: None,
-                worktree_settled_after_days: None,
-                worktree_on_merge: false,
-                worktree_on_delete: false,
-                worktree_unchanged: false,
-                browser_artifacts_after_days: None,
-                logs_after_days: None,
-            },
-            worktrees_directory: String::new(),
-            fast_worktree_checkout: false,
-            delete_old_tool_calls: false,
-            previous_worktrees_directories: Vec::new(),
-            response_streaming_mode: ResponseStreamingMode::Paragraph,
-            enable_provider_update_checks: true,
-            auto_update_providers: false,
-            continue_threads_after_server_update: true,
-            keep_awake_while_agents_work: true,
-            enable_agent_browser_access: true,
-            project_agent_browser_access_overrides: IndexMap::new(),
-            default_auto_pull: false,
-            default_project_scripts: Vec::new(),
-            project_script_overrides: IndexMap::new(),
-            project_auto_pull_overrides: IndexMap::new(),
-            default_model_selection: None,
-            fallback_model_selection: None,
-            default_runtime_mode: RuntimeMode::FullAccess,
-            project_settings_overrides: IndexMap::new(),
-            project_settings_folded: false,
-            enable_agent_device_access: false,
-            enable_device_support: false,
-            device_onboarding_completed: false,
-            github_star_prompt_dismissed: false,
-            sidebar_auto_settle_after_days: Some(7.0),
-            compact_idle_threads: ServerSettingsFullWireCompactIdleThreads::Flag(false),
-            idle_compaction: None,
-            snooze_limited_threads: false,
-            auto_resume_limited_threads: false,
-            snooze_presets: vec![
-                SnoozePresetSetting::After(SnoozePresetSettingAfter {
-                    kind: lit::After,
-                    minutes: 60,
-                }),
-                SnoozePresetSetting::After(SnoozePresetSettingAfter {
-                    kind: lit::After,
-                    minutes: 180,
-                }),
-                SnoozePresetSetting::At(SnoozePresetSettingAt {
-                    kind: lit::At,
-                    day: SnoozePresetDay::Today,
-                    time: "18:00".to_owned(),
-                }),
-                SnoozePresetSetting::At(SnoozePresetSettingAt {
-                    kind: lit::At,
-                    day: SnoozePresetDay::Tomorrow,
-                    time: "09:00".to_owned(),
-                }),
-                SnoozePresetSetting::At(SnoozePresetSettingAt {
-                    kind: lit::At,
-                    day: SnoozePresetDay::Monday,
-                    time: "09:00".to_owned(),
-                }),
-            ],
-            hidden_thread_tags: Vec::new(),
-            hide_tagged_threads: false,
-            thread_groups_enabled: false,
-            workflows_enabled: false,
-            workflow_skipped_runs_kept: 500,
-            prompt_suggestions_enabled: false,
-            background_compaction_enabled: false,
-            mcp_gateway_enabled: false,
-            dismissed_mcp_sign_ins: Vec::new(),
-            disabled_agent_mcp_servers: Vec::new(),
-            sidebar_auto_settle_keep_pull_requests: false,
-            sidebar_auto_settle_on_merge: true,
-            background_activity: BackgroundActivitySettings {
-                schema_version: lit::N1,
-                profile: BackgroundActivityProfileSelection::Balanced,
-                base_profile: None,
-                overrides: BackgroundActivityOverrides {
-                    automatic_git_fetch_interval: None,
-                    provider_health_refresh_interval: None,
-                    host_power_monitor_active_interval: None,
-                    host_power_monitor_idle_interval: None,
-                    pause_when_host_locked: None,
-                    pause_when_host_low_power: None,
-                    pause_when_client_low_power: None,
-                    pause_when_on_battery: None,
-                },
-            },
-            automatic_git_fetch_interval: DurationMillis::from_millis(30000.0),
-            provider_health_refresh_interval: DurationMillis::from_millis(300000.0),
-            background_activity_profile: BackgroundActivityProfile::Balanced,
-            default_theme: String::new(),
-            default_theme_set_at: String::new(),
-            default_appearance: DefaultAppearancePreference::Empty,
-            default_appearance_set_at: String::new(),
-            environment_icon: None,
-            environment_name: String::new(),
-            default_thread_env_mode: None,
-            new_worktrees_start_from_origin: true,
-            worktree_submodules: None,
-            add_project_base_directory: String::new(),
-            ghq_clone_layout: false,
-            text_generation_model_selection: ModelSelection {
-                instance_id: ProviderInstanceId::trusted("codex"),
-                model: "gpt-6-luna".to_owned(),
-                options: Some(ProviderOptionSelections(vec![ProviderOptionSelection {
-                    id: "reasoningEffort".to_owned(),
-                    value: ProviderOptionSelectionValue::Text("low".to_owned()),
-                }])),
-            },
-            thread_title_instructions: String::new(),
-            branch_naming_mode: BranchNamingMode::Static,
-            branch_name_prefix: "vanish".to_owned(),
-            branch_name_instructions: String::new(),
-            source_control_writing_style: SourceControlWritingStyleSettings {
-                mode: SourceControlWritingStyleMode::RepoConventions,
-                custom_instructions: String::new(),
-                follow_change_request_templates: true,
-            },
-            source_control_writer_model_selection: None,
-            provider_instances: IndexMap::new(),
-            observability: ObservabilitySettings {
-                otlp_traces_url: String::new(),
-                otlp_metrics_url: String::new(),
-                otlp_logs_url: String::new(),
-            },
-            source_control_hosts: IndexMap::new(),
-            offered_source_control_providers: IndexMap::new(),
-            text_generators: IndexMap::new(),
-            usage_history_retention_days: ServerSettingsFullWireUsageHistoryRetentionDays::Number(
-                92,
-            ),
-            usage_price_overrides: IndexMap::new(),
-            usage_model_aliases: IndexMap::new(),
-            usage_model_filter: None,
-            mcp_servers: IndexMap::new(),
-            codex_mcp_tool_approvals: Vec::new(),
-            disabled_skills: Vec::new(),
-        }
-    }
-}
+pub type ServerSettingsFullWire = ServerSettings;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
@@ -873,13 +428,6 @@ pub struct ProjectProviderInstanceOverride {
     pub enabled: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum ServerSettingsFullWireCompactIdleThreads {
-    Flag(bool),
-    IdleCompactionMode(IdleCompactionMode),
-}
-
 tagged_union! {
 pub enum SnoozePresetSetting: "kind" {
 After(SnoozePresetSettingAfter) = Some("after"),
@@ -1000,17 +548,6 @@ pub struct BackgroundActivityOverrides {
         deserialize_with = "de::some"
     )]
     pub pause_when_on_battery: Option<bool>,
-}
-
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ObservabilitySettings {
-    #[serde(default, deserialize_with = "de_string")]
-    pub otlp_traces_url: String,
-    #[serde(default, deserialize_with = "de_string")]
-    pub otlp_metrics_url: String,
-    #[serde(default, deserialize_with = "de_string")]
-    pub otlp_logs_url: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -1212,12 +749,6 @@ pub struct ClientServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub migrate_model_preferences: Option<ClientServerSettingsPatchMigrateModelPreferences>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub worktree_cleanup: Option<Option<ClientServerSettingsPatchWorktreeCleanup>>,
     #[serde(
         default,
@@ -1231,12 +762,6 @@ pub struct ClientServerSettingsPatch {
         deserialize_with = "de_option_string"
     )]
     pub worktrees_directory: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub fast_worktree_checkout: Option<bool>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -1284,12 +809,6 @@ pub struct ClientServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub project_agent_browser_access_overrides: Option<IndexMap<ProjectId, Option<bool>>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub default_auto_pull: Option<bool>,
     #[serde(
         default,
@@ -1302,18 +821,6 @@ pub struct ClientServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub project_script_overrides: Option<IndexMap<ProjectId, Option<Vec<ProjectScript>>>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub project_auto_pull_overrides: Option<IndexMap<ProjectId, Option<bool>>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub default_model_selection: Option<Option<ModelSelection>>,
     #[serde(
         default,
@@ -1321,12 +828,6 @@ pub struct ClientServerSettingsPatch {
         deserialize_with = "de::some"
     )]
     pub default_runtime_mode: Option<RuntimeMode>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub fallback_model_selection: Option<Option<ModelSelection>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -1349,28 +850,10 @@ pub struct ClientServerSettingsPatch {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub device_onboarding_completed: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub github_star_prompt_dismissed: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
         deserialize_with = "de_option_option_f64",
         serialize_with = "json::numbers"
     )]
     pub sidebar_auto_settle_after_days: Option<Option<f64>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub compact_idle_threads: Option<ServerSettingsFullWireCompactIdleThreads>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -1484,24 +967,6 @@ pub struct ClientServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub automatic_git_fetch_interval: Option<DurationMillis>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub provider_health_refresh_interval: Option<DurationMillis>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub background_activity_profile: Option<BackgroundActivityProfile>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub environment_icon: Option<Option<EnvironmentMachineKind>>,
     #[serde(
         default,
@@ -1587,24 +1052,6 @@ pub struct ClientServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub observability: Option<ClientServerSettingsPatchObservability>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub source_control_hosts: Option<IndexMap<String, IndexMap<String, Value>>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub offered_source_control_providers: Option<IndexMap<String, bool>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub provider_instances: Option<IndexMap<ProviderInstanceId, ProviderInstanceConfig>>,
     #[serde(
         default,
@@ -1675,24 +1122,6 @@ pub struct ClientServerSettingsPatchSetProviderModelOrder {
     pub provider: ProviderInstanceId,
     #[serde(deserialize_with = "de_vec_string_3")]
     pub model_order: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ClientServerSettingsPatchMigrateModelPreferences {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub favorites: Option<Vec<ModelFavorite>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub provider_model_preferences:
-        Option<IndexMap<ProviderInstanceId, ServerSettingsFullWireProviderModelPreferencesValue>>,
 }
 
 tagged_union! {
@@ -1890,29 +1319,6 @@ pub struct ClientServerSettingsPatchSourceControlWritingStyle {
     pub follow_change_request_templates: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ClientServerSettingsPatchObservability {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub otlp_traces_url: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub otlp_metrics_url: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub otlp_logs_url: Option<String>,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ClientServerSettingsPatchTextGeneratorsValue {
@@ -2018,8 +1424,6 @@ pub struct ServerSettings {
     #[serde(default, deserialize_with = "de_string")]
     pub worktrees_directory: String,
     #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub fast_worktree_checkout: bool,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
     pub delete_old_tool_calls: bool,
     #[serde(default, deserialize_with = "de_vec_string")]
     pub previous_worktrees_directories: Vec<String>,
@@ -2050,29 +1454,12 @@ pub struct ServerSettings {
         deserialize_with = "de_null_default_bool_2"
     )]
     pub enable_agent_browser_access: bool,
-    #[serde(
-        default,
-        deserialize_with = "de_null_default_index_map_project_id_bool"
-    )]
-    pub project_agent_browser_access_overrides: IndexMap<ProjectId, bool>,
     #[serde(default, deserialize_with = "de_null_default_bool")]
     pub default_auto_pull: bool,
     #[serde(default, deserialize_with = "de_null_default_vec_project_script")]
     pub default_project_scripts: Vec<ProjectScript>,
-    #[serde(
-        default,
-        deserialize_with = "de_null_default_index_map_project_id_option_vec_project_"
-    )]
-    pub project_script_overrides: IndexMap<ProjectId, Option<Vec<ProjectScript>>>,
-    #[serde(
-        default,
-        deserialize_with = "de_null_default_index_map_project_id_bool"
-    )]
-    pub project_auto_pull_overrides: IndexMap<ProjectId, bool>,
     #[serde(default)]
     pub default_model_selection: Option<ModelSelection>,
-    #[serde(default)]
-    pub fallback_model_selection: Option<ModelSelection>,
     #[serde(
         default = "default_server_settings_full_wire_default_runtime_mode",
         deserialize_with = "de_null_default_runtime_mode"
@@ -2085,26 +1472,15 @@ pub struct ServerSettings {
     pub project_settings_overrides:
         IndexMap<ProjectId, ServerSettingsFullWireProjectSettingsOverridesValue>,
     #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub project_settings_folded: bool,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
     pub enable_agent_device_access: bool,
     #[serde(default, deserialize_with = "de_null_default_bool")]
     pub enable_device_support: bool,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub device_onboarding_completed: bool,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub github_star_prompt_dismissed: bool,
     #[serde(
         default = "default_server_settings_full_wire_sidebar_auto_settle_after_days",
         deserialize_with = "de_option_f64",
         serialize_with = "json::numbers"
     )]
     pub sidebar_auto_settle_after_days: Option<f64>,
-    #[serde(
-        default = "default_server_settings_full_wire_compact_idle_threads",
-        deserialize_with = "de_null_default_server_settings_full_wire_compact_idle_t"
-    )]
-    pub compact_idle_threads: ServerSettingsFullWireCompactIdleThreads,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -2158,32 +1534,6 @@ pub struct ServerSettings {
         deserialize_with = "de_null_default_background_activity_settings"
     )]
     pub background_activity: BackgroundActivitySettings,
-    #[serde(
-        default = "default_server_settings_full_wire_automatic_git_fetch_interval",
-        deserialize_with = "de_null_default_duration_millis"
-    )]
-    pub automatic_git_fetch_interval: DurationMillis,
-    #[serde(
-        default = "default_server_settings_full_wire_provider_health_refresh_interval",
-        deserialize_with = "de_null_default_duration_millis_2"
-    )]
-    pub provider_health_refresh_interval: DurationMillis,
-    #[serde(
-        default = "default_server_settings_full_wire_background_activity_profile",
-        deserialize_with = "de_null_default_background_activity_profile"
-    )]
-    pub background_activity_profile: BackgroundActivityProfile,
-    #[serde(default, deserialize_with = "de_string_2")]
-    pub default_theme: String,
-    #[serde(default, deserialize_with = "de_string_2")]
-    pub default_theme_set_at: String,
-    #[serde(
-        default = "default_server_settings_full_wire_default_appearance",
-        deserialize_with = "de_null_default_default_appearance_preference"
-    )]
-    pub default_appearance: DefaultAppearancePreference,
-    #[serde(default, deserialize_with = "de_string_2")]
-    pub default_appearance_set_at: String,
     #[serde(
         default,
         deserialize_with = "de_lenient_option_environment_machine_kind"
@@ -2240,23 +1590,6 @@ pub struct ServerSettings {
     )]
     pub provider_instances: IndexMap<ProviderInstanceId, ProviderInstanceConfig>,
     #[serde(
-        default = "default_server_settings_full_wire_observability",
-        deserialize_with = "de_null_default_observability_settings"
-    )]
-    pub observability: ObservabilitySettings,
-    #[serde(
-        default,
-        deserialize_with = "de_null_default_index_map_string_index_map_string_value"
-    )]
-    pub source_control_hosts: IndexMap<String, IndexMap<String, Value>>,
-    #[serde(default, deserialize_with = "de_null_default_index_map_string_bool")]
-    pub offered_source_control_providers: IndexMap<String, bool>,
-    #[serde(
-        default,
-        deserialize_with = "de_null_default_index_map_provider_instance_id_text_gene"
-    )]
-    pub text_generators: IndexMap<ProviderInstanceId, TextGeneratorConfig>,
-    #[serde(
         default = "default_server_settings_full_wire_usage_history_retention_days",
         deserialize_with = "de_null_default_server_settings_full_wire_usage_history_"
     )]
@@ -2301,7 +1634,6 @@ impl Default for ServerSettings {
                 logs_after_days: None,
             },
             worktrees_directory: String::new(),
-            fast_worktree_checkout: false,
             delete_old_tool_calls: false,
             previous_worktrees_directories: Vec::new(),
             response_streaming_mode: ResponseStreamingMode::Paragraph,
@@ -2310,22 +1642,14 @@ impl Default for ServerSettings {
             continue_threads_after_server_update: true,
             keep_awake_while_agents_work: true,
             enable_agent_browser_access: true,
-            project_agent_browser_access_overrides: IndexMap::new(),
             default_auto_pull: false,
             default_project_scripts: Vec::new(),
-            project_script_overrides: IndexMap::new(),
-            project_auto_pull_overrides: IndexMap::new(),
             default_model_selection: None,
-            fallback_model_selection: None,
             default_runtime_mode: RuntimeMode::FullAccess,
             project_settings_overrides: IndexMap::new(),
-            project_settings_folded: false,
             enable_agent_device_access: false,
             enable_device_support: false,
-            device_onboarding_completed: false,
-            github_star_prompt_dismissed: false,
             sidebar_auto_settle_after_days: Some(7.0),
-            compact_idle_threads: ServerSettingsFullWireCompactIdleThreads::Flag(false),
             idle_compaction: None,
             snooze_limited_threads: false,
             auto_resume_limited_threads: false,
@@ -2381,13 +1705,6 @@ impl Default for ServerSettings {
                     pause_when_on_battery: None,
                 },
             },
-            automatic_git_fetch_interval: DurationMillis::from_millis(30000.0),
-            provider_health_refresh_interval: DurationMillis::from_millis(300000.0),
-            background_activity_profile: BackgroundActivityProfile::Balanced,
-            default_theme: String::new(),
-            default_theme_set_at: String::new(),
-            default_appearance: DefaultAppearancePreference::Empty,
-            default_appearance_set_at: String::new(),
             environment_icon: None,
             environment_name: String::new(),
             default_thread_env_mode: None,
@@ -2414,14 +1731,6 @@ impl Default for ServerSettings {
             },
             source_control_writer_model_selection: None,
             provider_instances: IndexMap::new(),
-            observability: ObservabilitySettings {
-                otlp_traces_url: String::new(),
-                otlp_metrics_url: String::new(),
-                otlp_logs_url: String::new(),
-            },
-            source_control_hosts: IndexMap::new(),
-            offered_source_control_providers: IndexMap::new(),
-            text_generators: IndexMap::new(),
             usage_history_retention_days: ServerSettingsFullWireUsageHistoryRetentionDays::Number(
                 92,
             ),
@@ -2444,14 +1753,6 @@ pub struct ServerSettingsError {
     pub operation: ServerSettingsOperation,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub environment_variable: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub managed_setting: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub managed_by: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_label: Option<String>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -2511,12 +1812,6 @@ pub struct ServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub migrate_model_preferences: Option<ClientServerSettingsPatchMigrateModelPreferences>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub worktree_cleanup: Option<Option<ClientServerSettingsPatchWorktreeCleanup>>,
     #[serde(
         default,
@@ -2530,12 +1825,6 @@ pub struct ServerSettingsPatch {
         deserialize_with = "de_option_string"
     )]
     pub worktrees_directory: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub fast_worktree_checkout: Option<bool>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -2583,12 +1872,6 @@ pub struct ServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub project_agent_browser_access_overrides: Option<IndexMap<ProjectId, Option<bool>>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub default_auto_pull: Option<bool>,
     #[serde(
         default,
@@ -2601,18 +1884,6 @@ pub struct ServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub project_script_overrides: Option<IndexMap<ProjectId, Option<Vec<ProjectScript>>>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub project_auto_pull_overrides: Option<IndexMap<ProjectId, Option<bool>>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub default_model_selection: Option<Option<ModelSelection>>,
     #[serde(
         default,
@@ -2620,12 +1891,6 @@ pub struct ServerSettingsPatch {
         deserialize_with = "de::some"
     )]
     pub default_runtime_mode: Option<RuntimeMode>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub fallback_model_selection: Option<Option<ModelSelection>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -2648,28 +1913,10 @@ pub struct ServerSettingsPatch {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub device_onboarding_completed: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub github_star_prompt_dismissed: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
         deserialize_with = "de_option_option_f64",
         serialize_with = "json::numbers"
     )]
     pub sidebar_auto_settle_after_days: Option<Option<f64>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub compact_idle_threads: Option<ServerSettingsFullWireCompactIdleThreads>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -2783,48 +2030,6 @@ pub struct ServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub automatic_git_fetch_interval: Option<DurationMillis>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub provider_health_refresh_interval: Option<DurationMillis>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub background_activity_profile: Option<BackgroundActivityProfile>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_4"
-    )]
-    pub default_theme: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_4"
-    )]
-    pub default_theme_set_at: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub default_appearance: Option<DefaultAppearancePreference>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_4"
-    )]
-    pub default_appearance_set_at: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub environment_icon: Option<Option<EnvironmentMachineKind>>,
     #[serde(
         default,
@@ -2905,24 +2110,6 @@ pub struct ServerSettingsPatch {
         deserialize_with = "de::some"
     )]
     pub source_control_writer_model_selection: Option<Option<ModelSelection>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub observability: Option<ClientServerSettingsPatchObservability>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub source_control_hosts: Option<IndexMap<String, IndexMap<String, Value>>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub offered_source_control_providers: Option<IndexMap<String, bool>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -3116,21 +2303,9 @@ fn de_null_default_bool_2<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Er
         .unwrap_or_else(default_server_settings_full_wire_enable_provider_update_checks))
 }
 
-fn de_null_default_index_map_project_id_bool<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<IndexMap<ProjectId, bool>, D::Error> {
-    Ok(Option::deserialize(d)?.unwrap_or_default())
-}
-
 fn de_null_default_vec_project_script<'de, D: Deserializer<'de>>(
     d: D,
 ) -> Result<Vec<ProjectScript>, D::Error> {
-    Ok(Option::deserialize(d)?.unwrap_or_default())
-}
-
-fn de_null_default_index_map_project_id_option_vec_project_<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<IndexMap<ProjectId, Option<Vec<ProjectScript>>>, D::Error> {
     Ok(Option::deserialize(d)?.unwrap_or_default())
 }
 
@@ -3164,18 +2339,6 @@ fn de_option_f64<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Erro
     let mut value = <Option<f64>>::deserialize(d)?;
     check_option_f64(&mut value).map_err(D::Error::custom)?;
     Ok(value)
-}
-
-fn default_server_settings_full_wire_compact_idle_threads()
--> ServerSettingsFullWireCompactIdleThreads {
-    ServerSettingsFullWireCompactIdleThreads::Flag(false)
-}
-
-fn de_null_default_server_settings_full_wire_compact_idle_t<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<ServerSettingsFullWireCompactIdleThreads, D::Error> {
-    Ok(Option::deserialize(d)?
-        .unwrap_or_else(default_server_settings_full_wire_compact_idle_threads))
 }
 
 fn default_server_settings_full_wire_snooze_presets() -> Vec<SnoozePresetSetting> {
@@ -3271,63 +2434,6 @@ fn de_null_default_background_activity_settings<'de, D: Deserializer<'de>>(
         .unwrap_or_else(default_server_settings_full_wire_background_activity))
 }
 
-fn default_server_settings_full_wire_automatic_git_fetch_interval() -> DurationMillis {
-    DurationMillis::from_millis(30000.0)
-}
-
-fn de_null_default_duration_millis<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<DurationMillis, D::Error> {
-    Ok(Option::deserialize(d)?
-        .unwrap_or_else(default_server_settings_full_wire_automatic_git_fetch_interval))
-}
-
-fn default_server_settings_full_wire_provider_health_refresh_interval() -> DurationMillis {
-    DurationMillis::from_millis(300000.0)
-}
-
-fn de_null_default_duration_millis_2<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<DurationMillis, D::Error> {
-    Ok(Option::deserialize(d)?
-        .unwrap_or_else(default_server_settings_full_wire_provider_health_refresh_interval))
-}
-
-fn default_server_settings_full_wire_background_activity_profile() -> BackgroundActivityProfile {
-    BackgroundActivityProfile::Balanced
-}
-
-fn de_null_default_background_activity_profile<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<BackgroundActivityProfile, D::Error> {
-    Ok(Option::deserialize(d)?
-        .unwrap_or_else(default_server_settings_full_wire_background_activity_profile))
-}
-
-fn check_string_2(v: &mut String) -> check::Checked {
-    check::text(v, &[Rule::Max(64)])?;
-    Ok(())
-}
-
-fn de_string_2<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = Option::deserialize(d)?.unwrap_or_default();
-    check_string_2(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn default_server_settings_full_wire_default_appearance() -> DefaultAppearancePreference {
-    DefaultAppearancePreference::Empty
-}
-
-fn de_null_default_default_appearance_preference<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<DefaultAppearancePreference, D::Error> {
-    Ok(
-        Option::deserialize(d)?
-            .unwrap_or_else(default_server_settings_full_wire_default_appearance),
-    )
-}
-
 fn de_lenient_option_environment_machine_kind<'de, D: Deserializer<'de>>(
     d: D,
 ) -> Result<Option<EnvironmentMachineKind>, D::Error> {
@@ -3418,38 +2524,6 @@ fn de_null_default_source_control_writing_style_settings<'de, D: Deserializer<'d
 fn de_null_default_index_map_provider_instance_id_provider_<'de, D: Deserializer<'de>>(
     d: D,
 ) -> Result<IndexMap<ProviderInstanceId, ProviderInstanceConfig>, D::Error> {
-    Ok(Option::deserialize(d)?.unwrap_or_default())
-}
-
-fn default_server_settings_full_wire_observability() -> ObservabilitySettings {
-    ObservabilitySettings {
-        otlp_traces_url: String::new(),
-        otlp_metrics_url: String::new(),
-        otlp_logs_url: String::new(),
-    }
-}
-
-fn de_null_default_observability_settings<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<ObservabilitySettings, D::Error> {
-    Ok(Option::deserialize(d)?.unwrap_or_else(default_server_settings_full_wire_observability))
-}
-
-fn de_null_default_index_map_string_index_map_string_value<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<IndexMap<String, IndexMap<String, Value>>, D::Error> {
-    Ok(Option::deserialize(d)?.unwrap_or_default())
-}
-
-fn de_null_default_index_map_string_bool<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<IndexMap<String, bool>, D::Error> {
-    Ok(Option::deserialize(d)?.unwrap_or_default())
-}
-
-fn de_null_default_index_map_provider_instance_id_text_gene<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<IndexMap<ProviderInstanceId, TextGeneratorConfig>, D::Error> {
     Ok(Option::deserialize(d)?.unwrap_or_default())
 }
 
@@ -4070,19 +3144,6 @@ fn check_string_16(v: &mut String) -> check::Checked {
 fn de_string_16<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let mut value = Option::deserialize(d)?.unwrap_or_default();
     check_string_16(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_string_4(v: &mut Option<String>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::text(x0, &[Rule::Max(64)])?;
-    }
-    Ok(())
-}
-
-fn de_option_string_4<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = de::some(d)?;
-    check_option_string_4(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }
 

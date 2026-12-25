@@ -87,27 +87,8 @@ fn without_references(value: &mut Value) {
     }
 }
 
-/// Names nothing reads any more. Version 0.1.0 wrote all but the last two, as copies of other
-/// settings; those two may hold a secret, which must not reach a client.
-const UNREAD: [&str; 9] = [
-    "automaticGitFetchInterval",
-    "backgroundActivityProfile",
-    "compactIdleThreads",
-    "projectAgentBrowserAccessOverrides",
-    "projectAutoPullOverrides",
-    "projectScriptOverrides",
-    "providerHealthRefreshInterval",
-    "sourceControlHosts",
-    "textGenerators",
-];
-
 /// Rewrites what a person may type into the shapes the contracts read.
 pub(crate) fn read_hand_written(file: &mut Value) {
-    if let Some(file) = file.as_object_mut() {
-        for name in UNREAD {
-            file.shift_remove(name);
-        }
-    }
     without_references(file);
     if let Some(servers) = file.get_mut("mcpServers") {
         for (_, server) in entries(servers) {

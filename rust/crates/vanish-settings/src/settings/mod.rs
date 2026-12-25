@@ -80,10 +80,6 @@ impl Settings {
             settings_path: self.path.display().to_string(),
             operation,
             provider_instance_id: None,
-            environment_variable: None,
-            managed_setting: None,
-            managed_by: None,
-            provider_label: None,
             cause: Some(Value::String(cause.to_string())),
         })
     }

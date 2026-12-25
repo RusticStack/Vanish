@@ -511,8 +511,6 @@ impl Usage {
         let input = ServerUpdateSettingsInput {
             patch,
             provider_instance_mutation: None,
-            sparse_result: None,
-            settings_defaults_digest: None,
         };
         update(ServerKey::new(server), input).await
     }

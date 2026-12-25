@@ -22,10 +22,6 @@ pub(super) async fn clean(
             settings_path: server.paths.settings_path.to_string_lossy().into_owned(),
             operation: ServerSettingsOperation::ReadFile,
             provider_instance_id: None,
-            environment_variable: None,
-            managed_setting: None,
-            managed_by: None,
-            provider_label: None,
             cause: Some(detail.into()),
         })?;
         Ok(StorageCleanupReport::clone(&report))

@@ -93,18 +93,6 @@ pub struct ServerUpdateSettingsInput {
         deserialize_with = "de::some"
     )]
     pub provider_instance_mutation: Option<ProviderInstanceMutation>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub sparse_result: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2"
-    )]
-    pub settings_defaults_digest: Option<String>,
 }
 
 pub type ThreadHandoffOptionsInput = OrchestrationV2GetNativeChildWorkInput;
@@ -351,12 +339,6 @@ fn check_option_string(v: &mut Option<String>) -> check::Checked {
 
 fn de_option_string<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     let mut value = <Option<String>>::deserialize(d)?;
-    check_option_string(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn de_option_string_2<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = de::some(d)?;
     check_option_string(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }

@@ -8,8 +8,7 @@ use std::sync::Arc;
 use serde_json::json;
 use vanish_contracts::{
     ClaudeSettingsIdleCompaction as Own, DateTimeUtc, IdleCompactionMode as Mode,
-    ProviderInstanceId, RunId, ScheduledTaskId, ServerSettings,
-    ServerSettingsFullWireCompactIdleThreads as Older, ThreadId,
+    ProviderInstanceId, RunId, ScheduledTaskId, ServerSettings, ThreadId,
 };
 
 use super::{Reactors, Timer, Waiting};
@@ -152,14 +151,6 @@ fn mode(settings: &ServerSettings, instance_id: &ProviderInstanceId) -> Mode {
         Some(Own::OnReturn) => Mode::OnReturn,
         Some(Own::BeforeCacheExpires) => Mode::BeforeCacheExpires,
         Some(Own::Off) => Mode::Off,
-        Some(Own::Default) | None => {
-            settings
-                .idle_compaction
-                .unwrap_or(match settings.compact_idle_threads {
-                    Older::IdleCompactionMode(mode) => mode,
-                    Older::Flag(true) => Mode::BeforeCacheExpires,
-                    Older::Flag(false) => Mode::OnReturn,
-                })
-        }
+        Some(Own::Default) | None => settings.idle_compaction.unwrap_or(Mode::OnReturn),
     }
 }

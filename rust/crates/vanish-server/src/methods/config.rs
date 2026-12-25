@@ -255,10 +255,6 @@ pub(super) async fn update_settings(
                     settings_path: server.settings.path().display().to_string(),
                     operation: ServerSettingsOperation::Normalize,
                     provider_instance_id: None,
-                    environment_variable: None,
-                    managed_setting: None,
-                    managed_by: None,
-                    provider_label: None,
                     cause: Some(error.to_string().into()),
                 })
             })?;

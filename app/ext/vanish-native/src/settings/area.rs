@@ -56,8 +56,6 @@ pub async fn save(server: ServerKey, patch: ClientServerSettingsPatch) -> Result
     let input = ServerUpdateSettingsInput {
         patch,
         provider_instance_mutation: None,
-        sparse_result: None,
-        settings_defaults_digest: None,
     };
     live::command(|client| client.call::<methods::ServerUpdateSettings>(server, &input)).await?;
     Ok(())
