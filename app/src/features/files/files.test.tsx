@@ -113,7 +113,7 @@ test("a comment longer than the server takes says so and is not sent", async () 
   const app = await start();
   await goTo(app, "src/queue/worker.ts");
   await app.press("3");
-  await app.type("label:Comment on lines L3", "x".repeat(16_001));
+  await app.paste("label:Comment on lines L3", { text: "x".repeat(16_001) });
   await app.waitFor("A comment has at most 16,000 characters. This one has 16,001.");
   await app.keyboard.press("ctrl+enter");
   expect(app.shows("label:Delete comment")).toBe(false);
