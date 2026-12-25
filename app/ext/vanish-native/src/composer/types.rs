@@ -222,9 +222,8 @@ impl From<logic::ModelOption> for ComposerModelOption {
                 logic::OptionKind::Select => ComposerOptionType::Select,
                 logic::OptionKind::Boolean => ComposerOptionType::Boolean,
             },
-            role: option.role.and_then(|role| match role {
-                logic::OptionRole::Reasoning => Some(ComposerOptionRole::Reasoning),
-                logic::OptionRole::Mode => None,
+            role: option.role.map(|role| match role {
+                logic::OptionRole::Reasoning => ComposerOptionRole::Reasoning,
             }),
             choices: choices
                 .map(|choice| ComposerOptionChoice {
@@ -243,7 +242,6 @@ impl From<logic::ModelOption> for ComposerModelOption {
 pub struct ComposerModel {
     pub slug: String,
     pub name: String,
-    pub sub_provider: Option<String>,
     pub is_new: bool,
     pub is_legacy: bool,
     pub options: Vec<ComposerModelOption>,
@@ -254,7 +252,6 @@ impl From<logic::Model> for ComposerModel {
         Self {
             slug: model.slug,
             name: model.name,
-            sub_provider: model.sub_provider,
             is_new: model.is_new,
             is_legacy: model.is_legacy,
             options: all(model.options),

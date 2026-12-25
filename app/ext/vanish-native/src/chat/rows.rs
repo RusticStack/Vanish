@@ -54,7 +54,6 @@ pub enum ChatRowBody {
     Agents(ChatAgents),
     Plan(ChatPlan),
     Page(ChatPage),
-    App(ChatApp),
     Setup(ChatSetup),
 }
 
@@ -109,8 +108,6 @@ pub enum ChatIcon {
     Terminal,
     #[prop(rename = "wrench")]
     Wrench,
-    #[prop(rename = "x")]
-    X,
     #[prop(rename = "zap")]
     Zap,
 }
@@ -523,13 +520,6 @@ pub struct ChatPagePicture {
     pub height: f64,
 }
 
-/// An app of an MCP server.
-#[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct ChatApp {
-    pub server: SharedString,
-    pub tool: SharedString,
-}
-
 /// How a worktree setup stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum ChatSetupPhase {
@@ -923,15 +913,6 @@ impl Context<'_> {
                 title: shared(&page.title),
                 pictures: pictures_of(page),
             }),
-            Kind::McpApp(app) => {
-                let word = |key: &str| {
-                    shared(app.app.get(key).and_then(Value::as_str).unwrap_or_default())
-                };
-                ChatRowBody::App(ChatApp {
-                    server: word("server"),
-                    tool: word("tool"),
-                })
-            }
             Kind::WorktreeSetup(setup) => ChatRowBody::Setup(ChatSetup {
                 can_go_local: self.can_go_local && !setup.embedded,
                 ..setup_row(&setup.snapshot, setup.embedded)
@@ -1808,7 +1789,6 @@ fn icon(icon: timeline::Icon) -> ChatIcon {
         Icon::Terminal => ChatIcon::Terminal,
         Icon::PullRequest => ChatIcon::PullRequest,
         Icon::Wrench => ChatIcon::Wrench,
-        Icon::X => ChatIcon::X,
         Icon::Zap => ChatIcon::Zap,
     }
 }
@@ -1908,7 +1888,6 @@ fn gap(row: &timeline::Row) -> f64 {
         | Kind::WorktreeSetup(_)
         | Kind::ViewedImages(_)
         | Kind::HtmlRender(_)
-        | Kind::SentMessage(_)
-        | Kind::McpApp(_) => 8.0,
+        | Kind::SentMessage(_) => 8.0,
     }
 }

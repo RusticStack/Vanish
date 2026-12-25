@@ -136,7 +136,7 @@ impl From<side::RowStatus> for SidebarStatus {
     fn from(status: side::RowStatus) -> Self {
         use side::RowStatus as From;
         match status {
-            From::None | From::Pending => Self::None,
+            From::None => Self::None,
             From::Connecting => Self::Connecting,
             From::Reconnecting => Self::Reconnecting,
             From::Offline => Self::Offline,

@@ -65,7 +65,6 @@ impl From<Viewer> for FileKind {
             Viewer::Archive => Self::Archive,
             Viewer::Database => Self::Database,
             Viewer::Font => Self::Font,
-            Viewer::Other => Self::Other,
         }
     }
 }
@@ -542,7 +541,7 @@ impl Shared {
             Err(error) => match wire::failure(&error) {
                 Failure::NotAFile => Found::Folder,
                 Failure::Binary => Found::Unknown,
-                Failure::Failed(_) => Found::Failed(UNREADABLE.to_owned()),
+                Failure::Failed => Found::Failed(UNREADABLE.to_owned()),
                 Failure::Other(why) => Found::Failed(why),
                 Failure::ChangedOnDisk | Failure::Unknown => Found::Failed(error.to_string()),
             },
