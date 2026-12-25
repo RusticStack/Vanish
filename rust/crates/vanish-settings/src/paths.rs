@@ -152,13 +152,9 @@ pub struct DataPaths {
     /// Folders of threads without a project.
     pub scratch_dir: PathBuf,
     pub workflows_dir: PathBuf,
-    pub worktree_checkout_cache_dir: PathBuf,
     pub attachments_dir: PathBuf,
     pub browser_artifacts_dir: PathBuf,
     pub logs_dir: PathBuf,
-    pub server_trace_path: PathBuf,
-    pub provider_logs_dir: PathBuf,
-    pub provider_event_log_path: PathBuf,
     pub terminal_logs_dir: PathBuf,
     pub environment_id_path: PathBuf,
     pub runtime_state_path: PathBuf,
@@ -170,8 +166,6 @@ impl DataPaths {
     pub fn new(base_dir: PathBuf) -> Self {
         let state_dir = base_dir.join("userdata");
         let logs_dir = state_dir.join("logs");
-        let provider_logs_dir = logs_dir.join("provider");
-        let caches = base_dir.join("caches");
         Self {
             db_path: state_dir.join("statev2.sqlite"),
             keybindings_path: state_dir.join("keybindings.json"),
@@ -179,17 +173,13 @@ impl DataPaths {
             worktrees_dir: base_dir.join("worktrees"),
             scratch_dir: base_dir.join("scratch"),
             workflows_dir: base_dir.join("workflows"),
-            worktree_checkout_cache_dir: caches.join("worktree-checkouts"),
             attachments_dir: state_dir.join("attachments"),
             browser_artifacts_dir: state_dir.join("browser-artifacts"),
-            server_trace_path: logs_dir.join("server.trace.ndjson"),
-            provider_event_log_path: provider_logs_dir.join("events.log"),
             terminal_logs_dir: logs_dir.join("terminals"),
             environment_id_path: state_dir.join("environment-id"),
             runtime_state_path: state_dir.join("server-runtime.json"),
             secrets_dir: state_dir.join("secrets"),
-            provider_status_cache_dir: caches,
-            provider_logs_dir,
+            provider_status_cache_dir: base_dir.join("caches"),
             logs_dir,
             state_dir,
             base_dir,
@@ -208,7 +198,6 @@ impl DataPaths {
         for directory in [
             &self.state_dir,
             &self.logs_dir,
-            &self.provider_logs_dir,
             &self.terminal_logs_dir,
             &self.attachments_dir,
             &self.browser_artifacts_dir,

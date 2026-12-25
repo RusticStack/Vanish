@@ -276,31 +276,6 @@ pub struct ProjectCreateNewResult {
     pub commit_error: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectCreatePayload {
-    #[serde(deserialize_with = "de_string")]
-    pub title: String,
-    #[serde(deserialize_with = "de_string")]
-    pub workspace_root: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub create_workspace_root_if_missing: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub default_model_selection: Option<Option<ModelSelection>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scripts: Option<Vec<ProjectScript>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_vec_project_added_folders_item"
-    )]
-    pub tracked_folders: Option<Vec<ProjectAddedFoldersItem>>,
-}
-
 pub type ProjectEnsureScratchResult = ProjectCreateFromThreadResult;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -761,68 +736,6 @@ pub type ProjectSearchEntriesResult = ProjectListEntriesResult;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct ProjectSnapshot {
-    pub projects: Vec<Project>,
-    pub updated_at: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectUpdatePayload {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub title: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub workspace_root: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub default_model_selection: Option<Option<ModelSelection>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub auto_pull: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub project_icon: Option<Option<ProjectIconOverride>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_option_string"
-    )]
-    pub favicon_path: Option<Option<String>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub default_thread_env_mode: Option<Option<ThreadEnvMode>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scripts: Option<Vec<ProjectScript>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_vec_project_added_folders_item"
-    )]
-    pub tracked_folders: Option<Vec<ProjectAddedFoldersItem>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pinned: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub archived: Option<bool>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct ProjectWriteFileError {
     #[serde(rename = "_tag")]
     pub tag: lit::ProjectWriteFileError,
@@ -888,16 +801,6 @@ pub struct ProjectWriteFileResult {
     #[serde(deserialize_with = "de_string_7")]
     pub relative_path: String,
 }
-
-pub type ProjectAddedFolders = Vec<ProjectAddedFoldersItem>;
-
-pub type ProjectFaviconPath = String;
-
-pub type ProjectMonogramText = String;
-
-pub type ProjectTrackedFolders = Vec<ProjectTrackedFolder>;
-
-pub type StoredProjectIcon = ProjectIconOverride;
 
 fn check_string(v: &mut String) -> check::Checked {
     check::text(v, &[Rule::Trim, Rule::NonBlank])?;

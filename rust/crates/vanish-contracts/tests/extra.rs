@@ -1,13 +1,10 @@
-//! Digests and sparse settings against the recorded ones of `fixtures/extra.json`.
+//! Digests against the recorded ones of `fixtures/extra.json`.
 
 // Clippy allows these only inside test functions; the helpers here are test code too.
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
 use serde_json::{Value, json};
-use vanish_contracts::{
-    Method, ServerConfig, ServerSettings, ServerSettingsWirePatch, canonical_json_digest,
-    server_settings_defaults_digest,
-};
+use vanish_contracts::{Method, ServerConfig, ServerSettings, canonical_json_digest};
 
 fn fixtures() -> Value {
     serde_json::from_str(include_str!("fixtures/extra.json")).expect("fixtures are JSON")
@@ -36,10 +33,6 @@ fn settings_defaults_match() {
         read::<ServerSettings>(&json!({})),
         ServerSettings::default()
     );
-    assert_eq!(
-        server_settings_defaults_digest(),
-        fixtures()["settingsDefaultsDigest"]
-    );
 }
 
 #[test]
@@ -52,23 +45,6 @@ fn server_config_digest_matches() {
         let unchanged =
             serde_json::to_value(config.snapshot_unchanged()).expect("an event is JSON");
         assert_eq!(unchanged, case["unchanged"], "{}", case["input"]);
-    }
-}
-
-#[test]
-fn sparse_settings_match() {
-    let fixtures = fixtures();
-    for case in cases(&fixtures, "settings") {
-        let settings: ServerSettings = read(&case["input"]);
-        let sparse = settings.to_sparse().expect("settings are JSON");
-        assert_eq!(json!(sparse), case["sparse"], "{}", case["input"]);
-        assert_eq!(
-            ServerSettings::from_sparse(sparse).expect("sparse settings are valid"),
-            settings
-        );
-        let previous: ServerSettings = read(&case["previous"]);
-        let patch = ServerSettingsWirePatch::between(&previous, &settings).expect("JSON");
-        assert_eq!(json!(patch), case["patch"], "{}", case["input"]);
     }
 }
 

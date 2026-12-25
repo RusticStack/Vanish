@@ -14,8 +14,8 @@ is opened.
   out until it is chosen by name. `done` gets a report per item; dropping the future stops the
   import after a whole step. SSH servers are not touched: the desktop app keeps them itself.
 - `read_history(provider, path, &Models)`: the last 200 messages (first request kept), bounded, with
-  the last model and reasoning level (absent when the model is not in `Models`: the manifest plus
-  what a program lists itself). Orca's own notes are removed from prompts where clearly marked.
+  the last model and reasoning level (absent when the model is not in `Models`). Orca's own notes are
+  removed from prompts where clearly marked.
 - `OrcaScan::from(&Scan)`: what the import screen gets (`vanish-contracts`).
 - `clean_environment`: what a vendor program should be started with.
 

@@ -11,7 +11,7 @@ use vanish_contracts::{
 use vanish_git::GitCommand;
 use vanish_git::checkpoint::{CHECKPOINT_REFS_PREFIX, Checkpoints};
 
-use super::host::{Hold, Host, PendingDeletion, Snapshot, Thread};
+use super::host::{Host, PendingDeletion, Snapshot, Thread};
 use super::inspect::{self, exists, real_path};
 use super::policy::{DAY_MS, Policy};
 use super::{Sweep, entry, number};
@@ -28,23 +28,6 @@ const REF_PATTERN_LIMIT: usize = 64;
 struct Leftover {
     admin_dir: PathBuf,
     entry: StorageCleanupReportEntry,
-}
-
-/// Ids of `threads`, parents before their children: the order commands lock them in.
-fn lock_order<'a>(threads: impl Iterator<Item = &'a Thread>) -> Vec<String> {
-    let mut pending: std::collections::BTreeMap<&str, &Thread> =
-        threads.map(|thread| (thread.id.as_str(), thread)).collect();
-    let mut ordered = Vec::with_capacity(pending.len());
-    while let Some((_, first)) = pending.pop_first() {
-        let mut chain = vec![first.id.clone()];
-        let mut current = first;
-        while let Some(parent) = current.parent.as_deref().and_then(|id| pending.remove(id)) {
-            chain.push(parent.id.clone());
-            current = parent;
-        }
-        ordered.extend(chain.into_iter().rev());
-    }
-    ordered
 }
 
 /// Threads a live run fork still shows the history of, however many forks away.
@@ -212,17 +195,6 @@ impl<H: Host> Sweep<'_, H> {
                     continue;
                 }
             };
-            let owners = repository
-                .prefixes
-                .iter()
-                .filter_map(|prefix| owner_of_prefix.get(prefix))
-                .filter_map(|(thread, _)| threads.get(thread).copied());
-            let ids = lock_order(owners);
-            let _hold = self
-                .host
-                .hold(Hold::Threads(&ids))
-                .await
-                .map_err(|e| e.to_string())?;
             let fresh = self.host.snapshot().await.map_err(|e| e.to_string())?;
             let current = expired_threads(&fresh);
             let prefixes: HashSet<&str> = repository
@@ -297,17 +269,6 @@ impl<H: Host> Sweep<'_, H> {
         if cleaned.is_empty() {
             return Ok(());
         }
-        let ids = lock_order(
-            cleaned
-                .iter()
-                .filter_map(|scope| owner_of_scope.get(scope))
-                .filter_map(|thread| threads.get(thread).copied()),
-        );
-        let _hold = self
-            .host
-            .hold(Hold::Threads(&ids))
-            .await
-            .map_err(|e| e.to_string())?;
         let fresh = self.host.snapshot().await.map_err(|e| e.to_string())?;
         let current = expired_threads(&fresh);
         let scopes: Vec<String> = cleaned
@@ -538,25 +499,17 @@ impl<H: Host> Sweep<'_, H> {
         {
             return Ok(());
         }
-        let doomed = if logs {
-            let snapshot = self.host.snapshot().await.map_err(|e| e.to_string())?;
-            deleted_logs(&snapshot, &real)
-        } else {
-            HashMap::new()
-        };
         let before = self.now - i64::from(days) * DAY_MS;
         let expired = |metadata: &std::fs::Metadata| {
             metadata
                 .modified()
                 .is_ok_and(|at| epoch_millis(at) < before)
         };
-        let mut owned_logs = Vec::new();
-        let mut pending = vec![real.clone()];
+        let mut pending = vec![real];
         while let Some(directory) = pending.pop() {
             for target in inspect::read_dir(&directory)? {
-                let owners = doomed.get(&paths::key(&target));
                 let name = target.file_name().unwrap_or_default().to_string_lossy();
-                let eligible = !logs || is_rotated(&name) || owners.is_some();
+                let eligible = !logs || is_rotated(&name);
                 let metadata =
                     std::fs::symlink_metadata(&target).map_err(|error| error.to_string())?;
                 if metadata.is_symlink()
@@ -567,48 +520,13 @@ impl<H: Host> Sweep<'_, H> {
                 }
                 if metadata.is_dir() && logs {
                     pending.push(target);
-                } else if metadata.is_file() && eligible && expired(&metadata) {
-                    if owners.is_some() {
-                        owned_logs.push(target);
-                    } else if !self.remove_file(&target, &metadata, days, logs, removed)? {
-                        return Ok(());
-                    }
+                } else if metadata.is_file()
+                    && eligible
+                    && expired(&metadata)
+                    && !self.remove_file(&target, &metadata, days, logs, removed)?
+                {
+                    return Ok(());
                 }
-            }
-        }
-        if owned_logs.is_empty() {
-            return Ok(());
-        }
-        // Held so that importing the thread again cannot write to a log being removed.
-        let ids: BTreeSet<String> = owned_logs
-            .iter()
-            .filter_map(|log| doomed.get(&paths::key(log)))
-            .flatten()
-            .cloned()
-            .collect();
-        let ids: Vec<String> = ids.into_iter().collect();
-        let _hold = self
-            .host
-            .hold(Hold::Threads(&ids))
-            .await
-            .map_err(|e| e.to_string())?;
-        let fresh = self.host.snapshot().await.map_err(|e| e.to_string())?;
-        let current = deleted_logs(&fresh, &real);
-        for target in owned_logs {
-            // Owners new since the lock wait for the next sweep.
-            let all_held = current
-                .get(&paths::key(&target))
-                .is_some_and(|owners| owners.iter().all(|owner| ids.contains(owner)));
-            let Ok(metadata) = std::fs::symlink_metadata(&target) else {
-                continue;
-            };
-            if all_held
-                && metadata.is_file()
-                && expired(&metadata)
-                && files::dunce_canonicalize(&target).ok().as_ref() == Some(&target)
-                && !self.remove_file(&target, &metadata, days, logs, removed)?
-            {
-                return Ok(());
             }
         }
         Ok(())
@@ -646,29 +564,4 @@ fn is_rotated(name: &str) -> bool {
             && number.bytes().all(|b| b.is_ascii_digit())
             && (stem.ends_with(".log") || stem.ends_with(".ndjson"))
     })
-}
-
-/// The provider logs only deleted threads own, by path. A deleted thread's base log is never
-/// rotated, so only this marks it as expired.
-fn deleted_logs(snapshot: &Snapshot, logs_root: &Path) -> HashMap<PathBuf, Vec<String>> {
-    let file = |thread: &Thread| {
-        let name = thread.provider_log.as_deref()?;
-        // A name, never a path.
-        (Path::new(name).file_name()? == name)
-            .then(|| paths::key(&logs_root.join("provider").join(name)))
-    };
-    // Ids that share a file name keep it while any of them is live.
-    let live: HashSet<PathBuf> = snapshot
-        .threads
-        .iter()
-        .filter(|thread| !thread.deleted)
-        .filter_map(file)
-        .collect();
-    let mut logs: HashMap<PathBuf, Vec<String>> = HashMap::new();
-    for thread in snapshot.threads.iter().filter(|thread| thread.deleted) {
-        if let Some(path) = file(thread).filter(|path| !live.contains(path)) {
-            logs.entry(path).or_default().push(thread.id.clone());
-        }
-    }
-    logs
 }

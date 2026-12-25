@@ -106,21 +106,6 @@ checked!(
     check_orchestration_get_turn_diff_input
 );
 
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(remote = "Self")]
-#[serde(rename_all = "camelCase")]
-pub struct TurnCountRange {
-    #[serde(deserialize_with = "de_u64")]
-    pub from_turn_count: u64,
-    #[serde(deserialize_with = "de_u64")]
-    pub to_turn_count: u64,
-}
-checked!(TurnCountRange, check_turn_count_range);
-
-pub type OrchestrationGetTurnDiffResult = OrchestrationGetFullThreadDiffResult;
-
-pub type ThreadTurnDiff = OrchestrationGetFullThreadDiffResult;
-
 fn check_string(v: &mut String) -> check::Checked {
     check::text(v, &[Rule::Trim, Rule::NonBlank])?;
     Ok(())
@@ -162,11 +147,6 @@ fn de_string_2<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
 }
 
 fn check_orchestration_get_turn_diff_input(v: &OrchestrationGetTurnDiffInput) -> check::Checked {
-    custom::turn_count_range(v.from_turn_count, v.to_turn_count)?;
-    Ok(())
-}
-
-fn check_turn_count_range(v: &TurnCountRange) -> check::Checked {
     custom::turn_count_range(v.from_turn_count, v.to_turn_count)?;
     Ok(())
 }

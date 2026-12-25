@@ -21,7 +21,6 @@ Payloads stay encoded JSON; the crate knows no contract types.
 ## What is not here
 
 - The HTTP side: who may connect, the protocol-version 426, advertising `wsAckWindow: 4`.
-- TLS: give `Client::connect_over` a connected TLS stream for `wss://`.
 - Terminal output coalescing (`terminalOutputStream`) belongs to the terminal code.
 - Reconnecting and backoff belong to the connection supervisor; a `Client` is one socket.
 - Notification (`discard`) requests; trace fields are ignored.

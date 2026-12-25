@@ -124,12 +124,6 @@ pub struct ServerUpdateSettingsInput {
     pub settings_defaults_digest: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct PeerLinksNamesOutput {
-    pub links: Vec<PeerLinkName>,
-}
-
 pub type ThreadHandoffOptionsInput = OrchestrationV2GetNativeChildWorkInput;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -202,8 +196,6 @@ pub struct ThreadHandoffCancelInput {
     pub handoff_id: Option<String>,
 }
 
-pub type ThreadHandoffAdoptInput = OrchestrationV2GetNativeChildWorkInput;
-
 tagged_union! {
 pub enum ProjectCloneStartError: "_tag" {
 SourceControlRepositoryError(SourceControlRepositoryError) = Some("SourceControlRepositoryError"),
@@ -236,14 +228,6 @@ ExternalLauncherRevealTargetMissingError(ExternalLauncherRevealTargetMissingErro
 ExternalLauncherNoDesktopSessionError(ExternalLauncherNoDesktopSessionError) = Some("ExternalLauncherNoDesktopSessionError"),
 ExternalLauncherBrowserSpawnError(ExternalLauncherBrowserSpawnError) = Some("ExternalLauncherBrowserSpawnError"),
 ExternalLauncherEditorSpawnError(ExternalLauncherEditorSpawnError) = Some("ExternalLauncherEditorSpawnError"),
-}
-}
-
-tagged_union! {
-pub enum AgentSessionsImportError: "_tag" {
-AgentSessionImportProjectChangedError(AgentSessionImportProjectChangedError) = Some("AgentSessionImportProjectChangedError"),
-AgentSessionImportProjectNotFoundError(AgentSessionImportProjectNotFoundError) = Some("AgentSessionImportProjectNotFoundError"),
-AgentSessionScanError(AgentSessionScanError) = Some("AgentSessionScanError"),
 }
 }
 
@@ -362,13 +346,6 @@ PreviewSessionLookupError(PreviewSessionLookupError) = Some("PreviewSessionLooku
 PreviewInvalidUrlError(PreviewInvalidUrlError) = Some("PreviewInvalidUrlError"),
 PreviewControlRequiredError(PreviewControlRequiredError) = Some("PreviewControlRequiredError"),
 }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct SubscribeHtmlPreviewThemeInput {
-    pub thread_id: ThreadId,
-    pub theme: HtmlPreviewTheme,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]

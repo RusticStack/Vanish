@@ -13,18 +13,6 @@ Computer = "computer",
 }
 }
 
-string_enum! {
-pub enum ToolLifecycleItemType {
-CommandExecution = "command_execution",
-FileChange = "file_change",
-McpToolCall = "mcp_tool_call",
-DynamicToolCall = "dynamic_tool_call",
-CollabAgentToolCall = "collab_agent_tool_call",
-WebSearch = "web_search",
-ImageView = "image_view",
-}
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadTokenUsageSnapshot {
@@ -337,34 +325,6 @@ Unavailable = "unavailable",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct UserInputQuestion {
-    #[serde(deserialize_with = "de_string_6")]
-    pub id: String,
-    #[serde(deserialize_with = "de_string_6")]
-    pub header: String,
-    #[serde(deserialize_with = "de_string_6")]
-    pub question: String,
-    pub options: Vec<UserInputQuestionOptionsItem>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub allow_custom_answer: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub initial_answer: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub multi_select: Option<bool>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct UserInputQuestionOptionsItem {
-    #[serde(deserialize_with = "de_string_6")]
-    pub label: String,
-    pub description: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub value: Option<String>,
-}
-
 fn check_u64(v: &mut u64) -> check::Checked {
     check::int(*v, &[Rule::SafeInt, Rule::Ge(0.0)])?;
     Ok(())
@@ -490,16 +450,5 @@ fn check_option_vec_string(v: &mut Option<Vec<String>>) -> check::Checked {
 fn de_option_vec_string<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<String>>, D::Error> {
     let mut value = <Option<Vec<String>>>::deserialize(d)?;
     check_option_vec_string(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_string_6(v: &mut String) -> check::Checked {
-    check::text(v, &[Rule::Trim, Rule::NonBlank])?;
-    Ok(())
-}
-
-fn de_string_6<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = <String>::deserialize(d)?;
-    check_string_6(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }

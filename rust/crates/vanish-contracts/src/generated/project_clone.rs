@@ -108,10 +108,6 @@ pub struct ProjectCloneStartResult {
     pub repository: Option<SourceControlRepositoryInfo>,
 }
 
-pub type ProjectCloneSubscribeInput = AgentSessionScanInput;
-
-pub type ProjectCloneListEvent = Vec<ProjectCloneSnapshot>;
-
 fn check_string(v: &mut String) -> check::Checked {
     check::text(v, &[Rule::Trim, Rule::NonBlank])?;
     Ok(())

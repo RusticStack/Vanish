@@ -1,5 +1,4 @@
 use crate::check::{self, Rule};
-use crate::custom;
 use crate::de;
 use crate::lit;
 #[allow(unused_imports)]
@@ -7,7 +6,6 @@ use crate::*;
 use indexmap::IndexMap;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::Value;
 
 string_enum! {
 pub enum McpGatewayUnavailableReason {
@@ -183,65 +181,6 @@ pub struct ProviderMcpSignInStartResult {
     pub signed_in_at: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderSendTurnInput {
-    pub thread_id: ThreadId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub continuation: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_2"
-    )]
-    pub input: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_vec_chat_attachment"
-    )]
-    pub attachments: Option<Vec<ChatAttachment>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model_selection: Option<ModelSelection>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub interaction_mode: Option<ProviderInteractionMode>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderUploadFeedbackError {
-    #[serde(rename = "_tag")]
-    pub tag: lit::ProviderUploadFeedbackError,
-    pub thread_id: ThreadId,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub cause: Option<Value>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderUploadFeedbackInput {
-    pub thread_id: ThreadId,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_3"
-    )]
-    pub reason: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderUploadFeedbackResult {
-    #[serde(deserialize_with = "de_string_4")]
-    pub feedback_id: String,
-}
-
-pub type McpServerName = String;
-
 fn check_string(v: &mut String) -> check::Checked {
     check::text(v, &[Rule::Trim, Rule::NonBlank, Rule::Max(256)])?;
     Ok(())
@@ -314,57 +253,5 @@ fn check_option_string(v: &mut Option<String>) -> check::Checked {
 fn de_option_string<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     let mut value = de::required(d)?;
     check_option_string(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_string_2(v: &mut Option<String>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::text(x0, &[Rule::Trim, Rule::NonBlank, Rule::Max(120000)])?;
-    }
-    Ok(())
-}
-
-fn de_option_string_2<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = <Option<String>>::deserialize(d)?;
-    check_option_string_2(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_vec_chat_attachment(v: &mut Option<Vec<ChatAttachment>>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        custom::attachment_limits(x0)?;
-    }
-    Ok(())
-}
-
-fn de_option_vec_chat_attachment<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Option<Vec<ChatAttachment>>, D::Error> {
-    let mut value = <Option<Vec<ChatAttachment>>>::deserialize(d)?;
-    check_option_vec_chat_attachment(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_string_3(v: &mut Option<String>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::text(x0, &[Rule::Trim, Rule::NonBlank])?;
-    }
-    Ok(())
-}
-
-fn de_option_string_3<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = <Option<String>>::deserialize(d)?;
-    check_option_string_3(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_string_4(v: &mut String) -> check::Checked {
-    check::text(v, &[Rule::Trim, Rule::NonBlank])?;
-    Ok(())
-}
-
-fn de_string_4<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = <String>::deserialize(d)?;
-    check_string_4(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }

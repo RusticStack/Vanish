@@ -5,8 +5,7 @@ use std::sync::Arc;
 use vanish_contracts::{
     DiscoveredLocalServerList, Empty, HostResourcesSnapshot, LaunchEditorInput, Never,
     PreviewStopLocalServerError, PreviewStopLocalServerInput, ResourceTelemetryHistory,
-    ResourceTelemetryHistoryInput, ResourceTelemetryRetryResult, ServerProcessResourceHistoryInput,
-    ServerProcessResourceHistoryResult, ServerSignalProcessInput, ServerSignalProcessResult,
+    ResourceTelemetryHistoryInput, ServerSignalProcessInput, ServerSignalProcessResult,
     ShellOpenInEditorError, SubscribeDiscoveredLocalServersInput, methods as m,
 };
 use vanish_machine::{Editors, HostResources, LocalServers, Processes};
@@ -43,25 +42,11 @@ pub(super) async fn signal(
     Ok(server.machine.processes.signal(input).await)
 }
 
-pub(super) async fn process_history(
-    server: Arc<Server>,
-    input: ServerProcessResourceHistoryInput,
-) -> Result<ServerProcessResourceHistoryResult, Never> {
-    Ok(server.machine.processes.process_history(&input))
-}
-
 pub(super) async fn history(
     server: Arc<Server>,
     input: ResourceTelemetryHistoryInput,
 ) -> Result<ResourceTelemetryHistory, Never> {
     Ok(server.machine.processes.history(&input))
-}
-
-pub(super) async fn retry(
-    server: Arc<Server>,
-    _: Empty,
-) -> Result<ResourceTelemetryRetryResult, Never> {
-    Ok(server.machine.processes.retry().await)
 }
 
 pub(super) async fn watch_processes(

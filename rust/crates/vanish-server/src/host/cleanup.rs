@@ -26,7 +26,7 @@ use vanish_db::rusqlite::{self, Connection};
 use vanish_git::status::ChangeRequestLookup;
 use vanish_github::model::State;
 use vanish_settings::cleanup::{
-    CheckpointScope, Hold, Host, HostError, HostResult, PendingDeletion, Project, PullRequest,
+    CheckpointScope, Host, HostError, HostResult, PendingDeletion, Project, PullRequest,
     PullRequestQuery, Snapshot, Terminal, Thread,
 };
 use vanish_terminal::TerminalManager;
@@ -208,7 +208,6 @@ fn thread(
         },
         settle_script_queued: false,
         scheduled_task: false,
-        provider_log: None,
         checkpoint_scopes,
     }
 }
@@ -335,7 +334,7 @@ impl CleanupHost {
 }
 
 impl Host for CleanupHost {
-    type Guard = Option<Lease>;
+    type Guard = Lease;
 
     async fn snapshot(&self) -> HostResult<Snapshot> {
         self.look().await
@@ -343,21 +342,14 @@ impl Host for CleanupHost {
 
     /// Threads need no hold of their own: what a removal changes for them is their folder, and a
     /// command that starts work there waits for its lease.
-    async fn hold(&self, hold: Hold<'_>) -> HostResult<Self::Guard> {
-        let Hold::Workspace(path) = hold else {
-            return Ok(None);
-        };
-        let (leases, path) = (self.leases.clone(), paths::text(path));
-        Ok(Some(blocking(move || leases.workspace(&path)).await))
+    async fn hold(&self, folder: &Path) -> HostResult<Lease> {
+        let (leases, path) = (self.leases.clone(), paths::text(folder));
+        Ok(blocking(move || leases.workspace(&path)).await)
     }
 
     async fn pull_request(&self, query: &PullRequestQuery) -> HostResult<Option<PullRequest>> {
-        // Asking by commit is not offered, so a checkout without a branch is kept.
-        let Some(branch) = &query.branch else {
-            return Ok(None);
-        };
         let lookup = ChangeRequestLookup {
-            branch,
+            branch: &query.branch,
             upstream_ref: None,
             default_branch: None,
             is_default_branch: false,
@@ -369,7 +361,6 @@ impl Host for CleanupHost {
             head_ref: pull.head_branch,
             base_ref: pull.base_branch,
             head_sha: pull.head_sha,
-            checked_out: false,
         }))
     }
 

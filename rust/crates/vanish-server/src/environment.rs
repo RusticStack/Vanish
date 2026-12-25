@@ -10,75 +10,16 @@ use vanish_settings::settings::Settings;
 
 use crate::VERSION;
 
-/// The largest file a message may carry.
-const MAX_UPLOAD_BYTES: u64 = 50 * 1024 * 1024;
 /// Names this server instead of the computer's name.
 const LABEL_ENV: &str = "VANISH_ENVIRONMENT_LABEL";
 
-/// What a client may use. A capability is listed once its methods work.
+/// What clients look for before they use it.
 const CAPABILITIES: &[&str] = &[
-    "repositoryIdentity",
-    "connectionProbe",
-    "attachmentUploads",
-    "questionAttachments",
-    "sideChats",
-    "inlineMessageContext",
-    "requiredWorktreeBootstrap",
-    "worktreeLaunchWithoutBaseRef",
-    "threadSettlement",
-    "threadAutoSettlement",
-    "storageCleanup",
-    "storageCleanupRun",
-    "deleteOldToolCalls",
-    "databaseStorage",
-    "textGeneratorUpdates",
-    "agentMcpServerUpdates",
-    "projectWorktreeCleanup",
-    "settledWorktreeCleanup",
-    "worktreesDirectory",
-    "threadAutoSettlementScope",
-    "threadRestartContinuation",
     "projectSettingsOverrides",
-    "projectProviderInstanceOverrides",
-    "threadSnooze",
     "threadForceStop",
     "hostPressure",
-    "providerWorkspaceSnapshotsOnDemand",
-    "modelCatalogRefresh",
-    "usagePriceOverrides",
-    "usageModelAliases",
-    "threadPinning",
-    "threadPinReorder",
-    "threadActiveReorder",
-    "threadAutoSettleOptOut",
-    "threadProjectFromScratch",
-    "threadTitleRegeneration",
-    "commandOutputStreaming",
-    "threadVisitedTracking",
-    "threadPullRequests",
-    "threadPullRequestWatch",
-    "threadPullRequestLinking",
-    "serverResolvedCommandContext",
     "threadStop",
-    "threadWorkspaceMoves",
     "localServerStop",
-    "environmentIcon",
-    "environmentName",
-    "projectCloneTracking",
-    "projectOrganization",
-    "ignoredFileListing",
-    "ignoredFileSearch",
-    "windowsDrivePaths",
-    "oneTimeSchedules",
-    "freshContext",
-    "scheduledTaskThreadModes",
-    "scheduledTaskSendMode",
-    "scheduledTaskGateScripts",
-    "threadGroups",
-    "threadImport",
-    "runScopedThreadWait",
-    "shellThreadFamilies",
-    "shellOlderSettled",
 ];
 
 pub(crate) struct Environment {
@@ -140,11 +81,6 @@ impl Environment {
             .iter()
             .map(|name| ((*name).to_owned(), Value::Bool(true)))
             .collect();
-        capabilities["windowsDrivePaths"] = cfg!(windows).into();
-        capabilities.insert(
-            "fileAttachments".to_owned(),
-            json!({ "maxUploadBytes": MAX_UPLOAD_BYTES }),
-        );
         capabilities.insert("wsAckWindow".to_owned(), 4.into());
         let mut platform = json!({
             "os": if cfg!(windows) { "windows" } else { "linux" },

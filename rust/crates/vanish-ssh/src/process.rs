@@ -2,12 +2,10 @@
 //! (`ProxyCommand`, `ProxyJump`), as in vanish-git.
 
 use std::process::Stdio;
-use std::time::Duration;
 
 use tokio::process::{Child, Command};
+use vanish_terminal::process::OwnedChild;
 
-/// A child in uninterruptible sleep survives a kill; stop waiting for it.
-const RELEASE_AFTER: Duration = Duration::from_secs(3);
 const KEEP_BYTES: usize = 64 * 1024;
 
 #[cfg(windows)]
@@ -25,21 +23,20 @@ pub(crate) fn prepare(command: &mut Command) {
 
 /// A running child that is killed, with its descendants, if its owner goes away first.
 #[derive(Debug)]
-pub(crate) struct Guard(Option<Child>);
+pub(crate) struct Guard(Option<OwnedChild>);
 
 impl Guard {
     pub(crate) fn spawn(command: &mut Command) -> std::io::Result<Self> {
-        command.kill_on_drop(true);
-        command.spawn().map(|child| Self(Some(child)))
+        OwnedChild::spawn(command).map(|child| Self(Some(child)))
     }
 
     pub(crate) fn child(&mut self) -> Option<&mut Child> {
-        self.0.as_mut()
+        self.0.as_mut().map(|running| &mut running.child)
     }
 
     /// Waits for the exit code. Cancel safe; after it returns the child is gone.
     pub(crate) async fn wait(&mut self) -> std::io::Result<Option<i32>> {
-        let Some(child) = self.0.as_mut() else {
+        let Some(child) = self.child() else {
             return Ok(None);
         };
         let status = child.wait().await?;
@@ -52,50 +49,10 @@ impl Guard {
     }
 
     pub(crate) async fn kill(mut self) {
-        if let Some(child) = self.0.take() {
-            terminate(child).await;
+        if let Some(mut running) = self.0.take() {
+            running.kill().await;
         }
     }
-}
-
-impl Drop for Guard {
-    fn drop(&mut self) {
-        let Some(child) = self.0.take() else {
-            return;
-        };
-        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            runtime.spawn(terminate(child));
-        }
-    }
-}
-
-#[cfg(windows)]
-async fn terminate(mut child: Child) {
-    if let Some(pid) = child.id() {
-        let mut kill = Command::new("taskkill");
-        kill.args(["/pid", &pid.to_string(), "/T", "/F"])
-            .stdin(Stdio::null());
-        prepare(&mut kill);
-        let killed = tokio::time::timeout(RELEASE_AFTER, kill.output()).await;
-        if !matches!(killed, Ok(Ok(output)) if output.status.success()) {
-            let _ = child.start_kill();
-        }
-    }
-    let _ = tokio::time::timeout(RELEASE_AFTER, child.wait()).await;
-}
-
-#[cfg(unix)]
-async fn terminate(mut child: Child) {
-    use rustix::process::{Pid, Signal, kill_process_group};
-
-    let group = child
-        .id()
-        .and_then(|pid| i32::try_from(pid).ok())
-        .and_then(Pid::from_raw);
-    if let Some(group) = group {
-        let _ = kill_process_group(group, Signal::KILL);
-    }
-    let _ = tokio::time::timeout(RELEASE_AFTER, child.wait()).await;
 }
 
 /// The last bytes of a stream.

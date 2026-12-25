@@ -10,8 +10,8 @@ trimming, defaults, limits, "absent / null" and unknown-variant rules.
   since.
 - `src/hand.rs`, `custom.rs`, `check.rs`, `de.rs`, `macros.rs`, `types.rs`: shapes and rules that
   are not regular.
-- `canonical_json_digest`, `ServerConfig::snapshot_digest`, sparse server settings, and the compact
-  shell / record id table wire forms (applied by the types' own serde impls).
+- `canonical_json_digest`, `ServerConfig::snapshot_digest`, and the compact shell / record id table
+  wire forms (applied by the types' own serde impls).
 - `messages.rs`: the text of every error, as `Display`.
 
 Read JSON with `vanish_contracts::json::from_str` when it may hold lone UTF-16 surrogates.
@@ -39,7 +39,7 @@ would repeat another is an alias of it.
 
 The recordings leave these out:
 
-- Older forms are not read: boolean `confirmQuit`, string writing style, lucide + monogram icon.
+- Older forms are not read: string writing style, lucide + monogram icon.
 - Non-finite numbers (`"NaN"`, `"Infinity"`) are written but not read.
 - `settingsFileFailure` in `ServerConfig` and in `settingsUpdated`: the server cannot read its settings
   file, runs on defaults and saves no setting.
@@ -53,5 +53,5 @@ The recordings leave these out:
 
 `tests/fixtures` was recorded from the original's codecs: `codec.jsonl.gz` (lines
 `{"t": type, "i": input, "o": output}` or `"e": 1` for a rejection; read it with `gzip -dc`),
-`registry.rs` (the types it names) and `extra.json` (digests and sparse settings, without the
-settings Vanish does not have).
+`registry.rs` (the types it names) and `extra.json` (digests, without the settings Vanish does not
+have).
