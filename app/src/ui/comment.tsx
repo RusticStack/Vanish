@@ -24,7 +24,7 @@ export function CommentForm(props: {
 }) {
   const text = props.text ?? signal("");
   const problem = () => {
-    if (props.tooMany) return "These are more lines than a message can carry. Select fewer.";
+    if (props.tooMany) return "This is more code than a message can carry. Select less.";
     const { length } = text().trim();
     return length > props.limit ? `A comment has at most ${count.format(props.limit)} characters. This one has ${count.format(length)}.` : null;
   };
