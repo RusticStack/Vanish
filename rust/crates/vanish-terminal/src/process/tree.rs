@@ -59,9 +59,9 @@ impl ProcessTree {
             command.creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW);
             let mut child = command.spawn()?;
             let joined = match (child.raw_handle(), child.id()) {
-                (Some(handle), Some(pid)) => {
-                    job.assign(handle).and_then(|()| crate::sys::resume(pid))
-                }
+                (Some(handle), Some(pid)) => job
+                    .assign(handle)
+                    .and_then(|()| crate::sys::resume(handle, pid)),
                 _ => Err(io::Error::other("the process exited before it started")),
             };
             if let Err(error) = joined {
