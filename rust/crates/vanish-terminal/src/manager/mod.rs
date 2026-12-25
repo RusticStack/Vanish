@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::{Notify, OwnedMutexGuard, oneshot};
 use tokio::task::{AbortHandle, JoinHandle};
 
-pub use host::{Host, HostFuture, Options, ProviderEnvironment};
+pub use host::{Host, HostFuture, Options};
 pub use stream::{MetadataStream, OutputStream, Subscription};
 
 use self::persist::{HistoryFile, Persist};
@@ -93,7 +93,7 @@ impl State {
     }
 }
 
-/// What is asked of `open`, after the provider's environment has been added.
+/// What is asked of `open`.
 struct Launch {
     key: Key,
     cwd: String,
@@ -101,8 +101,21 @@ struct Launch {
     cols: Option<u16>,
     rows: Option<u16>,
     env: Option<Env>,
-    unset: Vec<String>,
     stop_on_settle: Option<bool>,
+}
+
+impl Launch {
+    fn new(key: Key, input: OpenInput) -> Self {
+        Self {
+            key,
+            cwd: input.cwd,
+            worktree_path: input.worktree_path,
+            cols: input.cols,
+            rows: input.rows,
+            env: input.env.filter(|e| !e.is_empty()),
+            stop_on_settle: input.stop_on_settle,
+        }
+    }
 }
 
 struct Inner {
@@ -252,49 +265,12 @@ impl Inner {
         Ok(())
     }
 
-    async fn launch(&self, key: Key, input: OpenInput) -> Result<Launch, TerminalError> {
-        let (env, unset) = match &input.provider_instance_id {
-            Some(id) => {
-                let provided = self
-                    .options
-                    .host
-                    .provider_environment(id, input.env)
-                    .await?;
-                (provided.env, provided.unset)
-            }
-            None => (input.env, Vec::new()),
-        };
-        let mut unset: Vec<String> = unset
-            .into_iter()
-            .map(|name| {
-                if cfg!(windows) {
-                    name.to_uppercase()
-                } else {
-                    name
-                }
-            })
-            .collect();
-        unset.sort();
-        unset.dedup();
-        Ok(Launch {
-            key,
-            cwd: input.cwd,
-            worktree_path: input.worktree_path,
-            cols: input.cols,
-            rows: input.rows,
-            env: env.filter(|e| !e.is_empty()),
-            unset,
-            stop_on_settle: input.stop_on_settle,
-        })
-    }
-
     async fn open_snapshot(
         self: &Arc<Self>,
         key: Key,
         input: OpenInput,
     ) -> Result<Snapshot, TerminalError> {
-        let launch = self.launch(key.clone(), input).await?;
-        self.open_locked(launch).await?;
+        self.open_locked(Launch::new(key.clone(), input)).await?;
         let state = self.state();
         let lookup = || TerminalError::SessionLookup {
             thread_id: key.0.clone(),
@@ -388,7 +364,6 @@ impl Inner {
                 has_running_subprocess: false,
                 child_label: None,
                 runtime_env: launch.env,
-                unset_env: launch.unset,
                 stop_on_settle: launch.stop_on_settle.unwrap_or(false),
                 startup_error: None,
                 quiet: None,
@@ -415,14 +390,12 @@ impl Inner {
                 .unwrap_or_else(|| session.worktree_path.clone());
             let restart = session.cwd != launch.cwd
                 || session.runtime_env != launch.env
-                || session.unset_env != launch.unset
                 || session.worktree_path != worktree_path;
             let stale = restart || matches!(session.status, Status::Exited | Status::Error);
             if stale {
                 session.cwd = launch.cwd;
                 session.worktree_path = worktree_path;
                 session.runtime_env = launch.env;
-                session.unset_env = launch.unset;
             }
             (restart, stale)
         };

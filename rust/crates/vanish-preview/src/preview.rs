@@ -79,8 +79,6 @@ impl Preview {
         processes
     }
 
-    // The app's requests ----------------------------------------------------------------------
-
     /// The changes of all tabs from now on.
     #[must_use]
     pub fn events(&self) -> broadcast::Receiver<PreviewEvent> {
@@ -219,8 +217,6 @@ impl Preview {
         self.0.shots.picture(&self.0.browsers, shot).await
     }
 
-    // Agents ----------------------------------------------------------------------------------
-
     /// Runs one operation of an agent.
     pub async fn run(
         &self,
@@ -230,8 +226,6 @@ impl Preview {
         self.0.run(request, operation).await
     }
 
-    // Viewers ---------------------------------------------------------------------------------
-
     /// Serves the pictures of a tab to one viewer, until it leaves or `stopped` ends.
     pub async fn watch<S: AsyncRead + AsyncWrite + Send>(
         &self,
@@ -239,7 +233,7 @@ impl Preview {
         socket: WebSocket<S>,
         stopped: impl Future<Output = ()>,
     ) {
-        crate::viewer::serve(&self.0, open, true, socket, stopped).await;
+        crate::viewer::serve(&self.0, open, socket, stopped).await;
     }
 
     /// A file a page downloaded, with its name.

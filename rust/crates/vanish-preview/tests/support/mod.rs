@@ -271,10 +271,8 @@ impl Reply {
 }
 
 pub struct Asked {
-    pub method: String,
     pub path: String,
     pub headers: HashMap<String, String>,
-    pub body: Vec<u8>,
 }
 
 type Answer = Arc<dyn Fn(&Asked) -> Reply + Send + Sync>;
@@ -326,9 +324,7 @@ async fn serve(stream: TcpStream, answer: Answer, log: Arc<Mutex<Vec<String>>>) 
         if stream.read_line(&mut line).await.ok()? == 0 {
             return None;
         }
-        let mut words = line.split_whitespace();
-        let method = words.next()?.to_owned();
-        let path = words.next()?.to_owned();
+        let path = line.split_whitespace().nth(1)?.to_owned();
         let mut headers = HashMap::new();
         loop {
             let mut line = String::new();
@@ -344,12 +340,7 @@ async fn serve(stream: TcpStream, answer: Answer, log: Arc<Mutex<Vec<String>>>) 
             .unwrap_or(0);
         let mut body = vec![0; length];
         stream.read_exact(&mut body).await.ok()?;
-        let asked = Asked {
-            method,
-            path,
-            headers,
-            body,
-        };
+        let asked = Asked { path, headers };
         log.lock().unwrap().push(asked.path.clone());
         let reply = answer(&asked);
         tokio::time::sleep(reply.delay).await;

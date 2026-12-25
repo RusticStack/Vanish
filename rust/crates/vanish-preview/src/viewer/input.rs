@@ -65,19 +65,15 @@ fn known(modifiers: u8) -> u8 {
     if modifiers < 16 { modifiers } else { 0 }
 }
 
-/// The editing command of a key: a headless browser has none of its own for the Mac's keys and
-/// for copying.
+/// The editing command of a key: a headless browser has none of its own for copying.
 fn editing_command(key: &str, modifiers: u8) -> Option<&'static str> {
-    let modifier = modifiers & 0b0111;
-    if modifier != 2 && modifier != 4 {
+    // Ctrl alone, or with Shift.
+    if modifiers & 0b0111 != 2 {
         return None;
     }
-    match (key.to_ascii_lowercase().as_str(), modifier) {
-        ("c", _) => Some("copy"),
-        ("x", _) => Some("cut"),
-        ("a", 4) => Some("selectAll"),
-        ("z", 4) if modifiers & 8 != 0 => Some("redo"),
-        ("z", 4) => Some("undo"),
+    match key.to_ascii_lowercase().as_str() {
+        "c" => Some("copy"),
+        "x" => Some("cut"),
         _ => None,
     }
 }
@@ -545,8 +541,7 @@ impl Viewer {
         key_code: Option<u32>,
     ) -> Result<(), OperationError> {
         let command = editing_command(key, modifiers);
-        let copies = matches!(command, Some("copy" | "cut"));
-        if copies {
+        if command.is_some() {
             // Each copy key has its milliseconds for itself, so that what is read belongs to it.
             while now_ms() <= lock(&self.hands).copied {
                 tokio::time::sleep(Duration::from_millis(1)).await;
@@ -581,7 +576,7 @@ impl Viewer {
         self.session
             .call::<Ignored>("Input.dispatchKeyEvent", event)
             .await?;
-        if !copies {
+        if command.is_none() {
             return Ok(());
         }
         let until = now_ms();
@@ -706,12 +701,10 @@ mod tests {
     }
 
     #[test]
-    fn copy_keys_are_commands_everywhere_and_the_others_on_the_mac_only() {
+    fn only_the_copy_keys_are_commands() {
         assert_eq!(editing_command("c", 2), Some("copy"));
-        assert_eq!(editing_command("X", 4), Some("cut"));
-        assert_eq!(editing_command("a", 4), Some("selectAll"));
-        assert_eq!(editing_command("z", 12), Some("redo"));
-        assert_eq!(editing_command("z", 4), Some("undo"));
+        assert_eq!(editing_command("X", 10), Some("cut"));
+        assert_eq!(editing_command("c", 4), None);
         assert_eq!(editing_command("a", 2), None);
         assert_eq!(editing_command("c", 0), None);
         assert_eq!(editing_command("c", 3), None);

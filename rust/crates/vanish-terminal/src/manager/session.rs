@@ -96,7 +96,6 @@ pub(crate) struct Session {
     pub has_running_subprocess: bool,
     pub child_label: Option<String>,
     pub runtime_env: Option<Env>,
-    pub unset_env: Vec<String>,
     pub stop_on_settle: bool,
     pub startup_error: Option<String>,
     pub quiet: Option<Quiet>,

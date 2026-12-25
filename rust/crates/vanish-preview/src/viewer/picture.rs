@@ -29,7 +29,6 @@ pub(crate) struct Still {
     pub(crate) timeout: Duration,
 }
 
-/// The size of a JPEG picture.
 fn jpeg_size(bytes: &[u8]) -> Option<Size> {
     let mut rest = bytes.strip_prefix(&[0xff, 0xd8])?;
     loop {

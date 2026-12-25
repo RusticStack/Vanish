@@ -52,13 +52,7 @@ impl Release {
                 130_065_932,
                 "c9133d3f2ab193c266b6b5611e65d30813c8168896e15d00440df4030757bd00",
             ),
-            ("windows", "x86") => (
-                "win32",
-                119_836_995,
-                "05114b94562f38218fcf7fc85ff58f88228f123c73680366206074f2b13dad92",
-            ),
-            // Windows on Arm runs the x64 build under emulation; there is no other.
-            ("windows", "x86_64" | "aarch64") => (
+            ("windows", "x86_64") => (
                 "win64",
                 130_120_919,
                 "7ad3b156ffc0c19e6cb6ecb2767c00b4d97496425d1792688e1a98bed58e8ccd",

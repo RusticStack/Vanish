@@ -19,9 +19,6 @@ pub type HostResult<'a, T> = HostFuture<'a, Result<T, HostError>>;
 
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum HostError {
-    /// The thread has moved to another environment.
-    #[error("{0}")]
-    ThreadMoved(String),
     #[error("{0}")]
     Failed(String),
 }

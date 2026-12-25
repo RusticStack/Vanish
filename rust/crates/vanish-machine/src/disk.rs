@@ -1,7 +1,6 @@
-//! What the storage screen and the clean-ups ask the file system.
+//! The space on volumes, some of which may never answer.
 
 use std::collections::HashSet;
-use std::fs::Metadata;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -31,41 +30,6 @@ pub fn disk_space(path: &Path) -> io::Result<DiskSpace> {
         free_bytes: free.min(total),
         total_bytes: total,
     })
-}
-
-/// What deleting this file frees: nothing while another hard link keeps it, else the space it
-/// takes on disk.
-#[must_use]
-pub fn reclaimable_bytes(metadata: &Metadata) -> u64 {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if metadata.nlink() == 1 {
-            metadata.blocks().saturating_mul(512)
-        } else {
-            0
-        }
-    }
-    // The link count needs an open handle here; pnpm stores and the like are counted in full.
-    #[cfg(windows)]
-    {
-        metadata.len()
-    }
-}
-
-/// Turns off copy-on-write for new files in a folder on btrfs, where a database would otherwise
-/// fragment. Does nothing elsewhere. Blocking.
-#[cfg(target_os = "linux")]
-pub fn disable_copy_on_write(folder: &Path) -> io::Result<()> {
-    use rustix::fs::{IFlags, Mode, OFlags};
-    const BTRFS: i64 = 0x9123_683e;
-    if rustix::fs::statfs(folder)?.f_type as i64 != BTRFS {
-        return Ok(());
-    }
-    let folder = rustix::fs::open(folder, OFlags::RDONLY | OFlags::DIRECTORY, Mode::empty())?;
-    let flags = rustix::fs::ioctl_getflags(&folder)?;
-    rustix::fs::ioctl_setflags(&folder, flags | IFlags::NOCOW)?;
-    Ok(())
 }
 
 /// Questions to volumes that may never answer. Each runs on a thread of its own, and a path that

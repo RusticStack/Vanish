@@ -50,7 +50,7 @@ pub fn chrome_identity(browser: &Version, release: &str) -> Option<Value> {
             "platform": if cfg!(windows) { "Windows" } else { "Linux" },
             "platformVersion": if cfg!(windows) { "" } else { release },
             "architecture": if cfg!(target_arch = "aarch64") { "arm" } else { "x86" },
-            "bitness": if cfg!(target_pointer_width = "64") { "64" } else { "32" },
+            "bitness": "64",
             "model": "",
             "mobile": false,
             "wow64": false,

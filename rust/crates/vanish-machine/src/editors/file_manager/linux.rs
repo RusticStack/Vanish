@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
-use vanish_contracts::{EditorId, ExternalLauncherBrowserSpawnError, FileManagerRevealKind};
+use vanish_contracts::{EditorId, ExternalLauncherBrowserSpawnError};
 
 use super::super::{Error, find, spawn_error, target_missing};
 use super::{browser_error, is_web_address, literal_target, may_exist};
@@ -15,15 +15,6 @@ const DISPLAY_KEYS: [&str; 3] = ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"];
 pub(crate) enum Opener {
     Desktop(PathBuf),
     Explorer { program: PathBuf, distro: String },
-}
-
-impl Opener {
-    pub(crate) fn reveal_kind(&self, _env: &HostEnv) -> FileManagerRevealKind {
-        match self {
-            Self::Desktop(_) => FileManagerRevealKind::Files,
-            Self::Explorer { .. } => FileManagerRevealKind::FileExplorer,
-        }
-    }
 }
 
 #[derive(Debug, PartialEq, Eq)]

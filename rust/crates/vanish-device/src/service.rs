@@ -340,12 +340,6 @@ impl Devices {
         states
     }
 
-    #[must_use]
-    pub fn agents_allowed(&self) -> bool {
-        let state = self.0.state.borrow();
-        state.enabled && state.agent_access_enabled
-    }
-
     fn change<T>(&self, change: impl FnOnce(&mut Found) -> T) -> T {
         let mut found = lock(&self.0.found);
         let result = change(&mut found);

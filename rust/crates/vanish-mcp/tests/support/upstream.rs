@@ -26,7 +26,6 @@ type Reply = Response<UnsyncBoxBody<Bytes, io::Error>>;
 #[derive(Debug, Clone)]
 pub struct Asked {
     pub path: String,
-    pub method: String,
     pub headers: HashMap<String, String>,
     pub body: String,
 }
@@ -192,7 +191,6 @@ impl Upstream {
         let path = head.uri.path().to_owned();
         let asked = Asked {
             path: path.clone(),
-            method: head.method.to_string(),
             headers: headers.collect(),
             body: body.clone(),
         };

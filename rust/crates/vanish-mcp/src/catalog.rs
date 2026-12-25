@@ -13,7 +13,6 @@ const TOOLS: &str = include_str!("tools.json");
 pub enum When {
     /// The program keeps the turn open for work in the background (Claude Code).
     BackgroundWait,
-    /// The chat is not a subagent.
     NotSubagent,
     /// The setting `threadGroupsEnabled`.
     ThreadGroups,

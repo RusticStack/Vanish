@@ -339,10 +339,6 @@ async fn dialogs_windows_downloads_and_errors_are_reported() {
     let asking = page.clone();
     let ask = tokio::spawn(async move { click(&asking, "text=Ask", PATIENCE).await });
     notes.until("alert Sure?").await;
-    assert_eq!(
-        page.with_dialog(|dialog| dialog.message.to_owned()),
-        Some("Sure?".to_owned())
-    );
     page.answer_dialog(true, None).await.unwrap();
     ask.await.unwrap().unwrap();
     assert_eq!(page.title().await, "Answered");

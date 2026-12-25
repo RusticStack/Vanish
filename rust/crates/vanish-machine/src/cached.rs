@@ -58,15 +58,6 @@ impl<T: Clone + Default + Send + 'static> Cached<T> {
 
     /// The last value, however old, while an expired one is looked up again. The first call waits.
     pub(crate) async fn read(&self) -> T {
-        self.get(false).await
-    }
-
-    /// Like `read`, but waits for the lookup that replaces an expired value.
-    pub(crate) async fn settled(&self) -> T {
-        self.get(true).await
-    }
-
-    async fn get(&self, settled: bool) -> T {
         let mut running = {
             let mut state = lock(&self.state);
             let known = state.value.clone();
@@ -79,7 +70,7 @@ impl<T: Clone + Default + Send + 'static> Cached<T> {
                 Some(running) => running.clone(),
                 None => self.start(&mut state),
             };
-            if let (Some((value, _)), false) = (known, settled) {
+            if let Some((value, _)) = known {
                 return value;
             }
             running
@@ -135,7 +126,8 @@ mod tests {
         assert_eq!(first, (1, 1));
         tokio::time::advance(Duration::from_secs(61)).await;
         assert_eq!((cached.read().await, cached.read().await), (1, 1));
-        assert_eq!(cached.settled().await, 2);
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert_eq!(cached.read().await, 2);
         assert_eq!(count.load(Ordering::Relaxed), 2);
     }
 }

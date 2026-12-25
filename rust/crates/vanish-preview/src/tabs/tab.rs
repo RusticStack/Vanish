@@ -287,7 +287,6 @@ impl Tab {
         }
     }
 
-    /// The viewer who controls the tab.
     pub(crate) fn controller(&self) -> Option<Arc<Viewer>> {
         let id = self.control.controller()?;
         self.state()

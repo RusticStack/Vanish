@@ -132,15 +132,7 @@ fn list(
         .collect();
     files.sort();
     files.retain(|(name, _)| {
-        let code = Path::new(name).extension().is_some_and(|e| {
-            ["ts", "mts", "js", "mjs"]
-                .iter()
-                .any(|x| e.eq_ignore_ascii_case(x))
-        });
-        if code {
-            let message = "It is not loaded. Workflows are YAML files now.";
-            problems.push(problem(Some(name), None, message));
-        } else if is_yaml(name) && !is_file_name(name) {
+        if is_yaml(name) && !is_file_name(name) {
             let message = "It is not loaded. Name the file with letters, digits, dashes, \
                  underscores and dots, ending in .yaml: for example release.yaml.";
             problems.push(problem(Some(name), None, message));

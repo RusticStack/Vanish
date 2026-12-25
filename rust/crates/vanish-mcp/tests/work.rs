@@ -32,7 +32,7 @@ async fn call(world: &World, tool: &str, arguments: Value) -> Value {
     }
 }
 
-/// Waits until a command of this kind was handled this many times.
+/// Waits until a command whose id contains `id` was accepted.
 async fn handled(world: &World, id: &str) {
     let seen = async {
         while !world

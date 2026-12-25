@@ -421,15 +421,6 @@ fn operation(tool: &str, mut input: Value) -> Result<(Common, Operation), Failur
 }
 
 impl Preview {
-    /// Whether a tool only looks, so that a chat whose turn is over may still call it.
-    #[must_use]
-    pub fn tool_reads(tool: &str) -> bool {
-        matches!(
-            tool,
-            "preview_status" | "preview_snapshot" | "preview_wait_for" | "vanish_preview_list"
-        )
-    }
-
     /// Answers a call of one of the browser tools.
     pub async fn tool(&self, caller: &ToolCaller, tool: &str, input: Value) -> ToolAnswer {
         let called = match tool {

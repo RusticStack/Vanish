@@ -16,6 +16,7 @@ use crate::host::RunEventKind;
 use crate::schema;
 use crate::time;
 
+/// How long a signal is kept for a wait that has not opened, and its id for a retry.
 const KEPT: Duration = Duration::from_secs(7 * 24 * 3600);
 
 #[derive(Debug, Clone)]
@@ -30,8 +31,6 @@ pub enum Address {
 pub struct Signal {
     /// A sender's retry with the same id is not a second signal.
     pub id: Option<String>,
-    /// How long it is kept for a wait that has not opened.
-    pub ttl: Option<Duration>,
     pub answered_by: Option<String>,
     pub answered_by_session: Option<String>,
 }
@@ -240,11 +239,7 @@ impl Workflows {
         queue: &mut Queue,
     ) -> Result<SignalResult, Error> {
         let (now, stamp) = (self.now_ms(), self.stamp());
-        let kept = time::millis(time::after(
-            self.now().timestamp(),
-            signal.ttl.unwrap_or(KEPT),
-        ));
-        let ids_kept = time::millis(time::after(self.now().timestamp(), KEPT));
+        let kept = time::millis(time::after(self.now().timestamp(), KEPT));
         let (result, woken) = self
             .write(move |tx| {
                 if let Some(id) = &signal.id {
@@ -320,7 +315,7 @@ impl Workflows {
                         "INSERT OR REPLACE INTO workflow_signal_ids (id, expires_at)
                          VALUES (?1, ?2)",
                     )?
-                    .execute((id, ids_kept))?;
+                    .execute((id, kept))?;
                 }
                 Ok(result)
             })
@@ -371,22 +366,6 @@ impl Workflows {
     }
 
     /// Wakes every run waiting on a channel and says how many.
-    pub async fn signal_all(
-        &self,
-        channel: &str,
-        workflow: Option<&str>,
-        value: Value,
-    ) -> Result<u64, Error> {
-        self.enabled()?;
-        let _gate = self.inner.gate.lock().await;
-        let mut queue = Queue::new();
-        let woken = self
-            .signal_all_locked(channel, workflow, value, &mut queue)
-            .await?;
-        self.pump(queue).await;
-        Ok(woken)
-    }
-
     pub(super) async fn signal_all_locked(
         &self,
         channel: &str,

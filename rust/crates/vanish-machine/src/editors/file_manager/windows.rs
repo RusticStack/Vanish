@@ -4,7 +4,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use vanish_contracts::{EditorId, ExternalLauncherBrowserSpawnError, FileManagerRevealKind};
+use vanish_contracts::{EditorId, ExternalLauncherBrowserSpawnError};
 
 use super::super::{Error, no_desktop, spawn_error, target_missing};
 use super::{browser_error, is_web_address, literal_target, may_exist};
@@ -18,12 +18,6 @@ const OPEN_LIMIT: Duration = Duration::from_secs(5);
 const EXPLORER_DELEGATE: &str = "{11dbb47c-a525-400b-9e80-a54615a090c0}";
 
 pub(crate) struct Opener;
-
-impl Opener {
-    pub(crate) fn reveal_kind(&self, _env: &HostEnv) -> FileManagerRevealKind {
-        FileManagerRevealKind::FileExplorer
-    }
-}
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Action {
