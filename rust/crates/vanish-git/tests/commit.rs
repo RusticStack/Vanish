@@ -67,7 +67,7 @@ async fn check_prepare(
 ) {
     let mut case = Case::new(recording, context, setup);
     let files: Option<Vec<String>> = files.map(|files| files.iter().map(|&f| f.into()).collect());
-    let context = driver(&case.state)
+    let context = driver()
         .prepare_commit_context(
             &case.work().join(subdirectory),
             files.as_deref(),
@@ -101,7 +101,7 @@ async fn legacy_encodings_are_read_as_recorded() {
             write(&root.join("work"), name, bytes);
         }
     });
-    let driver = driver(&case.state);
+    let driver = driver();
     for (name, _) in samples {
         let context = driver
             .prepare_commit_context(
@@ -310,7 +310,7 @@ async fn check_commit(
             }
         });
     };
-    let result = driver(&case.state)
+    let result = driver()
         .commit(
             &case.work().join(commit.subdirectory),
             subject,
@@ -547,7 +547,7 @@ struct Push<'a> {
 async fn check_push(recording: &Recording, context: &str, setup: impl Fn(&Path), push: Push<'_>) {
     let mut case = Case::new(recording, context, setup);
     let cancel = CancellationToken::new();
-    let driver = driver(&case.state);
+    let driver = driver();
     let work = case.work();
 
     case.skip("hooks");

@@ -372,7 +372,6 @@ impl SourceControl {
         destination: &Path,
         url: &str,
         over_ssh_fallback: bool,
-        timeout: Option<Duration>,
         listener: &mut (dyn FnMut(CloneProgress) + Send),
         cancel: &CancellationToken,
     ) -> Result<(), CloneFailure> {
@@ -402,7 +401,7 @@ impl SourceControl {
             .env("LANGUAGE", "C")
             .max_output(256 * 1024)
             .allow_failure()
-            // Cancellation and the timeout below end it.
+            // Only cancelling ends it.
             .timeout(Duration::from_secs(24 * 60 * 60));
         if over_ssh_fallback {
             command = command
@@ -416,9 +415,8 @@ impl SourceControl {
             listener,
         });
         let held = || watch.lock().unwrap_or_else(PoisonError::into_inner);
-        let cancel = cancel.child_token();
         let mut sink = |_, chunk: &[u8]| held().take(chunk);
-        let run = self.git.run_streaming(command, &mut sink, &cancel);
+        let run = self.git.run_streaming(command, &mut sink, cancel);
         let poll = async {
             let mut previous = 0;
             loop {
@@ -432,25 +430,9 @@ impl SourceControl {
                 previous = current;
             }
         };
-        let limit = async {
-            match timeout {
-                Some(timeout) => tokio::time::sleep(timeout).await,
-                None => std::future::pending().await,
-            }
-        };
         let output = tokio::select! {
             output = run => output,
             () = poll => return Err(plain("The repository could not be cloned.".to_owned())),
-            () = limit => {
-                cancel.cancel();
-                let seconds = timeout.unwrap_or_default().as_secs();
-                let shown = if seconds.is_multiple_of(60) && seconds > 0 {
-                    format!("{}m", seconds / 60)
-                } else {
-                    format!("{seconds}s")
-                };
-                return Err(plain(format!("The clone timed out after {shown}.")));
-            }
         };
         match output {
             Ok(output) if output.exit_code == 0 => Ok(()),
@@ -475,7 +457,6 @@ impl SourceControl {
     pub async fn run_clone(
         &self,
         prepared: &ClonePreparation,
-        timeout: Option<Duration>,
         listener: &mut (dyn FnMut(CloneProgress) + Send),
         cancel: &CancellationToken,
     ) -> Result<String> {
@@ -500,7 +481,7 @@ impl SourceControl {
             None
         };
         let first = self
-            .clone_once(&prepared.destination, url, false, timeout, listener, cancel)
+            .clone_once(&prepared.destination, url, false, listener, cancel)
             .await;
         let result = match (first, fallback) {
             (Ok(()), _) => Ok(prepared.remote_url.clone()),
@@ -509,14 +490,7 @@ impl SourceControl {
                     || (!to_ssh && primary.reason == Some(GitFailureReason::HostKeyUnverified)) =>
             {
                 match self
-                    .clone_once(
-                        &prepared.destination,
-                        &other,
-                        to_ssh,
-                        timeout,
-                        listener,
-                        cancel,
-                    )
+                    .clone_once(&prepared.destination, &other, to_ssh, listener, cancel)
                     .await
                 {
                     Ok(()) => Ok(redact_remote_url(&other)),
@@ -787,9 +761,7 @@ impl CloneTracker {
                 snapshot.stalled = false;
             });
         };
-        let clone = self
-            .source
-            .run_clone(&prepared, None, &mut listener, &cancel);
+        let clone = self.source.run_clone(&prepared, &mut listener, &cancel);
         tokio::pin!(clone);
         let mut stalled = false;
         let result = loop {
