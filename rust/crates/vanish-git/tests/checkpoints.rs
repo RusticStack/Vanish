@@ -1326,12 +1326,6 @@ impl Case<'_> {
         self.check("copy ref", &answer(copied, Value::Bool));
     }
 
-    /// Writes the blobs a first capture will need, without publishing anything.
-    async fn prepare(&mut self) {
-        self.checkpoints.prepare(&self.cwd).await;
-        self.check("prepare", &Value::Null);
-    }
-
     async fn capture_head(&mut self) {
         let head = self.checkpoints.resolve_clean_head(&self.cwd).await;
         let Ok(Some(head)) = head else {
@@ -1373,7 +1367,8 @@ async fn play(scenario: &Scenario, root: &Path, recording: &Recording) {
     };
     let excludes: Vec<String> = scenario.excludes.iter().map(|&s| s.to_owned()).collect();
     case.check("setup", &Value::Null);
-    case.prepare().await;
+    case.recorded.skip("prepare");
+    case.recorded.state("prepare", snapshot(root));
     {
         let _held = (scenario.hold)(root);
         case.capture("first capture", 1, None, &excludes).await;

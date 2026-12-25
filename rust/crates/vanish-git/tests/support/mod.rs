@@ -374,8 +374,7 @@ fn repository_state(root: &Path, out: &mut String) {
     let mut names: Vec<String> = std::fs::read_dir(&git_dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        // Windows still lists a folder that is being deleted while a virus scanner looks into it.
-        .filter(|name| name != "index" && !name.starts_with("vanish-checkpoint-prep-"))
+        .filter(|name| name != "index")
         // Depends on the version of Git, the second one in a linked worktree.
         .filter(|name| name != "branches" && (name != "refs" || !is_linked))
         // A split index's name hashes the file times inside it.
