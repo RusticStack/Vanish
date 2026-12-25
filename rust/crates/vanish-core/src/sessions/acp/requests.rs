@@ -334,6 +334,12 @@ fn question(question: &Question) -> Option<vanish_contracts::OrchestrationV2User
     if let Some(allowed) = question.allow_custom_answer {
         value["allowCustomAnswer"] = allowed.into();
     }
+    if let Some(required) = question.required {
+        value["required"] = required.into();
+    }
+    if let Some(least) = question.min_selections {
+        value["minSelections"] = least.into();
+    }
     read(value)
 }
 
@@ -342,6 +348,25 @@ mod tests {
     use vanish_acp::Decision;
 
     use super::*;
+
+    #[test]
+    fn the_app_learns_how_many_choices_the_agent_asks_for() {
+        let items = json!({"type": "string", "enum": ["a", "b", "c"]});
+        let schema = json!({
+            "properties": {
+                "two": {"type": "array", "minItems": 2, "items": items},
+                "any": {"type": "array", "items": items},
+            },
+            "required": ["two"],
+        });
+        let form = Form::parse(&schema, "Which?").unwrap();
+        let [two, any] = form.questions.as_slice() else {
+            panic!("{form:?}");
+        };
+        let (two, any) = (question(two).unwrap(), question(any).unwrap());
+        assert_eq!((two.min_selections, two.required), (Some(2), Some(true)));
+        assert_eq!((any.min_selections, any.required), (None, None));
+    }
 
     #[test]
     fn a_decision_chooses_an_option_the_agent_offered() {
