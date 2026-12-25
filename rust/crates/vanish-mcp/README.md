@@ -70,10 +70,10 @@ row (`page/`, `tools/pages.rs`). The row shows the picture; a click opens the st
 browser of the app. A still picture needs no web view in the chat and costs nothing while it is
 shown. `agy` reports only a summary of a call, so its bridge asks for the result (`kept.rs`).
 
-## Later
+## Missing
 
-Signing in to the user's MCP servers for agents where the server has no address (the
-bridge); servers that are programs, started only when they are used.
+- Signing in to the user's MCP servers for agents where the server has no address (the bridge).
+- Starting servers that are programs only when they are used.
 
 ## Decisions
 
