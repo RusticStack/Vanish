@@ -26,15 +26,6 @@ ProviderCheck = "provider_check",
 }
 
 string_enum! {
-pub enum ProviderApprovalPolicy {
-Untrusted = "untrusted",
-OnFailure = "on-failure",
-OnRequest = "on-request",
-Never = "never",
-}
-}
-
-string_enum! {
 pub enum ProviderInteractionMode {
 Default = "default",
 Plan = "plan",
@@ -48,14 +39,6 @@ FileRead = "file-read",
 FileChange = "file-change",
 McpElicitation = "mcp-elicitation",
 Permission = "permission",
-}
-}
-
-string_enum! {
-pub enum ProviderSandboxMode {
-ReadOnly = "read-only",
-WorkspaceWrite = "workspace-write",
-DangerFullAccess = "danger-full-access",
 }
 }
 
@@ -124,9 +107,6 @@ File(ChatFileAttachment) = Some("file"),
 }
 
 pub type ProviderUserInputAnswers = IndexMap<String, Value>;
-
-pub type UserInputAttachments =
-    IndexMap<String, Vec<UserInputAttachmentAnswerPayloadAttachmentsByQuestionIdValueItem>>;
 
 fn check_string(v: &mut String) -> check::Checked {
     check::text(v, &[Rule::Trim, Rule::NonBlank])?;

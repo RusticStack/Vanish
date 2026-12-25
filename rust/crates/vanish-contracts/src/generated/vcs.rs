@@ -17,15 +17,6 @@ Unknown = "unknown",
 }
 
 string_enum! {
-pub enum VcsFreshnessSource {
-LiveLocal = "live-local",
-CachedLocal = "cached-local",
-CachedRemote = "cached-remote",
-ExplicitRemote = "explicit-remote",
-}
-}
-
-string_enum! {
 pub enum VcsProcessExitFailureKind {
 Authentication = "authentication",
 NotFound = "not-found",
@@ -49,24 +40,6 @@ string_enum! {
 pub enum VcsCheckpointStorageErrorStage {
 Isolate = "isolate",
 Publish = "publish",
-}
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct VcsDriverCapabilities {
-    pub kind: VcsDriverKind,
-    pub supports_worktrees: bool,
-    pub supports_bookmarks: bool,
-    pub supports_atomic_snapshot: bool,
-    pub supports_push_default_remote: bool,
-    pub ignore_classifier: VcsDriverCapabilitiesIgnoreClassifier,
-}
-
-string_enum! {
-pub enum VcsDriverCapabilitiesIgnoreClassifier {
-Native = "native",
-GitCompatibleFallback = "git-compatible-fallback",
 }
 }
 
@@ -259,53 +232,6 @@ pub struct VcsUnsupportedOperationError {
     pub detail: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct VcsFreshness {
-    pub source: VcsFreshnessSource,
-    pub observed_at: DateTimeUtc,
-    pub expires_at: EffectOption<DateTimeUtc>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct VcsListRemotesResult {
-    pub remotes: Vec<VcsRemote>,
-    pub freshness: VcsFreshness,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct VcsRemote {
-    #[serde(deserialize_with = "de_string")]
-    pub name: String,
-    #[serde(deserialize_with = "de_string")]
-    pub url: String,
-    #[serde(deserialize_with = "de_effect_option_string")]
-    pub push_url: EffectOption<String>,
-    pub is_primary: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct VcsListWorkspaceFilesResult {
-    #[serde(deserialize_with = "de_vec_string")]
-    pub paths: Vec<String>,
-    pub truncated: bool,
-    pub freshness: VcsFreshness,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct VcsRepositoryIdentity {
-    pub kind: VcsDriverKind,
-    #[serde(deserialize_with = "de_string")]
-    pub root_path: String,
-    #[serde(deserialize_with = "de_option_string")]
-    pub metadata_path: Option<String>,
-    pub freshness: VcsFreshness,
-}
-
 fn check_option_u64(v: &mut Option<u64>) -> check::Checked {
     if let Some(x0) = v.as_mut() {
         check::int(*x0, &[Rule::SafeInt, Rule::Ge(0.0)])?;
@@ -327,57 +253,5 @@ fn check_u64(v: &mut u64) -> check::Checked {
 fn de_u64<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
     let mut value = <u64>::deserialize(d)?;
     check_u64(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_string(v: &mut String) -> check::Checked {
-    check::text(v, &[Rule::Trim, Rule::NonBlank])?;
-    Ok(())
-}
-
-fn de_string<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = <String>::deserialize(d)?;
-    check_string(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_effect_option_string(v: &mut EffectOption<String>) -> check::Checked {
-    if let Some(x0) = v.0.as_mut() {
-        check::text(x0, &[Rule::Trim, Rule::NonBlank])?;
-    }
-    Ok(())
-}
-
-fn de_effect_option_string<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<EffectOption<String>, D::Error> {
-    let mut value = <EffectOption<String>>::deserialize(d)?;
-    check_effect_option_string(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_vec_string(v: &mut [String]) -> check::Checked {
-    for x0 in v.iter_mut() {
-        check::text(x0, &[Rule::Trim, Rule::NonBlank])?;
-    }
-    Ok(())
-}
-
-fn de_vec_string<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
-    let mut value = <Vec<String>>::deserialize(d)?;
-    check_vec_string(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_string(v: &mut Option<String>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::text(x0, &[Rule::Trim, Rule::NonBlank])?;
-    }
-    Ok(())
-}
-
-fn de_option_string<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = de::required(d)?;
-    check_option_string(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }

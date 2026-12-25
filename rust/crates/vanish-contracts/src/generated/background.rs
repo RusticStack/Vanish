@@ -47,18 +47,6 @@ Critical = "critical",
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct BackgroundPolicySnapshot {
-    pub host_power: HostPowerSnapshot,
-    pub leases: Vec<ClientActivityLease>,
-    #[serde(serialize_with = "json::numbers")]
-    pub active_foreground_lease_count: f64,
-    pub active_scope_keys: Vec<String>,
-    pub should_run_opportunistic_work: bool,
-    pub updated_at: DateTimeUtc,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct HostPowerSnapshot {
     pub source: HostPowerSource,
     pub idle: BackgroundBooleanState,
@@ -71,34 +59,6 @@ pub struct HostPowerSnapshot {
     pub thermal_state: HostPowerThermalState,
     pub stale: bool,
     pub updated_at: DateTimeUtc,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ClientActivityLease {
-    pub session_id: AuthSessionId,
-    pub rpc_client_id: RpcClientId,
-    #[serde(deserialize_with = "de_string")]
-    pub client_id: String,
-    pub client_kind: ClientKind,
-    pub visible: bool,
-    pub focused: bool,
-    pub recently_interacted: bool,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub app_state: Option<ClientActivityLeaseAppState>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub low_power_mode: Option<BackgroundBooleanState>,
-    pub scopes: Vec<BackgroundScope>,
-    pub updated_at: DateTimeUtc,
-    pub expires_at: DateTimeUtc,
 }
 
 string_enum! {
@@ -203,8 +163,6 @@ pub struct ClientActivityReportInput {
     pub ttl_ms: Option<f64>,
     pub observed_at: DateTimeUtc,
 }
-
-pub type ClientActivityClientId = String;
 
 fn check_string(v: &mut String) -> check::Checked {
     check::text(v, &[Rule::Trim, Rule::NonBlank, Rule::Max(128)])?;

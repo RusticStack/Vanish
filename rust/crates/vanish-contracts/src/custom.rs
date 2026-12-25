@@ -93,10 +93,6 @@ fn is_web(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https")
 }
 
-pub(crate) fn http_url(value: &str) -> Checked {
-    require(is_web(&parse_url(value)?), "expected an http(s) URL")
-}
-
 pub(crate) fn secret_request_url(value: &str) -> Checked {
     let url = parse_url(value)?;
     require(is_web(&url) && url.has_host(), "expected an http(s) URL")
@@ -112,17 +108,6 @@ pub(crate) fn api_base_url(value: &str) -> Checked {
             && url.fragment().is_none_or(str::is_empty),
         "expected an http(s) URL without credentials, query or fragment",
     )
-}
-
-pub(crate) fn https_url(value: &str) -> Checked {
-    let ok = js_trim(value)
-        .get(..8)
-        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
-        && js_trim(value)[8..]
-            .chars()
-            .next()
-            .is_some_and(|c| c != '/' && !check::is_js_space(c));
-    require(ok, "expected an https URL")
 }
 
 pub(crate) fn iso_with_offset(value: &str) -> Checked {
@@ -273,13 +258,6 @@ pub(crate) fn index_range(start: u64, end: u64) -> Checked {
     )
 }
 
-pub(crate) fn remote_or_local_policy(remote: bool, local: bool) -> Checked {
-    require(
-        !(remote && local),
-        "expected a policy with either `remote` or its own `settings` and `limits`, not both",
-    )
-}
-
 pub(crate) fn recovery_update(has_change: bool) -> Checked {
     require(
         has_change,
@@ -311,10 +289,6 @@ pub(crate) fn viewport_area(width: u64, height: u64) -> Checked {
         width.saturating_mul(height) <= 3840 * 2160,
         "Viewport area must not exceed 8294400 pixels.",
     )
-}
-
-pub(crate) fn max_theme_colors(count: usize) -> Checked {
-    require(count <= 48, "expected at most 48 colors")
 }
 
 pub(crate) fn url_or_target(url: bool, target: bool) -> Checked {
@@ -403,10 +377,6 @@ pub(crate) fn settings_present(present: bool) -> Checked {
     )
 }
 
-pub(crate) fn shortcut_modifier(modified: bool) -> Checked {
-    require(modified, "Snapshot shortcut requires a modifier.")
-}
-
 pub(crate) fn plain_write(phase: Option<&TerminalWriteInputBracketedPaste>, data: &str) -> Checked {
     require(
         (phase == Some(&TerminalWriteInputBracketedPaste::Abort)) == data.is_empty(),
@@ -443,33 +413,6 @@ pub(crate) fn accessibility(value: &SnapShotAccessibility) -> Checked {
     require(
         utf16_len(&serialized) <= MAX_ACCESSIBILITY_CHARS,
         "Accessibility trees must not exceed 32000 serialized characters.",
-    )
-}
-
-/// The limits of one message or question response.
-pub(crate) fn attachment_limits(attachments: &[ChatAttachment]) -> Checked {
-    require(
-        attachments.len() <= 100,
-        "You can attach up to 100 files per message or question response.",
-    )?;
-    let image_bytes = attachments
-        .iter()
-        .filter_map(|attachment| {
-            let (is_image, mime_type, size) = match attachment {
-                ChatAttachment::Image(image) => (true, &image.mime_type, image.size_bytes),
-                ChatAttachment::File(file) => (false, &file.mime_type, file.size_bytes),
-                ChatAttachment::Unknown(other) => (false, &other.mime_type, other.size_bytes),
-            };
-            let sent_as_image = matches!(
-                mime_type.to_ascii_lowercase().as_str(),
-                "image/gif" | "image/jpeg" | "image/png" | "image/webp"
-            );
-            (is_image || sent_as_image).then_some(size)
-        })
-        .fold(0_u64, u64::saturating_add);
-    require(
-        image_bytes <= 80 * 1024 * 1024,
-        "Images can total up to 80 MiB per message or question response. Use smaller images or send fewer at once.",
     )
 }
 

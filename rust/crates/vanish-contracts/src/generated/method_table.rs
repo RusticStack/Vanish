@@ -36,14 +36,6 @@ ProviderInstallStart = "provider.install.start", Unary, ProviderSetupInput => Pr
 ProviderInstallCancel = "provider.install.cancel", Unary, ProviderInstallCancelInput => ProviderInstallState, ProviderSetupError;
 /// `provider.install.subscribe`
 ProviderInstallSubscribe = "provider.install.subscribe", Stream, ProviderSetupInput => ProviderInstallState, ProviderSetupError;
-/// `server.updateServer`
-ServerUpdateServer = "server.updateServer", Unary, ServerSelfUpdateInput => ServerSelfUpdateResult, ServerSelfUpdateError;
-/// `server.getNpmRelease`
-ServerGetNpmRelease = "server.getNpmRelease", Unary, ServerNpmReleaseInput => Option<ServerNpmRelease>, ServerNpmReleaseError;
-/// `server.updateServerWithProgress`
-ServerUpdateServerWithProgress = "server.updateServerWithProgress", Stream, ServerSelfUpdateInput => ServerSelfUpdateProgressEvent, ServerSelfUpdateError;
-/// `server.commitDesktopUpdate`
-ServerCommitDesktopUpdate = "server.commitDesktopUpdate", Unary, DesktopUpdateCommitInput => ServerSelfUpdateResult, ServerSelfUpdateError;
 /// `server.upsertKeybinding`
 ServerUpsertKeybinding = "server.upsertKeybinding", Unary, ServerUpsertKeybindingInput => ServerRemoveKeybindingResult, KeybindingsConfigError;
 /// `server.removeKeybinding`
@@ -59,31 +51,17 @@ ServerGetSettings = "server.getSettings", Unary, Empty => ServerSettings, Server
 /// `server.reclaimDatabaseSpace`
 ServerReclaimDatabaseSpace = "server.reclaimDatabaseSpace", Unary, Empty => (), DatabaseReclaimError;
 /// `server.updateSettings`
-ServerUpdateSettings = "server.updateSettings", Unary, ServerUpdateSettingsInput => ServerSettingsUpdateResult, ServerSettingsError;
-/// `peerLinks.names`
-PeerLinksNames = "peerLinks.names", Unary, Empty => PeerLinksNamesOutput, PeerLinkError;
+ServerUpdateSettings = "server.updateSettings", Unary, ServerUpdateSettingsInput => ServerSettings, ServerSettingsError;
 /// `threadHandoff.options`
 ThreadHandoffOptions = "threadHandoff.options", Unary, ThreadHandoffOptionsInput => ThreadHandoffOptionsOutput, ThreadHandoffError;
 /// `threadHandoff.start`
 ThreadHandoffStart = "threadHandoff.start", Unary, ThreadHandoffStartInput => OrchestrationV2ThreadHandoff, ThreadHandoffError;
 /// `threadHandoff.cancel`
 ThreadHandoffCancel = "threadHandoff.cancel", Unary, ThreadHandoffCancelInput => Empty, ThreadHandoffError;
-/// `threadHandoff.adopt`
-ThreadHandoffAdopt = "threadHandoff.adopt", Unary, ThreadHandoffAdoptInput => Empty, ThreadHandoffError;
-/// `peerLinks.unlink`
-PeerLinksUnlink = "peerLinks.unlink", Unary, PeerLinkRemoveInput => PeerLinkRemoveResult, PeerLinkError;
-/// `peerLinks.subscribeThread`
-PeerLinksSubscribeThread = "peerLinks.subscribeThread", Stream, PeerLinkSubscribeThreadInput => OrchestrationV2ThreadStreamItem, PeerLinkThreadReadError;
-/// `peerLinks.threadHistoryPage`
-PeerLinksThreadHistoryPage = "peerLinks.threadHistoryPage", Unary, PeerLinkThreadHistoryInput => OrchestrationV2ThreadHistoryPage, PeerLinkThreadReadError;
-/// `peerLinks.threadItem`
-PeerLinksThreadItem = "peerLinks.threadItem", Unary, PeerLinkThreadItemInput => OrchestrationV2GetTurnItemResult, PeerLinkThreadReadError;
 /// `server.discoverSourceControl`
 ServerDiscoverSourceControl = "server.discoverSourceControl", Unary, Empty => SourceControlDiscoveryResult, Never;
 /// `server.getProviderRuntimeModeLimits`
 ServerGetProviderRuntimeModeLimits = "server.getProviderRuntimeModeLimits", Unary, ProviderRuntimeModeLimitsInput => ProviderRuntimeModeLimitsResult, Never;
-/// `server.getTraceDiagnostics`
-ServerGetTraceDiagnostics = "server.getTraceDiagnostics", Unary, Empty => ServerTraceDiagnosticsResult, Never;
 /// `server.getHostResources`
 ServerGetHostResources = "server.getHostResources", Unary, Empty => HostResourcesSnapshot, Never;
 /// `server.getProcessResourceHistory`
@@ -92,12 +70,6 @@ ServerGetProcessResourceHistory = "server.getProcessResourceHistory", Unary, Ser
 ServerGetResourceTelemetryHistory = "server.getResourceTelemetryHistory", Unary, ResourceTelemetryHistoryInput => ResourceTelemetryHistory, Never;
 /// `server.retryResourceTelemetry`
 ServerRetryResourceTelemetry = "server.retryResourceTelemetry", Unary, Empty => ResourceTelemetryRetryResult, Never;
-/// `server.checkOtlpEndpoint`
-ServerCheckOtlpEndpoint = "server.checkOtlpEndpoint", Unary, OtlpEndpointCheckInput => OtlpEndpointCheckResult, Never;
-/// `server.listTextGeneratorModels`
-ServerListTextGeneratorModels = "server.listTextGeneratorModels", Unary, ListTextGeneratorModelsInput => ListTextGeneratorModelsResult, TextGeneratorError;
-/// `server.prepareTriage`
-ServerPrepareTriage = "server.prepareTriage", Unary, ServerPrepareTriageInput => ServerPrepareTriageResult, ServerPrepareTriageError;
 /// `server.getUsageSummary`
 ServerGetUsageSummary = "server.getUsageSummary", Unary, UsageSummaryInput => UsageSummary, UsageReadError;
 /// `server.refreshUsageRates`
@@ -108,8 +80,6 @@ ServerSignalProcess = "server.signalProcess", Unary, ServerSignalProcessInput =>
 WorkflowsSubscribe = "workflows.subscribe", Stream, WorkflowRunsSubscribeInput => WorkflowRunsUpdate, Never;
 /// `workflows.get`
 WorkflowsGet = "workflows.get", Unary, WorkflowRunGetInput => WorkflowRunDetail, WorkflowRequestError;
-/// `workflows.about`
-WorkflowsAbout = "workflows.about", Unary, WorkflowRunsAboutInput => WorkflowRunsAbout, WorkflowRequestError;
 /// `workflows.answer`
 WorkflowsAnswer = "workflows.answer", Unary, WorkflowAnswerInput => (), WorkflowRequestError;
 /// `workflows.resume`
@@ -144,10 +114,6 @@ ScheduledTasksListWebhookDeliveries = "scheduledTasks.listWebhookDeliveries", Un
 ScheduledTasksGetWebhookDelivery = "scheduledTasks.getWebhookDelivery", Unary, ScheduledTaskGetWebhookDeliveryInput => ScheduledTaskGetWebhookDeliveryResult, ScheduledTaskError;
 /// `server.reportClientActivity`
 ServerReportClientActivity = "server.reportClientActivity", Unary, ClientActivityReportInput => (), Never;
-/// `sourceControl.starred`
-SourceControlStarred = "sourceControl.starred", Unary, SourceControlStarredInput => bool, Never;
-/// `sourceControl.star`
-SourceControlStar = "sourceControl.star", Unary, SourceControlStarredInput => bool, Never;
 /// `projectClone.start`
 ProjectCloneStart = "projectClone.start", Unary, ProjectCloneStartInput => ProjectCloneStartResult, ProjectCloneStartError;
 /// `projectClone.cancel`
@@ -196,10 +162,6 @@ WorkspaceLayoutCommands = "workspace.layoutCommands", Unary, WorkspaceLayoutComm
 WorkspaceApproveLayoutCommands = "workspace.approveLayoutCommands", Unary, WorkspaceApproveLayoutCommandsInput => WorkspaceLayoutCommandsResult, TaskFolderError;
 /// `filesystem.getMetadata`
 FilesystemGetMetadata = "filesystem.getMetadata", Unary, FilesystemGetMetadataInput => FilesystemGetMetadataResult, Never;
-/// `agentSessions.scan`
-AgentSessionsScan = "agentSessions.scan", Unary, Empty => AgentSessionScanResult, AgentSessionScanError;
-/// `agentSessions.import`
-AgentSessionsImport = "agentSessions.import", Unary, AgentSessionImportInput => AgentSessionImportResult, AgentSessionsImportError;
 /// `assets.createUrl`
 AssetsCreateUrl = "assets.createUrl", Unary, AssetCreateUrlInput => AssetCreateUrlResult, AssetsCreateUrlError;
 /// `assets.persistChatAttachments`
@@ -208,16 +170,6 @@ AssetsPersistChatAttachments = "assets.persistChatAttachments", Unary, PersistCh
 AttachmentsCreateUploadUrl = "attachments.createUploadUrl", Unary, AttachmentCreateUploadUrlInput => AttachmentCreateUploadUrlResult, AttachmentUploadSigningKeyError;
 /// `attachments.delete`
 AttachmentsDelete = "attachments.delete", Unary, AttachmentDeleteInput => (), Never;
-/// `mcpApps.callTool`
-McpAppsCallTool = "mcpApps.callTool", Unary, McpAppCallToolInput => McpAppCallToolResult, McpAppRequestError;
-/// `mcpApps.toolInfo`
-McpAppsToolInfo = "mcpApps.toolInfo", Unary, McpAppToolInfoInput => McpAppToolInfo, McpAppRequestError;
-/// `mcpApps.readResource`
-McpAppsReadResource = "mcpApps.readResource", Unary, McpAppReadResourceInput => McpAppReadResourceResult, McpAppRequestError;
-/// `mcpApps.updateModelContext`
-McpAppsUpdateModelContext = "mcpApps.updateModelContext", Unary, McpAppUpdateModelContextInput => (), McpAppRequestError;
-/// `provider.uploadFeedback`
-ProviderUploadFeedback = "provider.uploadFeedback", Unary, ProviderUploadFeedbackInput => ProviderUploadFeedbackResult, ProviderUploadFeedbackError;
 /// `provider.mcpSignIn.start`
 ProviderMcpSignInStart = "provider.mcpSignIn.start", Unary, ProviderMcpSignInStartInput => ProviderMcpSignInStartResult, ProviderMcpSignInError;
 /// `provider.mcpSignIn.complete`
@@ -298,8 +250,6 @@ PreviewReportProfiles = "preview.reportProfiles", Unary, PreviewReportProfilesIn
 PreviewReportStatus = "preview.reportStatus", Unary, PreviewReportStatusInput => (), PreviewOpenError;
 /// `subscribePreviewEvents`
 SubscribePreviewEvents = "subscribePreviewEvents", Stream, Empty => PreviewEvent, Never;
-/// `subscribeHtmlPreviewTheme`
-SubscribeHtmlPreviewTheme = "subscribeHtmlPreviewTheme", Stream, SubscribeHtmlPreviewThemeInput => lit::True, Never;
 /// `preview.stopLocalServer`
 PreviewStopLocalServer = "preview.stopLocalServer", Unary, PreviewStopLocalServerInput => (), PreviewStopLocalServerError;
 /// `subscribeDiscoveredLocalServers`
@@ -342,18 +292,12 @@ GetFullThreadDiff = "orchestration.getFullThreadDiff", Unary, OrchestrationGetFu
 SearchThreads = "orchestration.searchThreads", Unary, OrchestrationV2SearchThreadsInput => OrchestrationV2SearchThreadsResult, OrchestrationSearchThreadsError;
 /// `orchestration.searchThread`
 SearchThread = "orchestration.searchThread", Unary, OrchestrationV2SearchThreadInput => OrchestrationV2SearchThreadResult, OrchestrationV2SearchThreadError;
-/// `orchestration.searchThreadStream`
-SearchThreadStream = "orchestration.searchThreadStream", Stream, OrchestrationV2SearchThreadInput => OrchestrationV2SearchThreadResult, OrchestrationV2SearchThreadError;
 /// `orchestration.getArchivedShellSnapshot`
 GetArchivedShellSnapshot = "orchestration.getArchivedShellSnapshot", Unary, OrchestrationV2GetArchivedShellSnapshotInput => OrchestrationV2ArchivedShellSnapshot, OrchestrationV2GetShellSnapshotError;
 /// `orchestration.getThreadFamily`
 GetThreadFamily = "orchestration.getThreadFamily", Unary, OrchestrationV2GetThreadFamilyInput => OrchestrationV2ThreadFamily, OrchestrationV2GetShellSnapshotError;
 /// `orchestration.getThreadTitles`
 GetThreadTitles = "orchestration.getThreadTitles", Unary, OrchestrationV2GetThreadTitlesInput => IndexMap<ThreadId, String>, OrchestrationV2GetShellSnapshotError;
-/// `orchestration.getThreadLinkMetadata`
-GetThreadLinkMetadata = "orchestration.getThreadLinkMetadata", Unary, OrchestrationV2GetThreadTitlesInput => IndexMap<ThreadId, OrchestrationV2ThreadLinkMetadata>, OrchestrationV2GetShellSnapshotError;
-/// `orchestration.getOlderSettledThreads`
-GetOlderSettledThreads = "orchestration.getOlderSettledThreads", Unary, OrchestrationV2GetOlderSettledThreadsInput => OrchestrationV2OlderSettledThreadsPage, OrchestrationV2GetShellSnapshotError;
 /// `orchestration.getThreadProjection`
 GetThreadProjection = "orchestration.getThreadProjection", Unary, OrchestrationV2GetThreadProjectionInput => OrchestrationV2ThreadProjection, OrchestrationV2GetThreadProjectionError;
 /// `orchestration.launchThread`

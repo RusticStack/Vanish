@@ -366,8 +366,6 @@ pub struct ProviderSetupInput {
     pub instance_id: ProviderInstanceId,
 }
 
-pub type SignInUrl = String;
-
 fn check_string_2(v: &mut String) -> check::Checked {
     check::text(v, &[Rule::Max(4096)])?;
     Ok(())

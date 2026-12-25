@@ -2,7 +2,6 @@
 
 use std::fmt;
 
-use crate::check::js_trim;
 use crate::*;
 
 macro_rules! error_message {
@@ -49,50 +48,6 @@ fn secret_request_message(reason: SecretRequestFailureReason) -> &'static str {
     }
 }
 
-error_message!(EnvironmentAuthInvalidError, |this, f| {
-    write!(
-        f,
-        "The environment rejected this client's credentials ({}).",
-        this.credential_failure_reason
-            .map_or_else(|| this.reason.as_str(), |reason| reason.as_str())
-    )
-});
-error_message!(EnvironmentRequestInvalidError, |this, f| {
-    write!(f, "The environment rejected the request ({}).", this.reason)
-});
-error_message!(EnvironmentOperationForbiddenError, |this, f| {
-    write!(
-        f,
-        "The environment refused this operation ({}).",
-        this.reason
-    )
-});
-error_message!(EnvironmentResourceNotFoundError, |this, f| {
-    write!(
-        f,
-        "The environment could not find what this request named ({}).",
-        this.reason
-    )
-});
-error_message!(EnvironmentInternalError, |this, f| {
-    match this.detail.as_deref().map(js_trim) {
-        Some(detail) if !detail.is_empty() => f.write_str(detail),
-        _ => write!(
-            f,
-            "The environment failed to answer this request ({}).",
-            this.reason
-        ),
-    }
-});
-error_message!(EnvironmentHttpForbiddenError, |this, f| {
-    f.write_str(&this.message)
-});
-error_message!(EnvironmentHttpInternalServerError, |this, f| {
-    f.write_str(&this.message)
-});
-error_message!(EnvironmentHttpUnauthorizedError, |this, f| {
-    f.write_str(&this.message)
-});
 error_message!(TerminalCwdNotFoundError, |this, f| {
     write!(
         f,
@@ -159,13 +114,6 @@ error_message!(TerminalResizeError, |this, f| {
 error_message!(ProviderMcpSignInError, |this, f| {
     f.write_str(&this.detail)
 });
-error_message!(ProviderUploadFeedbackError, |this, f| {
-    write!(
-        f,
-        "Failed to upload feedback for thread {}.",
-        this.thread_id
-    )
-});
 error_message!(ProviderSetupError, |this, f| f.write_str(&this.detail));
 error_message!(PersistChatAttachmentsError, |this, f| {
     f.write_str(&this.message)
@@ -183,25 +131,12 @@ error_message!(KeybindingsConfigError, |this, f| {
         this.config_path, this.detail
     )
 });
-error_message!(ServerNpmReleaseError, |this, f| {
-    write!(
-        f,
-        "Could not check the configured npm registry: {}",
-        this.reason
-    )
-});
-error_message!(ServerPrepareTriageError, |this, f| {
-    f.write_str("Could not write the triage session files.")
-});
 error_message!(ServerProviderUpdateError, |this, f| {
     write!(
         f,
         "Provider update failed for {}: {}",
         this.provider, this.reason
     )
-});
-error_message!(ServerSelfUpdateError, |this, f| {
-    write!(f, "Server update failed: {}", this.reason)
 });
 error_message!(DatabaseReclaimError, |this, f| {
     f.write_str(&this.reason)
@@ -238,7 +173,6 @@ error_message!(ServerSettingsError, |this, f| {
         }
     }
 });
-error_message!(TextGeneratorError, |this, f| f.write_str(&this.detail));
 error_message!(AgentToolsListError, |this, f| {
     f.write_str(&this.message)
 });
@@ -357,13 +291,6 @@ error_message!(SourceControlRepositoryError, |this, f| {
 error_message!(OrchestrationDispatchCommandError, |this, f| {
     f.write_str(&this.message)
 });
-error_message!(OrchestrationV2CheckpointUnavailableError, |this, f| {
-    write!(
-        f,
-        "Rollback target {} is unavailable for thread {}.",
-        this.target, this.thread_id
-    )
-});
 error_message!(OrchestrationV2CommandOutputError, |this, f| {
     f.write_str(&this.message)
 });
@@ -402,35 +329,6 @@ error_message!(OrchestrationV2StopWorkflowError, |this, f| {
     })
 });
 error_message!(OrchestrationV2ThreadLaunchError, |this, f| {
-    f.write_str(&this.message)
-});
-error_message!(OrchestrationWorkflowFileError, |this, f| {
-    f.write_str(match this.reason {
-        OrchestrationWorkflowFileErrorReason::InvalidPath => {
-            "Workflow files must be absolute paths with the expected extension."
-        }
-        OrchestrationWorkflowFileErrorReason::RootUnavailable => "Workflow file root unavailable.",
-        OrchestrationWorkflowFileErrorReason::NotFound => "Workflow file not found.",
-        OrchestrationWorkflowFileErrorReason::OutsideRoot => {
-            "Path is outside the workflow files root."
-        }
-        OrchestrationWorkflowFileErrorReason::WrongExtension => {
-            "Resolved file has the wrong extension."
-        }
-        OrchestrationWorkflowFileErrorReason::NotRegularFile => {
-            "Workflow file is not a regular file."
-        }
-        OrchestrationWorkflowFileErrorReason::ChangedDuringRead => {
-            "Workflow file changed between resolution and open."
-        }
-        OrchestrationWorkflowFileErrorReason::ReadFailed => "Workflow file read failed.",
-    })
-});
-error_message!(OrchestratorMcpFailure, |this, f| {
-    f.write_str(&this.message)
-});
-error_message!(PeerLinkError, |this, f| f.write_str(&this.message));
-error_message!(PeerLinkThreadReadError, |this, f| {
     f.write_str(&this.message)
 });
 error_message!(ThreadHandoffError, |this, f| f.write_str(&this.message));
@@ -506,23 +404,6 @@ error_message!(WorkspaceFoldersError, |this, f| {
 error_message!(FilesystemBrowseError, |this, f| {
     f.write_str(&this.message)
 });
-error_message!(AgentSessionImportProjectChangedError, |this, f| {
-    write!(
-        f,
-        "Project '{}' changed directories. Scan for projects again before importing history.",
-        this.project_id
-    )
-});
-error_message!(AgentSessionImportProjectNotFoundError, |this, f| {
-    write!(f, "Project '{}' does not exist.", this.project_id)
-});
-error_message!(AgentSessionScanError, |this, f| {
-    write!(
-        f,
-        "Failed to scan agent sessions during {}.",
-        this.operation
-    )
-});
 error_message!(AssetWorkspaceContextNotFoundError, |this, f| {
     f.write_str("Workspace context was not found.")
 });
@@ -582,16 +463,6 @@ error_message!(AssetSigningKeyLoadError, |this, f| {
 error_message!(AttachmentUploadSigningKeyError, |this, f| {
     f.write_str("Failed to load the attachment upload signing key.")
 });
-error_message!(McpAppRequestError, |this, f| {
-    f.write_str(match this.reason {
-            McpAppRequestErrorReason::NotAnApp => "This tool call has no MCP app.",
-            McpAppRequestErrorReason::ProviderUnsupported => "This thread's provider cannot run MCP app requests.",
-            McpAppRequestErrorReason::SessionStopped => "The app's thread is not running. Send a message in the thread that created it to use the app again.",
-            McpAppRequestErrorReason::ToolNotCallable => "This app cannot call that tool.",
-            McpAppRequestErrorReason::UnsupportedContent => "Only text and structured content are supported.",
-            McpAppRequestErrorReason::RequestFailed => "The app's MCP server request failed.",
-        })
-});
 error_message!(PreviewClearProfileError, |this, f| {
     f.write_str("The environment could not delete this browser profile's data.")
 });
@@ -624,208 +495,12 @@ error_message!(PreviewStopLocalServerError, |this, f| {
             PreviewStopLocalServerErrorReason::SignalFailed => "The server's processes could not be signaled.",
         })
 });
-error_message!(McpCapabilityUnavailableError, |this, f| {
-    write!(
-        f,
-        "MCP credential does not grant the {} capability.",
-        this.capability
-    )
-});
-error_message!(PreviewAutomationClientDisconnectedError, |this, f| {
-    write!(
-        f,
-        "Preview automation client {} disconnected during {}.",
-        this.client_id, this.operation
-    )
-});
-error_message!(PreviewAutomationControlInterruptedError, |this, f| {
-    f.write_str(match this.reason {
-            Some(PreviewAutomationControlReason::AgentMismatch) => "This browser tab belongs to another agent session or a human. Open your own tab.",
-            Some(PreviewAutomationControlReason::UnclaimedTab) => "This tab has no agent owner. Ask the user to close it in the browser panel.",
-            Some(PreviewAutomationControlReason::HumanControl) => "A human controls this browser tab. Wait until they release control.",
-            Some(PreviewAutomationControlReason::TabRequired) => "Multiple browser tabs belong to this session. Pass a tabId from preview_open or from the tabs listed by preview_status.",
-            Some(PreviewAutomationControlReason::DialogPending) => "A browser dialog is pending. Read preview_status and resolve it with preview_dialog.",
-            Some(PreviewAutomationControlReason::TabLimit) => "Too many server browser tabs are open. Close one with vanish_preview_close, or reuse a tabId from preview_status tabs.",
-            Some(PreviewAutomationControlReason::Closed) => "This browser tab is closed. Call preview_open.",
-            Some(PreviewAutomationControlReason::Interrupted) => "Browser control changed. Take a fresh snapshot before trying again.",
-            None => {
-                return write!(
-                    f,
-                    "Preview automation {} was interrupted on client {}.",
-                    this.operation, this.client_id
-                );
-            }
-        })
-});
-error_message!(PreviewAutomationRecordingTransferError, |this, f| {
-    f.write_str("Preview recording could not be saved to the agent environment.")
-});
-error_message!(
-    PreviewAutomationRecordingDesktopUpdateRequiredError,
-    |this, f| {
-        f.write_str(
-            "Update the desktop app to transfer recordings. The recording remains on the desktop.",
-        )
-    }
-);
-error_message!(PreviewAutomationRecordingTooLargeError, |this, f| {
-    f.write_str("The recording exceeds 50 MiB. Make a shorter recording.")
-});
-error_message!(PreviewAutomationRecordingDeadlineExpiredError, |this, f| {
-    f.write_str("The recording transfer deadline expired.")
-});
 error_message!(PreviewAutomationUnavailableError, |this, f| {
     write!(
         f,
         "MCP credential does not grant the {} capability: browser preview tools are off for this thread. Do not retry them. To check a page, use a headless browser from the shell, such as Playwright, or curl. The user can turn on \"Agent browser access\" in Settings; it applies when the agent session next starts.",
         this.capability
     )
-});
-error_message!(PreviewAutomationNoAvailableHostError, |this, f| {
-    write!(
-        f,
-        "No preview automation host is available for {} in environment {}. The server-owned browser may be starting or reconnecting. Retry preview_status, then call preview_open if no tab is available. If it remains unavailable, report the browser connection failure.",
-        this.operation, this.environment_id
-    )
-});
-error_message!(PreviewAutomationUnsupportedClientError, |this, f| {
-    write!(
-        f,
-        "Preview automation client {} does not support {}.",
-        this.client_id, this.operation
-    )
-});
-error_message!(PreviewAutomationTabNotFoundError, |this, f| {
-    match this.tab_id.as_deref() {
-        Some(tab) if !tab.is_empty() => write!(
-            f,
-            "Preview tab {tab} was not found for {}. Omit tabId to use the current tab, or call preview_open.",
-            this.operation
-        ),
-        _ => write!(
-            f,
-            "No active preview tab was found for {}. Call preview_open first.",
-            this.operation
-        ),
-    }
-});
-error_message!(PreviewAutomationTimeoutError, |this, f| {
-    write!(
-        f,
-        "Preview automation {} timed out after {}ms.",
-        this.operation, this.timeout_ms
-    )?;
-    if let Some(stages) = this
-        .pending_stages
-        .as_deref()
-        .filter(|stages| !stages.is_empty())
-    {
-        f.write_str(" Waiting for: ")?;
-        for (index, stage) in stages.iter().enumerate() {
-            if index > 0 {
-                f.write_str(", ")?;
-            }
-            write!(f, "{stage}")?;
-        }
-        f.write_str(".")?;
-    }
-    match &this.reason {
-        Some(reason) => write!(f, " {reason}"),
-        None => Ok(()),
-    }
-});
-error_message!(PreviewAutomationExecutionError, |this, f| {
-    match &this.reason {
-        Some(reason) => write!(f, "Preview automation {} failed: {reason}", this.operation),
-        None => write!(
-            f,
-            "Preview automation {} failed on client {}.",
-            this.operation, this.client_id
-        ),
-    }
-});
-error_message!(PreviewAutomationInvalidSelectorError, |this, f| {
-    if this.stale_ref == Some(true) {
-        return f.write_str("This element ref is stale. Navigation, dialogs, and new snapshots replace refs; take a fresh snapshot and use its refs.");
-    }
-    let (Some(kind), Some(length)) = (this.selector_kind, this.selector_length) else {
-        return write!(
-            f,
-            "Preview automation {} received an invalid selector.",
-            this.operation
-        );
-    };
-    let guidance = if kind.as_str() == "locator" {
-        "Use aria-ref=<ref> from the latest snapshot or a Playwright role/text selector; put CSS in selector."
-    } else {
-        "selector takes CSS; use locator for aria-ref=<ref>, role, or text targets."
-    };
-    write!(
-        f,
-        "Preview automation {} received an invalid {kind} ({length} characters). {guidance}",
-        this.operation
-    )
-});
-error_message!(PreviewAutomationTargetNotEditableError, |this, f| {
-    let operation = this.operation;
-    match (this.selector_kind, this.selector_length) {
-        (Some(kind), _) if kind.as_str() == "focused-element" => write!(
-            f,
-            "Preview automation {operation} requires an editable focused element."
-        ),
-        (Some(kind), Some(length)) => write!(
-            f,
-            "Preview automation {operation} requires an editable {kind} ({length} characters)."
-        ),
-        _ => write!(
-            f,
-            "Preview automation {operation} requires an editable target."
-        ),
-    }
-});
-error_message!(PreviewAutomationResultTooLargeError, |this, f| {
-    match this.maximum_bytes {
-        None => write!(
-            f,
-            "Preview automation {} produced a result that is too large.",
-            this.operation
-        ),
-        Some(maximum) => write!(
-            f,
-            "Preview automation {} produced a result larger than {maximum} bytes.",
-            this.operation
-        ),
-    }
-});
-error_message!(PreviewAutomationRequestQueueClosedError, |this, f| {
-    write!(
-        f,
-        "Preview automation client {} stopped accepting {} requests.",
-        this.client_id, this.operation
-    )
-});
-error_message!(PreviewAutomationRemoteUnavailableError, |this, f| {
-    write!(
-        f,
-        "Preview automation {} is unavailable on client {}.",
-        this.operation, this.client_id
-    )
-});
-error_message!(PreviewAutomationMalformedResponseError, |this, f| {
-    write!(
-        f,
-        "Preview automation client {} returned a malformed response for {}.",
-        this.client_id, this.operation
-    )
-});
-error_message!(PreviewCaptureFailure, |this, f| {
-    match this.reason {
-            PreviewCaptureFailureReason::RendererUnavailable => f.write_str("The preview renderer is unavailable. Reopen the preview tab before retrying."),
-            PreviewCaptureFailureReason::CaptureUnavailable => f.write_str("The preview capture surface is unavailable. Present the target tab and check that the preview host is unlocked, its display is on and its window is restored before retrying."),
-            PreviewCaptureFailureReason::CaptureTimeout => write!(f, "Preview capture timed out during {}. Check the preview host's lock, display and window state before retrying.", this.stage),
-            PreviewCaptureFailureReason::RecordingConflict => f.write_str("A recording capture is already starting, stopping or active. Wait for it to settle, or stop the active recording before retrying."),
-            PreviewCaptureFailureReason::CaptureFailed => write!(f, "Preview capture failed during {}. Check the preview host and target tab before retrying.", this.stage),
-        }
 });
 error_message!(UsageReadError, |this, f| {
     write!(f, "Usage read failed ({}): {}", this.reason, this.detail)
@@ -838,19 +513,8 @@ error_message!(PeersPassOnError, |this, f| f.write_str(&this.message));
 error_message!(WorkflowRequestError, |this, f| {
     f.write_str(&this.message)
 });
-error_message!(WorktreeMcpFailure, |this, f| f.write_str(&this.message));
 error_message!(SecretRequestError, |this, f| {
     f.write_str(secret_request_message(this.reason))
-});
-error_message!(EnvironmentHttpCommonError, |this, f| match this {
-    EnvironmentHttpCommonError::EnvironmentRequestInvalidError(error) =>
-        fmt::Display::fmt(error, f),
-    EnvironmentHttpCommonError::EnvironmentAuthInvalidError(error) => fmt::Display::fmt(error, f),
-    EnvironmentHttpCommonError::EnvironmentOperationForbiddenError(error) =>
-        fmt::Display::fmt(error, f),
-    EnvironmentHttpCommonError::EnvironmentResourceNotFoundError(error) =>
-        fmt::Display::fmt(error, f),
-    EnvironmentHttpCommonError::EnvironmentInternalError(error) => fmt::Display::fmt(error, f),
 });
 error_message!(TerminalCwdError, |this, f| match this {
     TerminalCwdError::TerminalCwdNotFoundError(error) => fmt::Display::fmt(error, f),
@@ -868,14 +532,6 @@ error_message!(TerminalError, |this, f| match this {
     TerminalError::TerminalWriteError(error) => fmt::Display::fmt(error, f),
     TerminalError::TerminalResizeError(error) => fmt::Display::fmt(error, f),
 });
-error_message!(GitManagerServiceError, |this, f| match this {
-    GitManagerServiceError::GitManagerError(error) => fmt::Display::fmt(error, f),
-    GitManagerServiceError::GitPullRequestMaterializationError(error) =>
-        fmt::Display::fmt(error, f),
-    GitManagerServiceError::GitCommandError(error) => fmt::Display::fmt(error, f),
-    GitManagerServiceError::SourceControlProviderError(error) => fmt::Display::fmt(error, f),
-    GitManagerServiceError::TextGenerationError(error) => fmt::Display::fmt(error, f),
-});
 error_message!(VcsError, |this, f| match this {
     VcsError::VcsCheckpointStorageError(error) => fmt::Display::fmt(error, f),
     VcsError::VcsProcessSpawnError(error) => fmt::Display::fmt(error, f),
@@ -888,80 +544,11 @@ error_message!(VcsError, |this, f| match this {
     VcsError::VcsRepositoryDetectionError(error) => fmt::Display::fmt(error, f),
     VcsError::VcsUnsupportedOperationError(error) => fmt::Display::fmt(error, f),
 });
-error_message!(ExternalLauncherError, |this, f| match this {
-    ExternalLauncherError::ExternalLauncherUnknownEditorError(error) => fmt::Display::fmt(error, f),
-    ExternalLauncherError::ExternalLauncherUnsupportedEditorError(error) =>
-        fmt::Display::fmt(error, f),
-    ExternalLauncherError::ExternalLauncherCommandNotFoundError(error) =>
-        fmt::Display::fmt(error, f),
-    ExternalLauncherError::ExternalLauncherUnsupportedTargetError(error) =>
-        fmt::Display::fmt(error, f),
-    ExternalLauncherError::ExternalLauncherRevealTargetMissingError(error) =>
-        fmt::Display::fmt(error, f),
-    ExternalLauncherError::ExternalLauncherNoDesktopSessionError(error) =>
-        fmt::Display::fmt(error, f),
-    ExternalLauncherError::ExternalLauncherBrowserSpawnError(error) => fmt::Display::fmt(error, f),
-    ExternalLauncherError::ExternalLauncherEditorSpawnError(error) => fmt::Display::fmt(error, f),
-});
-error_message!(AssetAccessError, |this, f| match this {
-    AssetAccessError::AssetWorkspaceContextNotFoundError(error) => fmt::Display::fmt(error, f),
-    AssetAccessError::AssetWorkspaceContextResolutionError(error) => fmt::Display::fmt(error, f),
-    AssetAccessError::AssetWorkspaceRootNormalizationError(error) => fmt::Display::fmt(error, f),
-    AssetAccessError::AssetWorkspacePathValidationError(error) => fmt::Display::fmt(error, f),
-    AssetAccessError::AssetPreviewTypeValidationError(error) => fmt::Display::fmt(error, f),
-    AssetAccessError::AssetWorkspaceAssetInspectionError(error) => fmt::Display::fmt(error, f),
-    AssetAccessError::AssetWorkspaceAssetNotFoundError(error) => fmt::Display::fmt(error, f),
-    AssetAccessError::AssetWorkspaceResolutionError(error) => fmt::Display::fmt(error, f),
-    AssetAccessError::AssetAttachmentNotFoundError(error) => fmt::Display::fmt(error, f),
-    AssetAccessError::AssetProjectFaviconResolutionError(error) => fmt::Display::fmt(error, f),
-    AssetAccessError::AssetProjectFaviconInspectionError(error) => fmt::Display::fmt(error, f),
-    AssetAccessError::AssetProjectFaviconNotFoundError(error) => fmt::Display::fmt(error, f),
-    AssetAccessError::AssetGitHubMediaUrlValidationError(error) => fmt::Display::fmt(error, f),
-    AssetAccessError::AssetSigningKeyLoadError(error) => fmt::Display::fmt(error, f),
-});
-error_message!(ReviewDiffPreviewError, |this, f| match this {
-    ReviewDiffPreviewError::VcsError(error) => fmt::Display::fmt(error, f),
-    ReviewDiffPreviewError::GitCommandError(error) => fmt::Display::fmt(error, f),
-});
 error_message!(DeviceError, |this, f| f.write_str(&this.message));
 error_message!(PreviewError, |this, f| match this {
     PreviewError::PreviewSessionLookupError(error) => fmt::Display::fmt(error, f),
     PreviewError::PreviewInvalidUrlError(error) => fmt::Display::fmt(error, f),
     PreviewError::PreviewControlRequiredError(error) => fmt::Display::fmt(error, f),
-});
-error_message!(PreviewAutomationError, |this, f| match this {
-    PreviewAutomationError::PreviewAutomationRecordingTransferError(error) =>
-        fmt::Display::fmt(error, f),
-    PreviewAutomationError::PreviewAutomationRecordingDesktopUpdateRequiredError(error) =>
-        fmt::Display::fmt(error, f),
-    PreviewAutomationError::PreviewAutomationRecordingTooLargeError(error) =>
-        fmt::Display::fmt(error, f),
-    PreviewAutomationError::PreviewAutomationRecordingDeadlineExpiredError(error) =>
-        fmt::Display::fmt(error, f),
-    PreviewAutomationError::PreviewAutomationUnavailableError(error) => fmt::Display::fmt(error, f),
-    PreviewAutomationError::PreviewAutomationNoAvailableHostError(error) =>
-        fmt::Display::fmt(error, f),
-    PreviewAutomationError::PreviewAutomationUnsupportedClientError(error) =>
-        fmt::Display::fmt(error, f),
-    PreviewAutomationError::PreviewAutomationTabNotFoundError(error) => fmt::Display::fmt(error, f),
-    PreviewAutomationError::PreviewAutomationTimeoutError(error) => fmt::Display::fmt(error, f),
-    PreviewAutomationError::PreviewAutomationControlInterruptedError(error) =>
-        fmt::Display::fmt(error, f),
-    PreviewAutomationError::PreviewAutomationExecutionError(error) => fmt::Display::fmt(error, f),
-    PreviewAutomationError::PreviewAutomationInvalidSelectorError(error) =>
-        fmt::Display::fmt(error, f),
-    PreviewAutomationError::PreviewAutomationTargetNotEditableError(error) =>
-        fmt::Display::fmt(error, f),
-    PreviewAutomationError::PreviewAutomationResultTooLargeError(error) =>
-        fmt::Display::fmt(error, f),
-    PreviewAutomationError::PreviewAutomationClientDisconnectedError(error) =>
-        fmt::Display::fmt(error, f),
-    PreviewAutomationError::PreviewAutomationRequestQueueClosedError(error) =>
-        fmt::Display::fmt(error, f),
-    PreviewAutomationError::PreviewAutomationRemoteUnavailableError(error) =>
-        fmt::Display::fmt(error, f),
-    PreviewAutomationError::PreviewAutomationMalformedResponseError(error) =>
-        fmt::Display::fmt(error, f),
 });
 error_message!(ServerGetConfigError, |this, f| match this {
     ServerGetConfigError::KeybindingsConfigParseError(error) => fmt::Display::fmt(error, f),
@@ -990,13 +577,6 @@ error_message!(ShellOpenInEditorError, |this, f| match this {
         fmt::Display::fmt(error, f),
     ShellOpenInEditorError::ExternalLauncherBrowserSpawnError(error) => fmt::Display::fmt(error, f),
     ShellOpenInEditorError::ExternalLauncherEditorSpawnError(error) => fmt::Display::fmt(error, f),
-});
-error_message!(AgentSessionsImportError, |this, f| match this {
-    AgentSessionsImportError::AgentSessionImportProjectChangedError(error) =>
-        fmt::Display::fmt(error, f),
-    AgentSessionsImportError::AgentSessionImportProjectNotFoundError(error) =>
-        fmt::Display::fmt(error, f),
-    AgentSessionsImportError::AgentSessionScanError(error) => fmt::Display::fmt(error, f),
 });
 error_message!(AssetsCreateUrlError, |this, f| match this {
     AssetsCreateUrlError::AssetWorkspaceContextNotFoundError(error) => fmt::Display::fmt(error, f),
