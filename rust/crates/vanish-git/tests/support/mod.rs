@@ -16,11 +16,28 @@ use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 
 use serde_json::Value;
-use vanish_git::{Git, GitOptions};
+use vanish_git::{Git, GitOptions, VcsError};
 
 mod recording;
 
 pub use recording::{Recording, Scenario, step_name};
+
+/// The name an error is recorded under.
+pub fn tag(error: &VcsError) -> &'static str {
+    match error {
+        VcsError::Spawn { .. } => "VcsProcessSpawnError",
+        VcsError::Exit { .. } => "VcsProcessExitError",
+        VcsError::Timeout { .. } => "VcsProcessTimeoutError",
+        VcsError::OutputRead { .. } => "VcsProcessOutputReadError",
+        VcsError::OutputLimit { .. } => "VcsProcessOutputLimitError",
+        VcsError::MissingExitCode { .. } => "VcsProcessMissingExitCodeError",
+        VcsError::RepositoryDetection { .. } => "VcsRepositoryDetectionError",
+        VcsError::Unsupported { .. } => "VcsUnsupportedOperationError",
+        VcsError::CheckpointStorage { .. } => "VcsCheckpointStorageError",
+        VcsError::Cancelled => "Interrupted",
+        _ => "unknown",
+    }
+}
 
 /// An empty file standing in for the user's global and system config.
 pub fn empty_config() -> &'static Path {

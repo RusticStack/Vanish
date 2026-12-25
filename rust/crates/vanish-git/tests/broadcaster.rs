@@ -286,22 +286,18 @@ async fn a_directory_initialized_later_is_published() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_checkout_publishes_the_new_branch_before_returning() {
     let fixture = Fixture::new(Duration::ZERO);
-    let mut changes = fixture.broadcaster.branch_changes();
-    fixture
-        .broadcaster
-        .get_status(&fixture.cwd())
-        .await
-        .unwrap();
+    let mut status = fixture.subscribe(true).await;
     run(&fixture.repo(), &["checkout", "-q", "-b", "next"]);
     fixture
         .broadcaster
         .refresh_after_checkout(&fixture.cwd())
         .await;
-    let mut names = Vec::new();
-    while let Ok((_, name)) = changes.try_recv() {
-        names.push(name);
-    }
-    assert_eq!(names.last(), Some(&Some("next".to_owned())), "{names:?}");
+    let published = until(&mut status, "local status of next", |event| {
+        local_on(event, "next")
+    });
+    // Everything published by now is there without a wait.
+    let published = tokio::time::timeout(Duration::ZERO, published).await;
+    assert!(published.is_ok(), "not published yet");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -325,18 +321,6 @@ async fn polls_the_remote_only_while_a_subscriber_takes_it() {
     let polls = fixture.host.polls.load(Ordering::SeqCst);
     tokio::time::sleep(Duration::from_secs(4)).await;
     assert_eq!(fixture.host.polls.load(Ordering::SeqCst), polls);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_dropped_subscription_leaves_no_watch() {
-    let fixture = Fixture::new(Duration::ZERO);
-    let mut status = fixture.subscribe(true).await;
-    status.next().await.unwrap();
-    drop(status);
-    let mut changes = fixture.broadcaster.branch_changes();
-    run(&fixture.repo(), &["checkout", "-q", "-b", "unwatched"]);
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    assert!(changes.try_recv().is_err());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -366,30 +350,18 @@ async fn an_explicit_refresh_digests_the_refs_and_asks_for_the_pull_request() {
     let fixture = Fixture::new(Duration::ZERO);
     run(&fixture.repo(), &["checkout", "-q", "-b", "topic"]);
     let cwd = fixture.cwd();
-    // Without a cached remote status there is nothing to update yet.
-    let status = fixture.broadcaster.get_status(&cwd).await.unwrap();
-    assert!(status.remote.pr.is_none());
     let before = fixture
         .broadcaster
         .refresh_status(&cwd, false)
         .await
         .unwrap();
+    assert!(before.status.remote.pr.is_none());
     assert_eq!(before.refs_digest.as_ref().map(String::len), Some(32));
 
     fixture
         .host
         .has_change_request
         .store(true, Ordering::SeqCst);
-    let found = fixture
-        .broadcaster
-        .refresh_pull_request_status(&cwd)
-        .await
-        .unwrap();
-    assert_eq!(
-        found.and_then(|remote| remote.pr).map(|pr| pr.number),
-        Some(7)
-    );
-
     run(&fixture.repo(), &["branch", "another"]);
     let after = fixture
         .broadcaster
@@ -397,6 +369,7 @@ async fn an_explicit_refresh_digests_the_refs_and_asks_for_the_pull_request() {
         .await
         .unwrap();
     assert_ne!(after.refs_digest, before.refs_digest);
+    assert_eq!(after.status.remote.pr.map(|pr| pr.number), Some(7));
     let local_only = fixture
         .broadcaster
         .refresh_status(&cwd, true)

@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::GitFailureReason;
@@ -15,8 +15,7 @@ const CONFIG_LOCK_RETRIES: usize = 10;
 const CONFIG_LOCK_DELAY: Duration = Duration::from_millis(50);
 
 /// The checkout as remote status reads it right before a push, after refreshing the upstream.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PushState {
     /// `None` on a detached HEAD.
     pub branch: Option<String>,
@@ -29,16 +28,7 @@ pub struct PushState {
     pub has_comparable_base: bool,
 }
 
-/// How to push.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct PushOptions<'a> {
-    /// Push to this remote instead of the one the branch names.
-    pub remote_name: Option<&'a str>,
-    /// Fails, pushing nothing, when the checkout is on another branch.
-    pub expected_branch: Option<&'a str>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PushStatus {
     Pushed,
@@ -52,21 +42,8 @@ pub struct PushResult {
     pub branch: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub upstream_branch: Option<String>,
-    /// Set when `upstream_branch` is on a configured push remote instead of the tracked upstream.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub push_remote: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub set_upstream: Option<bool>,
-}
-
-/// Where the checked-out branch would be pushed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PushTarget {
-    pub remote_name: String,
-    pub branch_name: String,
-    /// The tracked upstream is current, yet pushes go to this configured push remote.
-    pub via_push_remote: bool,
 }
 
 struct Upstream {
@@ -85,46 +62,24 @@ struct Destination {
 }
 
 impl CommitDriver {
-    /// Where [`CommitDriver::push_current_branch`] would push `branch`; `None` with no remote or when
-    /// git picks.
+    /// Pushes the checked-out branch, or `fallback_branch` on a detached HEAD. Fails, pushing
+    /// nothing, when the checkout is on another branch than `expected_branch`.
     ///
     /// # Errors
-    /// If git's configuration cannot be read.
-    pub async fn resolve_push_target(
-        &self,
-        cwd: &Path,
-        branch: &str,
-        has_upstream: bool,
-        cancel: &CancellationToken,
-    ) -> Result<Option<PushTarget>, DriverError> {
-        Ok(self
-            .push_destination(cwd, branch, has_upstream, cancel)
-            .await?
-            .map(|destination| PushTarget {
-                via_push_remote: destination.push_remote.is_some(),
-                remote_name: destination.remote_name,
-                branch_name: destination.branch_name,
-            }))
-    }
-
-    /// Pushes the checked-out branch, or `fallback_branch` on a detached HEAD.
-    ///
-    /// # Errors
-    /// If there is nothing to push from or to, the checkout moved, the hooks were not approved, or
-    /// git fails.
+    /// If there is nothing to push from or to, the checkout moved, or git fails.
     pub async fn push_current_branch(
         &self,
         cwd: &Path,
         state: &PushState,
         fallback_branch: Option<&str>,
-        options: PushOptions<'_>,
+        expected_branch: Option<&str>,
         cancel: &CancellationToken,
     ) -> Result<PushResult, DriverError> {
         const OPERATION: &str = "GitVcsDriver.pushCurrentBranch";
         let refuse = |detail: String| -> DriverError {
             Call::new(OPERATION, cwd, ["push"]).error(detail).into()
         };
-        if let Some(expected) = options.expected_branch
+        if let Some(expected) = expected_branch
             && state.branch.as_deref() != Some(expected)
         {
             return Err(refuse(format!(
@@ -150,31 +105,10 @@ impl CommitDriver {
             status,
             branch: branch.to_owned(),
             upstream_branch,
-            push_remote: None,
             set_upstream,
         };
         let up_to_date =
             |upstream_branch| Ok(result(PushStatus::SkippedUpToDate, upstream_branch, None));
-
-        if let Some(remote) = options.remote_name.filter(|remote| !remote.is_empty()) {
-            let published = publish_branch_name(branch, remote);
-            self.push_to(
-                "GitVcsDriver.pushCurrentBranch.pushWithRequestedRemote",
-                cwd,
-                remote,
-                &format!("{source}:refs/heads/{published}"),
-                cancel,
-            )
-            .await?;
-            let recorded = self
-                .record_pushed_upstream(cwd, branch, remote, published, cancel)
-                .await?;
-            return Ok(result(
-                PushStatus::Pushed,
-                Some(format!("{remote}/{published}")),
-                Some(recorded),
-            ));
-        }
 
         let no_local_delta = state.ahead_count == 0 && state.behind_count == 0;
         let destination = self
@@ -199,10 +133,7 @@ impl CommitDriver {
                                 .remote_ref_contains(cwd, &remote_ref, &source, cancel)
                                 .await?
                         {
-                            return Ok(PushResult {
-                                push_remote: Some(push_remote.clone()),
-                                ..result(PushStatus::SkippedUpToDate, Some(remote_ref), None)
-                            });
+                            return up_to_date(Some(remote_ref));
                         }
                     } else if destination
                         .upstream
@@ -325,13 +256,14 @@ impl CommitDriver {
                 Some(_) => format!("{remote}/{published}"),
                 None => upstream.upstream_ref.clone(),
             };
-            return Ok(PushResult {
-                push_remote: destination.push_remote.clone(),
-                ..result(PushStatus::Pushed, Some(upstream_branch), Some(false))
-            });
+            return Ok(result(
+                PushStatus::Pushed,
+                Some(upstream_branch),
+                Some(false),
+            ));
         }
 
-        if let Some(expected) = options.expected_branch {
+        if let Some(expected) = expected_branch {
             // A plain push sends whatever is checked out now, which may no longer be it.
             return Err(refuse(format!(
                 "Could not resolve where to push {expected}. Nothing was pushed."

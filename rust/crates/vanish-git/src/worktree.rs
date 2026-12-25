@@ -353,17 +353,13 @@ impl GitDriver {
     pub(crate) async fn worktree_branch_paths(
         &self,
         common_dir: &Path,
-        timeout: Option<Duration>,
         cancel: &CancellationToken,
     ) -> Result<Option<WorktreeBranches>> {
         let cwd = repository_cwd(common_dir);
         let git_dir = [OsString::from("--git-dir"), common_dir.into()];
-        let mut cmd = Cmd::new("GitVcsDriver.readWorktreeBranchPaths", cwd, git_dir)
+        let cmd = Cmd::new("GitVcsDriver.readWorktreeBranchPaths", cwd, git_dir)
             .max_output(LIST_MAX_OUTPUT_BYTES)
             .allow_failure();
-        if let Some(timeout) = timeout {
-            cmd = cmd.timeout(timeout);
-        }
         let output = self.worktree_list(cmd, cancel).await?;
         if output.exit_code != 0 {
             return Ok(None);

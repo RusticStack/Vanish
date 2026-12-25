@@ -17,13 +17,11 @@ use vanish_git::push::PushState;
 use vanish_git::repo::detect_repository;
 use vanish_git::review::{BaseBranches, ComparisonBase, ProtectedPaths, Reviewer};
 use vanish_git::stacked::{
-    CheckoutStatus, CommitMessageRequest, Event, FinalCheckout, GeneratedCommitMessage, PrStep,
-    PullRequestRequest, StackedError, StackedHost,
+    CheckoutStatus, CommitMessageRequest, GeneratedCommitMessage, StackedError, StackedHost,
 };
 use vanish_git::status::{
-    AutoPull, ChangeRequestLookup, ChangeRequestState, FoundChangeRequest, LocalOptions,
-    RemoteOptions, SourceControlProviderInfo, Status, StatusError, StatusHost, StatusWorkflow,
-    auto_pull_blocker,
+    AutoPull, ChangeRequestLookup, FoundChangeRequest, LocalOptions, RemoteOptions,
+    SourceControlProviderInfo, Status, StatusError, StatusHost, StatusWorkflow, auto_pull_blocker,
 };
 use vanish_git::{CommitDriver, DriverError, Git, GitCommandError, GitDriver};
 use vanish_github::GitHub;
@@ -493,8 +491,6 @@ impl StackedHost for Stacked<'_> {
         let details = details.map_err(git_failed)?;
         Ok(CheckoutStatus {
             branch: details.branch,
-            has_upstream: details.has_upstream,
-            ahead_count: details.ahead_count,
         })
     }
 
@@ -604,51 +600,8 @@ impl StackedHost for Stacked<'_> {
             .map_err(git_failed)
     }
 
-    async fn open_pull_request(
-        &self,
-        request: PullRequestRequest<'_>,
-        _events: &(dyn Fn(Event) + Send + Sync),
-        _cancel: &CancellationToken,
-    ) -> Result<PrStep, StackedError> {
-        Err(refused(
-            "GitManager.runStackedAction",
-            request.cwd,
-            "Ask the agent to open the pull request, or use `gh pr create`.",
-        ))
-    }
-
     async fn after_push(&self, cwd: &Path, _branch: &str) {
         self.host.control.forget_branches(cwd);
-    }
-
-    async fn final_checkout(&self, cwd: &Path) -> Option<FinalCheckout> {
-        let options = LocalOptions {
-            without_numstat: true,
-            ..LocalOptions::default()
-        };
-        let details = self
-            .host
-            .status
-            .local_details(cwd, &options, &CancellationToken::new())
-            .await
-            .ok()?;
-        Some(FinalCheckout {
-            is_default_branch: details.is_default_branch,
-            has_upstream: details.has_upstream,
-        })
-    }
-
-    async fn open_pull_request_url(&self, cwd: &Path) -> Option<String> {
-        let status = self
-            .broadcaster
-            .workflow()
-            .remote_status(cwd, Default::default(), &CancellationToken::new())
-            .await
-            .ok()??;
-        status
-            .pr
-            .filter(|pull| pull.state == ChangeRequestState::Open)
-            .map(|pull| pull.url)
     }
 
     async fn invalidate_status(&self, cwd: &Path) {

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use tokio::sync::{broadcast, watch};
+use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 use crate::paths;
@@ -26,7 +26,6 @@ use subscribe::{Mailbox, Poller};
 pub use subscribe::StatusSubscription;
 
 const CACHE_CAPACITY: usize = 256;
-const BRANCH_CHANGES_CAPACITY: usize = 256;
 
 #[derive(Debug, Clone)]
 struct CachedLocal {
@@ -47,14 +46,6 @@ struct Cached {
     used: u64,
 }
 
-#[derive(Debug, Clone)]
-struct Branch {
-    ref_name: Option<String>,
-    is_repo: bool,
-    /// Which read saw it, so a slow one cannot replace a newer one.
-    observation: u64,
-}
-
 struct LocalResult {
     started_at: u64,
     local: CachedLocal,
@@ -69,8 +60,6 @@ struct State {
     cache: HashMap<PathBuf, Cached>,
     clock: u64,
     subscribers: HashMap<PathBuf, Vec<Arc<Mailbox>>>,
-    branches: HashMap<PathBuf, Branch>,
-    observation: u64,
     /// Subscribers and reads that show Changes totals.
     totals_demand: HashMap<PathBuf, usize>,
     remote_reads: HashMap<PathBuf, usize>,
@@ -158,7 +147,6 @@ struct Inner<H> {
     /// One remote read per directory writes the cache at a time, so a slow poll cannot replace a
     /// fresher pull request with its older answer.
     remote_locks: KeyedLocks,
-    branch_changes: broadcast::Sender<(PathBuf, Option<String>)>,
     watch_ids: AtomicU64,
     /// Ends the work the broadcaster owns.
     shutdown: CancellationToken,
@@ -192,7 +180,6 @@ impl<H: StatusHost> Broadcaster<H> {
                 state: Mutex::default(),
                 local_locks: KeyedLocks::default(),
                 remote_locks: KeyedLocks::default(),
-                branch_changes: broadcast::channel(BRANCH_CHANGES_CAPACITY).0,
                 watch_ids: AtomicU64::new(0),
                 shutdown: CancellationToken::new(),
             }),
@@ -202,12 +189,6 @@ impl<H: StatusHost> Broadcaster<H> {
     #[must_use]
     pub fn workflow(&self) -> &StatusWorkflow<H> {
         &self.inner.workflow
-    }
-
-    /// Every branch change of every watched directory.
-    #[must_use]
-    pub fn branch_changes(&self) -> broadcast::Receiver<(PathBuf, Option<String>)> {
-        self.inner.branch_changes.subscribe()
     }
 
     /// Ends every poll, watch and subscription.
@@ -235,42 +216,6 @@ impl<H: StatusHost> Broadcaster<H> {
 
     async fn normalize(cwd: &str) -> PathBuf {
         paths::real_path(cwd).await
-    }
-
-    fn next_observation(&self) -> u64 {
-        let mut state = self.state();
-        state.observation += 1;
-        state.observation
-    }
-
-    fn publish_branch(
-        &self,
-        state: &mut State,
-        cwd: &Path,
-        ref_name: Option<&str>,
-        is_repo: bool,
-        observation: u64,
-    ) {
-        if let Some(previous) = state.branches.get_mut(cwd) {
-            if previous.observation > observation {
-                return;
-            }
-            if previous.ref_name.as_deref() == ref_name && previous.is_repo == is_repo {
-                previous.observation = observation;
-                return;
-            }
-        }
-        let branch = Branch {
-            ref_name: ref_name.map(str::to_owned),
-            is_repo,
-            observation,
-        };
-        let _ = self
-            .inner
-            .branch_changes
-            .send((cwd.to_path_buf(), branch.ref_name.clone()));
-        state.branches.insert(cwd.to_path_buf(), branch);
-        state.note_activity(cwd);
     }
 }
 

@@ -1,4 +1,4 @@
-//! Repository detection, listing and remotes, as recorded.
+//! Repository detection and ignored paths, as recorded.
 
 #![allow(
     clippy::unwrap_used,
@@ -12,7 +12,7 @@ mod support;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
-use support::{Recording, commit_all, git, init, normalized, remove, run, snapshot, write};
+use support::{Recording, commit_all, git, init, normalized, remove, run, snapshot, tag, write};
 use tokio_util::sync::CancellationToken;
 use vanish_git::VcsError;
 use vanish_git::repo;
@@ -20,7 +20,7 @@ use vanish_git::repo;
 fn answer<T>(result: Result<T, VcsError>, encode: impl FnOnce(T) -> Value) -> Value {
     match result {
         Ok(value) => json!({ "ok": encode(value) }),
-        Err(error) => json!({ "error": { "tag": error.tag(), "detail": error.detail() } }),
+        Err(error) => json!({ "error": { "tag": tag(&error), "detail": error.detail() } }),
     }
 }
 
@@ -35,34 +35,6 @@ fn build(root: &Path) -> Vec<(&'static str, PathBuf)> {
             ("dir/b.txt", "b\n"),
             ("ünï cödé/файл.txt", "u\n"),
             ("gone.txt", "g\n"),
-        ],
-    );
-    run(
-        &repo_dir,
-        &["remote", "add", "origin", "https://example.com/a/b.git"],
-    );
-    run(
-        &repo_dir,
-        &["remote", "add", "fork", "git@example.com:c/d.git"],
-    );
-    run(
-        &repo_dir,
-        &[
-            "remote",
-            "set-url",
-            "--push",
-            "fork",
-            "git@example.com:c/push.git",
-        ],
-    );
-    run(
-        &repo_dir,
-        &[
-            "remote",
-            "set-url",
-            "--add",
-            "origin",
-            "https://example.com/second.git",
         ],
     );
     write(&repo_dir, "new.txt", "n\n");
@@ -128,41 +100,21 @@ async fn repositories_are_read_as_recorded() {
     .map(str::to_owned)
     .to_vec();
     for (name, cwd) in &folders {
-        let calls = [
-            (
-                "detectRepository",
-                answer(repo::detect_repository(&git, cwd, &cancel).await, |found| {
-                    found.map_or(Value::Null, |found| {
-                        json!({ "rootPath": found.root_path, "metadataPath": found.metadata_path })
-                    })
-                }),
-            ),
-            (
-                "listWorkspaceFiles",
-                answer(
-                    repo::list_workspace_files(&git, cwd, &cancel).await,
-                    |files| json!({ "paths": files.paths, "truncated": files.truncated }),
-                ),
-            ),
-            (
-                "listRemotes",
-                answer(
-                    repo::list_remotes(&git, cwd, &cancel).await,
-                    |remotes| json!({ "remotes": remotes }),
-                ),
-            ),
-            (
-                "filterIgnoredPaths",
-                answer(
-                    repo::filter_ignored_paths(&git, cwd, &ignored, &cancel).await,
-                    |paths| json!(paths),
-                ),
-            ),
-        ];
         let mut scenario = recording.scenario(name);
-        for (op, ours) in calls {
-            scenario.answer(op, &normalized(&root, &ours));
-        }
+        let found = answer(repo::detect_repository(&git, cwd, &cancel).await, |found| {
+            found.map_or(
+                Value::Null,
+                |found| json!({ "rootPath": found.root_path, "metadataPath": found.metadata_path }),
+            )
+        });
+        scenario.answer("detectRepository", &normalized(&root, &found));
+        scenario.skip("listWorkspaceFiles");
+        scenario.skip("listRemotes");
+        let kept = answer(
+            repo::filter_ignored_paths(&git, cwd, &ignored, &cancel).await,
+            |paths| json!(paths),
+        );
+        scenario.answer("filterIgnoredPaths", &normalized(&root, &kept));
     }
 
     let made = root.join("init");

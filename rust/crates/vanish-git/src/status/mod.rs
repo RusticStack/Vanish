@@ -31,7 +31,6 @@ use crate::paths;
 
 pub use poll::PollStatus;
 pub use types::*;
-pub use upstream::FetchClaim;
 pub use workflow::{
     AutoPull, ChangeRequestLookup, Divergence, FoundChangeRequest, RemoteStatusOptions,
     StatusError, StatusHost, StatusWorkflow, auto_pull_blocker,

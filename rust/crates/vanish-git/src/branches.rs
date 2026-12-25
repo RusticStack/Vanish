@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 use crate::driver::{Cmd, GitDriver, Result, classify_git_failure, is_match, pattern, trim_ascii};
 use crate::error::GitCommandError;
 use crate::refs::{
-    RemoteRef, default_branch_from_head_ref, parse_remote_names, parse_remote_names_in_git_order,
+    default_branch_from_head_ref, parse_remote_names, parse_remote_names_in_git_order,
     parse_remote_ref,
 };
 use crate::repo;
@@ -85,56 +85,6 @@ pub struct BranchBase {
     pub branch_name: String,
 }
 
-/// The remote branch the current branch follows.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Upstream {
-    pub upstream_ref: String,
-    pub remote_name: String,
-    pub branch_name: String,
-}
-
-/// The checkout facts that decide whether a default branch may be pulled unasked.
-#[derive(Debug, Clone, Copy)]
-pub struct AutoPullState<'a> {
-    pub is_repo: bool,
-    pub branch: Option<&'a str>,
-    pub has_upstream: bool,
-    pub ahead_count: u64,
-    pub behind_count: u64,
-    pub is_default_branch: bool,
-    pub has_working_tree_changes: bool,
-}
-
-/// Why a default branch was left alone.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum AutoPullBlocker {
-    CheckoutChanged,
-    NotOnDefaultBranch,
-    WorkingTreeChanges,
-}
-
-#[must_use]
-pub fn auto_pull_blocker(
-    state: &AutoPullState<'_>,
-    expected_branch: &str,
-) -> Option<AutoPullBlocker> {
-    if !state.is_repo
-        || state.branch != Some(expected_branch)
-        || !state.has_upstream
-        || state.ahead_count > 0
-        || state.behind_count == 0
-    {
-        Some(AutoPullBlocker::CheckoutChanged)
-    } else if !state.is_default_branch {
-        Some(AutoPullBlocker::NotOnDefaultBranch)
-    } else if state.has_working_tree_changes {
-        Some(AutoPullBlocker::WorkingTreeChanges)
-    } else {
-        None
-    }
-}
-
 /// The name a push publishes to; only the destination remote's prefix is dropped.
 #[must_use]
 pub fn publish_branch_name(branch: &str, remote: &str) -> String {
@@ -206,30 +156,6 @@ impl GitDriver {
         Ok((output.exit_code == 0)
             .then(|| default_branch_from_head_ref(&output.stdout, remote))
             .flatten())
-    }
-
-    /// The default branch of origin, or of the first remote when there is no origin.
-    ///
-    /// # Errors
-    /// If git cannot run.
-    pub async fn resolve_primary_default_branch_name(
-        &self,
-        cwd: &Path,
-        cancel: &CancellationToken,
-    ) -> Result<Option<String>> {
-        if let Some(name) = self
-            .resolve_default_branch_name(cwd, "origin", cancel)
-            .await?
-        {
-            return Ok(Some(name));
-        }
-        let remotes = self.list_remote_names(cwd, cancel).await?;
-        match remotes.first() {
-            Some(first) if !remotes.iter().any(|name| name == "origin") => {
-                self.resolve_default_branch_name(cwd, first, cancel).await
-            }
-            _ => Ok(None),
-        }
     }
 
     /// The remote names in Git's order.
@@ -342,32 +268,6 @@ impl GitDriver {
         Ok(None)
     }
 
-    /// Where a push of `branch` goes: the configured remote, `fallback`, then the primary one.
-    ///
-    /// # Errors
-    /// If git cannot read the config.
-    pub async fn resolve_push_remote_name(
-        &self,
-        cwd: &Path,
-        branch: &str,
-        fallback: Option<&str>,
-        cancel: &CancellationToken,
-    ) -> Result<Option<String>> {
-        if let Some(remote) = self
-            .resolve_configured_push_remote_name(cwd, branch, cancel)
-            .await?
-        {
-            return Ok(Some(remote));
-        }
-        if let Some(remote) = fallback.filter(|remote| !remote.is_empty()) {
-            return Ok(Some(remote.to_owned()));
-        }
-        Ok(self
-            .find_primary_remote_name(cwd, cancel)
-            .await
-            .unwrap_or(None))
-    }
-
     async fn is_ancestor(
         &self,
         cwd: &Path,
@@ -438,46 +338,6 @@ impl GitDriver {
             }
         }
         Ok(published)
-    }
-
-    /// The current branch's upstream on a remote, or on another local branch.
-    ///
-    /// # Errors
-    /// If git cannot run.
-    pub async fn resolve_current_upstream(
-        &self,
-        cwd: &Path,
-        cancel: &CancellationToken,
-    ) -> Result<Option<Upstream>> {
-        let spec = "@{upstream}";
-        let cmd = Cmd::new(
-            "GitVcsDriver.resolveCurrentUpstream",
-            cwd,
-            ["rev-parse", "--symbolic-full-name", spec],
-        )
-        .allow_failure();
-        let stdout = self.stdout(cmd, cancel).await?;
-        let Some(upstream_ref) = parse_upstream_ref(&stdout, spec) else {
-            return Ok(None);
-        };
-        let remotes = Cmd::new("GitVcsDriver.listRemoteNames", cwd, ["remote"]);
-        let remotes = match self.stdout(remotes, cancel).await {
-            Ok(stdout) => parse_remote_names(&stdout),
-            Err(_) => Vec::new(),
-        };
-        let parsed = parse_remote_ref(&upstream_ref, &remotes).or_else(|| {
-            let (remote, branch) = upstream_ref.split_once('/')?;
-            (!remote.is_empty() && !branch.is_empty()).then(|| RemoteRef {
-                remote_ref: upstream_ref.clone(),
-                remote_name: remote.to_owned(),
-                branch_name: branch.to_owned(),
-            })
-        });
-        Ok(parsed.map(|parsed| Upstream {
-            upstream_ref,
-            remote_name: parsed.remote_name,
-            branch_name: parsed.branch_name,
-        }))
     }
 
     /// # Errors
@@ -1039,17 +899,6 @@ impl GitDriver {
     }
 
     /// # Errors
-    /// If git cannot create the repository.
-    pub async fn init_repo(&self, cwd: &Path, cancel: &CancellationToken) -> Result<()> {
-        let cmd = Cmd::new("GitVcsDriver.initRepo", cwd, ["init"])
-            .timeout(BRANCH_TIMEOUT)
-            .fallback("git init failed");
-        let result = self.exec(cmd, cancel).await;
-        self.invalidate_refs(cwd).await;
-        result.map(drop)
-    }
-
-    /// # Errors
     /// If git cannot list the branches.
     pub async fn list_local_branch_names(
         &self,
@@ -1169,23 +1018,6 @@ impl GitDriver {
             .into()),
         }
     }
-
-    /// The checkout's own HEAD file, inside a linked worktree's admin directory when there is one.
-    pub async fn head_path(&self, cwd: &Path, cancel: &CancellationToken) -> Option<PathBuf> {
-        // Clients keep watching threads whose worktree was removed; spawning there fails noisily.
-        if !tokio::fs::try_exists(cwd).await.unwrap_or(true) {
-            return None;
-        }
-        let cmd = Cmd::new(
-            "GitWorkflowService.headPath",
-            cwd,
-            ["rev-parse", "--path-format=absolute", "--git-path", "HEAD"],
-        )
-        .allow_failure();
-        let output = self.exec(cmd, cancel).await.ok()?;
-        let path = output.stdout.trim();
-        (output.exit_code == 0 && !path.is_empty()).then(|| PathBuf::from(path))
-    }
 }
 
 /// The operation names one branch creation reports.
@@ -1199,15 +1031,6 @@ pub(crate) fn git_dir_args(git_dir: Option<&Path>) -> Vec<std::ffi::OsString> {
     git_dir.map_or_else(Vec::new, |dir| {
         vec!["--git-dir".into(), dir.as_os_str().to_owned()]
     })
-}
-
-fn parse_upstream_ref(line: &str, spec: &str) -> Option<String> {
-    let full = trim_ascii(line);
-    let name = full
-        .strip_prefix("refs/remotes/")
-        .or_else(|| full.strip_prefix("refs/heads/"))
-        .unwrap_or(full);
-    (!name.is_empty() && name != spec).then(|| name.to_owned())
 }
 
 /// The first local branch that follows `upstream`, from "name<TAB>upstream" lines.

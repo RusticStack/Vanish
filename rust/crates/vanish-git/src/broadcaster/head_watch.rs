@@ -305,12 +305,11 @@ impl<H: StatusHost> Broadcaster<H> {
         watching.store(true, Ordering::Release);
         ready.send_replace(true);
 
-        // Three stages, so each waits behind its own reads only: the branch, then local status,
-        // then the remote, whose pull request lookup can take a second. A rebase moves HEAD many
-        // times; whatever arrives while a stage runs makes it run once more. When the directory
-        // goes, each stage finishes what it was sent.
-        let (arrived, mut branch_due) = watch::channel(());
-        let (branch_done, mut status_due) = watch::channel(());
+        // Two stages, so each waits behind its own reads only: local status, then the remote, whose
+        // pull request lookup can take a second. A rebase moves HEAD many times; whatever arrives
+        // while a stage runs makes it run once more. When the directory goes, each stage finishes
+        // what it was sent.
+        let (arrived, mut status_due) = watch::channel(());
         let (status_done, mut remote_due) = watch::channel(());
         let owed = Mutex::new((0_u64, 0_u64));
         let (broadcaster, cwd, owed) = (&self, cwd.as_path(), &owed);
@@ -337,12 +336,6 @@ impl<H: StatusHost> Broadcaster<H> {
                 }
             }
         };
-        let branch = async move {
-            while branch_due.changed().await.is_ok() {
-                retry(|| broadcaster.publish_checked_out_ref(cwd)).await;
-                branch_done.send_replace(());
-            }
-        };
         let status = async move {
             while status_due.changed().await.is_ok() {
                 retry(|| broadcaster.publish_checked_out_status(cwd, owed)).await;
@@ -354,35 +347,11 @@ impl<H: StatusHost> Broadcaster<H> {
                 retry(|| broadcaster.reconcile_checked_out_ref(cwd, owed)).await;
             }
         };
-        tokio::join!(listen, branch, status, remote);
+        tokio::join!(listen, status, remote);
     }
 
     fn has_status_subscriber(&self, cwd: &Path) -> bool {
         self.state().subscribers.contains_key(cwd)
-    }
-
-    async fn read_head_branch(
-        &self,
-        cwd: &Path,
-    ) -> Result<(u64, Option<String>, bool), StatusError> {
-        let observation = self.next_observation();
-        let workflow = &self.inner.workflow;
-        let ref_name = workflow.current_branch(cwd, self.cancel()).await?;
-        // No branch is a detached HEAD or a checkout that is gone.
-        let is_repo = ref_name.is_some()
-            || workflow
-                .repository_root(cwd, self.cancel())
-                .await?
-                .is_some();
-        Ok((observation, ref_name, is_repo))
-    }
-
-    /// A checkout made elsewhere calls no request, so the new branch is published first.
-    async fn publish_checked_out_ref(&self, cwd: &Path) -> Result<(), StatusError> {
-        let (observation, ref_name, is_repo) = self.read_head_branch(cwd).await?;
-        let mut state = self.state();
-        self.publish_branch(&mut state, cwd, ref_name.as_deref(), is_repo, observation);
-        Ok(())
     }
 
     /// `owed` counts the remote reads asked for and done.
