@@ -30,7 +30,6 @@ const MAX_PING_REPLY_GRACE: Duration = Duration::from_secs(5);
 /// A connection that heard from the server this recently does not join another's ping.
 const MIN_COALESCED_PING_IDLE: Duration = Duration::from_secs(1);
 
-/// How to connect.
 #[derive(Debug, Clone)]
 pub struct ClientOptions {
     /// Headers of the upgrade request, such as `authorization`.
@@ -44,7 +43,6 @@ pub struct ClientOptions {
     /// The `wsAckWindow` the server advertises in its descriptor, or 1. See
     /// [`Client::set_ack_window`].
     pub ack_window: u32,
-    /// Whether to offer `permessage-deflate`.
     pub compression: Compression,
     /// The longest message, whole or in parts, to accept.
     pub max_message_bytes: usize,
@@ -97,41 +95,26 @@ pub enum Acks {
     Each,
 }
 
-/// Why the connection ended.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Disconnect {
-    /// This side closed it.
     #[error("connection closed by this client")]
     ClosedByClient,
-    /// The server closed it.
     #[error("server closed the connection (code {code:?}) {reason}")]
-    Closed {
-        /// The close code, if the server gave one.
-        code: Option<u16>,
-        /// The close reason, often empty.
-        reason: String,
-    },
-    /// The server stopped answering.
+    Closed { code: Option<u16>, reason: String },
     #[error("server stopped responding")]
     PingTimeout,
-    /// The socket failed.
     #[error("connection lost: {0}")]
     Lost(String),
-    /// The server broke the protocol.
     #[error("protocol error: {0}")]
     Protocol(String),
 }
 
-/// Why a connection could not be opened.
 #[derive(Debug, thiserror::Error)]
 pub enum ConnectError {
-    /// The address is not a usable `ws://` URL.
     #[error("invalid websocket url: {0}")]
     Url(&'static str),
-    /// TCP or the upgrade failed.
     #[error(transparent)]
     Handshake(#[from] HandshakeError),
-    /// Opening took longer than `open_timeout`.
     #[error("timed out opening the connection")]
     Timeout,
 }
@@ -145,7 +128,6 @@ impl From<std::io::Error> for ConnectError {
 /// Why a request produced no result.
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum CallError {
-    /// The server ended it with these causes.
     #[error("request failed: {}", describe(.0))]
     Failed(Vec<Cause>),
     /// The server reported a failure of the whole connection, which ends every request.
@@ -154,10 +136,8 @@ pub enum CallError {
     /// The connection ended. The request may or may not have run.
     #[error(transparent)]
     Disconnected(#[from] Disconnect),
-    /// A response could not be read.
     #[error("invalid response: {0}")]
     Protocol(String),
-    /// The arguments cannot be written as JSON.
     #[error("failed to encode request: {0}")]
     Encode(Arc<serde_json::Error>),
 }

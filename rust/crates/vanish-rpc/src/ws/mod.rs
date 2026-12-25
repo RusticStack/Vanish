@@ -36,7 +36,7 @@ pub enum Compression {
 
 /// Close codes this crate sends.
 pub mod close_code {
-    /// The session is over, such as after its access was revoked.
+    /// Nothing is wrong; the side that sends it is done.
     pub const NORMAL: u16 = 1000;
     /// The server is shutting down, or gave up on a confused client.
     pub const GOING_AWAY: u16 = 1001;

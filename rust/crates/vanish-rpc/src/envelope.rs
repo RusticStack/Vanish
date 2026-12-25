@@ -53,16 +53,12 @@ impl Serialize for RequestId {
 #[serde(tag = "_tag")]
 pub enum Cause {
     /// A failure the method declares.
-    Fail {
-        /// The encoded error.
-        error: Json,
-    },
+    Fail { error: Json },
     /// A bug or an unexpected error.
     Die {
         /// The encoded defect: a string, or `{"name", "message"}` for an error.
         defect: Json,
     },
-    /// The request was cancelled.
     Interrupt {
         /// The fiber that cancelled it. Only Effect peers set a meaningful value.
         #[serde(rename = "fiberId")]
@@ -70,16 +66,11 @@ pub enum Cause {
     },
 }
 
-/// How a request ended.
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "_tag")]
 pub enum Exit {
     /// The result of a call. Streams end with `null`.
-    Success {
-        /// The encoded result.
-        value: Json,
-    },
-    /// The request failed.
+    Success { value: Json },
     Failure {
         /// Why. Effect may report several reasons at once.
         cause: Vec<Cause>,
@@ -152,7 +143,6 @@ pub(crate) fn string(text: &str) -> Json {
 /// A request as the server's handlers receive it.
 #[derive(Debug)]
 pub struct Request {
-    /// The id the client chose.
     pub id: RequestId,
     /// The method.
     pub tag: String,
