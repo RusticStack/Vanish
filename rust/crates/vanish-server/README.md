@@ -13,24 +13,6 @@ vanish --version
 the Tailscale address, port 8264, or on the socket file and nowhere else. Ctrl+C, SIGTERM, the end of
 the Windows session and `POST /api/shutdown` from this PC end it.
 
-## Modules
-
-| Module | What it does |
-| --- | --- |
-| `cli`, `signals`, `session_end`, `logs` | the command line, what tells the server to stop, its log |
-| `server` | one running server: what it is made of, the order it starts and stops in |
-| `core`, `disk`, `replay`, `login` | puts together the core and the projects on disk; which accounts are used; the environment of the login shell |
-| `environment`, `lifecycle`, `methods/config` | who this server is and what it can do, that it is ready, its config and settings |
-| `methods/*`, `rpc` | the method table and what answers each method |
-| `routes`, `wrong_tokens`, `preview` | the HTTP paths besides the socket: webhooks, `/mcp`, assets, uploads, the browser's streams; what a caller with a wrong token waits for |
-| `host/*` | each file implements the host trait of one crate over storage |
-| `host/secret_requests` | secrets a person gives an agent |
-| `diffs` | what the turns of a chat changed |
-| `stopping` | stops that go past a chat's own Stop button: its agent's process, one workflow of it |
-| `intake` | a person's command on its way to the dispatcher, with its uploads |
-| `repositories`, `background`, `awake` | which repository a project belongs to, whether anybody is looking, keeping the computer awake |
-| `database` | prunes old events and gives free pages back to the disk |
-
 ## Start and stop
 
 Start: folders, owner lock, log, database, settings, hosts, tasks and workflows, then the door.
@@ -90,21 +72,3 @@ Only ports in the list of `subscribeDiscoveredLocalServers` answer.
 
 `VANISH_OTHER_COMPUTERS=<file>` replaces Tailscale's list of devices by
 `[{"name", "host", "port", "online"?}]`; see `tests/moves.rs` and `tests/elsewhere.rs`.
-
-## A method that is not there
-
-It answers one error, "`name` is not available yet in this version of the Vanish server.", and a
-capability is announced only when its methods work (`environment`).
-
-| Methods | |
-| --- | --- |
-| `server.listTextGeneratorModels` | left out: there are no text generators that need a key |
-| `tools.agentMcpServers` | left out: the files it reads can hold keys |
-| `mcpApps.*`, `subscribeHtmlPreviewTheme` | left out: widgets |
-| `peerLinks.*`, `threadHandoff.adopt`, `agentSessions.*` | left out: linking computers, imports other than Orca's |
-| `server.updateServer*`, `server.commitDesktopUpdate`, `server.getNpmRelease` | left out: the app updates the server |
-| `server.getTraceDiagnostics`, `server.checkOtlpEndpoint`, `server.prepareTriage`, `provider.uploadFeedback` | left out: telemetry and triage |
-| `sourceControl.star`, `sourceControl.starred`, `workflows.about` | left out: there is no sign-in to GitHub and no issue or pull request page |
-
-Left out as a whole, and without a method: sign-in and sessions, guest links, relay, themes,
-publishing a repository, managed policy, voice.

@@ -42,7 +42,6 @@ fn works(conn: &Connection, thread_id: &ThreadId) -> Result<bool, Error> {
             }))
 }
 
-/// The chats that work now.
 fn working(conn: &Connection) -> Result<HashSet<ThreadId>, Error> {
     let mut statement = conn.prepare_cached(
         "SELECT DISTINCT thread_id FROM runs
