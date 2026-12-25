@@ -72,6 +72,7 @@ fn moves_rows(changes: &Changes) -> bool {
     changes.server_list
         || changes.servers.values().any(|server| {
             server.chats_reset
+                || server.list_status
                 || server.projects
                 || server.config
                 || server.connection
