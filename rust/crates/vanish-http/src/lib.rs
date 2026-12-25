@@ -26,13 +26,14 @@ use http_body_util::{BodyExt as _, Full};
 use hyper::body::Incoming;
 use serde_json::Value;
 
-pub use conditional::{matches_conditional_headers, matches_if_none_match, weak_file_etag};
+pub use conditional::matches_if_none_match;
 pub use server::{ListenError, OnTailnet, Server, ServerOptions};
 pub use socket::websocket;
 pub use tailscale::{Cli, Run, Tailscale};
 
-/// The header every request must carry, with any value, except reads below [`ASSETS`]. A web page cannot add it to a request
-/// to another origin without asking first, and no such asking is ever answered.
+/// The header every request must carry, with any value, except reads below [`ASSETS`] and calls
+/// below [`HOOKS`]. A web page cannot add it to a request to another origin without asking first,
+/// and no such asking is ever answered.
 pub const APP_HEADER: &str = "x-vanish-app";
 
 /// Files read by a signed, expiring address. Whoever answers these paths must check the
@@ -77,9 +78,7 @@ pub struct Limits {
     pub header_timeout: Duration,
     /// For a kept-alive connection waiting for its next request.
     pub idle_timeout: Duration,
-    pub body_timeout: Duration,
     pub max_head_bytes: usize,
-    pub max_body_bytes: usize,
     /// Counted apart for this PC and for Tailscale, so that others cannot use up this PC's.
     pub max_connections: usize,
 }
@@ -89,9 +88,7 @@ impl Default for Limits {
         Self {
             header_timeout: Duration::from_secs(60),
             idle_timeout: Duration::from_secs(95),
-            body_timeout: Duration::from_secs(300),
             max_head_bytes: 16 * 1024,
-            max_body_bytes: 1024 * 1024,
             max_connections: 1024,
         }
     }

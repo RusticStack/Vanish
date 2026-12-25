@@ -13,9 +13,8 @@ use vanish_contracts::{
     GitPullRequestRefInput, GitResolvePullRequestResult, GitRunStackedActionInput, Never,
     ReviewBranchCommitsInput, ReviewDiffFileContentsInput, ReviewDiffPreviewInput,
     SourceControlProviderError, SourceControlProviderKind, ThreadEnvMode, VcsCreateRefInput,
-    VcsCreateWorktreeInput2, VcsInitError, VcsInitInput, VcsListRefsInput, VcsPullInput,
-    VcsRefreshStatusInput, VcsRemoveWorktreeInput, VcsStatusSubscriptionInput, VcsSwitchRefInput,
-    methods as m,
+    VcsInitError, VcsInitInput, VcsListRefsInput, VcsPullInput, VcsRefreshStatusInput,
+    VcsRemoveWorktreeInput, VcsStatusSubscriptionInput, VcsSwitchRefInput, methods as m,
 };
 use vanish_core::model::SettingsSource as _;
 use vanish_git::branches::{CreateRefInput, CreateRefResult, SwitchRefInput, SwitchRefResult};
@@ -24,12 +23,10 @@ use vanish_git::review::{BranchCommitsResult, FileContents, PreviewResult};
 use vanish_git::stacked::{StackedError, run_stacked_action};
 use vanish_git::status::StatusError;
 use vanish_git::sync::PullResult;
-use vanish_git::worktree::CreateWorktreeInput;
 use vanish_git::{DriverError, GitCommandError, VcsError, repo};
 use vanish_github::checkout::CheckoutMode;
 use vanish_github::pull::PullRequest;
 use vanish_workspace::taskfolders::ProjectCommands;
-use vanish_workspace::types::Cancel;
 
 use crate::host::source::Stacked;
 use crate::rpc::{Connection, End, Out, blocking, joined, same};
@@ -271,74 +268,6 @@ fn task_folder_error(
 /// Everybody here is the owner of the machine, who may run what they approved.
 fn permitted() -> ProjectCommands {
     ProjectCommands::Permitted
-}
-
-pub(super) async fn create_worktree(
-    server: Arc<Server>,
-    input: VcsCreateWorktreeInput2,
-) -> Result<Value, GitCommandError> {
-    let cwd = input.cwd.clone();
-    let created = whole(&server, |server, cancel| async move {
-        const OPERATION: &str = "GitWorkflowService.createWorktree";
-        // A project that tracks repositories gets a task folder, as its new worktree threads do.
-        let stopped = Cancel::default();
-        let watching = tokio::spawn({
-            let (cancel, stopped) = (cancel.clone(), stopped.clone());
-            async move {
-                cancel.cancelled().await;
-                stopped.cancel();
-            }
-        });
-        let folder = blocking({
-            let server = Arc::clone(&server);
-            let input = input.clone();
-            move || {
-                server.disk.task_folders.create_for_project_folder(
-                    &input.cwd,
-                    &input.ref_name,
-                    input.new_ref_name.as_deref(),
-                    input.base_ref_name.as_deref(),
-                    &permitted,
-                    &stopped,
-                )
-            }
-        })
-        .await;
-        watching.abort();
-        let folder = folder.map_err(|error| {
-            let cwd = input.cwd.clone();
-            task_folder_error("TaskFolders.create", "git worktree add", cwd, error.detail)
-        })?;
-        if let Some((path, ref_name)) = folder {
-            return Ok(json!({"worktree": {"path": path, "refName": ref_name}}));
-        }
-        let driver = &server.disk.driver;
-        let failed = |error: &DriverError| command_error(OPERATION, &input.cwd, error);
-        driver
-            .require_repository(OPERATION, Path::new(&input.cwd), &cancel)
-            .await
-            .map_err(|error| failed(&error))?;
-        let request = CreateWorktreeInput {
-            cwd: input.cwd.clone().into(),
-            ref_name: input.ref_name.clone(),
-            new_ref_name: input.new_ref_name.clone(),
-            base_ref_name: input.base_ref_name.clone(),
-            path: None,
-        };
-        let created = driver
-            .create_worktree(
-                &request,
-                &server.records.worktree_options(&input.cwd).await,
-                &cancel,
-            )
-            .await
-            .map_err(|error| failed(&error))?
-            .worktree;
-        Ok(json!({"worktree": {"path": created.path, "refName": created.ref_name}}))
-    })
-    .await?;
-    refresh(&server, cwd);
-    Ok(created)
 }
 
 pub(super) async fn remove_worktree(

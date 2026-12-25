@@ -192,7 +192,6 @@ impl ClaudeAccount {
         let binary = settings.binary_path.trim();
         let account = Account {
             config_dir: config_dir.clone(),
-            api_key: None,
             base_env: Some(env.clone()),
         };
         Self {
@@ -274,12 +273,6 @@ impl ClaudeAccount {
     #[must_use]
     pub fn claude_settings(&self) -> &ClaudeSettings {
         &self.settings
-    }
-
-    /// The words of the user's extra launch arguments.
-    #[must_use]
-    pub fn launch_arguments(&self) -> &[String] {
-        &self.arguments
     }
 
     /// What `--settings` of the launch arguments holds for a folder.

@@ -25,7 +25,5 @@ if (action === "status") {
     if (code !== "the-code") process.exit(1);
     succeed();
   });
-  // Stands for the browser on this machine handing the sign-in back; the real program only
-  // opens one when nothing told it not to.
-  if (process.env.FAKE_BROWSER_SIGNS_IN && process.env.BROWSER !== "true") setTimeout(succeed, 200);
+  if (process.env.FAKE_SIGNS_IN_ALONE) setTimeout(succeed, 200);
 }

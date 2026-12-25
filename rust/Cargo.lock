@@ -4172,7 +4172,6 @@ dependencies = [
  "flate2",
  "notify",
  "regex",
- "rustix",
  "serde",
  "serde_json",
  "sha1",
@@ -4186,6 +4185,7 @@ dependencies = [
  "unicode-segmentation",
  "url",
  "uuid",
+ "vanish-terminal",
 ]
 
 [[package]]
@@ -4584,7 +4584,6 @@ dependencies = [
 name = "vanish-ssh"
 version = "0.1.0"
 dependencies = [
- "rustix",
  "semver",
  "serde",
  "serde_json",
@@ -4595,6 +4594,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+ "vanish-terminal",
  "zeroize",
 ]
 

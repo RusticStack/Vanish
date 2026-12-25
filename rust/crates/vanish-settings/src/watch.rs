@@ -1,4 +1,4 @@
-//! Told when a file or folder changes, also after it was replaced or its link moved.
+//! Told when a file changes, also after it was replaced or its link moved.
 //!
 //! A watch follows a folder's inode, so the parents are watched too and the watches are set up
 //! again when one of them now names something else. Only a path that is a link is also probed once
@@ -35,21 +35,21 @@ impl Drop for Watch {
     }
 }
 
-/// One folder to watch, and the entry in it that matters; `None` for anything in it.
+/// One folder to watch, and the entry in it that matters.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Target {
     directory: PathBuf,
-    name: Option<OsString>,
+    name: OsString,
 }
 
 fn entry(path: &Path) -> Option<Target> {
     Some(Target {
         directory: path.parent()?.to_path_buf(),
-        name: Some(path.file_name()?.to_owned()),
+        name: path.file_name()?.to_owned(),
     })
 }
 
-fn targets(path: &Path, folder: bool) -> Vec<Target> {
+fn targets(path: &Path) -> Vec<Target> {
     let parent = path.parent();
     let mut targets: Vec<Target> = [Some(path), parent]
         .into_iter()
@@ -62,12 +62,6 @@ fn targets(path: &Path, folder: bool) -> Vec<Target> {
     if let Some(target) = &link {
         targets.extend(entry(target));
         targets.extend(target.parent().and_then(entry));
-    }
-    if folder {
-        targets.push(Target {
-            directory: link.unwrap_or_else(|| path.to_path_buf()),
-            name: None,
-        });
     }
     targets.retain(|target| target.directory.is_dir());
     targets
@@ -95,8 +89,8 @@ struct Armed {
     identity: Vec<(PathBuf, Option<FileId>)>,
 }
 
-fn arm(path: &Path, folder: bool, events: &mpsc::Sender<()>) -> Armed {
-    let targets = targets(path, folder);
+fn arm(path: &Path, events: &mpsc::Sender<()>) -> Armed {
+    let targets = targets(path);
     let identity = identity(path, &targets);
     let wanted = targets.clone();
     let events = events.clone();
@@ -107,12 +101,9 @@ fn arm(path: &Path, folder: bool, events: &mpsc::Sender<()>) -> Armed {
             Ok(event) if event.need_rescan() => true,
             Ok(event) if event.kind.is_access() => false,
             Ok(event) => event.paths.iter().any(|changed| {
-                wanted.iter().any(|target| match &target.name {
-                    Some(name) => {
-                        changed.file_name() == Some(name.as_os_str())
-                            && changed.parent() == Some(&target.directory)
-                    }
-                    None => changed.starts_with(&target.directory),
+                wanted.iter().any(|target| {
+                    changed.file_name() == Some(target.name.as_os_str())
+                        && changed.parent() == Some(&target.directory)
                 })
             }),
         };
@@ -139,24 +130,14 @@ fn arm(path: &Path, folder: bool, events: &mpsc::Sender<()>) -> Armed {
     }
 }
 
-/// Watches the file at `path`. Edits made once this returns are seen.
+/// Watches the file at `path`. Edits made once this returns are seen. Must be called inside a tokio
+/// runtime.
 #[must_use]
 pub fn file(path: &Path) -> Watch {
-    watch(path, false)
-}
-
-/// Watches the entries of the folder at `path`, which may not exist yet.
-#[must_use]
-pub fn folder(path: &Path) -> Watch {
-    watch(path, true)
-}
-
-/// Must be called inside a tokio runtime.
-fn watch(path: &Path, folder: bool) -> Watch {
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let (events, mut raw) = mpsc::channel(1);
     let (changed, changes) = mpsc::channel(1);
-    let mut armed = arm(&path, folder, &events);
+    let mut armed = arm(&path, &events);
     let task = tokio::spawn(async move {
         loop {
             let is_link = path.is_symlink();
@@ -169,10 +150,10 @@ fn watch(path: &Path, folder: bool) -> Watch {
                 tokio::time::sleep(SETTLE).await;
                 while raw.try_recv().is_ok() {}
             }
-            let now = identity(&path, &targets(&path, folder));
+            let now = identity(&path, &targets(&path));
             let replaced = now != armed.identity;
             if replaced {
-                armed = arm(&path, folder, &events);
+                armed = arm(&path, &events);
             }
             if event || replaced {
                 let _ = changed.try_send(());

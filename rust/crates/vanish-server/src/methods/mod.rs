@@ -26,7 +26,6 @@ mod setup;
 mod source_control;
 mod storage;
 mod terminals;
-mod tools;
 mod usage;
 
 use std::pin::Pin;
@@ -74,10 +73,8 @@ pub(crate) fn call(
     }
     match method {
         Method::ServerProbe => one!(ServerProbe, config::probe),
-        Method::ToolsList => one!(ToolsList, tools::list),
         Method::ServerGetConfig => one!(ServerGetConfig, config::get),
         Method::SubscribeServerConfig => many!(SubscribeServerConfig, config::subscribe),
-        Method::ServerGetSettings => one!(ServerGetSettings, config::settings),
         Method::ServerUpdateSettings => one!(ServerUpdateSettings, config::update_settings),
         Method::ServerUpsertKeybinding => one!(ServerUpsertKeybinding, config::upsert_keybinding),
         Method::ServerRemoveKeybinding => one!(ServerRemoveKeybinding, config::remove_keybinding),
@@ -106,7 +103,6 @@ pub(crate) fn call(
         Method::VcsRefreshStatus => one!(VcsRefreshStatus, git::refresh_status),
         Method::VcsPull => one!(VcsPull, git::pull),
         Method::VcsListRefs => one!(VcsListRefs, git::list_refs),
-        Method::VcsCreateWorktree => one!(VcsCreateWorktree, git::create_worktree),
         Method::VcsRemoveWorktree => one!(VcsRemoveWorktree, git::remove_worktree),
         Method::VcsCreateRef => one!(VcsCreateRef, git::create_ref),
         Method::VcsSwitchRef => one!(VcsSwitchRef, git::switch_ref),
@@ -186,13 +182,9 @@ pub(crate) fn call(
         }
         Method::ShellOpenInEditor => one!(ShellOpenInEditor, machine::open_in_editor),
         Method::ServerGetHostResources => one!(ServerGetHostResources, machine::resources),
-        Method::ServerGetProcessResourceHistory => {
-            one!(ServerGetProcessResourceHistory, machine::process_history)
-        }
         Method::ServerGetResourceTelemetryHistory => {
             one!(ServerGetResourceTelemetryHistory, machine::history)
         }
-        Method::ServerRetryResourceTelemetry => one!(ServerRetryResourceTelemetry, machine::retry),
         Method::ServerSignalProcess => one!(ServerSignalProcess, machine::signal),
         Method::SubscribeResourceTelemetry => {
             many!(SubscribeResourceTelemetry, machine::watch_processes)
@@ -208,7 +200,6 @@ pub(crate) fn call(
         Method::PreviewList => one!(PreviewList, preview::list),
         Method::PreviewClearProfile => one!(PreviewClearProfile, preview::clear_profile),
         Method::PreviewReportProfiles => own!(PreviewReportProfiles, preview::report_profiles),
-        Method::PreviewReportStatus => one!(PreviewReportStatus, preview::report_status),
         Method::SubscribePreviewEvents => many!(SubscribePreviewEvents, preview::events),
         Method::DeviceList => one!(DeviceList, device::list),
         Method::DeviceOpen => one!(DeviceOpen, device::open),

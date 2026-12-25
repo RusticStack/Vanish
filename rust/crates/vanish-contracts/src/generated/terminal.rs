@@ -617,13 +617,6 @@ pub struct TerminalResizeInput {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct TerminalThreadInput {
-    #[serde(deserialize_with = "de_string")]
-    pub thread_id: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalWriteInput {

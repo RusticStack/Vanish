@@ -3,7 +3,6 @@ use crate::de;
 use crate::lit;
 #[allow(unused_imports)]
 use crate::*;
-use indexmap::IndexMap;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -107,12 +106,6 @@ pub struct ProviderInstanceMutationMember2 {
     pub operation: lit::Remove,
     pub instance_id: ProviderInstanceId,
 }
-
-pub type ProviderInstanceConfigMap = IndexMap<ProviderInstanceId, ProviderInstanceConfig>;
-
-pub type ProviderInstanceEnvironment = Vec<ProviderInstanceEnvironmentVariable>;
-
-pub type ProviderInstanceEnvironmentVariableName = String;
 
 fn check_option_string(v: &mut Option<String>) -> check::Checked {
     if let Some(x0) = v.as_mut() {

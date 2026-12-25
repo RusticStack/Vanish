@@ -71,18 +71,12 @@ fn normalize(value: &mut Value) {
 #[test]
 fn usage_limits() {
     let all = fixture(include_str!("../tests/fixtures/functions/usage.json"));
-    let long_ago: Timestamp = "2000-01-01T00:00:00Z".parse().unwrap();
     for case in cases(&all["snapshots"]) {
         let snapshot = &case["snapshot"];
         let read = usage::account_usage(&json!({ "rateLimits": snapshot }));
         assert_eq!(
             windows_json(&read.windows),
             case["limits"]["windows"],
-            "{snapshot}"
-        );
-        assert_eq!(
-            json!(usage::exhausted_until(snapshot, long_ago)),
-            case["exhaustedUntil"],
             "{snapshot}"
         );
     }

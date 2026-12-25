@@ -196,7 +196,7 @@ pub fn pull_request_merged(
     pull_request.is_some_and(|pr| {
         pr.merged
             && (integrated
-                || ((pr.head_ref == branch || pr.checked_out)
+                || (pr.head_ref == branch
                     && pr.base_ref == default_branch
                     && pr.head_sha.as_deref() == Some(head)))
     })

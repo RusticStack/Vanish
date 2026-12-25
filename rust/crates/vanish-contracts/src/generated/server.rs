@@ -19,14 +19,6 @@ Settings = "settings",
 }
 
 string_enum! {
-pub enum OtlpSignal {
-Traces = "traces",
-Metrics = "metrics",
-Logs = "logs",
-}
-}
-
-string_enum! {
 pub enum ProviderRuntimeModeLimitReason {
 ManagedSettings = "managed-settings",
 UserSettings = "user-settings",
@@ -109,20 +101,6 @@ pub enum ServerProviderVersionAdvisoryStatus {
 Unknown = "unknown",
 Current = "current",
 BehindLatest = "behind_latest",
-}
-}
-
-string_enum! {
-pub enum ServerSelfUpdateProgressStage {
-Downloading = "downloading",
-Installing = "installing",
-}
-}
-
-string_enum! {
-pub enum ServerTraceDiagnosticsErrorKind {
-TraceFileNotFound = "trace-file-not-found",
-TraceFileReadFailed = "trace-file-read-failed",
 }
 }
 
@@ -918,106 +896,6 @@ pub struct EnvironmentThemeVariants {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct DatabaseMigrationProgress {
-    #[serde(deserialize_with = "de_u64_3")]
-    pub current: u64,
-    #[serde(deserialize_with = "de_u64_3")]
-    pub total: u64,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub long: Option<bool>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct DesktopUpdateCommitInput {
-    #[serde(deserialize_with = "de_string")]
-    pub request_id: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct EnvironmentThemeFile {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub version: Option<lit::N1>,
-    #[serde(deserialize_with = "de_string_3")]
-    pub name: String,
-    pub appearance: DeviceAppearance,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_4"
-    )]
-    pub canvas: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_4"
-    )]
-    pub accent: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_index_map_string_string"
-    )]
-    pub colors: Option<IndexMap<String, String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub variants: Option<EnvironmentThemeVariants>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_5"
-    )]
-    pub css: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OtlpEndpointCheckInput {
-    pub signal: OtlpSignal,
-    #[serde(deserialize_with = "de_string_4")]
-    pub url: String,
-}
-
-tagged_union! {
-pub enum OtlpEndpointCheckResult: "_tag" {
-Accepted(OtlpEndpointCheckResultAccepted) = Some("Accepted"),
-Rejected(OtlpEndpointCheckResultRejected) = Some("Rejected"),
-Unreachable(OtlpEndpointCheckResultUnreachable) = Some("Unreachable"),
-}
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OtlpEndpointCheckResultAccepted {
-    #[serde(rename = "_tag")]
-    pub tag: lit::Accepted,
-    #[serde(serialize_with = "json::numbers")]
-    pub latency_ms: f64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OtlpEndpointCheckResultRejected {
-    #[serde(rename = "_tag")]
-    pub tag: lit::Rejected,
-    #[serde(serialize_with = "json::numbers")]
-    pub status: f64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OtlpEndpointCheckResultUnreachable {
-    #[serde(rename = "_tag")]
-    pub tag: lit::Unreachable,
-    pub timed_out: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct ProviderRuntimeModeLimit {
     pub mode: RuntimeMode,
     pub reason: ProviderRuntimeModeLimitReason,
@@ -1607,69 +1485,6 @@ pub struct ServerConfigStreamHostPressureUpdatedEvent {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct ServerConfigUpdatedPayload {
-    #[serde(deserialize_with = "de_plain_vec_server_config_issue")]
-    pub issues: Vec<ServerConfigIssue>,
-    #[serde(deserialize_with = "de_plain_vec_server_provider")]
-    pub providers: Vec<ServerProvider>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub settings: Option<ServerSettingsFullWire>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerNpmRelease {
-    pub version: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_i64"
-    )]
-    pub database_migration: Option<i64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerNpmReleaseError {
-    #[serde(rename = "_tag")]
-    pub tag: lit::ServerNpmReleaseError,
-    pub reason: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerNpmReleaseInput {
-    #[serde(deserialize_with = "de_string_5")]
-    pub spec: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerPrepareTriageError {
-    #[serde(rename = "_tag")]
-    pub tag: lit::ServerPrepareTriageError,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub cause: Option<Value>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerPrepareTriageInput {
-    pub client: AuthClientPresentationMetadata,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerPrepareTriageResult {
-    pub prompt: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct ServerProcessResourceHistoryBucket {
     pub started_at: DateTimeUtc,
     pub ended_at: DateTimeUtc,
@@ -1823,100 +1638,6 @@ pub type ServerRemoveKeybindingResult = ServerConfigKeybindingsUpdatedPayload;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct ServerSelfUpdateError {
-    #[serde(rename = "_tag")]
-    pub tag: lit::ServerSelfUpdateError,
-    #[serde(deserialize_with = "de_string")]
-    pub reason: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub track_mismatch: Option<ServerSelfUpdateErrorTrackMismatch>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub cause: Option<Value>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerSelfUpdateErrorTrackMismatch {
-    pub build_channel: DesktopUpdateChannelSchema,
-    pub saved_channel: DesktopUpdateChannelSchema,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerSelfUpdateInput {
-    #[serde(deserialize_with = "de_string")]
-    pub target_version: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub channel: Option<DesktopUpdateChannelSchema>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_i64"
-    )]
-    pub target_database_migration: Option<i64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub stage_only: Option<bool>,
-}
-
-tagged_union! {
-pub enum ServerSelfUpdateProgressEvent: "type" {
-Progress(ServerSelfUpdateProgressEventProgress) = Some("progress"),
-Complete(ServerSelfUpdateProgressEventComplete) = Some("complete"),
-}
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerSelfUpdateProgressEventProgress {
-    pub r#type: lit::Progress,
-    pub stage: ServerSelfUpdateProgressStage,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerSelfUpdateProgressEventComplete {
-    pub r#type: lit::Complete,
-    pub result: ServerSelfUpdateResult,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerSelfUpdateResult {
-    #[serde(deserialize_with = "de_string")]
-    pub target_version: String,
-    pub method: ServerSelfUpdateMethod,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub update_id: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub desktop_update_token: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct ServerSignalProcessInput {
     #[serde(deserialize_with = "de_u64_2")]
     pub pid: u64,
@@ -1934,134 +1655,6 @@ pub struct ServerSignalProcessResult {
     pub signaled: bool,
     #[serde(deserialize_with = "de_effect_option_string")]
     pub message: EffectOption<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerStartupStatus {
-    pub status: lit::Starting,
-    #[serde(deserialize_with = "de::required")]
-    pub migration: Option<DatabaseMigrationProgress>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerTraceDiagnosticsFailureSummary {
-    #[serde(deserialize_with = "de_string")]
-    pub name: String,
-    #[serde(deserialize_with = "de_string")]
-    pub cause: String,
-    #[serde(deserialize_with = "de_u64")]
-    pub count: u64,
-    pub last_seen_at: DateTimeUtc,
-    #[serde(deserialize_with = "de_string")]
-    pub trace_id: String,
-    #[serde(deserialize_with = "de_string")]
-    pub span_id: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerTraceDiagnosticsLogEvent {
-    #[serde(deserialize_with = "de_string")]
-    pub span_name: String,
-    #[serde(deserialize_with = "de_string")]
-    pub level: String,
-    #[serde(deserialize_with = "de_string")]
-    pub message: String,
-    pub seen_at: DateTimeUtc,
-    #[serde(deserialize_with = "de_string")]
-    pub trace_id: String,
-    #[serde(deserialize_with = "de_string")]
-    pub span_id: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerTraceDiagnosticsRecentFailure {
-    #[serde(deserialize_with = "de_string")]
-    pub name: String,
-    #[serde(deserialize_with = "de_string")]
-    pub cause: String,
-    #[serde(serialize_with = "json::numbers")]
-    pub duration_ms: f64,
-    pub ended_at: DateTimeUtc,
-    #[serde(deserialize_with = "de_string")]
-    pub trace_id: String,
-    #[serde(deserialize_with = "de_string")]
-    pub span_id: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerTraceDiagnosticsResult {
-    #[serde(deserialize_with = "de_string")]
-    pub trace_file_path: String,
-    #[serde(deserialize_with = "de_vec_string")]
-    pub scanned_file_paths: Vec<String>,
-    pub read_at: DateTimeUtc,
-    #[serde(deserialize_with = "de_u64")]
-    pub record_count: u64,
-    #[serde(deserialize_with = "de_u64")]
-    pub parse_error_count: u64,
-    pub first_span_at: EffectOption<DateTimeUtc>,
-    pub last_span_at: EffectOption<DateTimeUtc>,
-    #[serde(deserialize_with = "de_u64")]
-    pub failure_count: u64,
-    #[serde(deserialize_with = "de_u64")]
-    pub interruption_count: u64,
-    #[serde(deserialize_with = "de_u64")]
-    pub slow_span_threshold_ms: u64,
-    #[serde(deserialize_with = "de_u64")]
-    pub slow_span_count: u64,
-    #[serde(deserialize_with = "de_index_map_string_u64")]
-    pub log_level_counts: IndexMap<String, u64>,
-    pub top_spans_by_count: Vec<ServerTraceDiagnosticsSpanSummary>,
-    pub slowest_spans: Vec<ServerTraceDiagnosticsSpanOccurrence>,
-    pub common_failures: Vec<ServerTraceDiagnosticsFailureSummary>,
-    pub latest_failures: Vec<ServerTraceDiagnosticsRecentFailure>,
-    pub latest_warning_and_error_logs: Vec<ServerTraceDiagnosticsLogEvent>,
-    pub partial_failure: EffectOption<bool>,
-    pub error: EffectOption<ServerTraceDiagnosticsResultError>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerTraceDiagnosticsSpanSummary {
-    #[serde(deserialize_with = "de_string")]
-    pub name: String,
-    #[serde(deserialize_with = "de_u64")]
-    pub count: u64,
-    #[serde(deserialize_with = "de_u64")]
-    pub failure_count: u64,
-    #[serde(serialize_with = "json::numbers")]
-    pub total_duration_ms: f64,
-    #[serde(serialize_with = "json::numbers")]
-    pub average_duration_ms: f64,
-    #[serde(serialize_with = "json::numbers")]
-    pub max_duration_ms: f64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerTraceDiagnosticsSpanOccurrence {
-    #[serde(deserialize_with = "de_string")]
-    pub name: String,
-    #[serde(serialize_with = "json::numbers")]
-    pub duration_ms: f64,
-    pub ended_at: DateTimeUtc,
-    #[serde(deserialize_with = "de_string")]
-    pub trace_id: String,
-    #[serde(deserialize_with = "de_string")]
-    pub span_id: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerTraceDiagnosticsResultError {
-    pub kind: ServerTraceDiagnosticsErrorKind,
-    #[serde(deserialize_with = "de_string")]
-    pub message: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -2093,14 +1686,6 @@ pub struct ServerUpsertKeybindingInput {
 }
 
 pub type ServerUpsertKeybindingInputReplace = KeybindingRule;
-
-pub type ServerUpsertKeybindingResult = ServerRemoveKeybindingResult;
-
-pub type EnvironmentThemeColor = String;
-
-pub type EnvironmentThemeId = String;
-
-pub type ServerProviders = Vec<ServerProvider>;
 
 fn check_string(v: &mut String) -> check::Checked {
     check::text(v, &[Rule::Trim, Rule::NonBlank])?;
@@ -2385,35 +1970,6 @@ fn de_option_string_6<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>,
     Ok(value)
 }
 
-fn check_u64_3(v: &mut u64) -> check::Checked {
-    check::int(*v, &[Rule::SafeInt, Rule::Gt(0.0)])?;
-    Ok(())
-}
-
-fn de_u64_3<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
-    let mut value = <u64>::deserialize(d)?;
-    check_u64_3(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_string_4(v: &mut String) -> check::Checked {
-    check::text(
-        v,
-        &[
-            Rule::Trim,
-            Rule::NonBlank,
-            Rule::Pattern("(?i)^https?://[^\\n\\r\\x{2028}\\x{2029}]"),
-        ],
-    )?;
-    Ok(())
-}
-
-fn de_string_4<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = <String>::deserialize(d)?;
-    check_string_4(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
 fn de_plain_vec_provider_runtime_mode_limit<'de, D: Deserializer<'de>>(
     d: D,
 ) -> Result<Vec<ProviderRuntimeModeLimit>, D::Error> {
@@ -2436,36 +1992,6 @@ fn de_plain_vec_server_provider_delta<'de, D: Deserializer<'de>>(
     d: D,
 ) -> Result<Vec<ServerProviderDelta>, D::Error> {
     Ok(<de::Readable<ServerProviderDelta>>::deserialize(d)?.0)
-}
-
-fn check_option_i64(v: &mut Option<i64>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::int(*x0, &[Rule::SafeInt])?;
-    }
-    Ok(())
-}
-
-fn de_option_i64<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
-    let mut value = de::some(d)?;
-    check_option_i64(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_string_5(v: &mut String) -> check::Checked {
-    check::text(
-        v,
-        &[
-            Rule::Max(64),
-            Rule::Pattern("^(?:latest|nightly|[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?)$"),
-        ],
-    )?;
-    Ok(())
-}
-
-fn de_string_5<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = <String>::deserialize(d)?;
-    check_string_5(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
 }
 
 fn check_string_6(v: &mut String) -> check::Checked {
@@ -2504,34 +2030,5 @@ fn de_effect_option_string<'de, D: Deserializer<'de>>(
 ) -> Result<EffectOption<String>, D::Error> {
     let mut value = <EffectOption<String>>::deserialize(d)?;
     check_effect_option_string(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_vec_string(v: &mut [String]) -> check::Checked {
-    for x0 in v.iter_mut() {
-        check::text(x0, &[Rule::Trim, Rule::NonBlank])?;
-    }
-    Ok(())
-}
-
-fn de_vec_string<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
-    let mut value = <Vec<String>>::deserialize(d)?;
-    check_vec_string(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_index_map_string_u64(v: &mut IndexMap<String, u64>) -> check::Checked {
-    check::map_keys(v, &[Rule::Trim, Rule::NonBlank])?;
-    for x0 in v.values_mut() {
-        check::int(*x0, &[Rule::SafeInt, Rule::Ge(0.0)])?;
-    }
-    Ok(())
-}
-
-fn de_index_map_string_u64<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<IndexMap<String, u64>, D::Error> {
-    let mut value = <IndexMap<String, u64>>::deserialize(d)?;
-    check_index_map_string_u64(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }

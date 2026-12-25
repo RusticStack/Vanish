@@ -24,15 +24,6 @@ pub enum SignInMethod {
     Sso,
 }
 
-/// Where the user's browser is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Browser {
-    /// On this machine: the program may open it, and can then finish without a pasted code.
-    Here,
-    /// Elsewhere: the program only prints its link.
-    Elsewhere,
-}
-
 #[derive(Debug, thiserror::Error)]
 pub enum AuthError {
     #[error("Could not start Claude Code sign-in.")]
@@ -164,7 +155,6 @@ pub async fn sign_in(
     executable: &Path,
     account: &Account,
     method: SignInMethod,
-    browser: Browser,
 ) -> Result<SignIn, AuthError> {
     let flag = match method {
         SignInMethod::ClaudeAi => "--claudeai",
@@ -178,10 +168,8 @@ pub async fn sign_in(
         &std::env::temp_dir(),
     );
     command.stdin(Stdio::piped());
-    if browser == Browser::Elsewhere {
-        // The CLI reads this as "no browser" and only prints its link.
-        command.env("BROWSER", "true");
-    }
+    // The CLI reads this as "no browser" and only prints its link.
+    command.env("BROWSER", "true");
     let mut child = command.spawn().map_err(AuthError::Spawn)?;
     let stdin = child.stdin.take();
     let mut stdout = BufReader::new(child.stdout.take().ok_or(AuthError::NoLink)?);

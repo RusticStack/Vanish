@@ -178,7 +178,7 @@ fn plan_label(plan: &str) -> Option<&'static str> {
 fn signed_in_as(account: &Login, usage: Option<&AccountUsage>) -> ServerProviderAuth {
     let (kind, label, email) = match account {
         Login::ApiKey => ("apiKey", Some("OpenAI API Key"), None),
-        Login::AmazonBedrock { .. } => ("amazonBedrock", Some("Amazon Bedrock"), None),
+        Login::AmazonBedrock => ("amazonBedrock", Some("Amazon Bedrock"), None),
         Login::Gcp => ("gcp", Some("Google Cloud Vertex AI"), None),
         Login::Chatgpt {
             email, plan_type, ..

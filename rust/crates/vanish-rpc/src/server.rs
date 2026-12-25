@@ -127,20 +127,16 @@ fn parse_heartbeat(value: &str) -> Option<Duration> {
     Some(Duration::from_secs(seconds).min(MAX_HEARTBEAT))
 }
 
-/// Why a connection ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServeEnd {
     /// The client closed it, with this status if it gave one.
     Closed(Option<u16>),
     /// The `shutdown` future asked for it.
     Shutdown,
-    /// The connection failed.
     Lost(String),
     /// The server closed it with this code, because of what the client sent.
     Refused {
-        /// The close code sent.
         code: u16,
-        /// What was wrong.
         reason: &'static str,
     },
 }
@@ -213,10 +209,8 @@ impl Sink {
 /// Why [`Sink::send_item`] failed.
 #[derive(Debug, thiserror::Error)]
 pub enum SendError {
-    /// The value cannot be written as JSON.
     #[error("failed to encode response: {0}")]
     Encode(#[from] serde_json::Error),
-    /// The connection is closing.
     #[error(transparent)]
     Disconnected(#[from] Disconnected),
 }
@@ -236,9 +230,8 @@ struct Running {
 
 type Requests = Arc<Mutex<HashMap<RequestId, Running>>>;
 
-/// Serves `socket` until it closes. `shutdown` resolves to the close code to end it with:
-/// [`close_code::GOING_AWAY`] when the server stops, [`close_code::NORMAL`] when the session is
-/// revoked. All request futures are dropped before this returns.
+/// Serves `socket` until it closes. `shutdown` resolves to the close code to end it with, such as
+/// [`close_code::GOING_AWAY`]. All request futures are dropped before this returns.
 pub async fn serve<IO, S>(
     socket: WebSocket<IO>,
     service: Arc<S>,

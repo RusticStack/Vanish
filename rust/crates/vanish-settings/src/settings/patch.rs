@@ -2,8 +2,6 @@
 
 use serde_json::{Map, Value, json};
 
-use super::shape;
-
 type Object = Map<String, Value>;
 
 /// A member of `value` that is present and not `null`.
@@ -55,13 +53,6 @@ fn merge_entries(current: Option<&Value>, patch: &Value) -> Value {
         }
     }
     next.into()
-}
-
-fn by_host(tokens: Option<&Value>) -> Object {
-    object(tokens)
-        .into_iter()
-        .map(|(host, token)| (host.trim().to_lowercase(), token))
-        .collect()
 }
 
 fn set_member(list: &mut Value, name: &Value, include: bool) {
@@ -176,105 +167,9 @@ fn normalize_activity(activity: &Value) -> Value {
     }
 }
 
-/// The activity settings, taking the older flat fields into account while they alone are set.
-fn server_activity(settings: &Value) -> Value {
-    let activity = &settings["backgroundActivity"];
-    let is_default = activity["profile"] == "balanced"
-        && get(activity, "baseProfile").is_none()
-        && object(activity.get("overrides")).is_empty();
-    let legacy = text(settings, "backgroundActivityProfile");
-    let git = &settings["automaticGitFetchInterval"];
-    let health = &settings["providerHealthRefreshInterval"];
-    let flat = legacy != "balanced" || *git != json!(30_000) || *health != json!(300_000);
-    let (base, values) = if is_default && flat {
-        let preset = preset(legacy);
-        let mut overrides = Object::new();
-        for (key, value) in [
-            ("automaticGitFetchInterval", git),
-            ("providerHealthRefreshInterval", health),
-        ] {
-            if preset.get(key) != Some(value) {
-                overrides.insert(key.to_owned(), value.clone());
-            }
-        }
-        let profile = if overrides.is_empty() {
-            legacy
-        } else {
-            "custom"
-        };
-        resolve(&json!({"profile": profile, "baseProfile": legacy, "overrides": overrides}))
-    } else {
-        resolve(activity)
-    };
-    normalize_activity(&json!({"profile": "custom", "baseProfile": base, "overrides": values}))
-}
-
-/// Turns patches of the older per project maps into patches of the project entries.
-fn translate_legacy_overrides(current: &Value, patch: &mut Object) {
-    let maps = [
-        (
-            "projectAgentBrowserAccessOverrides",
-            "enableAgentBrowserAccess",
-        ),
-        ("projectAutoPullOverrides", "defaultAutoPull"),
-        ("projectScriptOverrides", "defaultProjectScripts"),
-    ]
-    .map(|(map, member)| (patch.shift_remove(map), member));
-    if maps.iter().all(|(map, _)| map.is_none()) {
-        return;
-    }
-    let mut entries = object(patch.get("projectSettingsOverrides"));
-    // Canonical entries outrank the older maps.
-    let canonical: Vec<String> = entries.keys().cloned().collect();
-    for (map, member) in maps {
-        for (project, value) in map
-            .as_ref()
-            .and_then(Value::as_object)
-            .into_iter()
-            .flatten()
-        {
-            if canonical.contains(project) {
-                continue;
-            }
-            let mut entry = match entries.get(project) {
-                Some(Value::Null) | None => {
-                    object(current["projectSettingsOverrides"].get(project))
-                }
-                entry => object(entry),
-            };
-            if value.is_null() {
-                entry.shift_remove(member);
-            } else {
-                entry.insert(member.to_owned(), value.clone());
-            }
-            let entry = if entry.is_empty() {
-                Value::Null
-            } else {
-                entry.into()
-            };
-            entries.insert(project.clone(), entry);
-        }
-    }
-    patch.insert("projectSettingsOverrides".into(), entries.into());
-}
-
-/// Entries are replaced whole, so a client can clear a key. Clients from before provider
-/// overrides leave `providerInstances` out; it is kept.
+/// Entries are replaced whole, so a client can clear a key. One that says nothing goes.
 fn merge_project_overrides(current: &Value, patch: &Value) -> Value {
-    let mut next = object(Some(current));
-    for (project, entry) in patch.as_object().into_iter().flatten() {
-        if entry.is_null() {
-            next.shift_remove(project);
-            continue;
-        }
-        let mut merged = object(Some(entry));
-        if !merged.contains_key("providerInstances")
-            && let Some(stored) = current[project].get("providerInstances")
-        {
-            merged.insert("providerInstances".into(), stored.clone());
-        }
-        next.insert(project.clone(), merged.into());
-    }
+    let mut next = object(Some(&merge_entries(Some(current), patch)));
     next.retain(|_, entry| entry.as_object().is_none_or(|entry| !entry.is_empty()));
     next.into()
 }
@@ -335,12 +230,10 @@ fn model_preferences(preferences: Value, patch: &Object) -> Value {
 }
 
 fn favorites(current: &Value, patch: &Object) -> Value {
-    let migrate = patch.get("migrateModelPreferences");
     let initial = patch
         .get("favorites")
         .filter(|v| !v.is_null())
         .or_else(|| get(current, "favorites"))
-        .or_else(|| migrate.and_then(|m| get(m, "favorites")))
         .cloned()
         .unwrap_or(Value::Null);
     let Some(changes) = patch.get("setModelFavorites").and_then(Value::as_array) else {
@@ -377,43 +270,6 @@ fn approvals(current: &Value, patch: &Object) -> Vec<Value> {
         approvals.retain(|a| !revoked.iter().any(|r| key(a) == key(r)));
     }
     approvals
-}
-
-/// A change of the flat activity fields, as a change of `backgroundActivity`.
-fn activity_patch(current_activity: &Value, patch: &Object) -> Option<Value> {
-    let mut intervals = Object::new();
-    for key in ["automaticGitFetchInterval", "providerHealthRefreshInterval"] {
-        if let Some(value) = patch.get(key) {
-            intervals.insert(key.to_owned(), value.clone());
-        }
-    }
-    if let Some(profile) = patch.get("backgroundActivityProfile") {
-        return Some(if intervals.is_empty() {
-            json!({"schemaVersion": 1, "profile": profile, "overrides": {}})
-        } else {
-            json!({
-                "schemaVersion": 1,
-                "profile": "custom",
-                "baseProfile": profile,
-                "overrides": intervals,
-            })
-        });
-    }
-    if intervals.is_empty() {
-        return None;
-    }
-    let mut overrides = if current_activity["profile"] == "custom" {
-        object(current_activity.get("overrides"))
-    } else {
-        Object::new()
-    };
-    overrides.extend(intervals);
-    Some(json!({
-        "schemaVersion": 1,
-        "profile": "custom",
-        "baseProfile": base_profile(current_activity),
-        "overrides": overrides,
-    }))
 }
 
 fn worktree_cleanup(current: &Value, next: &Value, patch: &Value) -> Value {
@@ -466,42 +322,16 @@ fn text_generation(current: &Value, patch: &Value) -> Value {
     next
 }
 
-fn source_control_hosts(current: &Value, patch: &Value) -> Value {
-    let mut next = object(current.get("sourceControlHosts"));
-    for (kind, fields) in patch.as_object().into_iter().flatten() {
-        let saved = next.get(kind).cloned().unwrap_or_else(|| json!({}));
-        let mut host = object(Some(&saved));
-        host.extend(object(Some(fields)));
-        // Older clients send the whole token map; a host missing from it keeps its token. An
-        // empty map still clears them all.
-        if fields["tokens"].as_object().is_some_and(|t| !t.is_empty()) {
-            let mut tokens = by_host(saved.get("tokens"));
-            tokens.extend(by_host(fields.get("tokens")));
-            host.insert("tokens".into(), tokens.into());
-        }
-        next.insert(kind.clone(), host.into());
-    }
-    next.into()
-}
-
 /// `current` (the whole settings) with `patch` applied.
 #[must_use]
 pub fn apply(current: &Value, patch: &Value) -> Value {
     let mut patch = object(Some(patch));
-    translate_legacy_overrides(current, &mut patch);
     let codex_approvals = approvals(current, &patch);
-    let current_activity = server_activity(current);
-    let derived_activity = activity_patch(&current_activity, &patch);
     let favorites = favorites(current, &patch);
     let preferences = patch
         .get("providerModelPreferences")
         .filter(|v| !v.is_null())
         .or_else(|| get(current, "providerModelPreferences"))
-        .or_else(|| {
-            patch
-                .get("migrateModelPreferences")
-                .and_then(|m| get(m, "providerModelPreferences"))
-        })
         .cloned()
         .unwrap_or(Value::Null);
     let preferences = model_preferences(preferences, &patch);
@@ -509,23 +339,15 @@ pub fn apply(current: &Value, patch: &Value) -> Value {
     let selection = patch.get("textGenerationModelSelection").cloned();
     let off = patch.get("setAgentMcpServerOff").cloned();
     let removed_server = patch.get("removeProjectMcpServer").cloned();
-    let legacy_compaction = patch.get("compactIdleThreads").cloned();
-    let compaction = patch.get("idleCompaction").cloned();
 
     // Everything not listed here merges member by member.
     let special: Object = [
-        "migrateModelPreferences",
         "setModelFavorites",
         "setModelsHidden",
         "setProviderModelOrder",
         "providerModelPreferences",
-        "automaticGitFetchInterval",
-        "providerHealthRefreshInterval",
-        "backgroundActivityProfile",
         "backgroundActivity",
         "worktreeCleanup",
-        "textGenerators",
-        "sourceControlHosts",
         "usagePriceOverrides",
         "usageModelAliases",
         "mcpServers",
@@ -554,18 +376,14 @@ pub fn apply(current: &Value, patch: &Value) -> Value {
     if let Some(cleanup) = special.get("worktreeCleanup") {
         next["worktreeCleanup"] = worktree_cleanup(current, &next, cleanup);
     }
-    next["backgroundActivity"] = match (special.get("backgroundActivity"), derived_activity) {
-        (Some(change), _) => {
-            let mut merged = current_activity.clone();
-            deep_merge(&mut merged, change.clone());
-            if let Some(overrides) = change.get("overrides") {
-                merged["overrides"] = overrides.clone();
-            }
-            merged
+    let mut activity = normalize_activity(&current["backgroundActivity"]);
+    if let Some(change) = special.get("backgroundActivity") {
+        deep_merge(&mut activity, change.clone());
+        if let Some(overrides) = change.get("overrides") {
+            activity["overrides"] = overrides.clone();
         }
-        (None, Some(derived)) => derived,
-        (None, None) => current_activity,
-    };
+    }
+    next["backgroundActivity"] = normalize_activity(&activity);
     // These replace rather than merge: a set selection is the whole value.
     for key in [
         "providerInstances",
@@ -590,9 +408,6 @@ pub fn apply(current: &Value, patch: &Value) -> Value {
         }
         next["previousWorktreesDirectories"] = previous.into();
     }
-    if let Some(hosts) = special.get("sourceControlHosts") {
-        next["sourceControlHosts"] = source_control_hosts(current, hosts);
-    }
     if let Some(projects) = special.get("projectSettingsOverrides") {
         next["projectSettingsOverrides"] =
             merge_project_overrides(&current["projectSettingsOverrides"], projects);
@@ -602,44 +417,8 @@ pub fn apply(current: &Value, patch: &Value) -> Value {
             next[key] = merge_entries(current.get(key), entries);
         }
     }
-    if let Some(generators) = special.get("textGenerators") {
-        // An update changes only a generator that still exists.
-        let entries: Object = object(Some(generators))
-            .into_iter()
-            .filter_map(|(id, entry)| match entry.get("update") {
-                Some(update) => current["textGenerators"]
-                    .get(&id)
-                    .is_some()
-                    .then(|| (id, update.clone())),
-                None => Some((id, entry)),
-            })
-            .collect();
-        next["textGenerators"] = merge_entries(current.get("textGenerators"), &entries.into());
-    }
 
-    let normalized = normalize_activity(&next["backgroundActivity"]);
-    let (profile, values) = resolve(&normalized);
-    let mode = match (compaction, legacy_compaction) {
-        (Some(mode), _) => mode,
-        (None, Some(Value::String(mode))) => mode.into(),
-        (None, Some(Value::Bool(true))) => "beforeCacheExpires".into(),
-        (None, Some(_)) => {
-            if shape::global_idle_compaction(current) == "off" {
-                "off".into()
-            } else {
-                "onReturn".into()
-            }
-        }
-        (None, None) => shape::global_idle_compaction(current),
-    };
-    shape::set_idle_compaction(&mut next, mode);
     next["codexMcpToolApprovals"] = codex_approvals.into();
-    shape::derive_legacy_overrides(&mut next);
-    next["backgroundActivity"] = normalized;
-    for key in ["automaticGitFetchInterval", "providerHealthRefreshInterval"] {
-        next[key] = values.get(key).cloned().unwrap_or_default();
-    }
-    next["backgroundActivityProfile"] = profile.into();
     if let Some(removed) = removed_server {
         set_project_mcp_server(
             &mut next,

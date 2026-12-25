@@ -225,26 +225,6 @@ pub fn reset_from_message(
     message_reset_at(message, failed_at, &codex_time_zone(tz))
 }
 
-/// When every exhausted window of the snapshot has reset. `None` when unknown.
-pub(crate) fn exhausted_until(snapshot: &Value, now: Timestamp) -> Option<String> {
-    let windows = windows(snapshot);
-    let plan = windows
-        .iter()
-        .any(|window| window.id == "primary" || window.id == "secondary");
-    let mut latest: Option<Timestamp> = None;
-    for window in windows
-        .iter()
-        .filter(|window| !(plan && window.id == "individual"))
-        .filter(|window| window.used_percent >= 100.0)
-    {
-        let resets_at: Timestamp = window.resets_at.as_deref()?.parse().ok()?;
-        if resets_at > now {
-            latest = latest.max(Some(resets_at));
-        }
-    }
-    latest.map(rfc3339)
-}
-
 #[expect(clippy::unwrap_used, reason = "the pattern is a constant")]
 static RESET_TEXT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
