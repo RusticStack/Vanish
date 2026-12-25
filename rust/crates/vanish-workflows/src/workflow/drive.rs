@@ -875,7 +875,6 @@ impl Workflows {
                         .as_ref()
                         .and_then(|k| k.text(vars))
                         .or_else(|| Some(format!("{}/{name}", walk.run.run_id))),
-                    version: None,
                     parent: wait.then(|| (walk.run.run_id.clone(), name.to_owned())),
                 };
                 let input = input.eval(vars);
