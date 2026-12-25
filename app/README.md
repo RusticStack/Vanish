@@ -23,8 +23,9 @@ nsh run --target windows    # or: nsh dev, to reload as files change
 ## Test
 
 ```sh
-nsh check                   # types
-nsh test                    # headless tests (*.test.tsx)
+nsh check                                   # types
+node scripts/screens-test.mjs               # every screen with invented data and without cargo, or only the files you name
+VANISH_FIXTURES=1 nsh test App.test.tsx     # one file with the real vanish-native, and scripts/*-live.mjs with a real server
 cd ext/vanish-native && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 

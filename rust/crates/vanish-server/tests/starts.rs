@@ -437,6 +437,30 @@ fn the_app_learns_what_stops_when_it_quits() {
     program.end();
 }
 
+/// A server of Vanish in WSL shows up at the same port on Windows, and the app took it for its own.
+#[test]
+fn the_address_of_a_crashed_server_is_forgotten_before_the_next_one_listens() {
+    let folders = Folders::new();
+    let data = folders.path("data");
+    let record = data.join("userdata").join("server-runtime.json");
+    std::fs::create_dir_all(data.join("userdata")).unwrap();
+    let other = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let address = other.local_addr().unwrap();
+    let left = json!({ "version": 1, "pid": 4, "port": address.port(), "origin": format!("http://{address}"), "startedAt": "" });
+    std::fs::write(&record, left.to_string()).unwrap();
+    let port = address.port().to_string();
+    let arguments = [
+        "serve",
+        "--port",
+        &port,
+        "--base-dir",
+        data.to_str().unwrap(),
+    ];
+    let ended = folders.command(&arguments).output().unwrap();
+    assert!(!ended.status.success());
+    assert!(!record.exists());
+}
+
 #[test]
 fn a_server_that_ends_in_a_turn_leaves_no_turn_that_runs() {
     let folders = Folders::new();

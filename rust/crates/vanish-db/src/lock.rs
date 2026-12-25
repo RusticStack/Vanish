@@ -7,6 +7,11 @@
 use std::fs::{File, TryLockError};
 use std::io;
 use std::path::Path;
+use std::time::{Duration, Instant};
+
+/// [`OwnerLock::is_held`] has the lock itself for a moment, and the app that started a server asks
+/// again and again until that one answers.
+const LOOKED_AT: Duration = Duration::from_millis(500);
 
 #[derive(Debug, thiserror::Error)]
 pub enum LockError {
@@ -33,12 +38,20 @@ impl OwnerLock {
         };
         std::fs::create_dir_all(dir).map_err(error)?;
         let file = open(dir, true).map_err(error)?;
-        match file.try_lock() {
-            Ok(()) => Ok(Self { _file: file }),
-            Err(TryLockError::WouldBlock) => Err(LockError::Owned {
-                dir: dir.display().to_string(),
-            }),
-            Err(TryLockError::Error(source)) => Err(error(source)),
+        let began = Instant::now();
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(Self { _file: file }),
+                Err(TryLockError::WouldBlock) if began.elapsed() < LOOKED_AT => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(TryLockError::WouldBlock) => {
+                    return Err(LockError::Owned {
+                        dir: dir.display().to_string(),
+                    });
+                }
+                Err(TryLockError::Error(source)) => return Err(error(source)),
+            }
         }
     }
 
