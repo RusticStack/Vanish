@@ -34,8 +34,8 @@ pub fn git() -> Git {
     })
 }
 
-pub fn driver(state_dir: &Path) -> CommitDriver {
-    CommitDriver::new(git(), state_dir)
+pub fn driver() -> CommitDriver {
+    CommitDriver::new(git())
 }
 
 /// The checkout right before a push, as the server reads it.

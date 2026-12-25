@@ -9,7 +9,8 @@ use tokio::runtime::Handle;
 use tokio_util::sync::CancellationToken;
 use vanish_assets::Assets;
 use vanish_contracts::{
-    OrchestrationV2AppThread, ProjectId, ProviderInstanceId, Redacted, RuntimeMode, ThreadId,
+    ModelSelection, OrchestrationV2AppThread, ProjectId, ProviderInstanceId, Redacted, RuntimeMode,
+    ThreadId,
 };
 use vanish_core::decide::policy::PolicyHost;
 use vanish_core::effects::{
@@ -31,6 +32,7 @@ use vanish_workspace::paths;
 use vanish_workspace::restore::Restorer;
 use vanish_workspace::taskfolders::TaskFolders;
 
+use super::models;
 use super::records::Records;
 use super::source::GitHost;
 use super::terminals::restore_thread;
@@ -342,6 +344,13 @@ impl Host for CoreHost {
                     code: None,
                 })
         })
+    }
+
+    fn offered_selection<'a>(
+        &'a self,
+        selection: &'a ModelSelection,
+    ) -> BoxFuture<'a, Result<Option<ModelSelection>, String>> {
+        Box::pin(models::offered(&self.providers, selection))
     }
 
     fn prompt_command<'a>(

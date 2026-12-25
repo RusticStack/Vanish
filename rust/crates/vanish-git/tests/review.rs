@@ -48,7 +48,7 @@ struct Session<'a> {
 impl<'a> Session<'a> {
     fn new(recording: &'a Recording, name: &str, setup: impl Fn(&Path)) -> Self {
         let case = Case::new(recording, name, setup);
-        let driver = driver(&case.state);
+        let driver = driver();
         let reviewer = Reviewer::new(driver, MainIsBase, ProtectedPaths::default());
         Self { case, reviewer }
     }

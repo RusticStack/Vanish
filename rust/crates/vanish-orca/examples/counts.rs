@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use vanish_contracts::OrcaScan;
-use vanish_orca::{Continuation, Models, Provider, ScanOptions, read_history, scan, scan_programs};
+use vanish_orca::{Continuation, Provider, ScanOptions, read_history, scan, scan_programs};
 
 fn count(rows: impl IntoIterator<Item = String>) -> BTreeMap<String, usize> {
     rows.into_iter().fold(BTreeMap::new(), |mut map, row| {
@@ -108,7 +108,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .collect();
         for chat in &chats {
             let one = Instant::now();
-            match read_history(chat.provider, &chat.transcript, &Models::default()) {
+            match read_history(chat.provider, &chat.transcript) {
                 Ok(history) => {
                     messages += history.messages.len();
                     bytes += history.messages.iter().map(|m| m.text.len()).sum::<usize>();

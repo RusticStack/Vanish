@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use tokio_util::sync::CancellationToken;
 
 use crate::error::VcsError;
-use crate::git::{Git, GitCommand, GitOutput, Lane, chomp, has_stderr_line};
+use crate::git::{Git, GitCommand, GitOutput, chomp, has_stderr_line};
 use crate::paths;
 use crate::repo;
 
@@ -111,13 +111,9 @@ pub struct CheckpointRange {
 
 struct State {
     git: Git,
-    /// One preparation at a time.
-    preparing: tokio::sync::Semaphore,
     indexes: IndexCache,
     /// Index files known to hold no hidden entry, by the checksum Git writes over them.
     unflagged: Mutex<HashMap<PathBuf, [u8; 32]>>,
-    /// One disposable index made ready ahead of a capture.
-    prepared: Mutex<Option<Arc<capture::Prepared>>>,
     remerge_supported: Mutex<Option<bool>>,
 }
 
@@ -125,7 +121,6 @@ struct State {
 #[derive(Clone)]
 pub struct Checkpoints {
     state: Arc<State>,
-    lane: Lane,
 }
 
 impl Default for Checkpoints {
@@ -262,18 +257,15 @@ impl Checkpoints {
         Self {
             state: Arc::new(State {
                 git,
-                preparing: tokio::sync::Semaphore::new(1),
                 indexes: IndexCache::default(),
                 unflagged: Mutex::default(),
-                prepared: Mutex::default(),
                 remerge_supported: Mutex::default(),
             }),
-            lane: Lane::Foreground,
         }
     }
 
-    fn git(&self) -> Git {
-        self.state.git.in_lane(self.lane)
+    fn git(&self) -> &Git {
+        &self.state.git
     }
 
     /// Runs one checkpoint command in `cwd`.

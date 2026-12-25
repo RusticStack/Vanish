@@ -8,8 +8,9 @@ use serde_json::{Value, json};
 use vanish_contracts::{
     ChatAttachment, MessageId, OrchestrationV2AppThread, OrchestrationV2ContextHandoff,
     OrchestrationV2ContextTransfer, OrchestrationV2ConversationMessage,
-    OrchestrationV2ProviderThread, OrchestrationV2TurnItem, ProviderInstanceId, ProviderSessionId,
-    RunAttemptId, RunId, ThreadId, TurnItemId,
+    OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, OrchestrationV2ProviderThread,
+    OrchestrationV2TurnItem, ProviderInstanceId, ProviderSessionId, RunAttemptId, RunId, ThreadId,
+    TurnItemId,
 };
 
 use crate::decide::citations::expand_for_provider;
@@ -113,6 +114,19 @@ pub(super) fn prompt_text(message: &OrchestrationV2ConversationMessage) -> Strin
         .map(|context| context.records.as_slice())
         .unwrap_or_default();
     prompt::project_composer_context(&message.text, records)
+}
+
+/// Whether no turn was sent yet in a chat that ran in another program before.
+fn starts_import(loaded: &Loaded) -> bool {
+    let origin = loaded.thread.history_origin.as_ref();
+    origin.is_some_and(|origin| wire(origin) == "v1_import")
+        && !loaded.turns.iter().any(|turn| {
+            turn.provider_thread_id == loaded.provider_thread.id && start_context::delivered(turn)
+        })
+        && !loaded.handoffs.iter().any(|handoff| {
+            handoff.to_provider_thread_id == loaded.provider_thread.id
+                && wire(&handoff.strategy) == "manual_context"
+        })
 }
 
 impl Effects {
@@ -404,6 +418,9 @@ impl Effects {
         {
             return Ok(());
         }
+        if starts_import(&loaded) && !self.choose_offered_model(&mut loaded).await? {
+            return Ok(());
+        }
         let compaction = is_compaction_command(
             &provider_message.text,
             !provider_message.attachments.is_empty(),
@@ -474,6 +491,60 @@ impl Effects {
             manual_resume,
         };
         self.run_start(start, handoffs, request, admission).await
+    }
+
+    /// Gives the run and its thread a model that the account has. False: the start ended here.
+    async fn choose_offered_model(&self, loaded: &mut Loaded) -> Result<bool, Failure> {
+        let before = loaded.run.model_selection.clone();
+        let selection = match self.inner.host.offered_selection(&before).await {
+            Ok(None) => return Ok(true),
+            Ok(Some(selection)) => selection,
+            Err(message) => {
+                let refusal = Refusal {
+                    signal: "models-unknown",
+                    title: "Turn failed to start",
+                    class: "provider_error",
+                    message,
+                    code: None,
+                };
+                self.refuse(loaded, refusal).await?;
+                return Ok(false);
+            }
+        };
+        loaded.run.model_selection = selection.clone();
+        loaded.thread.model_selection = selection.clone();
+        let run = loaded.run.clone();
+        let mut run_meta = self.meta(&run.thread_id)?;
+        run_meta.run_id = Some(run.id.clone());
+        let thread_meta = self.meta(&run.thread_id)?;
+        let guard = Guard::RunCurrent {
+            thread_id: run.thread_id.clone(),
+            run_id: run.id.clone(),
+            active_attempt_id: loaded.attempt.id.clone(),
+            expected_status: record(Value::from("starting"))?,
+        };
+        let now = self.inner.env.clock.now();
+        self.inner.sessions.barrier(&run.thread_id).await;
+        let store = &self.inner.env.store;
+        let written = store.transact(move |tx| {
+            let mut events = Vec::new();
+            // The person may have chosen another one meanwhile, for the next message.
+            if let Some(mut thread) = reads::thread(tx.conn(), &run.thread_id)?
+                && thread.model_selection == before
+            {
+                thread.model_selection = selection;
+                thread.updated_at = now;
+                let kind = ThreadEvent::ThreadModelSelectionUpdated;
+                events.push(thread_meta.event(EventBody::Thread(kind, Box::new(thread))));
+            }
+            events.push(run_meta.event(EventBody::RunUpdated(Box::new(run))));
+            tx.write(Write {
+                events,
+                guards: vec![guard],
+                ..Write::default()
+            })
+        });
+        Ok(written.await?.is_some())
     }
 
     /// The row that ends a start without a provider turn.
@@ -888,18 +959,6 @@ impl Effects {
     ) -> OpenSession {
         let loaded = &start.loaded;
         let thread = &loaded.thread;
-        let imported = thread
-            .history_origin
-            .as_ref()
-            .is_some_and(|origin| wire(origin) == "v1_import")
-            && !loaded.turns.iter().any(|turn| {
-                turn.provider_thread_id == loaded.provider_thread.id
-                    && start_context::delivered(turn)
-            })
-            && !loaded.handoffs.iter().any(|handoff| {
-                handoff.to_provider_thread_id == loaded.provider_thread.id
-                    && wire(&handoff.strategy) == "manual_context"
-            });
         OpenSession {
             thread_id: thread.id.clone(),
             provider_session_id: start.session_id.clone(),
@@ -908,7 +967,7 @@ impl Effects {
             provider_thread: provider_thread.map(Box::new),
             resume_from_session: loaded.session.clone().map(Box::new),
             initial_native_thread_id,
-            imported_native_session: imported,
+            imported_native_session: starts_import(loaded),
             fork_native_session: false,
             restart_continuation_run_id: loaded
                 .run

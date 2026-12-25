@@ -13,9 +13,9 @@ is opened.
   when its transcript is newer and it has not run in Vanish. What the user removed in Vanish stays
   out until it is chosen by name. `done` gets a report per item; dropping the future stops the
   import after a whole step. SSH servers are not touched: the desktop app keeps them itself.
-- `read_history(provider, path, &Models)`: the last 200 messages (first request kept), bounded, with
-  the last model and reasoning level (absent when the model is not in `Models`). Orca's own notes are
-  removed from prompts where clearly marked.
+- `read_history(provider, path)`: the last 200 messages (first request kept), bounded, with the last
+  model and reasoning level as the transcript names them; `History::choice` finds them among the
+  models of the chat's own account. Orca's own notes are removed from prompts where clearly marked.
 - `OrcaScan::from(&Scan)`: what the import screen gets (`vanish-contracts`).
 - `clean_environment`: what a vendor program should be started with.
 
@@ -38,9 +38,9 @@ an account in Orca, or the folder by hand, takes the sign-in with it.
 
 ## The server provides (`Host`)
 
-`find`, `add_account`, `add_project`, `find_chat`, `models` and `add_chat` (chat and history in one
-step). `vanish-server` implements it in `host/orca.rs`. Vendor programs are started with the chat's
-`cwd` and its folder from `Continuation`.
+`find`, `add_account`, `add_project`, `find_chat` and `add_chat` (chat and history in one step).
+`vanish-server` implements it in `host/orca.rs`. Vendor programs are started with the chat's `cwd`
+and its folder from `Continuation`.
 
 ## Check after Orca updates (tested: 1.4.320)
 

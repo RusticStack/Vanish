@@ -5,8 +5,6 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, PoisonError};
-
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use regex::Regex;
@@ -16,20 +14,17 @@ use super::{
     CheckpointRange, Checkpoints, DIFF_MAX_OUTPUT_BYTES, DURABLE_WRITE, HEAD_MARK_TRAILER,
     HEAD_MOVES_SCAN_LIMIT, HeadMove, IDENTITY, INDEX_CONFIG, LONG_PATHS,
     WORKSPACE_FILES_MAX_OUTPUT_BYTES, checkpoint_message, enabled, excluded_pathspecs, head_mark,
-    index_cache, index_file, last_config_value, or_else, owned, required_oid, text_path,
+    index_cache, index_file, or_else, owned, required_oid, text_path,
 };
 use crate::error::{OutputStream, StorageStage, VcsError};
 use crate::git::{
-    CHECKPOINT_CAPTURE_OPERATION as OPERATION, EnvChanges, GitCommand, Lane, chomp, split_nul,
+    CHECKPOINT_CAPTURE_OPERATION as OPERATION, EnvChanges, GitCommand, chomp, split_nul,
 };
 use crate::paths::{self, quote_git_path, unquote_git_path};
 use crate::repo;
 
-const PREPARE_OPERATION: &str = "GitVcsDriver.checkpoints.prepareCheckpoint";
 const PREPARATION_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const RECOVERY_TIMEOUT: Duration = Duration::from_secs(5);
-/// How long an unsent prompt may keep preparing.
-const PREPARE_BUDGET: Duration = Duration::from_secs(3);
 const RECOVERY_MAX_CANDIDATES: usize = 64;
 const FLAGGED_ENTRIES_MAX_BYTES: usize = 1024 * 1024;
 
@@ -50,17 +45,6 @@ pub struct CaptureInput {
 pub struct PrepareObjects {
     input: CaptureInput,
     common_dir: String,
-}
-
-/// One disposable index made ready ahead of a capture: HEAD's entries and a stat cache.
-pub(super) struct Prepared {
-    cwd: PathBuf,
-    index_path: PathBuf,
-    head: String,
-    config: String,
-    checksum: [u8; 32],
-    index_time: u64,
-    bytes: Vec<u8>,
 }
 
 struct CaptureRepository {
@@ -256,11 +240,10 @@ impl Checkpoints {
     async fn resolve_capture_repository(
         &self,
         cwd: &Path,
-        operation: &'static str,
         cancel: &CancellationToken,
     ) -> Result<CaptureRepository, VcsError> {
         // --verify prints HEAD after the paths; --quiet leaves only paths for an unborn HEAD.
-        let command = GitCommand::new(operation, cwd)
+        let command = GitCommand::new(OPERATION, cwd)
             .args([
                 "rev-parse",
                 "--path-format=absolute",
@@ -303,7 +286,7 @@ impl Checkpoints {
             // Git reports relative paths from the physical directory, not a symlink to it.
             text_path(&paths::resolve(paths::real_path(cwd).await, common))
         };
-        let prefix = GitCommand::new(operation, cwd).args(["rev-parse", "--show-prefix"]);
+        let prefix = GitCommand::new(OPERATION, cwd).args(["rev-parse", "--show-prefix"]);
         let prefix = self.run(prefix, cancel).await?;
         let head_exists = if head_checked {
             head_exists
@@ -341,137 +324,6 @@ impl Checkpoints {
         self.run(command, cancel).await
     }
 
-    /// Prepares an index for the next capture of `cwd`, without touching the working tree. Never
-    /// fails (a capture simply does the work itself), does nothing while another preparation
-    /// runs, and gives up after three seconds.
-    pub async fn prepare(&self, cwd: &Path) {
-        let Ok(_one_at_a_time) = self.state.preparing.try_acquire() else {
-            return;
-        };
-        let this = Self {
-            lane: Lane::CheckpointPreparation,
-            ..self.clone()
-        };
-        let cwd = cwd.to_path_buf();
-        let work = owned(move |cancel| async move { this.prepare_task(&cwd, &cancel).await });
-        let _ = tokio::time::timeout(PREPARE_BUDGET, work).await;
-    }
-
-    async fn prepare_task(&self, cwd: &Path, cancel: &CancellationToken) -> Result<(), VcsError> {
-        let repository = self
-            .resolve_capture_repository(cwd, PREPARE_OPERATION, cancel)
-            .await?;
-        let (Some(head), Some(index_path)) = (repository.head, repository.index_path) else {
-            return Ok(());
-        };
-        if !repository.prefix.is_empty() {
-            return Ok(());
-        }
-        let index_path = PathBuf::from(index_path);
-        let Ok(metadata) = tokio::fs::metadata(&index_path).await else {
-            return Ok(());
-        };
-        if metadata.len() < 44 || metadata.len() > index_file::MAX_BYTES {
-            return Ok(());
-        }
-        let Some(index_time) = racy_time(&index_path).await else {
-            return Ok(());
-        };
-        let config = self
-            .read_capture_config(cwd, PREPARE_OPERATION, cancel)
-            .await?;
-        if config.exit_code > 1
-            || last_config_value(&config.stdout, "core.sparsecheckout").is_some()
-        {
-            return Ok(());
-        }
-        // Even a Git index rewrite can run a hook or inspect racy files. Keep it away from the
-        // working tree and never fetch missing objects on behalf of an unsent prompt.
-        // TMPDIR can be inside the project and be staged by a concurrent capture.
-        let Ok(directory) = tempfile::Builder::new()
-            .prefix("vanish-checkpoint-prep-")
-            .tempdir_in(&repository.common_dir)
-        else {
-            return Ok(());
-        };
-        let work_tree = directory.path().join("worktree");
-        let scratch = directory.path().join("index");
-        if tokio::fs::create_dir(&work_tree).await.is_err() {
-            return Ok(());
-        }
-        let Ok(contents) = tokio::fs::read(&index_path).await else {
-            return Ok(());
-        };
-        if contents.len() as u64 != metadata.len()
-            || tokio::fs::write(&scratch, contents).await.is_err()
-        {
-            return Ok(());
-        }
-        let Some(checksum) = index_cache::checksum(&scratch).await else {
-            return Ok(());
-        };
-        // Git 2.54 can run configured hooks independently of hooksPath. Only `git config` honors
-        // GIT_CONFIG, so clear it to see the same settings as read-tree.
-        let hooks = GitCommand::new(PREPARE_OPERATION, cwd)
-            .args(["config", "--name-only", "--get-regexp", r"^hook\."])
-            .env_remove("GIT_CONFIG")
-            .allow_failure();
-        let hooks = self.run(hooks, cancel).await?;
-        if hooks.exit_code != 1 || !hooks.stdout.is_empty() {
-            return Ok(());
-        }
-        let mut args: Vec<OsString> = INDEX_CONFIG.iter().map(OsString::from).collect();
-        args.push("-c".into());
-        let mut hooks_path = OsString::from("core.hooksPath=");
-        hooks_path.push(&work_tree);
-        args.push(hooks_path);
-        args.extend(["-c".into(), "hook.post-index-change.enabled=false".into()]);
-        let env: EnvChanges = vec![
-            ("GIT_INDEX_FILE".into(), Some(scratch.clone().into())),
-            ("GIT_WORK_TREE".into(), Some(work_tree.into())),
-            ("GIT_NO_LAZY_FETCH".into(), Some("1".into())),
-            ("GIT_ALLOW_PROTOCOL".into(), Some("".into())),
-        ];
-        let read_tree = GitCommand::new(PREPARE_OPERATION, cwd)
-            .args(&args)
-            .args(["read-tree", "--reset", &head])
-            .envs(&env);
-        self.run(read_tree, cancel).await?;
-        let Ok(bytes) = tokio::fs::read(&scratch).await else {
-            return Ok(());
-        };
-        if bytes.len() as u64 > index_file::MAX_BYTES {
-            return Ok(());
-        }
-        match index_file::has_flagged_entries(&bytes) {
-            Some(true) => return Ok(()),
-            Some(false) => {}
-            None => {
-                let command = GitCommand::new(PREPARE_OPERATION, cwd)
-                    .args(&args)
-                    .args(["ls-files", "-v", "-z"])
-                    .envs(&env);
-                if self.scan_index_flags(command, cancel).await? {
-                    return Ok(());
-                }
-            }
-        }
-        *self
-            .state
-            .prepared
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(Prepared {
-            cwd: cwd.to_path_buf(),
-            index_path,
-            head,
-            config: config.stdout,
-            checksum,
-            index_time,
-            bytes,
-        }));
-        Ok(())
-    }
-
     /// One attempt. `preparing` names the common directory when only objects are wanted.
     async fn capture_once(
         &self,
@@ -495,9 +347,7 @@ impl Checkpoints {
                     .await?,
             )
         };
-        let repository = self
-            .resolve_capture_repository(cwd, OPERATION, cancel)
-            .await?;
+        let repository = self.resolve_capture_repository(cwd, cancel).await?;
         if preparing.is_some_and(|common| common != repository.common_dir) {
             return Ok(none());
         }
@@ -764,14 +614,7 @@ impl Checkpoints {
         let previous_tree = claimed.as_ref().map(|claimed| claimed.tree.clone());
         if repository.head_exists && previous_tree.is_none() {
             let reused = self
-                .reuse_user_index(
-                    repository,
-                    scratch,
-                    config,
-                    sparse,
-                    capture_index.is_some() && !staging.rebuild_index,
-                    cancel,
-                )
+                .reuse_user_index(repository, scratch, sparse, cancel)
                 .await;
             if !or_else(reused, false)? {
                 if sparse {
@@ -1040,9 +883,7 @@ impl Checkpoints {
         &self,
         repository: &CaptureRepository,
         scratch: &Scratch<'_>,
-        config: &str,
         sparse: bool,
-        may_use_prepared: bool,
         cancel: &CancellationToken,
     ) -> Result<bool, VcsError> {
         let cwd = scratch.cwd;
@@ -1061,27 +902,6 @@ impl Checkpoints {
         let Some(index_time) = racy_time(&user_index).await else {
             return Ok(false);
         };
-        let ready = self
-            .state
-            .prepared
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        if let Some(ready) = ready
-            && ready.cwd == cwd
-            && ready.index_path == user_index
-            && Some(ready.head.as_str()) == repository.head.as_deref()
-            && ready.config == config
-            && may_use_prepared
-            && Some(ready.checksum) == index_cache::checksum(&user_index).await
-        {
-            let written = tokio::fs::write(&scratch.index, &ready.bytes).await;
-            let timed = match written {
-                Ok(()) => set_mtime(&scratch.index, index_time.min(ready.index_time)).await,
-                Err(error) => Err(error),
-            };
-            return Ok(timed.is_ok());
-        }
         if tokio::fs::copy(&user_index, &scratch.index).await.is_err() {
             return Ok(false);
         }
