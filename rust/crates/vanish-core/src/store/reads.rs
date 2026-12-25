@@ -149,19 +149,6 @@ pub fn subagent(
     )
 }
 
-/// The task that runs in this thread.
-pub fn subagent_of_child(
-    conn: &Connection,
-    child_thread_id: &ThreadId,
-) -> Result<Option<OrchestrationV2Subagent>, Error> {
-    one(
-        conn,
-        "subagent",
-        "SELECT body FROM subagents WHERE child_thread_id = ?1 ORDER BY rowid LIMIT 1",
-        [child_thread_id.as_str()],
-    )
-}
-
 /// Those bound to the thread.
 pub fn provider_sessions(
     conn: &Connection,

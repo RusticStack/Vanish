@@ -6,7 +6,6 @@ use crate::lit;
 use crate::*;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::Value;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
@@ -198,56 +197,6 @@ pub struct ChatUnknownAttachment {
 pub struct PastedTextAttachmentSource {
     #[serde(rename = "_tag")]
     pub tag: lit::PastedText,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct PersistChatAttachmentsError {
-    #[serde(rename = "_tag")]
-    pub tag: lit::PersistChatAttachmentsError,
-    pub message: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub cause: Option<Value>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct PersistChatAttachmentsInput {
-    pub thread_id: ThreadId,
-    pub message_id: MessageId,
-    pub attachments: Vec<UploadChatImageAttachment>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct UploadChatImageAttachment {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string_7"
-    )]
-    pub id: Option<String>,
-    pub r#type: lit::Image,
-    #[serde(deserialize_with = "de_string")]
-    pub name: String,
-    #[serde(deserialize_with = "de_string_6")]
-    pub mime_type: String,
-    #[serde(deserialize_with = "de_u64_3")]
-    pub size_bytes: u64,
-    #[serde(deserialize_with = "de_string_8")]
-    pub data_url: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<SnapShotSource>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct PersistChatAttachmentsResult {
-    pub attachments: Vec<ChatAttachment>,
 }
 
 fn check_string(v: &mut String) -> check::Checked {
@@ -483,37 +432,5 @@ fn check_string_7(v: &mut String) -> check::Checked {
 fn de_string_7<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let mut value = <String>::deserialize(d)?;
     check_string_7(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_string_7(v: &mut Option<String>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::text(
-            x0,
-            &[
-                Rule::Trim,
-                Rule::NonBlank,
-                Rule::Max(128),
-                Rule::Pattern("(?i)^[a-z0-9_-]+$"),
-            ],
-        )?;
-    }
-    Ok(())
-}
-
-fn de_option_string_7<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let mut value = <Option<String>>::deserialize(d)?;
-    check_option_string_7(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_string_8(v: &mut String) -> check::Checked {
-    check::text(v, &[Rule::Trim, Rule::NonBlank, Rule::Max(14000000)])?;
-    Ok(())
-}
-
-fn de_string_8<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = <String>::deserialize(d)?;
-    check_string_8(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }

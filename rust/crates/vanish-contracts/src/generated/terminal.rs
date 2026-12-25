@@ -455,36 +455,6 @@ pub struct TerminalResizeError {
 }
 
 tagged_union! {
-pub enum TerminalEvent: "type" {
-Started(Box<TerminalEventStarted>) = Some("started"),
-Output(TerminalAttachStreamEventOutput) = Some("output"),
-Exited(TerminalAttachStreamEventExited) = Some("exited"),
-Closed(TerminalAttachStreamEventClosed) = Some("closed"),
-Error(TerminalAttachStreamEventError) = Some("error"),
-Cleared(TerminalAttachStreamEventCleared) = Some("cleared"),
-Restarted(Box<TerminalAttachStreamEventRestarted>) = Some("restarted"),
-Activity(TerminalAttachStreamEventActivity) = Some("activity"),
-}
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct TerminalEventStarted {
-    #[serde(deserialize_with = "de_string_3")]
-    pub thread_id: String,
-    #[serde(deserialize_with = "de_string_3")]
-    pub terminal_id: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_u64"
-    )]
-    pub sequence: Option<u64>,
-    pub r#type: lit::Started,
-    pub snapshot: TerminalSessionSnapshot,
-}
-
-tagged_union! {
 pub enum TerminalMetadataStreamEvent: "type" {
 Snapshot(TerminalMetadataStreamEventSnapshot) = Some("snapshot"),
 Upsert(Box<TerminalMetadataStreamEventUpsert>) = Some("upsert"),

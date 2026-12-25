@@ -169,43 +169,6 @@ pub fn image_extension(mime_type: &str, file_name: &str) -> String {
     from_name.unwrap_or_else(|| ".bin".to_owned())
 }
 
-/// The type and payload of a base64 `data:` URL.
-#[must_use]
-pub fn parse_base64_data_url(url: &str) -> Option<(String, String)> {
-    let url = url.trim();
-    if !url.get(..5)?.eq_ignore_ascii_case("data:") {
-        return None;
-    }
-    let (header, payload) = url[5..].split_once(',')?;
-    if header.split(';').next()?.trim().is_empty() {
-        return None;
-    }
-    let parts: Vec<&str> = header
-        .split(';')
-        .map(str::trim)
-        .filter(|part| !part.is_empty())
-        .collect();
-    if parts.len() < 2 || !parts.last()?.eq_ignore_ascii_case("base64") {
-        return None;
-    }
-    let mime_type = parts[0].to_ascii_lowercase();
-    if mime_type.contains('=') {
-        return None;
-    }
-    let base64: String = payload
-        .chars()
-        .filter(|c| !matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0c'))
-        .collect();
-    let body = base64.trim_end_matches('=');
-    (!base64.is_empty()
-        && base64.len().is_multiple_of(4)
-        && base64.len() - body.len() <= 2
-        && body
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/'))
-    .then_some((mime_type, base64))
-}
-
 fn formatted_uuid(hex: &str) -> String {
     format!(
         "{}-{}-{}-{}-{}",
@@ -252,11 +215,6 @@ pub fn deterministic_attachment_id(thread_id: &str, stable_key: &str) -> Option<
     let json = serde_json::to_string(&[thread_id, stable_key]).ok()?;
     let digest = hex(&Sha256::digest(json.as_bytes()));
     Some(format!("{segment}-{}", formatted_uuid(&digest)))
-}
-
-#[must_use]
-pub fn chat_stable_key(message_id: &str, index: usize, bytes: &[u8]) -> String {
-    format!("{message_id}:{index}:{}", hex(&Sha256::digest(bytes)))
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]

@@ -13,9 +13,13 @@ mod fakes;
 #[path = "common/peer.rs"]
 mod peer;
 
+use std::io::{Read as _, Write as _};
+use std::net::TcpStream;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::prelude::BASE64_STANDARD;
 use computers::{Computer, ORIGIN, git, wait};
 use serde_json::{Value, json};
 use vanish_client::contracts::methods as m;
@@ -280,22 +284,37 @@ fn a_move_that_fails_says_why_and_the_chat_goes_on() {
 /// The smallest picture there is.
 const PICTURE: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
+fn upload(to: &Computer, path: &str) {
+    let port = to.program.as_ref().unwrap().port;
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let picture = BASE64_STANDARD.decode(PICTURE).unwrap();
+    let head = format!(
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nx-vanish-app: test\r\n\
+         Content-Length: {}\r\nConnection: close\r\n\r\n",
+        picture.len()
+    );
+    stream
+        .write_all(&[head.as_bytes(), &picture].concat())
+        .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 20"), "{answer}");
+}
+
 #[test]
 fn a_chat_without_a_project_takes_its_files_and_pictures_along() {
     let (here, there) = (Computer::new("Desk"), Computer::new("Laptop"));
     here.knows(&there);
     let peer = here.peer();
     let project = peer.call::<m::ProjectsEnsureScratch>(json!({})).unwrap()["projectId"].clone();
-    let persisted = peer
-        .call::<m::AssetsPersistChatAttachments>(json!({
-            "threadId": "thread-one",
-            "messageId": "message-one",
-            "attachments": [{
-                "type": "image", "name": "dot.png", "mimeType": "image/png", "sizeBytes": 70,
-                "dataUrl": format!("data:image/png;base64,{PICTURE}"),
-            }],
-        }))
+    let mut picture = json!({
+        "type": "image", "name": "dot.png", "mimeType": "image/png", "sizeBytes": 70,
+    });
+    let place = peer
+        .call::<m::AttachmentsCreateUploadUrl>(picture.clone())
         .unwrap();
+    upload(&here, place["relativeUrl"].as_str().unwrap());
+    picture["id"] = place["attachmentId"].clone();
     peer.call::<m::LaunchThread>(json!({
         "commandId": "command:launch",
         "threadId": "thread-one",
@@ -306,7 +325,7 @@ fn a_chat_without_a_project_takes_its_files_and_pictures_along() {
         "interactionMode": "default",
         "workspaceStrategy": { "type": "root" },
         "initialMessage": {
-            "messageId": "message-one", "text": "Look at this", "attachments": persisted["attachments"],
+            "messageId": "message-one", "text": "Look at this", "attachments": [picture],
         },
     }))
     .unwrap();

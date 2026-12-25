@@ -5,8 +5,7 @@ use std::sync::Arc;
 use vanish_contracts::{
     AssetCreateUrlInput, AssetCreateUrlResult, AssetsCreateUrlError,
     AttachmentCreateUploadUrlInput, AttachmentCreateUploadUrlResult, AttachmentDeleteInput,
-    AttachmentUploadSigningKeyError, Never, PersistChatAttachmentsError,
-    PersistChatAttachmentsInput, PersistChatAttachmentsResult,
+    AttachmentUploadSigningKeyError, Never,
 };
 
 use crate::server::Server;
@@ -16,13 +15,6 @@ pub(super) async fn create_url(
     input: AssetCreateUrlInput,
 ) -> Result<AssetCreateUrlResult, AssetsCreateUrlError> {
     server.assets.create_url(input).await
-}
-
-pub(super) async fn persist(
-    server: Arc<Server>,
-    input: PersistChatAttachmentsInput,
-) -> Result<PersistChatAttachmentsResult, PersistChatAttachmentsError> {
-    server.assets.persist_chat_attachments(input).await
 }
 
 pub(super) async fn create_upload_url(

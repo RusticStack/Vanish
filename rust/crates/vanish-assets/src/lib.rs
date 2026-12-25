@@ -31,8 +31,7 @@ use vanish_contracts::{
     AssetWorkspacePathValidationError, AssetWorkspaceResolutionError,
     AssetWorkspaceRootNormalizationError, AssetsCreateUrlError, AttachmentCreateUploadUrlInput,
     AttachmentCreateUploadUrlResult, AttachmentDeleteInput, AttachmentUploadSigningKeyError,
-    ChatAttachment, PersistChatAttachmentsError, PersistChatAttachmentsInput,
-    PersistChatAttachmentsResult, ThreadId, TurnItemId,
+    ChatAttachment, ThreadId, TurnItemId,
 };
 use vanish_workspace::assets::{AssetError, IssueContext, IssuedUrl, ROUTE_PREFIX, Resource};
 use vanish_workspace::attachments::{AttachmentType, Attachments};
@@ -347,24 +346,6 @@ impl Assets {
         tokio::task::spawn_blocking(move || images::tool_output_image(&output, index))
             .await
             .map_err(|error| HostError(error.to_string()))
-    }
-
-    /// `assets.persistChatAttachments`.
-    pub async fn persist_chat_attachments(
-        &self,
-        input: PersistChatAttachmentsInput,
-    ) -> Result<PersistChatAttachmentsResult, PersistChatAttachmentsError> {
-        let store = Arc::clone(&self.store);
-        tokio::task::spawn_blocking(move || store::persist(&store, &input))
-            .await
-            .unwrap_or_else(|error| {
-                Err(PersistChatAttachmentsError {
-                    tag: Default::default(),
-                    message: "Could not persist the attachments.".to_owned(),
-                    cause: Some(error.to_string().into()),
-                })
-            })
-            .map(|attachments| PersistChatAttachmentsResult { attachments })
     }
 
     /// `attachments.createUploadUrl`. Also removes abandoned uploads now and then.

@@ -66,7 +66,6 @@ fn read_all(
         reads::run_attempts(conn, id)?;
         reads::nodes(conn, id)?;
         reads::subagents(conn, id)?;
-        reads::subagent_of_child(conn, id)?;
         reads::provider_sessions(conn, id)?;
         reads::provider_threads(conn, id)?;
         reads::provider_turns(conn, id)?;

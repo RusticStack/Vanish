@@ -80,7 +80,6 @@ WorkspaceLayoutCommands = "workspace.layoutCommands", Unary, WorkspaceLayoutComm
 WorkspaceApproveLayoutCommands = "workspace.approveLayoutCommands", Unary, WorkspaceApproveLayoutCommandsInput => WorkspaceLayoutCommandsResult, TaskFolderError;
 FilesystemGetMetadata = "filesystem.getMetadata", Unary, FilesystemGetMetadataInput => FilesystemGetMetadataResult, Never;
 AssetsCreateUrl = "assets.createUrl", Unary, AssetCreateUrlInput => AssetCreateUrlResult, AssetsCreateUrlError;
-AssetsPersistChatAttachments = "assets.persistChatAttachments", Unary, PersistChatAttachmentsInput => PersistChatAttachmentsResult, PersistChatAttachmentsError;
 AttachmentsCreateUploadUrl = "attachments.createUploadUrl", Unary, AttachmentCreateUploadUrlInput => AttachmentCreateUploadUrlResult, AttachmentUploadSigningKeyError;
 AttachmentsDelete = "attachments.delete", Unary, AttachmentDeleteInput => (), Never;
 ProviderMcpSignInStart = "provider.mcpSignIn.start", Unary, ProviderMcpSignInStartInput => ProviderMcpSignInStartResult, ProviderMcpSignInError;
@@ -134,7 +133,6 @@ SubscribeDeviceState = "subscribeDeviceState", Stream, Empty => DeviceServiceSta
 SubscribeServerConfig = "subscribeServerConfig", Stream, SubscribeServerConfigInput => ServerConfigStreamEvent, ServerGetConfigError;
 SubscribeResourceTelemetry = "subscribeResourceTelemetry", Stream, Empty => ResourceTelemetrySnapshot, Never;
 DispatchCommand = "orchestration.dispatchCommand", Unary, OrchestrationV2Command => OrchestrationV2DispatchCommandResult, OrchestrationV2DispatchCommandError;
-GetNativeChildWork = "orchestration.getNativeChildWork", Unary, OrchestrationV2GetNativeChildWorkInput => OrchestrationV2GetNativeChildWorkResult, OrchestrationV2GetNativeChildWorkError;
 StopWorkflow = "orchestration.stopWorkflow", Unary, OrchestrationV2StopWorkflowInput => (), OrchestrationV2StopWorkflowError;
 ForceStopThread = "orchestration.forceStopThread", Unary, OrchestrationV2ForceStopThreadInput => OrchestrationV2ForceStopThreadResult, OrchestrationV2ForceStopThreadError;
 GetTurnItem = "orchestration.getTurnItem", Unary, OrchestrationV2GetTurnItemInput => OrchestrationV2GetTurnItemResult, OrchestrationV2GetThreadProjectionError;

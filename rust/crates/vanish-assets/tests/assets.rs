@@ -363,31 +363,3 @@ async fn an_agents_page_keeps_its_sandbox() {
             .starts_with("sandbox")
     );
 }
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_pasted_image_must_match_what_it_says_and_keeps_its_id() {
-    let world = world();
-    let persist = async |mime_type: &str, size: usize| {
-        let input = json!({"threadId": "thread-1", "messageId": "message-1", "attachments": [{
-            "type": "image", "name": "a.png", "mimeType": mime_type, "sizeBytes": size,
-            "dataUrl": "data:image/png;base64,AAAA",
-        }]});
-        world
-            .assets
-            .persist_chat_attachments(serde_json::from_value(input).expect("input"))
-            .await
-    };
-    let first = persist("image/png", 3).await.expect("stored");
-    assert_eq!(persist("image/png", 3).await.expect("stored"), first);
-    assert_eq!(world.stored().len(), 1);
-    let error = persist("image/png", 4).await.expect_err("the wrong size");
-    assert_eq!(
-        error.message,
-        "Attachment a.png size does not match its payload."
-    );
-    let error = persist("image/gif", 3).await.expect_err("the wrong type");
-    assert_eq!(
-        error.message,
-        "Attachment a.png has an invalid image payload."
-    );
-}

@@ -170,9 +170,6 @@ pub(crate) fn call(
         Method::SubscribeWorktreeSetup => many!(SubscribeWorktreeSetup, setup::watch),
         Method::WorktreeSetupCancel => one!(WorktreeSetupCancel, setup::cancel),
         Method::AssetsCreateUrl => one!(AssetsCreateUrl, assets::create_url),
-        Method::AssetsPersistChatAttachments => {
-            one!(AssetsPersistChatAttachments, assets::persist)
-        }
         Method::AttachmentsCreateUploadUrl => {
             one!(AttachmentsCreateUploadUrl, assets::create_upload_url)
         }
@@ -220,7 +217,6 @@ pub(crate) fn call(
         Method::DispatchCommand => one!(DispatchCommand, commands::dispatch),
         Method::ForceStopThread => one!(ForceStopThread, orchestration::force_stop),
         Method::StopWorkflow => one!(StopWorkflow, orchestration::stop_workflow),
-        Method::GetNativeChildWork => one!(GetNativeChildWork, orchestration::native_child_work),
         Method::GetTurnDiff => one!(GetTurnDiff, orchestration::turn_diff),
         Method::GetFullThreadDiff => one!(GetFullThreadDiff, orchestration::thread_diff),
         Method::SecretsAnswerRequest => one!(SecretsAnswerRequest, secrets::answer),

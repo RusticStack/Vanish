@@ -120,7 +120,6 @@ fn every_read(conn: &Connection) -> Result<(), Error> {
     reads::node(conn, id!(NodeId))?;
     reads::subagents(conn, &thread)?;
     reads::subagent(conn, id!(NodeId))?;
-    reads::subagent_of_child(conn, &thread)?;
     reads::provider_sessions(conn, &thread)?;
     reads::provider_threads(conn, &thread)?;
     reads::provider_thread(conn, id!(ProviderThreadId))?;

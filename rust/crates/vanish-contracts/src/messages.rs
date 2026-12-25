@@ -101,9 +101,6 @@ error_message!(ProviderMcpSignInError, |this, f| {
     f.write_str(&this.detail)
 });
 error_message!(ProviderSetupError, |this, f| f.write_str(&this.detail));
-error_message!(PersistChatAttachmentsError, |this, f| {
-    f.write_str(&this.message)
-});
 error_message!(OrchestrationGetFullThreadDiffError, |this, f| {
     f.write_str(&this.message)
 });
@@ -247,9 +244,6 @@ error_message!(OrchestrationV2ForceStopThreadError, |this, f| {
     } else {
         "Failed to force stop the agent."
     })
-});
-error_message!(OrchestrationV2GetNativeChildWorkError, |this, f| {
-    f.write_str("Failed to read the subagent's work.")
 });
 error_message!(OrchestrationV2GetShellSnapshotError, |this, f| {
     f.write_str(&this.message)

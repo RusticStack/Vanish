@@ -6063,60 +6063,8 @@ pub struct OrchestrationV2GetArchivedShellSnapshotInput {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2GetNativeChildWorkError {
-    #[serde(rename = "_tag")]
-    pub tag: lit::OrchestrationV2GetNativeChildWorkError,
-    pub thread_id: ThreadId,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub cause: Option<Value>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2GetNativeChildWorkInput {
     pub thread_id: ThreadId,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2GetNativeChildWorkResult {
-    pub children: Vec<OrchestrationV2NativeChildWork>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2NativeChildWork {
-    #[serde(deserialize_with = "de_string_2")]
-    pub conversation_id: String,
-    pub role: String,
-    pub prompt: String,
-    #[serde(deserialize_with = "de::required")]
-    pub steps: Option<Vec<OrchestrationV2NativeChildStep>>,
-    pub truncated: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2NativeChildStep {
-    #[serde(deserialize_with = "de_u64_2")]
-    pub index: u64,
-    pub r#type: String,
-    #[serde(deserialize_with = "de::required")]
-    pub status: Option<String>,
-    #[serde(deserialize_with = "de::required")]
-    pub text: Option<String>,
-    pub tool_calls: Vec<OrchestrationV2NativeChildStepToolCallsItem>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2NativeChildStepToolCallsItem {
-    pub name: String,
-    pub input: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]

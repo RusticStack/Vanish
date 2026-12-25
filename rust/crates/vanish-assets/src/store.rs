@@ -1,24 +1,17 @@
-//! The files of messages: taking pending uploads into a thread, storing pasted images, removal.
+//! The files of messages: taking pending uploads into a thread, storing what the server made, removal.
 
 use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use base64::Engine as _;
-use serde_json::Value;
 use uuid::Uuid;
-use vanish_contracts::{
-    ChatAttachment, ChatImageAttachment, PersistChatAttachmentsError, PersistChatAttachmentsInput,
-    UploadChatImageAttachment,
-};
+use vanish_contracts::ChatAttachment;
 use vanish_office::Format;
 use vanish_workspace::attachments::{
-    Attachments, chat_stable_key, deterministic_attachment_id, file_extension, id_extension,
-    id_thread_segment, image_extension, new_attachment_id, parse_base64_data_url,
+    Attachments, deterministic_attachment_id, file_extension, id_extension, id_thread_segment,
+    image_extension, new_attachment_id,
 };
-
-use crate::images::LENIENT;
 
 const PENDING: &str = "pending";
 const MAX_FILES: usize = 100;
@@ -290,65 +283,6 @@ pub(crate) fn remove(store: &Attachments, ids: &[String]) -> io::Result<()> {
     Ok(())
 }
 
-fn error(message: String, cause: Option<Value>) -> PersistChatAttachmentsError {
-    PersistChatAttachmentsError {
-        tag: Default::default(),
-        message,
-        cause,
-    }
-}
-
-fn persist_one(
-    store: &Attachments,
-    input: &PersistChatAttachmentsInput,
-    index: usize,
-    image: &UploadChatImageAttachment,
-) -> Result<ChatAttachment, PersistChatAttachmentsError> {
-    let name = &image.name;
-    let (_, base64) = parse_base64_data_url(&image.data_url)
-        .filter(|(mime_type, _)| *mime_type == image.mime_type.to_lowercase())
-        .ok_or_else(|| {
-            error(
-                format!("Attachment {name} has an invalid image payload."),
-                None,
-            )
-        })?;
-    let bytes = LENIENT.decode(base64).map_err(|cause| {
-        error(
-            format!("Attachment {name} is not valid base64."),
-            Some(cause.to_string().into()),
-        )
-    })?;
-    if bytes.len() as u64 != image.size_bytes {
-        return Err(error(
-            format!("Attachment {name} size does not match its payload."),
-            None,
-        ));
-    }
-    let key = chat_stable_key(input.message_id.as_str(), index, &bytes);
-    let id = deterministic_attachment_id(input.thread_id.as_str(), &key).ok_or_else(|| {
-        error(
-            "Could not allocate an attachment identifier.".to_owned(),
-            None,
-        )
-    })?;
-    let stored = format!("{id}{}", image_extension(&image.mime_type, name));
-    write(store, &stored, &bytes).map_err(|cause| {
-        error(
-            format!("Could not persist attachment {name}."),
-            Some(cause.to_string().into()),
-        )
-    })?;
-    Ok(ChatAttachment::Image(Box::new(ChatImageAttachment {
-        r#type: Default::default(),
-        id,
-        name: name.clone(),
-        mime_type: image.mime_type.clone(),
-        size_bytes: image.size_bytes,
-        source: None,
-    })))
-}
-
 fn write(store: &Attachments, name: &str, bytes: &[u8]) -> io::Result<()> {
     place(store, name, |part| fs::write(part, bytes))
 }
@@ -400,16 +334,4 @@ pub(crate) fn store(
         }
     }
     Ok(ids)
-}
-
-pub(crate) fn persist(
-    store: &Attachments,
-    input: &PersistChatAttachmentsInput,
-) -> Result<Vec<ChatAttachment>, PersistChatAttachmentsError> {
-    input
-        .attachments
-        .iter()
-        .enumerate()
-        .map(|(index, image)| persist_one(store, input, index, image))
-        .collect()
 }

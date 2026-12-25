@@ -244,10 +244,6 @@ literal!(
     "OrchestrationV2ForceStopThreadError"
 );
 literal!(
-    OrchestrationV2GetNativeChildWorkError,
-    "OrchestrationV2GetNativeChildWorkError"
-);
-literal!(
     OrchestrationV2GetShellSnapshotError,
     "OrchestrationV2GetShellSnapshotError"
 );
@@ -274,7 +270,6 @@ literal!(PeersPassOnError, "PeersPassOnError");
 literal!(Output, "output");
 literal!(PastedText, "pasted-text");
 literal!(Pending, "pending");
-literal!(PersistChatAttachmentsError, "PersistChatAttachmentsError");
 literal!(PhaseStarted, "phase_started");
 literal!(Plan, "plan");
 literal!(PlanUpdated, "plan.updated");
@@ -371,7 +366,6 @@ literal!(SourceControlProviderError, "SourceControlProviderError");
 literal!(SourceControlRepositoryError, "SourceControlRepositoryError");
 literal!(Sse, "sse");
 literal!(StartImmediately, "start_immediately");
-literal!(Started, "started");
 literal!(Stdio, "stdio");
 literal!(SteerActive, "steer_active");
 literal!(Subagent, "subagent");
