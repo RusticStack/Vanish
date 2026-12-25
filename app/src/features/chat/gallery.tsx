@@ -99,7 +99,7 @@ export function GalleryDialog(props: { view: ChatView }) {
         <Text class="min-w-0 flex-1 truncate text-sm font-medium text-white/90" accessibilityLiveRegion="polite">
           {title()}
         </Text>
-        <If when={shown() && !(shown()!.kind === "web" && shown()!.media) && props.view.chat && takesMessages(props.view.chat) ? shown() : null}>
+        <If when={shown() && !(shown()!.kind === "web" && shown()!.media) && takesMessages(props.view.chat) ? shown() : null}>
           {(asset) => <Press icon="message-square-plus" label="Add to chat" onPress={() => void add(asset())} />}
         </If>
         <Press icon="x" label={shown()?.media ? "Close video preview" : "Close image preview"} onPress={close} />

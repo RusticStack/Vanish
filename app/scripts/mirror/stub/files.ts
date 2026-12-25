@@ -16,7 +16,7 @@ export interface Quote { path: string; first: number; last: number; side: Side; 
 interface DiffHit { file: number; path: string; side: Side; line: number; start: number; end: number }
 interface Found { hits: number; more: boolean; failure?: string | null }
 type GapOpen = "all" | "up" | "down";
-interface Commit { sha: string; subject: string; at: number; url?: string | null }
+interface Commit { sha: string; subject: string; at: number }
 export interface CommitList { commits: Commit[]; more: boolean }
 interface TurnRow { number: number; at: number; files: number; lines: number }
 export interface RefRow { name: string; remote?: string | null; remoteOnly: boolean }
@@ -29,7 +29,7 @@ interface ComparisonClass {
   find(text: string, matchCase: boolean, word: boolean, regex: boolean): Promise<Found>; hit(index: number): DiffHit | null; hitsIn(path: string, side: Side, first: number, last: number): DiffHit[]; passed(path: string, side: Side, line: number): number | null; dispose(): void;
 }
 interface Line { c: " " | "+" | "-"; o: number; n: number; t: string }
-interface F { path: string; previous: string | null; status: FileStatus; added: number; deleted: number; lines: Line[]; changes: Line[]; all: Line[] | null; open: boolean; read: boolean; asked: boolean; failure: string | null; section: string }
+interface F { path: string; previous: string | null; status: FileStatus; added: number; deleted: number; lines: Line[]; changes: Line[]; all: Line[] | null; open: boolean; asked: boolean; failure: string | null }
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const parse = (patch: string): Line[] => { const lines: Line[] = []; let o = 0, n = 0, on = false; for (const l of patch.split("\n")) { const h = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(l); if (h) { o = Number(h[1]) || 1; n = Number(h[3]) || 1; on = true; continue; } if (l.startsWith("diff --git")) on = false; if (!on || l.startsWith("\\") || l === "") continue; const c = l[0] as Line["c"]; lines.push({ c, o, n, t: l.slice(1) }); if (c !== "+") o++; if (c !== "-") n++; } return lines; };
 const isTest = (path: string) => /(^|\/)(tests?|__tests__|fixtures)\/|\.(test|spec)\./.test(path);
@@ -47,7 +47,7 @@ export class Comparison implements ComparisonClass {
   async #load() {
     const input = this.#input; const first = this.#state.phase === "loading";
     if (!first) this.#post({ refreshing: true });
-    await wait(5); if (input.base === "origin/release/2.3") await new Promise(() => {}); // never answers
+    await wait(5);
     if (this.#over) return;
     if (input.base === "fix/upload-timeout") return this.#post({ phase: "failed", message: "fatal: bad revision 'fix/upload-timeout'", refreshing: false });
     let list: InventedFile[]; let base: string | null = null, head: string | null = null, title: string | null = null;
@@ -59,7 +59,7 @@ export class Comparison implements ComparisonClass {
     if (input.base === "feature/health-check" || !input.folder.endsWith("refactor-queue")) list = [];
     if (input.folder.endsWith("paper-lantern")) list = big(500);
     const old = new Map(this.#files.map((f) => [f.path, f]));
-    this.#files = [...list].sort((a, b) => order(a.path, b.path)).map((f) => { const was = old.get(f.path); const lines = parse(f.patch); return { path: f.path, previous: f.previousPath, status: status(f.changeType), added: f.additions, deleted: f.deletions, lines, changes: lines, all: null, open: was?.open ?? (input.kind === "toolCall" || input.open), read: true, asked: was?.asked ?? false, failure: input.kind === "workingTree" && f.path === "docs/notes.md" && !was ? "Diff no longer available. Refresh the comparison." : null, section: "" }; });
+    this.#files = [...list].sort((a, b) => order(a.path, b.path)).map((f) => { const was = old.get(f.path); const lines = parse(f.patch); return { path: f.path, previous: f.previousPath, status: status(f.changeType), added: f.additions, deleted: f.deletions, lines, changes: lines, all: null, open: was?.open ?? (input.kind === "toolCall" || input.open), asked: was?.asked ?? false, failure: input.kind === "workingTree" && f.path === "docs/notes.md" && !was ? "Diff no longer available. Refresh the comparison." : null }; });
     this.#show();
     this.#draw({ phase: "ready", refreshing: false, message: null, notice: null, base, head, title, listing: this.#state.listing + 1 });
   }
@@ -112,7 +112,7 @@ export class Comparison implements ComparisonClass {
   dispose() { this.#over = true; this.#kick(); this.#listeners.clear(); }
 }
 export const Diffs = {
-  async commits(_server: string, _folder: string, _base: string | null): Promise<CommitList> { await wait(5); return { commits: invented.commits.map((c) => ({ sha: c.sha, subject: c.subject, at: Date.parse(c.committedAt), url: null })), more: false }; },
+  async commits(_server: string, _folder: string, _base: string | null): Promise<CommitList> { await wait(5); return { commits: invented.commits.map((c) => ({ sha: c.sha, subject: c.subject, at: Date.parse(c.committedAt) })), more: false }; },
   async refs(_server: string, _folder: string, query: string): Promise<RefRow[]> { await wait(5); const has = (n: string) => n.toLowerCase().includes(query.trim().toLowerCase()); const remote = invented.refs.filter((r) => r.remote); return [...invented.refs.filter((r) => !r.remote && r.name !== invented.branch && has(r.name)).map((r) => ({ name: r.name, remote: remote.find((x) => x.name === "origin/" + r.name)?.name ?? null, remoteOnly: false })), ...remote.filter((r) => has(r.name) && !invented.refs.some((x) => !x.remote && "origin/" + x.name === r.name)).map((r) => ({ name: r.name, remote: null, remoteOnly: true }))]; },
 };
 export interface ChatFolderState { path?: string | null; repository?: boolean | null; branch?: string | null; local: boolean; windows: boolean; /** The chat was read: its turns are known. */ ready: boolean; turns: TurnRow[] }
@@ -120,7 +120,7 @@ export class ChatFolder {
   #listeners = new Set<() => void>();
   constructor(readonly server: string, readonly thread: string | null, readonly project: string | null) {}
   now(): ChatFolderState {
-    const none = { local: true, windows: true, changes: 0, ready: true, turns: [] };
+    const none = { local: true, windows: true, ready: true, turns: [] };
     if (this.thread && !this.project) return { ...none, path: "C:/work/scratch", repository: false, branch: null };
     if (this.project === "orchard") return { ...none, path: "C:/work/orchard", repository: true, branch: "main" };
     if (this.project === "lantern") return { ...none, path: "C:/work/paper-lantern", repository: true, branch: "main" };

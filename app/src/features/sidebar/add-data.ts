@@ -4,7 +4,7 @@ import { FileDialog } from "nsh/desktop";
 import { Live, NewProjects } from "vanish-native";
 import { fixtureAdding, fixtureFolder } from "./add-fixture";
 
-export type { NewProjectFolder, NewProjectListing } from "vanish-native";
+export type { NewProjectListing } from "vanish-native";
 
 export type Adding = Pick<typeof NewProjects, "home" | "newProjectsFolder" | "browse" | "addFolder" | "cloneRepository" | "create" | "here" | "folders">;
 

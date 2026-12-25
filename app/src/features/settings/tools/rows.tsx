@@ -66,7 +66,7 @@ export function ServerLine(props: { row: McpServerRow; children: JSX.Element }) 
   );
 }
 
-const providers: Record<string, ProviderName> = { claudeAgent: "claude", codex: "codex", antigravity: "antigravity" };
+const providers: Record<string, ProviderName> = { codex: "codex", antigravity: "antigravity" };
 
 export function FoundLine(props: { row: FoundServer; locked: boolean; onAdd: () => void; onTurnOn: () => void }) {
   // The row is replaced with every check; its buttons stay as long as its state does.

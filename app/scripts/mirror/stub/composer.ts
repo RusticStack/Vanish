@@ -56,7 +56,7 @@ interface ComposerOptionChoice {
 
 type ComposerOptionType = "select" | "boolean";
 
-type ComposerOptionRole = "reasoning" | "mode";
+type ComposerOptionRole = "reasoning";
 
 interface ComposerModelOption {
   id: string;
@@ -103,6 +103,7 @@ type ComposerTurnPhase = "idle" | "starting" | "running" | "stopping";
 
 interface ComposerTurn {
   phase: ComposerTurnPhase;
+  runId?: string | null;
   canSteer: boolean;
   stopTimedOut: boolean;
   canResume: boolean;
@@ -209,7 +210,6 @@ interface ComposerQuestion {
   multiSelect: boolean;
   minSelections?: number | null;
   allowCustomAnswer: boolean;
-  initialAnswer?: string | null;
   required?: boolean | null;
 }
 

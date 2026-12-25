@@ -8,8 +8,7 @@ const settings = (more: object = {}) => ({ "vanish.settings": JSON.stringify({ i
 const start = (options: OpenOptions = {}) => open("./sample-app.tsx", { platform: "windows", width: 1100, height: 1080, storage: settings(), ...options });
 
 test("every state as cards", async () => {
-  const shelves = { "vanish.sidebar": JSON.stringify({ workingOpen: true, snoozedOpen: true, settledOpen: true }) };
-  const app = await start({ storage: { ...settings(), ...shelves } });
+  const app = await start();
   await app.waitFor("role:button[Refactor the event queue]");
   await app.screenshot(`${SHOTS}/states-cards.png`);
   await app.hover("role:button[Add rate limits to the public routes]");

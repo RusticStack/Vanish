@@ -73,7 +73,7 @@ function SaveDialog(props: { view: ChatView; plan: ChatPlan; folder: string; onC
 export function Plan(props: { view: ChatView; plan: ChatPlan }) {
   const open = () => props.view.kept(`plan:${props.plan.id}`, false);
   const cut = () => props.plan.foldable && !open()();
-  const folder = () => (props.view.chat ? folderNow(workspaceOf(props.view.chat)).path : null);
+  const folder = () => folderNow(workspaceOf(props.view.chat)).path;
   /** The folder it is saved in, while that is asked. */
   const saving = signal<string | null>(null);
   const write = (path: string) => props.view.feed.saveText(props.plan.id, path, false);
@@ -81,7 +81,7 @@ export function Plan(props: { view: ChatView; plan: ChatPlan }) {
     { label: "Copy to clipboard", icon: "copy", onSelect: () => void copyReference(props.view.feed.text(props.plan.id) ?? "", "Plan") },
     { label: "Download as markdown", icon: "download", onSelect: () => void attempt("Could not save plan", saveAs(planFile(props.plan.title), write)) },
     onPhone() && { label: "Share", icon: "share-2", onSelect: () => void attempt("Could not share plan", shareAs(planFile(props.plan.title), write)) },
-    { label: "Save to workspace", icon: "folder", disabled: !props.view.chat, onSelect: () => {
+    { label: "Save to workspace", icon: "folder", onSelect: () => {
       const at = once(folder);
       if (at) saving.set(at);
       else toast({ type: "error", title: "Workspace path is unavailable", description: "This thread does not have a workspace path to save into." });

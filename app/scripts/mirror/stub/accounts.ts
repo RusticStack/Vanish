@@ -5,7 +5,7 @@ interface AccountVariable { name: string; value: string; sensitive: boolean }
 interface AccountSetting { key: string; value: string }
 interface AccountModel { slug: string; name: string; isCustom: boolean; hidden: boolean; favorite: boolean; optionsFrom?: string | null; notes: string[] }
 interface LimitWindow { id: string; label: string; usedPercent: number; resetsAt?: number | null }
-export interface AccountLimits { checkedAt: number; windows: LimitWindow[]; needsUsageAccess: boolean; unavailable?: "unsupported" | "probeFailed" | null; message?: string | null }
+export interface AccountLimits { windows: LimitWindow[]; needsUsageAccess: boolean; unavailable?: "unsupported" | "probeFailed" | null; message?: string | null }
 interface ProgramUpdate { latestVersion?: string | null; canUpdate: boolean; command?: string | null; required: boolean; phase: "idle" | "running" | "failed"; message?: string | null }
 export interface Account {
   id: string; provider: Agent; name?: string | null; color?: string | null; enabled: boolean; offIn: string[]; defaultModel?: string | null; builtIn: boolean; changed: boolean;
@@ -28,7 +28,7 @@ interface AccountsModule {
 }
 export interface SignInInteraction { step: "browser" | "deviceCode" | "credentials"; id: string; url: string; accepts?: "code" | "url" | null; code: string; fields: { name: string; label: string; secret: boolean }[] }
 interface SignInState { phase: "idle" | "starting" | "waiting" | "verifying" | "succeeded" | "failed" | "cancelled"; flow?: string | null; message?: string | null; methods: { id: string; name: string; description?: string | null }[]; interaction?: SignInInteraction | null }
-interface InstallState { phase: "idle" | "downloading" | "extracting" | "verifying" | "failed"; operation?: string | null; downloadedBytes: number; totalBytes?: number | null; message?: string | null }
+interface InstallState { phase: "idle" | "downloading" | "verifying" | "failed"; operation?: string | null; message?: string | null }
 
 export const Accounts = new Proxy({}, { get: () => { throw new Error("Accounts is not in the stand-in"); } }) as AccountsModule;
 declare class Followed<T> { constructor(server: string, id: string); now(): T; onChange(listener: (state: T) => void): () => void; dispose(): void }
@@ -39,7 +39,7 @@ export const ProgramInstall = missing as unknown as typeof Followed<InstallState
 // Stands in for ext/vanish-native/src/machines.rs in the same way.
 export interface MachineDiagnosis { headline: string; hops: { label: string; result: "ok" | "failed" | "unchecked" }[]; steps: string[]; facts: { label: string; value: string }[] }
 export interface Machine {
-  id: string; kind: "local" | "tailscale" | "ssh" | "wsl"; label: string; os: string; address: string; enabled: boolean; pinned: boolean;
+  id: string; kind: "local" | "tailscale" | "ssh" | "wsl"; label: string; address: string; enabled: boolean; pinned: boolean;
   phase: "off" | "connecting" | "connected" | "reconnecting" | "failed" | "offline"; activity?: string | null; attempt: number; retryAt?: number | null; diagnosis?: MachineDiagnosis | null;
   version?: string | null; updateAvailable: boolean; managed: boolean; hint?: string | null; weight: number; icon?: string | null; seenAs?: string | null;
 }
@@ -60,13 +60,13 @@ export const Machines = new Proxy({}, { get: () => { throw new Error("Machines i
 
 // Stands in for ext/vanish-native/src/orca.rs in the same way.
 export interface OrcaFinding {
-  accounts: { key: string; provider: Agent; label: string; organization?: string | null; needsSignIn: boolean; inOrcaFolder: boolean; selected: boolean }[];
+  accounts: { key: string; provider: Agent; label: string; organization?: string | null; needsSignIn: boolean; inOrcaFolder: boolean }[];
   servers: { key: string; label: string; configHost?: string | null; host: string; port: number; user?: string | null }[];
-  projects: { key: string; name: string; path: string; git: boolean; hidden: boolean; fromChats: boolean; missing: boolean; worktrees: string[] }[];
+  projects: { key: string; name: string; path: string; hidden: boolean; fromChats: boolean; missing: boolean; worktrees: string[] }[];
   chats: { key: string; provider: Agent; title: string; project?: string | null; updatedAt: string; open: boolean; historyOnly?: number | null }[];
   reasons: string[]; leftOut: { what: string; reason: string }[]; warnings: string[]; present: string[]; removed: string[];
 }
-interface OrcaPicks { items: { key: string; choice: "take" | "copy" | "skip" }[]; hiddenProjects: boolean; historyOnly: boolean; copyOpenChats: boolean }
+interface OrcaPicks { items: { key: string; choice: "take" | "copy" | "skip" }[] }
 interface OrcaMoveState { done: number; total: number; finished: boolean; failure?: string | null }
 interface OrcaMoved { kind: "account" | "server" | "project" | "chat"; key: string; outcome: "added" | "refreshed" | "alreadyThere" | "skipped" | "failed"; detail?: string | null }
 export const Orca = new Proxy({}, { get: () => { throw new Error("Orca is not in the stand-in"); } }) as { scan(): Promise<OrcaFinding | null>; scanPrograms(): Promise<OrcaFinding | null> };

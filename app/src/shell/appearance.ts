@@ -33,7 +33,7 @@ const TEXT = [
   "foreground", "card-foreground", "popover-foreground", "secondary-foreground", "accent-foreground", "muted-foreground",
   "sidebar-foreground", "sidebar-accent-foreground", "sidebar-muted-foreground", "sidebar-label",
 ] as const;
-const LINES = ["border", "input", "accent", "sidebar-border", "sidebar-input", "sidebar-hover", "sidebar-active", "sidebar-selected"] as const;
+const LINES = ["border", "input", "accent", "sidebar-border", "sidebar-hover", "sidebar-active", "sidebar-selected"] as const;
 
 /** The colors at `percent` contrast: below 100 they fade into the background, above it text turns white. */
 function contrastColors(percent: number): Record<string, string> {
@@ -71,7 +71,7 @@ export function useAppearance() {
   });
 }
 
-export interface TextFont {
+interface TextFont {
   /** Unset: the font of what is around it. */
   fontFamily?: string;
   fontSize: number;

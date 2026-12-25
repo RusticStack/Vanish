@@ -120,10 +120,10 @@ export function sampleMachines(): Machines {
     ],
     machines: [
       {
-        server: "local", label: "This computer", problems: "Low on memory", canStop: true,
+        server: "local", label: "This computer", problems: "Low on memory",
         agents: [{ thread: "run", name: "Fix the flaky upload test", usage: "6.42 GB" }, { thread: "replay", name: "Replay last week's traffic", usage: "2.05 GB" }, { thread: null, name: "Codex (shared)", usage: "1.10 GB" }],
       },
-      { server: "studio", label: "Studio", problems: "Almost out of disk space", canStop: false, agents: [] },
+      { server: "studio", label: "Studio", problems: "Almost out of disk space", agents: [] },
     ],
     ends: true,
   });

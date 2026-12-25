@@ -2,8 +2,6 @@ import { Calendar as Base, type CalendarValue } from "nsh/base";
 import { cx } from "./cx";
 import { onPhone } from "./form";
 
-export type { CalendarValue };
-
 /** Picks a day (`"2026-12-23"`). */
 export function Calendar(props: {
   value?: CalendarValue;

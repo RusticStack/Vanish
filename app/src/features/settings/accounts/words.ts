@@ -87,15 +87,10 @@ export function resetText(time: number | null, now: number) {
   return `Resets in ${span(time - now)}, ${moment(time, now)}`;
 }
 
-const megabytes = (bytes: number) => Math.round(bytes / 1_000_000);
-
 export function programText(account: Account, state: InstallState): string {
   switch (state.phase) {
     case "downloading":
-      if (state.totalBytes === null) return state.downloadedBytes ? `Downloading, ${megabytes(state.downloadedBytes)} MB so far` : "Downloading…";
-      return `Downloading ${megabytes(state.downloadedBytes)} of ${megabytes(state.totalBytes)} MB`;
-    case "extracting":
-      return "Unpacking…";
+      return "Downloading…";
     case "verifying":
       return "Checking that it runs…";
     case "failed":
@@ -107,6 +102,6 @@ export function programText(account: Account, state: InstallState): string {
   }
 }
 
-export const isInstalling = (state: InstallState) => state.phase === "downloading" || state.phase === "extracting" || state.phase === "verifying";
+export const isInstalling = (state: InstallState) => state.phase === "downloading" || state.phase === "verifying";
 export const isSigningIn = (state: AuthState) => state.phase === "starting" || state.phase === "waiting" || state.phase === "verifying";
 export const isWebAddress = (url: string) => /^https?:\/\/[^\s]+$/.test(url);

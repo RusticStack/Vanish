@@ -135,7 +135,7 @@ export function GoalLine(props: { data: Composing; brief: boolean }) {
   return (
     <If when={goal()}>
       {(shown) => (
-        <View class="mx-5.5 min-h-9 flex-row items-center gap-2 rounded-t-2xl border border-b-0 border-border bg-card px-3" role="group" accessible={false} accessibilityLabel={`${shown().title}: ${shown().objective}`} testID="goal">
+        <View class="mx-5.5 min-h-9 flex-row items-center gap-2 rounded-t-2xl border border-b-0 border-border bg-card px-3" role="group" accessible={false} accessibilityLabel={`${shown().title}: ${shown().objective}`}>
           <Icon name="target" size="sm" tone={shown().active ? "primary" : "muted"} />
           <Text class="shrink-0 text-sm font-medium text-foreground">{shown().title}</Text>
           <Text class="min-w-0 flex-1 truncate text-sm text-muted-foreground" tooltip={tooltip([shown().objective, props.brief && shown().progress].filter(Boolean).join("\n"), undefined, "top")}>

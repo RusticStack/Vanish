@@ -5,7 +5,7 @@ import type { Provider } from "../../../shell/api";
 import type { OrcaChat, OrcaChoices, OrcaData, OrcaOutcome, OrcaProject, OrcaReport, OrcaScan } from "./data";
 
 /** "again": most was moved before, and the project orchard was removed in Vanish since. */
-export type OrcaScenario = "content" | "programs" | "absent" | "failed" | "looking" | "large" | "again";
+export type OrcaScenario = "content" | "programs" | "absent" | "failed" | "large" | "again";
 
 const STEP = 60;
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
@@ -108,7 +108,7 @@ function large(now: number): OrcaScan {
 }
 
 export function fixtureOrca(scenario: OrcaScenario = "content"): OrcaData {
-  const phase = signal<ReturnType<OrcaData["phase"]>>(scenario === "looking" ? "looking" : "unknown");
+  const phase = signal<ReturnType<OrcaData["phase"]>>("unknown");
   const scan = signal<OrcaScan | null>(null);
   const progress = signal<{ done: number; total: number } | null>(null);
   const report = signal<OrcaReport | null>(null);
@@ -168,7 +168,6 @@ export function fixtureOrca(scenario: OrcaScenario = "content"): OrcaData {
     progress,
     report,
     look: async () => {
-      if (scenario === "looking") return;
       phase.set("looking");
       report.set(null);
       await wait(4 * STEP);

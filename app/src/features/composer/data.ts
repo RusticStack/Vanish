@@ -27,8 +27,7 @@ export interface ModelOption {
   id: string;
   label: string;
   type: "select" | "boolean";
-  /** `mode` is the agent's own session mode, which can skip approvals. */
-  role: "reasoning" | "mode" | null;
+  role: "reasoning" | null;
   choices: readonly OptionChoice[];
   defaultValue: string | null;
 }
@@ -183,7 +182,6 @@ export interface Question {
   multiSelect: boolean;
   minSelections: number | null;
   allowCustomAnswer: boolean;
-  initialAnswer: string | null;
   required: boolean | null;
 }
 

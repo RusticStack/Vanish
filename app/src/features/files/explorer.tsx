@@ -218,7 +218,6 @@ export function FileExplorer(props: {
            </View>
           );
         }}
-        onExpandedChange={() => {}}
         onExpand={(event) => rust.setOpen(event.id, true)}
         onCollapse={(event) => rust.setOpen(event.id, false)}
         onSelectedChange={(event) => {

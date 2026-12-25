@@ -65,9 +65,6 @@ export interface OrcaScan {
 
 export interface OrcaChoices {
   items: Readonly<Record<string, "take" | "copy" | "skip">>;
-  hiddenProjects: boolean;
-  historyOnly: boolean;
-  copyOpenChats: boolean;
 }
 
 export type OrcaOutcome = { type: "added" | "refreshed" | "alreadyThere" } | { type: "skipped" | "failed"; detail: string };

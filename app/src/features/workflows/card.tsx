@@ -75,7 +75,6 @@ function sub(server: string, card: WorkflowCard, now: number): string {
     case "end":
       return timeAgo(card.startedAt, now);
     case "quick":
-    case "pause":
       return "";
     default:
       return joined(card.words, length);

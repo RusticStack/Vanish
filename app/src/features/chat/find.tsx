@@ -105,7 +105,7 @@ export function Find(props: { view: ChatView; /** The first row in view. */ firs
   // The search over all chats found this one by its messages.
   effect(() => {
     const wish = askedToFind();
-    if (!wish || !view.chat || chatKey(wish.chat) !== chatKey(view.chat)) return;
+    if (!wish || chatKey(wish.chat) !== chatKey(view.chat)) return;
     askedToFind.set(null);
     query.set(wish.query.slice(0, LONGEST));
     void search(wish.message ? { item: wish.message, occurrence: 0 } : null, 0);

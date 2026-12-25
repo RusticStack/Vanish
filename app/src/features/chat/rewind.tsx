@@ -24,7 +24,6 @@ export function RewindDialog(props: { view: ChatView }) {
     const done = await attempt(
       "Could not go back to this message",
       feed.rewind(message, turn, what === "files").then((back) => {
-        if (!chat) return;
         // The message comes back to be changed, under what was typed since.
         const key = draftKey({ chat, server: chat.server, projectId: null });
         for (const part of back.parts) putContext(key, JSON.parse(part) as DraftContext);

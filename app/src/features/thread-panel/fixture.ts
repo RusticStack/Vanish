@@ -56,7 +56,7 @@ export const fixturePanel: FollowPanel = (beside) => {
       },
       pullRequests: beside.chat?.thread === "queue" ? pullRequests : [],
       tasks: beside.chat?.thread === "queue" ? tasks : [],
-      context: thread && { used: 84_200, max: 200_000, percent: 42, compactAt: 167_000, input: 82_900, cached: 79_400, output: 1_300 },
+      context: thread && { used: 84_200, max: 200_000, percent: 42, input: 82_900, cached: 79_400, output: 1_300 },
     };
   });
 };

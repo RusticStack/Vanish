@@ -33,7 +33,7 @@ function CatalogueSection(props: { section: Section; custom?: CustomRows; hidden
     if (advanced.some((entry) => entry.id === revealed())) open.set(true);
   });
   return (
-    <SettingsGroup title={props.section.title} description={props.section.description}>
+    <SettingsGroup title={props.section.title}>
       <Each of={shown()} key={(entry) => entry.id}>
         {(entry) => props.custom?.[entry().id]?.(entry()) ?? <SettingRow entry={entry()} />}
       </Each>

@@ -22,7 +22,6 @@ const TALLEST = 224;
 /** The last line, after the branches. No branch can have this name. */
 const CREATE = "..create";
 
-const badges = { current: "current", worktree: "worktree", remote: "remote", default: "default" };
 const FROM_REMOTE =
   "Uses the latest commit of the base branch's tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.";
 
@@ -66,7 +65,7 @@ function BranchPopup(props: BranchPopupProps) {
   const keys = focusKeys({ up: () => move(-1), down: () => move(1) }, { repeat: true });
   const badge = (branch: Branch) => {
     if (props.base && branch.name === props.chosen) return null;
-    return branch.badge ? badges[branch.badge] : null;
+    return branch.badge ?? null;
   };
 
   return (

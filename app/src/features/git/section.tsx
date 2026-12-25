@@ -180,14 +180,14 @@ interface GitSectionProps {
   /** Null: the chat is new, and its folder is the one chosen for it. */
   chat: ChatRef | null;
   /** Needed for a new chat. */
-  server?: string;
-  projectId?: string | null;
+  server: string;
+  projectId: string | null;
   /** Rows under the branch, also in a folder without Git. */
   underBranch?: JSX.Element;
 }
 
 export function GitSection(props: GitSectionProps) {
-  const server = () => props.chat?.server ?? props.server ?? "";
+  const server = () => props.chat?.server ?? props.server;
   const project = () => (props.chat ? findThread(props.chat)?.projectId : props.projectId) ?? null;
   const place = () => placeFor({ chat: props.chat, server: server(), projectId: project() });
   const state = follow(place, (at) => new Checkout(at));

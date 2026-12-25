@@ -11,7 +11,7 @@ export interface AddedProject {
   projectId: string;
 }
 
-export interface AddProjectProps {
+interface AddProjectProps {
   open: boolean;
   /** The server whose folders are shown; left out, the one of this computer. */
   server?: string;
@@ -49,7 +49,7 @@ function FolderLine(props: { name: string; up?: boolean; onPress: () => void }) 
       onPress={() => props.onPress()}
     >
       <Icon name={props.up ? "corner-left-up" : "folder"} size="sm" />
-      <Text class="min-w-0 flex-1 truncate text-sm text-foreground">{props.up ? ".." : props.name}</Text>
+      <Text class="min-w-0 flex-1 truncate text-sm text-foreground">{props.name}</Text>
     </View>
   );
 }
@@ -96,7 +96,7 @@ async function create(server: string, name: string) {
   return projectId;
 }
 
-function Form(props: AddProjectProps) {
+function Form(props: Omit<AddProjectProps, "open" | "project">) {
   const servers = () => client().connections();
   const server = signal(untracked(() => props.server ?? servers()[0]?.server ?? ""));
   const way = signal<Way>(untracked(() => props.start ?? "folder"));
@@ -238,7 +238,7 @@ export function AddProjectDialog(props: AddProjectProps) {
         return known ? (
           <ElsewhereDialog from={project!} to={server!} start={known} onAdded={props.onAdded} onClose={props.onClose} />
         ) : (
-          <Form open server={props.server} start={props.start} repository={props.repository} onAdded={props.onAdded} onClose={props.onClose} />
+          <Form server={props.server} start={props.start} repository={props.repository} onAdded={props.onAdded} onClose={props.onClose} />
         );
       }}
     </If>

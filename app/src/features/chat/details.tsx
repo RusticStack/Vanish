@@ -115,7 +115,7 @@ const powershell = /(^|[|;(]\s*)([A-Z][a-z]+-[A-Z]\w+|\$\w+\s*=)/m;
 
 export function Command(props: { view: ChatView; line: string; command: ChatCommand }) {
   const full = () => props.view.kept(`command:${props.line}`, false);
-  const follows = () => props.command.running && props.command.item !== "" && props.view.chat !== null;
+  const follows = () => props.command.running && props.command.item !== "";
   const long = () => props.command.command.split("\n").length > LINES || props.command.command.length > 400;
   return (
     <View class="mt-1 overflow-hidden rounded-lg border border-border bg-code">
@@ -142,7 +142,7 @@ export function Command(props: { view: ChatView; line: string; command: ChatComm
         </View>
       </View>
       <Each of={follows() ? [props.command.item] : []} key={(item) => item}>
-        {(item) => <Running view={props.view} line={props.line} server={props.view.chat!.server} thread={props.command.thread ?? props.view.chat!.thread} item={once(item)} before={props.command.output} />}
+        {(item) => <Running view={props.view} line={props.line} server={props.view.chat.server} thread={props.command.thread ?? props.view.chat.thread} item={once(item)} before={props.command.output} />}
       </Each>
       <If when={!follows()}><Absent view={props.view} line={props.line} detail={props.command} class="border-t border-border px-3 py-1.5" /></If>
       <If when={!follows() && !props.command.loading && !props.command.missing}><Output view={props.view} line={props.line} output={props.command.output} running={props.command.running} /></If>

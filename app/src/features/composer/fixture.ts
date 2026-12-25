@@ -35,7 +35,7 @@ const effort = (levels: readonly string[], defaultValue: string): ModelOption =>
   label: "Reasoning",
   type: "select",
   role: "reasoning",
-  choices: levels.map((level) => ({ id: level, label: { xhigh: "Extra high", max: "Max" }[level] ?? level[0]!.toUpperCase() + level.slice(1), description: null })),
+  choices: levels.map((level) => ({ id: level, label: { xhigh: "Extra high" }[level] ?? level[0]!.toUpperCase() + level.slice(1), description: null })),
   defaultValue,
 });
 
@@ -182,9 +182,9 @@ const allowOptions = [
 
 /** Everything an agent can ask, for the pictures and tests. */
 const asks = {
-  command: (chat: ChatRef, id = "ask-command"): AgentRequest => ({
+  command: (chat: ChatRef): AgentRequest => ({
     ...none,
-    id,
+    id: "ask-command",
     chat,
     from: null,
     approval: {
@@ -237,7 +237,6 @@ const asks = {
           multiSelect: false,
           minSelections: null,
           allowCustomAnswer: true,
-          initialAnswer: null,
           required: null,
         },
         {
@@ -252,7 +251,6 @@ const asks = {
           multiSelect: true,
           minSelections: null,
           allowCustomAnswer: true,
-          initialAnswer: null,
           required: null,
         },
       ],
@@ -284,7 +282,7 @@ const asks = {
   }),
 };
 
-const queued = (runId: string, text: string, rest: Partial<QueuedMessage> = {}): QueuedMessage => ({
+const queued = (runId: string, text: string): QueuedMessage => ({
   runId,
   text,
   attachments: [],
@@ -292,7 +290,6 @@ const queued = (runId: string, text: string, rest: Partial<QueuedMessage> = {}):
   automation: null,
   held: null,
   saving: false,
-  ...rest,
 });
 
 const idle: Turn = { phase: "idle", canSteer: false, stopTimedOut: false, canResume: false };
@@ -359,7 +356,7 @@ let made = 0;
 
 const keyOf = (target: Target) => (target.chat ? chatKey(target.chat) : `new/${target.server}/${target.projectId ?? ""}`);
 
-function start(target: Target): Partial<Record<"turn" | "requests" | "queue" | "goal" | "context" | "notices", unknown>> {
+function start(target: Target): Partial<Record<"turn" | "requests" | "queue" | "goal" | "context", unknown>> {
   const chat = target.chat;
   switch (chat?.thread) {
     case "flaky":
@@ -391,7 +388,7 @@ function create(target: Target): FixtureComposing {
     requests: signal((from.requests as AgentRequest[] | undefined) ?? []),
     queue: signal((from.queue as QueuedMessage[] | undefined) ?? []),
     goal: signal((from.goal as Goal | undefined) ?? null),
-    notices: signal((from.notices as Notice[] | undefined) ?? []),
+    notices: signal<readonly Notice[]>([]),
     context: signal((from.context as ContextUse | undefined) ?? null),
     compaction: signal<number | null>(null),
     attachments: signal<readonly Attachment[]>([]),
@@ -523,7 +520,7 @@ function create(target: Target): FixtureComposing {
     },
     modeLimits: async () => [],
     skillText: async (name) => `Do what ${name} says.`,
-    pastedChat: (text) => (text === "vanish://thread/studio/docs" ? "[Write the docs](vanish-context://v1/thread/thread_docs)" : null),
+    pastedChat: () => null,
     onlyKey: (text) => {
       const value = /^\s*(?:\w+=)?(sk-[A-Za-z0-9-]{16,})\s*$/.exec(text)?.[1];
       return value ? { name: "OPENAI_API_KEY", value } : null;

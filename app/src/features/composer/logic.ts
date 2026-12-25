@@ -150,7 +150,7 @@ export function lineShown(text: string, view: { offset: { y: number }; contentSi
 
 /** The Markdown of a text's lines from `from` to before `to`, up to so many parts: each one costs time with every key.
  *  It reads all of the text: not for every key of a long one. */
-export function styledOf(text: string, from = 0, to = Number.POSITIVE_INFINITY): Styled[] {
+export function styledOf(text: string, from: number, to: number): Styled[] {
   const found: Styled[] = [];
   let fence: string | null = null;
   const lines = text.split("\n");
@@ -213,7 +213,7 @@ const STEPS = [450, 350, 295, 245];
 const PHONE_STEPS = [Number.POSITIVE_INFINITY, 380, 355, 310];
 
 /** `width`: of the composer, without what stands there only for now. */
-export const footerStep = (width: number, onPhone: boolean) => (width === 0 ? 0 : (onPhone ? PHONE_STEPS : STEPS).filter((least) => width < least).length) as FooterStep;
+export const footerStep = (width: number, onPhone: boolean) => (onPhone ? PHONE_STEPS : STEPS).filter((least) => width < least).length as FooterStep;
 
 /** What is left for the model's button at a step. `more`: the buttons that stand there only for now. */
 export function modelRoom(width: number, step: FooterStep, more: number, onPhone: boolean): number {
@@ -243,7 +243,7 @@ export const EMPTY_ANSWER: AnswerDraft = { selected: [], text: "", files: false 
 /** The answer of a question; undefined leaves it out, null means it is not complete. */
 export function resolveAnswer(question: Question, draft: AnswerDraft): string | readonly string[] | null | undefined {
   const mustSelect = question.multiSelect && question.required === true && question.minSelections !== null;
-  const typed = question.initialAnswer === null ? draft.text.trim() : draft.text;
+  const typed = draft.text.trim();
   if (typed && !mustSelect) return typed;
   // The server says in its place where the files are.
   if (draft.files && !mustSelect && draft.selected.length === 0) return undefined;
@@ -281,8 +281,7 @@ export function onModel(selection: ModelSelection | null, instanceId: string, mo
   return { instanceId, model: model.slug, options: kept };
 }
 
-export const reasoningOption = (model: Model | undefined) =>
-  model?.options.find((option) => option.role === "reasoning") ?? model?.options.find((option) => /effort|reasoning/i.test(option.id));
+export const reasoningOption = (model: Model | undefined) => model?.options.find((option) => option.role === "reasoning");
 
 const UNITS = ["B", "KB", "MB", "GB"];
 

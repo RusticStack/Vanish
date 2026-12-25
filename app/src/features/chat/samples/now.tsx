@@ -33,8 +33,8 @@ const cases: Record<string, Partial<ChatState>> = {
       ],
     },
   },
-  stopping: { stop: { run: "r", since: minutes(0), unresponsive: false, canForce: true } },
-  stuck: { stop: { run: "r", since: minutes(2), unresponsive: true, canForce: true } },
+  stopping: { stop: { run: "r", since: minutes(0), unresponsive: false } },
+  stuck: { stop: { run: "r", since: minutes(2), unresponsive: true } },
   background: {
     waiting: {
       title: "Waiting on 1 subagent and 1 command",
@@ -69,7 +69,6 @@ const cases: Record<string, Partial<ChatState>> = {
     },
   },
   one: { waiting: { title: "Running a command", yours: false, detail: null, commands: true, startedAt: minutes(1), tasks: [{ id: "a", kind: "command", title: "Command", awaited: false, startedAt: minutes(1) }] } },
-  yours: { yours: { title: "Waiting on you", yours: true, detail: "Sign in to the shop", commands: false, startedAt: null, tasks: [{ id: "a", kind: "task", title: "Sign in to the shop", awaited: true, activity: "The page is open in your browser", startedAt: minutes(4) }] } },
   snoozed: { rest: { kind: "snoozed", at: Date.now() + 3 * 3_600_000 } },
   settled: { rest: { kind: "settled", at: minutes(125) } },
   woke: { rest: { kind: "woke", at: null } },
@@ -86,7 +85,6 @@ const ask = (what: string, next: Partial<ChatState>) => {
 
 const feed = {
   state: () => state(),
-  marks: () => [],
   forceStop: (run: string) => ask(`force ${run}`, { stop: null }).then(() => "The agent is still shutting down."),
   stop: () => ask("stop", { waiting: null }),
   resume: () => ask("resume", { rest: null }),

@@ -9,7 +9,7 @@ import { errorText } from "./data";
 export type GitDialog =
   | { kind: "commit"; place: GitPlace }
   | { kind: "question"; place: GitPlace; run: GitRun; question: GitQuestion }
-  | { kind: "approve"; server: string; project: string; name: string; commands: readonly WorktreeCommand[]; done: (approved: boolean) => void };
+  | { kind: "approve"; name: string; commands: readonly WorktreeCommand[]; done: (approved: boolean) => void };
 
 export const gitDialog = signal<GitDialog | null>(null);
 export const closeGitDialog = () => gitDialog.set(null);
@@ -53,7 +53,7 @@ export async function approveWorktreeCommands(server: string, project: string): 
   }
   if (commands.every((command) => command.approved)) return true;
   const name = untracked(() => findProject(server, project))?.title ?? "This project";
-  const agreed = await new Promise<boolean>((done) => gitDialog.set({ kind: "approve", server, project, name, commands: commands.filter((command) => !command.approved), done }));
+  const agreed = await new Promise<boolean>((done) => gitDialog.set({ kind: "approve", name, commands: commands.filter((command) => !command.approved), done }));
   if (!agreed) return false;
   try {
     await Git.approveLayoutCommands(server, project, commands);

@@ -101,7 +101,7 @@ export function choicesOf(scan: OrcaScan, switched: Switched, plan: Plan): OrcaC
   }
   // What was removed comes back only when it is named.
   for (const key of plan.removed) if (plan.taken.has(key)) items[key] = take(key);
-  return { items, hiddenProjects: false, historyOnly: false, copyOpenChats: false };
+  return { items };
 }
 
 const plural = (count: number, one: string) => `${count.toLocaleString()} ${count === 1 ? one : `${one}s`}`;

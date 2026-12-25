@@ -20,7 +20,6 @@ export interface Machine {
   id: string;
   kind: MachineKind;
   label: string;
-  os: "windows" | "linux" | "android" | "unknown";
   /** "ada@build.harbor.example:2222", the Tailscale name, or the name this computer has on other devices. */
   address: string;
   enabled: boolean;

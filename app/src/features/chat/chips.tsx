@@ -256,7 +256,7 @@ function PullChip(props: { view: ChatView; context: ChatPromptContext; pull: Cha
 /** Another chat, called what it is called now, or else as the text calls it. */
 function ThreadChip(props: { view: ChatView; server?: string | null; thread: string; title: string }) {
   const { view } = props;
-  const chat = { server: props.server ?? view.chat?.server ?? "local", thread: props.thread };
+  const chat = { server: props.server ?? view.chat.server, thread: props.thread };
   const title = () => findThread(chat)?.title || props.title || "Thread";
   const place = (): ChatPlace => ({ ...chat, title: title() });
   return (

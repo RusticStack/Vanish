@@ -6,7 +6,7 @@ import { liveList, type ChatRef, type LiveList } from "../../shell/api";
 import { followInstance } from "../../shell/instance";
 import { fixtureAgents, fixtureFamily } from "./fixture";
 
-export type { AgentsSummary, ChatFamily, FamilyKind, FamilyRow, FamilyTone } from "vanish-native";
+export type { ChatFamily, FamilyKind, FamilyRow, FamilyTone } from "vanish-native";
 
 interface Rows {
   /** Opens or closes what is below a workflow or a phase. */

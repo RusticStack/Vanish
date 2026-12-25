@@ -17,7 +17,7 @@ export interface BrowserTabList { ready: boolean; current: boolean; error?: stri
 interface BrowserReveal { tab: string; force: boolean }
 interface BrowserClosed { tab: string; opener?: string | null }
 export interface BrowserNews { revealed: BrowserReveal[]; closed: BrowserClosed[] }
-export interface BrowserStart { url?: string | null; size?: BrowserSize | null; zoom?: number | null; appearance?: BrowserAppearance | null; profile?: string | null; reveal: boolean }
+export interface BrowserStart { url?: string | null; size?: BrowserSize | null; zoom?: number | null; appearance?: BrowserAppearance | null; profile?: string | null }
 export interface BrowserAdjustment { zoom?: number | null; appearance?: BrowserAppearance | null; hardReload?: boolean | null; clear?: "cookies" | "cache" | null }
 interface BrowserDevice { id: string; name: string; kind: "phone" | "tablet"; width: number; height: number }
 interface BrowserVisit { url: string; key: string; label: string }
@@ -138,7 +138,7 @@ export class BrowserTabs {
     const empty: BrowserTab = { id, phase: "empty", url: "", title: "", back: false, forward: false, size: start.size, zoom: start.zoom ?? 1, appearance: start.appearance ?? "system", profile: start.profile ?? "default", quiet: false };
     pages.set(id, live);
     this.chat.tabs = [...this.chat.tabs, start.url ? go(empty, start.url) : empty];
-    tell(this.chat, start.reveal ? { revealed: [{ tab: id, force: false }] } : {});
+    tell(this.chat, {});
     return id;
   }
   async resize(tab: string, size: BrowserSize | null): Promise<void> {
@@ -247,7 +247,7 @@ export function BrowserPageView(props: {
     },
     record(on) {
       update(props.tab!, { recording: on });
-      if (!on) props.onDownload?.({ id: "recording_1", name: "recording.webm", });
+      if (!on) props.onDownload?.({ id: "recording_1", name: "recording.webm" });
       return true;
     },
     console(on) {

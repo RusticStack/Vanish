@@ -129,20 +129,14 @@ export function ContextRow(props: { context: PanelContext }) {
     const percent = props.context.percent ?? 0;
     return percent >= 90 ? "error" : percent >= 80 ? "warning" : null;
   };
-  // Where the provider summarizes by itself.
-  const tick = () => {
-    const { compactAt, max } = props.context;
-    return compactAt != null && max != null && compactAt > 0 && compactAt < max ? (compactAt / max) * 100 : null;
-  };
   const value = () => (props.context.max == null ? tokens(props.context.used) : `${tokens(props.context.used)} / ${tokens(props.context.max)}`);
   const details = () => {
-    const { used, max, percent, input, cached, output, compactAt } = props.context;
+    const { used, max, percent, input, cached, output } = props.context;
     return [
       percent == null ? `Context: ${tokens(used)} tokens used` : `Context: ${percent}% used`,
       max == null ? null : `${used.toLocaleString()} of ${max.toLocaleString()} tokens`,
       input == null ? null : cached ? `Input: ${input.toLocaleString()}, ${cached.toLocaleString()} cached` : `Input: ${input.toLocaleString()}`,
       output == null ? null : `Output: ${output.toLocaleString()}`,
-      compactAt ? `Compacts by itself at ${tokens(compactAt)} tokens` : null,
     ].filter(Boolean).join("\n");
   };
   return (
@@ -156,7 +150,6 @@ export function ContextRow(props: { context: PanelContext }) {
       <Text class="text-xs text-muted-foreground">Context</Text>
       <View class={cx("h-0.75 min-w-12 flex-1 rounded-full bg-muted-foreground/24", props.context.percent == null && "opacity-0")}>
         <View class={cx("h-full rounded-full", tone() ? bars[tone()!] : "bg-muted-foreground")} style={{ width: `${props.context.percent ?? 0}%` }} />
-        <If when={tick() !== null}><View class="absolute -top-0.75 h-2.25 w-px bg-foreground/75" style={{ left: `${tick() ?? 0}%` }} /></If>
       </View>
       <Text class={cx("shrink-0 text-xs font-medium tabular-nums", ink(tone()))}>{value()}</Text>
     </View>

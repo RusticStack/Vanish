@@ -75,7 +75,7 @@ export function startSession(home: ChatHome, role: Role = "chat", onNews?: (news
         profile: firstBrowserProfile(),
       }));
       let tab: string | null = null;
-      const opening = tabs.open({ ...defaults, reveal: false, ...start }).then((id) => (tab = id));
+      const opening = tabs.open({ ...defaults, ...start }).then((id) => (tab = id));
       return (await attempt("Unable to open browser", opening)) ? tab : null;
     },
     resize: (tab, size) => attempt("Unable to change the browser tab", tabs.resize(tab, size)),

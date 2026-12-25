@@ -9,8 +9,6 @@ import { Button, cx } from "../../ui";
 import { fixtureSideThread } from "./fixture";
 import { Elapsed, inks, Mark, stopLabel, stopRow, timed } from "./parts";
 
-export type { SideThread } from "vanish-native";
-
 /** What a chat is to the one it belongs to; null for a chat of its own. */
 interface Side {
   state: Accessor<SideThread | null>;

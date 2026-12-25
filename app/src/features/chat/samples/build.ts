@@ -80,7 +80,6 @@ function stepItem(step: Step): Json {
 export function chatOf(turns: readonly Turn[]): string {
   const runs: Json[] = [];
   const attempts: Json[] = [];
-  const nodes: Json[] = [];
   const items: Json[] = [];
   const providerTurns: Json[] = [];
   const checkpoints: Json[] = [];
@@ -219,7 +218,7 @@ export function chatOf(turns: readonly Turn[]): string {
     },
     runs,
     attempts,
-    nodes,
+    nodes: [],
     subagents: [],
     providerSessions: [],
     providerThreads: [

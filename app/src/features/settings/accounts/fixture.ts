@@ -6,7 +6,7 @@ import type {
   Account, AccountModel, AccountsData, AccountsState, AuthInteraction, AuthMethod, AuthState, InstallState, UsageLimits, UsageWindow,
 } from "./data";
 
-export type AccountsScenario = "content" | "loading" | "failed" | "fresh" | "installed";
+export type AccountsScenario = "content" | "failed" | "fresh";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -103,12 +103,12 @@ function invented(now: number): Account[] {
   ];
 }
 
-const bare = (installed: boolean) => (item: Account): Account => ({
-  ...item, installed, version: installed ? item.version : null, enabled: item.provider !== "antigravity", status: installed ? "error" : "warning", auth: installed ? signedOut : { status: "unknown", email: null, label: null },
+const bare = (item: Account): Account => ({
+  ...item, installed: false, version: null, enabled: item.provider !== "antigravity", status: "warning", auth: { status: "unknown", email: null, label: null },
   models: [], environment: [], limits: null, update: null, message: null, defaultModel: null,
 });
 
-const quiet: InstallState = { phase: "idle", operation: null, downloadedBytes: 0, totalBytes: null, message: null };
+const quiet: InstallState = { phase: "idle", operation: null, message: null };
 
 const authMethods: Record<Provider, readonly AuthMethod[]> = {
   claude: [
@@ -139,12 +139,12 @@ export function fixtureAccounts(scenario: AccountsScenario = "content"): Account
   const all = invented(now);
   const first = all.filter((item) => item.builtIn);
   const list = signal<readonly Account[]>(
-    scenario === "loading" || scenario === "failed" ? [] : scenario === "fresh" ? first.map(bare(false)) : scenario === "installed" ? first.map(bare(true)) : all,
+    scenario === "failed" ? [] : scenario === "fresh" ? first.map(bare) : all,
   );
   const state = signal<AccountsState>({
-    phase: scenario === "loading" ? "loading" : scenario === "failed" ? "failed" : "ready",
+    phase: scenario === "failed" ? "failed" : "ready",
     message: scenario === "failed" ? "The server did not answer." : null,
-    checkedAt: scenario === "loading" || scenario === "failed" ? null : now - MINUTE,
+    checkedAt: scenario === "failed" ? null : now - MINUTE,
     checking: false,
   });
   const auth = new Map<string, Signal<AuthState>>();
@@ -284,10 +284,9 @@ export function fixtureAccounts(scenario: AccountsScenario = "content"): Account
     startInstall: async (_server, id) => {
       const state = program(id);
       const { provider } = find(id);
-      const total = { claude: 212_000_000, codex: 96_000_000, antigravity: 340_000_000 }[provider];
       for (let part = 0; part <= 4; part++) {
         if (part > 0 && untracked(state).phase === "idle") return;
-        state.set({ ...quiet, phase: "downloading", operation: "install", downloadedBytes: (total * part) / 4, totalBytes: total });
+        state.set({ ...quiet, phase: "downloading", operation: "install" });
         await wait(2 * STEP);
       }
       if (untracked(state).phase === "idle") return;
@@ -299,8 +298,7 @@ export function fixtureAccounts(scenario: AccountsScenario = "content"): Account
     cancelInstall: async (_server, id) => program(id).set(quiet),
     updateProgram: async (_server, id) => {
       const { provider } = find(id);
-      const progress = (phase: "running" | "failed", message: string | null) => patchProvider(provider, (item) => ({ update: item.update && { ...item.update, phase, message } }));
-      progress("running", null);
+      patchProvider(provider, (item) => ({ update: item.update && { ...item.update, phase: "running", message: null } }));
       await wait(4 * STEP);
       patchProvider(provider, (item) => ({ version: item.update?.latestVersion ?? item.version, update: null }));
     },

@@ -55,7 +55,7 @@ function busy(at: number, shift: number, hourly: boolean): number {
   if (hourly) return Math.max(0, Math.sin(((at + shift) / 24) * Math.PI * 2 - 1.2)) * 0.12 + (at > 18 ? 0.04 : 0);
   const day = (at + shift) % 7;
   const wave = 0.75 + 0.45 * Math.sin(at / 3.1 + shift) + 0.2 * Math.sin(at / 1.3 + shift * 2);
-  return Math.max(0, day >= 5 ? wave * 0.25 : wave);
+  return day >= 5 ? wave * 0.25 : wave;
 }
 
 const parts = (all: number): UsageTokens => ({
@@ -149,7 +149,7 @@ function report(filter: UsageFilter, only?: { provider: UsageProvider; model: st
     if (row.provider === "antigravity") return [account("Antigravity", "C:\\Users\\sam\\.antigravity", 1)];
     return [account("Claude Work", "C:\\Users\\sam\\.claude-work\\projects", 0.72), account("Night shift", "C:\\Users\\sam\\.claude\\projects", 0.28)];
   });
-  const server = client().connections()[0];
+  const server = client().connections()[0]!;
   return {
     standing: "shown", servers: servers(filter, "Ready"), partial: partial === true, hourly,
     window: hourly ? `${names[0]!.long} to now` : `${names[0]!.label} to ${names.at(-1)!.label}`,
@@ -158,14 +158,14 @@ function report(filter: UsageFilter, only?: { provider: UsageProvider; model: st
     models: rows.filter((row) => all(row.tokens) > 0).sort((a, b) => (b.cost ?? 0) - (a.cost ?? 0)),
     accounts: accounts.sort((a, b) => b.cost - a.cost),
     notes: partial ? ["2 malformed or inconsistent usage record(s) were skipped; usage may be incomplete."] : [],
-    access: asks && server && !allowed().has("claude-home")
+    access: asks && !allowed().has("claude-home")
       ? [{ server: server.server, serverName: server.label, instance: "claude-home", provider: "claude", name: "Night shift", paths: ["C:\\Users\\sam\\.claude\\projects"] }]
       : [],
   };
 }
 
 function limits(filter: UsageFilter): UsageLimits {
-  const { state, asks } = sample();
+  const { state } = sample();
   const now = Date.now();
   const empty = { servers: servers(filter, "Ready"), busy: false, accounts: [], notes: [] };
   if (!filter.limits) return { ...empty, standing: "shown" };
@@ -174,13 +174,11 @@ function limits(filter: UsageFilter): UsageLimits {
   if (state === "quiet") return { ...empty, standing: "shown" };
   if (state === "failed") return { ...empty, standing: "failed", notes: ["The server gave no answer."] };
   if (weight(filter) === 0) return { ...empty, standing: "unpicked" };
-  const first = client().connections()[0];
-  const server = first?.server ?? "local";
+  const first = client().connections()[0]!;
   const account = (key: string, driver: string, name: string, more: Partial<UsageLimitAccount>): UsageLimitAccount => ({
-    key, driver, name, plan: null, color: null, servers: [first?.label ?? "This computer"], server, instance: key, checkedAt: now - 3 * MINUTE, windows: [],
+    key, driver, name, plan: null, color: null, servers: [first.label], server: first.server, instance: key, checkedAt: now - 3 * MINUTE, windows: [],
     problem: null, needsAccess: false, resets: 0, resetsExpireAt: null, ...more,
   });
-  const waits = asks === true && !allowed().has("claude-home");
   return {
     ...empty,
     standing: "shown",
@@ -201,7 +199,7 @@ function limits(filter: UsageFilter): UsageLimits {
         ],
       }),
       account("claude-home", "claudeAgent", "Night shift", {
-        plan: "Pro", needsAccess: waits, problem: waits ? "Allow usage access to show this account's limits." : "Could not read limits.",
+        plan: "Pro", problem: "Could not read limits.",
       }),
     ],
     notes: [],

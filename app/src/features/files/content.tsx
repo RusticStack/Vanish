@@ -112,7 +112,7 @@ export function FileContent(props: {
       case "failed":
         return (
           <ReadFailure
-            message={state().message ?? "The file could not be accessed or read. It may be missing or inaccessible."}
+            message={state().message ?? ""}
             path={props.whole}
             hint={props.hint}
             onRetry={() => rust.refresh()}

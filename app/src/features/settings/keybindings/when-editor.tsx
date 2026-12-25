@@ -43,7 +43,7 @@ function Fact(props: { name: string; negated: boolean; onChange: (node: When) =>
   );
 }
 
-function Node(props: { node: When; depth: number; onChange: (node: When) => void; onRemove?: () => void }) {
+function Node(props: { node: When; onChange: (node: When) => void; onRemove?: () => void }) {
   const node = () => props.node;
   const negated = () => {
     const at = node();
@@ -57,7 +57,7 @@ function Node(props: { node: When; depth: number; onChange: (node: When) => void
     <If
       when={fact()}
       else={
-        <If when={negated()} else={<Group node={node()} depth={props.depth} onChange={props.onChange} onRemove={props.onRemove} />}>
+        <If when={negated()} else={<Group node={node()} onChange={props.onChange} onRemove={props.onRemove} />}>
           <View class="gap-1.5">
             <View class="flex-row items-center gap-1.5">
               <Text class="min-w-0 flex-1 text-xs text-muted-foreground">Not all of this:</Text>
@@ -65,7 +65,7 @@ function Node(props: { node: When; depth: number; onChange: (node: When) => void
               <If when={props.onRemove}><Remove label="Remove this group" onPress={() => props.onRemove?.()} /></If>
             </View>
             <View class="border-l border-border pl-3">
-              <Node node={negated()!} depth={props.depth + 1} onChange={(inner) => props.onChange({ type: "not", node: inner })} />
+              <Node node={negated()!} onChange={(inner) => props.onChange({ type: "not", node: inner })} />
             </View>
           </View>
         </If>
@@ -76,7 +76,7 @@ function Node(props: { node: When; depth: number; onChange: (node: When) => void
   );
 }
 
-function Group(props: { node: When; depth: number; onChange: (node: When) => void; onRemove?: () => void }) {
+function Group(props: { node: When; onChange: (node: When) => void; onRemove?: () => void }) {
   const type = () => (props.node.type === "or" ? "or" : "and");
   const children = () => parts(props.node, type());
   const change = (nodes: readonly When[], as: "and" | "or" = type()) => props.onChange(joined(nodes, as) ?? first);
@@ -109,7 +109,6 @@ function Group(props: { node: When; depth: number; onChange: (node: When) => voi
           {(child, index) => (
             <Node
               node={child()}
-              depth={props.depth + 1}
               onChange={(next) => change(children().map((other, at) => (at === index() ? next : other)))}
               onRemove={() => change(children().filter((_, at) => at !== index()))}
             />
@@ -161,7 +160,7 @@ export function WhenEditor(props: { value: string; onChange: (when: string) => v
       >
         {(node) => (
           <View class="gap-2">
-            <Node node={node()} depth={0} onChange={put} onRemove={() => put(null)} />
+            <Node node={node()} onChange={put} onRemove={() => put(null)} />
             <If when={node().type === "identifier" || node().type === "not"}>
               <Button variant="outline" size="xs" class="self-start" icon="plus" label="Condition" onPress={() => put({ type: "and", left: node(), right: first })} />
             </If>

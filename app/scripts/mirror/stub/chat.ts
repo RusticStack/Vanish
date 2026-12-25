@@ -493,7 +493,6 @@ export interface ChatStop {
   run: string;
   since: number;
   unresponsive: boolean;
-  canForce: boolean;
 }
 export interface ChatTask {
   id: string;
@@ -587,7 +586,6 @@ export class ChatFeed {
   private order: string[] = [];
   private changes = new Set<Listen<ListChange>>();
   private states = new Set<Listen<ChatState>>();
-  private setupRow: ChatSetup | null = null;
   private now: ChatState = { loaded: true, live: true, clockAhead: 0, deleted: false, error: null, hasEarlier: false, loadingEarlier: false, earlierError: null, working: false, runningRun: null, turn: null, problem: null, origin: null, sent: null, lastSaid: null, names: 0, queued: 0, waiting: null };
 
   constructor(_server: string, _thread: string) {}
@@ -647,7 +645,6 @@ export class ChatFeed {
       if (running) add(`working-${run.id}`, 6, { kind: "working", data: { startedAt: Date.now() - 74_000, compacting: false, preparing: false, agents: null, group: null, open: false } });
       if (user.text === EVENTS) for (const row of events()) rows.push(row);
     }
-    if (this.setupRow) add("setup", 8, { kind: "setup", data: this.setupRow });
     const keys = rows.map((row) => row.key);
     const old = this.order;
     let head = 0;
@@ -715,7 +712,7 @@ export class ChatFeed {
   async forceStop(_run: string): Promise<string | null> { this.say({ ...this.now, stop: null }); return "The agent is still shutting down."; }
   async resume() { this.say({ ...this.now, rest: null }); }
   async stop() { this.say({ ...this.now, waiting: null }); }
-  async cancelSetup(): Promise<boolean> { if (this.setupRow) this.setupRow = { ...this.setupRow, phase: "cancelled" }; this.build(); return true; }
+  async cancelSetup(): Promise<boolean> { return true; }
   text(item: string) { return this.items.find((held) => held.id === item)?.text ?? null; }
   marks(): ChatMark[] {
     return this.runs.slice(this.from).map((run) => {

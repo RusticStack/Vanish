@@ -146,7 +146,6 @@ export function SubagentBar(props: { chat: ChatRef; member: ChatLone }) {
     if (!first) announce(text);
     first = false;
   });
-  cleanup(() => (first = true));
   return (
     <View class="items-center px-6 pb-4">
       <View

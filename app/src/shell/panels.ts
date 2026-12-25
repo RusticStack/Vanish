@@ -169,7 +169,7 @@ function byHand() {
   setTimeout(() => (opening = false), 0);
 }
 
-export interface OpenSurfaceOptions {
+interface OpenSurfaceOptions {
   resource?: string;
   title?: string;
   chat?: ChatRef;

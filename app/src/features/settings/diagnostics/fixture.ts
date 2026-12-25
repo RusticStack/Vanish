@@ -22,9 +22,9 @@ const base = (): ProcessRow[] => [
   process(7760, 2, "cargo.exe", "Below a terminal", 188.2, 812),
 ];
 
-const sum = (rows: ProcessRow[], error: string | null = null): ProcessView => ({
+const sum = (rows: ProcessRow[]): ProcessView => ({
   cpu: rows.reduce((all, row) => all + row.cpu, 0), memory: rows.reduce((all, row) => all + row.memory, 0), read: rows.reduce((all, row) => all + row.read, 0), write: rows.reduce((all, row) => all + row.write, 0),
-  serverPid: 4120, error, rows,
+  serverPid: 4120, error: null, rows,
 });
 
 export function fixtureDiagnostics(scenario: DiagnosticsScenario = {}): ServerDiagnosticsModule {

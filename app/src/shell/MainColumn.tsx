@@ -24,8 +24,6 @@ import { BrandCorner } from "./SidebarFrame";
 import { Slot } from "./Slot";
 import { startNewChat } from "./unsent";
 
-const pageTitles = { workflows: "Workflows", usage: "Usage" } as const;
-
 /** Pages whose bar has more than a title. */
 const ownBars = { workflows: WorkflowsBar, usage: UsageBar } as const;
 const ownBar = () => {
@@ -43,9 +41,7 @@ function Title() {
   const name = () => {
     const current = at();
     if (current.name === "settings") return settingsLabel(current.page);
-    if (current.name === "chat") return "";
-    if (current.name === "draft" || current.name === "home") return "New thread";
-    return pageTitles[current.name];
+    return current.name === "draft" || current.name === "home" ? "New thread" : "";
   };
   const chat = () => target()?.chat ?? null;
   const newThread = (project: Project) => void startNewChat({ server: project.server, projectId: project.id });

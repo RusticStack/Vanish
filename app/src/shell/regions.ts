@@ -3,7 +3,7 @@ import { untracked } from "nsh";
 import { scopedRegistry } from "./scoped";
 
 const order = ["sidebar", "chat", "page", "composer", "panel", "terminal"] as const;
-export type Region = (typeof order)[number];
+type Region = (typeof order)[number];
 
 /** What the user did elsewhere that a field takes as well. */
 type Typed = { text: string } | "paste";

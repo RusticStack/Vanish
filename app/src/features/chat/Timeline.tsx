@@ -50,7 +50,7 @@ function lastMessage(view: ChatView) {
 
 export function Timeline(props: { view: ChatView; onReady: (position: Position | null) => void }) {
   const view = props.view;
-  const id = view.chat ? chatKey(view.chat) : null;
+  const id = chatKey(view.chat);
   let list: ListRef | null = null;
 
   const away = signal(false);
@@ -68,7 +68,7 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position |
   // It scrolled on while it was measured.
   let stale = false;
 
-  const start = (id === null ? undefined : places.get(id)) ?? lastMessage(view);
+  const start = places.get(id) ?? lastMessage(view);
   const startAt = start ? once(view.rows.keys).indexOf(start.row) : -1;
   // Its row is folded away or gone: about there is better than at the end.
   const about = start && startAt < 0 ? start.y : null;
@@ -112,7 +112,6 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position |
       if (!there) goBack(list);
       return;
     }
-    if (id === null) return;
     if (once(away)) places.set(id, { row, offset: at.offset, y: offset });
     else places.delete(id);
   };
@@ -196,13 +195,11 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position |
 
   props.onReady({ away, atEnd, inView, first, toEnd, page, toStart });
   // The message field has the page keys while the user writes.
-  if (view.chat) {
-    provideChatScroll(view.chat, (to) => {
-      if (to === "start") toStart();
-      else if (to === "end") toEnd();
-      else page(to === "pageUp" ? -1 : 1);
-    });
-  }
+  provideChatScroll(view.chat, (to) => {
+    if (to === "start") toStart();
+    else if (to === "end") toEnd();
+    else page(to === "pageUp" ? -1 : 1);
+  });
   // A message sent from here is followed wherever the reader was.
   const sent = computed(() => view.state().sent ?? null);
   effect(() => {

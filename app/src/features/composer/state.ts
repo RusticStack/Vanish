@@ -181,7 +181,7 @@ export function keepTypedAnswers(data: Composing, state: ComposerState, request:
     const key = answerKey(request, question);
     if (question.allowCustomAnswer) data.filesOf(key).moveToMessage();
     const text = untracked(() => draft(key)).trim();
-    if (text && text !== question.initialAnswer?.trim()) appendDraft(state.key, text);
+    if (text) appendDraft(state.key, text);
     setDraft(key, "");
   }
 }
@@ -199,8 +199,8 @@ export function appendDraft(key: string, text: string) {
  * Holds back requests that arrive while the user types, so that a key meant for the text
  * never answers one. They show after a pause, or as soon as the text is left or sent.
  */
-export function typingGate() {
-  const known = new Set<string>();
+export function typingGate(asked: readonly AgentRequest[]) {
+  const known = new Set(asked.map((request) => request.id));
   const held = signal<ReadonlySet<string>>(new Set());
   let typedAt = -Infinity;
   let timer: number | null = null;
@@ -219,13 +219,6 @@ export function typingGate() {
     typed() {
       typedAt = Date.now();
       if (untracked(held).size > 0) wait();
-    },
-    /** Another chat: what it asks was there before. */
-    reset(requests: readonly AgentRequest[]) {
-      release();
-      typedAt = -Infinity;
-      known.clear();
-      for (const request of requests) known.add(request.id);
     },
     arrived(requests: readonly AgentRequest[]) {
       const fresh = requests.filter((request) => !known.has(request.id));

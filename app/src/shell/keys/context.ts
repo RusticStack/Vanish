@@ -4,7 +4,7 @@ import { signal } from "nsh";
 import { editableFocus } from "../../ui";
 import { scopedRegistry } from "../scoped";
 
-export type KeyContext =
+type KeyContext =
   | "terminalFocus"
   | "terminalOpen"
   | "previewFocus"
@@ -20,11 +20,11 @@ export type KeyContext =
 
 const registry = scopedRegistry<() => boolean>();
 
-const fixed: Record<string, boolean> = { isDesktop: true, isMac: false, isWeb: false };
+const fixed: Record<string, boolean> = { isDesktop: true, isMac: false };
 
-/** Provides a fact until the returned function runs or the providing component goes away. */
+/** Provides a fact until the providing component goes away. */
 export function provideKeyContext(name: KeyContext, value: () => boolean, live?: () => boolean) {
-  return registry.add([[name, value]], live);
+  registry.add([[name, value]], live);
 }
 
 /** Whether a fact holds now; unknown names are false. Reactive. */

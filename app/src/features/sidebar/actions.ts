@@ -1,7 +1,7 @@
 // What a click, a menu line, a shortcut or a drop does to threads, with its question before
 // and its way back after.
 import { untracked } from "nsh";
-import { attempt, chatKey, client, confirm, currentChat, findProject, findThread, navigate, route, setting, type ChatRef } from "../../shell/api";
+import { chatKey, client, confirm, currentChat, findProject, findThread, navigate, route, setting, type ChatRef } from "../../shell/api";
 import { askedToFind } from "../../shell/find";
 import { askAboutWorktree } from "../../shell/git";
 import { openPalette } from "../../shell/Palette";
@@ -95,7 +95,7 @@ export async function act(chats: ChatRef[], action: Action) {
   const done = carryOut(chats, action.verb, (step) => sidebarData().run(chats, action, step));
   clearSelection();
   if (!(await done)) return;
-  for (const cleanUp of cleanups) await attempt("Could not remove the worktree", cleanUp());
+  for (const cleanUp of cleanups) await cleanUp();
 }
 
 /** Throws an unsent message away, with a way back. */

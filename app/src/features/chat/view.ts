@@ -12,8 +12,7 @@ interface Gallery {
 }
 
 export interface ChatView {
-  /** Null for the invented chats of tests. */
-  readonly chat: ChatRef | null;
+  readonly chat: ChatRef;
   readonly feed: ChatFeed;
   readonly rows: LiveList<ChatRow>;
   /** It stands in the right panel, not in the main area. */
@@ -53,10 +52,10 @@ export interface ChatView {
 // What a chat keeps while the app runs: which long messages are unfolded, which lines wrap.
 const keptByChat = new Map<string, Map<string, Signal<unknown>>>();
 
-export function openView(chat: ChatRef | null, feed: ChatFeed, embedded: boolean): ChatView {
-  const id = chat ? chatKey(chat) : "";
+export function openView(chat: ChatRef, feed: ChatFeed, embedded: boolean): ChatView {
+  const id = chatKey(chat);
   let held = keptByChat.get(id);
-  if (!held || !chat) keptByChat.set(id, (held = new Map()));
+  if (!held) keptByChat.set(id, (held = new Map()));
   const states = held;
   const rows = liveList(feed);
   const { state, end } = instanceState({ onChange: (hear) => feed.onState(hear), dispose: () => feed.dispose() }, () => feed.state());

@@ -89,8 +89,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
   const backToField = onPhone() ? () => undefined : focusField;
 
   // What the agent asks.
-  const gate = typingGate();
-  gate.reset(untracked(data.requests));
+  const gate = typingGate(untracked(data.requests));
   effect(() => gate.arrived(data.requests()));
   // The list of chats marks what is not sent. Files of an earlier run come a little later.
   let attached = 0;

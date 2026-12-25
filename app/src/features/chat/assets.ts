@@ -50,7 +50,7 @@ const EARLY = 60_000;
 /** Addresses of the servers' copies, while the app runs. */
 const known = new Map<string, Promise<ChatAddress>>();
 
-const nameOf = (view: ChatView, asset: Asset) => [view.chat ? chatKey(view.chat) : "", asset.kind, asset.at, asset.index ?? 0].join("|");
+const nameOf = (view: ChatView, asset: Asset) => [chatKey(view.chat), asset.kind, asset.at, asset.index ?? 0].join("|");
 
 export async function addressOf(view: ChatView, asset: Asset, again = false): Promise<string> {
   if (asset.kind === "web") return asset.at;
@@ -92,7 +92,7 @@ export function loading(view: ChatView, asset: () => Asset) {
     name();
     begin();
   });
-  const connected = computed(() => !client().connections().some((one) => one.server === view.chat?.server && !one.connected));
+  const connected = computed(() => !client().connections().some((one) => one.server === view.chat.server && !one.connected));
   // What could not load without the server gets another try once that is back.
   effect(() => {
     if (!connected() || !once(failed)) return;

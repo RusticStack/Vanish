@@ -416,8 +416,8 @@ export function AgentTime(props: { view: ChatView; agent: ChatAgent }) {
 
 /** What an agent runs with and how it is doing. Read when the card opens. */
 export function AboutAgent(props: { view: ChatView; agent: ChatAgent }) {
-  const agents = props.view.chat && openAgents(props.view.chat);
-  const known = computed(() => agents?.rows.keys().map((key) => agents.rows.row(key)).find((row) => row?.thread != null && row.thread === props.agent.thread));
+  const agents = openAgents(props.view.chat);
+  const known = computed(() => agents.rows.keys().map((key) => agents.rows.row(key)).find((row) => row?.thread != null && row.thread === props.agent.thread));
   return (
     <If
       when={known()}

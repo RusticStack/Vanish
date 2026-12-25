@@ -23,7 +23,7 @@ export function FilePicker(props: { open: boolean; onClose: () => void }) {
       if (!current()) return;
       problem.set(null);
       more.set(result.more);
-      found.set(result.entries.filter((entry) => !entry.folder));
+      found.set(result.entries);
     } catch (error) {
       if (!current()) return;
       found.set([]);

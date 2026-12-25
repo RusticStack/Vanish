@@ -112,11 +112,9 @@ export interface AuthState {
 
 /** The vendor's installer at work. Whether the program is there is the account's `installed`. */
 export interface InstallState {
-  phase: "idle" | "downloading" | "extracting" | "verifying" | "failed";
+  phase: "idle" | "downloading" | "verifying" | "failed";
   /** Names the running installation in the commands. */
   operation: string | null;
-  downloadedBytes: number;
-  totalBytes: number | null;
   message: string | null;
 }
 

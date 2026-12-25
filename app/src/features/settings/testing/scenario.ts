@@ -1,5 +1,4 @@
 import { open, type OpenOptions } from "nsh/test";
-import type { SettingsPage } from "../../../shell/api";
 import type { SnapShotScenario } from "../../../shell/snapshots-fixture";
 import type { AccountsScenario } from "../accounts/fixture";
 import type { ConnectionsScenario } from "../connections/fixture";
@@ -14,8 +13,6 @@ export interface Scenario {
   snapShots?: SnapShotScenario;
   /** False: no project yet. */
   projects?: false;
-  /** Opened at once: a real window cannot be given a link in a test. */
-  page?: SettingsPage;
   /** The steps after the first intro are still open. */
   firstRun?: true;
 }

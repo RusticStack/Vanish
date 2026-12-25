@@ -26,7 +26,6 @@ function WritingStyleRow(props: { entry: Entry }) {
       below={
         custom() ? (
           <TextControl
-            class="w-full"
             lines
             label="Custom instructions for commit messages"
             placeholder="Keep the subject under 60 characters. Say why, not what."

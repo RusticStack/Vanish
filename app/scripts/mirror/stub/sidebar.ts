@@ -14,10 +14,10 @@ export interface SidebarChat {
 export type SidebarSection = "pinned" | "active" | "working" | "snoozed" | "settled";
 
 /** Three lines, one line in a shelf, one or two under a project, or under a thread group. */
-export type SidebarLook = "card" | "slim" | "folder" | "folderTwoLines" | "member";
+type SidebarLook = "card" | "slim" | "folder" | "folderTwoLines" | "member";
 
 /** What takes the place of the time; `none` shows the time. */
-export type SidebarStatus = "none" | "connecting" | "reconnecting" | "offline" | "pending" | "preparing" | "working" | "goal" | "waiting" | "approval" | "input" | "action" | "limited" | "failed" | "woke" | "done";
+export type SidebarStatus = "none" | "connecting" | "reconnecting" | "offline" | "preparing" | "working" | "goal" | "waiting" | "approval" | "input" | "action" | "limited" | "failed" | "woke" | "done";
 
 /** A pull request of a thread. */
 export interface SidebarPullRequest {
@@ -208,7 +208,7 @@ export interface SidebarRow {
 }
 
 /** Why there is nothing to show. */
-export type SidebarEmpty = "loading" | "noProjects" | "noThreads" | "noneInScope" | "noneActiveInScope" | "noneOnServers";
+type SidebarEmpty = "loading" | "noProjects" | "noThreads" | "noneInScope" | "noneActiveInScope" | "noneOnServers";
 
 /** The list as a whole. */
 export interface SidebarSummary {
@@ -481,7 +481,7 @@ export interface SidebarName {
 }
 
 /** The picture of a script. */
-export type PanelScriptIcon = "play" | "test" | "lint" | "configure" | "build" | "debug";
+type PanelScriptIcon = "play" | "test" | "lint" | "configure" | "build" | "debug";
 
 /** A script of the chat's project. */
 export interface PanelScript {
@@ -551,8 +551,6 @@ export interface PanelContext {
   max?: number | null;
   /** The used share. */
   percent?: number | null;
-  /** Where the provider summarizes by itself. */
-  compactAt?: number | null;
   /** What the last turn sent. */
   input?: number | null;
   /** How much of that the provider still knew. */
@@ -619,7 +617,7 @@ export interface PanelTask {
 }
 
 /** A folder to go into. */
-export interface NewProjectFolder {
+interface NewProjectFolder {
   /** Its name. */
   name: string;
   /** Its path as the field shows it, ending in a separator. */
@@ -1166,7 +1164,6 @@ interface WarningMachine {
   /** Everything it is short of. */
   problems: string;
   agents: WarningAgent[];
-  canStop: boolean;
 }
 
 /** What the notice about the computers says. */

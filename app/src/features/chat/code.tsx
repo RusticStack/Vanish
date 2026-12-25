@@ -74,7 +74,7 @@ export function Code(props: CodeProps) {
   const command = () => {
     const chat = props.view.chat;
     const one = props.block.code.trim() !== "" && !/[\p{Cc}]|\\$/u.test(props.block.code);
-    if (!chat || !props.answer || !one || !closed() || !shell.test(props.block.language ?? "")) return false;
+    if (!props.answer || !one || !closed() || !shell.test(props.block.language ?? "")) return false;
     return findProject(chat.server, findThread(chat)?.projectId) !== undefined;
   };
   const size = () => codeFont().fontSize;

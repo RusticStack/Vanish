@@ -50,7 +50,7 @@ function AgentLine(props: { machine: Machine; agent: Agent; close: () => void })
       <If when={movable()}>
         {(at) => <Button variant="ghost-muted" size="micro" label="Move" hint="Continue on another machine" onPress={() => { props.close(); askPlace(at()); }} />}
       </If>
-      <If when={props.machine.canStop ? chat() : null}>
+      <If when={chat()}>
         {(at) => <Button variant="ghost-muted" size="micro" label={stopping() ? "Force stopping…" : "Force stop"} disabled={stopping()} onPress={() => void stop(at())} />}
       </If>
     </View>

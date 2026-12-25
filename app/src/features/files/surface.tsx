@@ -88,7 +88,7 @@ export function FileSurface(props: {
       onSave={save}
       more={
         <If when={place().local}>
-          <Button variant="outline" size="sm" label={revealLabel(place().windows ?? false)} onPress={() => void reveal(props.at.server, whole())} />
+          <Button variant="outline" size="sm" label={revealLabel(place().windows)} onPress={() => void reveal(props.at.server, whole())} />
         </If>
       }
       onOpen={open}

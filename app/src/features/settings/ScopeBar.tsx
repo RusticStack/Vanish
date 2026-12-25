@@ -21,7 +21,7 @@ export function ScopeBar(props: { projects?: boolean; one?: boolean }) {
   };
   const label = (server: string) => servers().find((entry) => entry.server === server)?.label;
   // Nothing to choose: one server, and settings that are the same in every project.
-  const fixed = () => !several() && (props.one || props.projects === false);
+  const fixed = () => !several() && props.projects === false;
   return (
     <If when={!fixed()}>
       <View class="flex-row flex-wrap items-center gap-2 px-4" role="group" accessibilityLabel="Whose settings these are">

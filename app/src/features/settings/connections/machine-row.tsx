@@ -162,7 +162,6 @@ export function MachineRow(props: { machine: Machine }) {
   const updatable = computed(() => at().enabled && at().updateAvailable && at().phase === "connected");
   const usable = () => at().enabled || (at().phase !== "offline" && at().hint === null);
   // The state first: a narrow window cuts off the end.
-  const hint = () => (at().enabled ? null : at().hint);
   const subtitle = () =>
     [phaseLabel(at()), at().address !== at().label && at().address, at().phase === "connected" && at().updateAvailable ? versionLabel(at().version) : null].filter(Boolean).join(" · ");
   const rename = async () => {
@@ -194,7 +193,7 @@ export function MachineRow(props: { machine: Machine }) {
           <View class="flex-row items-center gap-1.5">
             <If when={busy()}><Spinner size="xs" /></If>
             <If when={at().enabled && at().phase === "connected" && !busy()}><Icon name="circle-check" size="xs" tone="success" /></If>
-            <Text class={cx("min-w-0 shrink text-xs text-muted-foreground", hint() === null && "truncate")} accessibilityLiveRegion="polite">{hint() ?? subtitle()}</Text>
+            <Text class={cx("min-w-0 shrink text-xs text-muted-foreground", at().hint === null && "truncate")} accessibilityLiveRegion="polite">{at().hint ?? subtitle()}</Text>
           </View>
         </View>
         <If when={updatable()}><Button size="xs" variant="outline" icon="circle-arrow-up" label="Update" accessibilityLabel={`Update Vanish on ${at().label}`} hint="An older Vanish runs there" onPress={() => void attempt("Could not update Vanish there", () => data.update(at().id))} /></If>

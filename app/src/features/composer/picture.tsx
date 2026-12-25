@@ -259,7 +259,6 @@ function Drawing(props: {
             class={cx("absolute inset-0", tool() === "text" ? "cursor-text" : tool() === "erase" ? "cursor-pointer" : "cursor-crosshair")}
             role="image"
             accessibilityLabel={`Draw on ${props.name}`}
-            testID="drawing"
             onStartShouldSetResponder={() => untracked(natural) !== null && !untracked(saving)}
             onResponderGrant={(event) => down(spot(event))}
             onResponderMove={(event) => move(spot(event))}

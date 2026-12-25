@@ -6,7 +6,7 @@ const PREFIX = "vanish.draft.";
 const DELAY = 250;
 
 /** A new chat with text that is not sent. */
-export interface UnsentChat {
+interface UnsentChat {
   /** Its draft key. */
   key: string;
   /** The first line, cut; without text what it carries. */

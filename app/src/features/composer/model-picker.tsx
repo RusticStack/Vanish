@@ -329,7 +329,7 @@ export function ModelPicker(props: {
                 // A view: a button does not tell the modifiers of a press.
                 <View
                   role="button"
-                  class={cx("h-8 flex-row items-center gap-2 rounded-md px-2", phone("h-12 gap-3 active:bg-accent"), index() === at() && !onPhone() && "bg-accent", blocked(row().instance) !== null && "opacity-50", focusRing)}
+                  class={cx("h-8 flex-row items-center gap-2 rounded-md px-2", phone("h-12 gap-3 active:bg-accent"), index() === at() && !onPhone() && "bg-accent", blocked(row().instance) !== null && "opacity-50")}
                   focusable={false}
                   accessibilityState={{ selected: isChosen(row()), disabled: blocked(row().instance) !== null }}
                   tooltip={blocked(row().instance) ? tooltip(blocked(row().instance)!) : undefined}
@@ -397,7 +397,7 @@ export function ModelPicker(props: {
                       const on = () => !!selection() && optionValue(levels(), selection()!) === choice().id;
                       return (
                         <Press
-                          class={cx("h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", phone("h-12"), focusRing)}
+                          class={cx("h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)}
                           role="radio"
                           selected={on()}
                           accessibilityState={{ checked: on() }}

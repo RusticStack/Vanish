@@ -112,12 +112,12 @@ export function Opening(props: { view: ChatView; script: ChatScript }) {
   const cut = () => long() && !open()();
   const above = computed<ChatRef | null>(() => {
     const { origin } = props.view.state();
-    return origin?.kind === "subagent" && props.view.chat ? { server: origin.server ?? props.view.chat.server, thread: origin.id } : null;
+    return origin?.kind === "subagent" ? { server: origin.server ?? props.view.chat.server, thread: origin.id } : null;
   }, { equals: (a, b) => a?.server === b?.server && a?.thread === b?.thread });
   return (
     <View class="w-full gap-3 px-1 py-0.5" role="group" accessibilityLabel="Workflow started">
       <If when={props.script.fresh}><NewSession /></If>
-      <If when={above()}>{(chat) => <Told chat={chat()} own={props.view.chat!.thread} />}</If>
+      <If when={above()}>{(chat) => <Told chat={chat()} own={props.view.chat.thread} />}</If>
       <View class="items-start gap-1.5">
         <View class="w-full overflow-hidden" style={{ maxHeight: cut() ? LOW : undefined }}>
           <View class="shrink-0" onLayout={(event) => full.set(event.bounds.size.height)}>

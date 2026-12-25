@@ -44,7 +44,6 @@ export function suggestions(data: () => Composing) {
     found,
     at,
     slow,
-    answered,
     close,
     open: computed(() => trigger() !== null && (found().length > 0 || slow() || answered())),
     /** With nothing to choose, the keys stay with the text. */

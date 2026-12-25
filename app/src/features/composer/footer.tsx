@@ -314,7 +314,7 @@ export function UsageMeter(props: { data: Composing; words: boolean }) {
         align="end"
         width="md"
         trigger={
-          <Button variant="ghost-muted" size={props.words ? "sm" : "icon-sm"} accessibilityLabel={summary()} hint={summary()} testID="usage">
+          <Button variant="ghost-muted" size={props.words ? "sm" : "icon-sm"} accessibilityLabel={summary()} hint={summary()}>
             <Icon name="gauge" tone={iconTone(worst())} />
             <If when={props.words && percent() !== null}><Text class="text-xs text-muted-foreground">{`${percent()}%`}</Text></If>
           </Button>
